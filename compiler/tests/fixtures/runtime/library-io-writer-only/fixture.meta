@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: a provider implementing only io.writer drives a streaming diagnostics log, and a lent writer reaches an erased world
+summary: a provider implementing only io.writer drives a streaming diagnostics log
 program: main.ldn
 root: ../../../../..
 status: 42
