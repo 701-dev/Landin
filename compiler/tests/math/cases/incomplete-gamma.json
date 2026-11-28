@@ -1,0 +1,200 @@
+{
+ "fixtures": {
+  "math-gamma-lower": {
+   "summary": "core/math's gamma_lower against Arb",
+   "tables": [
+    {
+     "fn": "gamma_lower",
+     "width": 64,
+     "bound": 4,
+     "random": 16,
+     "hard": 8,
+     "pool": 2000,
+     "domains": [
+      "log:-30:14:+",
+      "uniform:0:40"
+     ],
+     "domains2": [
+      "log:-40:15:+",
+      "uniform:0:60"
+     ],
+     "specials": [
+      [
+       "1",
+       "1"
+      ]
+     ]
+    },
+    {
+     "fn": "gamma_lower",
+     "width": 32,
+     "bound": 4,
+     "random": 16,
+     "hard": 8,
+     "pool": 2000,
+     "domains": [
+      "log:-30:14:+",
+      "uniform:0:40"
+     ],
+     "domains2": [
+      "log:-40:15:+",
+      "uniform:0:60"
+     ],
+     "specials": [
+      [
+       "1",
+       "1"
+      ]
+     ]
+    }
+   ]
+  },
+  "math-gamma-upper": {
+   "summary": "core/math's gamma_upper against Arb",
+   "tables": [
+    {
+     "fn": "gamma_upper",
+     "width": 64,
+     "bound": 4,
+     "random": 16,
+     "hard": 8,
+     "pool": 2000,
+     "domains": [
+      "log:-30:14:+",
+      "uniform:0:40"
+     ],
+     "domains2": [
+      "log:-40:15:+",
+      "uniform:0:60"
+     ],
+     "specials": [
+      [
+       "1",
+       "1"
+      ]
+     ]
+    },
+    {
+     "fn": "gamma_upper",
+     "width": 32,
+     "bound": 4,
+     "random": 16,
+     "hard": 8,
+     "pool": 2000,
+     "domains": [
+      "log:-30:14:+",
+      "uniform:0:40"
+     ],
+     "domains2": [
+      "log:-40:15:+",
+      "uniform:0:60"
+     ],
+     "specials": [
+      [
+       "1",
+       "1"
+      ]
+     ]
+    }
+   ]
+  },
+  "math-gamma-lower-inverse": {
+   "summary": "core/math's gamma_lower_inverse against Arb",
+   "tables": [
+    {
+     "fn": "gamma_lower_inverse",
+     "width": 64,
+     "bound": 4,
+     "random": 16,
+     "hard": 8,
+     "pool": 2000,
+     "domains": [
+      "log:-30:14:+",
+      "uniform:0:40"
+     ],
+     "domains2": [
+      "uniform:0:1",
+      "log:-60:0:+"
+     ],
+     "specials": [
+      [
+       "1",
+       "0.5"
+      ]
+     ]
+    },
+    {
+     "fn": "gamma_lower_inverse",
+     "width": 32,
+     "bound": 4,
+     "random": 16,
+     "hard": 8,
+     "pool": 2000,
+     "domains": [
+      "log:-30:14:+",
+      "uniform:0:40"
+     ],
+     "domains2": [
+      "uniform:0:1",
+      "log:-60:0:+"
+     ],
+     "specials": [
+      [
+       "1",
+       "0.5"
+      ]
+     ]
+    }
+   ]
+  },
+  "math-gamma-upper-inverse": {
+   "summary": "core/math's gamma_upper_inverse against Arb",
+   "tables": [
+    {
+     "fn": "gamma_upper_inverse",
+     "width": 64,
+     "bound": 4,
+     "random": 16,
+     "hard": 8,
+     "pool": 2000,
+     "domains": [
+      "log:-30:14:+",
+      "uniform:0:40"
+     ],
+     "domains2": [
+      "uniform:0:1",
+      "log:-60:0:+"
+     ],
+     "specials": [
+      [
+       "1",
+       "0.5"
+      ]
+     ]
+    },
+    {
+     "fn": "gamma_upper_inverse",
+     "width": 32,
+     "bound": 4,
+     "random": 16,
+     "hard": 8,
+     "pool": 2000,
+     "domains": [
+      "log:-30:14:+",
+      "uniform:0:40"
+     ],
+     "domains2": [
+      "uniform:0:1",
+      "log:-60:0:+"
+     ],
+     "specials": [
+      [
+       "1",
+       "0.5"
+      ]
+     ]
+    }
+   ]
+  }
+ }
+}
