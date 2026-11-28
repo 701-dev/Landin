@@ -2120,6 +2120,13 @@
     "runtime/comparisons-exit-with-their-verdict": {
       "mode": "execute"
     },
+    "runtime/compiler-square-root": {
+      "codes": [
+        "L0698"
+      ],
+      "mode": "refuse",
+      "reason": "Cortex-M0 has no float unit, so compiler.square_root is refused there (D3195); math-sqrt runs the root on it"
+    },
     "runtime/compiler-unreachable-dispatches": {
       "mode": "execute"
     },

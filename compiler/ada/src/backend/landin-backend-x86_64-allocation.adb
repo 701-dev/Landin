@@ -549,6 +549,9 @@ package body Landin.Backend.X86_64.Allocation is
             return Position in 1 | 2
               and then Landin.IR.Result_Of (Of_Unit, Item, User)
                 in Landin.Types.Float_Name;
+         --  D3195: `sqrtss` and `sqrtsd` read their source where it is.
+         when Landin.IR.Square_Root =>
+            return Position = 1;
          when Landin.IR.Equal_To | Landin.IR.Not_Equal_To
             | Landin.IR.Less_Than | Landin.IR.Less_Or_Equal
             | Landin.IR.Greater_Than | Landin.IR.Greater_Or_Equal =>
@@ -876,7 +879,8 @@ package body Landin.Backend.X86_64.Allocation is
               | Landin.IR.Wrapping_Multiply | Landin.IR.Bitwise_And
               | Landin.IR.Bitwise_Xor | Landin.IR.Bitwise_Or
               | Landin.IR.Negation | Landin.IR.Complement
-              | Landin.IR.Logical_Not | Landin.IR.Shift_Left
+              | Landin.IR.Logical_Not | Landin.IR.Square_Root
+              | Landin.IR.Shift_Left
               | Landin.IR.Shift_Right | Landin.IR.Rotate_Left
               | Landin.IR.Pointer_Address | Landin.IR.Conversion
             then
@@ -1953,6 +1957,7 @@ package body Landin.Backend.X86_64.Allocation is
                    | Landin.IR.Load_Indirect | Landin.IR.Load_Datum
                    | Landin.IR.Add | Landin.IR.Subtract
                    | Landin.IR.Multiply | Landin.IR.Divide
+                   | Landin.IR.Square_Root
                    | Landin.IR.Conversion | Landin.IR.Call
                    | Landin.IR.Indirect_Call;
             end;

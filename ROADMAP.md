@@ -1555,10 +1555,10 @@ shorter calls brought under their limits.
 
 ### R16.46 — A square root is its instruction
 
-Status: active
+Status: complete
 Depends on: R16.10
 
-SR-2092: `math.sqrt` of an `f64` is a call to `sqrt_f64`, whose
+`SR-2092`: `math.sqrt` of an `f64` is a call to `sqrt_f64`, whose
 `assembler.block` around one `sqrtsd` or `fsqrt` is never copied into
 its caller. n-body's `advance` takes one for each of its pairs a step:
 at speed on x86-64 `sqrt_f64` is 22.4% of the program's 1.53 G
@@ -1571,6 +1571,26 @@ rows on the benchmark ports. Exit evidence: a square root in a hot loop
 costing its one instruction on every target with a float unit, n-body
 measured in instructions and cycles against the item's base on x86-64
 and arm64, and no other combination over its own.
+
+Done: `compiler.square_root` (D3195) is one float operation that every
+backend selects as its unit's instruction, refused as L0698 where there
+is none, and `core/math`'s `sqrt` uses it. At `speed` a routine whose
+address is taken is copied (D3196), and a call of a routine that only
+forwards is a call of the routine it forwards to (D3197), so `math.sqrt`
+of an `f64` in a loop is the instruction. n-body at `speed` against the
+item's base: 27.2% fewer cycles and 15.7% fewer instructions on x86-64
+(EPYC 7302), 36.3% fewer cycles and 16.9% fewer instructions on a
+Cortex-X925 core, 19.8% fewer instructions on RV64 under QEMU, and 3.2%
+to 9.9% fewer instructions at `size`; k-nucleotide 1.4% to 7.0% fewer
+instructions. No other workload moved past its noise: at most 0.16% more
+instructions, and x86-64's thread switches 1.3% more cycles on the same
+instructions, inside their 2.9% spread. Cortex-M's `sqrt_f64` is a
+frameless `vsqrt` and its return, still called, since firmware copies
+nothing (D339). Fixed on the way: a copy of a compiler-made thunk gave
+its unnamed parameter a debugger alias with no declaration, which the
+verifier refused; the debugger programs that kept their calls because
+D339 never copied a routine whose address is taken now call through
+function values. `SR-2092` is completed and deleted.
 
 ### R16.47 — The inliner's weights from measurement
 

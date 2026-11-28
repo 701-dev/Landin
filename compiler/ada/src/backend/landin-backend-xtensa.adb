@@ -3737,6 +3737,11 @@ package body Landin.Backend.Xtensa is
             case Op is
                when Landin.IR.Assembly =>
                   Assembly_Block (Value);
+               when Landin.IR.Square_Root =>
+                  --  D3195: Xtensa's float unit has no square root, and
+                  --  checking refuses the builtin here.
+                  raise Compiler_Defect
+                    with "a square root on Xtensa, which has none";
                when Landin.IR.Number =>
                   declare
                      Bits : constant Landin.Targets.Bit_Width :=
@@ -6015,6 +6020,7 @@ package body Landin.Backend.Xtensa is
                         | Landin.IR.Evidence_Parent
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
+                        | Landin.IR.Square_Root
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address
                         | Landin.IR.Place_Address | Landin.IR.Slice_Address

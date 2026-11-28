@@ -28261,6 +28261,98 @@ package body Landin.Stages.Checking is
                   end;
                end if;
 
+               --  D3195: the float unit's square root of one `f32` or
+               --  `f64`, given back in the operand's type, on a target
+               --  whose unit has the instruction at that width.
+               if Landin.Configuration.Square_Root_Call
+                 (Spellings.all, Of_Tree, Node)
+               then
+                  if Syn.Argument_Count (Of_Tree, Node) /= 1 then
+                     Bad.Report
+                       (Item    => Bad.Call_Argument_Match,
+                        Source  => Syn.Source_Of (Of_Tree),
+                        Where   => Syn.Where (Of_Tree, Node),
+                        Message => "this call gives "
+                                   & Counted (Syn.Argument_Count
+                                                (Of_Tree, Node),
+                                              "argument")
+                                   & " and compiler.square_root takes one",
+                        Note    => "D3195: compiler.square_root takes one"
+                                   & " argument, the float whose root it"
+                                   & " gives",
+                        Related => Syn.Origin
+                          (Of_Tree, Syn.Callee_Of (Of_Tree, Node)),
+                        Because => "this builtin",
+                        Into    => Found);
+                     return Kept (Ty.Ill_Typed);
+                  elsif Syn.Recovery_Of (Of_Tree, Node) /= Syn.No_Node then
+                     Bad.Report
+                       (Item    => Bad.Error_Contract_Violated,
+                        Source  => Syn.Source_Of (Of_Tree),
+                        Where   => Syn.Where
+                          (Of_Tree, Syn.Recovery_Of (Of_Tree, Node)),
+                        Message => "this call cannot fail, so it has no"
+                                   & " error for `else` to handle",
+                        Note    => "[1030]: call-site `else` handles"
+                                   & " only the declared error channel",
+                        Related => Syn.Origin (Of_Tree, Node),
+                        Because => "the root of a negative number is a"
+                                   & " NaN, not an error",
+                        Into    => Found);
+                     return Kept (Ty.Ill_Typed);
+                  end if;
+                  declare
+                     Value : constant Syn.Node_Id :=
+                       Syn.Nth_Argument (Of_Tree, Node, 1);
+                     Got : constant Ty.Type_Kind :=
+                       Synthesise (Of_Tree, Value);
+                     Board : constant Landin.Targets.Firmware.Profile :=
+                       Landin.Configuration.Profile
+                         (Configurations (Context).all);
+                  begin
+                     if Got = Ty.Ill_Typed then
+                        return Kept (Ty.Ill_Typed);
+                     elsif Got not in Ty.Float_Name then
+                        Bad.Report
+                          (Item    => Bad.Type_Mismatch,
+                           Source  => Syn.Source_Of (Of_Tree),
+                           Where   => Syn.Where (Of_Tree, Value),
+                           Message => "compiler.square_root takes an f32"
+                                      & " or an f64",
+                           Note    => "D3195: convert an integer first, as"
+                                      & " in compiler.square_root(f64(n))",
+                           Related => Syn.Origin
+                             (Of_Tree, Syn.Callee_Of (Of_Tree, Node)),
+                           Because => "this builtin",
+                           Into    => Found);
+                        Landin.Checking.Refuse (Types.all, Of_Tree, Node);
+                        return Kept (Ty.Ill_Typed);
+                     elsif not Landin.Targets.Capabilities.Square_Root
+                       (Facts, Level (Context), Board.Float,
+                        Ty.Storage_Size (Got, Facts))
+                     then
+                        Bad.Report
+                          (Item    => Bad.Square_Root_Unavailable,
+                           Source  => Syn.Source_Of (Of_Tree),
+                           Where   => Syn.Where (Of_Tree, Node),
+                           Message => Landin.Targets.Name (Facts)
+                                      & " has no square root instruction"
+                                      & " for an "
+                                      & (if Got = Ty.F32 then "f32"
+                                         else "f64")
+                                      & ", so it has no"
+                                      & " compiler.square_root for one",
+                           Note    => "D3195: call math.sqrt from core/math,"
+                                      & " which gives the root on every"
+                                      & " target and computes it where the"
+                                      & " float unit cannot",
+                           Into    => Found);
+                        Landin.Checking.Refuse (Types.all, Of_Tree, Node);
+                        return Kept (Ty.Ill_Typed);
+                     end if;
+                     return Kept (Got);
+                  end;
+               end if;
                declare
                   use all type Landin.Memory.Operation;
                   use type Landin.Memory.Ordering;

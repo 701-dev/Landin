@@ -6698,6 +6698,12 @@ package body Landin.Backend.RiscV is
                      Immediate ("x5", Pattern (Alignment));
                      Store_Value (Value);
                   end;
+               when Landin.IR.Square_Root =>
+                  --  D3195: F's and D's square root, IEEE 754's, which
+                  --  checking admits only at a level with the extension.
+                  FP_Load (1, "16");
+                  Emit ("fsqrt." & FP (Kind (Value)) & " f16, f16, rne");
+                  FP_Save;
                when Landin.IR.Negation | Landin.IR.Complement |
                  Landin.IR.Logical_Not =>
                   Load_Value (Operand (1));
@@ -8295,6 +8301,7 @@ package body Landin.Backend.RiscV is
                         | Landin.IR.Evidence_Parent
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
+                        | Landin.IR.Square_Root
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address
                         | Landin.IR.Place_Address | Landin.IR.Slice_Address

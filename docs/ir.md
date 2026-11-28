@@ -515,15 +515,19 @@ named after the declared routine it reaches, where there is one, carries
 its conformance's source
 position, and is filled after every declared routine, in the order it was
 made. Specialization that proves such an entry's table calls the routine
-directly; an evidence entry exposes its address, so it is not inlined.
+directly. A routine an evidence entry names keeps its body for the table,
+and a direct call of it is still copied, as any other is (D3196).
 
 At `--optimize speed`, `Landin.IR.Inlining` then replaces a direct call
-to a small routine with a copy of its body (D339). The routine must have a
-body, no exposed address, the ordinary convention and Landin's own
-transport, and weigh no more than a fixed bound of those weighted
+to a small routine with a copy of its body (D339). First, a call of a
+routine that only hands its parameters on to one other routine and returns
+what that returns, as a generic routine's instance often does, becomes a
+call of that other routine (D3197). The routine must have a body, the
+ordinary convention and Landin's own transport, and weigh no more than a fixed bound of those weighted
 operations, where a load or store of a scalar slot nothing addresses
 weighs nothing, since allocation keeps such a slot in a register, unless
-the routine holds a loop (D2100).
+the routine holds a loop (D2100). Its address may be taken: the routine
+keeps its body for whatever reaches it by address (D3196).
 The copy's own calls stay calls. A caller
 grows by at most the larger of a fixed floor and its own weight, and calls
 inside loops are copied first. The call's block ends by storing each argument into the copy of its

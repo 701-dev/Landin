@@ -1,0 +1,9 @@
+class: negative
+summary: D3195 Cortex-M0 has no square root instruction, so compiler.square_root is refused there, the refusal naming core/math's sqrt, which computes the root on every target
+program: main.ldn
+root: ../../../../..
+args: --target=cortex-m0
+expect: expected.txt
+codes: L0698
+constructs: 1560
+targets: cortex-m0
