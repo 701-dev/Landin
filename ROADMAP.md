@@ -1594,15 +1594,15 @@ function values. `SR-2092` is completed and deleted.
 
 ### R16.47 — The inliner's weights from measurement
 
-Status: active
+Status: complete
 Depends on: R16.10
 
-Two rows wait on `Landin.IR.Inlining`'s weights. SR-1654: D2100 never
+Two rows wait on `Landin.IR.Inlining`'s weights. `SR-1654`: D2100 never
 copies a routine with a loop, which avoids fannkuch-redux's 3% to 7%
 more cycles from `reverse_prefix` and gives up fasta's 12% fewer from
 `select_symbol` and `make_cumulative`; k-nucleotide's loop over
 `core/map`'s `at` and spectral-norm's looping products meet the same
-rule. SR-1739: the size profile keeps a routine that only forwards to
+rule. `SR-1739`: the size profile keeps a routine that only forwards to
 another as a call, which cost every hosted Linux image about 200 bytes
 after R21.20 and about 300 more above x86-64-v1 after R21.70. Scheduled
 by Q-471's answer. Exit evidence: the size profile copying a forwarding
@@ -1611,6 +1611,27 @@ rule that tells fannkuch-redux's case from fasta's by trip count or
 nesting, fasta, fannkuch-redux, k-nucleotide and spectral-norm measured
 in cycles on x86-64 and arm64 against the item's base; and no other
 combination over its own.
+
+Done: `SR-1654`'s two cases were not cases of a rule. Copying fasta's
+`select_symbol` lost because the copy read its slice through the address
+slot lowering kept, so the slice stayed in memory and its loop reloaded
+and range-checked it on every pass; a copy now reads the slot itself and
+drops the address it no longer takes (D3215), and a copied parameter's
+debugger alias is described by the pieces of the split slot (D3217,
+DWARF and CodeView, with a GDB and LLDB stop in `registers.ldn`). With
+that, a routine with a loop is weighed as one without (D3216): against
+R16.46 at `speed`, fasta runs 15.6% fewer cycles on x86-64 (EPYC 7302)
+and 5.5% on a Cortex-X925, fannkuch-redux 4.8% and 7.4%, mandelbrot
+3.8% and 2.4%, regex-redux 3.3% fewer on arm64 and k-nucleotide 3.0%
+fewer on x86-64; spectral-norm's nested products are copied and run as
+before. No workload runs more cycles past its noise; x86-64's
+regex-redux, at 2.3% fewer instructions, has a median up to 2.4% above
+its base's and the same least cycles. At `size` D3197's retargeting
+runs alone, and a forwarder may return nothing (D3218): hosted Linux
+images lose 100 to 240 bytes, binary-trees 102 on x86-64, about half the
+growth R21.20 declared; `hosted/heap`'s `release_pages`, which handles
+its unmap's failure and so forwards nothing, stays a call. The batch's gate records the baselines. `SR-1654`
+and `SR-1739` are completed and deleted.
 
 ### The continuous items
 

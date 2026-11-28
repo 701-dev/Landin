@@ -31,7 +31,7 @@ The current path is:
 checked source
     -> lowering -> verified IR
     -> evidence specialization -> verified IR
-    -> inlining, at speed -> verified IR
+    -> inlining at speed, forwarders' calls at size -> verified IR
     -> scalar replacement and simplification -> verified IR
     -> if-conversion -> verified IR
     -> in-place parameter reads -> verified IR
@@ -522,18 +522,22 @@ At `--optimize speed`, `Landin.IR.Inlining` then replaces a direct call
 to a small routine with a copy of its body (D339). First, a call of a
 routine that only hands its parameters on to one other routine and returns
 what that returns, as a generic routine's instance often does, becomes a
-call of that other routine (D3197). The routine must have a body, the
+call of that other routine (D3197); at `--optimize size` that is all the
+pass does, and a forwarder no call reaches is not emitted (D3218). The routine must have a body, the
 ordinary convention and Landin's own transport, and weigh no more than a fixed bound of those weighted
 operations, where a load or store of a scalar slot nothing addresses
-weighs nothing, since allocation keeps such a slot in a register, unless
-the routine holds a loop (D2100). Its address may be taken: the routine
+weighs nothing, since allocation keeps such a slot in a register, a loop
+or not (D2100, D3216). Its address may be taken: the routine
 keeps its body for whatever reaches it by address (D3196).
 The copy's own calls stay calls. A caller
 grows by at most the larger of a fixed floor and its own weight, and calls
 inside loops are copied first. The call's block ends by storing each argument into the copy of its
 parameter, copying or clearing a by-value aggregate as the routine's entry
 would, or reading it where the caller keeps it when the routine only reads
-it and nothing can write that storage while the copy runs. A parameter the
+it and nothing can write that storage while the copy runs: in the slot
+itself when the caller kept only that whole slot's address for the call,
+dropping the address it no longer takes, so scalar replacement can split
+the slot (D3215) and describes the copied parameter by its pieces (D3217). A parameter the
 caller passes as a constant is read as that constant, which is what lets
 simplification fold the copy. The copy's blocks come next in the item, its
 one return last, and the rest of the caller's block after them; values that

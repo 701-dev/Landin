@@ -19832,7 +19832,8 @@ and no assembly block, every aggregate it is passed or returns has a
 nominal shape, and it weighs at most 64 of D211's weighted operations as
 lowering made it, counted since D2100 as the routine will run. The copy's own calls stay calls: one level. A routine
 grows by at most the larger of 512 and its own weight; calls inside loops
-are copied first, then the lightest. `none` and `size` copy nothing, and
+are copied first, then the lightest. `none` and `size` copy nothing (at
+`size` D3218 makes a forwarder's call a call of what it forwards to), and
 neither does Cortex-M0, whose backend does not read the objective. One
 pass measures every routine and one copies, so the work is linear but for
 ordering each caller's calls.
@@ -19844,7 +19845,9 @@ routine's entry would have done it. When the routine only reads the
 aggregate and nothing could write the caller's storage while the copy runs
 (no `addr` of it is kept, no slice is over it, and no address of it reaches
 a parameter that may escape), the copy reads it where the caller keeps it,
-as `Landin.IR.In_Place` would have the routine read it. A parameter given a
+as `Landin.IR.In_Place` would have the routine read it, and since D3215 in
+the slot itself when the caller kept only that whole slot's address for
+the call. A parameter given a
 constant is read as that constant. Each `return` copies a stored result to
 the storage the call named, as the routine's way out does, and goes on with
 the rest of the caller's block; the caller's values that crossed the call
@@ -19874,7 +19877,8 @@ variables as it would across a call; a backtrace has both frames; a
 breakpoint on one of the routine's lines can stop in a copy, and a step
 enters and leaves one as it would a call. The routine's own out-of-line
 description is unchanged, and at `none` and `size`, where nothing is
-copied, so is every debugger session.
+copied, so is every debugger session, but that at `size` a forwarder's
+frame is not shown (D3218).
 
 **The alternatives:** copying at `size`, which grows the code an objective
 asked to keep small, for gains measured at speed, and would change the size
@@ -28692,7 +28696,8 @@ storage (no address is taken of it, nothing copies, clears or writes it in
 place) weighs nothing, for the bound and for the caller's growth budget
 alike; every other operation weighs what D211 says. A routine whose blocks
 hold a cycle is weighed as before, every operation at D211's weight, which
-is the measure D339's bound was chosen on. The heap's `align_up` now
+is the measure D339's bound was chosen on, until D3216 weighs it the same
+way. The heap's `align_up` now
 carries the mask itself, its division in `align_any`, and is copied where
 it is called at `speed`; `host_alloc` keeps the mask on its own path,
 since `size` copies no call and the call cost binary-trees 2.5% of its
@@ -28787,9 +28792,110 @@ would not be.
 which needs an inline site inside another and nested inlined frames in
 DWARF and CodeView, for what retargeting gives without them; and doing
 the same at `size`, where a forwarder's call is the size profile's to
-decide.
+decide, which D3218 decided.
 
 **Pinned by** `ir opt/a forwarder's caller calls what it forwards to`.
+
+### D3215 — A copy reads a slice in the slot its caller kept the address of
+
+**The tour said** nothing. D339 lets a copy read a by-value aggregate
+where its caller keeps it. When lowering had kept the argument's address
+in an address slot, as it does for a slice parameter handed on to another
+routine, the copy read through that slot, so the slot it pointed at had
+its address taken, scalar replacement left it whole, and a copied loop
+loaded the slice's pointer and length again on every pass with its range
+check: copying fasta's `select_symbol` into its caller's loop ran 13% more
+instructions than the call.
+
+**Chosen:** when every address stored to that address slot is the address
+of one whole frame slot, no part of one, the copy reads that slot itself.
+An address slot every load of which a copy dropped this way is then read
+by nothing: its stores, and the addresses only they took, are dropped too,
+so the slot's address is taken nowhere and simplification splits it into
+scalars, as it does the routine's own parameter.
+
+**The alternatives:** reading through the address slot and teaching
+hoisting to move loads through an address out of a loop, which needs
+proof that nothing in the loop writes there; and copying the slice into
+a fresh slot of the copy's own, which is what the call did.
+
+**Pinned by** `ir opt/inlined copies read slices where they are kept`.
+
+### D3216 — D339 weighs a routine with a loop as one without
+
+**The tour said** nothing. D2100 weighed a routine whose blocks hold a
+cycle as lowering made it, since copying fannkuch-redux's `reverse_prefix`
+into its caller's loop had cost cycles; fasta's `select_symbol` and
+`make_cumulative`, k-nucleotide's map probe and spectral-norm's products
+stayed calls by the same rule.
+
+**Chosen:** every routine is weighed by D2100's count, a load or store of a
+scalar slot nothing names as storage weighing nothing, whether or not its
+blocks hold a cycle. Measured against D3197's compiler at `speed`, with D3215:
+fannkuch-redux runs 14% fewer instructions and 7.3% fewer cycles on a
+Cortex-X925, fasta 14% fewer instructions and 5.5% fewer cycles,
+regex-redux 3.3% and mandelbrot 2.4% fewer cycles; on x86-64 (EPYC
+7302) fasta 15.6% fewer cycles, fannkuch-redux 4.8%, mandelbrot 3.8% and
+k-nucleotide 3.0%. No workload runs more cycles beyond its noise:
+x86-64's regex-redux, at 2.3% fewer instructions, has a median 1.3% to
+2.4% above its base's and the same least cycles.
+
+**The alternatives:** a rule by trip count or nesting, asked for to tell fannkuch-redux's case from fasta's. Measured, the two were not
+cases of a rule: copying `reverse_prefix` now gains on both machines, and
+fasta's copy lost only because it read its slice through an address
+(D3215); with that fixed both gain, and no loop measured lost. Keeping
+D2100's rule for nested loops alone was declined too: spectral-norm's
+nested products are copied and run as before.
+
+**Pinned by** `ir opt/inlined copies read slices where they are kept` and
+`compiler/tests/measure/baselines/`.
+
+### D3217 — A copied parameter read in a split slot is described by its pieces
+
+**The tour said** nothing. A source alias bars scalar replacement from
+splitting the slot it names, since a debugger describes the alias through
+that storage. D3215's copies name the slot their slice parameter is read
+in, so the alias D339 gives the copied parameter would keep the slot
+whole and undo D3215.
+
+**Chosen:** at `speed` a copied parameter's alias that names a whole
+slot, no field and no path, does not bar the slot; when it is split, DWARF
+and CodeView describe the alias by the slot's pieces, as they describe a
+split variable: each piece's location, available where it is written,
+within the alias's scope and after its site.
+
+**The alternatives:** dropping the copied parameter's alias, which leaves
+a debugger stopped in the copy unable to show the parameter; and keeping
+the slot whole for the debugger's sake, which is D3215 undone.
+
+**Pinned by** `ir opt/inlined copies read slices where they are kept` and
+the GDB sessions of `debugging/registers.ldn`.
+
+### D3218 — At size a forwarder's call is a call of the routine it forwards to
+
+**The tour said** nothing. At `size` nothing was copied, so a routine that
+only calls another and returns cost a frame and a call: the
+per-system helpers in `hosted/heap` and `hosted/thread/lock` grew every
+hosted Linux image by about 200 bytes.
+
+**Chosen:** at `size` on a hosted target, D3197's retargeting runs and
+nothing else of D339: a direct call of a forwarder becomes a call of the
+routine it forwards to, and a forwarder no call reaches is not emitted. A
+forwarder may now also return nothing after a call that returns nothing,
+at `speed` too, as `hosted/thread/lock`'s `wake_one` and `sleep_while` do.
+Hosted Linux images at `size` lose 100 to 240 bytes of text: binary-trees
+102 on x86-64, 156 on arm64 and 180 on RV64. At `size` a debugger stops in
+the routine that does the work, called from the caller's line, without the
+forwarder's frame.
+
+**The alternatives:** copying a forwarder into each caller, which at
+`size` makes the same code with a copy's debugger description; making the
+library's per-system helpers the system calls themselves, which puts each system's call in the portable module; and
+firmware too, whose debugger contract has no such frames to drop and
+whose images D339 leaves alone.
+
+**Pinned by** `ir opt/a forwarder's caller calls what it forwards to` and
+`compiler/tests/measure/baselines/`.
 
 ### D1767 — Cortex-M makes a word constant where an operation reads it
 

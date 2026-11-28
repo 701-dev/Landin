@@ -35,12 +35,34 @@ inline_outer: (start: i32) -> (result: i32) =
     result = inline_leaf(first) - first
 end inline_outer
 
+--  D339 copies `slice_count`, a loop, into `slice_outer`'s loop (D3216).
+--  The copy reads the slice in `slice_outer`'s own slot, which is split
+--  into registers (D3215), and the stop inside the copy reads `values`
+--  from those pieces (D3217).
+slice_count: (values: []i32, limit: i32) -> (n: i32) =
+    n = 0
+    first: usize = 0
+    for at in first..<lenof values do
+        if values[at] < limit then inc n end if
+    end for
+end slice_count
+
+slice_outer: (values: []i32) -> (total: i32) =
+    total = 0
+    first: usize = 0
+    for k in first..<lenof values do
+        total += slice_count(values, values[k])
+    end for
+end slice_outer
+
 --  Through function values: D339 copies no call made through one, so the
---  three routines called here keep their own frames and the stops above
---  stay where they were.
+--  routines called here keep their own frames and the stops above stay
+--  where they were.
 public main: () -> (code: i32) =
     pick := register_pick
     inner := register_inner
     outer := inline_outer
-    code = pick(40) + outer(1) - inner(1)
+    slices := slice_outer
+    numbers: [3]i32 = [5, 1, 3]
+    code = pick(40) + outer(1) - inner(1) + slices(numbers[0..<3]) - 3
 end main

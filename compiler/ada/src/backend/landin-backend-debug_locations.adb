@@ -778,9 +778,10 @@ package body Landin.Backend.Debug_Locations is
       Meanings : Landin.Resolution.Table;
       Info : Landin.Debugging.Information;
       Item : Item_Id;
-      Slot, Piece : Slot_Id) return Flags.Vector
+      Slot, Piece : Slot_Id;
+      Alias_Index : Natural := 0) return Flags.Vector
    is (Analyze (Work, Of_Unit, Meanings, Info, Item, Piece, False,
-                Named => Slot));
+                Alias_Index => Alias_Index, Named => Slot));
 
    function Available_Alias
      (Work : in out Analysis;

@@ -321,13 +321,22 @@ package body Landin.IR.Scalar_Replacement is
               .Parameter := True;
          end loop;
          Bar (Held.Returns_To);
-         --  A source alias is described through its storage.
+         --  A source alias is described through its storage, except that
+         --  at speed a copied parameter read in place, which names a whole
+         --  slot, is described by that slot's pieces when it is split
+         --  (D3217).
          for A in 1 .. Held.Aliases.Count loop
             declare
-               Place : constant Storage :=
-                 Into.Aliases.Element (Held.Aliases.First + A).Info.Place;
+               Alias : constant Stored_Source_Alias :=
+                 Into.Aliases.Element (Held.Aliases.First + A);
+               Place : constant Storage := Alias.Info.Place;
             begin
-               if Place.Kind = Frame_Slot then
+               if Place.Kind = Frame_Slot
+                 and then not (Objective = Landin.Optimization.Speed
+                               and then Alias.Parameter /= No_Slot
+                               and then Alias.Info.Field = 0
+                               and then Alias.Path.Count = 0)
+               then
                   Bar (Place.Slot);
                end if;
             end;

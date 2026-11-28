@@ -990,6 +990,11 @@ package body Landin.Backend.Dwarf is
             US.Append (Locations, HT & ".quad 0,0" & LF);
          end Location_List;
 
+         --  A variable scalar replacement split, or a source alias that
+         --  names such a slot whole, lives in its pieces.
+         procedure Pieces
+           (Slot : Slot_Id; Loc : String; Alias_Index : Natural := 0);
+
          procedure Alias_Variables
            (Indices : Index_Vectors.Vector; Site : Natural);
          procedure Alias_Variables
@@ -1124,9 +1129,14 @@ package body Landin.Backend.Dwarf is
                   end if;
                   Put (HT & ".long " & Loc
                     & (if Mach_O then "-" & Prefix & "debug_loc" else ""));
-                  Location_List
-                    (Loc, Expr, Debug_Locations.Available_Alias
-                       (Availability, Of_Unit, Meanings, Info, Item, Index));
+                  if Alias_Names_Pieces (Of_Unit, Item, Index) then
+                     Pieces (Alias.Place.Slot, Loc, Index);
+                  else
+                     Location_List
+                       (Loc, Expr, Debug_Locations.Available_Alias
+                          (Availability, Of_Unit, Meanings, Info, Item,
+                           Index));
+                  end if;
                end;
             end loop;
          end Alias_Variables;
@@ -1135,8 +1145,8 @@ package body Landin.Backend.Dwarf is
          --  piece's location and DW_OP_piece with its size, in address
          --  order, any padding an empty piece.  It is available where every
          --  piece is, and has no location if one piece has none.
-         procedure Pieces (Slot : Slot_Id; Loc : String);
-         procedure Pieces (Slot : Slot_Id; Loc : String) is
+         procedure Pieces
+           (Slot : Slot_Id; Loc : String; Alias_Index : Natural := 0) is
             Count : constant Positive :=
               Positive (Slot_Part_Count (Of_Unit, Item, Slot));
             First : constant Slot_Id := First_Piece (Of_Unit, Item, Slot);
@@ -1203,7 +1213,7 @@ package body Landin.Backend.Dwarf is
                      Here : Debug_Locations.Flags.Vector :=
                        Debug_Locations.Available_Piece
                          (Availability, Of_Unit, Meanings, Info, Item,
-                          Slot, Held);
+                          Slot, Held, Alias_Index);
                      --  An overwriter describes one piece, not the whole.
                      Overwriter : Value_Id := No_Value;
                   begin
