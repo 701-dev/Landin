@@ -4421,6 +4421,9 @@
         }
       }
     },
+    "runtime/math-width-facts": {
+      "mode": "execute"
+    },
     "runtime/measure-fibre-switches": {
       "codes": [
         "L0015"

@@ -3488,7 +3488,9 @@ order and argument. R22.74's distributions stand on them. SR-1897's
 `math.log_gamma` below -2, on which the incomplete gamma and beta
 stand, and SR-1948's facts of a width, which generic code over
 `math.floating` cannot name, are scheduled here by the register sweep of
-2026-11-26.
+2026-11-26. [Q-497](roadmap/questions/Q-497.md) asks whether
+`core/math` may port Boost.Math's routines under the Boost Software
+License.
 
 Leaves out: elliptic integrals and functions, hypergeometric and Airy
 functions, the zeta function, spherical harmonics, and complex arguments.

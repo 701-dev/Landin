@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/math's width facts are each format's own at f32 and f64, generic code reaching them through the type parameter, and from_f64 rounds once, overflowing to an infinity where a conversion would refuse
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0170, 0290

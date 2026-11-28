@@ -77,6 +77,7 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-411 — Does a C program on Windows get a way to establish the argument root?](questions/Q-411.md) | D2269 stands, no initializer on Windows, and `abi/r440-native-renamed-main` names no Windows target. | nothing; a Windows arm of the fixture would follow option 2. |
+| [Q-497 — May `core/math` port Boost.Math's special functions under the Boost Software License?](questions/Q-497.md) | option 1: R22.12's routines port Boost.Math where it has the method, with its notice preserved in the source and named in `LICENSE`, and place no condition on a program. | nothing; option 2 would replace the ported routines before a release names them. |
 
 Answered:
 

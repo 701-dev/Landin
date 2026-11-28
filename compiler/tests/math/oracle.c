@@ -362,7 +362,7 @@ done:
     mpc_clear(z);
 }
 
-/* The special functions R22.12 added: digamma and the exponential
+/* The special functions: digamma and the exponential
    integral from MPFR, correctly rounded; the others from Arb, the ball
    arithmetic FLINT holds, since MPFR has none of them for a real order
    or two parameters.  Each input is exact, a ball of radius zero, and a
