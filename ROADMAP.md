@@ -4587,7 +4587,7 @@ Landed in batch-2b, with R22.46, on gate 46095134976 and boards
 
 ### R22.40 — Character encodings
 
-Status: planned
+Status: active
 Depends on: R22.30, R21.10
 
 Conversions between `utf8`, `utf16` and the legacy encodings from
