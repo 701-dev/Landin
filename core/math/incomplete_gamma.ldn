@@ -839,6 +839,15 @@ end igamma_inverse_guess
 --  narrows; a step that leaves it bisects it instead, geometrically
 --  while it is wide.
 igamma_inverse: (a: f64, p_0: f64, invert_0: bool) -> (result: f64) =
+    --  Where the root is below e^-600, P(a, x) is x^a / Γ(a + 1) to an
+    --  f64's precision, so x is exp((log P + log Γ(a + 1)) / a), which
+    --  rounds to a subnormal or to 0 where the iteration's P could not.
+    log_p := if invert_0 then log1p_f64(-p_0) else log_f64(p_0) end if
+    tiny := (log_p + log_gamma_f64(a + 1.0)) / a
+    if tiny < -600.0 then
+        result = exp_f64(tiny)
+        return
+    end if
     guess := if invert_0 then igamma_inverse_guess(a, 1.0 - p_0, p_0)
              else igamma_inverse_guess(a, p_0, 1.0 - p_0) end if
     mut p: f64 = p_0
