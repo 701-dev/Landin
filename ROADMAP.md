@@ -1574,7 +1574,7 @@ and arm64, and no other combination over its own.
 
 ### R16.47 — The inliner's weights from measurement
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Two rows wait on `Landin.IR.Inlining`'s weights. SR-1654: D2100 never
