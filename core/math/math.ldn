@@ -634,24 +634,50 @@ public log_beta: (item: type is floating, a: item, b: item) -> (result: item) =
 end log_beta
 
 --- The regularized lower incomplete gamma function P(a, x), the integral
---- of t^(a-1) e^-t from 0 to `x` over Γ(a), for positive `a` and `x` not
---- below zero.
+--- of t^(a-1) e^-t from 0 to `x` over Γ(a), for positive finite `a` and
+--- `x` not below zero: 0 at `x` = 0 and 1 at `x` = infinity, NaN for any
+--- other `a` or `x`.  Its error grows with |a - x|, as the function's
+--- sensitivity to `x` does: measured against Arb on 9,300 inputs, `a`
+--- from 2^-30 to 500 and `x` from 2^-40 to 600, within 5.9 ulp at f64
+--- where |a - x| < 1, 8.7 where it is below 100 and 16 below 1000, and
+--- within 1.7 ulp where `a` and `x` both lie in [100, 120] or [400,
+--- 440]; correctly rounded at f32 on 4,000.  Boost.Math's method, ported:
+--- a series, a continued fraction, finite sums and Temme's uniform
+--- expansion, chosen by `a` and `x`, on its Lanczos approximation.
 public gamma_lower: (item: type is floating, a: item, x: item) -> (result: item) =
     result = item.from_f64(gamma_lower_f64(item.to_f64(a), item.to_f64(x)))
 end gamma_lower
 
 --- The regularized upper incomplete gamma function Q(a, x) = 1 - P(a, x),
---- accurate where it is small.
+--- accurate where it is small: 1 at `x` = 0 and 0 at `x` = infinity, NaN
+--- where `gamma_lower` is.  Its error grows with |a - x|: measured against
+--- Arb on 10,000 inputs, `a` from 2^-30 to 10^4 and `x` from 2^-40 to
+--- 11,000, within 9.3 ulp at f64 where |a - x| < 1, 7.8 where it is below
+--- 100 and 30 below 10^4, and within 2.8 ulp where `a` and `x` both lie
+--- in [1000, 1100] or [10^4, 10300]; correctly rounded at f32 on 4,000.
+--- The method is `gamma_lower`'s.
 public gamma_upper: (item: type is floating, a: item, x: item) -> (result: item) =
     result = item.from_f64(gamma_upper_f64(item.to_f64(a), item.to_f64(x)))
 end gamma_upper
 
---- The `x` at which `gamma_lower(a, x)` is `p`.
+--- The `x` at which `gamma_lower(a, x)` is `p`, for positive finite `a`
+--- and `p` in [0, 1]: 0 at `p` = 0 and infinity at 1, NaN for any other
+--- `a` or `p`.  Its error grows as `a` falls below 1, the root moving as
+--- p^(1/a): measured against Arb on 720 inputs, `a` from 2^-20 to 256
+--- and `p` over (0, 1), within 1.9 ulp at f64 for `a` from 10, 5.9 from
+--- 1, 18 from 0.1 and 760 below; correctly rounded at f32 on 360.
+--- DiDonato and Morris's first guess refined by Halley's method on
+--- `gamma_lower`, as Boost.Math does.
 public gamma_lower_inverse: (item: type is floating, a: item, p: item) -> (result: item) =
     result = item.from_f64(gamma_lower_inverse_f64(item.to_f64(a), item.to_f64(p)))
 end gamma_lower_inverse
 
---- The `x` at which `gamma_upper(a, x)` is `q`.
+--- The `x` at which `gamma_upper(a, x)` is `q`: infinity at `q` = 0 and
+--- 0 at 1, NaN where `gamma_lower_inverse` is.  Measured against Arb on
+--- 720 inputs, `a` from 2^-20 to 8192 and `q` over (0, 1), within 2.3
+--- ulp at f64 for `a` from 10, 6.4 from 1, 27 from 0.1 and 980 below;
+--- correctly rounded at f32 on 360.  The method is
+--- `gamma_lower_inverse`'s.
 public gamma_upper_inverse: (item: type is floating, a: item, q: item) -> (result: item) =
     result = item.from_f64(gamma_upper_inverse_f64(item.to_f64(a), item.to_f64(q)))
 end gamma_upper_inverse
