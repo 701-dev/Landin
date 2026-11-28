@@ -3476,7 +3476,7 @@ Filed: `SR-1948`, generic float code naming no width's facts, and
 
 ### R22.12 — Special functions
 
-Status: planned
+Status: active
 Depends on: R22.10
 
 The functions statistics, physics and engineering reach for after the
