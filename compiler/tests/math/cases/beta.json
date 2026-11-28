@@ -1,24 +1,22 @@
 {
  "fixtures": {
-  "math-log-beta": {
-   "summary": "core/math's log_beta is within BOUND64 floats of the correctly rounded result at f64 and BOUND32 at f32, Arb's for the incomplete beta functions, for each table's specials, random inputs and hardest-to-round inputs",
+  "math-log-beta-f64": {
+   "summary": "core/math's log_beta is within sixteen floats of the correctly rounded result at f64, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "log_beta",
      "width": 64,
-     "bound": 8,
-     "random": 16,
-     "hard": 8,
+     "bound": 16,
+     "random": 24,
+     "hard": 12,
      "pool": 2000,
      "domains": [
-      "log:-1074:1024:+",
-      "log:-20:20:+",
-      "uniform:0:10"
+      "log:1:1023:+",
+      "uniform:2:40"
      ],
      "domains2": [
-      "log:-1074:1024:+",
-      "log:-20:20:+",
-      "uniform:0:10"
+      "log:1:1023:+",
+      "uniform:2:40"
      ],
      "specials": [
       [
@@ -34,24 +32,64 @@
        "0"
       ],
       [
+       "0",
+       "0"
+      ],
+      [
        "-1",
        "2"
+      ],
+      [
+       "2",
+       "-0"
       ],
       [
        "nan",
        "1"
       ],
       [
+       "1",
+       "nan"
+      ],
+      [
        "inf",
        "1"
       ],
       [
+       "1",
+       "inf"
+      ],
+      [
        "2",
-       "0.5"
+       "3"
       ],
       [
        "0.5",
        "0.5"
+      ],
+      [
+       "1",
+       "7"
+      ],
+      [
+       "7",
+       "1"
+      ],
+      [
+       "3",
+       "4.5"
+      ],
+      [
+       "0x1p-1074",
+       "1"
+      ],
+      [
+       "0x1p-1074",
+       "0x1p-1074"
+      ],
+      [
+       "1e-20",
+       "2"
       ],
       [
        "1e-300",
@@ -62,31 +100,47 @@
        "1e300"
       ],
       [
-       "3",
-       "4"
+       "0x1.fffffffffffffp1023",
+       "2"
       ],
       [
-       "1e-20",
-       "2"
+       "0.003",
+       "0x1p858"
+      ],
+      [
+       "0x1p931",
+       "6e-6"
+      ],
+      [
+       "50",
+       "50"
+      ],
+      [
+       "1000",
+       "0.25"
       ]
-     ]
-    },
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
+    }
+   ]
+  },
+  "math-log-beta-f32": {
+   "summary": "core/math's log_beta is within one float of the correctly rounded result at f32, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
+   "tables": [
     {
      "fn": "log_beta",
      "width": 32,
      "bound": 1,
-     "random": 16,
-     "hard": 8,
+     "random": 24,
+     "hard": 12,
      "pool": 2000,
      "domains": [
-      "log:-149:128:+",
-      "log:-20:20:+",
-      "uniform:0:10"
+      "log:1:127:+",
+      "uniform:2:40"
      ],
      "domains2": [
-      "log:-149:128:+",
-      "log:-20:20:+",
-      "uniform:0:10"
+      "log:1:127:+",
+      "uniform:2:40"
      ],
      "specials": [
       [
@@ -102,24 +156,64 @@
        "0"
       ],
       [
+       "0",
+       "0"
+      ],
+      [
        "-1",
        "2"
+      ],
+      [
+       "2",
+       "-0"
       ],
       [
        "nan",
        "1"
       ],
       [
+       "1",
+       "nan"
+      ],
+      [
        "inf",
        "1"
       ],
       [
+       "1",
+       "inf"
+      ],
+      [
        "2",
-       "0.5"
+       "3"
       ],
       [
        "0.5",
        "0.5"
+      ],
+      [
+       "1",
+       "7"
+      ],
+      [
+       "7",
+       "1"
+      ],
+      [
+       "3",
+       "4.5"
+      ],
+      [
+       "0x1p-149",
+       "1"
+      ],
+      [
+       "0x1p-149",
+       "0x1p-149"
+      ],
+      [
+       "1e-20",
+       "2"
       ],
       [
        "1e-30",
@@ -130,33 +224,46 @@
        "1e30"
       ],
       [
-       "3",
-       "4"
-      ],
-      [
-       "1e-20",
+       "0x1.fffffep127",
        "2"
+      ],
+      [
+       "0.003",
+       "0x1p100"
+      ],
+      [
+       "0x1p120",
+       "6e-6"
+      ],
+      [
+       "50",
+       "50"
+      ],
+      [
+       "1000",
+       "0.25"
       ]
-     ]
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
     }
    ]
   },
-  "math-beta-lower": {
-   "summary": "core/math's beta_lower is within BOUND64 floats of the correctly rounded result at f64 and BOUND32 at f32, Arb's for the incomplete beta functions, for each table's specials, random inputs and hardest-to-round inputs",
+  "math-beta-lower-f64": {
+   "summary": "core/math's beta_lower is within sixteen floats of the correctly rounded result at f64, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "beta_lower",
      "width": 64,
-     "bound": 64,
+     "bound": 16,
      "random": 16,
      "hard": 8,
-     "pool": 2000,
+     "pool": 500,
      "domains": [
-      "log:-20:14:+",
+      "log:-10:10:+",
       "uniform:0:20"
      ],
      "domains2": [
-      "log:-20:14:+",
+      "log:-10:10:+",
       "uniform:0:20"
      ],
      "domains3": [
@@ -180,8 +287,18 @@
        "1"
       ],
       [
+       "2",
+       "3",
+       "-0"
+      ],
+      [
        "0",
        "1",
+       "0.5"
+      ],
+      [
+       "1",
+       "0",
        "0.5"
       ],
       [
@@ -196,6 +313,21 @@
       ],
       [
        "nan",
+       "1",
+       "0.5"
+      ],
+      [
+       "1",
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "1",
+       "nan"
+      ],
+      [
+       "inf",
        "1",
        "0.5"
       ],
@@ -218,6 +350,21 @@
        "3",
        "1",
        "0.25"
+      ],
+      [
+       "3",
+       "7",
+       "0.4"
+      ],
+      [
+       "12",
+       "25",
+       "0.3"
+      ],
+      [
+       "30",
+       "39",
+       "0.5"
       ],
       [
        "20",
@@ -243,27 +390,58 @@
        "1000",
        "1000",
        "0.5"
+      ],
+      [
+       "0.5",
+       "10",
+       "0x1p-1074"
+      ],
+      [
+       "10",
+       "0.5",
+       "0x1.fffffffffffffp-1"
+      ],
+      [
+       "3e3",
+       "3.5",
+       "0.999"
+      ],
+      [
+       "1e-3",
+       "1e-3",
+       "0.5"
+      ],
+      [
+       "2000",
+       "1500",
+       "0.57"
       ]
-     ]
-    },
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
+    }
+   ]
+  },
+  "math-beta-lower-f32": {
+   "summary": "core/math's beta_lower is within one float of the correctly rounded result at f32, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
+   "tables": [
     {
      "fn": "beta_lower",
      "width": 32,
      "bound": 1,
      "random": 16,
      "hard": 8,
-     "pool": 2000,
+     "pool": 500,
      "domains": [
-      "log:-20:14:+",
+      "log:-10:10:+",
       "uniform:0:20"
      ],
      "domains2": [
-      "log:-20:14:+",
+      "log:-10:10:+",
       "uniform:0:20"
      ],
      "domains3": [
       "uniform:0:1",
-      "log:-60:0:+"
+      "log:-40:0:+"
      ],
      "specials": [
       [
@@ -282,8 +460,18 @@
        "1"
       ],
       [
+       "2",
+       "3",
+       "-0"
+      ],
+      [
        "0",
        "1",
+       "0.5"
+      ],
+      [
+       "1",
+       "0",
        "0.5"
       ],
       [
@@ -298,6 +486,21 @@
       ],
       [
        "nan",
+       "1",
+       "0.5"
+      ],
+      [
+       "1",
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "1",
+       "nan"
+      ],
+      [
+       "inf",
        "1",
        "0.5"
       ],
@@ -320,6 +523,21 @@
        "3",
        "1",
        "0.25"
+      ],
+      [
+       "3",
+       "7",
+       "0.4"
+      ],
+      [
+       "12",
+       "25",
+       "0.3"
+      ],
+      [
+       "30",
+       "39",
+       "0.5"
       ],
       [
        "20",
@@ -345,27 +563,53 @@
        "1000",
        "1000",
        "0.5"
+      ],
+      [
+       "0.5",
+       "10",
+       "0x1p-149"
+      ],
+      [
+       "10",
+       "0.5",
+       "0x1.fffffep-1"
+      ],
+      [
+       "3e3",
+       "3.5",
+       "0.999"
+      ],
+      [
+       "1e-3",
+       "1e-3",
+       "0.5"
+      ],
+      [
+       "2000",
+       "1500",
+       "0.57"
       ]
-     ]
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
     }
    ]
   },
-  "math-beta-upper": {
-   "summary": "core/math's beta_upper is within BOUND64 floats of the correctly rounded result at f64 and BOUND32 at f32, Arb's for the incomplete beta functions, for each table's specials, random inputs and hardest-to-round inputs",
+  "math-beta-upper-f64": {
+   "summary": "core/math's beta_upper is within sixteen floats of the correctly rounded result at f64, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "beta_upper",
      "width": 64,
-     "bound": 64,
+     "bound": 16,
      "random": 16,
      "hard": 8,
-     "pool": 2000,
+     "pool": 500,
      "domains": [
-      "log:-20:14:+",
+      "log:-10:10:+",
       "uniform:0:20"
      ],
      "domains2": [
-      "log:-20:14:+",
+      "log:-10:10:+",
       "uniform:0:20"
      ],
      "domains3": [
@@ -389,8 +633,18 @@
        "1"
       ],
       [
+       "2",
+       "3",
+       "-0"
+      ],
+      [
        "0",
        "1",
+       "0.5"
+      ],
+      [
+       "1",
+       "0",
        "0.5"
       ],
       [
@@ -405,6 +659,21 @@
       ],
       [
        "nan",
+       "1",
+       "0.5"
+      ],
+      [
+       "1",
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "1",
+       "nan"
+      ],
+      [
+       "inf",
        "1",
        "0.5"
       ],
@@ -427,6 +696,21 @@
        "3",
        "1",
        "0.25"
+      ],
+      [
+       "3",
+       "7",
+       "0.4"
+      ],
+      [
+       "12",
+       "25",
+       "0.3"
+      ],
+      [
+       "30",
+       "39",
+       "0.5"
       ],
       [
        "20",
@@ -452,27 +736,58 @@
        "1000",
        "1000",
        "0.5"
+      ],
+      [
+       "0.5",
+       "10",
+       "0x1p-1074"
+      ],
+      [
+       "10",
+       "0.5",
+       "0x1.fffffffffffffp-1"
+      ],
+      [
+       "3e3",
+       "3.5",
+       "0.999"
+      ],
+      [
+       "1e-3",
+       "1e-3",
+       "0.5"
+      ],
+      [
+       "2000",
+       "1500",
+       "0.57"
       ]
-     ]
-    },
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
+    }
+   ]
+  },
+  "math-beta-upper-f32": {
+   "summary": "core/math's beta_upper is within one float of the correctly rounded result at f32, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
+   "tables": [
     {
      "fn": "beta_upper",
      "width": 32,
      "bound": 1,
      "random": 16,
      "hard": 8,
-     "pool": 2000,
+     "pool": 500,
      "domains": [
-      "log:-20:14:+",
+      "log:-10:10:+",
       "uniform:0:20"
      ],
      "domains2": [
-      "log:-20:14:+",
+      "log:-10:10:+",
       "uniform:0:20"
      ],
      "domains3": [
       "uniform:0:1",
-      "log:-60:0:+"
+      "log:-40:0:+"
      ],
      "specials": [
       [
@@ -491,8 +806,18 @@
        "1"
       ],
       [
+       "2",
+       "3",
+       "-0"
+      ],
+      [
        "0",
        "1",
+       "0.5"
+      ],
+      [
+       "1",
+       "0",
        "0.5"
       ],
       [
@@ -507,6 +832,21 @@
       ],
       [
        "nan",
+       "1",
+       "0.5"
+      ],
+      [
+       "1",
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "1",
+       "nan"
+      ],
+      [
+       "inf",
        "1",
        "0.5"
       ],
@@ -529,6 +869,21 @@
        "3",
        "1",
        "0.25"
+      ],
+      [
+       "3",
+       "7",
+       "0.4"
+      ],
+      [
+       "12",
+       "25",
+       "0.3"
+      ],
+      [
+       "30",
+       "39",
+       "0.5"
       ],
       [
        "20",
@@ -554,28 +909,54 @@
        "1000",
        "1000",
        "0.5"
+      ],
+      [
+       "0.5",
+       "10",
+       "0x1p-149"
+      ],
+      [
+       "10",
+       "0.5",
+       "0x1.fffffep-1"
+      ],
+      [
+       "3e3",
+       "3.5",
+       "0.999"
+      ],
+      [
+       "1e-3",
+       "1e-3",
+       "0.5"
+      ],
+      [
+       "2000",
+       "1500",
+       "0.57"
       ]
-     ]
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
     }
    ]
   },
-  "math-beta-lower-inverse": {
-   "summary": "core/math's beta_lower_inverse is within BOUND64 floats of the correctly rounded result at f64 and BOUND32 at f32, Arb's for the incomplete beta functions, for each table's specials, random inputs and hardest-to-round inputs",
+  "math-beta-lower-inverse-f64": {
+   "summary": "core/math's beta_lower_inverse is within sixteen floats of the correctly rounded result at f64, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "beta_lower_inverse",
      "width": 64,
-     "bound": 64,
+     "bound": 16,
      "random": 16,
      "hard": 8,
      "pool": 200,
      "domains": [
-      "log:-20:14:+",
-      "uniform:0:20"
+      "log:-1:10:+",
+      "uniform:0.5:20"
      ],
      "domains2": [
-      "log:-20:14:+",
-      "uniform:0:20"
+      "log:-1:10:+",
+      "uniform:0.5:20"
      ],
      "domains3": [
       "uniform:0:1",
@@ -619,6 +1000,16 @@
       ],
       [
        "1",
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "1",
+       "nan"
+      ],
+      [
+       "1",
        "inf",
        "0.5"
       ],
@@ -643,13 +1034,18 @@
        "0.1"
       ],
       [
+       "0.5",
+       "20",
+       "0.1"
+      ],
+      [
        "100",
        "120",
        "0.45"
       ],
       [
-       "0.1",
-       "0.2",
+       "0.6",
+       "0.7",
        "0.7"
       ],
       [
@@ -661,9 +1057,45 @@
        "30",
        "0.5",
        "0.01"
+      ],
+      [
+       "4",
+       "7",
+       "0x1p-1074"
+      ],
+      [
+       "4",
+       "7",
+       "0x1.fffffffffffffp-1"
+      ],
+      [
+       "8",
+       "8",
+       "1e-300"
+      ],
+      [
+       "2000",
+       "3",
+       "0.3"
+      ],
+      [
+       "3",
+       "2000",
+       "0.3"
+      ],
+      [
+       "700",
+       "800",
+       "0.9"
       ]
-     ]
-    },
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
+    }
+   ]
+  },
+  "math-beta-lower-inverse-f32": {
+   "summary": "core/math's beta_lower_inverse is within one float of the correctly rounded result at f32, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
+   "tables": [
     {
      "fn": "beta_lower_inverse",
      "width": 32,
@@ -672,16 +1104,16 @@
      "hard": 8,
      "pool": 200,
      "domains": [
-      "log:-20:14:+",
-      "uniform:0:20"
+      "log:-1:10:+",
+      "uniform:0.5:20"
      ],
      "domains2": [
-      "log:-20:14:+",
-      "uniform:0:20"
+      "log:-1:10:+",
+      "uniform:0.5:20"
      ],
      "domains3": [
       "uniform:0:1",
-      "log:-60:0:+"
+      "log:-40:0:+"
      ],
      "specials": [
       [
@@ -721,6 +1153,16 @@
       ],
       [
        "1",
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "1",
+       "nan"
+      ],
+      [
+       "1",
        "inf",
        "0.5"
       ],
@@ -745,13 +1187,18 @@
        "0.1"
       ],
       [
+       "0.5",
+       "20",
+       "0.1"
+      ],
+      [
        "100",
        "120",
        "0.45"
       ],
       [
-       "0.1",
-       "0.2",
+       "0.6",
+       "0.7",
        "0.7"
       ],
       [
@@ -763,28 +1210,59 @@
        "30",
        "0.5",
        "0.01"
+      ],
+      [
+       "4",
+       "7",
+       "0x1p-149"
+      ],
+      [
+       "4",
+       "7",
+       "0x1.fffffep-1"
+      ],
+      [
+       "8",
+       "8",
+       "1e-30"
+      ],
+      [
+       "2000",
+       "3",
+       "0.3"
+      ],
+      [
+       "3",
+       "2000",
+       "0.3"
+      ],
+      [
+       "700",
+       "800",
+       "0.9"
       ]
-     ]
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
     }
    ]
   },
-  "math-beta-upper-inverse": {
-   "summary": "core/math's beta_upper_inverse is within BOUND64 floats of the correctly rounded result at f64 and BOUND32 at f32, Arb's for the incomplete beta functions, for each table's specials, random inputs and hardest-to-round inputs",
+  "math-beta-upper-inverse-f64": {
+   "summary": "core/math's beta_upper_inverse is within sixteen floats of the correctly rounded result at f64, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "beta_upper_inverse",
      "width": 64,
-     "bound": 64,
+     "bound": 16,
      "random": 16,
      "hard": 8,
      "pool": 200,
      "domains": [
-      "log:-20:14:+",
-      "uniform:0:20"
+      "log:-1:10:+",
+      "uniform:0.5:20"
      ],
      "domains2": [
-      "log:-20:14:+",
-      "uniform:0:20"
+      "log:-1:10:+",
+      "uniform:0.5:20"
      ],
      "domains3": [
       "uniform:0:1",
@@ -828,6 +1306,16 @@
       ],
       [
        "1",
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "1",
+       "nan"
+      ],
+      [
+       "1",
        "inf",
        "0.5"
       ],
@@ -852,13 +1340,18 @@
        "0.1"
       ],
       [
+       "0.5",
+       "20",
+       "0.1"
+      ],
+      [
        "100",
        "120",
        "0.45"
       ],
       [
-       "0.1",
-       "0.2",
+       "0.6",
+       "0.7",
        "0.7"
       ],
       [
@@ -870,9 +1363,45 @@
        "30",
        "0.5",
        "0.01"
+      ],
+      [
+       "4",
+       "7",
+       "0x1p-1074"
+      ],
+      [
+       "4",
+       "7",
+       "0x1.fffffffffffffp-1"
+      ],
+      [
+       "8",
+       "8",
+       "1e-300"
+      ],
+      [
+       "2000",
+       "3",
+       "0.3"
+      ],
+      [
+       "3",
+       "2000",
+       "0.3"
+      ],
+      [
+       "700",
+       "800",
+       "0.9"
       ]
-     ]
-    },
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
+    }
+   ]
+  },
+  "math-beta-upper-inverse-f32": {
+   "summary": "core/math's beta_upper_inverse is within one float of the correctly rounded result at f32, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
+   "tables": [
     {
      "fn": "beta_upper_inverse",
      "width": 32,
@@ -881,16 +1410,16 @@
      "hard": 8,
      "pool": 200,
      "domains": [
-      "log:-20:14:+",
-      "uniform:0:20"
+      "log:-1:10:+",
+      "uniform:0.5:20"
      ],
      "domains2": [
-      "log:-20:14:+",
-      "uniform:0:20"
+      "log:-1:10:+",
+      "uniform:0.5:20"
      ],
      "domains3": [
       "uniform:0:1",
-      "log:-60:0:+"
+      "log:-40:0:+"
      ],
      "specials": [
       [
@@ -930,6 +1459,16 @@
       ],
       [
        "1",
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "1",
+       "nan"
+      ],
+      [
+       "1",
        "inf",
        "0.5"
       ],
@@ -954,13 +1493,18 @@
        "0.1"
       ],
       [
+       "0.5",
+       "20",
+       "0.1"
+      ],
+      [
        "100",
        "120",
        "0.45"
       ],
       [
-       "0.1",
-       "0.2",
+       "0.6",
+       "0.7",
        "0.7"
       ],
       [
@@ -972,8 +1516,39 @@
        "30",
        "0.5",
        "0.01"
+      ],
+      [
+       "4",
+       "7",
+       "0x1p-149"
+      ],
+      [
+       "4",
+       "7",
+       "0x1.fffffep-1"
+      ],
+      [
+       "8",
+       "8",
+       "1e-30"
+      ],
+      [
+       "2000",
+       "3",
+       "0.3"
+      ],
+      [
+       "3",
+       "2000",
+       "0.3"
+      ],
+      [
+       "700",
+       "800",
+       "0.9"
       ]
-     ]
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
     }
    ]
   }

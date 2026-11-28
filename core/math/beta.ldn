@@ -43,8 +43,6 @@ beta_odd_factorial: (n: i32) -> (result: f64) =
     result = beta_odd_factorials[usize((n - 3) / 2)]
 end beta_odd_factorial
 
-
-
 --  lanczos.ldn's rational sum, coefficients `num` over its denominator,
 --  evaluated as pairs: in z up to 1, in 1/z above, 1/z itself a pair.
 --  Each sum in f64 is up to some 2 ulps out, and a prefix of the beta
@@ -150,7 +148,6 @@ beta_function: (a0: f64, b0: f64) -> (result: f64) =
     end if
 end beta_function
 
-
 --  Γ(z) / Γ(z + delta) for z >= 1 (tgamma_delta_ratio's Lanczos part).
 beta_gamma_delta_ratio: (z: f64, delta: f64) -> (result: f64) =
     zgh := z + lanczos_g - 0.5
@@ -250,6 +247,25 @@ beta_unscale: (x: f64, scaled: bool) -> (result: f64) =
     result = if scaled then scale_f64(x, -512) else x end if
 end beta_unscale
 
+--  v^c e^extra / B(a, b) for a tiny v, below 2^-960, whose products
+--  with the Lanczos terms would lose their bits as subnormals: pow takes
+--  v itself.  Given times 2^512 where it falls below 2^-600, `scaled`
+--  saying so.
+beta_tiny_prefix: (a: f64, b: f64, v: f64, c: f64, extra: f64) -> (result: f64, scaled: bool) =
+    l := c * log_f64(v) + extra - log_beta_f64(a, b)
+    scaled = l < -600.0
+    if scaled then
+        result = exp_f64(l + 512.0 * 0x1.62e42fefa39efp-1)
+        return
+    end if
+    bet := beta_function(a, b)
+    if bet > 0.0 and bet < beta_largest then
+        result = pow_f64(v, c) * exp_f64(extra) / bet
+    else
+        result = exp_f64(l)
+    end if
+end beta_tiny_prefix
+
 --  x^a y^b / B(a, b), the leading power terms of I_x(a, b), where almost
 --  all of its error arises (ibeta_power_terms, its bases kept as pairs
 --  so that the error stays near an ulp for large a and b).
@@ -257,6 +273,19 @@ beta_power_terms: (a: f64, b: f64, x: f64, y: f64) -> (result: f64, scaled: bool
     scaled = false
     if a < beta_least_normal or b < beta_least_normal then
         result = 0.0
+        return
+    end if
+    if x < 0x1.0p-960 then
+        --  y^b = (1 - x)^b = e^(-bx) to within x.
+        (result: tiny, scaled: down) := beta_tiny_prefix(a, b, x, a, -b * x)
+        result = tiny
+        scaled = down
+        return
+    end if
+    if y < 0x1.0p-960 then
+        (result: tiny, scaled: down) := beta_tiny_prefix(a, b, y, b, -a * y)
+        result = tiny
+        scaled = down
         return
     end if
     c := two_sum_f64(a, b)
@@ -296,20 +325,27 @@ beta_series: (a: f64, b: f64, x: f64, y: f64, s0: f64) -> (result: f64) =
         prefix = 0.0
     end if
     mut scaled: bool = false
+    if x < 0x1.0p-960 then
+        --  The prefix is x^a / B(a, b).
+        (result: tiny, scaled: down) := beta_tiny_prefix(a, b, x, a, 0.0)
+        prefix = tiny
+        scaled = down
+    end if
     l1 := log_f64(cgh / bgh) * (b - 0.5)
     l2 := log_f64(x * cgh / agh) * a
-    if l1 > beta_log_min and l1 < beta_log_max and l2 > beta_log_min - 300.0 and l2 < beta_log_max then
+    big_x := x >= 0x1.0p-960
+    if big_x and l1 > beta_log_min and l1 < beta_log_max and l2 > beta_log_min - 300.0 and l2 < beta_log_max then
         xp: pair = if x <= y then (high: x, low: 0.0) else two_sum_f64(1.0, -y) end if
         aghp := beta_plus_gh((high: a, low: 0.0))
         bghp := beta_plus_gh((high: b, low: 0.0))
         cghp := beta_plus_gh(two_sum_f64(a, b))
         eb := two_sum_f64(b, -0.5)
         (result: powers, scaled: down) := beta_powers(beta_base(xp, cghp, aghp), a, 0.0,
-                                                     beta_pair_divide(cghp, bghp), eb.high, eb.low)
+                                                      beta_pair_divide(cghp, bghp), eb.high, eb.low)
         prefix = prefix * powers
         prefix = prefix * sqrt_f64(agh / beta_e)
         scaled = down
-    elsif prefix <> 0.0 then
+    elsif big_x and prefix <> 0.0 then
         --  Logarithms, which cancel.
         prefix = exp_f64(log_f64(prefix) + l1 + l2 + (log_f64(agh) - 1.0) / 2.0)
     end if
@@ -487,10 +523,12 @@ end beta_binomial
 --  distribution's cdf, a finite sum (binomial_ccdf); n = a + b - 1 and
 --  k = a - 1.
 beta_binomial_ccdf: (n: f64, k: f64, x: f64, y: f64) -> (result: f64) =
-    result = pow_f64(x, n)
+    --  x and y as pairs, the larger of them 1 less the exact smaller, so
+    --  that x^n does not take n times the rounding of x.
+    (xp, yp) := beta_complements(x, y)
+    result = pow_f64(xp.high, n) * exp_f64(n * (xp.low / xp.high))
     if result > beta_least_normal then
-        --  The terms' ratios, products and sum as pairs, x and y exact.
-        (xp, yp) := beta_complements(x, y)
+        --  The terms' ratios, products and sum as pairs.
         mut term: pair = (high: result, low: 0.0)
         mut sum: pair = term
         mut i: f64 = n - 1.0
@@ -509,7 +547,8 @@ beta_binomial_ccdf: (n: f64, k: f64, x: f64, y: f64) -> (result: f64) =
     if start <= k + 1.0 then
         start = trunc_f64(k + 2.0)
     end if
-    result = pow_f64(x, start) * pow_f64(y, n - start) * beta_binomial(n, start)
+    result = pow_f64(xp.high, start) * pow_f64(yp.high, n - start) * beta_binomial(n, start)
+             * exp_f64(start * (xp.low / xp.high) + (n - start) * (yp.low / yp.high))
     if result == 0.0 then
         mut i: f64 = start - 1.0
         while i > k do
@@ -838,11 +877,11 @@ log_beta_f64: (a0: f64, b0: f64) -> (result: f64) =
     b := min_f64(a0, b0)
     c := a + b
     if b == 1.0 then
-        result = -log_f64(a)
+        result = 0.0 - log_f64(a)
         return
     end if
     if a == 1.0 then
-        result = -log_f64(b)
+        result = 0.0 - log_f64(b)
         return
     end if
     if c < beta_epsilon then

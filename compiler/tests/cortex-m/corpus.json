@@ -4190,6 +4190,46 @@
         }
       }
     },
+    "runtime/math-beta-lower-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_lower, computed at f64 for f32, with its series, continued fraction, BGRAT and binomial sum, pair arithmetic and incomplete gamma, and libgcc's soft float, is past the 32 KiB profile: 108,300 bytes of flash at size/auto, over by 75,532. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-lower-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_lower at f64, whose series, continued fraction, BGRAT and binomial sum, pair arithmetic and incomplete gamma it calls, and libgcc's soft float, is past the 32 KiB profile: 108,652 bytes of flash at size/auto, over by 75,884. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-lower-inverse-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_lower_inverse, computed at f64 for f32, with the forward function, Temme's estimates and the inverse error and incomplete gamma functions, and libgcc's soft float, is past the 32 KiB profile: 164,564 bytes of flash at size/auto, over by 131,796. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-lower-inverse-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_lower_inverse at f64, with the forward function, Temme's estimates and the inverse error and incomplete gamma functions they take, and libgcc's soft float, is past the 32 KiB profile: 164,852 bytes of flash at size/auto, over by 132,084. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-upper-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_upper, computed at f64 for f32, the same code as beta_lower, and libgcc's soft float, is past the 32 KiB profile: 108,300 bytes of flash at size/auto, over by 75,532. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-upper-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_upper at f64, the same code as beta_lower, and libgcc's soft float, is past the 32 KiB profile: 108,652 bytes of flash at size/auto, over by 75,884. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-upper-inverse-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_upper_inverse, computed at f64 for f32, the same code as beta_lower_inverse, and libgcc's soft float, is past the 32 KiB profile: 164,564 bytes of flash at size/auto, over by 131,796. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-upper-inverse-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_upper_inverse at f64, the same code as beta_lower_inverse, and libgcc's soft float, is past the 32 KiB profile: 164,852 bytes of flash at size/auto, over by 132,084. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
     "runtime/math-cbrt": {
       "mode": "execute"
     },
@@ -4388,6 +4428,16 @@
           "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 40504 of this lane's 32 KiB, over by 7736."
         }
       }
+    },
+    "runtime/math-log-beta-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding log_beta, computed at f64 for f32, with the gamma and logarithm routines it calls, and libgcc's soft float, is past the 32 KiB profile: 49,380 bytes of flash at size/auto, over by 16,612. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-log-beta-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding log_beta at f64, with the gamma and logarithm routines it calls, and libgcc's soft float, is past the 32 KiB profile: 49,556 bytes of flash at size/auto, over by 16,788. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/math-log-gamma": {
       "mode": "execute",
