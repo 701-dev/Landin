@@ -563,12 +563,13 @@ end gamma
 --- 3.1 below -1, near each point where the function is zero too, the
 --- largest of a million random inputs in each of (-1, 0), (-2, -1), (-24,
 --- -2), (-30, -18) and (-1000, -24) and of 10^5 about each zero above -18.
---- At f32 the f64 result rounded once, correctly rounded in a million
---- random inputs in each of those domains and above zero.  Below -1,
---- where msun's reflection subtracts two nearly equal logarithms near
---- each zero, `x` is shifted into (1, 2) by an exact product down to -24,
---- and near a zero the function is expanded about it.  C's `lgamma`,
---- without its sign, which `gamma`'s sign gives where it is finite.
+--- At f32 the f64 result rounded once: correctly rounded for every f32
+--- input but 0x1.f8a754p-9 and 0x1.58ace8p+112, each within 0.5 ulp.
+--- Below -1, where msun's reflection subtracts two nearly equal
+--- logarithms near each zero, `x` is shifted into (1, 2) by an exact
+--- product down to -24, and near a zero the function is expanded about
+--- it.  C's `lgamma`, without its sign, which `gamma`'s sign gives where
+--- it is finite.
 public log_gamma: (item: type is floating, x: item) -> (result: item) =
     result = item.log_gamma(x)
 end log_gamma
