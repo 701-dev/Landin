@@ -27,7 +27,9 @@ MODULES = tuple('core/'+name for name in
 #  A core module whose smallest consumer is past the reference profile's
 #  32 KiB of flash: its library-shared fixture runs on the M7 corpus lane
 #  instead, whose map has room, as its corpus row records (D2680, D3097).
-OUTSIZED = {'core/args', 'core/regex'}
+#  core/locale's is past it at none/off, where writing any number links
+#  the shortest float writer and the pattern reader unoptimized (D3256).
+OUTSIZED = {'core/args', 'core/locale', 'core/regex'}
 
 
 def imports(program):

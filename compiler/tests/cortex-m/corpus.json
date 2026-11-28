@@ -4039,7 +4039,7 @@
     "runtime/library-shared-locale": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off the image is 58,520 bytes, over Cortex-M0's 32 KiB of flash by 25,752: an integer written in German links the shortest float writer beside the integer one, since a number holds either, and the pattern reader and plural rules unoptimized. size/off and size/auto fit at 29,656 bytes and speed/auto at 29,448, and execute the whole fixture; this image limit is not runtime evidence."
+      "reason": "At none/off the image is 58,520 bytes, over Cortex-M0's 32 KiB of flash by 25,752: an integer written in German links the shortest float writer beside the integer one, since a number holds either, and the pattern reader and plural rules unoptimized. size/off and size/auto fit at 29,656 bytes and speed/auto at 29,448, and execute the whole fixture; the freestanding lane, which runs every profile, leaves it out as it does core/args's (D3097); this image limit is not runtime evidence."
     },
     "runtime/library-shared-map": {
       "mode": "execute"
