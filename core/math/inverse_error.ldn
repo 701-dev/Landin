@@ -1,9 +1,157 @@
---  The inverse error functions.
+--  The inverse error functions: Boost.Math's erf_inv_imp for 64 bits,
+--  from boost/math/special_functions/detail/erf_inv.hpp, under the Boost
+--  Software License in core/math/LICENSE.boost:
+--
+--      (C) Copyright John Maddock 2006.
+--      (C) Copyright Matt Borland 2024.
+--      Use, modification and distribution are subject to the
+--      Boost Software License, Version 1.0. (See accompanying file
+--      LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
+--
+--  Both take p = erf(y) and q = 1 - p = erfc(y) for y >= 0, each exact.
+--  For p <= 0.5, y = p(p + 10)(Y + R(p)); for q in [0.25, 0.5), y =
+--  sqrt(-2 log q) / (Y + R(q - 0.25)); below, with x = sqrt(-log q), y =
+--  x(Y + R(x - B)) on x < 3, 6 and 18, which reach q down to e^-324, and on
+--  x < 44, which reaches the least subnormal.  Each R is a rational
+--  function Boost fitted for 64 bits, small against Y; Boost's last
+--  range, x >= 44, lies beyond f64's.
 
+erf_inv_y0: f64 = 0x1.6d152p-4
+erf_inv_p0: [8]f64 = [
+    -0x1.0abf8ead36efp-11, -0x1.123a25e87eb2fp-7, 0x1.124609d52e43dp-5, -0x1.9fe95ea93671fp-7,
+    -0x1.2b87d71e0bb7bp-5, 0x1.683fcd9c8b669p-6, 0x1.0d940f95301eap-7, -0x1.61171aa645978p-8]
+erf_inv_q0: [10]f64 = [
+    0x1.0p0, -0x1.f0a48043e2a93p-1, -0x1.90d4b3d603abp0, 0x1.8fed5c4a83891p0,
+    0x1.531cc40a0cb9bp-1, -0x1.6cb12599bcf34p-1, -0x1.b00b09ad5fcc2p-5, 0x1.45bf89ed1435ap-4,
+    -0x1.31e9f345a5407p-9, 0x1.d0a1f35042971p-11]
+
+erf_inv_y1: f64 = 0x1.1fefp1
+erf_inv_p1: [9]f64 = [
+    -0x1.9e95759006c2p-3, 0x1.af2a049071becp-4, 0x1.0bdb29b3acb95p3, 0x1.1a50d03cd26e5p4,
+    -0x1.2d9df6213fe8ep4, -0x1.651b199c97f3p5, 0x1.17204d0e21fa4p4, 0x1.52124a7690565p4,
+    -0x1.d6018eda922cfp1]
+erf_inv_q1: [9]f64 = [
+    0x1.0p0, 0x1.8f876f28c9a27p2, 0x1.fc54fe55111d6p1, -0x1.ca92b5f294546p4,
+    -0x1.424acea25faddp4, 0x1.847cc44feeaa8p5, 0x1.5a75b13a6a40ep3, -0x1.6a4c9163998b3p4,
+    0x1.b89d220507d2ap0]
+
+erf_inv_y2: f64 = 0x1.9d4cp-1
+erf_inv_p2: [11]f64 = [
+    -0x1.0c7f9d7dd7157p-3, -0x1.4f7340dfcc581p-3, 0x1.df5b03622778bp-4, 0x1.8c5ea18f53827p-2,
+    0x1.59e473cac176cp-2, 0x1.2498c84f05b27p-3, 0x1.db650c5a8d10cp-6, 0x1.193a0d5d7a83ap-9,
+    -0x1.6cc9099e64c3p-21, 0x1.ea036d72c22e6p-26, -0x1.76775588f330dp-31]
+erf_inv_q2: [8]f64 = [
+    0x1.0p0, 0x1.bbae36a458f85p1, 0x1.586d807362921p2, 0x1.31d262c304c04p2,
+    0x1.4be80dbdd1285p1, 0x1.b29d095870405p-1, 0x1.37d65d8a9aafbp-3, 0x1.6a63a5fc07442p-7]
+
+erf_inv_y3: f64 = 0x1.e141ep-1
+erf_inv_p3: [9]f64 = [
+    -0x1.1f0283b98a708p-5, -0x1.2389f55febbfp-9, 0x1.300b160fee50cp-6, 0x1.378f477c427a3p-7,
+    0x1.ea8873476814ep-10, 0x1.4a651f58128f3p-13, 0x1.35041ff5208e2p-18, -0x1.faaa5bc21b76fp-33,
+    0x1.76d6d1d358341p-39]
+erf_inv_q3: [7]f64 = [
+    0x1.0p0, 0x1.5d8697e6b966fp0, 0x1.862c9e6abff24p-1, 0x1.c2bf202b2deafp-3,
+    0x1.17d46f825a696p-5, 0x1.59d949702d5d5p-9, 0x1.40ba62624db75p-14]
+
+erf_inv_y4: f64 = 0x1.f79e2p-1
+erf_inv_p4: [9]f64 = [
+    -0x1.1251a7474cae2p-6, -0x1.28186d6afde45p-10, 0x1.14e654569dd76p-10, 0x1.b71d6c58cb2ap-13,
+    0x1.f60eb5e8be471p-17, 0x1.e2dbb65e31483p-22, 0x1.3de4c718bdd46p-28, -0x1.fa6fbef66ec88p-46,
+    0x1.c8d057577cd1p-54]
+erf_inv_q4: [7]f64 = [
+    0x1.0p0, 0x1.2ecfd3bc5d1ddp-1, 0x1.1aef5d8a30873p-3, 0x1.075dcbacf98acp-6,
+    0x1.f96b7978ec9c7p-11, 0x1.cdefaf9ab3ad9p-16, 0x1.2f0e699147481p-22]
+
+erf_inv_y5: f64 = 0x1.fe89ep-1
+erf_inv_p5: [8]f64 = [
+    -0x1.4764f96926aadp-9, -0x1.0573f91ef690bp-17, 0x1.ab5ab62659961p-16, 0x1.b3eee71f415abp-20,
+    0x1.54744f62a2fa7p-25, 0x1.c498577150da8p-32, 0x1.99d12e644e353p-40, -0x1.58a126215d791p-60]
+erf_inv_q5: [7]f64 = [
+    0x1.0p0, 0x1.a8302989a7495p-3, 0x1.15900e3ba1dc3p-6, 0x1.6a0a7a23cfb21p-11,
+    0x1.e6905fa58aca5p-17, 0x1.362d7f176e0f7p-23, 0x1.183e85900fd17p-31]
+
+--  The value of the polynomial with coefficients c, the constant first,
+--  at s.
+erf_inv_polynomial: (c: []f64, s: f64) -> (result: f64) =
+    mut k: usize = lenof c
+    result = 0.0
+    while k > 0 do
+        k = k - 1
+        result = result * s + c[k]
+    end while
+end erf_inv_polynomial
+
+erf_inv_ratio: (p: []f64, q: []f64, s: f64) -> (result: f64) =
+    result = erf_inv_polynomial(p, s) / erf_inv_polynomial(q, s)
+end erf_inv_ratio
+
+--  The y >= 0 at which erf(y) is p and erfc(y) q, p + q = 1 exactly.
+erf_inv_kernel: (p: f64, q: f64) -> (result: f64) =
+    if p <= 0.5 then
+        g := p * (p + 10.0)
+        r := erf_inv_ratio(erf_inv_p0, erf_inv_q0, p)
+        result = g * erf_inv_y0 + g * r
+        return
+    end if
+    if q >= 0.25 then
+        g := sqrt_f64(-2.0 * log_f64(q))
+        r := erf_inv_ratio(erf_inv_p1, erf_inv_q1, q - 0.25)
+        result = g / (erf_inv_y1 + r)
+        return
+    end if
+    x := sqrt_f64(-log_f64(q))
+    mut r: f64 = 0.0
+    mut y: f64 = 0.0
+    if x < 3.0 then
+        r = erf_inv_ratio(erf_inv_p2, erf_inv_q2, x - 1.125)
+        y = erf_inv_y2
+    elsif x < 6.0 then
+        r = erf_inv_ratio(erf_inv_p3, erf_inv_q3, x - 3.0)
+        y = erf_inv_y3
+    elsif x < 18.0 then
+        r = erf_inv_ratio(erf_inv_p4, erf_inv_q4, x - 6.0)
+        y = erf_inv_y4
+    else
+        r = erf_inv_ratio(erf_inv_p5, erf_inv_q5, x - 18.0)
+        y = erf_inv_y5
+    end if
+    result = y * x + r * x
+end erf_inv_kernel
+
+--  NaN outside [-1, 1], an infinity of x's sign at ±1 and x itself at
+--  zero.
 inverse_erf_f64: (x: f64) -> (result: f64) =
-    result = f64.nan + x
+    a := abs_f64(x)
+    if not (a < 1.0) then
+        result = if a == 1.0 then copy_sign_f64(f64.infinity, x) else f64.nan + x end if
+        return
+    end if
+    if a == 0.0 then
+        result = x
+        return
+    end if
+    y := erf_inv_kernel(a, 1.0 - a)
+    result = if x < 0.0 then -y else y end if
 end inverse_erf_f64
 
+--  NaN outside [0, 2], +infinity at 0, -infinity at 2 and 0 at 1.
 inverse_erfc_f64: (x: f64) -> (result: f64) =
-    result = f64.nan + x
+    if not (x >= 0.0 and x <= 2.0) then
+        result = f64.nan + x
+        return
+    end if
+    if x == 0.0 then
+        result = f64.infinity
+        return
+    end if
+    if x == 2.0 then
+        result = -f64.infinity
+        return
+    end if
+    if x > 1.0 then
+        q := 2.0 - x
+        result = -erf_inv_kernel(1.0 - q, q)
+    else
+        result = erf_inv_kernel(1.0 - x, x)
+    end if
 end inverse_erfc_f64
