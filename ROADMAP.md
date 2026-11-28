@@ -5102,7 +5102,7 @@ and boards 46067909961, whose figures cb8ebf901 records.
 
 ### R22.63 — The ten programs measured
 
-Status: planned
+Status: active
 Depends on: R22.21, R22.22, R22.23, R22.62
 
 `docs/benchmarks.md` compares all ten programs of The Computer Language
