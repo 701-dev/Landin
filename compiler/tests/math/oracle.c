@@ -383,8 +383,10 @@ done:
    value can follow, `envelope` gives a scale its error is measured
    against instead, when larger than the value: the modulus
    sqrt(J^2 + Y^2) of J and Y beyond their turning point |x| > |order|,
-   I_|order| + K_|order| for I of a negative order that is not an
-   integer, and for digamma below zero the larger of the terms of its
+   below it for a negative order that is not an integer the larger term
+   of the reflection that gives J or Y of a negative order from J and Y
+   of |order|, I_|order| + K_|order| for I of a negative order that is
+   not an integer, and for digamma below zero the larger of the terms of its
    reflection, |digamma(1 - x)| and |π cot(πx)|. */
 
 static int is_arb(fn_kind k) {
@@ -874,22 +876,49 @@ static int envelope(const fn_t *fn, mpfr_t *a, mpfr_t env) {
     arb_from_mpfr(x, a[1]);
     arb_abs(nu, nu);
     arb_abs(x, x);
+    /* A precision that keeps the value's significant bits: Arb reduces
+       a large x itself, which takes as many more. */
     int applies = 0;
-    slong prec = 128;
-    if (fn->kind == S_BESSEL_I) {
-        if (mpfr_sgn(a[0]) < 0 && !mpfr_integer_p(a[0])) {
-            arb_hypgeom_bessel_i(j, nu, x, prec);
-            arb_hypgeom_bessel_k(y, nu, x, prec);
+    for (slong prec = 128; prec <= most_precision; prec *= 2) {
+        applies = 0;
+        if (fn->kind == S_BESSEL_I) {
+            if (mpfr_sgn(a[0]) < 0 && !mpfr_integer_p(a[0])) {
+                arb_hypgeom_bessel_i(j, nu, x, prec);
+                arb_hypgeom_bessel_k(y, nu, x, prec);
+                arb_add(j, j, y, prec);
+                applies = 1;
+            }
+        } else if (mpfr_cmpabs(a[1], a[0]) > 0) {
+            arb_hypgeom_bessel_jy(j, y, nu, x, prec);
+            arb_mul(j, j, j, prec);
+            arb_mul(y, y, y, prec);
             arb_add(j, j, y, prec);
+            arb_sqrt(j, j, prec);
+            applies = 1;
+        } else if (mpfr_sgn(a[0]) < 0 && !mpfr_integer_p(a[0])) {
+            /* Below the turning point, of a negative order that is not an
+               integer: the larger term of the reflection, J_-v = cos(vπ)J_v -
+               sin(vπ)Y_v and Y_-v = sin(vπ)J_v + cos(vπ)Y_v, v = |order|. */
+            arb_t c, s;
+            arb_init(c);
+            arb_init(s);
+            arb_hypgeom_bessel_jy(j, y, nu, x, prec);
+            arb_sin_cos_pi(s, c, nu, prec);
+            if (fn->kind == S_BESSEL_J) {
+                arb_mul(j, j, c, prec);
+                arb_mul(y, y, s, prec);
+            } else {
+                arb_mul(j, j, s, prec);
+                arb_mul(y, y, c, prec);
+            }
+            arb_abs(j, j);
+            arb_abs(y, y);
+            arb_max(j, j, y, prec);
+            arb_clear(c);
+            arb_clear(s);
             applies = 1;
         }
-    } else if (mpfr_cmpabs(a[1], a[0]) > 0) {
-        arb_hypgeom_bessel_jy(j, y, nu, x, prec);
-        arb_mul(j, j, j, prec);
-        arb_mul(y, y, y, prec);
-        arb_add(j, j, y, prec);
-        arb_sqrt(j, j, prec);
-        applies = 1;
+        if (!applies || (arb_is_finite(j) && arb_rel_accuracy_bits(j) > 64)) break;
     }
     if (applies) {
         if (arb_is_finite(j)) arf_get_mpfr(env, arb_midref(j), MPFR_RNDN);
