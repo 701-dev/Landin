@@ -707,23 +707,48 @@ public beta_upper_inverse: (item: type is floating, a: item, b: item, q: item)
                                                   item.to_f64(q)))
 end beta_upper_inverse
 
---- The digamma function ψ(x), the derivative of `log_gamma`.
+--- The digamma function ψ(x), the derivative of `log_gamma`: -infinity
+--- at +0 and +infinity at -0, NaN at a negative integer, at -infinity and
+--- at NaN.  At f64 within 2.83 ulp above zero, of 100,000 random inputs
+--- in each of (0, 1), (1, 2), (2, 10) and the binades up to 2^1024, and
+--- within 4.47 ulp below it, of a million over the fixture's domains,
+--- measured there against the larger term of its reflection, |ψ(1 - x)|
+--- or |π cot(πx)|, since ψ has a zero between each pair of negative
+--- integers; at f32 a million random inputs correctly rounded.
+--- Boost.Math's rational approximation on [1, 2] and asymptotic series,
+--- with the reflection ψ(x) = ψ(1 - x) - π cot(πx) taken exactly below
+--- zero.
 public digamma: (item: type is floating, x: item) -> (result: item) =
     result = item.from_f64(digamma_f64(item.to_f64(x)))
 end digamma
 
---- The `y` at which `erf(y)` is `x`, for `x` in [-1, 1].
+--- The `y` at which `erf(y)` is `x`, for `x` in [-1, 1]: an infinity of
+--- `x`'s sign at ±1, `x` at zero and NaN outside [-1, 1].  Within 2.80 ulp
+--- at f64 and correctly rounded at f32, of a million random inputs at
+--- each width.  Boost.Math's rational approximations in `x` and, near ±1,
+--- in sqrt(-log(1 - |x|)).
 public inverse_erf: (item: type is floating, x: item) -> (result: item) =
     result = item.from_f64(inverse_erf_f64(item.to_f64(x)))
 end inverse_erf
 
---- The `y` at which `erfc(y)` is `x`, for `x` in [0, 2].
+--- The `y` at which `erfc(y)` is `x`, for `x` in [0, 2]: +infinity at 0,
+--- -infinity at 2, 0 at 1 and NaN outside [0, 2].  Within 2.79 ulp at f64
+--- and correctly rounded at f32, of a million random inputs at each
+--- width, the least subnormal included.  Boost.Math's rational
+--- approximations, as `inverse_erf`'s.
 public inverse_erfc: (item: type is floating, x: item) -> (result: item) =
     result = item.from_f64(inverse_erfc_f64(item.to_f64(x)))
 end inverse_erfc
 
 --- The exponential integral Ei(x), the principal value of the integral
---- of e^t / t from -infinity to `x`.
+--- of e^t / t from -infinity to `x`, and -E1(-x) below zero: -infinity at
+--- zero, +infinity past about 716, -0 at -infinity and below about -745,
+--- where it underflows.  Within 4.34 ulp at f64, relative throughout, its
+--- zero near 0.3725 included, of 200,000 random inputs over the fixture's
+--- domains and 20,000 in each of eleven ranges from -746 to 720; at f32
+--- 200,000 random inputs correctly rounded.  Boost.Math's rational
+--- approximations, with exact arguments and, near x = 6, re-expanded
+--- polynomials where Boost's cancel.
 public exponential_integral: (item: type is floating, x: item) -> (result: item) =
     result = item.from_f64(exponential_integral_f64(item.to_f64(x)))
 end exponential_integral
