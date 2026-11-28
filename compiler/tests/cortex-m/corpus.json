@@ -4297,19 +4297,33 @@
     },
     "runtime/math-log-gamma": {
       "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off log_gamma's f64 routine, msun's on the positive half with the exact product and the tables of the windows about its zeros below -1, take the image to 41292 bytes of flash, over the 32 KiB profile by 8524: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence.",
       "lanes": {
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48664 of this lane's 32 KiB, over by 15896."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at size/off, size/auto and speed/auto; at none/off RV32's needs FLASH 63292 of this lane's 32 KiB, over by 30524; at size/off RV32's needs FLASH 38708 of this lane's 32 KiB, over by 5940; at size/auto RV32's needs FLASH 38700 of this lane's 32 KiB, over by 5932; at speed/auto RV32's needs FLASH 36044 of this lane's 32 KiB, over by 3276: log_gamma's f64 routine, msun's on the positive half and the exact product and the windows about the zeros below -1, does not fit it at any profile."
         },
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 51376 of this lane's 32 KiB, over by 18608; at size/auto RV32's needs FLASH 32880 of this lane's 32 KiB, over by 112; at size/off RV32's needs FLASH 32896 of this lane's 32 KiB, over by 128."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at size/off, size/auto and speed/auto; at none/off RV32's needs FLASH 66060 of this lane's 32 KiB, over by 33292; at size/off RV32's needs FLASH 41476 of this lane's 32 KiB, over by 8708; at size/auto RV32's needs FLASH 41468 of this lane's 32 KiB, over by 8700; at speed/auto RV32's needs FLASH 38812 of this lane's 32 KiB, over by 6044: log_gamma's f64 routine, msun's on the positive half and the exact product and the windows about the zeros below -1, does not fit it at any profile."
         }
       }
     },
     "runtime/math-log-gamma-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off log_gamma's f64 routine, which the f32 one rounds, msun's on the positive half with the exact product and the tables of the windows about its zeros below -1, take the image to 41380 bytes of flash, over the 32 KiB profile by 8612: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence.",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at size/off, size/auto and speed/auto; at none/off RV32's needs FLASH 62132 of this lane's 32 KiB, over by 29364; at size/off RV32's needs FLASH 38108 of this lane's 32 KiB, over by 5340; at size/auto RV32's needs FLASH 38092 of this lane's 32 KiB, over by 5324; at speed/auto RV32's needs FLASH 35564 of this lane's 32 KiB, over by 2796: log_gamma's f64 routine, msun's on the positive half and the exact product and the windows about the zeros below -1, does not fit it at any profile."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at size/off, size/auto and speed/auto; at none/off RV32's needs FLASH 65124 of this lane's 32 KiB, over by 32356; at size/off RV32's needs FLASH 41100 of this lane's 32 KiB, over by 8332; at size/auto RV32's needs FLASH 41084 of this lane's 32 KiB, over by 8316; at speed/auto RV32's needs FLASH 38556 of this lane's 32 KiB, over by 5788: log_gamma's f64 routine, msun's on the positive half and the exact product and the windows about the zeros below -1, does not fit it at any profile."
+        }
+      }
     },
     "runtime/math-log10": {
       "mode": "execute",

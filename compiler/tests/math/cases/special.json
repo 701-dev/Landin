@@ -253,7 +253,7 @@
    "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   },
   "math-log-gamma": {
-   "summary": "core/math's log_gamma is within four floats of MPFR's correctly rounded result for x above -2, msun's own error, at f64, for each table's specials, random inputs and hardest-to-round inputs",
+   "summary": "core/math's log_gamma is within four floats of MPFR's correctly rounded result at f64, below -2 near the zeros of log|Γ| too, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "log_gamma",
@@ -265,7 +265,9 @@
      "domains": [
       "uniform:0:10",
       "log:-1074:1024:+",
-      "uniform:-2:0"
+      "uniform:-2:0",
+      "uniform:-24:-2",
+      "log:1:8:-"
      ],
      "specials": [
       "0",
@@ -290,25 +292,40 @@
       "1.4616321449683622",
       "0x1p-56",
       "0x1p56",
-      "-0x1p52"
+      "-0x1p52",
+      "-2.5",
+      "-3.5",
+      "-0x1.5fb410a1bd901p+1",
+      "-0x1.3a7fc9600f86cp+1",
+      "-0x1.fa471547c2fe5p+1",
+      "-0x1.9260dbc9e59afp+1",
+      "-0x1.bffcbf76b86f0p+2",
+      "-0x1.0000000000004p+4",
+      "-0x1.1000000000001p+4",
+      "-0x1.1ffffffffffffp+4",
+      "-0x1.8000000000001p+4",
+      "-0x1.7ffffffffffffp+4"
      ]
     }
-   ]
+   ],
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   },
   "math-log-gamma-f32": {
-   "summary": "core/math's log_gamma is within five floats of MPFR's correctly rounded result for x above -2, msun's own error, at f32, for each table's specials, random inputs and hardest-to-round inputs",
+   "summary": "core/math's log_gamma is within one float of MPFR's correctly rounded result at f32, being the f64 routine rounded once, below -2 near the zeros of log|Γ| too, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "log_gamma",
      "width": 32,
-     "bound": 5,
+     "bound": 1,
      "random": 24,
      "hard": 12,
      "pool": 20000,
      "domains": [
       "uniform:0:10",
       "log:-149:128:+",
-      "uniform:-2:0"
+      "uniform:-2:0",
+      "uniform:-24:-2",
+      "log:1:8:-"
      ],
      "specials": [
       "0",
@@ -336,10 +353,21 @@
       "-0x1p23",
       "0x1.895f1ap+121",
       "0x1.895f1cp+121",
-      "-0x1.bb3778p+0"
+      "-0x1.bb3778p+0",
+      "-2.5",
+      "-3.5",
+      "-0x1.5fb41p+1",
+      "-0x1.3a7fcap+1",
+      "-0x1.fa4716p+1",
+      "-0x1.9260dcp+1",
+      "-0x1.3ffffep+3",
+      "-0x1.600002p+3",
+      "-0x1.800002p+4",
+      "-0x1.7ffffep+4"
      ]
     }
-   ]
+   ],
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   }
  }
 }

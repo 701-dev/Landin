@@ -1,9 +1,9 @@
 --  The error and gamma functions.  erf, erfc and log_gamma are msun's
---  s_erf.c, s_erff.c, e_lgamma_r.c and e_lgammaf_r.c, with the sine and
---  cosine kernels of k_sin.c, k_cos.c, k_sinf.c and k_cosf.c for
---  log_gamma's sin(πx), under Sun's notice in math.ldn.  gamma, and
---  log_gamma between -24 and -1, are this module's own: msun's tgamma is
---  under another licence.
+--  s_erf.c, s_erff.c and e_lgamma_r.c, with the sine and cosine kernels
+--  of k_sin.c and k_cos.c for log_gamma's sin(πx), under Sun's notice in
+--  math.ldn.  gamma, and log_gamma between -24 and -1, are this module's
+--  own: msun's tgamma is under another licence.  log_gamma at f32 is the
+--  f64 routine rounded once.
 
 --  For erf and erfc (s_erf.c): on [0, 0.84375] erf(x) = x + x*P/Q in x^2;
 --  on [0.84375, 1.25] erf(1+s) = erx + P1(s)/Q1(s), erx = 0.84506291151
@@ -285,40 +285,6 @@ lgamma_zero_terms: [71]f64 = [
     0x1.98ebfd0a1e4ddp+0, 0x1.97a44f3c7d767p+0, 0x1.99facc65cf896p+0,
     0x1.98ebfd14d45dfp+0, 0x1.99facc669f6cdp+0]
 
-lgammaf_pi: f32 = 0x1.921fb6p1
-lgammaf_a0: f32 = 0x1.3c467ep-4
-lgammaf_a1: f32 = 0x1.4a34d2p-2
-lgammaf_a2: f32 = 0x1.13dcp-4
-lgammaf_a3: f32 = 0x1.52289ep-6
-lgammaf_a4: f32 = 0x1.c99f36p-8
-lgammaf_a5: f32 = 0x1.0ddb48p-8
-lgammaf_tc: f32 = 0x1.762d86p0
-lgammaf_tf: f32 = -0x1.f19b9cp-4
-lgammaf_t0: f32 = -0x1.02a96ep-35
-lgammaf_t1: f32 = -0x1.95577p-26
-lgammaf_t2: f32 = 0x1.ef72dp-2
-lgammaf_t3: f32 = -0x1.2e41aep-3
-lgammaf_t4: f32 = 0x1.089b62p-4
-lgammaf_t5: f32 = -0x1.0d1108p-5
-lgammaf_t6: f32 = 0x1.3188f4p-6
-lgammaf_t7: f32 = -0x1.4424a2p-7
-lgammaf_u0: f32 = -0x1.3c467ep-4
-lgammaf_u1: f32 = 0x1.793c8p-1
-lgammaf_u2: f32 = 0x1.fb8b6cp-2
-lgammaf_v1: f32 = 0x1.1c0db6p0
-lgammaf_v2: f32 = 0x1.af4e1p-3
-lgammaf_v3: f32 = -0x1.517ee2p-7
-lgammaf_s0: f32 = -0x1.3c467ep-4
-lgammaf_s1: f32 = 0x1.147794p-2
-lgammaf_s2: f32 = 0x1.248f12p-3
-lgammaf_s3: f32 = 0x1.87373p-7
-lgammaf_r1: f32 = 0x1.5bfb18p-1
-lgammaf_r2: f32 = 0x1.db6066p-4
-lgammaf_r3: f32 = 0x1.ec672cp-9
-lgammaf_w0: f32 = 0x1.acfe3ap-2
-lgammaf_w1: f32 = 0x1.55553ep-4
-lgammaf_w2: f32 = -0x1.69ed8cp-9
-
 sin_pi_s1: f64 = -0x1.5555555555549p-3
 sin_pi_s2: f64 = 0x1.111111110f8a6p-7
 sin_pi_s3: f64 = -0x1.a01a019c161d5p-13
@@ -331,14 +297,6 @@ cos_pi_c3: f64 = 0x1.a01a019cb159p-16
 cos_pi_c4: f64 = -0x1.27e4f809c52adp-22
 cos_pi_c5: f64 = 0x1.1ee9ebdb4b1c4p-29
 cos_pi_c6: f64 = -0x1.8fae9be8838d4p-37
-sin_pif_s1: f64 = -0x1.5555554cbac77p-3
-sin_pif_s2: f64 = 0x1.11110896efbb2p-7
-sin_pif_s3: f64 = -0x1.a00f9e2cae774p-13
-sin_pif_s4: f64 = 0x1.6cd878c3b46a7p-19
-cos_pif_c0: f64 = -0x1.ffffffd0c5e81p-2
-cos_pif_c1: f64 = 0x1.55553e1053a42p-5
-cos_pif_c2: f64 = -0x1.6c087e80f1e27p-10
-cos_pif_c3: f64 = 0x1.99342e0ee5069p-16
 
 --  Γ(1.5 + t) on |t| <= 0.5: the f64 polynomial's constant term as a
 --  pair, then its other coefficients; then the f32 polynomial's.
@@ -690,53 +648,6 @@ sin_pi_kernel_cos_f64: (x: f64) -> (result: f64) =
     result = w + (((1.0 - w) - hz) + z * r)
 end sin_pi_kernel_cos_f64
 
-sin_pi_f32: (x: f32) -> (result: f32) =
-    mut y: f32 = -x
-    mut vz: f32 = y + 0x1.0p23
-    mut z: f32 = vz - 0x1.0p23
-    if z == y then
-        result = 0.0
-        return
-    end if
-    vz = y + 0x1.0p21
-    mut n: u32 = bits_f32(vz)
-    z = vz - 0x1.0p21
-    if z > y then
-        z = z - 0.25
-        n = n -% 1
-    end if
-    n = n & 7
-    y = y - z + f32(n) * 0.25
-    if n == 0 then
-        y = sin_pi_kernel_sin_f32(f64(lgammaf_pi * y))
-    elsif n <= 2 then
-        y = sin_pi_kernel_cos_f32(f64(lgammaf_pi * (0.5 - y)))
-    elsif n <= 4 then
-        y = sin_pi_kernel_sin_f32(f64(lgammaf_pi * (1.0 - y)))
-    elsif n <= 6 then
-        y = -sin_pi_kernel_cos_f32(f64(lgammaf_pi * (y - 1.5)))
-    else
-        y = sin_pi_kernel_sin_f32(f64(lgammaf_pi * (y - 2.0)))
-    end if
-    result = -y
-end sin_pi_f32
-
---  msun's k_sinf.c and k_cosf.c: f64 kernels with an f32 result.
-sin_pi_kernel_sin_f32: (x: f64) -> (result: f32) =
-    z := x * x
-    w := z * z
-    r := sin_pif_s3 + z * sin_pif_s4
-    s := z * x
-    result = f32((x + s * (sin_pif_s1 + z * sin_pif_s2)) + s * w * r)
-end sin_pi_kernel_sin_f32
-
-sin_pi_kernel_cos_f32: (x: f64) -> (result: f32) =
-    z := x * x
-    w := z * z
-    r := cos_pif_c2 + z * cos_pif_c3
-    result = f32(((1.0 + z * cos_pif_c0) + w * cos_pif_c1) + (w * z) * r)
-end sin_pi_kernel_cos_f32
-
 log_gamma_f64: (x: f64) -> (result: f64) =
     hx := high_word(x)
     lx := low_word(x)
@@ -928,122 +839,10 @@ log_gamma_near_zero_f64: (high: f64, i: usize) -> (result: f64) =
     result = slope * d.high + (slope * d.low + (d.high * d.high * p + pole))
 end log_gamma_near_zero_f64
 
+--  log_gamma_f64 rounded once: within its 3.3 ulp, an f32 result is
+--  correctly rounded but for a value within 2^-27 ulp of a midpoint.
 log_gamma_f32: (x: f32) -> (result: f32) =
-    hx := bits_f32(x)
-    ix := hx & 0x7fffffff
-    negative := hx >= 0x80000000
-    if ix >= 0x7f800000 then
-        result = x * x
-        return
-    end if
-    if ix < 0x32000000 then
-        --  |x| < 2^-27: -log|x|.
-        if ix == 0 then
-            result = f32.infinity
-            return
-        end if
-        result = -log_f32(abs_f32(x))
-        return
-    end if
-    mut a: f32 = x
-    mut nadj: f32 = 0.0
-    if negative then
-        if ix >= 0x4b000000 then
-            --  |x| >= 2^23: a negative integer.
-            result = f32.infinity
-            return
-        end if
-        if x < -1.0 then
-            --  log_gamma_f64 rounded once, near the zeros below -2 too.
-            result = f32(log_gamma_f64(f64(x)))
-            return
-        end if
-        t := sin_pi_f32(x)
-        if t == 0.0 then
-            result = f32.infinity
-            return
-        end if
-        nadj = log_f32(lgammaf_pi / abs_f32(t * x))
-        a = -x
-    end if
-    mut r: f32 = 0.0
-    if ix == 0x3f800000 or ix == 0x40000000 then
-        r = 0.0
-    elsif ix < 0x40000000 then
-        mut y: f32 = 0.0
-        mut i: i32 = 0
-        if ix <= 0x3f666666 then
-            r = -log_f32(a)
-            if ix >= 0x3f3b4a20 then
-                y = 1.0 - a
-                i = 0
-            elsif ix >= 0x3e6d3308 then
-                y = a - (lgammaf_tc - 1.0)
-                i = 1
-            else
-                y = a
-                i = 2
-            end if
-        else
-            r = 0.0
-            if ix >= 0x3fdda618 then
-                y = 2.0 - a
-                i = 0
-            elsif ix >= 0x3f9da620 then
-                y = a - lgammaf_tc
-                i = 1
-            else
-                y = a - 1.0
-                i = 2
-            end if
-        end if
-        if i == 0 then
-            z := y * y
-            p1 := lgammaf_a0 + z * (lgammaf_a2 + z * lgammaf_a4)
-            p2 := z * (lgammaf_a1 + z * (lgammaf_a3 + z * lgammaf_a5))
-            p := y * p1 + p2
-            r = r + (p - y / 2.0)
-        elsif i == 1 then
-            p := lgammaf_t0 + y * lgammaf_t1 + y * y * (lgammaf_t2 + y * (lgammaf_t3
-                                                                          + y * (lgammaf_t4 + y * (lgammaf_t5 + y * (lgammaf_t6 + y * lgammaf_t7)))))
-            r = r + (lgammaf_tf + p)
-        else
-            p1 := y * (lgammaf_u0 + y * (lgammaf_u1 + y * lgammaf_u2))
-            p2 := 1.0 + y * (lgammaf_v1 + y * (lgammaf_v2 + y * lgammaf_v3))
-            r = r + (p1 / p2 - y / 2.0)
-        end if
-    elsif ix < 0x41000000 then
-        --  2 <= a < 8.
-        i := trunc_f32(a)
-        y := a - i
-        p := y * (lgammaf_s0 + y * (lgammaf_s1 + y * (lgammaf_s2 + y * lgammaf_s3)))
-        q := 1.0 + y * (lgammaf_r1 + y * (lgammaf_r2 + y * lgammaf_r3))
-        r = y / 2.0 + p / q
-        if i >= 3.0 then
-            mut z: f32 = 1.0
-            mut k: f32 = i - 1.0
-            while k >= 2.0 do
-                z = z * (y + k)
-                k = k - 1.0
-            end while
-            r = r + log_f32(z)
-        end if
-    elsif ix < 0x4d000000 then
-        --  8 <= a < 2^27.
-        t := log_f32(a)
-        z := 1.0 / a
-        y := z * z
-        w := lgammaf_w0 + z * (lgammaf_w1 + y * lgammaf_w2)
-        r = (a - 0.5) * (t - 1.0) + w
-    elsif ix < 0x7c44af8e then
-        r = a * (log_f32(a) - 1.0)
-    else
-        --  From 0x1.895f1cp+121 up the logarithm of gamma is past f32's
-        --  largest float, which msun's product rounds to: overflow.
-        huge: f32 = 0x1.0p127
-        r = huge * huge
-    end if
-    result = if negative then nadj - r else r end if
+    result = from_f64_f32(log_gamma_f64(f64(x)))
 end log_gamma_f32
 
 --  The gamma function is not msun's, whose tgamma is under another

@@ -558,12 +558,17 @@ public gamma: (item: type is floating, x: item) -> (result: item) =
 end gamma
 
 --- The natural logarithm of the gamma function's magnitude at `x`:
---- +infinity at zero and at a negative integer.  Within 3.6 ulp at f64
---- and 4.2 at f32 for `x` above -2, and 2.6 above zero, as msun's own
---- routines are.  Below -2, near each point where the function is zero,
---- its relative error grows to some 10^5 ulp: msun's reflection formula
---- subtracts two nearly equal logarithms there.  C's `lgamma`, without
---- its sign, which `gamma`'s sign gives where it is finite.
+--- +infinity at zero and at a negative integer.  Within 3.3 ulp at f64:
+--- 2.6 above zero and 3.3 between -1 and 0, as msun's own routine is, and
+--- 3.1 below -1, near each point where the function is zero too, the
+--- largest of a million random inputs in each of (-1, 0), (-2, -1), (-24,
+--- -2), (-30, -18) and (-1000, -24) and of 10^5 about each zero above -18.
+--- At f32 the f64 result rounded once, correctly rounded in a million
+--- random inputs in each of those domains and above zero.  Below -1,
+--- where msun's reflection subtracts two nearly equal logarithms near
+--- each zero, `x` is shifted into (1, 2) by an exact product down to -24,
+--- and near a zero the function is expanded about it.  C's `lgamma`,
+--- without its sign, which `gamma`'s sign gives where it is finite.
 public log_gamma: (item: type is floating, x: item) -> (result: item) =
     result = item.log_gamma(x)
 end log_gamma
