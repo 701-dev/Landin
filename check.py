@@ -12588,6 +12588,9 @@ LIBRARY_ENTRY_POINTS = {
     "platform/posix._landin_host_initialize_arguments":
         "Landin.Hosted's argument initializer, which the hosted entry, C's"
         " main, calls before the program's body",
+    "platform/windows._landin_host_initialize_command_line":
+        "the argument initializer a C main on Windows calls by name, which"
+        " abi/r440-native-renamed-main's C peer and its Landin imports call",
 }
 
 #  A generated table is one facility, consumed by the module built on it,

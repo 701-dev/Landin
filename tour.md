@@ -5579,6 +5579,11 @@ function itself, with its own `envp` or C's `environ`:
 - The arguments start at `argv[1]`, so a C program run with only its own
   name gives Landin no arguments.
 
+On Windows the entry reads the command line itself, so a C `main` there
+calls `void _landin_host_initialize_command_line(void);` instead. It reads
+and splits the command line and the environment as the entry does, and
+takes nothing from C. A second call changes nothing.
+
 **Freestanding.** There is no `main`. The compiler request names the
 entry: an infallible ordinary `() -> none` or `() -> noreturn` function, or
 a naked `() -> none` one, in the entry module ([1630] shows the request).

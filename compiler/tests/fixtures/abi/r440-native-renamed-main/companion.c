@@ -6,9 +6,20 @@
 
 #include <stddef.h>
 
+#if defined(_WIN32)
+#include <stdlib.h>
+/* Windows' initializer reads the command line itself, as the entry does. */
+extern void _landin_host_initialize_command_line(void);
+#define ENVIRONMENT _environ
+#define INITIALIZE(argc, argv) _landin_host_initialize_command_line()
+#else
 extern char **environ;
 extern void _landin_host_initialize_arguments(int argc, char **argv,
                                               char **envp);
+#define ENVIRONMENT environ
+#define INITIALIZE(argc, argv) \
+    _landin_host_initialize_arguments(argc, argv, environ)
+#endif
 extern void r440_explicit_start(int argc, char **argv, char **envp);
 extern size_t r440_retained_count(void);
 extern int r440_call_renamed(void);
@@ -21,10 +32,11 @@ int r440_foreign_state(void) { return 42; }
 /* This ordinary wrapper gives the no-argument callback deliberately
    invalid argc/argv carriers. It is not an inline-asm call hidden from the
    compiler's stack alignment or register allocation.  Its instructions are
-   the architecture's, and its symbol spelling the object format's. */
+   the architecture's and the convention's, and its symbol spelling the
+   object format's: COFF has no `.type` or `.size`. */
 #if defined(__aarch64__)
 __asm__(".text\n"
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(_WIN32)
         ".type r440_call_renamed, %function\n"
 #endif
         OBJECT_NAME("r440_call_renamed") ":\n"
@@ -35,7 +47,7 @@ __asm__(".text\n"
         "bl " OBJECT_NAME("r440_renamed_main") "\n"
         "ldp x29, x30, [sp], #16\n"
         "ret\n"
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(_WIN32)
         ".size r440_call_renamed, .-r440_call_renamed\n"
 #endif
         );
@@ -52,6 +64,17 @@ __asm__(".text\n"
         "addi sp, sp, 16\n"
         "ret\n"
         ".size r440_call_renamed, .-r440_call_renamed\n");
+#elif defined(_WIN32)
+/* Win64: the carriers in rcx and rdx, and the callee's 32-byte shadow area
+   below the return address, which keeps the stack aligned at the call. */
+__asm__(".text\n"
+        "r440_call_renamed:\n"
+        "subq $40, %rsp\n"
+        "movl $-1, %ecx\n"
+        "xorl %edx, %edx\n"
+        "call r440_renamed_main\n"
+        "addq $40, %rsp\n"
+        "ret\n");
 #else
 __asm__(".text\n"
         ".type r440_call_renamed, @function\n"
@@ -69,10 +92,10 @@ __asm__(".text\n"
 int main(int argc, char **argv)
 {
     if (r440_call_renamed() != 42) return 1;
-    r440_explicit_start(argc, argv, environ);
+    r440_explicit_start(argc, argv, ENVIRONMENT);
     if (r440_retained_count() != (size_t)(argc > 0 ? argc - 1 : 0)) return 2;
     if (r440_call_renamed() != 42) return 3;
     if (r440_retained_count() != (size_t)(argc > 0 ? argc - 1 : 0)) return 4;
-    _landin_host_initialize_arguments(argc, argv, environ);
+    INITIALIZE(argc, argv);
     return r440_call_renamed();
 }
