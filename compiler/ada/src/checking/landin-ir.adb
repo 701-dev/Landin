@@ -2041,6 +2041,20 @@ package body Landin.IR is
       return Result;
    end Source_Alias_Path;
 
+   function Alias_Names_Pieces
+     (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean
+   is
+      Held : constant Stored_Source_Alias := Of_Unit.Aliases.Element
+        (Element (Of_Unit, Item).Aliases.First + Index);
+   begin
+      return Held.Info.Place.Kind = Frame_Slot
+        and then Held.Info.Place.Slot /= No_Slot
+        and then Held.Info.Field = 0
+        and then Held.Path.Count = 0
+        and then First_Piece (Of_Unit, Item, Held.Info.Place.Slot)
+          /= No_Slot;
+   end Alias_Names_Pieces;
+
    function Inline_Site_Count (Of_Unit : Unit; Item : Item_Id) return Natural
      is (Element (Of_Unit, Item).Inlines.Count);
 

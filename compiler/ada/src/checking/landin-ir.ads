@@ -4185,6 +4185,12 @@ package Landin.IR is
      (Of_Unit : Unit; Item : Item_Id; Index : Positive)
       return Path_Step_Array;
 
+   --  D3217: whether the alias names a whole frame slot that scalar
+   --  replacement split, so that a debugger describes it by the slot's
+   --  pieces (First_Piece) as it would the slot's own variable.
+   function Alias_Names_Pieces
+     (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean;
+
    ------------------------------------------------------------------
    --  Inlined copies
    ------------------------------------------------------------------

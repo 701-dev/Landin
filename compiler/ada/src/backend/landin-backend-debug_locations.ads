@@ -46,14 +46,16 @@ package Landin.Backend.Debug_Locations is
 
    --  One piece of a variable scalar replacement split (Landin.IR's
    --  First_Piece): the piece's own writes make it available, within the
-   --  scope and after the declaration of the variable Slot.
+   --  scope and after the declaration of the variable Slot, or of the
+   --  source alias at Alias_Index when that alias names Slot whole.
    function Available_Piece
      (Work : in out Analysis;
       Of_Unit : Landin.IR.Unit;
       Meanings : Landin.Resolution.Table;
       Info : Landin.Debugging.Information;
       Item : Landin.IR.Item_Id;
-      Slot, Piece : Landin.IR.Slot_Id) return Flags.Vector;
+      Slot, Piece : Landin.IR.Slot_Id;
+      Alias_Index : Natural := 0) return Flags.Vector;
 
    function Available_Alias
      (Work : in out Analysis;

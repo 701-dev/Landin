@@ -9,7 +9,10 @@ with Landin.Targets;
 --
 --  First, a direct call of a routine that only hands its parameters to
 --  one other routine and returns what that returns is made a call of that
---  other routine (D3197).  A call is copied when the routine it names:
+--  other routine (D3197).  At `--optimize size` that is all this pass
+--  does: the forwarder then has no caller left and is not emitted, which
+--  is smaller than any call of it (D3218).  A call is copied when the
+--  routine it names:
 --
 --  * has a body here.  Its address may be taken, by a function value, an
 --    image, an evidence table or an export: the body stays for those,
@@ -24,7 +27,10 @@ with Landin.Targets;
 --  copy of its parameter -- by-value aggregates are copied, or cleared for
 --  D97's zero carrier, as the routine's own entry would have done, unless
 --  the routine only reads one and nothing can write the caller's storage
---  while the copy runs, and then the copy reads it there -- and jumps to the
+--  while the copy runs, and then the copy reads it there, in the slot
+--  itself when the caller kept only that whole slot's address for the
+--  call, so that the slot's address is no longer taken (D3215) -- and
+--  jumps to the
 --  copy of the routine's first block.  A parameter given a constant is read
 --  as that constant, which is what simplification then folds.  Each
 --  `return` jumps back to the rest of the caller's block, whose values that
@@ -57,8 +63,9 @@ package Landin.IR.Inlining is
    --  D211's weight of each operation (Landin.IR.Effects), except that a
    --  load or store of a scalar slot nothing names as storage weighs
    --  nothing, since allocation holds such a slot in a register.  A
-   --  routine with a loop is weighed as lowering made it, every operation
-   --  at D211's weight, as D339 measured its bound.
+   --  routine with a loop is weighed the same way (D3216): once its copy
+   --  reads its arguments as the routine itself would (D3215), a copied
+   --  loop ran fasta and fannkuch-redux faster, not slower.
    function Weight (Of_Unit : Unit; Item : Item_Id) return Natural
      with Pre => Holds (Of_Unit, Item);
 

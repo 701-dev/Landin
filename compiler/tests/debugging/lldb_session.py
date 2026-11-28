@@ -276,7 +276,9 @@ def registers(debugger, config_path):
         checks.append(label)
 
     def read(f, scope, name, expected):
-        v = f.FindVariable(name)
+        # A dotted name is a path into a variable, a slice's `len`.
+        v = (f.GetValueForVariablePath(name) if '.' in name
+             else f.FindVariable(name))
         error = lldb.SBError()
         actual = integer(v, error) if v.IsValid() else 'missing'
         print(scope + '.' + name, 'at', repr(v.GetLocation()))

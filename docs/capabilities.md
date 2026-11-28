@@ -1370,8 +1370,10 @@ process ignores SIGPIPE and gives its children the default back.
   branch after it (D1628).
 - **At speed** a direct call to a small routine becomes a copy of its body,
   which the debuggers show as an inlined frame of that routine (D339), a
-  straight routine weighed as it will run rather than as lowering made it
-  (D2100);
+  routine weighed as it will run rather than as lowering made it, a loop
+  and all (D2100, D3216), and a slice argument read where its caller keeps
+  it, split into registers (D3215, D3217); at size a call of a routine
+  that only forwards to another is a call of that one (D3218);
   the build report's `copies` names every call considered and the rule
   that copied or kept it;
   slices and small structs split into scalars; a branch whose arms only

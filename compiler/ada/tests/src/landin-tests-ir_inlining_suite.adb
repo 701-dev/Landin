@@ -418,6 +418,65 @@ package body Landin.Tests.IR_Inlining_Suite is
       end;
    end Copies_Read_Arguments_In_Place;
 
+   --  D3216: a routine with a loop is weighed as one without, so fasta's
+   --  select_symbol is copied into its caller's loop; D3215: a slice its
+   --  caller keeps the address of in an address slot is read in the slot
+   --  itself, whose address is then taken nowhere, so simplification
+   --  splits it and the copy's parameter alias is described by its pieces
+   --  (D3217).
+   procedure Copies_Read_Holders_In_Place
+     (Item : in out Landin.Testing.Context);
+   procedure Copies_Read_Holders_In_Place
+     (Item : in out Landin.Testing.Context)
+   is
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+   begin
+      Lower (Item, Work,
+        "count: (values: []u64, limit: u64) -> (n: u64) = n = 0 "
+        & "first: usize = 0 "
+        & "for at in first..<lenof values do "
+        & "if values[at] < limit then inc n end if end for end count "
+        & "outer: (values: []u64) -> (s: u64) = s = 0 "
+        & "first: usize = 0 "
+        & "for k in first..<lenof values do "
+        & "s += count(values, values[k]) end for end outer "
+        & "public main: () -> (code: i32) = mut a: [4]u64 = zeroed "
+        & "a[1] = 3 code = i32(outer(a)) end main");
+      declare
+         Code : IR.Unit renames Landin.Stages.Code (Work).all;
+         Outer : constant IR.Item_Id := Named (Work, "outer");
+         Counter : constant IR.Item_Id := Named (Work, "count");
+         Addresses : constant Natural :=
+           Count (Code, Outer, IR.Storage_Address);
+         In_Place, Pieces : Natural := 0;
+      begin
+         IR.Inlining.Run (Code, Landin.Stages.Target (Work), Opt.Speed);
+         Landin.Testing.Check_Equal
+           (Item, Calls_To (Code, Outer, Counter), 0,
+            "a routine with a loop is copied into its caller's loop");
+         Landin.Testing.Check_Equal
+           (Item, Count (Code, Outer, IR.Storage_Address), Addresses - 1,
+            "the slice's address is taken for the copy no more");
+         IR.Simplification.Run
+           (Code, Landin.Stages.Target (Work), Opt.Speed);
+         for A in 1 .. IR.Source_Alias_Count (Code, Outer) loop
+            if IR.Alias_Inlined_Parameter (Code, Outer, A) /= IR.No_Slot
+            then
+               In_Place := In_Place + 1;
+               if IR.Alias_Names_Pieces (Code, Outer, A) then
+                  Pieces := Pieces + 1;
+               end if;
+            end if;
+         end loop;
+         Landin.Testing.Check_Equal
+           (Item, In_Place, 1, "the copied slice is read where outer has it");
+         Landin.Testing.Check_Equal
+           (Item, Pieces, 1,
+            "the slot it is read in is split, and its alias names the pieces");
+      end;
+   end Copies_Read_Holders_In_Place;
+
    procedure Growth_Is_Bounded (Item : in out Landin.Testing.Context);
    procedure Growth_Is_Bounded (Item : in out Landin.Testing.Context) is
       Calls : constant := 300;
@@ -559,7 +618,9 @@ package body Landin.Tests.IR_Inlining_Suite is
         & "outer: (a: u32, b: u32) -> (c: u32) = c = inner(b, a) end outer "
         & "around: (a: u32) -> (c: u32) = c = outer(a, a) end around "
         & "more: (a: u32) -> (c: u32) = c = inner(a, 1) end more "
-        & "public main: () -> (code: i32) = "
+        & "drain: (x: u32) -> none = _ = x end drain "
+        & "pass: (x: u32) -> none = drain(x) end pass "
+        & "public main: () -> (code: i32) = pass(5) "
         & "code = i32(outer(1, 2) + around(3) + more(4)) end main";
       Work : Landin.Stages.Compilation :=
         Landin.Stages.Create (Landin.Targets.Linux_X86_64);
@@ -594,6 +655,27 @@ package body Landin.Tests.IR_Inlining_Suite is
            (Item, Calls_To (Code, Main, Inner), 1,
             "only more's copy still calls inner, one level down");
       end;
+      declare
+         Sized : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+      begin
+         Lower (Item, Sized, Source);
+         declare
+            Code : IR.Unit renames Landin.Stages.Code (Sized).all;
+            Main : constant IR.Item_Id := Named (Sized, "main");
+         begin
+            IR.Inlining.Run (Code, Landin.Stages.Target (Sized), Opt.Size);
+            Landin.Testing.Check
+              (Item, Calls_To (Code, Main, Named (Sized, "outer")) = 0
+                 and then Calls_To (Code, Main, Named (Sized, "inner")) = 2
+                 and then Calls_To (Code, Main, Named (Sized, "more")) = 1
+                 and then Calls_To (Code, Main, Named (Sized, "pass")) = 0
+                 and then Calls_To (Code, Main, Named (Sized, "drain")) = 1
+                 and then IR.Inline_Site_Count (Code, Main) = 0,
+               "at size a forwarder's caller calls what it forwards to,"
+               & " and nothing is copied (D3218)");
+         end;
+      end;
    end Forwarders_Call_Through;
 
    procedure Register (Into : in out Landin.Testing.Registry) is
@@ -613,6 +695,9 @@ package body Landin.Tests.IR_Inlining_Suite is
       Landin.Testing.Register
         (Into, "ir opt", "inlined copies read arguments in place",
          Copies_Read_Arguments_In_Place'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "inlined copies read slices where they are kept",
+         Copies_Read_Holders_In_Place'Access);
       Landin.Testing.Register
         (Into, "ir opt", "inlined growth is bounded",
          Growth_Is_Bounded'Access);
