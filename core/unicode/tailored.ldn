@@ -18,6 +18,25 @@ default_rules: u32 = 0
 turkic_rules: u32 = 1
 lithuanian_rules: u32 = 2
 
+--  The mapping of each tailoring, for `append_each`.
+turkic_mapped: (inout into: text.utf8_builder, bytes: []u8, at: usize,
+                scalar: u32, kind: usize) -> none ! mem.out_of_memory =
+    try append_tailored(into, bytes, at, scalar, kind, turkic_rules)
+end turkic_mapped
+
+lithuanian_mapped: (inout into: text.utf8_builder, bytes: []u8, at: usize,
+                    scalar: u32, kind: usize) -> none ! mem.out_of_memory =
+    try append_tailored(into, bytes, at, scalar, kind, lithuanian_rules)
+end lithuanian_mapped
+
+--  The mapping `language`'s language takes.
+mapper_of: (language: locale.locale) -> (mapped: mapper) =
+    rules: u32 = rules_of(language)
+    mapped = if rules == turkic_rules then turkic_mapped
+             elsif rules == lithuanian_rules then lithuanian_mapped
+             else default_mapped end if
+end mapper_of
+
 --  The tailoring of `language`'s language.
 rules_of: (language: locale.locale) -> (rules: u32) =
     held: locale.conventions = language.conventions()
@@ -139,7 +158,7 @@ end append_tailored
 public append_upper_in: (inout into: text.utf8_builder, source: utf8,
                          language: locale.locale)
                         -> none ! mem.out_of_memory =
-    try append_each(into, source, upper_kind, rules_of(language))
+    try append_each(into, source, upper_kind, mapper_of(language))
 end append_upper_in
 
 --- Append the lowercase of `source` to `into` as `language`'s language
@@ -152,7 +171,7 @@ end append_upper_in
 public append_lower_in: (inout into: text.utf8_builder, source: utf8,
                          language: locale.locale)
                         -> none ! mem.out_of_memory =
-    try append_each(into, source, lower_kind, rules_of(language))
+    try append_each(into, source, lower_kind, mapper_of(language))
 end append_lower_in
 
 --- Append the title case of `source` to `into` as `language`'s language
@@ -162,7 +181,7 @@ end append_lower_in
 public append_title_in: (inout into: text.utf8_builder, source: utf8,
                          language: locale.locale)
                         -> none ! mem.out_of_memory =
-    try append_title_by(into, source, rules_of(language))
+    try append_title_by(into, source, mapper_of(language))
 end append_title_in
 
 --- Append the case folding of `source` to `into` as `language`'s
@@ -173,7 +192,7 @@ end append_title_in
 public append_folded_in: (inout into: text.utf8_builder, source: utf8,
                           language: locale.locale)
                          -> none ! mem.out_of_memory =
-    try append_each(into, source, fold_kind, rules_of(language))
+    try append_each(into, source, fold_kind, mapper_of(language))
 end append_folded_in
 
 --- Whether `left` and `right` are equal without case as `language`'s
