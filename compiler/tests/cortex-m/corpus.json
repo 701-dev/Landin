@@ -4203,6 +4203,19 @@
       "profile_limit": "selected-image",
       "reason": "At none/off the argument reduction's Payne-Hanek routine, 9 KiB of it, and the f64 and f32 kernels take the image to 41,512 bytes of flash, over the 32 KiB profile by 8,744: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
+    "runtime/math-digamma": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 45976 of this lane's 32 KiB, over by 13208."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48912 of this lane's 32 KiB, over by 16144; at size/off RV32's needs FLASH 32960 of this lane's 32 KiB, over by 192; at size/auto RV32's needs FLASH 32960 of this lane's 32 KiB, over by 192."
+        }
+      }
+    },
     "runtime/math-erf": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -4252,6 +4265,21 @@
         }
       }
     },
+    "runtime/math-exponential-integral": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the exponential integral's f64 rational approximations with the exponential, log and log1p they call take the image to 37,040 bytes of flash, over the 32 KiB profile by 4,272: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence.",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 55056 of this lane's 32 KiB, over by 22288; at size/off RV32's needs FLASH 34808 of this lane's 32 KiB, over by 2040; at size/auto RV32's needs FLASH 34808 of this lane's 32 KiB, over by 2040."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 57992 of this lane's 32 KiB, over by 25224; at size/off RV32's needs FLASH 37744 of this lane's 32 KiB, over by 4976; at size/auto RV32's needs FLASH 37744 of this lane's 32 KiB, over by 4976; at speed/auto RV32's needs FLASH 35624 of this lane's 32 KiB, over by 2856."
+        }
+      }
+    },
     "runtime/math-floor": {
       "mode": "execute"
     },
@@ -4281,6 +4309,32 @@
     },
     "runtime/math-hypot-f64": {
       "mode": "execute"
+    },
+    "runtime/math-inverse-erf": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 43440 of this lane's 32 KiB, over by 10672."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 46376 of this lane's 32 KiB, over by 13608."
+        }
+      }
+    },
+    "runtime/math-inverse-erfc": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 43184 of this lane's 32 KiB, over by 10416."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 46120 of this lane's 32 KiB, over by 13352."
+        }
+      }
     },
     "runtime/math-log": {
       "mode": "execute",
