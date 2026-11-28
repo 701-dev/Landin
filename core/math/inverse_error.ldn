@@ -72,17 +72,17 @@ erf_inv_q5: [7]f64 = [
 
 --  The value of the polynomial with coefficients c, the constant first,
 --  at s.
-erf_inv_polynomial: (c: []f64, s: f64) -> (result: f64) =
+polynomial_ascending_f64: (c: []f64, s: f64) -> (result: f64) =
     mut k: usize = lenof c
     result = 0.0
     while k > 0 do
         k = k - 1
         result = result * s + c[k]
     end while
-end erf_inv_polynomial
+end polynomial_ascending_f64
 
 erf_inv_ratio: (p: []f64, q: []f64, s: f64) -> (result: f64) =
-    result = erf_inv_polynomial(p, s) / erf_inv_polynomial(q, s)
+    result = polynomial_ascending_f64(p, s) / polynomial_ascending_f64(q, s)
 end erf_inv_ratio
 
 --  The y >= 0 at which erf(y) is p and erfc(y) q, p + q = 1 exactly.
