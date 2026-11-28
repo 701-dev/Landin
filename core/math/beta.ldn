@@ -45,6 +45,44 @@ end beta_odd_factorial
 
 
 
+--  lanczos.ldn's rational sum, coefficients `num` over its denominator,
+--  evaluated as pairs: in z up to 1, in 1/z above, 1/z itself a pair.
+--  Each sum in f64 is up to some 2 ulps out, and a prefix of the beta
+--  functions takes three of them.
+beta_lanczos: (z: f64) -> (value: pair) =
+    mut v: pair = (high: z, low: 0.0)
+    mut top: pair = (high: 0.0, low: 0.0)
+    mut bottom: pair = (high: 0.0, low: 0.0)
+    if z <= 1.0 then
+        top = (high: lanczos_num_scaled[12], low: 0.0)
+        bottom = (high: lanczos_denominator[12], low: 0.0)
+        mut k: usize = 12
+        while k > 0 do
+            k = k - 1
+            top = beta_pair_add(pair_multiply(top, v), (high: lanczos_num_scaled[k], low: 0.0))
+            bottom = beta_pair_add(pair_multiply(bottom, v), (high: lanczos_denominator[k], low: 0.0))
+        end while
+    else
+        w := 1.0 / z
+        r := two_product_f64(w, z)
+        v = (high: w, low: ((1.0 - r.high) - r.low) / z)
+        top = (high: lanczos_num_scaled[0], low: 0.0)
+        bottom = (high: lanczos_denominator[0], low: 0.0)
+        for k in 1..<usize(13) do
+            top = beta_pair_add(pair_multiply(top, v), (high: lanczos_num_scaled[k], low: 0.0))
+            bottom = beta_pair_add(pair_multiply(bottom, v), (high: lanczos_denominator[k], low: 0.0))
+        end for
+    end if
+    value = beta_pair_divide(top, bottom)
+end beta_lanczos
+
+--  L(c) / (L(a) L(b)) of the Lanczos sums, from pairs, divided in turn
+--  so that no product overflows.
+beta_lanczos_ratio: (a: f64, b: f64, c: f64) -> (result: f64) =
+    ratio := beta_pair_divide(beta_pair_divide(beta_lanczos(c), beta_lanczos(a)), beta_lanczos(b))
+    result = ratio.high
+end beta_lanczos_ratio
+
 --  The beta function B(a, b) for positive a and b (beta_imp).
 beta_function: (a0: f64, b0: f64) -> (result: f64) =
     mut a: f64 = a0
@@ -76,22 +114,24 @@ beta_function: (a0: f64, b0: f64) -> (result: f64) =
         a = b
         b = t
     end if
-    agh := a + lanczos_g - 0.5
-    bgh := b + lanczos_g - 0.5
-    cgh := c + lanczos_g - 0.5
-    result = lanczos_sum_scaled(a) * (lanczos_sum_scaled(b) / lanczos_sum_scaled(c))
-    ambh := a - 0.5 - b
-    if abs_f64(b * ambh) < cgh * 100.0 and a > 100.0 then
-        result = result * exp_f64(ambh * log1p_f64(-b / cgh))
+    --  B = L(a)L(b)/L(c) (agh/cgh)^(a-1/2) (bgh/cgh)^(b-1/2) sqrt(e/cgh),
+    --  the bases as pairs (Boost's form, rearranged).
+    cp := two_sum_f64(a, b)
+    agh := beta_plus_gh((high: a, low: 0.0))
+    bgh := beta_plus_gh((high: b, low: 0.0))
+    cgh := beta_plus_gh(cp)
+    result = 1.0 / beta_lanczos_ratio(a, b, c)
+    result = result * sqrt_f64(beta_e / cgh.high)
+    if cp.high < 0x1.0p900 then
+        (result: powers, scaled) := beta_powers(beta_pair_divide(agh, cgh), a - 0.5,
+                                                beta_pair_divide(bgh, cgh), b - 0.5)
+        result = beta_unscale(result * powers, scaled)
     else
-        result = result * pow_f64(agh / cgh, a - 0.5 - b)
+        --  agh/cgh = 1 - b/cgh and bgh/cgh = 1 - a/cgh, as pairs.
+        (result: powers, scaled) := beta_powers(two_sum_f64(1.0, -(b / cgh.high)), a - 0.5,
+                                                two_sum_f64(1.0, -(a / cgh.high)), b - 0.5)
+        result = beta_unscale(result * powers, scaled)
     end if
-    if cgh > 1.0e10 then
-        result = result * pow_f64((agh / cgh) * (bgh / cgh), b)
-    else
-        result = result * pow_f64((agh * bgh) / (cgh * cgh), b)
-    end if
-    result = result * sqrt_f64(beta_e / bgh)
 end beta_function
 
 
@@ -203,7 +243,7 @@ beta_power_terms: (a: f64, b: f64, x: f64, y: f64) -> (result: f64, scaled: bool
     agh := beta_plus_gh((high: a, low: 0.0))
     bgh := beta_plus_gh((high: b, low: 0.0))
     cgh := beta_plus_gh(c)
-    mut prefix: f64 = lanczos_sum_scaled(c.high) / (lanczos_sum_scaled(a) * lanczos_sum_scaled(b))
+    mut prefix: f64 = beta_lanczos_ratio(a, b, c.high)
     prefix = prefix * sqrt_f64(bgh.high / beta_e)
     prefix = prefix * sqrt_f64(agh.high / cgh.high)
     if c.high < 0x1.0p900 then
@@ -212,8 +252,11 @@ beta_power_terms: (a: f64, b: f64, x: f64, y: f64) -> (result: f64, scaled: bool
         result = prefix * min_f64(powers, beta_largest)
         scaled = down
     else
-        (result: powers, scaled: down) := beta_powers((high: x * (cgh.high / agh.high), low: 0.0), a,
-                                                     (high: y * (cgh.high / bgh.high), low: 0.0), b)
+        --  Boost's bases less one, l1 and l2, beside 1 as pairs.
+        gh := lanczos_g - 0.5
+        l1 := ((x * b - y * a) - y * gh) / agh.high
+        l2 := ((y * a - x * b) - x * gh) / bgh.high
+        (result: powers, scaled: down) := beta_powers(two_sum_f64(1.0, l1), a, two_sum_f64(1.0, l2), b)
         result = prefix * powers
         scaled = down
     end if
@@ -227,14 +270,7 @@ beta_series: (a: f64, b: f64, x: f64, y: f64, s0: f64) -> (result: f64) =
     cgh := c + lanczos_g - 0.5
     mut prefix: f64 = 0.0
     if a >= beta_least_normal and b >= beta_least_normal then
-        s1 := lanczos_sum_scaled(c)
-        s2 := lanczos_sum_scaled(a)
-        s3 := lanczos_sum_scaled(b)
-        if s2 > 1.0 and s3 > 1.0 and beta_largest / s2 < s3 then
-            prefix = (s1 / s2) / s3
-        else
-            prefix = s1 / (s2 * s3)
-        end if
+        prefix = beta_lanczos_ratio(a, b, c)
     end if
     if prefix - prefix <> 0.0 then
         prefix = 0.0
@@ -260,23 +296,26 @@ beta_series: (a: f64, b: f64, x: f64, y: f64, s0: f64) -> (result: f64) =
         result = s0
         return
     end if
-    --  The terms prefix (1-b)_n x^n / (n! (a + n)).
-    mut term: f64 = prefix
-    mut apn: f64 = a
-    mut poch: f64 = 1.0 - b
+    --  The terms prefix (1-b)_n x^n / (n! (a + n)), their ratios,
+    --  products and sum kept as pairs, so that a long series' roundings
+    --  do not add up.
+    xq: pair = if x <= y then (high: x, low: 0.0) else two_sum_f64(1.0, -y) end if
+    mut term: pair = (high: prefix, low: 0.0)
+    mut poch: pair = two_sum_f64(1.0, -b)
     mut n: f64 = 1.0
-    result = s0
+    mut sum: pair = (high: s0, low: 0.0)
     mut count: i32 = 0
     while count < beta_iterations do
-        next := term / apn
-        result = result + next
-        break when abs_f64(beta_epsilon * result) >= abs_f64(next)
-        apn = apn + 1.0
-        term = term * (poch * x / n)
+        next := beta_pair_divide(term, two_sum_f64(a, n - 1.0))
+        sum = beta_pair_add(sum, next)
+        --  The tail beyond a term is some 1/(1 - x) times it.
+        break when abs_f64(next.high) <= abs_f64(sum.high) * beta_epsilon * y * 0.125
+        term = pair_multiply(term, beta_pair_divide(pair_multiply(poch, xq), (high: n, low: 0.0)))
         n = n + 1.0
-        poch = poch + 1.0
+        poch = beta_pair_add(poch, (high: 1.0, low: 0.0))
         count = count + 1
     end while
+    result = sum.high
     result = beta_unscale(result, scaled)
 end beta_series
 
@@ -486,6 +525,13 @@ beta_large_ab: (a: f64, b: f64, x: f64, y: f64, invert: bool) -> (result: f64) =
     result = if invert then (1.0 + erf_f64(s)) / 2.0 else erfc_f64(s) / 2.0 end if
 end beta_large_ab
 
+--  Whether the series of I_x(a, b) converges briskly and is sure to be
+--  accurate: its terms keep their sign for b <= 1, and change it with
+--  cancellation of at most ((1 + x)/(1 - x))^(b - 1) for b <= 2.
+beta_series_serves: (a: f64, b: f64, x: f64) -> (yes: bool) =
+    yes = (b <= 1.0 and x <= 0.9) or (b <= 2.0 and x <= 0.6)
+end beta_series_serves
+
 --  I_x(a, b), or 1 - I_x(a, b) when `inv`, for positive finite a and b
 --  and x in (0, 1) (ibeta_imp).
 beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
@@ -523,6 +569,27 @@ beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
         return
     end if
     if min_f64(a, b) <= 1.0 then
+        --  This module's own step before Boost's choice: where the series
+        --  is sure to be accurate, it gives the smaller tail directly, so
+        --  that the other is never found by a cancelling subtraction.
+        if beta_series_serves(a, b, x) then
+            lower := beta_series(a, b, x, y, 0.0)
+            if lower <= 0.5 then
+                result = if invert then 1.0 - lower else lower end if
+                return
+            end if
+            if beta_series_serves(b, a, y) then
+                upper := beta_series(b, a, y, x, 0.0)
+                result = if invert then upper else 1.0 - upper end if
+                return
+            end if
+        elsif beta_series_serves(b, a, y) then
+            upper := beta_series(b, a, y, x, 0.0)
+            if upper <= 0.5 then
+                result = if invert then upper else 1.0 - upper end if
+                return
+            end if
+        end if
         if x > 0.5 then
             t := a
             a = b
@@ -725,7 +792,7 @@ beta_log_lanczos: (a: f64, b: f64) -> (result: f64) =
     agh := a + lanczos_g - 0.5
     bgh := b + lanczos_g - 0.5
     cgh := c + lanczos_g - 0.5
-    sums := log_f64(lanczos_sum_scaled(a)) + (log_f64(lanczos_sum_scaled(b)) - log_f64(lanczos_sum_scaled(c)))
+    sums := -log_f64(beta_lanczos_ratio(a, b, c))
     first := (a - 0.5) * log1p_f64(-b / cgh)
     second := (b - 0.5) * log_f64(bgh / cgh)
     result = first + second + (sums + (1.0 - log_f64(cgh)) / 2.0)
