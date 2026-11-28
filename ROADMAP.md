@@ -95,7 +95,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -4976,6 +4976,121 @@ Landed in batch-2b, with R22.39, on gate 46095134976 and boards
 46095150639.
 
 
+### R22.47 — The determinism manifests' cost per push
+
+Status: planned
+Depends on: none
+Promotion: maintainer
+
+The eleven `determinism / manifest` jobs, four shards on Linux x86-64,
+three on Linux arm64 and four on Darwin, took 14,338 of the gate's
+45,957 job minutes over the 70 runs of 2026-11-27 and 11-28, 31%, about
+448 a complete gate, and none of them failed there
+(`roadmap/inputs/gate-cost-2026-11-28.md`). The item first establishes
+what each host's shards protect and what a miss would cost: from
+`.github/gate-causes.jsonl`'s 59 failed manifest jobs since 2026-10-07,
+which the change caused and which only the manifests showed, against
+`determinism / agree`, the only job comparing the hosts, which has none;
+which consumers read each host's manifest, R22.36's emission keys among
+them; and what a host difference found a day or a phase later would
+cost to bisect. It writes the answer into `docs/process.md`'s gate
+reference. Then a push runs fewer hosts or runs them less often, in the
+form `Q-512` settles, and the complete matrix with `agree` stays where it
+still decides a promotion: no tree is promoted to `main` before it
+agreed on that tree, in the boards dispatch a batch runs on its
+identical tree or beside it, and a phase gate's complete gate runs it. If the study finds a host whose miss
+would cost more than its minutes, the item keeps it and says why.
+Placed here so that no phase gate waits for it; it depends on no other
+item.
+
+Exit evidence: what each of the eleven jobs protects and what a miss
+costs, written in process.md; a control that a promotion is refused on
+a tree whose complete matrix has not agreed; the measured job minutes of
+the manifests over at least ten complete gates after the change, set
+against this input's 448 a gate, named runs.
+
+### R22.48 — Passed jobs kept across a fix push
+
+Status: planned
+Depends on: none
+Promotion: maintainer
+
+When one job of a gate fails, the fix push runs every job again: in the
+11 failed runs of 2026-11-27 and 11-28 the failed jobs took 521 job
+minutes and the jobs that passed beside them 9,067, all discarded
+(`roadmap/inputs/gate-cost-2026-11-28.md`). R22.37 does not keep them:
+its selection compares the change with the base, the newest passed
+complete gate on the commit's history, and a failed run is never a
+base, so a fix push keeps every lane the whole candidate reaches. This
+item keeps a job that passed on an ancestor tree of the same branch when
+no input its lane declares in `.github/gate-lanes.json` changed between
+the two heads, and records in the run's summary which jobs it took and
+from which run; the aggregate covers each kept job by that run's result.
+A job is kept only from a run in which it ran, a measurement job whose
+run reported a figure move only as R22.34 allows, and `main`'s push and
+a phase gate's complete gate keep nothing. A batch's gate with kept jobs
+is then its members' exit evidence, which a pass not run on the tree it
+covers never was: Mechanics' completion rule and process.md's "Reusing
+a pass" change with it, and that is why the promotion is the
+maintainer's. With R22.37 applied the
+two compose: a lane the selection would run takes the fix run's pass
+where its inputs allow. Its shadow is a replay of the history
+`scripts/gate_history.py` caches, not a wait: for every failed run whose
+branch pushed again and ran everything, whether any job the rule would
+have kept failed on the next tree. Over the 13 such pairs of the
+input's window the rule kept 2,250 of 10,114 re-run minutes, most of it
+one fix of a script; a fix that reaches the compiler or the corpus keeps
+little. Placed here so that no phase gate waits for it; it depends on no
+other item, reading only the lane table R22.36 landed.
+
+Exit evidence: the replay over every pair since 2026-09-21, with each
+kept job that failed on the next tree named, which must be none or
+answered by a narrower lane input before the rule is applied; controls
+that a fix push keeps a job whose lane its diff does not reach, runs one
+it reaches, keeps nothing from a run that kept it, and that `main` keeps
+nothing; the job minutes kept over the first week, named runs;
+process.md's gate reference saying the rule.
+
+### R22.49 — Noise retried inside its job, and reported
+
+Status: planned
+Depends on: none
+Promotion: maintainer
+
+Noise cost a whole gate cycle each time it failed a job over the 70
+runs of 2026-11-27 and 11-28, about 5,900 job minutes in the runs after
+it, most of them after four known causes
+(`roadmap/inputs/gate-cost-2026-11-28.md`): `measure-time`'s
+tolerance, three boards dispatches, after `measure.py time` had already
+timed each pair again; the emulated FreeBSD and RV64 lanes at their
+time limits; a flaky script test, `test_host_slots.py`'s detached run
+and `test_tool_cancellation.py`'s handler race; and the Windows arm64
+debugger session, which D2970 already runs again when LLDB loses a step
+and which still failed once. None is an outside signature R22.36's
+re-run takes, and a re-run of the whole job costs its minutes again.
+Each of the four checks retries inside its job the one part that met
+the noise: the timed pair, the one program past its limit, the one test,
+the one debugger session, at most twice and never past the job's limit.
+A retry is reported, never silent: the job's summary names each retried
+part with its first result and its retried ones, the aggregate counts
+retries in one annotation, and `gate_history.py` records them as causes
+beside the re-runs, so that a part that needs its retry more often than
+its noise rate, measured before the change and kept in the lane table,
+is named a regression rather than passed. A time-limited program also
+records its wall time, and the lane names programs past half their
+limit, which takes `SR-2233`. On which events a retry runs is `Q-513`'s.
+`SR-2217` stays open: its completion is LLDB's cause found and its retry
+removed. Placed here so that no phase gate waits for it; it depends on
+no other item.
+
+Exit evidence: for each of the four, a control that a part failing once
+passes on its retry and is named, that a part failing on every retry
+fails the job, and that the count past its noise rate is reported as a
+regression; the measured noise rate each lane keeps; every emulated
+program's wall time in its lane's evidence; the re-run job minutes over
+the first week, named runs; process.md's gate reference saying the
+retries.
+
 ### R22.50 — Locale formatting
 
 Status: planned
@@ -4993,6 +5108,36 @@ caseless comparison for Turkish, Azerbaijani and Lithuanian, which
 Exit evidence: CLDR's own test data pass for the locales generated; the
 tailored cases pass the Unicode database's special casing for the three
 languages; a program that uses one locale carries only its data.
+
+### R22.51 — The two defects a host shows, checked before a push
+
+Status: planned
+Depends on: none
+
+Two defects a developer's host shows in minutes failed 15 jobs over the
+70 runs of 2026-11-27 and 11-28 (`roadmap/inputs/gate-cost-2026-11-28.md`):
+an unformatted fixture source, `runtime/random-distributions`, seven
+jobs, and a recorded diagnostic a compiler change moved and did not
+record, `negative/generic-closed-parameter-refusals`, eight. The
+pre-push checks of `item.py push` select the corpus's layout case only
+for a fixture source a push adds, which R22.46 made after the first of
+them, and no check of a fixture's recorded output. The step then
+selects `formatting/the corpus is formatted` for a changed fixture
+source as well as an added one, and `fixture execution/recorded
+expectations hold`, or the fixtures it selects where that is as good,
+for a change that reaches the compiler, the library or a fixture's
+recorded files; the item measures what each costs on a developer's host
+and says it. A batch's push runs the step on the merged tree, so the
+same checks run there before its gate. A failure names the repair,
+`refine fmt` or `dev-test.sh --record=` with the fixture. Placed here so
+that no phase gate waits for it; it depends on no other item.
+
+Exit evidence: `test_item.py` cases that a changed fixture source selects
+the layout case, that a change to the compiler or to a fixture's
+recorded files selects the recorded-output check and one to a document
+does not, and that a failure refuses the push with its repair; both
+checks' measured local cost; process.md's loop saying what the step
+runs.
 
 ### R22.60 — Regular expressions
 
