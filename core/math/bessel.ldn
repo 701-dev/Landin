@@ -145,6 +145,23 @@ end gamma_plus_one
 power_over_gamma: (v: f64, x: f64) -> (result: f64) =
     if v < bessel_most_factorial then
         result = pow_f64(x * 0.5, v) / gamma_plus_one(v)
+    elsif v < 100000.0 and x < 320.0 then
+        --  (x/2)^w/Γ(w+1), w = v - m in [160, 171), times the m factors
+        --  (x/2)/(w + j), each below 1: exp and log_gamma of v would lose
+        --  some |v log(x/2)| ulp.  Where the product underflows, so does
+        --  the value.  (x/2)^w is taken in halves, which neither
+        --  overflows.
+        m := floor_f64(v) - 160.0
+        w := v - m
+        half := x * 0.5
+        root := pow_f64(half, w * 0.5)
+        mut r: f64 = (root / gamma_plus_one(w)) * root
+        mut j: f64 = 1.0
+        while j <= m and r <> 0.0 do
+            r = r * (half / (w + j))
+            j = j + 1.0
+        end while
+        result = r
     else
         result = exp_f64(v * log_f64(x * 0.5) - (log_gamma_f64(v) + log_f64(v)))
     end if
@@ -244,6 +261,19 @@ small_y_integer: (n: f64, x: f64) -> (y: f64, scale: f64) =
     end if
 end small_y_integer
 
+--  cosh σ and sinh(σ)/σ for Temme's series, σ = -u log(x/2), given
+--  power = (x/2)^u = e^-σ: from the power where |σ| >= 1, since σ itself
+--  carries an absolute error that e^σ would multiply by |σ|.
+temme_hyperbolic: (sigma: f64, power: f64) -> (cosh: f64, sinh_over: f64) =
+    if abs_f64(sigma) < 1.0 then
+        cosh = cosh_f64(sigma)
+        sinh_over = if abs_f64(sigma) < bessel_epsilon then 1.0 else sinh_f64(sigma) / sigma end if
+    else
+        cosh = (1.0 / power + power) * 0.5
+        sinh_over = (1.0 / power - power) / (2.0 * sigma)
+    end if
+end temme_hyperbolic
+
 --  Y_u(x) and Y_(u+1)(x) for |u| <= 1/2 and 0 < x <= 2, by Temme's
 --  series.
 temme_jy: (u: f64, x: f64) -> (y: f64, y1: f64) =
@@ -255,10 +285,10 @@ temme_jy: (u: f64, x: f64) -> (y: f64, y1: f64) =
     xp := pow_f64(x * 0.5, u)
     a := log_f64(x * 0.5)
     sigma := -a * u
-    d: f64 = if abs_f64(sigma) < bessel_epsilon then 1.0 else sinh_f64(sigma) / sigma end if
+    (cosh: ch, sinh_over: d) := temme_hyperbolic(sigma, xp)
     e: f64 = if abs_f64(u) < bessel_epsilon then u * pi * pi * 0.5 else 2.0 * spv2 * spv2 / u end if
     vspv: f64 = if abs_f64(u) < bessel_epsilon then 1.0 / pi else u / spv end if
-    mut f: f64 = (g1 * cosh_f64(sigma) - g2 * a * d) * 2.0 * vspv
+    mut f: f64 = (g1 * ch - g2 * a * d) * 2.0 * vspv
     mut p: f64 = vspv * minus / xp
     mut q: f64 = vspv * xp * plus
     mut g: f64 = f + e * q
@@ -687,13 +717,13 @@ temme_ik: (u: f64, x: f64) -> (k0: f64, k1: f64) =
     plus := g2 - u * g1
     minus := g2 + u * g1
     a := log_f64(x * 0.5)
-    b := exp_f64(u * a)
+    b := pow_f64(x * 0.5, u)
     sigma := -a * u
-    d: f64 = if abs_f64(sigma) < bessel_epsilon then 1.0 else sinh_f64(sigma) / sigma end if
+    (cosh: ch, sinh_over: d) := temme_hyperbolic(sigma, b)
     --  Γ(1+u) = 1/plus and Γ(1-u) = 1/minus.
     mut p: f64 = 1.0 / (plus * 2.0 * b)
     mut q: f64 = b / (minus * 2.0)
-    mut f: f64 = (cosh_f64(sigma) * g1 + d * (-a) * g2) / plus / minus
+    mut f: f64 = (ch * g1 + d * (-a) * g2) / plus / minus
     mut h: f64 = p
     mut coef: f64 = 1.0
     mut sum: f64 = f
@@ -741,64 +771,55 @@ cf1_ik: (v: f64, x: f64) -> (ratio: f64) =
     ratio = f
 end cf1_ik
 
---  e^x K_u(x) and e^x K_(u+1)(x) for x > 1, by Steed's evaluation of
---  Thompson and Barnett's continued fraction for U(u+1/2, 2u+1, 2x).
-cf2_ik: (u: f64, x: f64) -> (k0: f64, k1: f64) =
-    mut a: f64 = u * u - 0.25
-    mut b: f64 = 2.0 * (x + 1.0)
-    mut d: f64 = 1.0 / b
-    mut f: f64 = d
-    mut delta: f64 = d
-    mut prev: f64 = 0.0
-    mut current: f64 = 1.0
-    mut c: f64 = -a
-    mut qs: f64 = c
-    mut s: f64 = 1.0 + qs * delta
-    mut k: f64 = 2.0
-    while k < bessel_most_terms do
-        a = a - 2.0 * (k - 1.0)
-        b = b + 2.0
-        d = 1.0 / (b + a * d)
-        delta = delta * (b * d - 1.0)
-        f = f + delta
-        mut q: f64 = (prev - (b - 2.0) * current) / a
-        prev = current
-        current = q
-        c = c * (-a / k)
-        qs = qs + c * q
-        s = s + qs * delta
-        if q < bessel_epsilon then
-            c = c * q
-            prev = prev / q
-            current = current / q
-            q = 1.0
-        end if
-        break when abs_f64(qs * delta) < abs_f64(s) * bessel_epsilon
+--  e^x K_u(x) and e^x K_(u+1)(x) for |u| <= 1/2 and x not small, by the
+--  trapezoidal rule on K_v(x) e^x, the integral from 0 to infinity of
+--  e^(-2x sinh²(t/2)) cosh(vt) dt (DLMF 10.32.9).  The integrand is
+--  analytic in the strip |Im t| < π/2, where it grows no faster than
+--  e^(x(1 - cos(Im t))), so the rule's error falls as e^(-2π²/(h² x)):
+--  a step of 0.45/sqrt(x), at most 0.2, keeps it below 2^-56, in at most
+--  some 30 positive terms.  Here this replaces Boost's continued
+--  fraction CF2_ik, whose error reached some 10 ulp, and Temme's
+--  series near x = 2, whose terms cancel there.
+trapezoid_ik: (u: f64, x: f64) -> (k0: f64, k1: f64) =
+    h := min_f64(0.2, 0.45 / sqrt_f64(x))
+    u1 := u + 1.0
+    mut s0: f64 = 0.5
+    mut s1: f64 = 0.5
+    mut k: f64 = 1.0
+    while k < 10000.0 do
+        t := k * h
+        sh := sinh_f64(t * 0.5)
+        base := exp_f64(-2.0 * x * sh * sh)
+        term0 := base * cosh_f64(u * t)
+        term1 := base * cosh_f64(u1 * t)
+        s0 = s0 + term0
+        s1 = s1 + term1
+        break when term1 < 0x1.0p-57 * s1 and term0 < 0x1.0p-57 * s0
         k = k + 1.0
     end while
-    k0 = sqrt_f64(pi / (2.0 * x)) / s
-    k1 = k0 * (0.5 + u + x + (u * u - 0.25) * f) / x
-end cf2_ik
+    k0 = s0 * h
+    k1 = s1 * h
+end trapezoid_ik
 
---  e^-x times `value`, without e^-x underflowing first.
-times_exp_minus: (value: f64, x: f64) -> (result: f64) =
-    if x < 700.0 then
-        result = value * exp_f64(-x)
-    else
-        e := exp_f64(-x * 0.5)
-        result = (value * e) * e
-    end if
-end times_exp_minus
-
---  e^x times `value`, without e^x overflowing first.
-times_exp: (value: f64, x: f64) -> (result: f64) =
-    if x < 700.0 then
+--  value e^x 2^power, rounded once at the end, so that neither e^x nor
+--  the power over- or underflows before the value is known: x = m ln2 +
+--  r, m ln2_hi exact for |m| < 2^20, as exp_f64 reduces it.
+exp_times_power: (value: f64, x: f64, power: i32) -> (result: f64) =
+    if abs_f64(x) > 4000.0 then
         result = value * exp_f64(x)
     else
-        e := exp_f64(x * 0.5)
-        result = (value * e) * e
+        m := round_f64(x * 1.44269504088896338700e+00)
+        r := (x - m * 6.93147180369123816490e-01) - m * 1.90821492927058770002e-10
+        result = scale_f64(value * exp_f64(r), i32(m) + power)
     end if
-end times_exp
+end exp_times_power
+
+--  Whether I_v's power series, whose terms are all positive, is the
+--  more accurate: its error grows with the number of terms that count,
+--  some x/2, where the continued fractions' grows faster.
+i_series_serves: (v: f64, x: f64) -> (yes: bool) =
+    yes = x < 8.0 or x * x < 32.0 * (v + 1.0)
+end i_series_serves
 
 --  I_v(x) for large x (A&S 9.7.1).
 asymptotic_i: (v: f64, x: f64) -> (result: f64) =
@@ -814,7 +835,7 @@ asymptotic_i: (v: f64, x: f64) -> (result: f64) =
     num = num * (mu - 25.0)
     denom = denom * ex * 3.0
     s = s - num / denom
-    result = times_exp(s / sqrt_f64(2.0 * x * pi), x)
+    result = exp_times_power(s / sqrt_f64(2.0 * x * pi), x, 0)
 end asymptotic_i
 
 --  I_v(x) and K_v(x) for x > 0 finite, the wanted ones: Boost's
@@ -827,8 +848,8 @@ bessel_ik: (order: f64, x: f64, need_i: bool, need_k: bool) -> (i: f64, k: f64) 
     want_k := need_k or reflect
     mut iv: f64 = f64.nan
     mut kv: f64 = f64.nan
-    --  K_v times `scale` and times e^x.
-    mut scale: f64 = 1.0
+    --  K_v times e^x and 2^-scale.
+    mut scale: i32 = 0
     if not need_i and abs_f64(4.0 * v * v - 25.0) / (8.0 * x) < 0x1.0p-13 then
         --  A&S 9.7.2.
         mu := 4.0 * v * v
@@ -840,13 +861,13 @@ bessel_ik: (order: f64, x: f64, need_i: bool, need_k: bool) -> (i: f64, k: f64) 
         w := 1.0 / x
         mut ku: f64 = 0.0
         mut ku1: f64 = 0.0
-        if x <= 2.0 then
+        if x <= 0.5 then
             (k0: a, k1: b) := temme_ik(u, x)
             e := exp_f64(x)
             ku = a * e
             ku1 = b * e
         else
-            (k0: a, k1: b) := cf2_ik(u, x)
+            (k0: a, k1: b) := trapezoid_ik(u, x)
             ku = a
             ku1 = b
         end if
@@ -857,9 +878,10 @@ bessel_ik: (order: f64, x: f64, need_i: bool, need_k: bool) -> (i: f64, k: f64) 
             fact := 2.0 * (u + kk) / x
             will_overflow := fact < 1.0 and bessel_largest * (1.0 - fact) > abs_f64(prev)
             if not will_overflow and (bessel_largest - abs_f64(prev)) / fact < abs_f64(current) then
-                prev = prev / current
-                scale = scale / current
-                current = 1.0
+                (fraction: _, power: p) := split_f64(current)
+                prev = scale_f64(prev, -p)
+                current = scale_f64(current, -p)
+                scale = scale + p
             end if
             next := fact * current + prev
             prev = current
@@ -875,12 +897,12 @@ bessel_ik: (order: f64, x: f64, need_i: bool, need_k: bool) -> (i: f64, k: f64) 
             lim = lim / 24.0
             if lim < bessel_epsilon * 10.0 and x > 100.0 then
                 iv = asymptotic_i(v, x)
-            elsif v > 0.0 and x / v < 0.25 then
+            elsif v > 0.0 and i_series_serves(v, x) then
                 iv = small_series(v, x, 1.0)
             else
                 fv := cf1_ik(v, x)
                 --  The Wronskian with K times e^x gives I times e^-x.
-                iv = times_exp(scale * w / (kv * fv + kv1), x)
+                iv = exp_times_power(w / (kv * fv + kv1), x, -scale)
             end if
         end if
     end if
@@ -890,14 +912,13 @@ bessel_ik: (order: f64, x: f64, need_i: bool, need_k: bool) -> (i: f64, k: f64) 
         if fact == 0.0 then
             i = iv
         else
-            --  fact / scale is (2/π) sin(vπ) K_v e^x.
-            i = iv + times_exp_minus(fact / scale, x)
+            i = iv + exp_times_power(fact, -x, scale)
         end if
     else
         i = iv
     end if
     if want_k then
-        k = times_exp_minus(kv / scale, x)
+        k = exp_times_power(kv, -x, scale)
     else
         k = kv
     end if
@@ -980,7 +1001,7 @@ bessel_i_f64: (order: f64, x: f64) -> (result: f64) =
         else
             result = f64.nan
         end if
-    elsif order > 0.0 and x / order < 0.25 then
+    elsif order > 0.0 and i_series_serves(order, x) then
         result = small_series(order, x, 1.0)
     else
         (i: i, k: _) := bessel_ik(order, x, true, false)
