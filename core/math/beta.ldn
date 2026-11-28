@@ -64,8 +64,12 @@ beta_lanczos: (z: f64) -> (value: pair) =
         end while
     else
         w := 1.0 / z
-        r := two_product_f64(w, z)
-        v = (high: w, low: ((1.0 - r.high) - r.low) / z)
+        if z < 0x1.0p990 then
+            r := two_product_f64(w, z)
+            v = (high: w, low: ((1.0 - r.high) - r.low) / z)
+        else
+            v = (high: w, low: 0.0)
+        end if
         top = (high: lanczos_num_scaled[0], low: 0.0)
         bottom = (high: lanczos_denominator[0], low: 0.0)
         for k in 1..<usize(13) do
@@ -82,6 +86,13 @@ beta_lanczos_ratio: (a: f64, b: f64, c: f64) -> (result: f64) =
     ratio := beta_pair_divide(beta_pair_divide(beta_lanczos(c), beta_lanczos(a)), beta_lanczos(b))
     result = ratio.high
 end beta_lanczos_ratio
+
+--  vgh/cgh = 1 - other/cgh as a pair: the difference where other/cgh
+--  is small, the quotient itself where it is not.
+beta_share: (other: f64, vgh: f64, cgh: f64) -> (result: pair) =
+    r := other / cgh
+    result = if r < 0.5 then two_sum_f64(1.0, -r) else (high: vgh / cgh, low: 0.0) end if
+end beta_share
 
 --  The beta function B(a, b) for positive a and b (beta_imp).
 beta_function: (a0: f64, b0: f64) -> (result: f64) =
@@ -123,13 +134,18 @@ beta_function: (a0: f64, b0: f64) -> (result: f64) =
     result = 1.0 / beta_lanczos_ratio(a, b, c)
     result = result * sqrt_f64(beta_e / cgh.high)
     if cp.high < 0x1.0p900 then
-        (result: powers, scaled) := beta_powers(beta_pair_divide(agh, cgh), a - 0.5,
-                                                beta_pair_divide(bgh, cgh), b - 0.5)
+        ea := two_sum_f64(a, -0.5)
+        eb := two_sum_f64(b, -0.5)
+        (result: powers, scaled) := beta_powers(beta_pair_divide(agh, cgh), ea.high, ea.low,
+                                                beta_pair_divide(bgh, cgh), eb.high, eb.low)
         result = beta_unscale(result * powers, scaled)
     else
-        --  agh/cgh = 1 - b/cgh and bgh/cgh = 1 - a/cgh, as pairs.
-        (result: powers, scaled) := beta_powers(two_sum_f64(1.0, -(b / cgh.high)), a - 0.5,
-                                                two_sum_f64(1.0, -(a / cgh.high)), b - 0.5)
+        --  agh/cgh = 1 - b/cgh and bgh/cgh = 1 - a/cgh, as pairs, each
+        --  by whichever form does not cancel.
+        ea := two_sum_f64(a, -0.5)
+        eb := two_sum_f64(b, -0.5)
+        (result: powers, scaled) := beta_powers(beta_share(b, agh.high, cgh.high), ea.high, ea.low,
+                                                beta_share(a, bgh.high, cgh.high), eb.high, eb.low)
         result = beta_unscale(result * powers, scaled)
     end if
 end beta_function
@@ -192,14 +208,18 @@ end beta_complements
 
 --  b1^a b2^b for the pairs b1 and b2 and exponents a and b: msun's pow
 --  of the high parts, which keeps its error below an ulp whatever the
---  exponent, times exp(a lo/hi) for the low parts.  Where a power would
+--  exponent, times exp(a lo/hi) for the bases' low parts and exp(a_low
+--  log b1) for the exponents'.  Where a power would
 --  over- or underflow alone, (b1^(a/2^k) b2^(b/2^k)) is squared k times.
 --  Where the product would fall below 2^-600, it is given times 2^512,
 --  and `scaled` says so.
-beta_powers: (b1: pair, a: f64, b2: pair, b: f64) -> (result: f64, scaled: bool) =
-    correction := exp_f64(a * (b1.low / b1.high) + b * (b2.low / b2.high))
-    la := a * log_f64(b1.high)
-    lb := b * log_f64(b2.high)
+beta_powers: (b1: pair, a: f64, a_low: f64, b2: pair, b: f64, b_low: f64)
+             -> (result: f64, scaled: bool) =
+    log1 := log_f64(b1.high)
+    log2 := log_f64(b2.high)
+    correction := exp_f64(a * (b1.low / b1.high) + b * (b2.low / b2.high) + (a_low * log1 + b_low * log2))
+    la := a * log1
+    lb := b * log2
     scaled = la + lb < -600.0
     if la + lb <= beta_log_min - 400.0 then
         result = 0.0
@@ -248,7 +268,7 @@ beta_power_terms: (a: f64, b: f64, x: f64, y: f64) -> (result: f64, scaled: bool
     prefix = prefix * sqrt_f64(agh.high / cgh.high)
     if c.high < 0x1.0p900 then
         (xp, yp) := beta_complements(x, y)
-        (result: powers, scaled: down) := beta_powers(beta_base(xp, cgh, agh), a, beta_base(yp, cgh, bgh), b)
+        (result: powers, scaled: down) := beta_powers(beta_base(xp, cgh, agh), a, 0.0, beta_base(yp, cgh, bgh), b, 0.0)
         result = prefix * min_f64(powers, beta_largest)
         scaled = down
     else
@@ -256,7 +276,7 @@ beta_power_terms: (a: f64, b: f64, x: f64, y: f64) -> (result: f64, scaled: bool
         gh := lanczos_g - 0.5
         l1 := ((x * b - y * a) - y * gh) / agh.high
         l2 := ((y * a - x * b) - x * gh) / bgh.high
-        (result: powers, scaled: down) := beta_powers(two_sum_f64(1.0, l1), a, two_sum_f64(1.0, l2), b)
+        (result: powers, scaled: down) := beta_powers(two_sum_f64(1.0, l1), a, 0.0, two_sum_f64(1.0, l2), b, 0.0)
         result = prefix * powers
         scaled = down
     end if
@@ -283,8 +303,9 @@ beta_series: (a: f64, b: f64, x: f64, y: f64, s0: f64) -> (result: f64) =
         aghp := beta_plus_gh((high: a, low: 0.0))
         bghp := beta_plus_gh((high: b, low: 0.0))
         cghp := beta_plus_gh(two_sum_f64(a, b))
-        (result: powers, scaled: down) := beta_powers(beta_base(xp, cghp, aghp), a,
-                                                     beta_pair_divide(cghp, bghp), b - 0.5)
+        eb := two_sum_f64(b, -0.5)
+        (result: powers, scaled: down) := beta_powers(beta_base(xp, cghp, aghp), a, 0.0,
+                                                     beta_pair_divide(cghp, bghp), eb.high, eb.low)
         prefix = prefix * powers
         prefix = prefix * sqrt_f64(agh / beta_e)
         scaled = down
@@ -468,13 +489,19 @@ end beta_binomial
 beta_binomial_ccdf: (n: f64, k: f64, x: f64, y: f64) -> (result: f64) =
     result = pow_f64(x, n)
     if result > beta_least_normal then
-        mut term: f64 = result
+        --  The terms' ratios, products and sum as pairs, x and y exact.
+        (xp, yp) := beta_complements(x, y)
+        mut term: pair = (high: result, low: 0.0)
+        mut sum: pair = term
         mut i: f64 = n - 1.0
         while i > k do
-            term = term * (((i + 1.0) * y) / ((n - i) * x))
-            result = result + term
+            top := pair_multiply((high: i + 1.0, low: 0.0), yp)
+            bottom := pair_multiply((high: n - i, low: 0.0), xp)
+            term = pair_multiply(term, beta_pair_divide(top, bottom))
+            sum = beta_pair_add(sum, term)
             i = i - 1.0
         end while
+        result = sum.high
         return
     end if
     --  The first term underflows: start at the mode and work outwards.
