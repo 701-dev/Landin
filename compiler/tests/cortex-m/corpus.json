@@ -6571,6 +6571,15 @@
     "runtime/unsigned-division-by-powers-of-two": {
       "mode": "execute"
     },
+    "runtime/utf16-conversion-invalid-traps": {
+      "mode": "execute"
+    },
+    "runtime/utf16-conversion-unpaired-high-traps": {
+      "mode": "execute"
+    },
+    "runtime/utf16-conversions": {
+      "mode": "execute"
+    },
     "runtime/utf16-slice-not-boundary-traps": {
       "mode": "execute"
     },

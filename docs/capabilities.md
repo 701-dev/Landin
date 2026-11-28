@@ -726,7 +726,9 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   accepted in every layout: indentation decides nothing in an accepted
   program (D1074). A text literal may hold about a mebibyte.
 - **Types and conversions.** Explicit conversion to a written type such as
-  `[]u8(text)`, the enabled scalar conversions; a range subtype is refused,
+  `[]u8(text)`, `utf16(units)`, which checks the units are well-formed
+  UTF-16, and `[]u16(text)` (D3235), the enabled scalar conversions; a
+  range subtype is refused,
   naming a distinct type and its checking function (D1661). An atom
   union may be written in place as a binding's, parameter's, return's or
   field's type. A distinct type compares wherever its base does, updates
@@ -962,7 +964,8 @@ injector as arguments, as providers.
   which reads back as the text (D3117, D3118), and a `utf8_builder` takes only text, scalars and numbers, so it
   always holds UTF-8 and lends it as one `utf8` view with no scan (D948).
   `compiler.utf8_unvalidated` makes such a view of bytes valid by
-  construction, admitted only inside `unchecked` (D949).
+  construction, admitted only inside `unchecked` (D949), and
+  `compiler.utf16_unvalidated` one of UTF-16 code units (D3235).
   `text.format` fills a template's placeholders with any value that has
   `formattable` evidence, checked against its values when it runs, each
   `{}` or Rust's `{:spec}`: fill, alignment, sign, `#`, zero padding, a

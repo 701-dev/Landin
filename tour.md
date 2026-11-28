@@ -2689,7 +2689,7 @@ storage:
 | type | view over | holds |
 |---|---|---|
 | `utf8` | `[]u8` | validated shortest-form UTF-8 |
-| `utf16` | `[]u16` | UTF-16 code units |
+| `utf16` | `[]u16` | validated UTF-16 code units |
 | `cstring` | `ptr u8` | bytes up to a NUL; no length |
 
 The three types stay distinct from each other and from their backing types
@@ -2710,18 +2710,21 @@ conversion, and these are all there are:
 |---|---|---|
 | `[]u8` (read-only) | `utf8` | validates, and traps on invalid UTF-8 |
 | `utf8` | `[]u8` (read-only) | nothing: same base, same length |
+| `[]u16` (read-only) | `utf16` | validates, and traps on a lone surrogate |
+| `utf16` | `[]u16` (read-only) | nothing: same base, same length |
 | `cstring` | `[]u8` (read-only) | scans to the first NUL |
 | `cstring` | `utf8` | scans to the first NUL and validates |
 
 There is no conversion from a pointer to `cstring`, none with a writable
-result, and none for `utf16`. An empty result keeps its source's base and
-origin.
+result, and none between `utf8` and `utf16`, which is a library's work. An
+empty result keeps its source's base and origin.
 
 `compiler.utf8_unvalidated(bytes)` [1560] is for bytes a program knows are
 UTF-8, because it has just checked them or wrote only whole characters. They
 become `utf8` without being read again, with the same base, length and
 origin. The call is allowed only inside `unchecked` [1120], and bytes that
-are not UTF-8 then go unnoticed.
+are not UTF-8 then go unnoticed. `compiler.utf16_unvalidated(units)` does
+the same for UTF-16 code units.
 
 **Slicing.** `utf8` and `utf16` slice by range, as `word[3..3]` in [0610]
 does. The result is the same text type, read-only, over the same storage.
@@ -4696,7 +4699,7 @@ without an import, which is why nobody else can use their bare names.
 
 | module | what it reaches |
 | --- | --- |
-| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)` |
+| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)` and `compiler.utf16_unvalidated(units)` |
 | `assembler` | inline assembly |
 | `linker` | libraries, sections, entry |
 
@@ -4708,6 +4711,7 @@ Two of those calls:
   reports the stop at the call that filled the parameter ([1040]).
 - `compiler.utf8_unvalidated(bytes)` is text of bytes known to be UTF-8,
   made without reading them and only inside `unchecked` ([0600]).
+  `compiler.utf16_unvalidated(units)` is the same for UTF-16.
 
 The members of all three modules are built into the compiler; you cannot
 write one yourself.

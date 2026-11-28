@@ -2059,6 +2059,8 @@ the bytes come from input, convert them with `utf8(bytes)`, which traps on
 malformed bytes, or `text.from_bytes`, which reports `invalid_text`. Where
 they are valid by construction, because the program has just checked them
 or wrote only whole scalars, put the call in an `unchecked` region.
+`compiler.utf16_unvalidated(units)` does the same for UTF-16 code units
+(D3235), and `utf16(units)` is its checked conversion.
 
 ```landin
 trusted: (source: []u8) -> (result: utf8 from source) =

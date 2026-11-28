@@ -7508,6 +7508,61 @@ directory and argument fixtures on the Windows lane, and
 `runtime/windows-run-programs`, whose arguments and environment cross
 the conversion both ways.
 
+### D3235 — Code units convert to `utf16` and back as bytes do to `utf8`
+
+**From** [0600], D199, D949 and D2187.
+
+**The discrepancy:** D2187 keeps `utf16` as a view of valid UTF-16 that
+"a literal, a conversion or a slice gives", and says it is what a
+conversion from `utf8` produces. D199 said "there is no conversion
+involving `utf16`", and D949's unscanned form takes only bytes. So a
+literal and a slice of one were the only `utf16` values a program could
+hold: a library that encodes text as UTF-16 into a caller's buffer could
+not give its units back as `utf16`, and a program could not check units
+it was given.
+
+**Chosen:** D199's matrix gains the two edges its byte rows have, for
+16-bit code units:
+
+| Source | Destination | Runtime work |
+| --- | --- | --- |
+| immutable ordinary `[]u16` | `utf16` | validate well-formed UTF-16 |
+| `utf16` | immutable ordinary `[]u16` | none |
+
+Well-formed is every high surrogate, D800 to DBFF, followed by a low one,
+DC00 to DFFF, and no low surrogate without a high one before it. Every
+other unit, U+0000 and noncharacters such as FFFF included, stands alone.
+A high surrogate that ends the units traps without a read past them. The
+conversion traps synchronously as D199's byte edge does, inside
+`unchecked` too, and declares no atom error. Each result keeps the
+source's base, length, origin and immutable permission, an empty source's
+base and origin included, and the matrix is descriptor-exact as D199's
+is: `[]u8` and `utf16` do not convert either way, and a mutable view of
+units is not itself a source.
+`compiler.utf16_unvalidated(units)` is D949's form for code units: it
+takes one immutable `[]u16`, or a `[]mut u16` weakened to it, and gives a
+`utf16` with the operand's base, length, origin and read-only permission
+and no scan, only inside `unchecked`; outside it is L0600, whose note names
+`utf16(units)` and the region. Units that are not UTF-16 are the
+`text.unvalidated` non-guarantee. A conversion between `utf8` and `utf16`
+stays a library's, which writes the units into a caller's buffer and
+makes its view of them with this builtin.
+
+**The alternatives:** a library privilege to make `utf16`, which D199 and
+D949 refused for `utf8`; returning a plain `[]u16` from encoders, which
+leaves D2187's type unreachable at runtime and the units' validity in a
+comment; and accepting `[]u8` as UTF-16 bytes, which needs a byte order
+and an alignment a view cannot promise.
+
+**Pinned by** `runtime/utf16-conversions`,
+`runtime/utf16-conversion-invalid-traps`,
+`runtime/utf16-conversion-unpaired-high-traps`,
+`positive/utf16-unvalidated-keeps-origin`,
+`negative/utf16-unvalidated-outside-unchecked`,
+`negative/text-conversion-exact-identities`, whose `[]u8` to `utf16`
+stays refused, and the `text.conversion` and `text.unvalidated`
+guarantee rows.
+
 ## DECISIONS: DECLARED TYPES, RANGES AND LAYOUT
 
 The types a program declares for itself, and what a target may do with
@@ -15656,11 +15711,11 @@ classified failure boundary before the repository gate can pass.
 | `conversion.integer-to-bool` | trap | 0150, 0180, 0190, 0200, 0310, 0700, 1880, 1940, 1950, 1960 | explicit conversion from every enabled integer to bool maps zero to false and one to true; L0300 rejects every other known value and an equivalent runtime conversion traps | `negative/integer-to-bool-known-out-of-range`, `runtime/integer-to-bool-conversions`, `runtime/integer-to-bool-out-of-range-traps` |
 | `conversion.float-to-bool` | trap | 0150, 0170, 0180, 0190, 0210, 0240, 0310, 0700, 1880, 1940, 1950, 1960 | explicit conversion from f32 or f64 to bool maps either signed zero to false and exactly positive one to true; L0300 rejects every other known finite or nonfinite value and an equivalent runtime conversion traps | `negative/float-to-bool-known-invalid`, `runtime/float-to-bool-conversions`, `runtime/float-to-bool-invalid-traps` |
 | `text.literal-storage` | static | 0260, 0270, 0280, 0430, 0570, 0600, 1770, 1880, 1900, 1940 | L0301 for a mismatched identity, writable context, byte escape in text or codepoint escape in bytes; L0303 for a write through a read-only view; quoted and raw literals default to `utf8`, decode to validated UTF-8 or UTF-16, preserve canonical view identity and static origin, and share width-keyed read-only storage with one trailing zero element excluded from slice lengths | `negative/cstring-literal-write`, `negative/raw-literal-needs-read-only-slice`, `negative/raw-literal-write`, `negative/text-literal-codepoint-in-byte-context`, `negative/text-literal-needs-byte-slice`, `negative/text-literal-needs-read-only-slice`, `negative/text-literal-write`, `negative/text-view-byte-escape`, `negative/text-view-identities-are-distinct`, `runtime/hosted-text-views`, `runtime/raw-literal-bytes`, `runtime/text-literal-bytes` |
-| `text.conversion` | trap | 0310, 0430, 0570, 0600, 0660, 0790, 0940, 1050, 1650, 1880, 1950, 1960 | four exact immutable source-derived conversions connect []u8, utf8 and first-NUL cstring carriers; direct UTF-8 validation traps, checked core/text adapters report invalid_text, empty carriers retain origin, mutable views and pointer-to-cstring are L0301, and byte/decimal helpers allocate nothing and preserve output on refusal | `negative/pointer-to-cstring-conversion`, `negative/text-conversion-exact-identities`, `negative/text-conversion-mutable-source`, `runtime/core-text-runtime-helpers`, `runtime/cstring-first-nul-validation`, `runtime/text-conversion-invalid-traps`, `runtime/text-conversion-overlong-traps`, `runtime/text-conversion-out-of-range-traps`, `runtime/text-conversion-truncated-traps`, `runtime/text-ordinary-conversions` |
+| `text.conversion` | trap | 0310, 0430, 0570, 0600, 0660, 0790, 0940, 1050, 1650, 1880, 1950, 1960 | six exact immutable source-derived conversions connect []u8, utf8, []u16, utf16 and first-NUL cstring carriers; direct UTF-8 and UTF-16 validation traps, checked core/text adapters report invalid_text, empty carriers retain origin, mutable views and pointer-to-cstring are L0301, and byte/decimal helpers allocate nothing and preserve output on refusal | `negative/pointer-to-cstring-conversion`, `negative/text-conversion-exact-identities`, `negative/text-conversion-mutable-source`, `runtime/core-text-runtime-helpers`, `runtime/cstring-first-nul-validation`, `runtime/text-conversion-invalid-traps`, `runtime/text-conversion-overlong-traps`, `runtime/text-conversion-out-of-range-traps`, `runtime/text-conversion-truncated-traps`, `runtime/text-ordinary-conversions`, `runtime/utf16-conversion-invalid-traps`, `runtime/utf16-conversion-unpaired-high-traps`, `runtime/utf16-conversions` |
 | `text.indexing` | trap | 0380, 0430, 0600, 0610, 1050, 1900, 1950, 1960 | utf8 indexed by exact usize scans linearly by codepoint ordinal; exact core/text.position supplies an O(1) byte offset; either decodes that codepoint to a u32 value, L0301 rejects every other argument or text identity, L0337 an address of the value, L0303 rejects writing through it, and an absent ordinal, end position or non-boundary position traps | `negative/utf16-indexing-is-not-utf8-indexing`, `negative/utf8-index-needs-usize-or-position`, `negative/utf8-index-position-identity-is-exact`, `negative/utf8-index-result-is-not-a-place`, `negative/utf8-index-result-has-no-address`, `runtime/utf8-indexing`, `runtime/utf8-ordinal-out-of-range-traps`, `runtime/utf8-position-at-end-traps`, `runtime/utf8-position-not-boundary-traps` |
 | `text.slicing` | trap | 0310, 0410, 0430, 0570, 0600, 0790, 1050, 1820, 1950, 1960 | utf8 and utf16 ranges take exact usize code-unit bounds, require scalar-boundary endpoints, preserve the immutable source-derived text identity, include the complete upper scalar for `..`, and evaluate source then bounds once; cstring and other bound types are L0301, mutation is L0303, L0316 enforces the return origin, and an invalid bound or split scalar traps | `negative/cstring-range-slicing-has-no-length`, `negative/text-slice-needs-usize-bounds`, `negative/text-slice-result-is-read-only`, `negative/text-slice-result-keeps-identity`, `negative/text-slice-result-keeps-origin`, `runtime/text-range-slicing`, `runtime/utf16-slice-not-boundary-traps`, `runtime/utf8-slice-lower-not-boundary-traps`, `runtime/utf8-slice-upper-not-boundary-traps` |
 | `text.traversal` | trap | 0250, 0410, 0430, 0600, 1130, 1150, 1160, 1320, 1650, 1950, 1960 | the exact utf8, utf16 and cstring identities retain one source, use private usize code-unit cursors, and yield immutable copied u32 Unicode scalars in first/at_end/item/next order; cstring stops before its first NUL and validates before decoding, malformed foreign encoding traps even in unchecked, ordinary carriers are L0348, and mutation is L0303 | `negative/text-traversal-item-is-read-only`, `negative/text-traversal-ordinary-pointer-is-not-cstring`, `runtime/cstring-traversal-invalid-traps`, `runtime/hosted-text-traversal` |
-| `text.unvalidated` | outside | 0430, 0570, 0600, 0790, 1120, 1560 | D949 non-guarantee: `compiler.utf8_unvalidated` inside `unchecked` gives a `utf8` view of its bytes' base, length, origin and read-only permission and reads none of them, so bytes that are not UTF-8 go unnoticed and later decoding may read them wrongly; outside `unchecked` it is L0600 | `negative/utf8-unvalidated-outside-unchecked`, `negative/utf8-unvalidated-escapes-its-source`, `negative/utf8-unvalidated-is-read-only`, `positive/utf8-unvalidated-keeps-origin`, `runtime/utf8-unvalidated-does-not-scan` |
+| `text.unvalidated` | outside | 0430, 0570, 0600, 0790, 1120, 1560 | D949 non-guarantee: `compiler.utf8_unvalidated` inside `unchecked` gives a `utf8` view of its bytes' base, length, origin and read-only permission and reads none of them, so bytes that are not UTF-8 go unnoticed and later decoding may read them wrongly, and D3235's `compiler.utf16_unvalidated` does the same for code units that are not UTF-16; outside `unchecked` either is L0600 | `negative/utf16-unvalidated-outside-unchecked`, `negative/utf8-unvalidated-outside-unchecked`, `negative/utf8-unvalidated-escapes-its-source`, `negative/utf8-unvalidated-is-read-only`, `positive/utf16-unvalidated-keeps-origin`, `positive/utf8-unvalidated-keeps-origin`, `runtime/utf16-conversions`, `runtime/utf8-unvalidated-does-not-scan` |
 | `arithmetic.known` | static | 0290, 0300, 0390, 1950 | L0300 or L0306 | `negative/compound-assignment-zero-divisor`, `negative/divisor-is-zero`, `negative/literal-above-its-type`, `negative/r480-recovery-zero-divisor` |
 | `arithmetic.runtime` | trap | 0290, 0300, 0320, 0390, 1120, 1950, 1960 | trap, outside [1120]'s region for `+`, `-`, `*` and unary `-` | `runtime/compound-assignment-overflow-traps`, `runtime/checked-overflow-traps`, `runtime/checked-subtraction-traps`, `runtime/checked-multiplication-traps`, `runtime/checked-negation-traps`, `runtime/signed-division-overflow-traps`, `runtime/a-zero-divisor-traps`, `runtime/a-zero-remainder-divisor-traps`, `runtime/negative-left-shift-traps`, `runtime/negative-right-shift-traps` |
 | `arithmetic.total` | static | 0320, 0330, 0340, 0350, 0390 | L0301 for an inapplicable operand; admitted nonnegative shifts and wrapping operations are total | `negative/compound-assignment-float-remainder`, `negative/condition-is-not-believed`, `runtime/compound-assignment`, `runtime/shifts-fill-with-zeros-beyond-the-width` |
@@ -38000,6 +38055,9 @@ negatives preserve live-map and exact-source refusals.
 
 ### D199 — Text conversion preserves carriers and validation has checked and trapping edges
 
+**Amended by D3235.** Code units convert to `utf16` and back as bytes do to
+`utf8`: there are two conversions involving `utf16`, and the rest stands.
+
 **The tour and prototypes said** that [0600] gives `utf8`, `utf16` and
 `cstring` identities distinct from their representations, that [0310]
 ordinary explicit conversion traps when a runtime value cannot be converted,
@@ -41576,6 +41634,9 @@ invariant and a count an earlier `utf8_length` gave is never inside one.
 `negative/core-text-utf8-builder-view-escapes`.
 
 ### D949 — `compiler.utf8_unvalidated` makes text of bytes known to be valid, inside `unchecked`
+
+**Amended by D3235.** `compiler.utf16_unvalidated(units)` makes `utf16` of
+code units the same way, and L0600 refuses it outside `unchecked` too.
 
 **The tour said** at [0600] that `utf8` holds validated UTF-8, and D199
 made the conversion from bytes validate and trap, even inside `unchecked`,

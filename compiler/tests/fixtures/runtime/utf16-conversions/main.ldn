@@ -1,0 +1,42 @@
+--  Code units become `utf16` through the checked conversion, which reads
+--  each surrogate pair, and through `compiler.utf16_unvalidated`, which
+--  reads nothing; `[]u16(text)` gives the units back.  Each view keeps its
+--  source's base and length, and an empty source converts.
+as_text: (source: []u16) -> (result: utf16 from source) =
+    result = utf16(source)
+end as_text
+
+as_units: (source: utf16) -> (result: []u16 from source) =
+    result = []u16(source)
+end as_units
+
+written: (into: []mut u16) -> (result: utf16 from into) =
+    into[0] = 104
+    into[1] = 105
+    unchecked begin
+        result = compiler.utf16_unvalidated(into[0..<2])
+    end unchecked
+end written
+
+public main: () -> (code: i32) =
+    code = 1
+    --  A, U+1F600 as a pair, U+FFFF, U+E000 and U+D7FF.
+    storage: [6]u16 = [65, 55357, 56832, 65535, 57344, 55295]
+    units: []u16 = storage[0..<6]
+    text: utf16 = as_text(units)
+    again: []u16 = as_units(text)
+    return when lenof text <> 6 or lenof again <> 6
+      or usize(addr again[0]) <> usize(addr storage[0])
+      or again[1] <> 55357 or again[2] <> 56832
+    empty: utf16 = as_text(storage[3..<3])
+    empty_units: []u16 = as_units(empty)
+    return when lenof empty <> 0 or lenof empty_units <> 0
+    mut buffer: [4]u16 = zeroed
+    greeting: utf16 = written(buffer[0..<4])
+    greeting_units: []u16 = as_units(greeting)
+    literal_units: []u16 = as_units("hi")
+    return when lenof greeting <> 2
+      or usize(addr greeting_units[0]) <> usize(addr buffer[0])
+      or greeting_units[1] <> literal_units[1]
+    code = 42
+end main
