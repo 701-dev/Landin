@@ -4191,28 +4191,44 @@
       }
     },
     "runtime/math-bessel-i-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_i at f32, computed at f64, with Temme's method, the trapezoidal rule for K, the gamma function, exponentials, logarithms, powers and hyperbolic functions it calls, and libgcc's soft float, is past the 32 KiB profile: 61,948 bytes of flash at size/auto, over by 29,180. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/math-bessel-i-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_i at f64, computed at f64, with Temme's method, the trapezoidal rule for K, the gamma function, exponentials, logarithms, powers and hyperbolic functions it calls, and libgcc's soft float, is past the 32 KiB profile: 62,476 bytes of flash at size/auto, over by 29,708. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/math-bessel-j-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_j at f32, computed at f64, with Steed's and Temme's methods, Hankel's expansion, the trigonometric argument reduction, the gamma function, exponentials, logarithms and powers it calls, and libgcc's soft float, is past the 32 KiB profile: 86,716 bytes of flash at size/auto, over by 53,948. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/math-bessel-j-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_j at f64, computed at f64, with Steed's and Temme's methods, Hankel's expansion, the trigonometric argument reduction, the gamma function, exponentials, logarithms and powers it calls, and libgcc's soft float, is past the 32 KiB profile: 87,276 bytes of flash at size/auto, over by 54,508. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/math-bessel-k-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_k at f32, computed at f64, with Temme's method, the trapezoidal rule, the gamma function, exponentials, logarithms, powers and hyperbolic functions it calls, and libgcc's soft float, is past the 32 KiB profile: 60,676 bytes of flash at size/auto, over by 27,908. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/math-bessel-k-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_k at f64, computed at f64, with Temme's method, the trapezoidal rule, the gamma function, exponentials, logarithms, powers and hyperbolic functions it calls, and libgcc's soft float, is past the 32 KiB profile: 60,844 bytes of flash at size/auto, over by 28,076. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/math-bessel-y-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_y at f32, computed at f64, with Steed's and Temme's methods, Hankel's expansion, the trigonometric argument reduction, the gamma function, exponentials, logarithms and powers it calls, and libgcc's soft float, is past the 32 KiB profile: 86,564 bytes of flash at size/auto, over by 53,796. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/math-bessel-y-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_y at f64, computed at f64, with Steed's and Temme's methods, Hankel's expansion, the trigonometric argument reduction, the gamma function, exponentials, logarithms and powers it calls, and libgcc's soft float, is past the 32 KiB profile: 87,124 bytes of flash at size/auto, over by 54,356. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/math-cbrt": {
       "mode": "execute"
