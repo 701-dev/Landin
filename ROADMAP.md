@@ -1555,7 +1555,7 @@ shorter calls brought under their limits.
 
 ### R16.46 — A square root is its instruction
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 SR-2092: `math.sqrt` of an `f64` is a call to `sqrt_f64`, whose
