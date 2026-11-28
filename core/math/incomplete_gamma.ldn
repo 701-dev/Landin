@@ -83,6 +83,58 @@ igamma_log1pmx: (x: f64) -> (result: f64) =
     end while
 end igamma_log1pmx
 
+--  a + b for pairs, renormalized.
+igamma_pair_add: (a: pair, b: pair) -> (sum: pair) =
+    s := two_sum_f64(a.high, b.high)
+    low := s.low + (a.low + b.low)
+    high := s.high + low
+    sum = (high: high, low: low - (high - s.high))
+end igamma_pair_add
+
+--  A pair divided by a small integer k.
+igamma_pair_divide: (a: pair, k: f64) -> (quotient: pair) =
+    q := a.high / k
+    r := two_product_f64(q, k)
+    quotient = (high: q, low: (((a.high - r.high) - r.low) + a.low) / k)
+end igamma_pair_divide
+
+--  log(1 + d) - d as a pair, d = high + low with |high| <= 0.5 and low
+--  below an ulp of it: the series -d^2/2 + d^3/3 - ... summed in pairs
+--  while its terms matter at a pair's precision, the rest in f64, and
+--  low's effect, -d/(1 + d) low, added.
+igamma_log1pmx_pair: (high: f64, low: f64) -> (result: pair) =
+    mut power: pair = two_product_f64(high, high)
+    mut sum: pair = (high: 0.0, low: 0.0)
+    mut k: f64 = 2.0
+    mut sign: f64 = -1.0
+    mut paired: bool = true
+    while paired and k < 200.0 do
+        term := igamma_pair_divide(power, k)
+        if abs_f64(term.high) < abs_f64(sum.high) * 0x1.0p-56 then
+            paired = false
+        else
+            sum = igamma_pair_add(sum, (high: sign * term.high, low: sign * term.low))
+            power = pair_multiply(power, (high: high, low: 0.0))
+            k = k + 1.0
+            sign = -sign
+        end if
+    end while
+    mut tail: f64 = 0.0
+    mut p: f64 = power.high
+    while k < 400.0 do
+        t := p / k
+        if abs_f64(t) < abs_f64(sum.high) * 0x1.0p-110 then
+            k = 400.0
+        else
+            tail = tail + sign * t
+            p = p * high
+            k = k + 1.0
+            sign = -sign
+        end if
+    end while
+    result = igamma_pair_add(sum, (high: tail - high / (1.0 + high) * low, low: 0.0))
+end igamma_log1pmx_pair
+
 --  x^y - 1 for x > 0, accurate where it is small (powm1.hpp).
 igamma_powm1: (x: f64, y: f64) -> (result: f64) =
     if abs_f64(y * (x - 1.0)) < 0.5 or abs_f64(y) < 0.2 then
@@ -210,9 +262,25 @@ igamma_prefix: (a: f64, z: f64) -> (result: f64) =
     agh := two_sum_f64(a, shift)
     near := ((z - a) - shift) / agh.high
     if abs_f64(near) <= 0.3 then
-        --  z - agh.high is exact: z/agh lies in [0.7, 1.3].
-        d := ((z - agh.high) - agh.low) / agh.high
-        power := exp_f64(a * igamma_log1pmx(d) + (0.5 - lanczos_g) * d)
+        --  z - agh.high is exact: z/agh lies in [0.7, 1.3].  d and the
+        --  exponent are pairs, the exponent's error being the result's.
+        c := 0.5 - lanczos_g
+        num := two_sum_f64(z - agh.high, -agh.low)
+        d := num.high / agh.high
+        r := two_product_f64(d, agh.high)
+        d_low := ((((num.high - r.high) - r.low) + num.low) - d * agh.low) / agh.high
+        mut power: f64 = 0.0
+        if a < 0x1.0p990 then
+            lp := igamma_log1pmx_pair(d, d_low)
+            al := two_product_f64(a, lp.high)
+            cd := two_product_f64(c, d)
+            e := two_sum_f64(al.high, cd.high)
+            low := e.low + al.low + cd.low + a * lp.low + c * d_low
+            power = exp_f64(e.high)
+            power = power + power * low
+        else
+            power = exp_f64(a * igamma_log1pmx(d) + c * d)
+        end if
         root := sqrt_f64(agh.high) * (1.0 + agh.low / (2.0 * agh.high))
         result = power * root / lanczos_sum(a)
         return
@@ -442,9 +510,24 @@ igamma_temme_c9: f64 = -0.00059676129019274625
 
 --  P(a, x) where x < a, Q(a, x) where x >= a, for a large and x near it.
 igamma_temme: (a: f64, x: f64) -> (result: f64) =
-    sigma := (x - a) / a
-    phi := -igamma_log1pmx(sigma)
-    y := a * phi
+    --  x - a is exact, x/a lying in [0.6, 1.4]; sigma, phi and y are
+    --  pairs, since erfc(sqrt(y)) magnifies y's error by about y.
+    u := x - a
+    sigma := u / a
+    mut phi: f64 = 0.0
+    mut y: f64 = 0.0
+    mut y_low: f64 = 0.0
+    if a < 0x1.0p990 then
+        r := two_product_f64(sigma, a)
+        lp := igamma_log1pmx_pair(sigma, ((u - r.high) - r.low) / a)
+        phi = -lp.high
+        yp := two_product_f64(a, phi)
+        y = yp.high
+        y_low = yp.low - a * lp.low
+    else
+        phi = -igamma_log1pmx(sigma)
+        y = a * phi
+    end if
     mut z: f64 = sqrt_f64(2.0 * phi)
     if x < a then
         z = -z
@@ -464,7 +547,15 @@ igamma_temme: (a: f64, x: f64) -> (result: f64) =
     if x < a then
         result = -result
     end if
-    result = result + erfc_f64(sqrt_f64(y)) / 2.0
+    t := sqrt_f64(y)
+    mut tail: f64 = erfc_f64(t)
+    if t > 0.0 then
+        --  erfc(t + t_low) = erfc(t) - 2/sqrt(π) e^-t^2 t_low.
+        tt := two_product_f64(t, t)
+        t_low := (((y - tt.high) - tt.low) + y_low) / (2.0 * t)
+        tail = tail - t_low * 0x1.20dd750429b6dp0 * exp_f64(-y)
+    end if
+    result = result + tail / 2.0
 end igamma_temme
 
 --  P(a, x), or Q(a, x) where invert, for a > 0 and x > 0 finite
@@ -503,7 +594,7 @@ igamma: (a: f64, x: f64, invert_0: bool) -> (result: f64) =
     elsif x < 1.1 then
         --  The changeover at P about 0.75.
         method = if x * 0.75 < a then 2 else 3 end if
-    elsif temme_large or (a > 20.0 and a <= 200.0 and sigma < 0.4) then
+    elsif temme_large or (a > 20.0 and a <= 200.0 and sigma < 0.3) then
         method = 5
     elsif x - 1.0 / (3.0 * x) < a then
         method = 2
@@ -520,17 +611,10 @@ igamma: (a: f64, x: f64, invert_0: bool) -> (result: f64) =
     elsif method == 2 then
         result = igamma_prefix(a, x)
         if result <> 0.0 then
-            --  Where the result is to be inverted, the series starts from
-            --  what it is subtracted from.
-            mut start: f64 = 0.0
-            if invert then
-                start = -a / result
-            end if
-            result = result * igamma_lower_series(a, x, start) / a
-            if invert then
-                invert = false
-                result = -result
-            end if
+            --  Boost starts the series from -a/prefix where Q is wanted,
+            --  which loses an f64 rounding of that large start at every
+            --  term; P is below about 0.5 here, so 1 - P loses nothing.
+            result = result * igamma_lower_series(a, x, 0.0) / a
         end if
     elsif method == 3 then
         (result: upper, gam: gam) := igamma_small_upper(a, x, not invert)
@@ -829,6 +913,11 @@ igamma_inverse: (a: f64, p_0: f64, invert_0: bool) -> (result: f64) =
                 delta = f0 / f1
             end if
             next = x - delta
+            if next == x then
+                --  A step below half an ulp: x is the root's float.
+                result = x
+                return
+            end if
             stepped = next > low and next < high and next == next
             if stepped and abs_f64(delta) <= abs_f64(x) * 0x1.0p-36 then
                 result = next
