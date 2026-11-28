@@ -2,17 +2,39 @@ import core/io
 import hosted/blocking
 
 extern(c) link(symbol: ".Llandin_host_argv") foreign_state: () -> (value: i32)
-extern(c) link(symbol: "_landin_host_initialize_arguments") initialize:
-    (argc: i32, escaping argv: ptr ptr u8, escaping envp: ptr ptr u8) -> none
-extern(c) link(symbol: "_landin_host_initialize_arguments") initialize_again:
-    (argc: i32, escaping argv: ptr ptr u8, escaping envp: ptr ptr u8) -> none
+--  Windows' initializer reads the command line as the entry does, and so
+--  takes nothing; a POSIX one keeps C's own three carriers.
+fixed if compiler.os == windows then
+    extern(c) link(symbol: "_landin_host_initialize_command_line") initialize:
+        () -> none
+    extern(c) link(symbol: "_landin_host_initialize_command_line")
+    initialize_again: () -> none
 
-public extern(c) r440_explicit_start:
-    (argc: i32, escaping argv: ptr ptr u8, escaping envp: ptr ptr u8)
-    -> none =
-    initialize(argc, argv, envp)
-    initialize_again(argc, argv, envp)
-end r440_explicit_start
+    public extern(c) r440_explicit_start:
+        (argc: i32, escaping argv: ptr ptr u8, escaping envp: ptr ptr u8)
+        -> none =
+        _ = argc
+        _ = argv
+        _ = envp
+        initialize()
+        initialize_again()
+    end r440_explicit_start
+else
+    extern(c) link(symbol: "_landin_host_initialize_arguments") initialize:
+        (argc: i32, escaping argv: ptr ptr u8, escaping envp: ptr ptr u8)
+        -> none
+    extern(c) link(symbol: "_landin_host_initialize_arguments")
+    initialize_again:
+        (argc: i32, escaping argv: ptr ptr u8, escaping envp: ptr ptr u8)
+        -> none
+
+    public extern(c) r440_explicit_start:
+        (argc: i32, escaping argv: ptr ptr u8, escaping envp: ptr ptr u8)
+        -> none =
+        initialize(argc, argv, envp)
+        initialize_again(argc, argv, envp)
+    end r440_explicit_start
+end if
 
 public extern(c) link(symbol: "r440_renamed_main") main: () -> (code: i32) =
     code = foreign_state()

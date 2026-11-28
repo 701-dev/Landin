@@ -4699,11 +4699,11 @@ without an import, which is why nobody else can use their bare names.
 
 | module | what it reaches |
 | --- | --- |
-| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)` and `compiler.utf16_unvalidated(units)` |
+| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)` and `compiler.utf16_unvalidated(units)`; `compiler.square_root(x)` |
 | `assembler` | inline assembly |
 | `linker` | libraries, sections, entry |
 
-Two of those calls:
+Three of those calls:
 
 - `compiler.unreachable()` is a call that never returns. It stops the
   program as a failed check does ([1670]). Given a `caller` parameter of
@@ -4712,6 +4712,10 @@ Two of those calls:
 - `compiler.utf8_unvalidated(bytes)` is text of bytes known to be UTF-8,
   made without reading them and only inside `unchecked` ([0600]).
   `compiler.utf16_unvalidated(units)` is the same for UTF-16.
+- `compiler.square_root(x)` gives the square root of an `f32` or `f64`
+  in one instruction, on a target whose float unit has that instruction.
+  Programs call `math.sqrt` instead, which uses the instruction there and
+  computes the root everywhere else.
 
 The members of all three modules are built into the compiler; you cannot
 write one yourself.
@@ -5582,6 +5586,11 @@ function itself, with its own `envp` or C's `environ`:
   can use them.
 - The arguments start at `argv[1]`, so a C program run with only its own
   name gives Landin no arguments.
+
+On Windows the entry reads the command line itself, so a C `main` there
+calls `void _landin_host_initialize_command_line(void);` instead. It reads
+and splits the command line and the environment as the entry does, and
+takes nothing from C. A second call changes nothing.
 
 **Freestanding.** There is no `main`. The compiler request names the
 entry: an infallible ordinary `() -> none` or `() -> noreturn` function, or

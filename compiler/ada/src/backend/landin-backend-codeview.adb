@@ -1197,9 +1197,11 @@ package body Landin.Backend.Codeview is
          --  A scalar replacement split lives in its pieces, each its own
          --  range of the whole.
          procedure Pieces
-           (Slot : Slot_Id; Name_Text : String; Typ, Flags : Natural);
+           (Slot : Slot_Id; Name_Text : String; Typ, Flags : Natural;
+            Alias_Index : Natural := 0);
          procedure Pieces
-           (Slot : Slot_Id; Name_Text : String; Typ, Flags : Natural)
+           (Slot : Slot_Id; Name_Text : String; Typ, Flags : Natural;
+            Alias_Index : Natural := 0)
          is
             Count : constant Positive :=
               Positive (Slot_Part_Count (Of_Unit, Item, Slot));
@@ -1237,7 +1239,7 @@ package body Landin.Backend.Codeview is
                   Here : Debug_Locations.Flags.Vector :=
                     Debug_Locations.Available_Piece
                       (Availability, Of_Unit, Meanings, Info, Item,
-                       Slot, Held);
+                       Slot, Held, Alias_Index);
                   Overwriter : Value_Id := No_Value;
                begin
                   Wheres (Part) :=
@@ -1397,6 +1399,16 @@ package body Landin.Backend.Codeview is
                   Offset := Offset + Landin.Backend.Path_Offset
                     (Of_Unit, Shape, Path, Facts, Path_Layouts);
                   Shape := Shape_At (Of_Unit, Shape, Path);
+                  if Alias_Names_Pieces (Of_Unit, Item, Index) then
+                     Pieces (Alias.Place.Slot, Decl_Name (Alias.Binding),
+                             Shape_Type (Shape),
+                             (if Site /= 0
+                                and then Alias_Inlined_Parameter
+                                  (Of_Unit, Item, Index) /= No_Slot
+                              then Is_Parameter_Flag else 0),
+                             Index);
+                     goto Next_Alias;
+                  end if;
                   if Where.Kind = By_Reference and then Offset > 0 then
                      Where := (others => <>);
                   elsif Where.Kind = In_Memory then
@@ -1420,6 +1432,7 @@ package body Landin.Backend.Codeview is
                   end;
                   Def_Range (Found, Where);
                end;
+               <<Next_Alias>>
             end loop;
          end Alias_Variables;
 

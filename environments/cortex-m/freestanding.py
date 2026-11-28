@@ -21,7 +21,7 @@ import lane_refine  # noqa: E402
 MODULES = tuple('core/'+name for name in
                 ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'cmp', 'complex', 'dense', 'diag', 'encoding', 'failure', 'fault',
                  'fibre',
-                 'io', 'iter', 'line', 'map', 'math', 'mem', 'net', 'panic', 'pool', 'random',
+                 'io', 'iter', 'line', 'locale', 'map', 'math', 'mem', 'net', 'panic', 'pool', 'random',
                  'regex', 'region', 'sort', 'spill', 'text', 'time', 'tree', 'unicode',
                  'vec', 'zone')) + ('platform/cortex_m',)
 #  A core module whose smallest consumer is past the reference profile's

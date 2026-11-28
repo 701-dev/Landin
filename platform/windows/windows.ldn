@@ -440,6 +440,48 @@ fixed if compiler.os == windows then
         root_environment = tables.environment
     end keep_root
 
+    --- Establish the argument root in a program whose `main` is C's, which
+    --- no `_landin_start` began: read the command line and the environment
+    --- as the entry reads them, split by the same rules, and keep them as
+    --- the root for good.  A C `main` calls it before it reads an argument
+    --- or a variable through Landin and before starting a thread that may.
+    --- It takes nothing, because C's `argc` and `argv` on Windows are the
+    --- command line as the C runtime converted it to the ANSI code page,
+    --- which a host string is not; the entry's tables are the ones every
+    --- Landin program on Windows reads.  When a root exists, the entry's or
+    --- an earlier call's, it changes nothing.  Its name is not
+    --- `_landin_host_initialize_arguments`, which a Windows program may
+    --- define for its hosted entry to call (D2269); like `_landin_start`, it
+    --- is a name no program defines (D3315).
+    public extern(c) _landin_host_initialize_command_line: () -> none =
+        match root_values
+            no_table: keep_root(read_start())
+            ptr (found): _ = found
+        end match
+    end _landin_host_initialize_command_line
+
+    --  What a program that reads the argument root before anything
+    --  established it is told on standard error, before it traps, as on a
+    --  POSIX system (D1281).
+    --  One write each, which the console and a pipe take whole: the line
+    --  is a courtesy before the trap, and a loop over partial writes would
+    --  be code every Windows image carries for it.
+    uninitialized: () -> noreturn =
+        stream: handle = get_std_handle(std_error)
+        if stream <> no_handle and stream <> invalid_handle then
+            mut put: u32 = 0
+            _ = write_file(stream, addr uninitialized_report[0],
+                           u32(lenof uninitialized_report), addr put, 0)
+            _ = write_file(stream, addr uninitialized_call[0],
+                           u32(lenof uninitialized_call), addr put, 0)
+        end if
+        compiler.unreachable()
+    end uninitialized
+
+    uninitialized_report: []u8 =
+        "landin: the host was not initialized: a C main calls "
+    uninitialized_call: []u8 = "_landin_host_initialize_command_line() first\n"
+
     --- The process's arguments: the vector after the program's name and
     --- their count.  `argument` reads it.
     public argument_table: type = struct
@@ -451,7 +493,7 @@ fixed if compiler.os == windows then
     --- when no argument root has been established.
     public arguments: () -> (table: argument_table) =
         held: ptr ptr u8 = match root_values
-            no_table: compiler.unreachable()
+            no_table: uninitialized()
             ptr (found): found
         end match
         first: ptr ptr u8 = ptr(usize(held) + word)
@@ -503,7 +545,7 @@ fixed if compiler.os == windows then
     --- argument root exists, as `arguments` does.
     public program_name: () -> (name: text.os_string) =
         held: ptr ptr u8 = match root_values
-            no_table: compiler.unreachable()
+            no_table: uninitialized()
             ptr (found): found
         end match
         name = text.os_string_over(no_name[0..<0])
@@ -517,6 +559,16 @@ fixed if compiler.os == windows then
     end program_name
 
     no_name: [1]u8 = [0]
+
+    --- `LOCALE_NAME_MAX_LENGTH`: the units of the longest locale name the
+    --- system gives, its NUL counted.
+    public locale_name_room: i32 = 85
+
+    --- `GetUserDefaultLocaleName`: the name of the user's default locale,
+    --- such as "de-DE", into the `size` units at `into`; the units written,
+    --- the NUL counted, or zero with the reason in `last_error`.
+    public extern(c) link(symbol: "GetUserDefaultLocaleName") user_locale:
+        (into: ptr mut u16, size: i32) -> (count: i32)
 
     --- The process's environment as the entry read it, and the count of its
     --- entries.  `variable` reads it.

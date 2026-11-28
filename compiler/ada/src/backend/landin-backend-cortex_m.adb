@@ -5700,7 +5700,7 @@ package body Landin.Backend.Cortex_M is
                         VFP_Value (True, Value, 0);
                      end if;
                   end;
-               when Landin.IR.Negation =>
+               when Landin.IR.Negation | Landin.IR.Square_Root =>
                   if Result not in Landin.Types.Float_Name then
                      Handled := False;
                      return;
@@ -5709,7 +5709,10 @@ package body Landin.Backend.Cortex_M is
                      Source : constant String := VFP_Operand (Operand (1), 0);
                      Into : constant String := VFP_Result (Value, 0);
                   begin
-                     Emit ("vneg" & Suffix & " " & Into & ", " & Source);
+                     --  D3195: the unit's square root is IEEE 754's.
+                     Emit ((if Op = Landin.IR.Negation then "vneg"
+                            else "vsqrt")
+                           & Suffix & " " & Into & ", " & Source);
                      if Value_VFP (Value) = 0 then
                         VFP_Value (True, Value, 0);
                      end if;
@@ -6192,6 +6195,11 @@ package body Landin.Backend.Cortex_M is
                end;
             end if;
             case Op is
+               when Landin.IR.Square_Root =>
+                  --  Checking admits one only where the unit has it, and
+                  --  Float_Instruction took that.
+                  raise Compiler_Defect
+                    with "a square root without the float unit's";
                when Landin.IR.Assembly =>
                   Assembly_Block (Value);
                when Landin.IR.Choose =>
@@ -9573,6 +9581,7 @@ package body Landin.Backend.Cortex_M is
                         | Landin.IR.Evidence_Parent
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
+                        | Landin.IR.Square_Root
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address
                         | Landin.IR.Place_Address | Landin.IR.Slice_Address

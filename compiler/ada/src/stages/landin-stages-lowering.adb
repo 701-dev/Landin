@@ -6314,6 +6314,24 @@ package body Landin.Stages.Lowering is
             Current := IR.No_Block;
             return IR.No_Value;
          end if;
+         --  D3195: one float operation, which a backend selects as its
+         --  unit's square root instruction.
+         if Landin.Configuration.Square_Root_Call
+           (Spellings.all, Of_Tree, Node)
+         then
+            declare
+               Value : constant IR.Value_Id :=
+                 Lower_Expression
+                   (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 1), Scope);
+            begin
+               if Current = IR.No_Block then
+                  return IR.No_Value;
+               end if;
+               return IR.Emit_Unary
+                        (Unit.all, Filling, IR.Square_Root, Value,
+                         Scalar_At (Of_Tree, Node), Site);
+            end;
+         end if;
          if Landin.Configuration.Assembly_Call
            (Spellings.all, Of_Tree, Node)
          then

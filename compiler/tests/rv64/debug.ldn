@@ -3,8 +3,8 @@ inner: (argument: i32) -> (result: i32) =
     result = local + 1
 end inner
 
---  Through function values: D339 copies no routine whose address is taken,
---  so at speed inner and outer keep their own frames for the stops.
+--  Through function values: D339 copies no call made through one, so at
+--  speed inner and outer keep their own frames for the stops.
 outer: (argument: i32) -> (result: i32) =
     local: i32 = argument + 10
     step := inner

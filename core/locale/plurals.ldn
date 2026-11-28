@@ -1,0 +1,183 @@
+--  Plural rules: CLDR's conditions, read as they are written each time a
+--  number's category is asked for, over the operands of the number as it
+--  is written (UTS #35, part 3, "Plural rules").  A rule is short, so
+--  reading it again costs less than a compiled form would take of every
+--  locale's data.
+
+import core/text
+
+--  The operands of a number as it is written: `integer` its integer
+--  digits, i, `visible` how many digits follow the point, v, and
+--  `trimmed` those without the zeros that end them, w; `fraction` the
+--  digits after the point as an integer, f, and `fraction_trimmed` the
+--  same without the ending zeros, t.  An integer past eighteen digits
+--  keeps its last eighteen and 10^18 more, so that every remainder a
+--  rule takes, by a power of ten up to it, is its own and no small value
+--  equals it; a fraction past eighteen places is cut to its first
+--  eighteen, which no rule reads so far.
+operands_value: type = struct
+    integer: u64
+    visible: u64
+    trimmed: u64
+    fraction: u64
+    fraction_trimmed: u64
+end operands_value
+
+--  The largest value a part of the operands holds whole.
+eighteen_digits: u64 = 1000000000000000000
+
+--  The operands of `figures` written with at least `places` digits after
+--  the point.
+operands_of: (figures: digits_value, places: usize) -> (result: operands_value) =
+    result = (integer: 0, visible: 0, trimmed: 0, fraction: 0,
+              fraction_trimmed: 0)
+    integers: i32 = if figures.point > 0 then figures.point else 0 end if
+    mut big: bool = false
+    for at in i32(0)..<integers do
+        figure: u64 = if usize(at) < figures.count then
+                          u64(figures.digits[usize(at)])
+                      else 0 end if
+        result.integer = result.integer * 10 + figure
+        if result.integer >= eighteen_digits then
+            result.integer -= eighteen_digits
+            big = true
+        end if
+    end for
+    if big then result.integer += eighteen_digits end if
+    --  The written fraction: the zeros between the point and the first
+    --  digit when the number is below one, its digits past the integer
+    --  ones, and zeros to `places`.
+    leading: usize = if figures.point < 0 then usize(0 - figures.point)
+                     else 0 end if
+    first: usize = usize(integers)
+    held: usize = if figures.count > first then figures.count - first
+                  else 0 end if
+    mut count: usize = leading + held
+    trimmed: usize = if held > 0 then count else 0 end if
+    if count < places then count = places end if
+    result.visible = u64(count)
+    result.trimmed = u64(trimmed)
+    for at in usize(0)..<count do
+        figure: u64 = if at >= leading and at - leading < held then
+                          u64(figures.digits[first + at - leading])
+                      else 0 end if
+        if at < 18 then
+            result.fraction = result.fraction * 10 + figure
+            if at < trimmed then
+                result.fraction_trimmed = result.fraction_trimmed * 10
+                                          + figure
+            end if
+        end if
+    end for
+end operands_of
+
+--  Where the next word of a condition begins, past the spaces from `at`.
+word_start: (source: []u8, at: usize) -> (begins: usize) =
+    begins = at
+    while begins < lenof source and source[begins] == u8(' ') do
+        inc begins
+    end while
+end word_start
+
+--  Where the word that begins at `at` ends: at a space or the end.
+word_end: (source: []u8, at: usize) -> (ends: usize) =
+    ends = at
+    while ends < lenof source and source[ends] <> u8(' ') do
+        inc ends
+    end while
+end word_end
+
+--  The decimal number at `at`, and the offset past its digits.
+number_at: (source: []u8, at: usize) -> (value: u64, after: usize) =
+    value = 0
+    after = at
+    while after < lenof source and source[after] >= u8('0')
+      and source[after] <= u8('9') do
+        value = value * 10 + u64(source[after] - u8('0'))
+        inc after
+    end while
+end number_at
+
+--  Whether `value`, whole when `whole` is set, is in the range list
+--  `list`: values and ranges `a..b` separated by commas.
+listed: (list: []u8, value: u64, whole: bool) -> (yes: bool) =
+    yes = false
+    return when not whole
+    mut at: usize = 0
+    while at < lenof list do
+        low := number_at(list, at)
+        mut high: u64 = low.value
+        mut next: usize = low.after
+        if next + 1 < lenof list and list[next] == u8('.')
+          and list[next + 1] == u8('.') then
+            found := number_at(list, next + 2)
+            high = found.value
+            next = found.after
+        end if
+        if value >= low.value and value <= high then
+            yes = true
+            return
+        end if
+        at = next + 1
+    end while
+end listed
+
+--  Whether a condition holds for `operands`: relations joined by `and`,
+--  and groups of them by `or`.  A relation is an operand, optionally `%`
+--  and a modulus, `=` or `!=`, and a range list.  `n`, the number itself,
+--  is whole only when no digit after its point is other than zero.
+holds: (condition: []u8, operands: operands_value) -> (yes: bool) =
+    yes = true
+    mut group: bool = true
+    mut at: usize = word_start(condition, 0)
+    while at < lenof condition do
+        mut ends: usize = word_end(condition, at)
+        word: []u8 = condition[at..<ends]
+        if lenof word == 2 and word[0] == u8('o') then
+            return when group
+            group = true
+        elsif lenof word == 3 and word[0] == u8('a') then
+            --  `and`: the next relation joins the group.
+        else
+            name: u8 = word[0]
+            mut value: u64 = if name == u8('i') or name == u8('n') then
+                                 operands.integer
+                             elsif name == u8('v') then operands.visible
+                             elsif name == u8('w') then operands.trimmed
+                             elsif name == u8('f') then operands.fraction
+                             elsif name == u8('t') then
+                                 operands.fraction_trimmed
+                             else 0 end if
+            whole: bool = name <> u8('n') or operands.fraction == 0
+            mut next: usize = word_start(condition, ends)
+            if next < lenof condition and condition[next] == u8('%') then
+                modulus := number_at(condition, word_start(condition,
+                                                           next + 1))
+                if modulus.value <> 0 then value = value % modulus.value end if
+                next = word_start(condition, modulus.after)
+            end if
+            different: bool = next < lenof condition
+                              and condition[next] == u8('!')
+            next = word_start(condition, word_end(condition, next))
+            list_end: usize = word_end(condition, next)
+            found: bool = listed(condition[next..<list_end], value, whole)
+            if found == different then group = false end if
+            ends = list_end
+        end if
+        at = word_start(condition, ends)
+    end while
+    yes = group
+end holds
+
+--  The category `rules` give a number with `operands`: the first whose
+--  condition holds, or `other`.
+category_of: (rules: []plural_rule, operands: operands_value)
+             -> (category: plural_category) =
+    category = other
+    for rule in rules do
+        if holds(text.bytes(rule.condition), operands) then
+            category = rule.category
+            return
+        end if
+    end for
+end category_of

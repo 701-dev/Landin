@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the Benchmark Game spectral-norm workload takes its order as an argument, the correctness input a hundred, and runs ten rounds of the power method over core/vec lists of f64 from hosted/heap, printing the square root of the Rayleigh quotient to nine places
+summary: the Benchmarks Game spectral-norm workload takes its order as an argument, the correctness input a hundred, and runs ten rounds of the power method over core/vec lists of f64 from hosted/heap, printing the square root of the Rayleigh quotient to nine places
 constructs: 0170, 0290, 0310, 0350, 0400, 0900, 1150
 program: main.ldn
 root: ../../../../..

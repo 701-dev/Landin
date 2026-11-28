@@ -57,6 +57,13 @@ package Landin.Configuration is
      (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
       Node : Landin.Syntax.Node_Id) return Boolean;
 
+   --  Whether NODE calls `compiler.square_root`, D3195's correctly
+   --  rounded square root of one float, the float unit's own instruction.
+   --  Its argument and the target's unit are the checker's to judge.
+   function Square_Root_Call
+     (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
+      Node : Landin.Syntax.Node_Id) return Boolean;
+
    type Table is private;
 
    type Build_Mode is (Debug, Release);

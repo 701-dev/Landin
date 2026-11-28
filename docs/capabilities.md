@@ -1018,7 +1018,9 @@ injector as arguments, as providers.
   representation, and the constants. It is written in Landin, from msun,
   so a result is the same on every target, Cortex-M0's soft float
   included; the square root and `fma` are the float unit's instructions
-  where there is one (D2551, D2552). Each routine's error is stated and
+  where there is one (D2551, D2552), the square root as
+  `compiler.square_root`, which a backend selects as one instruction and
+  which `speed` copies into a loop that calls `math.sqrt` (D3195-D3197). Each routine's error is stated and
   checked against MPFR on every target, and measured on every input of
   each one-argument `f32` routine, on a host and recorded against the
   code it checked, whose freshness the gate reports (D2553, D2874).
@@ -1026,8 +1028,8 @@ injector as arguments, as providers.
   generated from a pinned copy of the Unicode Character Database: a
   scalar's general category, combining class and six binary properties;
   simple case mappings and the default full upper, lower, title and
-  folded case of a text, with final sigma and without the Turkish,
-  Azerbaijani and Lithuanian tailorings, which need a locale; equality, a
+  folded case of a text, with final sigma, and Turkish, Azerbaijani and
+  Lithuanian's tailorings for a `core/locale` locale (D3258); equality, a
   prefix and a suffix without case by full folding with no buffer, and
   the canonical caseless match, checked against the database over every
   scalar and against every NormalizationTest line (D3120); the NFC,
@@ -1039,8 +1041,8 @@ injector as arguments, as providers.
   hosted target, where every table is checked against the database, and
   firmware checks a sample of the scalars. An image links only the
   tables its routines reach, which stay in flash; NFKC and NFKD alone do
-  not fit Cortex-M0's 32 KiB profile. Scripts, line breaking, collation
-  and locale-tailored case are not covered.
+  not fit Cortex-M0's 32 KiB profile. Scripts, line breaking and collation
+  are not covered.
 - **Character encodings.** `core/encoding` converts between `utf8` and
   the 40 encodings the WHATWG Encoding Standard names, by its algorithms:
   UTF-8, UTF-16BE and UTF-16LE, the 28 single-byte encodings, GBK,
@@ -1065,6 +1067,22 @@ injector as arguments, as providers.
   decoder cases pass. Firmware
   runs UTF-8, UTF-16 and the single-byte encodings on Cortex-M0; the
   Chinese, Japanese and Korean tables are tens of kilobytes each.
+- **Locales.** `core/locale` holds the 105 modern-coverage locales of
+  CLDR 49 as values, generated from a pinned copy of CLDR, each a
+  function a program links only when it names it, so a firmware image
+  that writes German carries German alone: 31,100 bytes on Cortex-M0 at
+  `size/auto`, which RV32's 32 KiB does not hold (D3255, D3256). A locale is
+  passed, never global (D1955). It writes numbers plainly, as percents,
+  in scientific notation and compact short and long, in the locale's
+  digits, separators, grouping and signs, through a template's `{}` with
+  its width, precision, `+`, `0` and `e`, and gives a number's plural
+  category by CLDR's rules; every row of CLDR's own decimal test data
+  and every plural sample it lists pass on every hosted target (D3257).
+  `choose` picks the locale that fits a BCP 47 identifier, and
+  `hosted/system`'s `preferred_locale` reads the user's from the
+  environment on POSIX systems and from Windows (D3259, D3260).
+  Currencies, units, ordinal plurals, dates and collation are not
+  covered.
 - **Regular expressions.** `core/regex` compiles a pattern when the
   program runs, with the caller's allocator, and searches `utf8` in time
   linear in the text: the syntax and leftmost-first meaning of Rust's
@@ -1379,8 +1397,10 @@ process ignores SIGPIPE and gives its children the default back.
   branch after it (D1628).
 - **At speed** a direct call to a small routine becomes a copy of its body,
   which the debuggers show as an inlined frame of that routine (D339), a
-  straight routine weighed as it will run rather than as lowering made it
-  (D2100);
+  routine weighed as it will run rather than as lowering made it, a loop
+  and all (D2100, D3216), and a slice argument read where its caller keeps
+  it, split into registers (D3215, D3217); at size a call of a routine
+  that only forwards to another is a call of that one (D3218);
   the build report's `copies` names every call considered and the rule
   that copied or kept it;
   slices and small structs split into scalars; a branch whose arms only
@@ -1409,8 +1429,10 @@ process ignores SIGPIPE and gives its children the default back.
   point; `scripts/measure.py count` counts one firmware or RV64 program's
   instructions, whole or between two symbols.
 - `./scripts/quality.sh` measures the objects a built compiler produces, and
-  [the Benchmark Game, measured](benchmarks.md) compares five ports, their
-  running and their compile times, with seven other languages.
+  [the Benchmarks Game, measured](benchmarks.md) compares the ports of all
+  ten of the game's programs, their running and their compile times, with
+  the game's own programs in C, Ada, Rust, Go, Node.js and Python, which
+  `scripts/benchmarks.py` measures again in one command.
 
 ## Debugging
 
@@ -1495,7 +1517,7 @@ Add `--target=darwin-arm64` for native macOS output, then open
   [`examples.md`](../examples.md)
   runs on every hosted target against its recorded output: everyday tools,
   the printing and failure lessons, the classic exercises from FizzBuzz to
-  merge sort, the sensor-polling program, and ten Benchmark Game ports at
+  merge sort, the sensor-polling program, and ten Benchmarks Game ports at
   correctness scale. Its firmware example builds for Cortex-M0 and is held
   to its serial output on the emulator.
 

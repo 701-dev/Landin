@@ -1,6 +1,6 @@
 --  The sequence length is the program's argument: 1000 for the correctness
 --  output, 25000000 for the performance run.  A symbol is chosen as the
---  Benchmark Game's C program chooses it, by counting the cumulative
+--  Benchmarks Game's C program chooses it, by counting the cumulative
 --  probabilities the random number reaches rather than stopping at the
 --  first it does not, and the naïve LCG advances once for every random
 --  nucleotide.

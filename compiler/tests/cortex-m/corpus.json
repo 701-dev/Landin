@@ -1337,6 +1337,12 @@
         }
       }
     },
+    "abi/windows-startup-uninitialized": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "abi/windows-variadic-floats": {
       "codes": [
         "L0346"
@@ -2119,6 +2125,19 @@
     },
     "runtime/comparisons-exit-with-their-verdict": {
       "mode": "execute"
+    },
+    "runtime/compiler-square-root": {
+      "codes": [
+        "L0698"
+      ],
+      "lanes": {
+        "mps2-an500": {
+          "mode": "execute",
+          "reason": "The AN500's lane description selects FPv5-D16, whose vsqrt.f32 and vsqrt.f64 compiler.square_root is (D3195)."
+        }
+      },
+      "mode": "refuse",
+      "reason": "Cortex-M0, an M33 without a float unit and RV32 have no square root instruction, so compiler.square_root is refused there (D3195); math-sqrt runs the root on them"
     },
     "runtime/compiler-unreachable-dispatches": {
       "mode": "execute"
@@ -4017,6 +4036,11 @@
     "runtime/library-shared-line": {
       "mode": "execute"
     },
+    "runtime/library-shared-locale": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image is 58,520 bytes, over Cortex-M0's 32 KiB of flash by 25,752: an integer written in German links the shortest float writer beside the integer one, since a number holds either, and the pattern reader and plural rules unoptimized. size/off and size/auto fit at 29,656 bytes and speed/auto at 29,448, and execute the whole fixture; this image limit is not runtime evidence."
+    },
     "runtime/library-shared-map": {
       "mode": "execute"
     },
@@ -4183,6 +4207,61 @@
     },
     "runtime/local-struct-zeroed-reads-zero": {
       "mode": "execute"
+    },
+    "runtime/locale-cldr-decimals": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It holds its rows of CLDR's test data and the data of each locale they name: the image is 47,784 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 15,016, so no profile executes it there. runtime/locale-firmware writes numbers for one locale on Cortex-M0; this image limit is not runtime evidence."
+    },
+    "runtime/locale-cldr-extended-1": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It holds its rows of CLDR's test data and the data of each locale they name: the image is 88,056 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 55,288, so no profile executes it there. runtime/locale-firmware writes numbers for one locale on Cortex-M0; this image limit is not runtime evidence."
+    },
+    "runtime/locale-cldr-extended-2": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It holds its rows of CLDR's test data and the data of each locale they name: the image is 85,116 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 52,348, so no profile executes it there. runtime/locale-firmware writes numbers for one locale on Cortex-M0; this image limit is not runtime evidence."
+    },
+    "runtime/locale-cldr-extended-3": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It holds its rows of CLDR's test data and the data of each locale they name: the image is 75,308 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 42,540, so no profile executes it there. runtime/locale-firmware writes numbers for one locale on Cortex-M0; this image limit is not runtime evidence."
+    },
+    "runtime/locale-cldr-extended-4": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It holds its rows of CLDR's test data and the data of each locale they name: the image is 78,404 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 45,636, so no profile executes it there. runtime/locale-firmware writes numbers for one locale on Cortex-M0; this image limit is not runtime evidence."
+    },
+    "runtime/locale-cldr-extended-5": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It holds its rows of CLDR's test data and the data of each locale they name: the image is 41,232 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 8,464, so no profile executes it there. runtime/locale-firmware writes numbers for one locale on Cortex-M0; this image limit is not runtime evidence."
+    },
+    "runtime/locale-cldr-modern-1": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It holds its rows of CLDR's test data and the data of each locale they name: the image is 151,436 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 118,668, so no profile executes it there. runtime/locale-firmware writes numbers for one locale on Cortex-M0; this image limit is not runtime evidence."
+    },
+    "runtime/locale-cldr-modern-2": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It holds its rows of CLDR's test data and the data of each locale they name: the image is 102,964 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 70,196, so no profile executes it there. runtime/locale-firmware writes numbers for one locale on Cortex-M0; this image limit is not runtime evidence."
+    },
+    "runtime/locale-firmware": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image is 60,400 bytes, over Cortex-M0's 32 KiB of flash by 27,632: the shortest float writer, the locale's pattern reader and plural rules with their code unoptimized. size/off and size/auto fit at 31,100 bytes and speed/auto at 30,900, holding German's data and no other locale's, and execute the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/locale-formatting": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It holds its templates and choices over every locale's data, which `every()` names: the image is 188,340 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 155,572, so no profile executes it there. runtime/locale-firmware writes numbers for one locale on Cortex-M0; this image limit is not runtime evidence."
+    },
+    "runtime/locale-plural-samples": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It holds its samples and the data of a locale of each plural rule set: the image is 123,460 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 90,692, so no profile executes it there. runtime/locale-firmware writes numbers for one locale on Cortex-M0; this image limit is not runtime evidence."
     },
     "runtime/loop-control-flow": {
       "mode": "execute"
@@ -6258,6 +6337,18 @@
     "runtime/structs-copy-whole": {
       "mode": "execute"
     },
+    "runtime/system-preferred-locale": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/system-preferred-locale-windows": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/target-hosted-system-facts": {
       "mode": "execute"
     },
@@ -6495,6 +6586,11 @@
           "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 40764 of this lane's 32 KiB, over by 7996."
         }
       }
+    },
+    "runtime/unicode-case-tailored": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It holds its 140 texts in four languages and 3,675 comparisons, with the case tables of every mapping: the image is 140,228 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 107,460, so no profile executes it there. runtime/locale-firmware writes numbers for one locale on Cortex-M0; this image limit is not runtime evidence."
     },
     "runtime/unicode-case-title": {
       "mode": "execute",

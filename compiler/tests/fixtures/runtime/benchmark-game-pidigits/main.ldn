@@ -1,4 +1,4 @@
---  A direct single-threaded implementation of the Benchmark Game workload,
+--  A direct single-threaded implementation of the Benchmarks Game workload,
 --  Gibbons' unbounded spigot over core/big's integers rather than GMP.
 --  The count of digits is the program's argument: thirty for the
 --  correctness output and ten thousand for the performance run.  Each term

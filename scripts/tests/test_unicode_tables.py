@@ -49,10 +49,12 @@ FOLDING = """\
 0041; C; 0061; # LATIN CAPITAL LETTER A
 00C0; C; 00E0; # LATIN CAPITAL LETTER A WITH GRAVE
 00DF; F; 0073 0073; # LATIN SMALL LETTER SHARP S
+0049; T; 0131; # LATIN CAPITAL LETTER I
 """
 MEMBERS = {
     "UnicodeData.txt": UNICODE_DATA,
-    "PropList.txt": "0020 ; White_Space # Zs SPACE\n",
+    "PropList.txt": ("0020 ; White_Space # Zs SPACE\n"
+                     "0069 ; Soft_Dotted # i\n"),
     "DerivedCoreProperties.txt": (
         "0041 ; Alphabetic\n0061 ; Alphabetic\n0041 ; Uppercase\n"
         "0061 ; Lowercase\n0041 ; Cased\n0061 ; Cased\n"
@@ -115,6 +117,28 @@ class Small(unittest.TestCase):
         members["auxiliary/SentenceBreakProperty.txt"] = "002E ; Dot\n"
         with self.assertRaisesRegex(unicode_tables.GeneratorError,
                                     "unknown class Dot"):
+            self.database(members)
+
+    def test_a_language_tailoring_is_read_with_its_condition(self):
+        members = dict(MEMBERS)
+        members["SpecialCasing.txt"] = SPECIAL + (
+            "0130; 0069; 0130; 0130; tr; # I WITH DOT ABOVE\n"
+            "0130; 0069; 0130; 0130; az; # I WITH DOT ABOVE\n")
+        members["PropList.txt"] = ("0020 ; White_Space # Zs SPACE\n"
+                                   "0069..006A ; Soft_Dotted # i and j\n")
+        database = self.database(members)
+        self.assertEqual(database.tailored,
+                         [(0x49, 2, 2, [0x69, 0x307], [0x49], [0x49]),
+                          (0x130, 1, 0, [0x69], [0x130], [0x130])])
+        self.assertEqual(database.fold_turkic, {0x49: 0x131})
+        self.assertEqual(database.soft_dotted, [0x69, 0x6A])
+
+    def test_a_language_no_tailoring_takes_is_refused(self):
+        members = dict(MEMBERS)
+        members["SpecialCasing.txt"] = SPECIAL + (
+            "0049; 0131; 0049; 0049; nl; # I\n")
+        with self.assertRaisesRegex(unicode_tables.GeneratorError,
+                                    "language nl"):
             self.database(members)
 
     def test_what_the_database_says_is_read(self):

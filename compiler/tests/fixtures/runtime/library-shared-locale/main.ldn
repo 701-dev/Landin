@@ -1,0 +1,25 @@
+import core/cmp
+import core/locale
+import core/text
+
+--  A little of core/locale, as small as Cortex-M0 holds: an integer
+--  written in German, grouped by its separator, and its plural category.
+exercise: () -> (ok: bool) =
+    ok = false
+    mut storage: [16]u8 = zeroed
+    mut line := text.over(storage[0..<16])
+    locale.append(line, locale.integer(locale.de, 1234567)) else (problem)
+        _ = problem
+        return
+    end
+    return when cmp.compare(text.used(line), "1.234.567") <> cmp.equal
+    ok = locale.plural(locale.integer(locale.de, 1)) == locale.one
+end exercise
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := exercise()
+    if ok then
+        code = 42
+    end if
+end main

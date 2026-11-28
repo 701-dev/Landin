@@ -73,6 +73,31 @@ package body Landin.Targets.Capabilities is
                & " restore_interrupts",
             when X86_64 | Arm64 | RV64 | Synthetic_32_Architecture => "");
 
+   function Square_Root
+     (Facts : Target_Facts; Level : Landin.Targets.Levels.Feature_Level;
+      Unit : Landin.Targets.Firmware.Float_Unit; Width : Scalar_Size)
+      return Boolean
+   is
+      package Levels renames Landin.Targets.Levels;
+   begin
+      if Width not in Byte_4 | Byte_8 then
+         return False;
+      end if;
+      case Architecture_Of (Facts) is
+         when X86_64 | Arm64 =>
+            return True;
+         when RV64 | RV32 =>
+            return Levels.Has
+              (Level, (if Width = Byte_4 then Levels.F else Levels.D));
+         when Cortex_M0 =>
+            return (if Width = Byte_4
+                    then Landin.Targets.Firmware.Single_Precision (Unit)
+                    else Landin.Targets.Firmware.Double_Precision (Unit));
+         when Xtensa | Synthetic_32_Architecture =>
+            return False;
+      end case;
+   end Square_Root;
+
    --  Every native backend emits both: x86-64 for Linux and FreeBSD, arm64
    --  for Linux, FreeBSD and Darwin, RV64 for Linux, Cortex-M0, where a
    --  prepared stack runs on the process stack pointer, and RV32, RV64's

@@ -12,13 +12,13 @@ import hosted/heap
 
 pool_provider: type = pool.provider
 
---  This small, ordinary constrained routine gives the debugger a stable
---  generic body whose real calls select two different core/cmp tables,
---  the library's own i32 and u32 orderings.
+--  This small constrained routine gives the debugger a stable generic body,
+--  more than a forwarder `--optimize size` leaves out, whose real calls
+--  select core/cmp's i32 and u32 orderings.
 public evidence_less: (item: type is cmp.ordered, left: item, right: item)
                       -> (result: bool) =
     --  R470_DEBUG_EVIDENCE_ENTRY
-    result = item.less(left, right)
+    result = item.less(left, right) and not item.less(right, left)
 end evidence_less
 
 reverse_seed: (inout values: [20]i32) -> none =

@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: a program started again by its own name with environments it builds reads the locale its user prefers from LC_ALL, then LC_MESSAGES, then LANG, passing over an empty one, leaving out the codeset, writing @latin as a script and giving none for C, POSIX and no variable, and core/locale chooses the locale that fits each identifier, English when none does
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+stream: output
+status: 42
+constructs: 0940, 1030, 1660
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64

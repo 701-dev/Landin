@@ -23,7 +23,7 @@ order:
 - Then comes [firmware](#firmware-for-a-microcontroller): a program with
   no operating system under it, built for a Cortex-M0 and run in an
   emulator.
-- Last come [the Benchmark Game ports](#benchmark-game-programs), used to
+- Last come [the Benchmarks Game ports](#benchmark-game-programs), used to
   compare Landin with other languages.
 
 Each section names the tour entries it leans on, such as [0570], so you can
@@ -4310,10 +4310,10 @@ says where QEMU comes from and how to read a program that prints nothing.
 The gate runs this example on that emulator alone, not on the three
 systems the others run on.
 
-## Benchmark Game programs
+## Benchmarks Game programs
 
 The last ten programs are direct ports of
-[the Benchmark Game](https://benchmarksgame-team.pages.debian.net/benchmarksgame/)'s
+[the Benchmarks Game](https://benchmarksgame-team.pages.debian.net/benchmarksgame/)'s
 workloads, there to compare Landin with other languages.
 [docs/benchmarks.md](docs/benchmarks.md) has the measurements. The ports
 are longer and tuned for speed rather than for teaching.
@@ -4330,7 +4330,7 @@ refine compile --optimize speed main.ldn -o fannkuch-redux
 ./fannkuch-redux 12
 ```
 
-## Benchmark Game fannkuch-redux
+## Benchmarks Game fannkuch-redux
 
 [fannkuch-redux](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/fannkuchredux.html)
 flips every permutation of the order its argument names, from one to
@@ -4340,7 +4340,7 @@ of flips. The correctness input is 7 and the performance input 12.
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-fannkuch-redux/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload.
+--  A direct single-threaded implementation of the Benchmarks Game workload.
 --  The order is the program's argument: seven for the correctness output,
 --  twelve for the performance run, and never more than sixteen.
 import core/io
@@ -4468,7 +4468,7 @@ end main
 Pfannkuchen(7) = 16
 ```
 
-## Benchmark Game Mandelbrot
+## Benchmarks Game Mandelbrot
 
 [Mandelbrot](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/mandelbrot.html)
 plots the Mandelbrot set as a binary PBM (portable bitmap) image whose
@@ -4590,7 +4590,7 @@ end main
 image of the set, 5011 bytes, which most image viewers open: the header
 `P4`, the width and the height, and then one bit for each pixel.
 
-## Benchmark Game FASTA
+## Benchmarks Game FASTA
 
 [FASTA](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/fasta.html)
 writes DNA sequences of the length its argument names, by copying one
@@ -4604,7 +4604,7 @@ Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-fasta/main.ldn`.
 ```landin
 --  The sequence length is the program's argument: 1000 for the correctness
 --  output, 25000000 for the performance run.  A symbol is chosen as the
---  Benchmark Game's C program chooses it, by counting the cumulative
+--  Benchmarks Game's C program chooses it, by counting the cumulative
 --  probabilities the random number reaches rather than stopping at the
 --  first it does not, and the naïve LCG advances once for every random
 --  nucleotide.
@@ -4761,7 +4761,7 @@ AAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAG
 GCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCG
 ```
 
-## Benchmark Game reverse-complement
+## Benchmarks Game reverse-complement
 
 [reverse-complement](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/revcomp.html)
 reads FASTA's output on its standard input and writes each sequence
@@ -4777,7 +4777,7 @@ on the hosted heap [1360]. The performance input is FASTA's output for
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-reverse-complement/main.ldn`.
 
 ```landin
---  The Benchmark Game's reverse-complement workload: read a FASTA file on
+--  The Benchmarks Game's reverse-complement workload: read a FASTA file on
 --  standard input and write each record's header line as it is, then its
 --  sequence reversed, every base replaced by its IUB complement, in lines
 --  of sixty.  A sequence may be as long as the input, so the whole input is
@@ -4909,7 +4909,7 @@ GGCGCGCGCCACCACGCCCGGCTAATTTTTGTATTTTTAGTAGAGACGGGGTTTCACCAT
 GTTGGCCAGGCTGGTCTCGAACTCCTGACCTCAGGTGATCCGCCCGCCTCGGCCTCCCAA
 ```
 
-## Benchmark Game binary-trees
+## Benchmarks Game binary-trees
 
 [binary-trees](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/binarytrees.html)
 builds, walks and frees many perfect binary trees. A missing child is an
@@ -4922,7 +4922,7 @@ correctness input is 10 and the performance input 21.
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-binary-trees/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload.
+--  A direct single-threaded implementation of the Benchmarks Game workload.
 --  The maximum depth is the program's argument: ten for the correctness
 --  output and twenty-one for the performance run.  Every node is its own
 --  allocation, made from a zone over the host heap, which takes blocks
@@ -5079,7 +5079,7 @@ stretch tree of depth 11	 check: 4095
 long lived tree of depth 10	 check: 2047
 ```
 
-## Benchmark Game pidigits
+## Benchmarks Game pidigits
 
 [pidigits](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/pidigits.html)
 computes the digits of pi one at a time with Gibbons' unbounded spigot
@@ -5092,7 +5092,7 @@ performance input 10,000.
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-pidigits/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload,
+--  A direct single-threaded implementation of the Benchmarks Game workload,
 --  Gibbons' unbounded spigot over core/big's integers rather than GMP.
 --  The count of digits is the program's argument: thirty for the
 --  correctness output and ten thousand for the performance run.  Each term
@@ -5262,7 +5262,7 @@ end main
 6264338327	:30
 ```
 
-## Benchmark Game regex-redux
+## Benchmarks Game regex-redux
 
 [regex-redux](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/regexredux.html)
 reads FASTA's output on its standard input into a `core/text` builder that
@@ -5283,7 +5283,7 @@ reads, and the performance input is FASTA's output for 5,000,000:
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-regex-redux/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload
+--  A direct single-threaded implementation of the Benchmarks Game workload
 --  over core/regex.  FASTA on standard input has its header lines and line
 --  breaks taken out by `>.*\n|\n`; each of the nine variants is then
 --  counted over what is left, and the five IUB replacements are applied to
@@ -5440,7 +5440,7 @@ agggtaa[cgt]|[acg]ttaccct 2
 5262
 ```
 
-## Benchmark Game k-nucleotide
+## Benchmarks Game k-nucleotide
 
 [k-nucleotide](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/knucleotide.html)
 reads FASTA's output on its standard input and counts every run of 1, 2,
@@ -5458,7 +5458,7 @@ places with `{:.3}`. The performance input is FASTA's output for
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-k-nucleotide/main.ldn`.
 
 ```landin
---  The Benchmark Game's k-nucleotide workload: read a FASTA file on
+--  The Benchmarks Game's k-nucleotide workload: read a FASTA file on
 --  standard input, take the sequence of the record named THREE, and count
 --  every run of k bases in it in a core/map table, for k of 1, 2, 3, 4, 6,
 --  12 and 18.  Each base and each pair is written with its share of all
@@ -5744,7 +5744,7 @@ GG 3.341
 0	GGTATTTTAATTTATAGT
 ```
 
-## Benchmark Game n-body
+## Benchmarks Game n-body
 
 [n-body](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/nbody.html)
 follows the Sun and the four Jovian planets under Newton's gravity, a
@@ -5758,7 +5758,7 @@ performance input 50,000,000.
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-n-body/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload,
+--  A direct single-threaded implementation of the Benchmarks Game workload,
 --  the Jovian planets orbiting the Sun under Newton's gravity, integrated
 --  by the symplectic Euler method in steps of a hundredth of a day.  The
 --  count of steps is the program's argument: a thousand for the
@@ -5924,7 +5924,7 @@ end main
 -0.169087605
 ```
 
-## Benchmark Game spectral-norm
+## Benchmarks Game spectral-norm
 
 [spectral-norm](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/spectralnorm.html)
 estimates the largest singular value of an infinite matrix whose entries
@@ -5938,7 +5938,7 @@ performance input 5,500.
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-spectral-norm/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload,
+--  A direct single-threaded implementation of the Benchmarks Game workload,
 --  the spectral norm of the infinite matrix A whose entry at row i and
 --  column j is 1/((i + j)(i + j + 1)/2 + i + 1), counted from zero, by ten
 --  rounds of the power method on its first n rows and columns.  The order

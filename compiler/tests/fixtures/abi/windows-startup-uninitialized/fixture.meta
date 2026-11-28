@@ -1,0 +1,11 @@
+class: abi
+profiles: standard
+summary: On Windows, core/io argument capability acquisition before C's call to the command-line initializer traps after naming that call
+program: program.ldn
+root: ../../../../..
+c-sources: peer.c
+c-args: -O2
+traps: yes
+constructs: 1570, 1580, 1650, 1660, 1960, 1975
+targets: windows-x86-64, windows-arm64
+trap_report: landin: the host was not initialized: a C main calls _landin_host_initialize_command_line() first

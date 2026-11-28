@@ -1,0 +1,6 @@
+--  Cortex-M0 has no float unit, so it has no square root instruction:
+--  compiler.square_root is refused there, and math.sqrt computes the
+--  root instead (D3195).
+root: (x: f32) -> (result: f32) =
+    result = compiler.square_root(x)
+end root
