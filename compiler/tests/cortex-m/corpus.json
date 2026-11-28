@@ -4276,6 +4276,46 @@
       "profile_limit": "selected-image",
       "reason": "At none/off gamma's f64 and f32 routines, the f64 one with its double-f64 product take the image to 35,976 bytes of flash, over the 32 KiB profile by 3,208: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
+    "runtime/math-gamma-lower-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 73,540 bytes of flash at size/auto and 115,516 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-lower-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 73,540 bytes of flash at size/auto and 115,516 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-lower-inverse-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines and the inverse's Halley iteration, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 85,820 bytes of flash at size/auto and 136,252 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-lower-inverse-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines and the inverse's Halley iteration, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 85,820 bytes of flash at size/auto and 136,252 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-upper-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 73,540 bytes of flash at size/auto and 115,516 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-upper-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 73,540 bytes of flash at size/auto and 115,516 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-upper-inverse-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines and the inverse's Halley iteration, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 85,820 bytes of flash at size/auto and 136,252 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-upper-inverse-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines and the inverse's Halley iteration, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 85,820 bytes of flash at size/auto and 136,252 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
     "runtime/math-hypot-f32": {
       "mode": "execute"
     },

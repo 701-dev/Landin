@@ -221,6 +221,15 @@ igamma_lgamma_small: (z0: f64, zm1_0: f64, zm2_0: f64) -> (result: f64) =
     end if
 end igamma_lgamma_small
 
+--  log Γ(1 + a) for a > 0, without rounding 1 + a where a is small.
+igamma_log_gamma_1p: (a: f64) -> (result: f64) =
+    if a < 1.0 then
+        result = igamma_lgamma_small(a + 1.0, a, a - 1.0)
+    else
+        result = log_gamma_f64(a) + log_f64(a)
+    end if
+end igamma_log_gamma_1p
+
 --  Γ(1 + dz) - 1 without cancellation (gamma.hpp's tgammap1m1_imp).
 igamma_tgamma1pm1: (dz: f64) -> (result: f64) =
     if dz < 0.0 then
@@ -296,26 +305,21 @@ igamma_prefix: (a: f64, z: f64) -> (result: f64) =
     alz := a * log_f64(q)
     least := min_f64(alz, amz.high)
     most := max_f64(alz, amz.high)
-    mut prefix: f64 = 0.0
-    if least <= igamma_log_min or most >= igamma_log_max then
-        amza := amz.high / a
-        if least / 2.0 > igamma_log_min and most / 2.0 < igamma_log_max then
-            --  The square root, squared.
-            sq := pow_f64(q, a / 2.0) * exp_f64(amz.high / 2.0)
-            prefix = sq * sq
-        elsif least / 4.0 > igamma_log_min and most / 4.0 < igamma_log_max and z > a then
-            --  The fourth root, squared twice.
-            sq := pow_f64(q, a / 4.0) * exp_f64(amz.high / 4.0)
-            prefix = sq * sq
-            prefix = prefix * prefix
-        elsif amza > igamma_log_min and amza < igamma_log_max then
-            prefix = pow_f64((z * exp_f64(amza)) / agh.high, a)
-        else
-            prefix = exp_f64(alz + amz.high)
-        end if
-    else
-        prefix = pow_f64(q, a) * exp_f64(amz.high)
-    end if
+    --  Where the power or the exponential alone would overflow or
+    --  underflow, the 2^k-th root of their product, squared k times,
+    --  which costs about 2^k ulp; Boost's last resorts, the power of
+    --  z e^((a - z)/a) / agh and exp(alz + amz), cost about a.
+    mut k: i32 = 0
+    mut scale: f64 = 1.0
+    while (most * scale >= igamma_log_max or least * scale <= igamma_log_min) and k < 1100 do
+        k = k + 1
+        scale = scale * 0.5
+    end while
+    mut prefix: f64 = pow_f64(q, a * scale) * exp_f64(amz.high * scale)
+    while k > 0 do
+        prefix = prefix * prefix
+        k = k - 1
+    end while
     prefix = prefix + prefix * expm1_f64(correction)
     result = prefix * (sqrt_f64(agh.high / e) / lanczos_sum_scaled(a))
 end igamma_prefix
@@ -631,8 +635,9 @@ igamma: (a: f64, x: f64, invert_0: bool) -> (result: f64) =
             invert = not invert
         end if
     elsif method == 6 then
-        --  x so small that P is too: x^a / Γ(a + 1) (1 - ax / (a + 1)).
-        result = pow_f64(x, a) / gamma_f64(a + 1.0)
+        --  x so small that P is too: x^a / Γ(a + 1) (1 - ax / (a + 1)),
+        --  Γ(a + 1) as a Γ(a), since a + 1 rounds and Γ magnifies it.
+        result = pow_f64(x, a) / gamma_f64(a) / a
         result = result * (1.0 - a * x / (a + 1.0))
     else
         result = igamma_prefix(a, x) / x
@@ -843,7 +848,7 @@ igamma_inverse: (a: f64, p_0: f64, invert_0: bool) -> (result: f64) =
     --  f64's precision, so x is exp((log P + log Γ(a + 1)) / a), which
     --  rounds to a subnormal or to 0 where the iteration's P could not.
     log_p := if invert_0 then log1p_f64(-p_0) else log_f64(p_0) end if
-    tiny := (log_p + log_gamma_f64(a + 1.0)) / a
+    tiny := (log_p + igamma_log_gamma_1p(a)) / a
     if tiny < -600.0 then
         result = exp_f64(tiny)
         return
