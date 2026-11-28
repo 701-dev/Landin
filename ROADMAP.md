@@ -4806,7 +4806,7 @@ image, `explain` and the usage line take it to 36,360, past the profile,
 and at `none/off` the parser is 35,708 bytes, so `core/args` is outsized
 as `core/regex` is (D3097). The examples page's line count, sum, dice,
 plugin loader, directory listing and tree copy read their arguments
-through it, and the Benchmark Game programs keep reading their number as
+through it, and the Benchmarks Game programs keep reading their number as
 the programs they are measured against do (D3098). A table cannot say
 that two arguments come together, which the tree copy checks by hand,
 `SR-2183`. Gate run 45993916766 and boards run 45993929218 passed on 1714f568b.
@@ -5102,7 +5102,7 @@ and boards 46067909961, whose figures cb8ebf901 records.
 
 ### R22.63 — The ten programs measured
 
-Status: active
+Status: complete
 Depends on: R22.21, R22.22, R22.23, R22.62
 
 `docs/benchmarks.md` compares all ten programs of The Computer Language
@@ -5114,6 +5114,31 @@ by its own name.
 
 Exit evidence: the script, the table it wrote for the ten, and its run
 recorded.
+
+Done: `scripts/benchmarks.py` measures all ten ports against the game's
+own programs in C, Ada, Rust, Go, Node.js and Python 3, which
+`compiler/tests/measure/benchmarks.json` pins by archive member and
+SHA-256, a file from elsewhere (klib's `khash.h`) by URL and SHA-256, and a
+Rust program's crates by a `Cargo.lock` under `benchmarks-cargo/`. C and
+Ada build with the pinned GCC and GNAT 16.1.0, the rest with nixpkgs at
+`flake.lock`'s revision through `nix build --inputs-from` (D3276). Each
+language runs, by one rule, the fastest correct single-threaded program
+without explicit SIMD from a survey of all 258 candidates, or a threaded
+one held to one thread and one core; Zig, which the game no longer
+carries, is left out (D3275). The run of 28 November, 5,650 s on core 15
+of the loaded EPYC host, is kept under
+`compiler/tests/measure/benchmarks-runs/2026-11-28/` and its tables are
+`docs/benchmarks.md`'s first section: Landin 2.28 times C's time over the
+ten, Ada 1.55, Rust 0.65, Go 1.79, Node.js 2.52 over nine and Python 20.3
+over eight; Landin's largest multiples are pidigits (9.1) and
+k-nucleotide (6.4). Node.js's fasta has no figure: #8 runs out of heap at
+25,000,000 and #1 prints another sequence there. The repository's
+documents now call the game the Benchmarks Game, and `check.py` refuses
+the old name. Met on the way and fixed: the script's 900-second limit was
+checked only between reads of a program's output, so a program that wrote
+nothing hung it; it now ends the program's process group by a timer.
+`benchmarks.json`'s per-program `c` key became `sources`, keyed by
+language.
 
 ### R22.70 — Functions of one variable
 

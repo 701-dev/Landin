@@ -1,4 +1,4 @@
---  A direct single-threaded implementation of the Benchmark Game workload
+--  A direct single-threaded implementation of the Benchmarks Game workload
 --  over core/regex.  FASTA on standard input has its header lines and line
 --  breaks taken out by `>.*\n|\n`; each of the nine variants is then
 --  counted over what is left, and the five IUB replacements are applied to

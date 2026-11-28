@@ -1,4 +1,4 @@
---  The Benchmark Game's Mandelbrot workload as firmware: a fixed 32 by 32
+--  The Benchmarks Game's Mandelbrot workload as firmware: a fixed 32 by 32
 --  image at fifty iterations, plotted as the hosted port plots it, each
 --  row packed eight pixels to a byte most-significant first, and nothing
 --  printed.  Every packed byte of the bitmap, the portable bitmap's body

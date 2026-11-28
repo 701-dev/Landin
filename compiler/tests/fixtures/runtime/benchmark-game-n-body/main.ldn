@@ -1,4 +1,4 @@
---  A direct single-threaded implementation of the Benchmark Game workload,
+--  A direct single-threaded implementation of the Benchmarks Game workload,
 --  the Jovian planets orbiting the Sun under Newton's gravity, integrated
 --  by the symplectic Euler method in steps of a hundredth of a day.  The
 --  count of steps is the program's argument: a thousand for the

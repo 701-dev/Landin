@@ -228,26 +228,26 @@ RUNNING_EXAMPLES = [
      "compiler/tests/fixtures/runtime/example-primes-on-threads/main.ldn"),
     ("Sensors",
      "compiler/tests/fixtures/runtime/example-sensors/main.ldn"),
-    ("Benchmark Game fannkuch-redux",
+    ("Benchmarks Game fannkuch-redux",
      "compiler/tests/fixtures/runtime/benchmark-game-fannkuch-redux/main.ldn"),
-    ("Benchmark Game Mandelbrot",
+    ("Benchmarks Game Mandelbrot",
      "compiler/tests/fixtures/runtime/benchmark-game-mandelbrot/main.ldn"),
-    ("Benchmark Game FASTA",
+    ("Benchmarks Game FASTA",
      "compiler/tests/fixtures/runtime/benchmark-game-fasta/main.ldn"),
-    ("Benchmark Game reverse-complement",
+    ("Benchmarks Game reverse-complement",
      "compiler/tests/fixtures/runtime/benchmark-game-reverse-complement/"
      "main.ldn"),
-    ("Benchmark Game binary-trees",
+    ("Benchmarks Game binary-trees",
      "compiler/tests/fixtures/runtime/benchmark-game-binary-trees/main.ldn"),
-    ("Benchmark Game pidigits",
+    ("Benchmarks Game pidigits",
      "compiler/tests/fixtures/runtime/benchmark-game-pidigits/main.ldn"),
-    ("Benchmark Game regex-redux",
+    ("Benchmarks Game regex-redux",
      "compiler/tests/fixtures/runtime/benchmark-game-regex-redux/main.ldn"),
-    ("Benchmark Game k-nucleotide",
+    ("Benchmarks Game k-nucleotide",
      "compiler/tests/fixtures/runtime/benchmark-game-k-nucleotide/main.ldn"),
-    ("Benchmark Game n-body",
+    ("Benchmarks Game n-body",
      "compiler/tests/fixtures/runtime/benchmark-game-n-body/main.ldn"),
-    ("Benchmark Game spectral-norm",
+    ("Benchmarks Game spectral-norm",
      "compiler/tests/fixtures/runtime/benchmark-game-spectral-norm/main.ldn"),
 ]
 
@@ -266,18 +266,18 @@ FIRMWARE_LANE = "environments/cortex-m/firmware.py"
 #  holds that output.  The status-42 fixtures that check themselves stay
 #  tests, run on Cortex-M where there is no standard output; an example of
 #  the same algorithm is a fixture of its own.  One that reads its standard
-#  input, or works on its arguments, as a Benchmark Game program takes its
+#  input, or works on its arguments, as a Benchmarks Game program takes its
 #  size, also names the input or the arguments its fixture gives it.
 READING_EXAMPLES = {"Word count", "Line numbers",
-                    "Benchmark Game reverse-complement",
-                    "Benchmark Game regex-redux",
-                    "Benchmark Game k-nucleotide"}
+                    "Benchmarks Game reverse-complement",
+                    "Benchmarks Game regex-redux",
+                    "Benchmarks Game k-nucleotide"}
 ARGUMENT_EXAMPLES = {"Adding up the arguments",
-                     "Benchmark Game fannkuch-redux",
-                     "Benchmark Game Mandelbrot", "Benchmark Game FASTA",
-                     "Benchmark Game binary-trees", "Benchmark Game pidigits",
-                     "Benchmark Game n-body",
-                     "Benchmark Game spectral-norm"}
+                     "Benchmarks Game fannkuch-redux",
+                     "Benchmarks Game Mandelbrot", "Benchmarks Game FASTA",
+                     "Benchmarks Game binary-trees", "Benchmarks Game pidigits",
+                     "Benchmarks Game n-body",
+                     "Benchmarks Game spectral-norm"}
 
 #  A routine a published example shares with the fixtures that run it where
 #  the example cannot: the same declarations, byte for byte, in each.
@@ -10610,7 +10610,38 @@ def check_benchmark_game_oracles(full_run):
             actual = hashlib.sha256(source.read()).hexdigest()
         if actual != expected:
             out.append((relative, 1,
-                        "the Benchmark Game correctness oracle changed"))
+                        "the Benchmarks Game correctness oracle changed"))
+    return out
+
+
+def check_benchmarks_game_name(full_run):
+    """The game is called by its own name.
+
+    The Computer Language Benchmarks Game, the Benchmarks Game for short:
+    the repository wrote it without the s for a year, in a hundred places,
+    and a reader searching for the game's name found none of them.  Every
+    tracked text file is read, this one included, which is why the wrong
+    name is assembled here rather than written.
+    """
+    if not full_run:
+        return []
+    listed = _git(ROOT, "ls-files", "-z")
+    if listed is None:
+        return []
+    wrong = "Benchmark" + " Game"
+    out = []
+    for path in sorted(name for name in listed.split("\0") if name):
+        try:
+            with open(os.path.join(ROOT, path), "rb") as source:
+                data = source.read()
+        except OSError:
+            continue
+        if wrong.encode() not in data or b"\0" in data:
+            continue
+        for n, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
+            if wrong in line:
+                out.append((path, n, "the game is the Benchmarks Game, or in full"
+                                     " The Computer Language Benchmarks Game"))
     return out
 
 
@@ -13261,6 +13292,7 @@ def main(argv):
     extra += check_library_consumers(full_run)
     extra += check_failure_words(full_run)
     extra += check_benchmark_game_oracles(full_run)
+    extra += check_benchmarks_game_name(full_run)
     extra += check_table_shape(full_run)
     extra += check_icon(full_run)
     extra += check_fonts(full_run)

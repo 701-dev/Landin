@@ -1,4 +1,4 @@
---  A direct single-threaded implementation of the Benchmark Game workload,
+--  A direct single-threaded implementation of the Benchmarks Game workload,
 --  the spectral norm of the infinite matrix A whose entry at row i and
 --  column j is 1/((i + j)(i + j + 1)/2 + i + 1), counted from zero, by ten
 --  rounds of the power method on its first n rows and columns.  The order

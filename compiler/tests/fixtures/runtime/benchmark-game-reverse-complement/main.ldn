@@ -1,4 +1,4 @@
---  The Benchmark Game's reverse-complement workload: read a FASTA file on
+--  The Benchmarks Game's reverse-complement workload: read a FASTA file on
 --  standard input and write each record's header line as it is, then its
 --  sequence reversed, every base replaced by its IUB complement, in lines
 --  of sixty.  A sequence may be as long as the input, so the whole input is

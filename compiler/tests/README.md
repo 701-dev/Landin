@@ -695,7 +695,7 @@ machine and holds what the serial port carried to the fixture's
 | everyday tools | `line-count`, `example-sum-arguments`, `word-count`, `line-numbers`, `plugin-loading`, `directory-listing`, `run-shell`, `tree-copy`, `network-echo` |
 | printing and failures | `example-formatted-output`, `example-failure-words` |
 | classic exercises | `example-fizzbuzz`, `example-greatest-common-divisor`, `example-insertion-sort`, `example-binary-search`, `example-sieve-of-eratosthenes`, `example-run-length-encoding`, `example-merge-sort`, `example-sensors` |
-| Benchmark Game ports | `benchmark-game-fannkuch-redux`, `benchmark-game-mandelbrot`, `benchmark-game-fasta`, `benchmark-game-reverse-complement`, `benchmark-game-binary-trees`, `benchmark-game-pidigits`, `benchmark-game-regex-redux`, `benchmark-game-k-nucleotide`, `benchmark-game-n-body`, `benchmark-game-spectral-norm` |
+| Benchmarks Game ports | `benchmark-game-fannkuch-redux`, `benchmark-game-mandelbrot`, `benchmark-game-fasta`, `benchmark-game-reverse-complement`, `benchmark-game-binary-trees`, `benchmark-game-pidigits`, `benchmark-game-regex-redux`, `benchmark-game-k-nucleotide`, `benchmark-game-n-body`, `benchmark-game-spectral-norm` |
 
 The `example-*` fixtures print, so they are hosted only. Each classic
 exercise also has a test of the same algorithm without the `example-`
@@ -706,7 +706,7 @@ Cortex-M included, and the construct inventory counts it.
 [FizzBuzz](fixtures/runtime/fizzbuzz/main.ldn) is the hosted exception,
 which prints and checks its tally.
 
-The Benchmark Game ports use its published algorithms and run any input,
+The Benchmarks Game ports use its published algorithms and run any input,
 but their fixtures run only the small correctness inputs; they are
 correctness and compiler-pressure workloads, not competitive benchmark
 targets. Their oracles are byte for byte the official

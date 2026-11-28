@@ -23062,7 +23062,7 @@ move, use the condition's own zero or one for a choice of one or zero and
 otherwise branch around one load inside the choice.
 
 **The alternatives:** leaving every `if` a branch, which makes a count such
-as the Benchmark Game's fasta lookup pay a mispredicted branch for almost
+as the Benchmarks Game's fasta lookup pay a mispredicted branch for almost
 every element; converting arms that contain a check, a call or a memory
 access, which speculates a trap or an effect D211 forbids; and a target
 query in the IR pass that keeps the branch where the target has no
@@ -27168,7 +27168,7 @@ Linux x86-64 workloads at four profiles and held nothing over time.
 **Chosen:** `docs/measurement.md` is the contract. Every supported target
 is measured at every level `refine targets --json` gives it and all nine
 optimization and specialization profiles, over the hosted set (the five
-Benchmark Game ports, `runtime/measure-fibre-switches` and
+Benchmarks Game ports, `runtime/measure-fibre-switches` and
 `runtime/measure-thread-switches`) and the firmware set, each keeping its
 fixture's oracle. Size is the byte count of each allocated section of the
 linked image, read by `scripts/measure.py`'s own ELF and Mach-O readers,
@@ -38537,7 +38537,7 @@ the firmware corpus lanes; and `runtime/library-builtin-evidence`.
 
 ### D2934 — k-nucleotide's key is a word of two-bit bases whose hash is its own bits
 
-**The tour said** that a conformance is declared once [1280], and D1360 that a hash should depend on the seed, which the hashes `core/cmp` ships do through SipHash-1-3; the Benchmark Game's k-nucleotide requires the library's hash table and lets a program give its key a hash function of its own.
+**The tour said** that a conformance is declared once [1280], and D1360 that a hash should depend on the seed, which the hashes `core/cmp` ships do through SipHash-1-3; the Benchmarks Game's k-nucleotide requires the library's hash table and lets a program give its key a hash function of its own.
 
 **Chosen:** `runtime/benchmark-game-k-nucleotide` counts runs of up to 18 bases as a distinct `u64` of two bits a base, the first base highest, one map for each length, so the word alone tells the keys apart, and the key's `hashable` returns the word without the seed: `core/map` puts every hash through MurmurHash3's finalizer before it chooses a slot, which D1360 kept for a program's own hash that is a key's value. The map is the library's, unchanged, made with a constant seed; `core/cmp`'s seed stays opaque and the library gains no unkeyed hash. Over FASTA's output for 25,000,000 the run took 61 s on the EPYC host with this hash and 96 s with `cmp.hash_word`, and the map's lookups, with the key's equality and hash, which the backend does not inline, were 85 per cent of it.
 
@@ -47704,7 +47704,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** RE2's syntax, which differs in small ways from the crate whose test suite is the oracle; POSIX's leftmost-longest meaning, which no common engine of the last twenty years gives; and one failure atom for every refusal, which tells a user nothing about what to change. All were declined.
 
-**Pinned by** `runtime/regex-rust-suite`; `runtime/regex-redux-patterns`, which runs the Benchmark Game's regex-redux patterns, which the crate's suite does not hold; and `runtime/regex-api`, which refuses a pattern of each kind with its own atom.
+**Pinned by** `runtime/regex-rust-suite`; `runtime/regex-redux-patterns`, which runs the Benchmarks Game's regex-redux patterns, which the crate's suite does not hold; and `runtime/regex-api`, which refuses a pattern of each kind with its own atom.
 
 ### D2675 — A pattern compiles to a byte program whose classes are tries of their scalars' UTF-8
 
@@ -48066,12 +48066,32 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/library-shared-args`' corpus row and `environments/cortex-m/freestanding.py`'s `OUTSIZED`.
 
-### D3098 — The examples read their arguments through `core/args`, and the Benchmark Game programs keep reading their one number by hand
+### D3098 — The examples read their arguments through `core/args`, and the Benchmarks Game programs keep reading their one number by hand
 
 **The tour said** at [1650] how a program reads its arguments, which its own line counter still teaches with `io.argument`.
 
-**Chosen:** the examples page's line count, sum, dice, plugin loader, directory listing and tree copy declare their arguments to `core/args` and read them back from it, and a refused argument is answered by `args.reply`, with the status 2. The five Benchmark Game programs keep reading their one number with `io.argument`, as the reference programs they are measured against read `argv[1]`, so that what `docs/benchmarks.md` compares stays what the other languages' programs do. The tree copy takes two paths or none; a table cannot say that two arguments come together, so its `main` refuses one path alone itself.
+**Chosen:** the examples page's line count, sum, dice, plugin loader, directory listing and tree copy declare their arguments to `core/args` and read them back from it, and a refused argument is answered by `args.reply`, with the status 2. The five Benchmarks Game programs keep reading their one number with `io.argument`, as the reference programs they are measured against read `argv[1]`, so that what `docs/benchmarks.md` compares stays what the other languages' programs do. The tree copy takes two paths or none; a table cannot say that two arguments come together, so its `main` refuses one path alone itself.
 
-**The alternatives:** moving the Benchmark Game programs too, which adds the parser to images measured against programs that have none; and leaving the examples as they were, which the item's exit evidence declines.
+**The alternatives:** moving the Benchmarks Game programs too, which adds the parser to images measured against programs that have none; and leaving the examples as they were, which the item's exit evidence declines.
 
 **Pinned by** `runtime/line-count`, `runtime/example-sum-arguments`, `runtime/example-dice-and-cards`, `runtime/plugin-loading`, `runtime/directory-listing` and `runtime/tree-copy`.
+
+### D3275 — Each other language runs the game's own program, chosen by one rule
+
+**The tour said** nothing. `docs/benchmarks.md` compared five ports in October with programs chosen by hand, some made sequential by edits nobody kept, and Zig through ports of the Landin programs, so its table could not be measured again.
+
+**Chosen:** for each of the ten programs and each of C, Ada, Rust, Go, Node.js and Python 3, the game's own program, unedited: of those that build with the pinned toolchains and print C's output, one that runs on one thread and uses no explicit SIMD, the fastest at a survey size on the measuring host, a near tie going to the lower number or the one with fewer crates. Where a language has only programs that start threads, the fastest of those runs, its pool held to one thread where it reads a setting (`GOMAXPROCS`, `RAYON_NUM_THREADS`, `OMP_NUM_THREADS`) and its threads on the one core every run is pinned to; a C program written for OpenMP is compiled without `-fopenmp` and so runs sequentially. A program keeps the libraries the game lets it use: GMP for pidigits, PCRE2 for regex-redux, klib's `khash.h` for C's k-nucleotide, and a Rust program's crates. `compiler/tests/measure/benchmarks.json` names each choice by its archive member and SHA-256. The game no longer carries Zig, so Zig is left out.
+
+**The alternatives:** the game's fastest programs, which measure how many cores the host has rather than the code; programs made sequential by edits, which no hash pins; leaving out the libraries, which would leave C and Rust without a pidigits or a regex-redux; and keeping Zig through ports in this repository, which would be our programs in Zig rather than the game's.
+
+**Pinned by** `scripts/tests/test_benchmarks.py`'s table cases, which hold every program's member, digest, libraries, files and crates to the table.
+
+### D3276 — The other languages' toolchains are flake.lock's nixpkgs, built by the script
+
+**The tour said** nothing. The October measurement took whatever compilers the host's nix profile held, and recorded their versions only in prose.
+
+**Chosen:** C and Ada build with the pinned environment's GCC and GNAT, the versions `environments/pins.sh` names. Rust, Cargo, Go, Node.js, Python and the libraries GMP and PCRE2 are nixpkgs' packages at `flake.lock`'s revision, which `scripts/benchmarks.py` builds with `nix build --inputs-from` the checkout, so moving the lock moves them on purpose and nothing else does. A Rust program's crates are resolved by its own `Cargo.lock` under `compiler/tests/measure/benchmarks-cargo/`, whose checksums cargo verifies, and a file from outside the game's archive is fetched by URL and SHA-256. The report records every version it ran.
+
+**The alternatives:** a development shell for the measurement in `flake.nix`, which every lane evaluates, so that adding a language would gate alone as a toolchain change; and the host's own toolchains, which another host could not reproduce.
+
+**Pinned by** `scripts/tests/test_benchmarks.py`, whose case for the crates holds each pinned version to its lock and the lock to its checksums.

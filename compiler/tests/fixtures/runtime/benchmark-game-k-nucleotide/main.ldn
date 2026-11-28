@@ -1,4 +1,4 @@
---  The Benchmark Game's k-nucleotide workload: read a FASTA file on
+--  The Benchmarks Game's k-nucleotide workload: read a FASTA file on
 --  standard input, take the sequence of the record named THREE, and count
 --  every run of k bases in it in a core/map table, for k of 1, 2, 3, 4, 6,
 --  12 and 18.  Each base and each pair is written with its share of all
