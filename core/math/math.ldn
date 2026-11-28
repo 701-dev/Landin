@@ -843,8 +843,8 @@ end bessel_j
 --- rounded at f32 in each of 200,000, measured against the envelope
 --- `bessel_j` describes where Y has zeros, with Y_-v = sin(vπ)J_v +
 --- cos(vπ)Y_v's terms below the turning point.  The error grows with
---- the order: 16.3 ulp for |order| <= 10, 48.0 up to 100 and 110 up to
---- 1000.  Computed with J, as `bessel_j` says.
+--- the order: 16.3 ulp for |order| <= 10, 48.0 up to 100 and 110 up
+--- to 1000.  Computed with J, as `bessel_j` says.
 public bessel_y: (item: type is floating, order: item, x: item) -> (result: item) =
     result = item.from_f64(bessel_y_f64(item.to_f64(order), item.to_f64(x)))
 end bessel_y
