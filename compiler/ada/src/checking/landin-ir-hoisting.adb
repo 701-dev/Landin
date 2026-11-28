@@ -235,9 +235,9 @@ package body Landin.IR.Hoisting is
                   return False;
                end if;
                case Code.Op is
-                  when Complement | Logical_Not | Wrapping_Multiply
-                     | Wrapping_Add | Wrapping_Subtract | Bitwise_And
-                     | Bitwise_Xor | Bitwise_Or | Rotate_Left
+                  when Complement | Logical_Not | Square_Root
+                     | Wrapping_Multiply | Wrapping_Add | Wrapping_Subtract
+                     | Bitwise_And | Bitwise_Xor | Bitwise_Or | Rotate_Left
                      | Comparison_Kind | Choose =>
                      return True;
                   when Add | Subtract | Multiply | Negation =>

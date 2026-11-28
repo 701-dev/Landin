@@ -238,7 +238,6 @@ package body Landin.IR.Inlining is
       Callees : Callee_Vectors.Vector;
       Plans : Expansion_Vectors.Vector;
       Changed : Boolean_Vectors.Vector;
-      Exposed : Boolean_Vectors.Vector;
       Any : Boolean := False;
 
       function Held (Item : Item_Id) return Item_Record is
@@ -256,12 +255,6 @@ package body Landin.IR.Inlining is
 
       function Operand (Code : Instruction; Index : Positive) return Value_Id
         is (Into.Operands.Element (Code.First_Arg + Index));
-
-      procedure Expose (Item : Item_Id);
-      procedure Expose (Item : Item_Id) is
-      begin
-         Exposed (Positive (Item)) := True;
-      end Expose;
 
       --  Whether lowering's by-value aggregate transport is what reached
       --  this parameter: an address of storage, a carrier kept in an
@@ -540,9 +533,6 @@ package body Landin.IR.Inlining is
            or else Body_Of.Blocks.Count = 0
          then
             Refuse (Reports.No_Body);
-            return;
-         elsif Exposed (Positive (Callee)) then
-            Refuse (Reports.Address_Exposed);
             return;
          elsif Body_Of.Inlines.Count /= 0
            or else not Holds (Into, Signature)
@@ -1551,10 +1541,13 @@ package body Landin.IR.Inlining is
                end;
             end loop;
             --  A carrier's storage is not known to be initialized where the
-            --  debugger stops, so a parameter read through one has no alias.
+            --  debugger stops, so a parameter read through one has no alias;
+            --  nor has one no source names, a made thunk's.
             for S in 1 .. Body_Of.Slots.Count loop
                if In_Place.Element (S) /= No_Slot
                  and then not Through (Slot_Id (S))
+                 and then Into.Slots.Element (Body_Of.Slots.First + S)
+                   .Declaration /= No_Declaration
                then
                   declare
                      Shaped : constant Slot_Record :=
@@ -1943,6 +1936,272 @@ package body Landin.IR.Inlining is
          Now.Values.Count := Natural (New_Code.Length) - Now.Values.First;
          New_Items.Append (Now);
       end Expand_Item;
+      --  D3197: a routine that only hands its parameters to one other
+      --  routine and gives back what that one returns adds nothing to a
+      --  call of it: a generic routine's instance is one when its one
+      --  evidence call names a concrete routine, `math.sqrt` of an `f64`
+      --  calling `sqrt_f64`.  A direct call of such a forwarder is made a
+      --  call of the routine it forwards to, with the arguments that one
+      --  is given, so that what is weighed and copied is the routine that
+      --  does the work.  A forwarder has one block; its one call is
+      --  direct, to another routine of the ordinary convention that
+      --  returns and cannot fail, given only its own scalar parameters,
+      --  none of them stored to; it cannot fail itself, and returns that
+      --  call's scalar result, directly or through a slot only that
+      --  result is stored in.  Everything else in it is a load, a store,
+      --  a constant or an address, which do nothing a caller can see.
+      --  A chain of forwarders is followed to its end.
+      procedure Forward_Calls;
+      procedure Forward_Calls is
+         --  The forwarder's own call, or No_Value for any other routine.
+         Forwarded : array (1 .. Items) of Value_Id := [others => No_Value];
+
+         --  Which of F's parameters Value is: a load of the parameter's
+         --  slot, or of a slot every store to which stores that, as a
+         --  call's arguments are kept in order; else 0.
+         function Parameter_Of
+           (F : Item_Id; Value : Value_Id; Depth : Natural := 4)
+            return Natural;
+         function Parameter_Of
+           (F : Item_Id; Value : Value_Id; Depth : Natural := 4)
+            return Natural
+         is
+            Own : constant Item_Record := Held (F);
+            Code : constant Instruction := Code_At (F, Value);
+            Found : Natural := 0;
+         begin
+            if Code.Op /= Load then
+               return 0;
+            end if;
+            for P in 1 .. Own.Parameters.Count loop
+               if Into.Parameters.Element (Own.Parameters.First + P)
+                 = Code.Slot
+               then
+                  return P;
+               end if;
+            end loop;
+            if Depth = 0 then
+               return 0;
+            end if;
+            for V in 1 .. Own.Values.Count loop
+               declare
+                  Stored : constant Instruction := Code_At (F, Value_Id (V));
+               begin
+                  if Stored.Op = Store and then Stored.Slot = Code.Slot then
+                     declare
+                        Which : constant Natural := Parameter_Of
+                          (F, Operand (Stored, 1), Depth - 1);
+                     begin
+                        if Which = 0 or else (Found /= 0 and Which /= Found)
+                        then
+                           return 0;
+                        end if;
+                        Found := Which;
+                     end;
+                  end if;
+               end;
+            end loop;
+            return Found;
+         end Parameter_Of;
+
+         function Forward_Call (F : Item_Id) return Value_Id;
+         function Forward_Call (F : Item_Id) return Value_Id is
+            Own : constant Item_Record := Held (F);
+            Found : Value_Id := No_Value;
+
+            function Parameter_Index (Slot : Slot_Id) return Natural;
+            function Parameter_Index (Slot : Slot_Id) return Natural is
+            begin
+               for P in 1 .. Own.Parameters.Count loop
+                  if Into.Parameters.Element (Own.Parameters.First + P)
+                    = Slot
+                  then
+                     return P;
+                  end if;
+               end loop;
+               return 0;
+            end Parameter_Index;
+
+            --  Whether every store to Slot stores the call's value, or a
+            --  load of a slot that holds only that, as far as Depth.
+            function Holds_Only_Call
+              (Slot : Slot_Id; Depth : Natural := 4) return Boolean;
+            function Holds_Only_Call
+              (Slot : Slot_Id; Depth : Natural := 4) return Boolean
+            is
+               Stores : Natural := 0;
+            begin
+               for V in 1 .. Own.Values.Count loop
+                  declare
+                     Code : constant Instruction :=
+                       Code_At (F, Value_Id (V));
+                  begin
+                     if Code.Op = Store and then Code.Slot = Slot then
+                        declare
+                           Stored : constant Value_Id := Operand (Code, 1);
+                           Given : constant Instruction :=
+                             Code_At (F, Stored);
+                        begin
+                           if Stored /= Found
+                             and then not
+                               (Depth > 0 and then Given.Op = Load
+                                and then Given.Slot /= Slot
+                                and then Holds_Only_Call
+                                  (Given.Slot, Depth - 1))
+                           then
+                              return False;
+                           end if;
+                        end;
+                        Stores := Stores + 1;
+                     end if;
+                  end;
+               end loop;
+               return Stores > 0;
+            end Holds_Only_Call;
+         begin
+            if Own.Kind /= Routine or else Own.External
+              or else Own.Blocks.Count /= 1 or else Own.Inlines.Count /= 0
+              or else not Holds (Into, Own.Signature)
+              or else Signature_Errors (Into, Own.Signature) /= No_Atom_Set
+              or else Own.Result not in Landin.Types.Scalar_Name
+            then
+               return No_Value;
+            end if;
+            for P in 1 .. Own.Parameters.Count loop
+               declare
+                  Slot : constant Slot_Record := Slot_Record_Of
+                    (F, Into.Parameters.Element (Own.Parameters.First + P));
+               begin
+                  if Slot.Addressed or else Slot.Aggregate
+                    or else Slot.Array_Shape
+                  then
+                     return No_Value;
+                  end if;
+               end;
+            end loop;
+            for V in 1 .. Own.Values.Count loop
+               declare
+                  Code : constant Instruction := Code_At (F, Value_Id (V));
+               begin
+                  case Code.Op is
+                     when Call =>
+                        if Found /= No_Value or else Code.Named = F
+                          or else Code.Slot /= No_Slot
+                          or else Code.Result /= Own.Result
+                          or else not Holds (Into, Code.Signature)
+                          or else Signature_Errors (Into, Code.Signature)
+                            /= No_Atom_Set
+                          or else Signature_Uses_C_ABI (Into, Code.Signature)
+                          or else Signature_Machine (Into, Code.Signature)
+                            /= Landin.Machine.Ordinary
+                          or else Signature_Is_Variadic
+                            (Into, Code.Signature)
+                          or else Signature_Never_Returns
+                            (Into, Code.Signature)
+                        then
+                           return No_Value;
+                        end if;
+                        Found := Value_Id (V);
+                     when Store =>
+                        if Parameter_Index (Code.Slot) /= 0 then
+                           return No_Value;
+                        end if;
+                     when Load | Number | Truth | Atom | Function_Address
+                        | Evidence_Address | Leave =>
+                        null;
+                     when others =>
+                        return No_Value;
+                  end case;
+               end;
+            end loop;
+            if Found = No_Value then
+               return No_Value;
+            end if;
+            declare
+               Call_Code : constant Instruction := Code_At (F, Found);
+               Last : constant Instruction :=
+                 Code_At (F, Value_Id (Own.Values.Count));
+            begin
+               for A in 1 .. Call_Code.Args loop
+                  if Parameter_Of (F, Operand (Call_Code, A)) = 0 then
+                     return No_Value;
+                  end if;
+               end loop;
+               if Last.Op /= Leave or else Last.Args /= 1 then
+                  return No_Value;
+               end if;
+               declare
+                  Left : constant Value_Id := Operand (Last, 1);
+                  Given : constant Instruction := Code_At (F, Left);
+               begin
+                  if Left /= Found
+                    and then not (Given.Op = Load
+                                  and then Holds_Only_Call (Given.Slot))
+                  then
+                     return No_Value;
+                  end if;
+               end;
+            end;
+            return Found;
+         end Forward_Call;
+
+         Again : Boolean := True;
+         Rounds : Natural := 0;
+      begin
+         for I in 1 .. Items loop
+            Forwarded (I) := Forward_Call (Item_Id (I));
+         end loop;
+         while Again and then Rounds < 8 loop
+            Again := False;
+            Rounds := Rounds + 1;
+            for I in 1 .. Items loop
+               if Held (Item_Id (I)).Kind = Routine then
+                  for V in 1 .. Held (Item_Id (I)).Values.Count loop
+                     declare
+                        Global_At : constant Positive :=
+                          Global (Item_Id (I), Value_Id (V));
+                        Code : Instruction := Into.Code.Element (Global_At);
+                     begin
+                        if Code.Op = Call
+                          and then Code.Named /= Item_Id (I)
+                          and then Forwarded (Positive (Code.Named))
+                            /= No_Value
+                          and then Code.Args
+                            = Held (Code.Named).Parameters.Count
+                        then
+                           declare
+                              F : constant Item_Id := Code.Named;
+                              Inner : constant Instruction := Code_At
+                                (F, Forwarded (Positive (F)));
+                              Given : array (1 .. Code.Args) of Value_Id;
+                           begin
+                              for A in 1 .. Code.Args loop
+                                 Given (A) := Operand (Code, A);
+                              end loop;
+                              --  A forwarder may hand one parameter on
+                              --  twice, so the operands go to the end; the
+                              --  rebuild below lays every item's out again.
+                              Code.First_Arg := Natural (Into.Operands.Length);
+                              for A in 1 .. Inner.Args loop
+                                 Into.Operands.Append
+                                   (Given (Parameter_Of
+                                      (F, Operand (Inner, A))));
+                              end loop;
+                              Code.Args := Inner.Args;
+                              Code.Named := Inner.Named;
+                              Code.Signature := Inner.Signature;
+                              Into.Code.Replace_Element (Global_At, Code);
+                              Again := True;
+                              Any := True;
+                           end;
+                        end if;
+                     end;
+                  end loop;
+               end if;
+            end loop;
+         end loop;
+      end Forward_Calls;
+
    begin
       if Objective /= Landin.Optimization.Speed
         or else Landin.Targets.Is_Firmware (Facts)
@@ -1954,10 +2213,8 @@ package body Landin.IR.Inlining is
         ((others => <>), Ada.Containers.Count_Type (Items));
       Changed := Boolean_Vectors.To_Vector
         (False, Ada.Containers.Count_Type (Items));
-      Exposed := Boolean_Vectors.To_Vector
-        (False, Ada.Containers.Count_Type (Items));
       Plans := Expansion_Vectors.To_Vector (Kept, Into.Code.Length);
-      Visit_Address_Exposures (Into, Expose'Access);
+      Forward_Calls;
       for I in 1 .. Items loop
          Measure (Item_Id (I));
       end loop;

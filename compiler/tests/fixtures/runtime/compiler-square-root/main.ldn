@@ -1,0 +1,45 @@
+--  D3195: compiler.square_root is the float unit's square root, IEEE
+--  754's, at f32 and f64: a square's root is exact, the nearest float
+--  is chosen otherwise, -0.0 is kept, a negative number gives a NaN and
+--  an infinity stays one.  It exits 42 when every result is right.
+
+root_f64: (x: f64) -> (result: f64) =
+    result = compiler.square_root(x)
+end root_f64
+
+root_f32: (x: f32) -> (result: f32) =
+    result = compiler.square_root(x)
+end root_f32
+
+public main: () -> (code: i32) =
+    mut failed: i32 = 0
+    zero: f64 = 0.0
+    four: f64 = 4.0
+    two: f64 = 2.0
+    negative_zero: f64 = -zero
+    infinity: f64 = 1.0 / zero
+    if root_f64(four) <> 2.0 then
+        failed = failed + 1
+    end if
+    if root_f64(two) <> 1.4142135623730951 then
+        failed = failed + 1
+    end if
+    if root_f32(2.25) <> 1.5 then
+        failed = failed + 1
+    end if
+    if root_f32(2.0) <> 1.4142135 then
+        failed = failed + 1
+    end if
+    kept := root_f64(negative_zero)
+    if kept <> 0.0 or 1.0 / kept > 0.0 then
+        failed = failed + 1
+    end if
+    nan := root_f64(-four)
+    if nan == nan then
+        failed = failed + 1
+    end if
+    if root_f64(infinity) <> infinity then
+        failed = failed + 1
+    end if
+    code = 42 - failed
+end main

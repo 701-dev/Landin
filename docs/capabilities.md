@@ -1015,7 +1015,9 @@ injector as arguments, as providers.
   representation, and the constants. It is written in Landin, from msun,
   so a result is the same on every target, Cortex-M0's soft float
   included; the square root and `fma` are the float unit's instructions
-  where there is one (D2551, D2552). Each routine's error is stated and
+  where there is one (D2551, D2552), the square root as
+  `compiler.square_root`, which a backend selects as one instruction and
+  which `speed` copies into a loop that calls `math.sqrt` (D3195-D3197). Each routine's error is stated and
   checked against MPFR on every target, and measured on every input of
   each one-argument `f32` routine, on a host and recorded against the
   code it checked, whose freshness the gate reports (D2553, D2874).

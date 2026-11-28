@@ -6325,6 +6325,10 @@ package body Landin.Backend.Arm64 is
                      Immediate ("x9", Pattern (Alignment));
                      Store_Value (Value);
                   end;
+               when Landin.IR.Square_Root =>
+                  --  D3195: the float unit's square root, IEEE 754's.
+                  Emit ("fsqrt " & FP_Target & ", " & FP_Operand (1, "16"));
+                  FP_Finish;
                when Landin.IR.Negation | Landin.IR.Complement |
                  Landin.IR.Logical_Not =>
                   if Optimized and then Negate then
@@ -8045,6 +8049,7 @@ package body Landin.Backend.Arm64 is
                         | Landin.IR.Evidence_Parent
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
+                        | Landin.IR.Square_Root
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address
                         | Landin.IR.Place_Address | Landin.IR.Slice_Address

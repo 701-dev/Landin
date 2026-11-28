@@ -1,4 +1,5 @@
 with Landin.Memory;
+with Landin.Targets.Firmware;
 with Landin.Targets.Levels;
 --  Target backend availability.
 --
@@ -37,6 +38,20 @@ package Landin.Targets.Capabilities is
    function Levels_Admitting
      (Facts : Target_Facts; Op : Landin.Memory.Operation;
       Width : Scalar_Size) return String;
+
+   --  D3195: whether `compiler.square_root` of a float Width bytes wide,
+   --  four or eight, is one instruction of the target's float unit at
+   --  Level, Unit being a firmware description's: x86-64's `sqrtss` and
+   --  `sqrtsd`, arm64's `fsqrt`, RISC-V's `fsqrt.s` and `fsqrt.d` at a
+   --  level with F and D, and a Cortex-M unit's `vsqrt` at the precisions
+   --  it has.  Xtensa's unit has no square root, and synthetic-32 has no
+   --  float unit; the builtin is refused there, as on Cortex-M0 and RV32's
+   --  levels, which have none, and `core/math` computes the root instead.
+   function Square_Root
+     (Facts : Target_Facts; Level : Landin.Targets.Levels.Feature_Level;
+      Unit : Landin.Targets.Firmware.Float_Unit; Width : Scalar_Size)
+      return Boolean
+     with Pre => Landin.Targets.Levels.Belongs_To (Level, Facts);
 
    --  The critical section a program without an atomic access uses
    --  instead, as a refusal names it (D500, D690): the firmware platform

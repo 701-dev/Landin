@@ -1484,7 +1484,7 @@ REGISTER_STOPS = {
 }
 REGISTER_LINES = {
     "pick-ready": source_line(REGISTER_SOURCE,
-                              "result = register_inner(picked)"),
+                              "result = inner(picked)"),
     "inner-ready": source_line(REGISTER_SOURCE, "result = held + 1"),
     "leaf-ready": source_line(REGISTER_SOURCE, "total = doubled + 1"),
 }

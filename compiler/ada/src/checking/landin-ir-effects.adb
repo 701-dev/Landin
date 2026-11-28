@@ -3,7 +3,7 @@ package body Landin.IR.Effects is
    begin
       case Op is
          when Number | Truth | Atom | Empty_Slice_Base | Measurement_Kind
-            | Complement | Logical_Not | Wrapping_Multiply
+            | Complement | Logical_Not | Square_Root | Wrapping_Multiply
             | Wrapping_Add | Wrapping_Subtract | Bitwise_And | Bitwise_Xor
             | Bitwise_Or | Rotate_Left | Equal_To | Not_Equal_To | Less_Than
             | Less_Or_Equal | Greater_Than | Greater_Or_Equal | Choose
