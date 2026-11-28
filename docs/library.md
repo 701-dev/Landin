@@ -77,7 +77,7 @@ reads a file both ways. Its runs over
 and
 [a missing one](../compiler/tests/fixtures/runtime/library-read-whole-file-missing/output.txt)
 are the compiler's own tests. The `read_all` function of
-[reverse-complement](../examples.md#benchmark-game-reverse-complement) is
+[reverse-complement](../examples.md#benchmarks-game-reverse-complement) is
 the same loop over standard input.
 
 The next program does the common tasks of a small tool in one place. It

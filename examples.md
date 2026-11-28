@@ -23,7 +23,7 @@ order:
 - Then comes [firmware](#firmware-for-a-microcontroller): a program with
   no operating system under it, built for a Cortex-M0 and run in an
   emulator.
-- Last come [the Benchmarks Game ports](#benchmark-game-programs), used to
+- Last come [the Benchmarks Game ports](#benchmarks-game-programs), used to
   compare Landin with other languages.
 
 Each section names the tour entries it leans on, such as [0570], so you can
