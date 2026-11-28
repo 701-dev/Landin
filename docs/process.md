@@ -1552,7 +1552,8 @@ this clone runs, complete in its own `ROADMAP.md`, or a branch that is no
 item's. A conflict confined to the files `check.py --generate` writes is
 resolved by regenerating them; any other conflict, or a reserved number
 the batch took from it, leaves that member out: the integrator resolves no
-member's source. `item.py batch list` names each batch and its members. A
+member's source: its agent merges the batch's branch into its own,
+resolves and checks it there, and `batch add` takes it again. `item.py batch list` names each batch and its members. A
 member leaves its branch alone while the batch is open; it does not push,
 merge, wait for the token or promote.
 
@@ -1572,9 +1573,13 @@ When the batch's gate fails, read its first failed job: an infrastructure
 failure is re-run, that job alone. Otherwise `item.py batch route BATCH
 --run RUN` names the member each failed job belongs to: the one whose
 change reaches the failing lane's inputs in `.github/gate-lanes.json`, the
-last joined of them, or the one that joined last when none does. Its
-agent fixes it on the batch's branch, in the batch's worktree, and the
-batch is pushed again. A member that cannot be fixed there is dropped,
+last joined of them, or the one that joined last when none does; a
+generated file names one only when no other path does. Its agent fixes
+it in its own worktree on the branch `batch route` names, cut from the
+batch's head: not the member's branch, which `promote` holds to its
+merged head, nor the batch's worktree, which the integrator builds in.
+The integrator fast-forwards the batch to the fix and pushes it again.
+A member that cannot be fixed so is dropped,
 `item.py batch drop BATCH MEMBER`, which rebuilds the branch from the tree
 before the members, never by a revert, and names the commits made after
 the merges to pick again; the dropped member's branch is left as it was,

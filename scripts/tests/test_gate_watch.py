@@ -520,6 +520,28 @@ class GateWatch(Fixture):
         self.assertEqual(result.returncode, 2, result.stdout)
 
 
+class Answers(unittest.TestCase):
+    """What ask() makes of GitHub's answers, with no fake gh."""
+
+    def test_a_null_suite_node_is_skipped(self):
+        #  GitHub answers null for a suite the token may not read; batch 4's
+        #  push crashed on one after it had pushed.
+        run = {"databaseId": 7, "runAttempt": 1, "event": "push", "url": "",
+               "displayTitle": "gate", "createdAt": "",
+               "file": {"path": WORKFLOW_PATH}}
+        answer = {"repository": {"c0": {"checkSuites": {"nodes": [
+            None, {"status": "COMPLETED", "conclusion": "SUCCESS",
+                   "branch": {"name": "main"}, "workflowRun": run}]}}}}
+        held = gate_watch.graphql
+        gate_watch.graphql = lambda query, label: answer
+        try:
+            views, listed = gate_watch.ask("o/n", commits=["a" * 40])
+        finally:
+            gate_watch.graphql = held
+        self.assertEqual(views, {})
+        self.assertEqual([one["databaseId"] for one in listed["a" * 40]], [7])
+
+
 class SharedPoller(Fixture):
     """Watches read one poller's answers instead of each asking GitHub."""
 

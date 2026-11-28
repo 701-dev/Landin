@@ -302,8 +302,9 @@ def ask(repo, runs=(), commits=()):
             listed[commit] = None
             continue
         gates = []
-        for suite in found["checkSuites"]["nodes"]:
-            run = suite.get("workflowRun")
+        #  A node can be null: a suite the token may not read.
+        for suite in found["checkSuites"]["nodes"] or ():
+            run = suite and suite.get("workflowRun")
             if not run or (run.get("file") or {}).get("path") != WORKFLOW:
                 continue
             gates.append({"databaseId": run["databaseId"],

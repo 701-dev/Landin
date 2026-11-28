@@ -1599,6 +1599,16 @@ CLOSURE_CASE = ("fixture execution/debugger workload inventories are their"
                 " closures")
 #  Paths whose change moves emitted sizes or instruction counts.
 EMISSION_ROOTS = LIBRARY_ROOTS + ("compiler/ada/src/", "compiler/tests/")
+#  Under those, what no compiled program reads: the recorded figures and
+#  the measurement's own settings, whose change moves no image.
+MEASURE_ROOT = "compiler/tests/measure/"
+
+
+def moves_emission(path):
+    """Whether a change to PATH can move an emitted image."""
+    if path.startswith(MEASURE_ROOT):
+        return path.endswith(".ldn")
+    return path.startswith(EMISSION_ROOTS) and not path.endswith(".md")
 
 
 def changed_paths(worktree, since, added=False):
@@ -1672,7 +1682,7 @@ def run_prepush(item, worktree, checks):
 
 def baseline_warning(worktree, since):
     """A note when the push changes what the measured images hold."""
-    if not any(path.startswith(EMISSION_ROOTS)
+    if not any(moves_emission(path)
                for path in changed_paths(worktree, since)):
         return None
     return ("note: this push changes the library or the compiler, so the"
@@ -2187,9 +2197,12 @@ def route(batch, jobs):
     """[(job, lane, member, path)] for each failed JOB: the member whose
     change reaches its lane's inputs, the last joined of them when several
     do, with the path that reaches; the one that joined last, with no
-    path, when none does."""
+    path, when none does.  A file check.py regenerates, `citations.txt`
+    above all, is one every member changes, so it names a member only when
+    no other path names one."""
     history = gate_module("gate_history")
     worktree = place(batch)
+    generated = generated_files(worktree)
     table = lane_table(worktree)
     index = history.lane_index(table)
     members = batch["batch"]["members"]
@@ -2200,17 +2213,30 @@ def route(batch, jobs):
         lane = history.lane_of(job, index)
         row = table["lanes"].get(lane, {"inputs": ["**"]})
         globs = history.expand(row["inputs"], table.get("sets", {}))
-        reaching = []
+        reaching, by_generated = [], []
         for member in members:
             paths = (git("diff", "--name-only", member["base"],
                          member["head"], cwd=worktree, check=False)
                      or "").splitlines()
-            found = history.reaches(paths, globs)
+            found = history.reaches(
+                [path for path in paths if path not in generated], globs)
             if found:
                 reaching.append((member["name"], found))
+            else:
+                found = history.reaches(paths, globs)
+                if found:
+                    by_generated.append((member["name"], found))
+        reaching = reaching or by_generated
         name, path = reaching[-1] if reaching else (members[-1]["name"], None)
         out.append((job, lane, name, path))
     return out
+
+
+def fix_branch(batch, name):
+    """The branch a routed fix of member NAME is made on."""
+    member = next((one for one in batch["batch"]["members"]
+                   if one["name"] == name), {})
+    return "%s-%s-fix" % (member.get("branch") or name, batch["item"])
 
 
 def batch_route(arguments):
@@ -2227,18 +2253,27 @@ def batch_route(arguments):
     if not jobs:
         print("no failed job to route")
         return 0
+    generated = generated_files(place(batch))
     for job, lane, name, path in route(batch, jobs):
-        print("%s (lane %s): %s, %s" % (
+        print("%s (lane %s): %s, %s%s" % (
             job, lane, name, "whose change reaches the lane's inputs by %s"
             % path if path else "the member that joined last, since no"
-            " member's change reaches the lane's inputs"))
+            " member's change reaches the lane's inputs",
+            "; only by a generated file every member may change, the last"
+            " joined of them, so read the job's log for its member"
+            if path in generated else ""))
+        fix = fix_branch(batch, name)
+        print("  fix it on a new branch %s cut from %s's head, in %s's own"
+              " worktree; the integrator fast-forwards %s to it" % (
+                  fix, batch["branch"], name, batch["branch"]))
         if alive(name):
             journal(name, "batch %s's job %s failed and is this member's:"
-                    " fix it on the batch's branch %s in %s, or `item.py"
-                    " batch drop %s %s`" % (batch["item"], job,
-                                             batch["branch"],
-                                             batch["worktree"],
-                                             batch["item"], name))
+                    " fix it in this item's worktree on a new branch %s"
+                    " cut from the batch's head (`git switch -c %s %s`),"
+                    " never on the member's branch, and tell the"
+                    " integrator its head; or `item.py batch drop %s %s`"
+                    % (batch["item"], job, fix, fix, batch["branch"],
+                       batch["item"], name))
     return 0
 
 
