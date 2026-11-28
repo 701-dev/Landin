@@ -1630,7 +1630,10 @@ its base's and the same least cycles. At `size` D3197's retargeting
 runs alone, and a forwarder may return nothing (D3218): hosted Linux
 images lose 100 to 240 bytes, binary-trees 102 on x86-64, about half the
 growth R21.20 declared; `hosted/heap`'s `release_pages`, which handles
-its unmap's failure and so forwards nothing, stays a call. The batch's gate records the baselines. `SR-1654`
+its unmap's failure and so forwards nothing, stays a call. A debugger at
+`size` no longer shows a forwarder's frame, so the derived-containers
+example's `evidence_less`, which its sessions stop in, asks its ordering
+both ways. The batch's gate records the baselines. `SR-1654`
 and `SR-1739` are completed and deleted.
 
 ### The continuous items

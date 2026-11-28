@@ -28886,7 +28886,9 @@ at `speed` too, as `hosted/thread/lock`'s `wake_one` and `sleep_while` do.
 Hosted Linux images at `size` lose 100 to 240 bytes of text: binary-trees
 102 on x86-64, 156 on arm64 and 180 on RV64. At `size` a debugger stops in
 the routine that does the work, called from the caller's line, without the
-forwarder's frame.
+forwarder's frame; the derived-containers example's `evidence_less`, which
+its debugger sessions stop in at `size`, asks its ordering both ways so
+that it keeps a body of its own.
 
 **The alternatives:** copying a forwarder into each caller, which at
 `size` makes the same code with a copy's debugger description; making the
