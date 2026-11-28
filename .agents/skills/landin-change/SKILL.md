@@ -61,8 +61,11 @@ what a successor needs is never only in the conversation.
    [a batch](../../../docs/process.md#a-batch), `item.py batch add BATCH
    ITEM`; leave the branch alone from then on. A failed job the batch's
    gate routes to the item (`item.py batch route`, written into its
-   journal) is fixed on the batch's branch, in the batch's worktree; an
-   item that cannot be fixed there is dropped and joins a later batch.
+   journal) is fixed in the item's own worktree on the branch the route
+   names, cut from the batch's head, which the integrator fast-forwards
+   the batch to; an item whose `batch add` refused a conflict merges the
+   batch's branch into its own and resolves it there. An item that cannot
+   be fixed so is dropped and joins a later batch.
    A change to the toolchain, CI or the rig gates alone, as a batch of
    one, by steps 5 to 8 itself.
 5. **Push and boards**, the batch's integrator, or an item that gates

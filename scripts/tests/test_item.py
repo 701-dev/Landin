@@ -1354,6 +1354,17 @@ class PrePush(Promote):
         self.assertIn("measured sizes", item.baseline_warning(
             str(self.worktree), base))
 
+    def test_recorded_figures_move_no_image(self):
+        #  A figures commit changes the baselines and the roadmap,
+        #  and the note said the sizes might move.
+        base = git(self.worktree, "rev-parse", "HEAD")
+        self.change("compiler/tests/measure/baselines/size.json")
+        self.change("compiler/tests/registers.md")
+        self.assertIsNone(item.baseline_warning(str(self.worktree), base))
+        self.change("compiler/tests/measure/entry.ldn")
+        self.assertIn("measured sizes", item.baseline_warning(
+            str(self.worktree), base))
+
     def test_a_new_fixture_selects_the_corpus_layout(self):
         base = git(self.worktree, "rev-parse", "HEAD")
         self.change("compiler/tests/fixtures/positive/new/main.ldn")
@@ -1574,8 +1585,27 @@ class Batch(Clone):
         status, out = self.item("batch", "route", "batch-1", "lowering-x86")
         self.assertEqual(status, 0, out)
         self.assertIn("%s, whose change reaches" % FIRST, out)
+        #  A generated file names a member only when nothing else does,
+        #  and the route says when one alone named it.
+        saved = item.generated_files
+        item.generated_files = lambda worktree: {"ROADMAP.md"}
+        try:
+            routed = item.route(item.load("batch-1"),
+                                ["lowering-x86", "documents"])
+            self.assertEqual(routed, [
+                ("lowering-x86", "lowering", FIRST, "compiler/first.ldn"),
+                ("documents", "documents", THIRD, "third.txt")])
+            item.generated_files = lambda worktree: {"compiler/first.ldn"}
+            status, out = self.item("batch", "route", "batch-1",
+                                    "lowering-x86")
+            self.assertIn("only by a generated file", out)
+        finally:
+            item.generated_files = saved
+        self.assertIn("fix it on a new branch %s-batch-1-fix" % item.load(
+            FIRST)["branch"], out)
         status, out = self.item("resume", FIRST)
         self.assertIn("lowering-x86 failed and is this member's", out)
+        self.assertIn("never on the member's branch", out)
         #  A member that cannot be fixed there is dropped, its branch left
         #  as it was.
         status, out = self.item("batch", "drop", "batch-1", THIRD)

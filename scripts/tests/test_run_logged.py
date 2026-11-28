@@ -111,10 +111,15 @@ class LoggedCommands(unittest.TestCase):
                 self.cancelled_by(number)
 
     def cancelled_by(self, number):
+        #  The child writes no core: on a host whose core_pattern pipes to
+        #  systemd-coredump, the dump SIGQUIT makes outlasted the wrapper's
+        #  grace under the module's parallel cases, and the group was
+        #  killed.
         process = subprocess.Popen(self.command(
-            sys.executable, "-c", "import time; print('ready', flush=True); "
-            "time.sleep(60)"), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True)
+            sys.executable, "-c", "import resource, time; "
+            "resource.setrlimit(resource.RLIMIT_CORE, (0, 0)); "
+            "print('ready', flush=True); time.sleep(60)"),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
         def cleanup():
             if process.poll() is None:
