@@ -141,36 +141,43 @@ gamma_plus_one: (v: f64) -> (result: f64) =
     result = if v == 0.0 then 1.0 else v * gamma_f64(v) end if
 end gamma_plus_one
 
---  (x/2)^v / Γ(v + 1) for v >= 0, x > 0.
-power_over_gamma: (v: f64, x: f64) -> (result: f64) =
+--  (x/2)^v / Γ(v + 1) for v >= 0, x > 0, as value 2^power, so that a
+--  product through the subnormal range does not round at each step.
+power_over_gamma: (v: f64, x: f64) -> (value: f64, power: i32) =
+    power = 0
     if v < bessel_most_factorial then
-        result = pow_f64(x * 0.5, v) / gamma_plus_one(v)
+        value = pow_f64(x * 0.5, v) / gamma_plus_one(v)
     elsif v < 100000.0 and x < 320.0 then
         --  (x/2)^w/Γ(w+1), w = v - m in [160, 171), times the m factors
         --  (x/2)/(w + j), each below 1: exp and log_gamma of v would lose
-        --  some |v log(x/2)| ulp.  Where the product underflows, so does
-        --  the value.  (x/2)^w is taken in halves, which neither
-        --  overflows.
+        --  some |v log(x/2)| ulp.  (x/2)^w is taken in halves, which
+        --  neither overflows.
         m := floor_f64(v) - 160.0
         w := v - m
         half := x * 0.5
         root := pow_f64(half, w * 0.5)
         mut r: f64 = (root / gamma_plus_one(w)) * root
+        mut p: i32 = 0
         mut j: f64 = 1.0
-        while j <= m and r <> 0.0 do
+        while j <= m and r <> 0.0 and p > -2000 do
             r = r * (half / (w + j))
+            if r < 0x1.0p-500 then
+                r = r * 0x1.0p500
+                p = p - 500
+            end if
             j = j + 1.0
         end while
-        result = r
+        value = if p > -2000 then r else 0.0 end if
+        power = p
     else
-        result = exp_f64(v * log_f64(x * 0.5) - (log_gamma_f64(v) + log_f64(v)))
+        value = exp_f64(v * log_f64(x * 0.5) - (log_gamma_f64(v) + log_f64(v)))
     end if
 end power_over_gamma
 
 --  The power series of J_v (sign -1) or I_v (sign 1) at x, for v >= 0:
 --  (x/2)^v/Γ(v+1) times the sum of (sign x²/4)^k / (k! (v+1)_k).
 small_series: (v: f64, x: f64, sign: f64) -> (result: f64) =
-    prefix := power_over_gamma(v, x)
+    (value: prefix, power: power) := power_over_gamma(v, x)
     if prefix == 0.0 then
         result = 0.0
         return
@@ -185,7 +192,7 @@ small_series: (v: f64, x: f64, sign: f64) -> (result: f64) =
         k = k + 1.0
         term = term * mult / (k * (k + v))
     end while
-    result = prefix * sum
+    result = scale_f64(prefix * sum, power)
 end small_series
 
 --  Y_v(x) times `scale` for x < 1 and v > 0 not an integer, where the
@@ -850,60 +857,54 @@ bessel_ik: (order: f64, x: f64, need_i: bool, need_k: bool) -> (i: f64, k: f64) 
     mut kv: f64 = f64.nan
     --  K_v times e^x and 2^-scale.
     mut scale: i32 = 0
-    if not need_i and abs_f64(4.0 * v * v - 25.0) / (8.0 * x) < 0x1.0p-13 then
-        --  A&S 9.7.2.
-        mu := 4.0 * v * v
-        eight_z := 8.0 * x
-        s := 1.0 + (mu - 1.0) / eight_z + (mu - 1.0) * (mu - 9.0) / (2.0 * eight_z * eight_z)
-             + (mu - 1.0) * (mu - 9.0) * (mu - 25.0) / (6.0 * eight_z * eight_z * eight_z)
-        kv = s * sqrt_f64(pi) / sqrt_f64(2.0 * x)
+    --  Boost takes A&S 9.7.2 where |4v² - 25|/(8x) is small, which bounds
+    --  only its third term: near v = 5/2 the fourth reached 4e-11 of the
+    --  value.  The trapezoidal rule below serves every large x.
+    w := 1.0 / x
+    mut ku: f64 = 0.0
+    mut ku1: f64 = 0.0
+    if x <= 0.5 then
+        (k0: a, k1: b) := temme_ik(u, x)
+        e := exp_f64(x)
+        ku = a * e
+        ku1 = b * e
     else
-        w := 1.0 / x
-        mut ku: f64 = 0.0
-        mut ku1: f64 = 0.0
-        if x <= 0.5 then
-            (k0: a, k1: b) := temme_ik(u, x)
-            e := exp_f64(x)
-            ku = a * e
-            ku1 = b * e
-        else
-            (k0: a, k1: b) := trapezoid_ik(u, x)
-            ku = a
-            ku1 = b
+        (k0: a, k1: b) := trapezoid_ik(u, x)
+        ku = a
+        ku1 = b
+    end if
+    mut prev: f64 = ku
+    mut current: f64 = ku1
+    mut kk: f64 = 1.0
+    while kk <= n do
+        fact := 2.0 * (u + kk) / x
+        will_overflow := fact < 1.0 and bessel_largest * (1.0 - fact) > abs_f64(prev)
+        if not will_overflow and (bessel_largest - abs_f64(prev)) / fact < abs_f64(current) then
+            (fraction: _, power: p) := split_f64(current)
+            prev = scale_f64(prev, -p)
+            current = scale_f64(current, -p)
+            scale = scale + p
         end if
-        mut prev: f64 = ku
-        mut current: f64 = ku1
-        mut kk: f64 = 1.0
-        while kk <= n do
-            fact := 2.0 * (u + kk) / x
-            will_overflow := fact < 1.0 and bessel_largest * (1.0 - fact) > abs_f64(prev)
-            if not will_overflow and (bessel_largest - abs_f64(prev)) / fact < abs_f64(current) then
-                (fraction: _, power: p) := split_f64(current)
-                prev = scale_f64(prev, -p)
-                current = scale_f64(current, -p)
-                scale = scale + p
-            end if
-            next := fact * current + prev
-            prev = current
-            current = next
-            kk = kk + 1.0
-        end while
-        kv = prev
-        kv1 := current
-        if need_i then
-            mut lim: f64 = (4.0 * v * v + 10.0) / (8.0 * x)
-            lim = lim * lim
-            lim = lim * lim
-            lim = lim / 24.0
-            if lim < bessel_epsilon * 10.0 and x > 100.0 then
-                iv = asymptotic_i(v, x)
-            elsif v > 0.0 and i_series_serves(v, x) then
-                iv = small_series(v, x, 1.0)
-            else
-                fv := cf1_ik(v, x)
-                --  The Wronskian with K times e^x gives I times e^-x.
-                iv = exp_times_power(w / (kv * fv + kv1), x, -scale)
-            end if
+        next := fact * current + prev
+        prev = current
+        current = next
+        kk = kk + 1.0
+    end while
+    kv = prev
+    kv1 := current
+    if need_i then
+        mut lim: f64 = (4.0 * v * v + 10.0) / (8.0 * x)
+        lim = lim * lim
+        lim = lim * lim
+        lim = lim / 24.0
+        if lim < bessel_epsilon * 10.0 and x > 100.0 then
+            iv = asymptotic_i(v, x)
+        elsif v > 0.0 and i_series_serves(v, x) then
+            iv = small_series(v, x, 1.0)
+        else
+            fv := cf1_ik(v, x)
+            --  The Wronskian with K times e^x gives I times e^-x.
+            iv = exp_times_power(w / (kv * fv + kv1), x, -scale)
         end if
     end if
     if reflect and need_i then
