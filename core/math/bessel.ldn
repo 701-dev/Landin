@@ -237,8 +237,9 @@ small_series_y: (v: f64, x: f64, j: f64, cotangent: f64) -> (y: f64, scale: f64)
         half := half_power(x, v * 0.5)
         (fraction: fh, power: ph) := split_f64(half)
         q := gamma_f64(v) / pi / fh / fh
+        (fraction: _, power: pq) := split_f64(q)
         p := -2 * ph
-        if p > 900 then
+        if p + pq > 1000 then
             scale = 0x1.0p-600
             prefix = -scale_f64(q, p - 600)
         else
