@@ -2587,7 +2587,7 @@ DOCUMENT_READERS = {
                                " harness and never by a lane; its docstring"
                                " names the guide that gives their commands",
     "scripts/nix_tools.py": COMMENT,
-    "scripts/benchmarks.py": "measures the Benchmark Game ports by hand; no"
+    "scripts/benchmarks.py": "measures the Benchmarks Game ports by hand; no"
                              " lane runs it, and it names its method's guide",
     "scripts/build.sh": COMMENT,
     "scripts/dev-build.sh": COMMENT,

@@ -1,4 +1,4 @@
---  A direct single-threaded implementation of the Benchmark Game workload.
+--  A direct single-threaded implementation of the Benchmarks Game workload.
 --  The order is the program's argument: seven for the correctness output,
 --  twelve for the performance run, and never more than sixteen.
 import core/io

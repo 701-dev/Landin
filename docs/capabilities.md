@@ -1400,8 +1400,10 @@ process ignores SIGPIPE and gives its children the default back.
   point; `scripts/measure.py count` counts one firmware or RV64 program's
   instructions, whole or between two symbols.
 - `./scripts/quality.sh` measures the objects a built compiler produces, and
-  [the Benchmark Game, measured](benchmarks.md) compares five ports, their
-  running and their compile times, with seven other languages.
+  [the Benchmarks Game, measured](benchmarks.md) compares the ports of all
+  ten of the game's programs, their running and their compile times, with
+  the game's own programs in C, Ada, Rust, Go, Node.js and Python, which
+  `scripts/benchmarks.py` measures again in one command.
 
 ## Debugging
 
@@ -1486,7 +1488,7 @@ Add `--target=darwin-arm64` for native macOS output, then open
   [`examples.md`](../examples.md)
   runs on every hosted target against its recorded output: everyday tools,
   the printing and failure lessons, the classic exercises from FizzBuzz to
-  merge sort, the sensor-polling program, and ten Benchmark Game ports at
+  merge sort, the sensor-polling program, and ten Benchmarks Game ports at
   correctness scale. Its firmware example builds for Cortex-M0 and is held
   to its serial output on the emulator.
 

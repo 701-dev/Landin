@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the Benchmark Game reverse-complement correctness workload reads FASTA from standard input into a text builder growing on hosted/heap, writes each header line unchanged and its sequence reversed and replaced by IUB complements, lowercase codes as uppercase, in lines of sixty through a buffered writer
+summary: the Benchmarks Game reverse-complement correctness workload reads FASTA from standard input into a text builder growing on hosted/heap, writes each header line unchanged and its sequence reversed and replaced by IUB complements, lowercase codes as uppercase, in lines of sixty through a buffered writer
 program: main.ldn
 root: ../../../../..
 stdin: input.txt

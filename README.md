@@ -580,8 +580,8 @@ run records and what the gate checks for each target.
 - **Code generation:** byte-identical output on every target whatever the
   build environment; register allocation, inlining and simplification at
   speed; and only the functions a program reaches are emitted.
-  [The Benchmark Game, measured](docs/benchmarks.md) compares five ports
-  with seven other languages.
+  [The Benchmarks Game, measured](docs/benchmarks.md) compares all ten
+  of the game's programs with C, Ada, Rust, Go, Node.js and Python.
 - **Tooling:** source debugging on every target, a formatter, a language
   server, a debug adapter that an editor runs over GDB or LLDB, explained
   diagnostics with fixes, stack-depth reports, and `refine site`, which

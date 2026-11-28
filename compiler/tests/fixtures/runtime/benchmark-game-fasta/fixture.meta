@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the Benchmark Game FASTA workload takes its length as an argument, repeats ALU DNA and selects two random sequences through cumulative probabilities and the specified LCG, and writes the correctness output for 1000 through a buffered writer
+summary: the Benchmarks Game FASTA workload takes its length as an argument, repeats ALU DNA and selects two random sequences through cumulative probabilities and the specified LCG, and writes the correctness output for 1000 through a buffered writer
 constructs: 0170, 0210, 0260, 0290, 0310, 0350, 0390, 0400, 0520, 0570, 0900, 0940, 0960, 1030, 1100, 1140, 1150, 1290, 1370, 1580, 1650, 1660, 1680, 1800, 1810, 1820, 1920, 1970, 1975
 program: main.ldn
 root: ../../../../..

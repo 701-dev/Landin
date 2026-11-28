@@ -1346,7 +1346,7 @@ GUIDES = [
          nav="running examples",
          blurb="Complete programs to copy and run, each printing what it "
                "computes: everyday tools, printing and failures, the classic "
-               "exercises and the Benchmark Game ports."),
+               "exercises and the Benchmarks Game ports."),
     dict(key="from-c", src="docs/from-c.md", out="from-c.html",
          nav="for C programmers", captions=True,
          nest=True,

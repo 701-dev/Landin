@@ -65,7 +65,7 @@ class Documents(unittest.TestCase):
                 #  the input it is given.
                 reading += 1
             if arguments:
-                #  A Benchmark Game port takes its size as its argument and
+                #  A Benchmarks Game port takes its size as its argument and
                 #  is held, as one, to the game's output for that size.
                 sized += 1
             #  Every example prints what it computes and returns 0, and is
