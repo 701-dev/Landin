@@ -2793,7 +2793,8 @@ so an image read from a device with a reserved bit set is not empty.
 
 ## core/math
 
-The functions of C's `<math.h>` that most programs use, over `f32` and
+The functions of C's `<math.h>` that most programs use, and the special
+functions statistics and physics reach for after them, over `f32` and
 `f64`, written in Landin so that a result is the same on every target,
 Cortex-M0's soft float included: the same bits, save which NaN a NaN
 result is, which is the target's own.
@@ -2809,11 +2810,18 @@ result is, which is the target's own.
 | `math.asin`, `math.acos`, `math.atan`, `math.atan2` | Their inverses; `atan2(y, x)` is the angle of the point (x, y). |
 | `math.sinh`, `math.cosh`, `math.tanh`, `math.asinh`, `math.acosh`, `math.atanh` | The hyperbolic functions and their inverses. |
 | `math.erf`, `math.erfc`, `math.gamma`, `math.log_gamma` | The error function and its complement, the gamma function, and the logarithm of its magnitude. |
+| `math.inverse_erf`, `math.inverse_erfc`, `math.digamma`, `math.log_beta` | The inverses of `erf` and `erfc`, the derivative of `log_gamma`, and the logarithm of the beta function. |
+| `math.gamma_lower`, `math.gamma_upper`, `math.gamma_lower_inverse`, `math.gamma_upper_inverse` | The regularized incomplete gamma functions P(a, x) and Q(a, x) = 1 - P(a, x), and the `x` each reaches a given value at: the chi-squared and Poisson distributions' tails. |
+| `math.beta_lower`, `math.beta_upper`, `math.beta_lower_inverse`, `math.beta_upper_inverse` | The regularized incomplete beta function I_x(a, b) and its complement, and their inverses in `x`: the binomial, F and Student's t distributions' tails. |
+| `math.exponential_integral` | Ei(x), the principal value of the integral of e^t / t up to `x`; E1(x) is `-exponential_integral(-x)`. |
+| `math.bessel_j`, `math.bessel_y`, `math.bessel_i`, `math.bessel_k` | The Bessel functions of the first and second kind and their modified forms, of any real order. |
 | `math.floor`, `math.ceil`, `math.trunc`, `math.round`, `math.round_even` | Rounding to an integer; `round` takes a half away from zero, `round_even` to the even neighbour. |
 | `math.remainder`, `math.remainder_nearest` | `x - n * y` for `n` the quotient truncated, as integer `%` does, or rounded to nearest, IEEE's remainder. |
 | `math.classify`, `math.is_nan`, `math.is_infinite`, `math.is_finite`, `math.is_normal`, `math.is_negative` | What kind of value a float holds, and its sign bit. |
 | `math.abs`, `math.copy_sign`, `math.next_after`, `math.scale`, `math.split`, `math.whole_and_fraction`, `math.min`, `math.max` | The representation: magnitude, sign, the next float, a power of two, the fraction and exponent, the whole and fractional parts, and the lesser or greater, NaN ignored. |
 | `math.pi`, `math.tau`, `math.e`, `math.ln_2`, `math.ln_10`, `math.log2_e`, `math.log10_e`, `math.sqrt_2`, `math.sqrt_half` | The constants, as `f64`. |
+| `math.largest`, `math.least_normal`, `math.least_subnormal`, `math.epsilon`, `math.precision`, `math.least_exponent`, `math.greatest_exponent` | The width's facts, for generic code: `math.epsilon(item: item)`. |
+| `math.to_f64`, `math.from_f64` | A value widened to `f64` exactly, and an `f64` rounded once to the width, an infinity where it overflows: a constant written once for both widths. |
 
 Every call takes either width: `math.sin(x)` is the `f32` sine when `x`
 is an `f32`. A float literal alone is an `f32` [0210], so `math.sqrt(2.0)`
@@ -2824,11 +2832,18 @@ real number.
 Each routine's error is stated in its doc comment in units in the last
 place of the exact result: zero for the exact routines, the square root
 and `fma`, which are correctly rounded; below one for most of the others;
-and up to 4.2 for the hyperbolic functions, `erfc`, `log_gamma`, `atan2`
-and `hypot` at `f32`, whose methods are msun's and carry its error.
-`log_gamma` loses its relative accuracy near the points below -2 where it
-is zero. The `math-*` fixtures check each bound on every target against
-MPFR's correctly rounded values, and
+and up to 4.2 for the hyperbolic functions, `erfc`, `atan2` and `hypot`
+at `f32`, whose methods are msun's and carry its error.
+The special functions after `log_gamma` compute at `f64` for both widths,
+so each `f32` result is the `f64` one rounded once, correctly rounded but
+for the rare result within a sliver of a midpoint; their `f64` errors are
+a few ulp where the function is well conditioned and grow with a large
+parameter, `a` for the incomplete gamma and beta functions and the order
+for the Bessel functions, as each doc comment states with its domain. Near
+the zeros of J, Y and digamma the error is counted in units of the
+function's envelope rather than of its value. The `math-*` fixtures check
+each bound on every target against the correctly rounded values of MPFR,
+or of Arb for the functions MPFR lacks, and
 [the measurements](../compiler/tests/math/README.md) give each routine's
 largest error.
 
