@@ -809,15 +809,21 @@ def render_fixture(standard, name, summary, description, imports, parts,
         "program: main.ldn",
         "root: ../../../../..",
         "status: 42",
-        "targets: " + (targets or ALL_TARGETS),
+        "targets: " + (targets or (HOSTED_TARGETS if name in OUTSIZED
+                                   else ALL_TARGETS)),
         "constructs: 0600, 1140",
     ]) + "\n"
     return program, meta
 
 
-ALL_TARGETS = ("linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64,"
-               " freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64,"
-               " cortex-m0")
+HOSTED_TARGETS = ("linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64,"
+                  " freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64")
+ALL_TARGETS = HOSTED_TARGETS + ", cortex-m0"
+#  The fixtures whose images Cortex-M0's 32 KiB cannot hold; the corpus
+#  records their limit and the lanes with room run them (D3236).
+OUTSIZED = ("encoding-big5", "encoding-euc-jp", "encoding-euc-kr",
+            "encoding-gb18030", "encoding-iso-2022-jp", "encoding-shift-jis",
+            "encoding-labels")
 
 
 def fixture_specs(standard):

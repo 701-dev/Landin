@@ -1418,6 +1418,8 @@ values for `encoding.decoder_new` and `encoding.encoder_new`.
 Their tables are generated from the standard's indexes; a program links
 those of the values it names.
 
+[Executable example](../compiler/tests/fixtures/runtime/encoding-gb18030/main.ldn)
+
 ## core/encoding/japanese
 
 The Japanese encodings of the Encoding Standard, as `encoding.scheme`
@@ -1429,17 +1431,23 @@ values.
 | `japanese.iso_2022_jp` | ISO-2022-JP, the seven-bit encoding of mail, switching modes by escape sequences; its encoder returns to ASCII at the last piece. |
 | `japanese.shift_jis` | Shift_JIS, Windows' code page 932. |
 
+[Executable example](../compiler/tests/fixtures/runtime/encoding-shift-jis/main.ldn)
+
 ## core/encoding/korean
 
 The Korean encoding of the Encoding Standard, `korean.euc_kr`: EUC-KR as
 Windows' code page 949 extends it, with every Hangul syllable in two
 bytes.
 
+[Executable example](../compiler/tests/fixtures/runtime/encoding-euc-kr/main.ldn)
+
 ## core/encoding/labels
 
 `labels.find(label)` gives the `encoding.scheme` a label names, as
 `core/encoding`'s Labels part describes. A program that
 calls it carries every encoding's tables.
+
+[Executable example](../compiler/tests/fixtures/runtime/encoding-labels/main.ldn)
 
 ## core/regex
 
