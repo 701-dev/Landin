@@ -339,7 +339,10 @@ package Landin.Diagnostics.Catalogue is
       Removed_Form,
       --  D2175: an atom set that names one atom, or one set, twice.  A
       --  warning: the set means what it would with the name once.
-      Atom_Named_Twice);
+      Atom_Named_Twice,
+      --  D3195: `compiler.square_root` on a target whose float unit has no
+      --  square root of the operand's width.
+      Square_Root_Unavailable);
 
    --  Live, or kept so its number is never reused. A code is retired when
    --  the rule it names stops existing: `No_Frontend` retired when the
@@ -1527,7 +1530,14 @@ package Landin.Diagnostics.Catalogue is
          Source => True, Bytes => True,
          Least => 1, Most => 1, Notes => 1, Route => False,
          Fixes => May_Fix, Shown_By => Negative_Fixture,
-         Rule => +"D2175: an atom set names one member twice")];
+         Rule => +"D2175: an atom set names one member twice"),
+      Square_Root_Unavailable =>
+        (Code => "L0698", Level => Error, State => Live,
+         Source => True, Bytes => True,
+         Least => 0, Most => 0, Notes => 1, Route => False,
+         Fixes => No_Fix, Shown_By => Negative_Fixture,
+         Rule => +("D3195: compiler.square_root of a width the target's"
+                   & " float unit has no square root for"))];
 
    ------------------------------------------------------------------
    --  The columns, read out of the table

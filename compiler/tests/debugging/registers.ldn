@@ -9,13 +9,15 @@ register_inner: (argument: i32) -> (result: i32) =
 end register_inner
 
 --  The branch keeps `chosen` in a register across blocks, and its last use
---  is `picked`'s initializer; the call on the next line preserves the
+--  is `picked`'s initializer; the call on the next line, made through a
+--  function value so that D339 copies nothing in its place, preserves the
 --  register, and only after it does anything write over it.
 register_pick: (argument: i32) -> (result: i32) =
+    inner := register_inner
     mut chosen: i32 = argument + 1
     if argument > 100 then chosen = 0 end if
     picked: i32 = chosen
-    result = register_inner(picked) - 1
+    result = inner(picked) - 1
 end register_pick
 
 --  D339 copies `inline_leaf` into `inline_outer` at speed, in place of
@@ -33,9 +35,9 @@ inline_outer: (start: i32) -> (result: i32) =
     result = inline_leaf(first) - first
 end inline_outer
 
---  Through function values: D339 copies no routine whose address is taken,
---  so the three routines called here keep their own frames and the stops
---  above stay where they were.
+--  Through function values: D339 copies no call made through one, so the
+--  three routines called here keep their own frames and the stops above
+--  stay where they were.
 public main: () -> (code: i32) =
     pick := register_pick
     inner := register_inner

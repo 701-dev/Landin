@@ -4696,11 +4696,11 @@ without an import, which is why nobody else can use their bare names.
 
 | module | what it reaches |
 | --- | --- |
-| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)` |
+| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)`; `compiler.square_root(x)` |
 | `assembler` | inline assembly |
 | `linker` | libraries, sections, entry |
 
-Two of those calls:
+Three of those calls:
 
 - `compiler.unreachable()` is a call that never returns. It stops the
   program as a failed check does ([1670]). Given a `caller` parameter of
@@ -4708,6 +4708,10 @@ Two of those calls:
   reports the stop at the call that filled the parameter ([1040]).
 - `compiler.utf8_unvalidated(bytes)` is text of bytes known to be UTF-8,
   made without reading them and only inside `unchecked` ([0600]).
+- `compiler.square_root(x)` gives the square root of an `f32` or `f64`
+  in one instruction, on a target whose float unit has that instruction.
+  Programs call `math.sqrt` instead, which uses the instruction there and
+  computes the root everywhere else.
 
 The members of all three modules are built into the compiler; you cannot
 write one yourself.

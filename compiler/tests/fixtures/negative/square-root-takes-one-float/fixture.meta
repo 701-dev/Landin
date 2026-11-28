@@ -1,0 +1,8 @@
+class: negative
+summary: D3195 compiler.square_root given two arguments, or an integer, is refused, the second refusal saying to convert the integer first
+constructs: 1560
+program: program.ldn
+codes: L0327, L0301
+expect: expected.txt
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+args: ../tests/fixtures/negative/square-root-takes-one-float/program.ldn

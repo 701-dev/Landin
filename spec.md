@@ -19826,9 +19826,7 @@ counter's three-line test of a byte, a map's lookups.
 
 **Chosen:** at `--optimize speed`, before simplification, a direct call is
 replaced by a copy of the routine it names when that routine has a body in
-the program and nothing takes its address (no function value, image or
-evidence entry names it, and it is not an entry, an import or an export),
-it is not the routine making the call, it uses the ordinary convention and
+the program (since D3196 whether or not its address is taken), it is not the routine making the call, it uses the ordinary convention and
 Landin's own transport, it returns, it is not variadic, it has no placement
 and no assembly block, every aggregate it is passed or returns has a
 nominal shape, and it weighs at most 64 of D211's weighted operations as
@@ -19882,11 +19880,13 @@ copied, so is every debugger session.
 asked to keep small, for gains measured at speed, and would change the size
 debugger sessions; copying through the copies' own calls, more than one
 level, which compounds growth and compile time and nests inlined frames,
-for gains the measurements credit to the first level; and a source
+for gains the measurements credit to the first level (D3197 makes a call
+of a routine that only forwards a call of the routine it forwards to);
+and a source
 annotation, `inline` or `noinline`, which D239 withdrew and which stays
 withdrawn, the choice being the optimizer's from size and objective. Also
-declined: copying a routine whose address is taken, D211's exposure rule;
-merging a copy's first block into its caller's, so that forwarding could
+declined, until D3196: copying a routine whose address is taken, D211's
+exposure rule; merging a copy's first block into its caller's, so that forwarding could
 reach across it, because a block's scope is how a debugger tells which
 routine an address belongs to, and constants reach the copy as constants
 instead; and a bound measured after simplification, which would need the
@@ -20770,6 +20770,40 @@ all, on the M7 lane too; `runtime/assembly-keeps-call-preserved-floats`;
 and chosen`; and `backend/float assembly operands keep their banks`, whose
 arm64 block sets an integer output aside past a float output's register and
 whose verifier refuses each operand at the other bank.
+
+### D3195 — `compiler.square_root` is the float unit's square root
+
+**The tour said** at [1560] that an operation the compiler has to
+understand is built in, as the atomics are because opaque assembly in a
+hot loop wrecks the register allocation around it, and that one coming to
+mean the same on every target can move into `compiler`. D2551 took the
+square root from the float unit in an `assembler.block` and left a
+builtin open for when a measurement showed the block's cost. It did:
+`sqrt_f64` was never copied into its caller, and on x86-64 at `speed`
+n-body's `advance` spent 22.4% of its 1.53 G instructions in it.
+
+**Chosen:** `compiler.square_root(x)` takes one `f32` or `f64` and gives
+IEEE 754's square root in the same type, correctly rounded, -0.0 for
+-0.0, a NaN below zero, an infinity for an infinity. It cannot fail. It
+is admitted where the target's float unit has the instruction at that
+width: x86-64's `sqrtss` and `sqrtsd`, arm64's `fsqrt`, RISC-V's
+`fsqrt.s` and `fsqrt.d` at a level with F and D, and a Cortex-M unit's
+`vsqrt.f32`, and `vsqrt.f64` where it has double precision. Elsewhere it
+is L0698, which names `math.sqrt`. It lowers to one `Square_Root`
+operation, which every backend selects as that instruction and which
+optimization treats as any other pure float operation. `core/math`'s
+`sqrt` uses it in the same arms of its `fixed if` the blocks stood in.
+
+**The alternatives:** copying a routine with an assembly block, which
+would make every caller one: each backend keeps no register across a
+routine with a block, and `advance` would lose its allocation; and the
+builtin on every target, computing the root in software where there is
+no instruction, which would put `core/math`'s digit-by-digit routines
+into the compiler.
+
+**Pinned by** `runtime/compiler-square-root`, `runtime/math-sqrt`,
+`negative/square-root-takes-one-float` and
+`negative/square-root-cortex-m0`.
 
 ### D252 — A source has one layout, and the compiler lays it out
 
@@ -28690,9 +28724,9 @@ took tracing the inliner with a rebuilt compiler.
 inliner considered, which it does only at `speed` on a hosted target: the
 caller and callee items, the call's source span, its loop depth, the
 callee's weight as far as the inliner counted it, `copied` or `kept`, and
-the first rule that decided it: `copied`, `no-body`, `address-exposed`,
-`callee-shape`, `assembly`, `weight`, `recursive`, `arguments`,
-`failure-shape`, `crossing` or `budget`. The compiler guide's build report
+the first rule that decided it: `copied`, `no-body`, `callee-shape`,
+`assembly`, `weight`, `recursive`, `arguments`, `failure-shape`,
+`crossing` or `budget` (and, until D3196, `address-exposed`). The compiler guide's build report
 section says what each means.
 
 **The alternatives:** an annotation in `--emit=ir`, which a reader must
@@ -28701,6 +28735,61 @@ only the calls kept, which leaves a reader no way to confirm a copy.
 
 **Pinned by** `ir opt/the build report says why each call stayed one` and
 the `host reports` JSON case.
+
+### D3196 — A routine whose address is taken is still copied
+
+**The tour said** nothing. D339 declined copying a routine whose address
+is taken, by D211's exposure rule. Every routine an evidence table names
+is exposed, so no `core/math` routine was ever copied: a call of
+`math.sqrt` on an `f64` copied the instance and left its call of
+`sqrt_f64`.
+
+**Chosen:** exposure no longer keeps a call. A copy changes nothing about
+the routine: its body stays, and whatever reaches it by address, a
+function value, an image, an evidence table or an export, still reaches
+that body. Every other rule of D339 still holds. A parameter the copy
+reads where the caller keeps it is described to a debugger by its name,
+and a routine the compiler made, such as an evidence table's thunk, has
+parameters without one, so they have none. The build report's
+`address-exposed` reason for a kept call is gone.
+
+**The alternatives:** exposure through evidence tables alone, which
+would leave the same reason behind for function values with no rule to
+give; and keeping the rule, which leaves every generic library call a
+call. D211's exposure rule is about specialization, where a caller the
+compiler cannot see may hand an instance another table; a copy hands its
+callee nothing it would not have had.
+
+**Pinned by** `ir opt/inlining copies small calls at speed only` and
+`ir opt/the build report says why each call stayed one`.
+
+### D3197 — A call of a routine that only forwards is a call of the routine it forwards to
+
+**The tour said** nothing. D339 copies one level: a copy's own calls stay
+calls. A generic routine's instance whose one evidence call names a
+concrete routine, `math.sqrt` of an `f64` calling `sqrt_f64`, does
+nothing but that call, so copying it into a loop left the call.
+
+**Chosen:** at `speed`, before copying, a direct call of a forwarder
+becomes a call of the routine it forwards to, given the caller's
+arguments the forwarder passed on, and D339's rules then weigh and copy
+that routine. A forwarder has one block and cannot fail; its one call
+is direct, to another routine of the ordinary convention that returns
+and cannot fail, and is given only its scalar parameters, through slots
+that hold nothing else; it returns that call's scalar result. Its other
+operations are loads, stores, constants and addresses, which nothing
+outside it can see. A chain of forwarders is followed to its end. At
+`speed` a debugger stops in the routine that does the work, called from
+the caller's line; the forwarder's frame is not shown, as a tail call's
+would not be.
+
+**The alternatives:** copying a copy's own calls when they are small,
+which needs an inline site inside another and nested inlined frames in
+DWARF and CodeView, for what retargeting gives without them; and doing
+the same at `size`, where a forwarder's call is the size profile's to
+decide.
+
+**Pinned by** `ir opt/a forwarder's caller calls what it forwards to`.
 
 ### D1767 — Cortex-M makes a word constant where an operation reads it
 

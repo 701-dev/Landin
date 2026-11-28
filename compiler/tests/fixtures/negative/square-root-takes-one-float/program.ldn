@@ -1,0 +1,8 @@
+--  D3195: compiler.square_root takes one float, an f32 or an f64.
+both: (x: f64, y: f64) -> (result: f64) =
+    result = compiler.square_root(x, y)
+end both
+
+whole: (n: u32) -> (result: f64) =
+    result = compiler.square_root(n)
+end whole

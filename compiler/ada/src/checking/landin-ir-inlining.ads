@@ -7,11 +7,13 @@ with Landin.Targets;
 --  fold the arguments the caller already knows and the call's own work --
 --  saving registers, moving arguments, the frame -- is not done at all.
 --
---  A call is copied when the routine it names:
+--  First, a direct call of a routine that only hands its parameters to
+--  one other routine and returns what that returns is made a call of that
+--  other routine (D3197).  A call is copied when the routine it names:
 --
---  * has a body here and nothing takes its address: no function value,
---    image or evidence table names it and it is not an entry, an import or
---    an export (D211), so the body stays, whatever is copied;
+--  * has a body here.  Its address may be taken, by a function value, an
+--    image, an evidence table or an export: the body stays for those,
+--    whatever is copied (D3196);
 --  * is not the routine making the call, uses the ordinary convention and
 --    Landin's own transport, returns, is not variadic, carries one scalar
 --    result or none, has no placement and no assembly block;

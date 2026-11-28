@@ -3405,3 +3405,20 @@ look: () -> none ! missing | missing =
     fail missing
 end look
 ```
+
+### L0698
+
+`compiler.square_root(x)` is the float unit's square root instruction
+(D3195), and this target has none for an `x` of this width. Cortex-M0, RV32
+and Xtensa have no square root instruction at all, and a Cortex-M float unit
+without double precision has none for an `f64`. Call `math.sqrt` from
+`core/math` instead: it uses the instruction where there is one and computes
+the same correctly rounded result where there is not. Otherwise, compile for
+a target whose float unit has the instruction.
+
+```landin
+-- refine: --target=cortex-m0
+root: (x: f32) -> (result: f32) =
+    result = compiler.square_root(x)
+end root
+```

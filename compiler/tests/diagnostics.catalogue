@@ -153,3 +153,4 @@ L0694  Live     D1384: a split command refine was built with that its installati
 L0695  Live     D1387: an external command whose description refine cannot accept
 L0696  Live     D1847: the language removed this form, and the refusal names the one that replaces it
 L0697  Live     D2175: an atom set names one member twice
+L0698  Live     D3195: compiler.square_root of a width the target's float unit has no square root for

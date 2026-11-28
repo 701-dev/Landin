@@ -1,0 +1,20 @@
+error[L0327]: this call gives 2 arguments and compiler.square_root takes one
+  --> ../tests/fixtures/negative/square-root-takes-one-float/program.ldn:3:14
+  |
+3 |     result = compiler.square_root(x, y)
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/square-root-takes-one-float/program.ldn:3:14
+  |
+3 |     result = compiler.square_root(x, y)
+  |              ^^^^^^^^^^^^^^^^^^^^ this builtin
+  = note: D3195: compiler.square_root takes one argument, the float whose root it gives
+error[L0301]: compiler.square_root takes an f32 or an f64
+  --> ../tests/fixtures/negative/square-root-takes-one-float/program.ldn:7:35
+  |
+7 |     result = compiler.square_root(n)
+  |                                   ^
+  --> ../tests/fixtures/negative/square-root-takes-one-float/program.ldn:7:14
+  |
+7 |     result = compiler.square_root(n)
+  |              ^^^^^^^^^^^^^^^^^^^^ this builtin
+  = note: D3195: convert an integer first, as in compiler.square_root(f64(n))
