@@ -896,7 +896,7 @@ end beta_temme_solve
 --  Temme's first estimate, for a and b near each other: his section 2,
 --  through the inverse error function (temme_method_1_ibeta_inverse).
 beta_temme_1: (a: f64, b: f64, z: f64) -> (result: f64) =
-    r2 := 0x1.6a09e667f3bcdp0
+    r2: f64 = 0x1.6a09e667f3bcdp0
     eta0 := inverse_erfc_f64(2.0 * z) / -sqrt_f64(a / 2.0)
     mut terms: [8]f64 = zeroed
     mut w: [8]f64 = zeroed
