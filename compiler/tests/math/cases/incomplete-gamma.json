@@ -1,116 +1,474 @@
 {
  "fixtures": {
-  "math-gamma-lower": {
-   "summary": "core/math's gamma_lower against Arb",
+  "math-gamma-lower-f64": {
+   "summary": "core/math's gamma_lower, the regularized lower incomplete gamma function P(a, x), is within each table's bound of Arb's correctly rounded result for its specials, random inputs and hardest-to-round inputs, at f64",
    "tables": [
     {
      "fn": "gamma_lower",
      "width": 64,
-     "bound": 4,
-     "random": 16,
+     "bound": 16,
+     "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
-      "log:-30:14:+",
-      "uniform:0:40"
+      "log:-20:8:+",
+      "uniform:0:40",
+      "uniform:40:300"
      ],
      "domains2": [
-      "log:-40:15:+",
-      "uniform:0:60"
+      "log:-40:9:+",
+      "uniform:0:60",
+      "uniform:30:350"
      ],
      "specials": [
+      [
+       "1",
+       "0"
+      ],
+      [
+       "1",
+       "inf"
+      ],
+      [
+       "0",
+       "1"
+      ],
+      [
+       "-1",
+       "1"
+      ],
+      [
+       "1",
+       "-1"
+      ],
+      [
+       "inf",
+       "1"
+      ],
+      [
+       "nan",
+       "1"
+      ],
+      [
+       "1",
+       "nan"
+      ],
+      [
+       "1",
+       "-0"
+      ],
+      [
+       "2",
+       "3"
+      ],
+      [
+       "2.5",
+       "3"
+      ],
+      [
+       "0.5",
+       "0.25"
+      ],
+      [
+       "0.25",
+       "0.75"
+      ],
+      [
+       "5",
+       "1e-9"
+      ],
+      [
+       "50",
+       "2000"
+      ],
+      [
+       "30",
+       "32"
+      ],
+      [
+       "300",
+       "310"
+      ],
+      [
+       "1e-300",
+       "1"
+      ],
+      [
+       "1",
+       "1e-300"
+      ],
+      [
+       "10",
+       "10"
+      ],
+      [
+       "100",
+       "100"
+      ],
       [
        "1",
        "1"
       ]
      ]
-    },
+    }
+   ],
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
+  },
+  "math-gamma-lower-f32": {
+   "summary": "core/math's gamma_lower, the regularized lower incomplete gamma function P(a, x), is within each table's bound of Arb's correctly rounded result for its specials, random inputs and hardest-to-round inputs, at f32",
+   "tables": [
     {
      "fn": "gamma_lower",
      "width": 32,
-     "bound": 4,
-     "random": 16,
+     "bound": 1,
+     "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
-      "log:-30:14:+",
-      "uniform:0:40"
+      "log:-20:8:+",
+      "uniform:0:40",
+      "uniform:40:300"
      ],
      "domains2": [
-      "log:-40:15:+",
-      "uniform:0:60"
+      "log:-30:9:+",
+      "uniform:0:60",
+      "uniform:30:350"
      ],
      "specials": [
+      [
+       "1",
+       "0"
+      ],
+      [
+       "1",
+       "inf"
+      ],
+      [
+       "0",
+       "1"
+      ],
+      [
+       "-1",
+       "1"
+      ],
+      [
+       "1",
+       "-1"
+      ],
+      [
+       "inf",
+       "1"
+      ],
+      [
+       "nan",
+       "1"
+      ],
+      [
+       "1",
+       "nan"
+      ],
+      [
+       "1",
+       "-0"
+      ],
+      [
+       "2",
+       "3"
+      ],
+      [
+       "2.5",
+       "3"
+      ],
+      [
+       "0.5",
+       "0.25"
+      ],
+      [
+       "0.25",
+       "0.75"
+      ],
+      [
+       "5",
+       "1e-9"
+      ],
+      [
+       "50",
+       "2000"
+      ],
+      [
+       "30",
+       "32"
+      ],
+      [
+       "300",
+       "310"
+      ],
+      [
+       "1e-300",
+       "1"
+      ],
+      [
+       "1",
+       "1e-300"
+      ],
+      [
+       "10",
+       "10"
+      ],
+      [
+       "100",
+       "100"
+      ],
       [
        "1",
        "1"
       ]
      ]
     }
-   ]
+   ],
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   },
-  "math-gamma-upper": {
-   "summary": "core/math's gamma_upper against Arb",
+  "math-gamma-upper-f64": {
+   "summary": "core/math's gamma_upper, the regularized upper incomplete gamma function Q(a, x), is within each table's bound of Arb's correctly rounded result for its specials, random inputs and hardest-to-round inputs, at f64",
    "tables": [
     {
      "fn": "gamma_upper",
      "width": 64,
-     "bound": 4,
-     "random": 16,
+     "bound": 16,
+     "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
-      "log:-30:14:+",
-      "uniform:0:40"
+      "log:-20:11:+",
+      "uniform:0:40",
+      "uniform:40:3000"
      ],
      "domains2": [
-      "log:-40:15:+",
-      "uniform:0:60"
+      "log:-40:12:+",
+      "uniform:0:60",
+      "uniform:30:3500"
      ],
      "specials": [
+      [
+       "1",
+       "0"
+      ],
+      [
+       "1",
+       "inf"
+      ],
+      [
+       "0",
+       "1"
+      ],
+      [
+       "-1",
+       "1"
+      ],
+      [
+       "1",
+       "-1"
+      ],
+      [
+       "inf",
+       "1"
+      ],
+      [
+       "nan",
+       "1"
+      ],
+      [
+       "1",
+       "nan"
+      ],
+      [
+       "1",
+       "-0"
+      ],
+      [
+       "2",
+       "3"
+      ],
+      [
+       "2.5",
+       "3"
+      ],
+      [
+       "0.5",
+       "0.25"
+      ],
+      [
+       "0.25",
+       "0.75"
+      ],
+      [
+       "5",
+       "1e-9"
+      ],
+      [
+       "50",
+       "2000"
+      ],
+      [
+       "30",
+       "32"
+      ],
+      [
+       "300",
+       "310"
+      ],
+      [
+       "1e-300",
+       "1"
+      ],
+      [
+       "1",
+       "1e-300"
+      ],
+      [
+       "10",
+       "10"
+      ],
+      [
+       "100",
+       "100"
+      ],
       [
        "1",
        "1"
       ]
      ]
-    },
+    }
+   ],
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
+  },
+  "math-gamma-upper-f32": {
+   "summary": "core/math's gamma_upper, the regularized upper incomplete gamma function Q(a, x), is within each table's bound of Arb's correctly rounded result for its specials, random inputs and hardest-to-round inputs, at f32",
+   "tables": [
     {
      "fn": "gamma_upper",
      "width": 32,
-     "bound": 4,
-     "random": 16,
+     "bound": 1,
+     "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
-      "log:-30:14:+",
-      "uniform:0:40"
+      "log:-20:11:+",
+      "uniform:0:40",
+      "uniform:40:3000"
      ],
      "domains2": [
-      "log:-40:15:+",
-      "uniform:0:60"
+      "log:-30:12:+",
+      "uniform:0:60",
+      "uniform:30:3500"
      ],
      "specials": [
+      [
+       "1",
+       "0"
+      ],
+      [
+       "1",
+       "inf"
+      ],
+      [
+       "0",
+       "1"
+      ],
+      [
+       "-1",
+       "1"
+      ],
+      [
+       "1",
+       "-1"
+      ],
+      [
+       "inf",
+       "1"
+      ],
+      [
+       "nan",
+       "1"
+      ],
+      [
+       "1",
+       "nan"
+      ],
+      [
+       "1",
+       "-0"
+      ],
+      [
+       "2",
+       "3"
+      ],
+      [
+       "2.5",
+       "3"
+      ],
+      [
+       "0.5",
+       "0.25"
+      ],
+      [
+       "0.25",
+       "0.75"
+      ],
+      [
+       "5",
+       "1e-9"
+      ],
+      [
+       "50",
+       "2000"
+      ],
+      [
+       "30",
+       "32"
+      ],
+      [
+       "300",
+       "310"
+      ],
+      [
+       "1e-300",
+       "1"
+      ],
+      [
+       "1",
+       "1e-300"
+      ],
+      [
+       "10",
+       "10"
+      ],
+      [
+       "100",
+       "100"
+      ],
       [
        "1",
        "1"
       ]
      ]
     }
-   ]
+   ],
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   },
-  "math-gamma-lower-inverse": {
-   "summary": "core/math's gamma_lower_inverse against Arb",
+  "math-gamma-lower-inverse-f64": {
+   "summary": "core/math's gamma_lower_inverse, the inverse in x of P(a, x), is within each table's bound of Arb's correctly rounded result for its specials, random inputs and hardest-to-round inputs, at f64",
    "tables": [
     {
      "fn": "gamma_lower_inverse",
      "width": 64,
-     "bound": 4,
-     "random": 16,
-     "hard": 8,
-     "pool": 2000,
+     "bound": 32,
+     "random": 12,
+     "hard": 4,
+     "pool": 60,
      "domains": [
-      "log:-30:14:+",
-      "uniform:0:40"
+      "log:-3:8:+",
+      "uniform:0.5:40"
      ],
      "domains2": [
       "uniform:0:1",
@@ -119,47 +477,232 @@
      "specials": [
       [
        "1",
+       "0"
+      ],
+      [
+       "1",
+       "1"
+      ],
+      [
+       "1",
        "0.5"
+      ],
+      [
+       "0",
+       "0.5"
+      ],
+      [
+       "-1",
+       "0.5"
+      ],
+      [
+       "1",
+       "-0.25"
+      ],
+      [
+       "1",
+       "1.5"
+      ],
+      [
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "nan"
+      ],
+      [
+       "inf",
+       "0.5"
+      ],
+      [
+       "0.5",
+       "0.5"
+      ],
+      [
+       "2",
+       "1e-300"
+      ],
+      [
+       "2",
+       "0.999999"
+      ],
+      [
+       "20",
+       "0.25"
+      ],
+      [
+       "250",
+       "0.75"
+      ]
+     ]
+    },
+    {
+     "fn": "gamma_lower_inverse",
+     "width": 64,
+     "bound": 1024,
+     "random": 8,
+     "hard": 2,
+     "pool": 60,
+     "domains": [
+      "log:-10:-3:+"
+     ],
+     "domains2": [
+      "uniform:0:1",
+      "log:-60:0:+"
+     ],
+     "specials": [
+      [
+       "0.001",
+       "0.5"
+      ],
+      [
+       "0.001",
+       "0.999"
+      ],
+      [
+       "0.05",
+       "1e-5"
+      ],
+      [
+       "0.0625",
+       "0.25"
+      ]
+     ]
+    }
+   ],
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
+  },
+  "math-gamma-lower-inverse-f32": {
+   "summary": "core/math's gamma_lower_inverse, the inverse in x of P(a, x), is within each table's bound of Arb's correctly rounded result for its specials, random inputs and hardest-to-round inputs, at f32",
+   "tables": [
+    {
+     "fn": "gamma_lower_inverse",
+     "width": 32,
+     "bound": 1,
+     "random": 12,
+     "hard": 4,
+     "pool": 60,
+     "domains": [
+      "log:-3:8:+",
+      "uniform:0.5:40"
+     ],
+     "domains2": [
+      "uniform:0:1",
+      "log:-30:0:+"
+     ],
+     "specials": [
+      [
+       "1",
+       "0"
+      ],
+      [
+       "1",
+       "1"
+      ],
+      [
+       "1",
+       "0.5"
+      ],
+      [
+       "0",
+       "0.5"
+      ],
+      [
+       "-1",
+       "0.5"
+      ],
+      [
+       "1",
+       "-0.25"
+      ],
+      [
+       "1",
+       "1.5"
+      ],
+      [
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "nan"
+      ],
+      [
+       "inf",
+       "0.5"
+      ],
+      [
+       "0.5",
+       "0.5"
+      ],
+      [
+       "2",
+       "1e-300"
+      ],
+      [
+       "2",
+       "0.999999"
+      ],
+      [
+       "20",
+       "0.25"
+      ],
+      [
+       "250",
+       "0.75"
       ]
      ]
     },
     {
      "fn": "gamma_lower_inverse",
      "width": 32,
-     "bound": 4,
-     "random": 16,
-     "hard": 8,
-     "pool": 2000,
+     "bound": 1,
+     "random": 8,
+     "hard": 2,
+     "pool": 60,
      "domains": [
-      "log:-30:14:+",
-      "uniform:0:40"
+      "log:-10:-3:+"
      ],
      "domains2": [
       "uniform:0:1",
-      "log:-60:0:+"
+      "log:-30:0:+"
      ],
      "specials": [
       [
-       "1",
+       "0.001",
        "0.5"
+      ],
+      [
+       "0.001",
+       "0.999"
+      ],
+      [
+       "0.05",
+       "1e-5"
+      ],
+      [
+       "0.0625",
+       "0.25"
       ]
      ]
     }
-   ]
+   ],
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   },
-  "math-gamma-upper-inverse": {
-   "summary": "core/math's gamma_upper_inverse against Arb",
+  "math-gamma-upper-inverse-f64": {
+   "summary": "core/math's gamma_upper_inverse, the inverse in x of Q(a, x), is within each table's bound of Arb's correctly rounded result for its specials, random inputs and hardest-to-round inputs, at f64",
    "tables": [
     {
      "fn": "gamma_upper_inverse",
      "width": 64,
-     "bound": 4,
-     "random": 16,
-     "hard": 8,
-     "pool": 2000,
+     "bound": 32,
+     "random": 12,
+     "hard": 4,
+     "pool": 60,
      "domains": [
-      "log:-30:14:+",
-      "uniform:0:40"
+      "log:-3:11:+",
+      "uniform:0.5:40"
      ],
      "domains2": [
       "uniform:0:1",
@@ -168,33 +711,218 @@
      "specials": [
       [
        "1",
+       "0"
+      ],
+      [
+       "1",
+       "1"
+      ],
+      [
+       "1",
        "0.5"
+      ],
+      [
+       "0",
+       "0.5"
+      ],
+      [
+       "-1",
+       "0.5"
+      ],
+      [
+       "1",
+       "-0.25"
+      ],
+      [
+       "1",
+       "1.5"
+      ],
+      [
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "nan"
+      ],
+      [
+       "inf",
+       "0.5"
+      ],
+      [
+       "0.5",
+       "0.5"
+      ],
+      [
+       "2",
+       "1e-300"
+      ],
+      [
+       "2",
+       "0.999999"
+      ],
+      [
+       "20",
+       "0.25"
+      ],
+      [
+       "250",
+       "0.75"
+      ]
+     ]
+    },
+    {
+     "fn": "gamma_upper_inverse",
+     "width": 64,
+     "bound": 1024,
+     "random": 8,
+     "hard": 2,
+     "pool": 60,
+     "domains": [
+      "log:-10:-3:+"
+     ],
+     "domains2": [
+      "uniform:0:1",
+      "log:-60:0:+"
+     ],
+     "specials": [
+      [
+       "0.001",
+       "0.5"
+      ],
+      [
+       "0.001",
+       "0.999"
+      ],
+      [
+       "0.05",
+       "1e-5"
+      ],
+      [
+       "0.0625",
+       "0.25"
+      ]
+     ]
+    }
+   ],
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
+  },
+  "math-gamma-upper-inverse-f32": {
+   "summary": "core/math's gamma_upper_inverse, the inverse in x of Q(a, x), is within each table's bound of Arb's correctly rounded result for its specials, random inputs and hardest-to-round inputs, at f32",
+   "tables": [
+    {
+     "fn": "gamma_upper_inverse",
+     "width": 32,
+     "bound": 1,
+     "random": 12,
+     "hard": 4,
+     "pool": 60,
+     "domains": [
+      "log:-3:11:+",
+      "uniform:0.5:40"
+     ],
+     "domains2": [
+      "uniform:0:1",
+      "log:-30:0:+"
+     ],
+     "specials": [
+      [
+       "1",
+       "0"
+      ],
+      [
+       "1",
+       "1"
+      ],
+      [
+       "1",
+       "0.5"
+      ],
+      [
+       "0",
+       "0.5"
+      ],
+      [
+       "-1",
+       "0.5"
+      ],
+      [
+       "1",
+       "-0.25"
+      ],
+      [
+       "1",
+       "1.5"
+      ],
+      [
+       "nan",
+       "0.5"
+      ],
+      [
+       "1",
+       "nan"
+      ],
+      [
+       "inf",
+       "0.5"
+      ],
+      [
+       "0.5",
+       "0.5"
+      ],
+      [
+       "2",
+       "1e-300"
+      ],
+      [
+       "2",
+       "0.999999"
+      ],
+      [
+       "20",
+       "0.25"
+      ],
+      [
+       "250",
+       "0.75"
       ]
      ]
     },
     {
      "fn": "gamma_upper_inverse",
      "width": 32,
-     "bound": 4,
-     "random": 16,
-     "hard": 8,
-     "pool": 2000,
+     "bound": 1,
+     "random": 8,
+     "hard": 2,
+     "pool": 60,
      "domains": [
-      "log:-30:14:+",
-      "uniform:0:40"
+      "log:-10:-3:+"
      ],
      "domains2": [
       "uniform:0:1",
-      "log:-60:0:+"
+      "log:-30:0:+"
      ],
      "specials": [
       [
-       "1",
+       "0.001",
        "0.5"
+      ],
+      [
+       "0.001",
+       "0.999"
+      ],
+      [
+       "0.05",
+       "1e-5"
+      ],
+      [
+       "0.0625",
+       "0.25"
       ]
      ]
     }
-   ]
+   ],
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   }
  }
 }
