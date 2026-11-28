@@ -3279,6 +3279,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/example-text-encodings": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/example-wasm-sections": {
       "codes": [
         "L0015"

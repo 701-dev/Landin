@@ -1404,6 +1404,43 @@ it decodes a "latin1" page and a Shift_JIS file found by their labels,
 encodes Japanese text as ISO-2022-JP for mail, and shows windows-1252
 refusing Japanese and then writing it as character references.
 
+## core/encoding/chinese
+
+The Chinese encodings of the Encoding Standard, as `encoding.scheme`
+values for `encoding.decoder_new` and `encoding.encoder_new`.
+
+| Value | Encoding |
+|---|---|
+| `chinese.gb18030` | gb18030, every Unicode scalar in one, two or four bytes, as GB 18030-2022 defines them. |
+| `chinese.gbk` | GBK, which decodes as gb18030 and encodes only its two-byte part, the euro sign as the byte 0x80. |
+| `chinese.big5` | Big5 with the Hong Kong Supplementary Character Set. |
+
+Their tables are generated from the standard's indexes; a program links
+those of the values it names.
+
+## core/encoding/japanese
+
+The Japanese encodings of the Encoding Standard, as `encoding.scheme`
+values.
+
+| Value | Encoding |
+|---|---|
+| `japanese.euc_jp` | EUC-JP, which decodes JIS X 0212 too. |
+| `japanese.iso_2022_jp` | ISO-2022-JP, the seven-bit encoding of mail, switching modes by escape sequences; its encoder returns to ASCII at the last piece. |
+| `japanese.shift_jis` | Shift_JIS, Windows' code page 932. |
+
+## core/encoding/korean
+
+The Korean encoding of the Encoding Standard, `korean.euc_kr`: EUC-KR as
+Windows' code page 949 extends it, with every Hangul syllable in two
+bytes.
+
+## core/encoding/labels
+
+`labels.find(label)` gives the `encoding.scheme` a label names, as
+`core/encoding`'s Labels part describes. A program that
+calls it carries every encoding's tables.
+
 ## core/regex
 
 Regular expressions over `utf8`: a pattern is compiled when the program

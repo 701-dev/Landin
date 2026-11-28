@@ -849,6 +849,27 @@ hex: (inout out: io.buffered_writer(blocking.host), bytes: []u8) -> none =
     io.put(out, "\n") else none
 end hex
 
+--  Write `scalar` as itself if it is Latin or a currency sign, and as its
+--  number, [U+65E5], if it is beyond them.
+shown: (inout out: io.buffered_writer(blocking.host), scalar: u32) -> none =
+    mut bytes: [8]u8 = zeroed
+    mut piece := text.over(bytes)
+    if scalar < 0x2100 then
+        text.append_scalar(piece, scalar) else none
+    else
+        text.append(piece, "[U+") else none
+        digits: []u8 = "0123456789ABCDEF"
+        mut shift: u32 = 16
+        while shift > 0 do
+            shift -= 4
+            text.append_byte(piece, digits[usize((scalar >> shift) & 15)])
+                else none
+        end while
+        text.append_byte(piece, u8(']')) else none
+    end if
+    io.put(out, text.used(piece)) else none
+end shown
+
 public main: () -> (code: i32) =
     code = 1
     host := blocking.new()
@@ -858,6 +879,7 @@ public main: () -> (code: i32) =
 
     --  A page that says it is "latin1", and a file from Windows in
     --  Japanese: the label finds the encoding, and the bytes become text.
+    --  The Japanese is printed as its scalars' numbers.
     pages: [2][]u8 = ["caf\xe9 cr\xe8me \x80 3", "\x93\xfa\x96{\x8c\xea"]
     page_labels: [2][]u8 = ["latin1", "sjis"]
     mut buffer: [64]u8 = zeroed
@@ -869,9 +891,12 @@ public main: () -> (code: i32) =
             else begin return end
         label := page_labels[index]
         decoded := text.utf8_used(into)
-        io.format(out, "{} ({}): {}\n", [any(addr label), any(addr which.name),
-                                         any(addr decoded)])
+        io.format(out, "{} ({}): ", [any(addr label), any(addr which.name)])
             else none
+        for scalar in decoded do
+            shown(out, scalar)
+        end for
+        io.put(out, "\n") else none
     end for
 
     --  The same text for a mail reader that takes only ISO-2022-JP, which
@@ -879,19 +904,19 @@ public main: () -> (code: i32) =
     mut bytes: [64]u8 = zeroed
     mut mail := text.over(bytes)
     mut jis := encoding.encoder_new(japanese.iso_2022_jp, encoding.refusing)
-    encoding.encode(jis, mail, "日本語 mail", true) else begin return end
+    encoding.encode(jis, mail, "\u{65e5}\u{672c}\u{8a9e} mail", true) else begin return end
     hex(out, text.used(mail))
 
     --  windows-1252 has no Japanese: refused, or written as references.
     mut narrow := text.over(bytes)
     mut strict := encoding.encoder_new(encoding.windows_1252, encoding.refusing)
-    encoding.encode(strict, narrow, "café 日本", true) else (problem)
+    encoding.encode(strict, narrow, "caf\u{e9} \u{65e5}\u{672c}", true) else (problem)
         _ = problem
-        io.format(out, "windows-1252 cannot hold 日本\n", []) else none
+        io.format(out, "windows-1252 cannot hold U+65E5\n", []) else none
     end
     mut lenient := encoding.encoder_new(encoding.windows_1252,
                                         encoding.referencing)
-    encoding.encode(lenient, narrow, "café 日本", true) else begin return end
+    encoding.encode(lenient, narrow, "caf\u{e9} \u{65e5}\u{672c}", true) else begin return end
     hex(out, text.used(narrow))
     --  Read back, as a browser shows a submitted form's references.
     mut into := text.utf8_over(buffer)
@@ -909,9 +934,9 @@ It prints
 
 ```text
 latin1 (windows-1252): café crème € 3
-sjis (Shift_JIS): 日本語
+sjis (Shift_JIS): [U+65E5][U+672C][U+8A9E]
 1b 24 42 46 7c 4b 5c 38 6c 1b 28 42 20 6d 61 69 6c
-windows-1252 cannot hold 日本
+windows-1252 cannot hold U+65E5
 63 61 66 e9 20 26 23 32 36 30 38 35 3b 26 23 32 36 34 31 32 3b
 café &#26085;&#26412;
 ```
