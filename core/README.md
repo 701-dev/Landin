@@ -25,7 +25,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/diag`,
 `core/failure`, `core/fault`, `core/fibre` with its submodule
 `core/fibre/stacks`, `core/io` with its submodules `core/io/fake` and
-`core/io/signal`, `core/iter`, `core/line`,
+`core/io/signal`, `core/iter`, `core/line`, `core/locale`,
 `core/map`, `core/math`, `core/mem`,
 `core/net`, `core/panic`, `core/pool`, `core/random`, `core/region`,
 `core/sort`, `core/spill`, `core/text`, `core/time`, `core/tree`,
@@ -344,7 +344,8 @@ text, OS strings, decimals of every width and hexadecimal, each whole or
 not at all, and aligns a piece in a field; `format` fills a template's `{}`
 with values of any type that has `text.formattable` evidence, checked
 against them when it runs, since nothing runs at compile time. Parsing is
-its mirror for every integer width, and no locale is consulted anywhere. A
+its mirror for every integer width, and no locale is consulted: `core/locale`
+writes a number for one, as a value a placeholder takes. A
 program does not write its own digit loop. Over `utf8` it steps positions a
 whole scalar at a time, with `start`, `step`, `utf8_at_end` and
 `scalar_length`, and its

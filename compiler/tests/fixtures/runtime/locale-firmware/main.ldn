@@ -1,0 +1,39 @@
+--  A program that names one locale carries that locale's data alone: this
+--  one writes numbers in German, plainly, as a percent, compact short and
+--  long and at fixed places, and asks their plural categories, and its
+--  image holds no other locale's patterns, symbols or rules, which is
+--  what lets it fit Cortex-M0's 32 KiB (D3256).  It exits 42 when every
+--  text and category is German's.
+import core/cmp
+import core/locale
+import core/text
+
+--  Whether `value` writes `wanted`.
+writes: (value: locale.number, wanted: utf8) -> (yes: bool) =
+    yes = false
+    mut storage: [48]u8 = zeroed
+    mut line := text.over(storage[0..<48])
+    locale.append(line, value) else (problem)
+        _ = problem
+        return
+    end
+    yes = cmp.compare(text.used(line), text.bytes(wanted)) == cmp.equal
+end writes
+
+public main: () -> (code: i32) =
+    de := locale.de
+    code = 1
+    return when not writes(locale.decimal(de, 1234567.891), "1.234.567,891")
+    return when not writes(locale.integer(de, -1234), "-1.234")
+    return when not writes(locale.percent(de, 0.125), "12,5\u{a0}%")
+    return when not writes(locale.compact(de, 1234565.0), "1,2\u{a0}Mio.")
+    return when not writes(locale.compact_long(de, 1000000.0), "1 Million")
+    return when not writes(locale.compact_long(de, 2500000.0),
+                           "2,5 Millionen")
+    return when not writes(locale.with_places(locale.decimal(de, 2.5), 2),
+                           "2,50")
+    code = 2
+    return when locale.plural(locale.integer(de, 1)) <> locale.one
+    return when locale.plural(locale.decimal(de, 1.5)) <> locale.other
+    code = 42
+end main

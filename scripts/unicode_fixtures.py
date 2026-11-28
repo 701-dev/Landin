@@ -938,6 +938,250 @@ BREAKS = (
 )
 
 
+
+# ------------------------------------------------- tailored case
+
+#  The texts `unicode-case-tailored` maps in each language: every scalar
+#  SpecialCasing tailors, alone and where each of its conditions holds
+#  and fails, a mark of class 202 between them where the conditions skip
+#  one and of class 230 where they stop, and words.  Each is one word,
+#  so its title case is its first cased scalar's.
+TAILORED_TEXTS = (
+    "i", "I", "İ", "ı", "J", "j", "Ì", "Í", "Ĩ",
+    "Į", "į", "i̇", "j̇", "į̇",
+    "í̇", "ȧ", "̇", "Ì", "Į̀",
+    "Ix", "J́", "Į̃", "Į́", "İ",
+    "Į̇", "Ì̇", "Ii", "istanbul", "DİYARBAKIR",
+    "İSTANBUL", "ıiIİ", "IĞDIR", "Ĩi̇",
+    "i̇́", "xİ́")
+#  The languages the fixture maps the texts in: the two of the Turkic
+#  rules, Lithuanian, and one of the default.
+TAILORED_LOCALES = (("tr", 1), ("az", 1), ("lt", 2), ("en", 0))
+
+
+def tailored_holds(database, text, at, condition):
+    """Whether SpecialCasing's condition coded CONDITION holds of the
+    scalar at AT of TEXT, by Unicode's table 3-17."""
+    name = tables.TAILORED_CONDITIONS[condition]
+    if not name:
+        return True
+    if name in ("After_Soft_Dotted", "After_I"):
+        for scalar in reversed(text[:at]):
+            if (scalar in database.soft_dotted if name == "After_Soft_Dotted"
+                    else scalar == 0x49):
+                return True
+            if database.combining[scalar] in (0, 230):
+                return False
+        return False
+    dot = name == "Not_Before_Dot"
+    found = False
+    for scalar in text[at + 1:]:
+        if (scalar == 0x307) if dot else database.combining[scalar] == 230:
+            found = True
+            break
+        if database.combining[scalar] in (0, 230):
+            break
+    return not found if dot else found
+
+
+def tailored_mapping(database, text, at, kind, rules):
+    """The mapping of kind KIND of the scalar at AT of TEXT under RULES."""
+    scalar = text[at]
+    if kind == "fold":
+        if rules == 1 and scalar in database.fold_turkic:
+            return [database.fold_turkic[scalar]]
+        return database.full("fold", scalar)
+    if rules:
+        column = {"lower": 3, "title": 4, "upper": 5}[kind]
+        for entry in database.tailored:
+            if entry[0] == scalar and entry[1] == rules and tailored_holds(
+                    database, text, at, entry[2]):
+                return entry[column]
+    return database.full(kind, scalar)
+
+
+def tailored_text(database, text, kind, rules):
+    """TEXT, one word with no capital sigma, mapped by KIND under RULES;
+    a title case cases its first cased scalar and lowers the rest."""
+    result = []
+    found = False
+    for at, scalar in enumerate(text):
+        if kind != "title":
+            result += tailored_mapping(database, text, at, kind, rules)
+        elif found:
+            result += tailored_mapping(database, text, at, "lower", rules)
+        elif database.flags[scalar] & (1 << 4):
+            found = True
+            result += tailored_mapping(database, text, at, "title", rules)
+        else:
+            result.append(scalar)
+    return result
+
+
+def tailored_prefix(fold, source, prefix):
+    """Whether PREFIX's folding is that of some leading scalars of SOURCE."""
+    wanted = fold(prefix)
+    held = []
+    if held == wanted:
+        return True
+    for scalar in source:
+        held += fold([scalar])
+        if held == wanted:
+            return True
+        if len(held) >= len(wanted):
+            return False
+    return False
+
+
+def tailored_suffix(fold, source, suffix):
+    """Whether SUFFIX's folding is that of some trailing scalars of SOURCE."""
+    wanted = fold(suffix)
+    held = []
+    if held == wanted:
+        return True
+    for scalar in reversed(source):
+        held = fold([scalar]) + held
+        if held == wanted:
+            return True
+        if len(held) >= len(wanted):
+            return False
+    return False
+
+
+def landin_text(scalars):
+    return '"%s"' % "".join(
+        chr(scalar) if 0x20 < scalar < 0x7f and scalar not in (0x22, 0x5c)
+        else "\\u{%x}" % scalar for scalar in scalars)
+
+
+def tailored_fixture(database):
+    lines = header([
+        "Case mapped and",
+        "compared for a language: each text below, in Turkish, Azerbaijani,",
+        "Lithuanian and English, uppercased, lowercased, titlecased and",
+        "folded by core/unicode's `_in` routines, against the mappings",
+        "SpecialCasing.txt and CaseFolding.txt give it with their",
+        "conditions as Unicode's table 3-17 states them; and every pair",
+        "of the texts compared without case, equal, a prefix and a",
+        "suffix, against their foldings.  It exits 42 when every answer",
+        "is the database's."])
+    lines += ["", "import core/locale", "import core/text",
+              "import core/unicode", "",
+              "mapped: type = struct",
+              "    index: u8",
+              "    source: utf8",
+              "    upper: utf8",
+              "    lower: utf8",
+              "    title: utf8",
+              "    folded: utf8",
+              "end mapped", "",
+              "compared: type = struct",
+              "    index: u8",
+              "    left: utf8",
+              "    right: utf8",
+              "    answers: u8",
+              "end compared", ""]
+    lines.append("languages: [%d]locale.locale = [" % len(TAILORED_LOCALES))
+    lines += tables.rows(["locale." + name for name, _ in TAILORED_LOCALES])
+    texts = [[ord(c) for c in text] for text in TAILORED_TEXTS]
+    rows = []
+    for index, (_, rules) in enumerate(TAILORED_LOCALES):
+        for text in texts:
+            rows.append("    (index: %d, source: %s, upper: %s, lower: %s,"
+                        " title: %s, folded: %s)" % (
+                            index, landin_text(text),
+                            landin_text(tailored_text(database, text,
+                                                      "upper", rules)),
+                            landin_text(tailored_text(database, text,
+                                                      "lower", rules)),
+                            landin_text(tailored_text(database, text,
+                                                      "title", rules)),
+                            landin_text(tailored_text(database, text,
+                                                      "fold", rules))))
+    lines.append("")
+    lines.append("mappings: [%d]mapped = [" % len(rows))
+    lines += [row + ("," if number + 1 < len(rows) else "]")
+              for number, row in enumerate(rows)]
+    pairs = []
+    for index, (_, rules) in enumerate(TAILORED_LOCALES):
+        if index == 1:
+            continue
+        def fold(text, rules=rules):
+            return tailored_text(database, text, "fold", rules)
+        for left in texts:
+            for right in texts:
+                answers = 0
+                if fold(left) == fold(right):
+                    answers |= 1
+                if tailored_prefix(fold, left, right):
+                    answers |= 2
+                if tailored_suffix(fold, left, right):
+                    answers |= 4
+                pairs.append("    (index: %d, left: %s, right: %s,"
+                             " answers: %d)" % (index, landin_text(left),
+                                                landin_text(right), answers))
+    lines.append("")
+    lines.append("comparisons: [%d]compared = [" % len(pairs))
+    lines += [row + ("," if number + 1 < len(pairs) else "]")
+              for number, row in enumerate(pairs)]
+    lines += text_lines("""
+--  Whether `kind`'s mapping of `source` in `language` is `wanted`: 0 the
+--  upper, 1 the lower, 2 the title and 3 the folded.
+agrees: (source: utf8, language: locale.locale, kind: u8, wanted: utf8)
+        -> (yes: bool) =
+    yes = false
+    mut storage: [64]u8 = zeroed
+    mut into := text.utf8_over(storage[0..<64])
+    if kind == 0 then
+        unicode.append_upper_in(into, source, language) else (problem)
+            _ = problem
+            return
+        end
+    elsif kind == 1 then
+        unicode.append_lower_in(into, source, language) else (problem)
+            _ = problem
+            return
+        end
+    elsif kind == 2 then
+        unicode.append_title_in(into, source, language) else (problem)
+            _ = problem
+            return
+        end
+    else
+        unicode.append_folded_in(into, source, language) else (problem)
+            _ = problem
+            return
+        end
+    end if
+    yes = text.equal(text.utf8_used(into), wanted)
+end agrees
+
+public main: () -> (code: i32) =
+    code = 1
+    for each in mappings do
+        language: locale.locale = languages[usize(each.index)]
+        return when not agrees(each.source, language, 0, each.upper)
+        return when not agrees(each.source, language, 1, each.lower)
+        return when not agrees(each.source, language, 2, each.title)
+        return when not agrees(each.source, language, 3, each.folded)
+    end for
+    code = 2
+    for each in comparisons do
+        language: locale.locale = languages[usize(each.index)]
+        return when unicode.equal_caseless_in(each.left, each.right, language)
+          <> (each.answers & 1 <> 0)
+        return when unicode.starts_with_caseless_in(each.left, each.right,
+                                                    language)
+          <> (each.answers & 2 <> 0)
+        return when unicode.ends_with_caseless_in(each.left, each.right,
+                                                  language)
+          <> (each.answers & 4 <> 0)
+    end for
+    code = 42
+end main
+""")
+    return lines
+
 def render_all(database):
     """Each fixture's main.ldn, by path."""
     made = {
@@ -951,6 +1195,7 @@ def render_all(database):
             scalar_normalization_fixture(database, "compatible", 181),
         "unicode-normalization-sequences": sequences_fixture(database),
         "unicode-caseless-sequences": caseless_sequences_fixture(database),
+        "unicode-case-tailored": tailored_fixture(database),
     }
     for number, (first, last) in enumerate(caseless_parts(CASELESS_PARTS), 1):
         made["unicode-caseless-scalars-%d" % number] = (

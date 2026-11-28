@@ -116,6 +116,17 @@ PICTOGRAPHIC_GRAPHEME = 16
 PICTOGRAPHIC_WORD = 32
 CONJUNCT = {"Consonant": 32, "Extend": 64, "Linker": 96}
 
+#  The languages SpecialCasing tailors, by the code of their rules in
+#  `tailored_case`; Azerbaijani's entries are Turkish's.
+TAILORED_LANGUAGES = {"tr": 1, "az": 1, "lt": 2}
+#  SpecialCasing's conditions, by their code in `tailored_case`.
+TAILORED_CONDITIONS = ("", "After_Soft_Dotted", "More_Above", "After_I",
+                       "Not_Before_Dot")
+#  The words of one `tailored_case` entry: the scalar, its rules, its
+#  condition, and its lower, title and upper mappings, each a count and
+#  three scalars.
+TAILORED_WORDS = 15
+
 MEMBERS = (
     "UnicodeData.txt", "PropList.txt", "DerivedCoreProperties.txt",
     "DerivedNormalizationProps.txt", "SpecialCasing.txt", "CaseFolding.txt",
@@ -212,6 +223,12 @@ class Database:
                 members["DerivedNormalizationProps.txt"]):
             if fields[0] == "Full_Composition_Exclusion":
                 self.exclusions.update(range(first, last + 1))
+        self.soft_dotted = []
+        for first, last, fields in records(members["PropList.txt"]):
+            if fields[0] == "Soft_Dotted":
+                self.soft_dotted.extend(range(first, last + 1))
+        self.soft_dotted.sort()
+        self.tailored = []
         self.read_casing(members["SpecialCasing.txt"],
                          members["CaseFolding.txt"])
         self.read_segmentation()
@@ -258,6 +275,7 @@ class Database:
                 continue
             fields = [field.strip() for field in line.split(";")]
             if len(fields) > 5 and fields[4]:
+                self.read_tailoring(fields)
                 continue
             scalar = int(fields[0], 16)
             self.special["lower"][scalar] = scalars(fields[1])
@@ -265,12 +283,38 @@ class Database:
             self.special["upper"][scalar] = scalars(fields[3])
         self.fold_simple = {}
         self.fold_full = {}
+        self.fold_turkic = {}
         for first, _, fields in records(folding):
             status, target = fields[0], scalars(fields[1])
+            if status == "T":
+                self.fold_turkic[first] = target[0]
             if status in ("C", "S"):
                 self.fold_simple[first] = target[0]
             if status in ("C", "F"):
                 self.fold_full[first] = target
+
+    def read_tailoring(self, fields):
+        """One of SpecialCasing's language-specific entries: Turkish and
+        Azerbaijani's, which are the same, or Lithuanian's.  Final_Sigma,
+        the one condition every language shares, is the code's."""
+        condition = fields[4].split()
+        if condition[0] == "Final_Sigma":
+            return
+        rules = TAILORED_LANGUAGES.get(condition[0])
+        if rules is None:
+            raise GeneratorError("SpecialCasing names the language %s,"
+                                 " which no tailoring takes"
+                                 % condition[0])
+        if condition[0] == "az":
+            return
+        context = condition[1] if len(condition) > 1 else ""
+        if context not in TAILORED_CONDITIONS:
+            raise GeneratorError("SpecialCasing's condition %s is no"
+                                 " tailoring's" % context)
+        self.tailored.append((int(fields[0], 16), rules,
+                              TAILORED_CONDITIONS.index(context),
+                              scalars(fields[1]), scalars(fields[2]),
+                              scalars(fields[3])))
 
     def read_segmentation(self):
         members = self.members
@@ -802,6 +846,38 @@ def render(database, version=VERSION, url=URL, sha256=SHA256):
         "case_full", "The full upper, lower, title and folded mappings of a"
         " scalar whose\n--  record is special, four entries of one", Sparse(full))
 
+    if not (database.soft_dotted and database.tailored
+            and database.fold_turkic):
+        raise GeneratorError("the database has no Soft_Dotted scalar, no"
+                             " language's tailoring or no Turkic folding")
+    lines += ["", "--  The scalars that are Soft_Dotted, whose dot a mark above"
+              " replaces,", "--  in order: Lithuanian's case mapping"
+              " reads them."]
+    lines += array("soft_dotted", "u32", database.soft_dotted,
+                   hexadecimal=True)
+    lines += ["", "--  SpecialCasing's language-specific mappings, %d words"
+              " each: the" % TAILORED_WORDS,
+              "--  scalar, its rules, one for Turkish and Azerbaijani's"
+              " and two for", "--  Lithuanian's, the code of its"
+              " condition, none, After_Soft_Dotted,", "--  More_Above,"
+              " After_I or Not_Before_Dot, and its lower, title and upper",
+              "--  mappings, each a count and three scalars."]
+    words = []
+    for scalar, rules, condition, lower, title, upper in database.tailored:
+        words += [scalar, rules, condition]
+        for mapping in (lower, title, upper):
+            if len(mapping) > 3:
+                raise GeneratorError("a tailored mapping of %04X is longer"
+                                     " than three scalars" % scalar)
+            words += [len(mapping)] + mapping + [0] * (3 - len(mapping))
+    lines += array("tailored_case", "u32", words, hexadecimal=True)
+    lines += ["", "--  CaseFolding's Turkic foldings, T: each scalar, then"
+              " its folding."]
+    lines += array("turkic_folds", "u32",
+                   [value for scalar in sorted(database.fold_turkic)
+                    for value in (scalar, database.fold_turkic[scalar])],
+                   hexadecimal=True)
+
     canonical, compatibility = decompositions(database)
     lines += render_sparse("canonical",
                            "Each scalar's full canonical decomposition,"
@@ -912,6 +988,38 @@ def sizes(database):
         "word": Trie(database.word, 8).size,
         "sentence": Trie(database.sentence, 8).size,
     }
+    if not (database.soft_dotted and database.tailored
+            and database.fold_turkic):
+        raise GeneratorError("the database has no Soft_Dotted scalar, no"
+                             " language's tailoring or no Turkic folding")
+    lines += ["", "--  The scalars that are Soft_Dotted, whose dot a mark above"
+              " replaces,", "--  in order: Lithuanian's case mapping"
+              " reads them."]
+    lines += array("soft_dotted", "u32", database.soft_dotted,
+                   hexadecimal=True)
+    lines += ["", "--  SpecialCasing's language-specific mappings, %d words"
+              " each: the" % TAILORED_WORDS,
+              "--  scalar, its rules, one for Turkish and Azerbaijani's"
+              " and two for", "--  Lithuanian's, the code of its"
+              " condition, none, After_Soft_Dotted,", "--  More_Above,"
+              " After_I or Not_Before_Dot, and its lower, title and upper",
+              "--  mappings, each a count and three scalars."]
+    words = []
+    for scalar, rules, condition, lower, title, upper in database.tailored:
+        words += [scalar, rules, condition]
+        for mapping in (lower, title, upper):
+            if len(mapping) > 3:
+                raise GeneratorError("a tailored mapping of %04X is longer"
+                                     " than three scalars" % scalar)
+            words += [len(mapping)] + mapping + [0] * (3 - len(mapping))
+    lines += array("tailored_case", "u32", words, hexadecimal=True)
+    lines += ["", "--  CaseFolding's Turkic foldings, T: each scalar, then"
+              " its folding."]
+    lines += array("turkic_folds", "u32",
+                   [value for scalar in sorted(database.fold_turkic)
+                    for value in (scalar, database.fold_turkic[scalar])],
+                   hexadecimal=True)
+
     canonical, compatibility = decompositions(database)
     full = {scalar: b"".join(bytes([len(encoded(mapping))])
                              + encoded(mapping) for mapping in fulls)

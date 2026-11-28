@@ -1,0 +1,709 @@
+--  Numbers written for a locale, as CLDR's own test data expects them and
+--  as ICU's number formatter writes them (D3257): a float is taken as the
+--  shortest decimal that reads back as it, `text.append_f64`'s, and
+--  rounded from that decimal half to even; a plain or percent number keeps
+--  up to six places, as a scientific one keeps six after its first digit;
+--  and a compact one keeps its integer digits, or two digits when it has
+--  fewer, and takes the pattern of its magnitude and plural category.
+
+import core/mem
+import core/text
+
+--- A plain number, grouped as the locale groups: "1.234.567,891".
+public plain_style: atom
+--- A percent, the value a hundred times, with the locale's sign: "12 %".
+public percent_style: atom
+--- One digit, a fraction, the locale's exponent separator and the power
+--- of ten: "1,234567E6".
+public scientific_style: atom
+--- Compact, short: "1,2 Mio.".
+public short_style: atom
+--- Compact, long: "1,2 Millionen".
+public long_style: atom
+--- How a `number` is written.
+public number_style: type = plain_style | percent_style | scientific_style
+    | short_style | long_style
+
+--- A number to write in a locale: what `append` writes and a template's
+--- placeholder takes, made by `decimal`, `integer`, `percent`,
+--- `scientific`, `compact` or `compact_long`.
+public number: type = number_value
+
+number_value: type = struct
+    using: locale
+    style: number_style
+    value: f64
+    integral: bool
+    whole: u64
+    negative: bool
+    pinned: bool
+    places: usize
+end number_value
+
+--- `value` written plainly in `using`'s digits, grouping and signs.
+public decimal: (using: locale, value: f64) -> (result: number) =
+    result = (using: using, style: plain_style, value: value,
+              integral: false, whole: 0, negative: false, pinned: false,
+              places: 0)
+end decimal
+
+--- The integer `value` written plainly in `using`'s digits, grouping and
+--- signs, every digit of it, where an `f64` holds only 53 bits.
+public integer: (using: locale, value: i64) -> (result: number) =
+    magnitude: u64 = if value >= 0 then u64(value)
+                     else u64(0 - (value + 1)) + 1 end if
+    result = (using: using, style: plain_style, value: 0.0, integral: true,
+              whole: magnitude, negative: value < 0, pinned: false, places: 0)
+end integer
+
+--- `value` as a percent: 0.125 is "12.5%" in English, "12,5 %" in German.
+public percent: (using: locale, value: f64) -> (result: number) =
+    result = decimal(using, value)
+    result.style = percent_style
+end percent
+
+--- `value` in scientific notation, one digit before the point: 1234.5 is
+--- "1.2345E3" in English.
+public scientific: (using: locale, value: f64) -> (result: number) =
+    result = decimal(using, value)
+    result.style = scientific_style
+end scientific
+
+--- `value` in short compact notation: 1234565.0 is "1.2M" in English and
+--- "1,2 Mio." in German.  A number with no compact form at its magnitude,
+--- such as one below a thousand, is written plainly, rounded as a
+--- compact one is.
+public compact: (using: locale, value: f64) -> (result: number) =
+    result = decimal(using, value)
+    result.style = short_style
+end compact
+
+--- `value` in long compact notation: 1234565.0 is "1.2 million" in
+--- English and "1,2 Millionen" in German.
+public compact_long: (using: locale, value: f64) -> (result: number) =
+    result = decimal(using, value)
+    result.style = long_style
+end compact_long
+
+--- `value` written with exactly `places` digits after its point, rounded
+--- half to even from its shortest decimal, as a placeholder's precision
+--- asks: for a compact or scientific number, the places of the digits
+--- written before its pattern or exponent.
+public with_places: (value: number, places: usize) -> (result: number) =
+    result = value
+    result.pinned = true
+    result.places = places
+end with_places
+
+--  A number's decimal digits: the value is 0.d1 d2 ... d(count) times
+--  ten to `point`, with no zero first or last; zero has none.  `special`
+--  is one for an infinity and two for a NaN.
+digits_value: type = struct
+    digits: [24]u8
+    count: usize
+    point: i32
+    negative: bool
+    special: u8
+end digits_value
+
+--  The digits of a library number's text, as `text.append_f64` or
+--  `text.append_u64` writes it: an optional `-`, digits with an optional
+--  point, and an optional `e` and a power of ten; `inf` and `NaN`.
+digits_of_text: (source: []u8) -> (result: digits_value) =
+    result = (digits: zeroed, count: 0, point: 0, negative: false,
+              special: 0)
+    mut at: usize = 0
+    if lenof source > 0 and source[0] == u8('-') then
+        result.negative = true
+        inc at
+    end if
+    if at < lenof source and source[at] == u8('i') then
+        result.special = 1
+        return
+    end if
+    if at < lenof source and source[at] == u8('N') then
+        result.special = 2
+        result.negative = false
+        return
+    end if
+    mut after_point: bool = false
+    while at < lenof source and source[at] <> u8('e') do
+        byte: u8 = source[at]
+        if byte == u8('.') then
+            after_point = true
+        else
+            figure: u8 = byte - u8('0')
+            if result.count == 0 and figure == 0 then
+                if after_point then dec result.point end if
+            else
+                result.digits[result.count] = figure
+                inc result.count
+                if not after_point then inc result.point end if
+            end if
+        end if
+        inc at
+    end while
+    if at < lenof source then
+        inc at
+        mut below: bool = false
+        if source[at] == u8('-') then
+            below = true
+            inc at
+        end if
+        mut power: i32 = 0
+        while at < lenof source do
+            power = power * 10 + i32(source[at] - u8('0'))
+            inc at
+        end while
+        result.point += if below then 0 - power else power end if
+    end if
+    trimmed(result)
+end digits_of_text
+
+--  Drop the zeros that end the digits; zero has no point.
+trimmed: (inout figures: digits_value) -> none =
+    while figures.count > 0 and figures.digits[figures.count - 1] == 0 do
+        dec figures.count
+    end while
+    if figures.count == 0 then figures.point = 0 end if
+end trimmed
+
+--  The digits of a number's value.
+digits_of: (value: number_value) -> (result: digits_value) =
+    mut store: [32]u8 = zeroed
+    mut line := text.over(store[0..<32])
+    if value.integral then
+        text.append_u64(line, value.whole) else (problem)
+            _ = problem
+            compiler.unreachable()
+        end
+    else
+        text.append_f64(line, value.value) else (problem)
+            _ = problem
+            compiler.unreachable()
+        end
+    end if
+    result = digits_of_text(text.used(line))
+    if value.integral then result.negative = value.negative end if
+end digits_of
+
+--  Round `figures` half to even to `places` digits after the point, from
+--  the digits themselves.
+rounded: (inout figures: digits_value, places: i32) -> none =
+    keep: i32 = figures.point + places
+    return when keep >= i32(figures.count)
+    if keep < 0 then
+        figures.count = 0
+        figures.point = 0
+        return
+    end if
+    kept: usize = usize(keep)
+    first: u8 = figures.digits[kept]
+    mut up: bool = first > 5
+    if first == 5 then
+        mut more: bool = false
+        for at in kept + 1..<figures.count do
+            if figures.digits[at] <> 0 then more = true end if
+        end for
+        up = more or (kept > 0 and figures.digits[kept - 1] % 2 == 1)
+    end if
+    figures.count = kept
+    if up then
+        mut at: usize = kept
+        mut carried: bool = true
+        while at > 0 and carried do
+            dec at
+            if figures.digits[at] == 9 then
+                figures.digits[at] = 0
+            else
+                figures.digits[at] += 1
+                carried = false
+            end if
+        end while
+        if carried then
+            figures.digits[0] = 1
+            figures.count = 1
+            inc figures.point
+        end if
+    end if
+    trimmed(figures)
+end rounded
+
+--  A number ready to write: its digits, scaled and rounded; the pattern
+--  whose text surrounds them, a whole pattern or a compact one; the
+--  fewest places it shows; its grouping; and, for a scientific number,
+--  its power of ten.
+prepared_value: type = struct
+    figures: digits_value
+    pattern: utf8
+    places: usize
+    primary: usize
+    secondary: usize
+    grouping: usize
+    scientific: bool
+    exponent: i32
+end prepared_value
+
+--  The ranges of a pattern: its positive part, `[0, split)`, and its
+--  negative part, `[split + 1, end)` when `split` is not the end; and,
+--  within a part, the number's place, from the first of `#`, `0` to `9`,
+--  `,`, `.` and `@` outside quotes to the first character after them
+--  that is none of these.
+split_of: (pattern: []u8) -> (split: usize) =
+    split = lenof pattern
+    mut quoted: bool = false
+    for byte, at in pattern do
+        if byte == u8('\'') then
+            quoted = not quoted
+        elsif byte == u8(';') and not quoted then
+            split = at
+            return
+        end if
+    end for
+end split_of
+
+--  Whether `byte` writes a pattern's number.
+numeric_byte: (byte: u8) -> (yes: bool) =
+    yes = (byte >= u8('0') and byte <= u8('9')) or byte == u8('#')
+          or byte == u8(',') or byte == u8('.') or byte == u8('@')
+end numeric_byte
+
+--  Where the number begins and ends in a part of a pattern.
+body_of: (part: []u8) -> (begins: usize, ends: usize) =
+    begins = lenof part
+    ends = lenof part
+    mut quoted: bool = false
+    for byte, at in part do
+        if byte == u8('\'') then
+            quoted = not quoted
+        elsif not quoted and numeric_byte(byte) and begins == lenof part then
+            begins = at
+        elsif begins < lenof part and (quoted or not numeric_byte(byte)) then
+            ends = at
+            return
+        end if
+    end for
+end body_of
+
+--  The positive part of a pattern's number.
+positive_body: (pattern: []u8) -> (body: []u8 from pattern) =
+    part: []u8 = pattern[0..<split_of(pattern)]
+    found := body_of(part)
+    body = part[found.begins..<found.ends]
+end positive_body
+
+--  A pattern's grouping: the digits of its last group, and of the group
+--  before that, the same when there is one comma, and zero for none.
+grouping_of: (pattern: []u8) -> (primary: usize, secondary: usize) =
+    body: []u8 = positive_body(pattern)
+    primary = 0
+    secondary = 0
+    mut last: usize = lenof body
+    mut before: usize = lenof body
+    mut ends: usize = lenof body
+    for byte, at in body do
+        if byte == u8('.') and ends == lenof body then ends = at end if
+        if byte == u8(',') and at < ends then
+            before = last
+            last = at
+        end if
+    end for
+    return when last == lenof body
+    primary = ends - last - 1
+    secondary = if before == lenof body then primary
+                else last - before - 1 end if
+end grouping_of
+
+--  How many zeros a compact pattern's number has: its digits before the
+--  magnitude it stands for.
+zeros_of: (pattern: []u8) -> (count: usize) =
+    count = 0
+    for byte in positive_body(pattern) do
+        if byte == u8('0') then inc count end if
+    end for
+end zeros_of
+
+--  Whether a compact pattern is "0", a number written in full.
+in_full: (pattern: utf8) -> (yes: bool) =
+    bytes: []u8 = text.bytes(pattern)
+    yes = lenof bytes == 1 and bytes[0] == u8('0')
+end in_full
+
+--  The power of ten a number of `magnitude` is scaled by for its compact
+--  pattern, as a shift of its point, and the magnitude whose patterns it
+--  takes: the largest the locale has when it has none so large.
+compact_scale: (patterns: []compact_pattern, magnitude: i32)
+               -> (shift: i32, taken: i32) =
+    shift = 0
+    taken = magnitude
+    return when magnitude < 3
+    mut largest: i32 = 0
+    for each in patterns do
+        if i32(each.magnitude) > largest then largest = i32(each.magnitude) end if
+    end for
+    return when largest == 0
+    if taken > largest then taken = largest end if
+    for each in patterns do
+        if i32(each.magnitude) == taken then
+            count: usize = zeros_of(text.bytes(each.pattern))
+            if count > 0 then
+                if not in_full(each.pattern) then
+                    shift = i32(count) - taken - 1
+                end if
+                return
+            end if
+        end if
+    end for
+end compact_scale
+
+--  Round a compact number's digits: to its integer digits, or to two
+--  digits when it has fewer; or to `places` when they are fixed.
+compact_rounded: (inout figures: digits_value, pinned: bool, places: usize)
+                 -> none =
+    if pinned then
+        rounded(figures, i32(places))
+    elsif figures.point - 1 >= 1 then
+        rounded(figures, 0)
+    else
+        rounded(figures, 2 - figures.point)
+    end if
+end compact_rounded
+
+--  The compact pattern of `magnitude` for `category`, or `other`'s.
+compact_pattern_of: (patterns: []compact_pattern, magnitude: i32,
+                     category: plural_category)
+                    -> (pattern: utf8 from patterns) =
+    pattern = "0"
+    for each in patterns do
+        if i32(each.magnitude) == magnitude and each.category == category then
+            pattern = each.pattern
+            return
+        end if
+    end for
+    for each in patterns do
+        if i32(each.magnitude) == magnitude and each.category == other then
+            pattern = each.pattern
+            return
+        end if
+    end for
+end compact_pattern_of
+
+--  Make a number ready to write in `held`: scaled for its style, rounded,
+--  and its pattern chosen.  `scientific` is a placeholder's `e`.
+prepared: (value: number_value, held: conventions, scientific: bool)
+          -> (result: prepared_value from held) =
+    figures: digits_value = digits_of(value)
+    grouped := grouping_of(text.bytes(held.decimal_pattern))
+    places: usize = if value.pinned then value.places else 0 end if
+    six: i32 = if value.pinned then i32(value.places) else 6 end if
+    result = (figures: figures, pattern: held.decimal_pattern,
+              places: places, primary: grouped.primary,
+              secondary: grouped.secondary,
+              grouping: usize(held.minimum_grouping), scientific: false,
+              exponent: 0)
+    return when figures.special <> 0
+    if scientific or value.style == scientific_style then
+        result.scientific = true
+        result.primary = 0
+        if figures.count > 0 then
+            result.exponent = figures.point - 1
+            result.figures.point = 1
+        end if
+        rounded(result.figures, six)
+        if result.figures.count > 0 and result.figures.point == 2 then
+            inc result.exponent
+            result.figures.point = 1
+        end if
+        return
+    end if
+    if value.style == percent_style then
+        result.pattern = held.percent_pattern
+        percent_grouped := grouping_of(text.bytes(held.percent_pattern))
+        result.primary = percent_grouped.primary
+        result.secondary = percent_grouped.secondary
+        if figures.count > 0 then result.figures.point += 2 end if
+        rounded(result.figures, six)
+        return
+    end if
+    if value.style == plain_style then
+        rounded(result.figures, six)
+        return
+    end if
+    --  Compact: scale to the magnitude's pattern, round, and choose
+    --  again when the rounding reached the next magnitude, 999.9 to a
+    --  thousand.
+    patterns: []compact_pattern = if value.style == short_style then
+                                      held.short_patterns
+                                  else held.long_patterns end if
+    if result.grouping < 2 then result.grouping = 2 end if
+    magnitude: i32 = if figures.count > 0 then figures.point - 1 else 0 end if
+    mut scale := compact_scale(patterns, magnitude)
+    result.figures.point += scale.shift
+    compact_rounded(result.figures, value.pinned, value.places)
+    if result.figures.count > 0
+      and result.figures.point - 1 <> magnitude + scale.shift then
+        again := compact_scale(patterns, magnitude + 1)
+        if again.shift <> scale.shift then
+            result.figures = figures
+            result.figures.point += again.shift
+            compact_rounded(result.figures, value.pinned, value.places)
+            scale = again
+        end if
+    end if
+    return when scale.shift == 0
+    category: plural_category =
+        category_of(held.plural_rules, operands_of(result.figures, places))
+    chosen: utf8 = compact_pattern_of(patterns, scale.taken, category)
+    if not in_full(chosen) then result.pattern = chosen end if
+end prepared
+
+--  Where text goes: appended to the builder, or, while `counting`, only
+--  counted, in scalars, to learn how wide a number is before it is
+--  written.
+writing_value: type = struct
+    counting: bool
+    scalars: usize
+end writing_value
+
+--  Put `piece`, whole scalars, where `w` says.
+put: (inout into: text.builder, inout w: writing_value, piece: []u8)
+     -> none ! mem.out_of_memory =
+    if w.counting then
+        for byte in piece do
+            if byte < 0x80 or byte >= 0xc0 then inc w.scalars end if
+        end for
+        return
+    end if
+    try text.append(into, piece)
+end put
+
+--  Put the locale's digit `figure`, the scalar of that place in `digits`.
+put_digit: (inout into: text.builder, inout w: writing_value, digits: []u8,
+            figure: u8) -> none ! mem.out_of_memory =
+    mut at: usize = 0
+    mut left: u8 = figure
+    while left > 0 do
+        inc at
+        while at < lenof digits and digits[at] >= 0x80 and digits[at] < 0xc0 do
+            inc at
+        end while
+        dec left
+    end while
+    mut ends: usize = at + 1
+    while ends < lenof digits and digits[ends] >= 0x80 and digits[ends] < 0xc0 do
+        inc ends
+    end while
+    try put(into, w, digits[at..<ends])
+end put_digit
+
+--  Which sign a number's text carries: none, the locale's minus, or its
+--  plus.
+no_sign: u8 = 0
+minus_sign: u8 = 1
+plus_sign: u8 = 2
+
+--  Put the text of a pattern before or after its number, for `sign`: the
+--  negative part when the pattern has one, or the positive part with the
+--  sign before it.  Quoted text is put as it is, `''` as one quote; `%`
+--  is the locale's percent sign, `-` the sign, and `+` its plus sign.
+put_affix: (inout into: text.builder, inout w: writing_value,
+            held: conventions, pattern: utf8, after: bool, sign: u8)
+           -> none ! mem.out_of_memory =
+    bytes: []u8 = text.bytes(pattern)
+    split: usize = split_of(bytes)
+    mut part: []u8 = bytes[0..<split]
+    mut implicit: bool = false
+    if sign <> no_sign then
+        if split < lenof bytes then
+            part = bytes[split + 1..<lenof bytes]
+        else
+            implicit = true
+        end if
+    end if
+    signed: utf8 = if sign == plus_sign then held.plus else held.minus end if
+    found := body_of(part)
+    if not after and implicit then
+        try put(into, w, text.bytes(signed))
+    end if
+    piece: []u8 = if after then part[found.ends..<lenof part]
+                  else part[0..<found.begins] end if
+    mut run: usize = 0
+    mut at: usize = 0
+    mut quoted: bool = false
+    while at < lenof piece do
+        byte: u8 = piece[at]
+        if byte == u8('\'') then
+            try put(into, w, piece[run..<at])
+            if at + 1 < lenof piece and piece[at + 1] == u8('\'') then
+                try put(into, w, piece[at..<at + 1])
+                inc at
+            else
+                quoted = not quoted
+            end if
+            run = at + 1
+        elsif not quoted and (byte == u8('%') or byte == u8('-')
+                              or byte == u8('+')) then
+            try put(into, w, piece[run..<at])
+            if byte == u8('%') then
+                try put(into, w, text.bytes(held.percent))
+            elsif byte == u8('-') then
+                try put(into, w, text.bytes(signed))
+            else
+                try put(into, w, text.bytes(held.plus))
+            end if
+            run = at + 1
+        end if
+        inc at
+    end while
+    try put(into, w, piece[run..<at])
+end put_affix
+
+--  Put the digits of a prepared number: its integer digits, grouped, at
+--  least a zero, and its fraction after the locale's point with at least
+--  `places` digits.
+put_figures: (inout into: text.builder, inout w: writing_value,
+              held: conventions, ready: prepared_value)
+             -> none ! mem.out_of_memory =
+    digits: []u8 = text.bytes(held.digits)
+    figures: digits_value = ready.figures
+    integers: usize = if figures.point > 0 then usize(figures.point) else 0 end if
+    if integers == 0 then
+        try put_digit(into, w, digits, 0)
+    end if
+    for at in usize(0)..<integers do
+        figure: u8 = if at < figures.count then figures.digits[at] else 0 end if
+        try put_digit(into, w, digits, figure)
+        right: usize = integers - 1 - at
+        if ready.primary > 0 and right >= ready.primary
+          and (right - ready.primary) % ready.secondary == 0
+          and integers >= ready.primary + ready.grouping then
+            try put(into, w, text.bytes(held.group))
+        end if
+    end for
+    leading: usize = if figures.point < 0 then usize(0 - figures.point)
+                     else 0 end if
+    held_after: usize = if figures.count > integers then
+                            figures.count - integers
+                        else 0 end if
+    mut count: usize = leading + held_after
+    if count < ready.places then count = ready.places end if
+    return when count == 0
+    try put(into, w, text.bytes(held.decimal))
+    for at in usize(0)..<count do
+        figure: u8 = if at >= leading and at - leading < held_after then
+                         figures.digits[integers + at - leading]
+                     else 0 end if
+        try put_digit(into, w, digits, figure)
+    end for
+end put_figures
+
+--  Put a prepared number whole: the pattern's text before it, `zeros` of
+--  the locale's zeros, its digits or its infinity or NaN, a scientific
+--  number's exponent, and the pattern's text after it.
+put_number: (inout into: text.builder, inout w: writing_value,
+             held: conventions, ready: prepared_value, sign: u8, zeros: usize)
+            -> none ! mem.out_of_memory =
+    try put_affix(into, w, held, ready.pattern, false, sign)
+    digits: []u8 = text.bytes(held.digits)
+    mut left: usize = zeros
+    while left > 0 do
+        try put_digit(into, w, digits, 0)
+        dec left
+    end while
+    if ready.figures.special == 1 then
+        try put(into, w, text.bytes(held.infinity))
+    elsif ready.figures.special == 2 then
+        try put(into, w, text.bytes(held.nan))
+    else
+        try put_figures(into, w, held, ready)
+    end if
+    if ready.scientific and ready.figures.special == 0 then
+        try put(into, w, text.bytes(held.exponent))
+        if ready.exponent < 0 then
+            try put(into, w, text.bytes(held.minus))
+        end if
+        mut power: digits_value = (digits: zeroed, count: 0, point: 0,
+                                   negative: false, special: 0)
+        mut power_left: u32 = if ready.exponent < 0 then u32(0 - ready.exponent)
+                              else u32(ready.exponent) end if
+        mut length: usize = 1
+        mut scan: u32 = power_left / 10
+        while scan > 0 do
+            inc length
+            scan /= 10
+        end while
+        power.count = length
+        power.point = i32(length)
+        mut at: usize = length
+        while at > 0 do
+            dec at
+            power.digits[at] = u8(power_left % 10)
+            power_left /= 10
+        end while
+        exponent: prepared_value = (figures: power, pattern: "0", places: 0,
+                                    primary: 0, secondary: 0, grouping: 1,
+                                    scientific: false, exponent: 0)
+        try put_figures(into, w, held, exponent)
+    end if
+    try put_affix(into, w, held, ready.pattern, true, sign)
+end put_number
+
+--  Write `value`, with a placeholder's `e` and `+`, and zeros after its
+--  sign to `width` scalars when `width` is not zero; whole or not at all.
+written: (inout into: text.builder, value: number_value, scientific: bool,
+          plus: bool, width: usize) -> none ! mem.out_of_memory =
+    held: conventions = value.using.conventions()
+    ready: prepared_value = prepared(value, held, scientific)
+    sign: u8 = if ready.figures.special == 2 then no_sign
+               elsif ready.figures.negative then minus_sign
+               elsif plus then plus_sign
+               else no_sign end if
+    mut zeros: usize = 0
+    if width > 0 and ready.figures.special == 0 then
+        mut count: writing_value = (counting: true, scalars: 0)
+        try put_number(into, count, held, ready, sign, 0)
+        if count.scalars < width then zeros = width - count.scalars end if
+    end if
+    start: usize = text.length(into)
+    undo text.truncate(into, start)
+    mut w: writing_value = (counting: false, scalars: 0)
+    try put_number(into, w, held, ready, sign, zeros)
+end written
+
+--- Append `value` as its locale writes it, whole or, on
+--- `mem.out_of_memory`, not at all.
+public append: (inout into: text.builder, value: number)
+               -> none ! mem.out_of_memory =
+    try written(into, value, false, false, 0)
+end append
+
+--- The plural category of `value` as `append` writes it, which chooses
+--- the word that counts it: in English, `one` for "1" and `other` for
+--- "1.0", "0" and "2".  A compact number's category is that of the digits
+--- before its pattern.
+public plural: (value: number) -> (category: plural_category) =
+    held: conventions = value.using.conventions()
+    ready: prepared_value = prepared(value, held, false)
+    category = category_of(held.plural_rules,
+                           operands_of(ready.figures, ready.places))
+end plural
+
+--  Fill a placeholder: its precision fixes the places, `e` or `E` writes
+--  the number in scientific notation, `+` gives a number that is not
+--  negative the locale's plus sign, and `0` pads with the locale's zeros
+--  after the sign to the width.
+append_number_value: (self: ptr number_value, inout into: text.builder)
+                     -> none ! mem.out_of_memory =
+    spec: text.format_spec = text.placeholder(into)
+    text.mark_number(into)
+    mut value: number_value = self.val
+    if spec.precise then
+        value.pinned = true
+        value.places = spec.precision
+    end if
+    scientific: bool = spec.kind == u8('e') or spec.kind == u8('E')
+    width: usize = if spec.zero then spec.width else 0 end if
+    try written(into, value, scientific, spec.plus, width)
+end append_number_value
+
+number_value is text.formattable (append: append_number_value)

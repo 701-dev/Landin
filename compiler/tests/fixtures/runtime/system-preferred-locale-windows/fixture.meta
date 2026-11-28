@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: on Windows the locale the user prefers is the user's default locale name, a BCP 47 identifier of a letter and then letters, digits and hyphens, and a store too short for it is refused with mem.out_of_memory
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0940, 1030
+targets: windows-x86-64, windows-arm64

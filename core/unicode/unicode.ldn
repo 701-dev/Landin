@@ -7,11 +7,12 @@
 --
 --  A routine that writes text appends it to a caller's `text.utf8_builder`
 --  whole or not at all: on `mem.out_of_memory` the builder holds what it
---  held before the call.  Nothing is allocated, and nothing depends on a
---  locale: case mapping is Unicode's default, which is right for every
---  language but Turkish, Azerbaijani and Lithuanian, whose rules wait for
---  a locale value.  A routine that takes a position into text takes a
---  scalar's start, as `text.step` gives one.
+--  held before the call.  Nothing is allocated.  Case mapping, folding
+--  and caseless comparison are Unicode's default, which is right for
+--  every language but Turkish, Azerbaijani and Lithuanian; the routines
+--  whose names end in `_in` take a `core/locale` locale and follow those
+--  three languages' rules for it (D3258).  A routine that takes a
+--  position into text takes a scalar's start, as `text.step` gives one.
 --
 --  The `unicode-*` runtime fixtures check every table against the
 --  database and every algorithm against Unicode's conformance files, on
