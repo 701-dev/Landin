@@ -135,6 +135,24 @@ is_odd_integer: (v: f64) -> (yes: bool) =
     yes = floor_f64(v) == v and abs_f64(v) < 0x1.0p53 and floor_f64(v * 0.5) * 2.0 <> v
 end is_odd_integer
 
+--  (x/2)^v and log(x/2) for x > 0: x/2 itself is not exact at the
+--  bottom of the subnormal range, where 2^-1074/2 rounds to zero.
+half_power: (x: f64, v: f64) -> (result: f64) =
+    if x >= 0x1.0p-1021 then
+        result = pow_f64(x * 0.5, v)
+    else
+        result = pow_f64(x, v) * pow_f64(0.5, v)
+    end if
+end half_power
+
+half_log: (x: f64) -> (result: f64) =
+    if x >= 0x1.0p-1021 then
+        result = log_f64(x * 0.5)
+    else
+        result = log_f64(x) - 6.93147180559945286227e-01
+    end if
+end half_log
+
 --  Γ(v + 1) for 0 <= v < 171, as vΓ(v): v + 1 itself is rounded, and
 --  Γ would multiply that error by vψ(v + 1).
 gamma_plus_one: (v: f64) -> (result: f64) =
@@ -146,7 +164,7 @@ end gamma_plus_one
 power_over_gamma: (v: f64, x: f64) -> (value: f64, power: i32) =
     power = 0
     if v < bessel_most_factorial then
-        value = pow_f64(x * 0.5, v) / gamma_plus_one(v)
+        value = half_power(x, v) / gamma_plus_one(v)
     elsif v < 100000.0 and x < 320.0 then
         --  (x/2)^w/Γ(w+1), w = v - m in [160, 171), times the m factors
         --  (x/2)/(w + j), each below 1: exp and log_gamma of v would lose
@@ -154,13 +172,12 @@ power_over_gamma: (v: f64, x: f64) -> (value: f64, power: i32) =
         --  neither overflows.
         m := floor_f64(v) - 160.0
         w := v - m
-        half := x * 0.5
-        root := pow_f64(half, w * 0.5)
+        root := half_power(x, w * 0.5)
         mut r: f64 = (root / gamma_plus_one(w)) * root
         mut p: i32 = 0
         mut j: f64 = 1.0
         while j <= m and r <> 0.0 and p > -2000 do
-            r = r * (half / (w + j))
+            r = r * (x / (2.0 * (w + j)))
             if r < 0x1.0p-500 then
                 r = r * 0x1.0p500
                 p = p - 500
@@ -170,7 +187,7 @@ power_over_gamma: (v: f64, x: f64) -> (value: f64, power: i32) =
         value = if p > -2000 then r else 0.0 end if
         power = p
     else
-        value = exp_f64(v * log_f64(x * 0.5) - (log_gamma_f64(v) + log_f64(v)))
+        value = exp_f64(v * half_log(x) - (log_gamma_f64(v) + log_f64(v)))
     end if
 end power_over_gamma
 
@@ -201,8 +218,8 @@ end small_series
 small_series_y: (v: f64, x: f64, j: f64, cotangent: f64) -> (y: f64, scale: f64) =
     scale = 1.0
     mut prefix: f64 = 0.0
-    half_log := log_f64(x * 0.5)
-    if v >= bessel_most_factorial or bessel_log_largest / v < abs_f64(half_log) then
+    half_log := half_log(x)
+    if v >= bessel_most_factorial then
         mut p: f64 = log_gamma_f64(v) - log_f64(pi) - v * half_log
         if p > bessel_log_largest then
             p = p - log_f64(bessel_largest / 4.0)
@@ -214,14 +231,19 @@ small_series_y: (v: f64, x: f64, j: f64, cotangent: f64) -> (y: f64, scale: f64)
         end if
         prefix = -exp_f64(p)
     else
-        mut g: f64 = gamma_f64(v)
-        --  (x/2)^v, as two halves so that neither underflows first.
-        half := pow_f64(x * 0.5, v * 0.5)
-        if bessel_largest * half < g / half then
-            scale = scale / g
-            g = 1.0
+        --  Γ(v)/(π (x/2)^v), (x/2)^v as the square of its half power,
+        --  and scaled by 2^-600 where it would overflow: Y may still be
+        --  finite once reflected.
+        half := half_power(x, v * 0.5)
+        (fraction: fh, power: ph) := split_f64(half)
+        q := gamma_f64(v) / pi / fh / fh
+        p := -2 * ph
+        if p > 900 then
+            scale = 0x1.0p-600
+            prefix = -scale_f64(q, p - 600)
+        else
+            prefix = -scale_f64(q, p)
         end if
-        prefix = -((g / half) / half) / pi
     end if
     mult := -(x * 0.5) * (x * 0.5)
     mut term: f64 = 1.0
@@ -240,15 +262,15 @@ end small_series_y
 small_y_integer: (n: f64, x: f64) -> (y: f64, scale: f64) =
     scale = 1.0
     if n == 0.0 then
-        y = (2.0 / pi) * (log_f64(x * 0.5) + bessel_euler)
+        y = (2.0 / pi) * (half_log(x) + bessel_euler)
     elsif n == 1.0 then
-        y = (x / pi) * log_f64(x * 0.5) - 2.0 / (pi * x)
+        y = (x / pi) * half_log(x) - 2.0 / (pi * x)
             - (x / (2.0 * pi)) * (1.0 - 2.0 * bessel_euler)
     elsif n == 2.0 then
-        y = (x * x) / (4.0 * pi) * log_f64(x * 0.5) - 4.0 / (pi * x * x)
+        y = (x * x) / (4.0 * pi) * half_log(x) - 4.0 / (pi * x * x)
             - ((x * x) / (8.0 * pi)) * (1.5 - 2.0 * bessel_euler)
     else
-        p := pow_f64(x * 0.5, n)
+        p := half_power(x, n)
         mut r: f64 = 0.0
         if n - 1.0 <= bessel_most_factorial then
             r = -gamma_f64(n) / pi
@@ -289,8 +311,8 @@ temme_jy: (u: f64, x: f64) -> (y: f64, y1: f64) =
     minus := g2 + u * g1
     (sine: spv, cosine: _) := sin_cos_pi(u)
     (sine: spv2, cosine: _) := sin_cos_pi(u * 0.5)
-    xp := pow_f64(x * 0.5, u)
-    a := log_f64(x * 0.5)
+    xp := half_power(x, u)
+    a := half_log(x)
     sigma := -a * u
     (cosh: ch, sinh_over: d) := temme_hyperbolic(sigma, xp)
     e: f64 = if abs_f64(u) < bessel_epsilon then u * pi * pi * 0.5 else 2.0 * spv2 * spv2 / u end if
@@ -723,8 +745,8 @@ temme_ik: (u: f64, x: f64) -> (k0: f64, k1: f64) =
     (even: g2, odd: g1) := temme_gammas(u)
     plus := g2 - u * g1
     minus := g2 + u * g1
-    a := log_f64(x * 0.5)
-    b := pow_f64(x * 0.5, u)
+    a := half_log(x)
+    b := half_power(x, u)
     sigma := -a * u
     (cosh: ch, sinh_over: d) := temme_hyperbolic(sigma, b)
     --  Γ(1+u) = 1/plus and Γ(1-u) = 1/minus.

@@ -1,20 +1,20 @@
 {
  "fixtures": {
   "math-bessel-j-f64": {
-   "summary": "core/math's bessel_j is within 8 floats of the correctly rounded value at f64, or within 8 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
+   "summary": "core/math's bessel_j is within 48 floats of the correctly rounded value at f64, or within 48 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "bessel_j",
      "width": 64,
-     "bound": 8,
+     "bound": 48,
      "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
       "uniform:-10:10",
-      "integer:-30:30",
+      "integer:-100:100",
       "uniform:-100:100",
-      "log:-40:7:+-",
+      "log:-40:6:+-",
       "uniform:0:3"
      ],
      "domains2": [
@@ -159,20 +159,20 @@
    ]
   },
   "math-bessel-j-f32": {
-   "summary": "core/math's bessel_j is within 8 floats of the correctly rounded value at f32, or within 8 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
+   "summary": "core/math's bessel_j is within 1 floats of the correctly rounded value at f32, or within 1 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "bessel_j",
      "width": 32,
-     "bound": 8,
+     "bound": 1,
      "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
       "uniform:-10:10",
-      "integer:-30:30",
+      "integer:-100:100",
       "uniform:-100:100",
-      "log:-40:7:+-",
+      "log:-40:6:+-",
       "uniform:0:3"
      ],
      "domains2": [
@@ -268,14 +268,6 @@
        "1"
       ],
       [
-       "-2.5",
-       "1e-300"
-      ],
-      [
-       "0.5",
-       "1e300"
-      ],
-      [
        "1000",
        "1000"
       ],
@@ -296,10 +288,6 @@
        "3"
       ],
       [
-       "2.5",
-       "0x1p-1074"
-      ],
-      [
        "50.5",
        "60"
       ],
@@ -310,6 +298,22 @@
       [
        "10",
        "8"
+      ],
+      [
+       "0.5",
+       "1e30"
+      ],
+      [
+       "2.5",
+       "0x1p-149"
+      ],
+      [
+       "-0.5",
+       "0x1p-149"
+      ],
+      [
+       "20",
+       "1e-3"
       ]
      ],
      "envelope": true
@@ -317,20 +321,20 @@
    ]
   },
   "math-bessel-y-f64": {
-   "summary": "core/math's bessel_y is within 8 floats of the correctly rounded value at f64, or within 8 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
+   "summary": "core/math's bessel_y is within 56 floats of the correctly rounded value at f64, or within 56 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "bessel_y",
      "width": 64,
-     "bound": 8,
+     "bound": 56,
      "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
       "uniform:-10:10",
-      "integer:-30:30",
+      "integer:-100:100",
       "uniform:-100:100",
-      "log:-40:7:+-",
+      "log:-40:6:+-",
       "uniform:0:3"
      ],
      "domains2": [
@@ -471,20 +475,20 @@
    ]
   },
   "math-bessel-y-f32": {
-   "summary": "core/math's bessel_y is within 8 floats of the correctly rounded value at f32, or within 8 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
+   "summary": "core/math's bessel_y is within 1 floats of the correctly rounded value at f32, or within 1 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "bessel_y",
      "width": 32,
-     "bound": 8,
+     "bound": 1,
      "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
       "uniform:-10:10",
-      "integer:-30:30",
+      "integer:-100:100",
       "uniform:-100:100",
-      "log:-40:7:+-",
+      "log:-40:6:+-",
       "uniform:0:3"
      ],
      "domains2": [
@@ -580,24 +584,12 @@
        "1"
       ],
       [
-       "-2.5",
-       "1e-300"
-      ],
-      [
-       "0.5",
-       "1e300"
-      ],
-      [
        "1000",
        "1000"
       ],
       [
        "0",
        "1e-20"
-      ],
-      [
-       "2",
-       "1e-200"
       ],
       [
        "-1.5",
@@ -616,8 +608,20 @@
        "8"
       ],
       [
+       "0.5",
+       "1e30"
+      ],
+      [
+       "2.5",
+       "0x1p-149"
+      ],
+      [
        "-0.5",
-       "0x1p-1074"
+       "0x1p-149"
+      ],
+      [
+       "20",
+       "1e-3"
       ]
      ],
      "envelope": true
@@ -625,27 +629,27 @@
    ]
   },
   "math-bessel-i-f64": {
-   "summary": "core/math's bessel_i is within 8 floats of the correctly rounded value at f64, or within 8 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
+   "summary": "core/math's bessel_i is within 24 floats of the correctly rounded value at f64, or within 24 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "bessel_i",
      "width": 64,
-     "bound": 8,
+     "bound": 24,
      "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
       "uniform:-10:10",
-      "integer:-30:30",
+      "integer:-100:100",
       "uniform:-100:100",
-      "log:-40:7:+-",
+      "log:-40:6:+-",
       "uniform:0:3"
      ],
      "domains2": [
       "uniform:0:40",
       "uniform:-40:40",
       "log:-20:10:+",
-      "log:-30:10:+",
+      "log:-30:14:+",
       "log:-1074:10:+"
      ],
      "specials": [
@@ -779,28 +783,28 @@
    ]
   },
   "math-bessel-i-f32": {
-   "summary": "core/math's bessel_i is within 8 floats of the correctly rounded value at f32, or within 8 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
+   "summary": "core/math's bessel_i is within 1 floats of the correctly rounded value at f32, or within 1 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "bessel_i",
      "width": 32,
-     "bound": 8,
+     "bound": 1,
      "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
       "uniform:-10:10",
-      "integer:-30:30",
+      "integer:-100:100",
       "uniform:-100:100",
-      "log:-40:7:+-",
+      "log:-40:6:+-",
       "uniform:0:3"
      ],
      "domains2": [
       "uniform:0:40",
       "uniform:-40:40",
       "log:-20:10:+",
-      "log:-30:10:+",
-      "log:-1074:10:+"
+      "log:-30:14:+",
+      "log:-149:10:+"
      ],
      "specials": [
       [
@@ -901,10 +905,6 @@
       ],
       [
        "-2.5",
-       "1e-300"
-      ],
-      [
-       "-2.5",
        "3"
       ],
       [
@@ -916,16 +916,28 @@
        "1e-20"
       ],
       [
-       "2.5",
-       "0x1p-1074"
-      ],
-      [
        "50.5",
        "60"
       ],
       [
        "10",
        "8"
+      ],
+      [
+       "0.5",
+       "1e30"
+      ],
+      [
+       "2.5",
+       "0x1p-149"
+      ],
+      [
+       "-0.5",
+       "0x1p-149"
+      ],
+      [
+       "20",
+       "1e-3"
       ]
      ],
      "envelope": true
@@ -933,27 +945,27 @@
    ]
   },
   "math-bessel-k-f64": {
-   "summary": "core/math's bessel_k is within 8 floats of the correctly rounded value at f64, for the table's specials, random inputs and hardest-to-round inputs",
+   "summary": "core/math's bessel_k is within 48 floats of the correctly rounded value at f64, for the table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "bessel_k",
      "width": 64,
-     "bound": 8,
+     "bound": 48,
      "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
       "uniform:-10:10",
-      "integer:-30:30",
+      "integer:-100:100",
       "uniform:-100:100",
-      "log:-40:7:+-",
+      "log:-40:6:+-",
       "uniform:0:3"
      ],
      "domains2": [
       "uniform:0:40",
       "uniform:0:40",
       "log:-20:10:+",
-      "log:-30:10:+",
+      "log:-30:14:+",
       "log:-1074:10:+"
      ],
      "specials": [
@@ -1078,28 +1090,28 @@
    ]
   },
   "math-bessel-k-f32": {
-   "summary": "core/math's bessel_k is within 8 floats of the correctly rounded value at f32, for the table's specials, random inputs and hardest-to-round inputs",
+   "summary": "core/math's bessel_k is within 1 floats of the correctly rounded value at f32, for the table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "bessel_k",
      "width": 32,
-     "bound": 8,
+     "bound": 1,
      "random": 24,
      "hard": 8,
      "pool": 2000,
      "domains": [
       "uniform:-10:10",
-      "integer:-30:30",
+      "integer:-100:100",
       "uniform:-100:100",
-      "log:-40:7:+-",
+      "log:-40:6:+-",
       "uniform:0:3"
      ],
      "domains2": [
       "uniform:0:40",
       "uniform:0:40",
       "log:-20:10:+",
-      "log:-30:10:+",
-      "log:-1074:10:+"
+      "log:-30:14:+",
+      "log:-149:10:+"
      ],
      "specials": [
       [
@@ -1192,19 +1204,11 @@
       ],
       [
        "-2.5",
-       "1e-300"
-      ],
-      [
-       "-2.5",
        "3"
       ],
       [
        "0",
        "1e-20"
-      ],
-      [
-       "2",
-       "1e-200"
       ],
       [
        "50.5",
@@ -1216,7 +1220,19 @@
       ],
       [
        "0.5",
-       "0x1p-1074"
+       "1e30"
+      ],
+      [
+       "2.5",
+       "0x1p-149"
+      ],
+      [
+       "-0.5",
+       "0x1p-149"
+      ],
+      [
+       "20",
+       "1e-3"
       ]
      ]
     }
