@@ -25,6 +25,7 @@ class AgentHook(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.settings = Path(temporary.name) / "home" / "settings.json"
         self.entry = agent_hook.recipe_hook()
+        self.current = agent_hook.recipe_commands(agent_hook.recipe_hooks())
 
     def run_main(self, *arguments):
         said = io.StringIO()
@@ -47,15 +48,20 @@ class AgentHook(unittest.TestCase):
             "hooks": {"Stop": [{"matcher": "", "hooks": [other]}],
                       "SessionStart": [{"matcher": "", "hooks": [
                           other, {"type": "command", "command": OLDER}]}]}}))
-        self.assertEqual(agent_hook.state(self.settings, self.entry["command"]), "older")
+        self.assertEqual(agent_hook.state(self.settings, self.current), "older")
         status, said = self.run_main("--install")
         self.assertEqual(status, 0, said)
         value = json.loads(self.settings.read_text())
         self.assertEqual(value["theme"], "dark")
         self.assertEqual(value["hooks"]["Stop"][0]["hooks"], [other])
+        recipe = agent_hook.recipe_hooks()
         commands = [hook["command"] for group in value["hooks"]["SessionStart"]
                     for hook in group["hooks"]]
-        self.assertEqual(commands, ["echo other", self.entry["command"]])
+        self.assertEqual(commands, ["echo other"] + [
+            hook["command"] for group in recipe["SessionStart"] for hook in group["hooks"]])
+        self.assertEqual([group["matcher"] for group in value["hooks"]["PreToolUse"]],
+                         ["Bash"])
+        self.assertEqual(agent_hook.state(self.settings, self.current), "current")
         #  Installing again changes nothing.
         before = self.settings.read_text()
         self.assertEqual(self.run_main("--install")[0], 0)
@@ -104,6 +110,27 @@ class AgentHook(unittest.TestCase):
         self.assertNotIn("none     %s" % clone, said)
         self.assertIn("of the 2 worktree(s)", said)
         self.assertIn("not in other clones", said)
+
+    def test_the_recipe_gives_the_reopen_hooks_where_work_can_be_lost(self):
+        hooks = agent_hook.recipe_hooks()
+        matchers = [group["matcher"] for group in hooks["SessionStart"]]
+        #  The environment for every session, the reopen note only where a
+        #  new process continues a conversation: not startup, clear or
+        #  compact, which have nothing to have lost or keep the process.
+        self.assertEqual(matchers, ["", "resume|fork"])
+        self.assertIn("session_hook.py", hooks["SessionStart"][1]["hooks"][0]["command"])
+        self.assertEqual([group["matcher"] for group in hooks["PreToolUse"]], ["Bash"])
+
+    def test_a_copy_without_the_reopen_hooks_is_older(self):
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text(json.dumps({"hooks": {"SessionStart": [
+            {"matcher": "", "hooks": [{"type": "command",
+                                       "command": self.entry["command"]}]}]}}))
+        status, said = self.run_main("--check")
+        self.assertEqual(status, 1, said)
+        self.assertIn("older    %s" % self.settings, said)
+        self.assertEqual(self.run_main("--install")[0], 0)
+        self.assertEqual(agent_hook.state(self.settings, self.current), "current")
 
     def test_a_file_that_is_not_settings_is_left_as_it_is(self):
         self.settings.parent.mkdir(parents=True)
