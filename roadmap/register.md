@@ -80,7 +80,7 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-411 — Does a C program on Windows get a way to establish the argument root?](questions/Q-411.md) | D2269 stands, no initializer on Windows, and `abi/r440-native-renamed-main` names no Windows target. | nothing; a Windows arm of the fixture would follow option 2. |
-| [Q-482 — May `core/encoding` carry tables generated from the WHATWG's indexes?](questions/Q-482.md) | the notice is kept with the source, in `core/encoding/LICENSE.whatwg` and each generated table's header, and `LICENSE` names it among the third-party material without changing its promise, as for Unicode's tables. | nothing in the code; the wording of `LICENSE`, and whether a release may name `core/encoding`. |
+| [Q-483 — May `core/encoding` find an encoding by the Encoding Standard's labels?](questions/Q-483.md) | labels are left out: `core/encoding/labels` and its fixture were removed, and a program names its scheme. | whether `core/encoding/labels` returns; nothing else. |
 
 Answered:
 
@@ -154,3 +154,4 @@ Answered:
 - [Q-364 — How long does the selection run in shadow mode before R22.37 applies it?](questions/Q-364.md)
 - [Q-410 — Which item tailors case for Turkish, Azerbaijani and Lithuanian?](questions/Q-410.md)
 - [Q-471 — Does R16 get an item for the inliner's weights, taking SR-1654 and SR-1739?](questions/Q-471.md)
+- [Q-482 — May `core/encoding` carry tables generated from the WHATWG's indexes?](questions/Q-482.md)

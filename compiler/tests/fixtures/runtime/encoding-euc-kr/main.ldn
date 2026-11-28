@@ -13,14 +13,14 @@ import core/text
 --  emulator's session; a hosted target walks them all.
 fixed if compiler.os == freestanding then
     stride_1: u32 = 61
-    expected_1: u32 = 0xc2000f21
+    expected_1: u32 = 0xa25d9a4c
     stride_2: u32 = 4099
-    expected_2: u32 = 0xbca44f1f
+    expected_2: u32 = 0x24bbe2af
 else
     stride_1: u32 = 1
-    expected_1: u32 = 0xed533be8
+    expected_1: u32 = 0x74b84438
     stride_2: u32 = 1
-    expected_2: u32 = 0xc6f2b4c2
+    expected_2: u32 = 0xddcabf40
 end if
 
 --  FNV-1a, 32 bits: fold one byte into the digest.

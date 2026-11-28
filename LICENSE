@@ -34,9 +34,14 @@ notices when copying the corresponding material:
     Database: Unicode License V3; notice in core/unicode/LICENSE.unicode,
     named in the header of core/unicode/tables.ldn.
   * The tables of core/encoding and its submodules chinese, japanese and
-    korean, generated from the indexes of the WHATWG Encoding Standard:
-    BSD 3-Clause License; notice in core/encoding/LICENSE.whatwg, named
-    in the header of each generated tables.ldn.
+    korean, generated from ICU's mapping tables and Unicode's ISO 8859-16
+    table: Unicode License V3; notice in core/encoding/LICENSE.unicode,
+    named in the header of each generated tables.ldn.
+  * The decoder cases of the encoding-gb18030 and encoding-iso-2022-jp
+    runtime fixtures, taken from the web-platform-tests: BSD 3-Clause
+    License; notice in each fixture's NOTICE under
+    compiler/tests/fixtures/runtime/. They are tests, linked into no
+    program.
   * The test programs of the dense-blas-* runtime fixtures, translated
     from the reference BLAS's BLAS/TESTING of Reference-LAPACK 3.12.1:
     LAPACK's modified BSD licence; notice in each fixture's NOTICE under

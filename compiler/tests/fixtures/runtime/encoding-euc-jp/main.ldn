@@ -22,7 +22,7 @@ else
     stride_1: u32 = 1
     expected_1: u32 = 0xf6d13677
     stride_2: u32 = 1
-    expected_2: u32 = 0xaffe1eb3
+    expected_2: u32 = 0x25b9185a
     stride_3: u32 = 1
     expected_3: u32 = 0x47a30355
 end if

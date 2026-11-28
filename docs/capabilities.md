@@ -1042,7 +1042,7 @@ injector as arguments, as providers.
   not fit Cortex-M0's 32 KiB profile. Scripts, line breaking, collation
   and locale-tailored case are not covered.
 - **Character encodings.** `core/encoding` converts between `utf8` and
-  the 40 encodings of the WHATWG Encoding Standard, as a browser does:
+  the 40 encodings the WHATWG Encoding Standard names, by its algorithms:
   UTF-8, UTF-16BE and UTF-16LE, the 28 single-byte encodings, GBK,
   gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR, replacement and
   x-user-defined. A decoder takes its input in pieces cut anywhere and
@@ -1050,16 +1050,19 @@ injector as arguments, as providers.
   an encoder either writes a scalar the encoding cannot hold as an HTML
   numeric character reference or refuses it. Each encoding is a value,
   and the Chinese, Japanese and Korean ones are submodules, so a program
-  carries only the tables of the encodings it names;
-  `core/encoding/labels` finds one by any of the standard's 228 labels
-  and carries them all. The module also converts between `utf8` and
+  carries only the tables of the encodings it names; a program names its
+  encoding, since nothing finds one by a label. The module also converts between `utf8` and
   `utf16`, the language's UTF-16 text, and a program can make an
   encoding of its own from its own steps. It is written in Landin and
   allocates nothing: every call writes whole or not at all. The tables
-  are generated from the standard's indexes at a pinned commit, and
-  every two-byte input and every scalar of each encoding is checked
-  against an independent reading of the standard's algorithms, with the
-  web-platform-tests' ISO-2022-JP and gb18030 decoder cases. Firmware
+  are generated from ICU's mapping tables and Unicode's ISO 8859-16
+  table, so Big5, EUC-KR, EUC-JP's JIS X 0212, KOI8-U, windows-874,
+  windows-1253, windows-1255, windows-1256 and windows-1257 map some byte
+  sequences otherwise than the standard, each of them listed; every
+  two-byte input and every scalar of each encoding is checked against an
+  independent reading of the standard's algorithms with those
+  differences, and the web-platform-tests' ISO-2022-JP and gb18030
+  decoder cases pass. Firmware
   runs UTF-8, UTF-16 and the single-byte encodings on Cortex-M0; the
   Chinese, Japanese and Korean tables are tens of kilobytes each.
 - **Regular expressions.** `core/regex` compiles a pattern when the

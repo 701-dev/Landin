@@ -13,14 +13,14 @@ import core/text
 --  emulator's session; a hosted target walks them all.
 fixed if compiler.os == freestanding then
     stride_1: u32 = 7
-    expected_1: u32 = 0xab3f2349
+    expected_1: u32 = 0x007d15de
     stride_2: u32 = 997
     expected_2: u32 = 0x1f2ad49a
 else
     stride_1: u32 = 1
-    expected_1: u32 = 0x729f48d4
+    expected_1: u32 = 0x14c3a0e2
     stride_2: u32 = 1
-    expected_2: u32 = 0xccbe29fb
+    expected_2: u32 = 0x6da1bb46
 end if
 
 schemes: [28]encoding.scheme = [

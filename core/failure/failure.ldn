@@ -35,7 +35,7 @@ public reason: type = mem.out_of_bounds | mem.empty | mem.not_empty
     | cache.bad_line
     | line.unsupported_rate | line.unsupported_format
     | big.not_invertible | big.not_finite | bits.invalid_varint
-    | encoding.malformed | encoding.unmappable | encoding.unknown_label
+    | encoding.malformed | encoding.unmappable
 
 --- A short English phrase for a library failure, in lower case with no
 --- final stop, so that it reads after a subject and a colon as
@@ -82,6 +82,5 @@ public words: (problem: reason) -> (phrase: []u8) =
         bits.invalid_varint: "invalid variable-length integer"
         encoding.malformed: "not valid in its encoding"
         encoding.unmappable: "character not in the encoding"
-        encoding.unknown_label: "unknown encoding label"
     end match
 end words

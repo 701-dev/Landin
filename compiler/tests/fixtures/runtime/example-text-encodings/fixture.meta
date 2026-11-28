@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: text in other encodings by core/encoding: pages a label names decoded to UTF-8, text encoded in ISO-2022-JP, and what windows-1252 cannot hold refused or written as references, printed
+summary: text in other encodings by core/encoding: pages in windows-1252 and Shift_JIS decoded to UTF-8, text encoded in ISO-2022-JP, and what windows-1252 cannot hold refused or written as references, printed
 program: main.ldn
 root: ../../../../..
 run_expect: output.txt

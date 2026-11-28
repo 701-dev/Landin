@@ -4597,15 +4597,20 @@ the buffer conventions.
 Exit evidence: the WHATWG test data pass on every target the namespace
 admits.
 
-Done: `core/encoding` converts between `utf8` and the Encoding Standard's
-40 encodings, each a `scheme` value whose steps are function values, so
-an image links only the tables of the encodings it names; the Chinese,
-Japanese and Korean ones are the submodules `chinese`, `japanese` and
-`korean`, and `labels.find` reads the standard's 228 labels (D3236).
-`scripts/encoding_tables.py` writes the tables from the whatwg/encoding
-indexes at a pinned commit, as byte literals of 16-bit entries, an
-encoder searching pointers ordered through the decoder's table (D3237).
-A decoder or encoder is a value each piece of input continues, every call
+Done: `core/encoding` converts between `utf8` and the 40 encodings the
+Encoding Standard names, by its algorithms, each a `scheme` value whose
+steps are function values, so an image links only the tables of the
+encodings it names; the Chinese, Japanese and Korean ones are the
+submodules `chinese`, `japanese` and `korean` (D3236). Per Q-482's
+answer the mappings are ICU's tables and Unicode's ISO 8859-16, not the
+standard's indexes: Big5, EUC-KR, EUC-JP's JIS X 0212, KOI8-U,
+windows-874, windows-1253, windows-1255, windows-1256 and windows-1257
+map some sequences otherwise, each listed in
+`scripts/encoding_differences.json` and expected by the fixtures, and
+labels are left out pending Q-483 (D3241). `scripts/encoding_tables.py`
+lays the tables out as byte literals of 16-bit entries, an encoder
+searching pointers ordered through the decoder's table (D3237). A
+decoder or encoder is a value each piece of input continues, every call
 whole or not at all, replacing or refusing malformed bytes and
 referencing or refusing unmappable scalars (D3238); UTF-8's and UTF-16's
 decoders drop one byte order mark and UTF-16 has encoders (D3239). The
@@ -4614,17 +4619,16 @@ language gains `utf16(units)`, `[]u16(text)` and
 `utf16` to and from `utf8` (D3240). The `encoding-*` fixtures decode every
 two-byte input, gb18030's every four-byte sequence and EUC-JP's every
 three-byte one, and encode every scalar, against
-`scripts/encoding_oracle.py`, which follows the standard's algorithms and
-passes the web-platform-tests' ISO-2022-JP and gb18030 decoder cases, which
-the fixtures run too. They pass on every hosted target; firmware runs
-UTF-8, UTF-16 and the single-byte encodings with strides on Cortex-M0,
-RV32 and Xtensa, the `library-shared-encoding` probe being 9,076 bytes at
-`size/auto`, while the Chinese, Japanese and Korean images, 48,884 bytes
-for Shift_JIS to 112,592 for gb18030, run whole on the M7 lane and on
-Xtensa's emulator memory, as the corpus records. Q-482 asks whether the WHATWG's BSD notice lets the
-tables into `core/*`; `SR-2258` and `SR-2259` record two refusals met
-writing the module and `SR-2260` a run that waited for a slot to find it
-could not start.
+`scripts/encoding_oracle.py`, which runs the standard's algorithms over
+its indexes with the differences and passes the web-platform-tests'
+ISO-2022-JP and gb18030 decoder cases, which the fixtures run too. They
+pass on every hosted target; firmware runs UTF-8, UTF-16 and the
+single-byte encodings with strides on Cortex-M0, RV32 and Xtensa, the
+`library-shared-encoding` probe being 9,076 bytes at `size/auto`, while
+the Chinese, Japanese and Korean images, too large for 32 KiB, run whole
+on the M7 lane and on Xtensa's emulator memory, as the corpus records.
+`SR-2258` and `SR-2259` record two refusals met writing the module and
+`SR-2260` a run that waited for a slot to find it could not start.
 
 ### R22.41 — Bits and byte order
 

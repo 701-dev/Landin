@@ -69,7 +69,6 @@ fixed if compiler.os <> windows then
             bits.invalid_varint: failure.words(bits.invalid_varint)
             encoding.malformed: failure.words(encoding.malformed)
             encoding.unmappable: failure.words(encoding.unmappable)
-            encoding.unknown_label: failure.words(encoding.unknown_label)
             _ (rest): posix.words(rest)
         end match
     end words

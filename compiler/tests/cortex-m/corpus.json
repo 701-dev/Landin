@@ -3019,42 +3019,37 @@
     "runtime/encoding-big5": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "It reads Big5's decoding index and its encoder's order: the image is 79,488 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 46,720, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "It reads Big5's decoding index and its encoder's order: the image is 81,404 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 48,636, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/encoding-contracts": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "It reads Shift_JIS's, gb18030's and ISO-2022-JP's tables beside each other: the image is 166,028 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 133,260, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "It reads Shift_JIS's, gb18030's and ISO-2022-JP's tables beside each other: the image is 166,044 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 133,276, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/encoding-euc-jp": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "It reads the JIS X 0208 and JIS X 0212 decoding indexes and JIS X 0208's encoder order: the image is 61,700 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 28,932, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "It reads the JIS X 0208 and JIS X 0212 decoding indexes and JIS X 0208's encoder order: the image is 62,740 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 29,972, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/encoding-euc-kr": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "It reads EUC-KR's decoding index and its encoder's order: the image is 91,136 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 58,368, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "It reads EUC-KR's decoding index and its encoder's order: the image is 91,892 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 59,124, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/encoding-gb18030": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "It reads gb18030's decoding index and its encoder's order: the image is 112,592 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 79,824, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "It reads gb18030's decoding index and its encoder's order: the image is 112,608 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 79,840, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/encoding-iso-2022-jp": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "It reads the JIS X 0208 decoding index and its encoder's order: the image is 52,332 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 19,564, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
-    },
-    "runtime/encoding-labels": {
-      "mode": "execute",
-      "profile_limit": "selected-image",
-      "reason": "It reads every encoding's tables, since `labels.find` may give any of them,: the image is 346,755 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 313,987, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "It reads the JIS X 0208 decoding index and its encoder's order: the image is 52,332 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 19,564,, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/encoding-shift-jis": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "It reads the JIS X 0208 decoding index and its encoder's order: the image is 48,884 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 16,116, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "It reads the JIS X 0208 decoding index and its encoder's order: the image is 48,884 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 16,116,, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/encoding-single-byte": {
       "mode": "execute"

@@ -815,22 +815,21 @@ STRASSE and Straße say the same: true
 
 ## Text in other encodings
 
-Text that is not UTF-8, with `core/encoding`. A label such as "latin1"
-or "sjis" finds an encoding as a browser finds a page's, and a decoder
-appends the bytes' text to a `text.utf8_builder` over the caller's
-buffer. An encoder writes text in an encoding, here ISO-2022-JP with its
+Text that is not UTF-8, with `core/encoding`. Each encoding is a value
+the program names, `encoding.windows_1252` or `japanese.shift_jis`, and
+a decoder appends the bytes' text to a `text.utf8_builder` over the
+caller's buffer. An encoder writes text in an encoding, here ISO-2022-JP with its
 escape sequences, and meets a scalar the encoding cannot hold by failing
 or by writing an HTML character reference, as the program chose.
 
 Fixture source: `compiler/tests/fixtures/runtime/example-text-encodings/main.ldn`.
 
 ```landin
---  Text in other encodings: bytes a label names decoded to UTF-8, text
+--  Text in other encodings: bytes from Windows decoded to UTF-8, text
 --  encoded for an old mail reader, and what an encoding cannot hold, by
 --  core/encoding.
 import core/encoding
 import core/encoding/japanese
-import core/encoding/labels
 import core/io
 import core/text
 import hosted/blocking
@@ -877,21 +876,20 @@ public main: () -> (code: i32) =
     mut out := io.buffered_over(host, io.out(host), storage)
     defer io.flush(out) else none
 
-    --  A page that says it is "latin1", and a file from Windows in
-    --  Japanese: the label finds the encoding, and the bytes become text.
-    --  The Japanese is printed as its scalars' numbers.
+    --  A page in windows-1252 and a file from Windows in Japanese,
+    --  Shift_JIS: each scheme's decoder makes the bytes text.  The
+    --  Japanese is printed as its scalars' numbers.
     pages: [2][]u8 = ["caf\xe9 cr\xe8me \x80 3", "\x93\xfa\x96{\x8c\xea"]
-    page_labels: [2][]u8 = ["latin1", "sjis"]
+    schemes: [2]encoding.scheme = [encoding.windows_1252, japanese.shift_jis]
     mut buffer: [64]u8 = zeroed
     for index in usize(0)..<2 do
-        which := labels.find(page_labels[index]) else begin return end
+        which := schemes[index]
         mut into := text.utf8_over(buffer)
         mut decoding := encoding.decoder_new(which, encoding.replacing)
         encoding.decode(decoding, into, pages[index], true)
             else begin return end
-        label := page_labels[index]
         decoded := text.utf8_used(into)
-        io.format(out, "{} ({}): ", [any(addr label), any(addr which.name)])
+        io.format(out, "{}: ", [any(addr which.name)])
             else none
         for scalar in decoded do
             shown(out, scalar)
@@ -933,8 +931,8 @@ end main
 It prints
 
 ```text
-latin1 (windows-1252): café crème € 3
-sjis (Shift_JIS): [U+65E5][U+672C][U+8A9E]
+windows-1252: café crème € 3
+Shift_JIS: [U+65E5][U+672C][U+8A9E]
 1b 24 42 46 7c 4b 5c 38 6c 1b 28 42 20 6d 61 69 6c
 windows-1252 cannot hold U+65E5
 63 61 66 e9 20 26 23 32 36 30 38 35 3b 26 23 32 36 34 31 32 3b

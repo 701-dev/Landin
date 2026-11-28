@@ -8,8 +8,9 @@ computes by following the standard's algorithms.  These cases hold the
 oracle to the algorithms on a small index of their own and the generated
 files to the pins.  When the pinned files are in the inputs cache, as
 `encoding_tables.py --fetch` leaves them, they also hold the oracle to
-the web-platform-tests' own expected results and every generated file to
-being exactly what the inputs give.
+the web-platform-tests' own expected results, the recorded differences
+between ICU's mappings and the standard's indexes to what the inputs
+give, and every generated file to being exactly what the inputs give.
 """
 import importlib.util
 from pathlib import Path
@@ -118,7 +119,7 @@ class RenderingTests(unittest.TestCase):
 INPUTS = tables.cached_inputs()
 
 
-@unittest.skipUnless((INPUTS / "encodings.json").exists(),
+@unittest.skipUnless((INPUTS / "unicode-8859-16.TXT").exists(),
                      "the pinned inputs are not in %s" % INPUTS)
 class PinnedTests(unittest.TestCase):
     @classmethod
@@ -137,6 +138,13 @@ class PinnedTests(unittest.TestCase):
                         self.standard.indexes, name, data)))
                     self.assertEqual(got, expected,
                                      "%s %s" % (name, description))
+
+    def test_the_differences_are_what_the_tables_give(self):
+        found = tables.differences(self.standard.sources,
+                                   self.standard.inputs)
+        self.assertEqual(found, self.standard.recorded)
+        for name in ("jis0208", "gb18030", "windows-1252"):
+            self.assertNotIn(name, found)
 
     def test_every_generated_file_is_what_the_inputs_give(self):
         written = tables.render_all(self.standard)

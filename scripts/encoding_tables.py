@@ -1,34 +1,36 @@
 #!/usr/bin/env python3
-"""Write core/encoding's tables, and its fixtures, from the pinned WHATWG data.
+"""Write core/encoding's tables, and its fixtures, from pinned mapping tables.
 
     scripts/encoding_tables.py --fetch [DIR]
     scripts/encoding_tables.py --inputs DIR
     scripts/encoding_tables.py --inputs DIR --check
     scripts/encoding_tables.py --check
 
-The tables are the Encoding Standard's own indexes and labels, read from
-the files of the whatwg/encoding repository at the commit WHATWG pins
-below, and never typed by hand; the fixtures' vectors are the
-web-platform-tests' own, from the files WPT pins.  `--fetch` downloads
-every pinned file into DIR, which must be new or empty, and `--inputs`
-names a directory already holding them; either way each file's SHA-256
-must be the pinned one before a byte of it is read.  `--fetch` without a
-DIR downloads them into the inputs cache, $LANDIN_INPUTS or
-~/.cache/landin/inputs, as whatwg-encoding-COMMIT/, where the script test
-finds them and then holds every generated file to them.
+The tables come from ICU's mapping tables at the commit ICU pins below and
+Unicode's ISO 8859-16 table, both under the Unicode License V3, read and
+never typed by hand, and are laid out as the Encoding Standard's indexes
+are, so that core/encoding's decoders and encoders follow the standard's
+algorithms over them (D3241).  The standard's own indexes, at the commit
+WHATWG pins, and the web-platform-tests' cases, at WPT's, are the fixtures'
+oracle only: scripts/encoding_oracle.py runs the standard's algorithms over
+its indexes with scripts/encoding_differences.json applied, the pointers
+where core/encoding's mappings differ, so that each fixture expects every
+difference by name.  `--fetch` downloads every pinned file into DIR, or
+the inputs cache, $LANDIN_INPUTS or ~/.cache/landin/inputs, keeping those
+already there; `--inputs` names a directory holding them.  Each file's
+SHA-256 must be the pinned one before a byte of it is read.
 
 It writes the tables of core/encoding and of its submodules chinese,
-japanese, korean and labels, each a tables.ldn private to its module, and
-the `encoding-*` runtime fixtures under compiler/tests/fixtures/runtime/,
-whose expected digests scripts/encoding_oracle.py computes by following
-the standard's algorithms.  `--check` compares every one of those files
-with what the inputs give instead of writing them.  With no inputs named,
-`--check` holds each file to having been written under the pins below.
+japanese and korean, each a tables.ldn private to its module, the
+`encoding-*` runtime fixtures under compiler/tests/fixtures/runtime/ and
+the differences.  `--check` compares every one of those files with what
+the inputs give instead of writing them.  With no inputs named, `--check`
+holds each file to having been written under the pins below.
 scripts/tests/test_encoding_tables.py runs that check, and holds the
 oracle to the web-platform-tests' expected results.
 
 A table is a `[]u8` literal of little-endian 16-bit entries, which the
-compiler reads far faster than an array of numbers (D3236).  An index for
+compiler reads far faster than an array of numbers (D3237).  An index for
 decoding holds each pointer's code point, zero for none; an order for
 encoding holds the pointers the encoder writes, ordered by their code
 points, so that a binary search through the decoding table finds a code
@@ -63,8 +65,6 @@ WPT_URL = ("https://raw.githubusercontent.com/web-platform-tests/wpt/%s/"
 WHATWG_FILES = {
     "LICENSE":
         "85dc6f5ccb57a6fe8c33d158f9fc8fc7ee5655a5d3db2cdd131c6a3d0f48a864",
-    "encodings.json":
-        "078212b3697f60b81225b6671bd9da2604497abff0aa8e96e4d46605c02ac9e7",
 }
 WPT_FILES = {
     "iso-2022-jp-decoder.any.js":
@@ -153,6 +153,81 @@ INDEX_SHA256 = {
 }
 
 
+#  The sources of core/encoding's tables (D3241): ICU's mapping tables and
+#  Unicode's ISO 8859-16 table, both under the Unicode License V3, which
+#  D2814 admits.  The WHATWG files above are the fixtures' oracle only.
+ICU = "9125b24c717865ec53c258a3fd48a7a2fb1ca365"
+ICU_URL = ("https://raw.githubusercontent.com/unicode-org/icu/%s/icu4c/source/"
+           "data/mappings/%s")
+ICU_FILES = {
+    "euc-jp-2007.ucm":
+        "f1ccde011c48db8670930174bf4003d1b6d447d38d5dbffb514132f167005617",
+    "gb18030-2022.ucm":
+        "50b16dfde5438f4c63ff59adcf3a5a6d8d3e6987f2b7c31e4383aaa5a6f6b6e8",
+    "ibm-1089_P100-1995.ucm":
+        "9916a3efd22de110e21424d3e1ee6b006c4376ef4bab93feaf3d69fa53f919b9",
+    "ibm-1168_P100-2002.ucm":
+        "bd0313d52113a6cff6ef7b8b61c3a534337331bddf5fdb35617b5673160c2f51",
+    "ibm-1375_P100-2008.ucm":
+        "de7a6afbaa2d4a26bd6f3e6e9203f8939cc19686f213383de46c2a02c827122a",
+    "ibm-5012_P100-1999.ucm":
+        "425c915b6b0fedfb6d81c9b6529d78cd79a9ecd8af12b229eeaffb014e5c503b",
+    "ibm-5346_P100-1998.ucm":
+        "71a4989c294fd558ab0ad0bbaf675921fe0a69780a4768717fbc01ef0fa04523",
+    "ibm-5347_P100-1998.ucm":
+        "d6aaee1a97b0b1ba6a160aa782621c23a5bc69ab2f968f1ee4d70a3abd630896",
+    "ibm-5348_P100-1997.ucm":
+        "0cb78df441abe93cdd36332fd032344821460b09337f89fbf8f69da72a3ea818",
+    "ibm-5349_P100-1998.ucm":
+        "1df643311c1f25399a039f71525068e659bcbe3eff68c620190b75906212d1fa",
+    "ibm-5350_P100-1998.ucm":
+        "c7fb7d076cf2d79c9db2e8ca102781df2e24aef9380231431ff634c0d37dccd8",
+    "ibm-5351_P100-1998.ucm":
+        "1677d749b88d2b409a3a10471f5baa05d7cdc0e7211ee4ea854fa0cbb38203a0",
+    "ibm-5352_P100-1998.ucm":
+        "db1d3983738fbc5db26ff6e6c5d3ce43c44545f42f76abe5c6803519c383221a",
+    "ibm-5353_P100-1998.ucm":
+        "7c23e055744ef6f0f5436b6e8a83f3694c5c4ecc51d9bfdb5a30146634b6bdc0",
+    "ibm-5354_P100-1998.ucm":
+        "a1aa3fc2b8a771aeed7f169bcbf6bc92d475f3fd17aa614f258afdb221488bfa",
+    "ibm-866_P100-1995.ucm":
+        "6924cddc54590c8be982c79a5784cde236fb7c65061c006f83f12fa89e241c2c",
+    "ibm-878_P100-1996.ucm":
+        "8ab0e540305de1712a6329da7a03d2320919f8772c2809ae1088008e86851147",
+    "ibm-9005_X110-2007.ucm":
+        "f103a0c2043b658323884026f5f4328dc10a451ccccfe521018e88d88b17e5f3",
+    "ibm-912_P100-1995.ucm":
+        "f93db72a786d8af2924178cc8423e79c4b6219f4ea9ff66523adf1cb4194ece0",
+    "ibm-913_P100-2000.ucm":
+        "4914424df9ada96ae17eae68754f19701d7c1f6124693fc5b7889843119a8da2",
+    "ibm-914_P100-1995.ucm":
+        "48fc704bb597b0a7ee50265d1120b11aec82509ed7f4b09f813ff9299eebcf9b",
+    "ibm-915_P100-1995.ucm":
+        "0dd1b9dbe2345aa647df12bbc790f5169e32e3c125b86adca1d81a6baa41ef3e",
+    "ibm-921_P100-1995.ucm":
+        "d2dd80d6fe706f886f1dac76dd7d43fa38c43769fc5589a655f4a76d4a0afa87",
+    "ibm-923_P100-1998.ucm":
+        "6808d8015c0c7b979192d3a9438d214ef2e77f377f8b960bb5b235ae2085b895",
+    "ibm-943_P15A-2003.ucm":
+        "6fe621b57d4d9f7aa13ba9629fbdbda11467c4e9a74d3ae79ba3dedc876bfd8f",
+    "iso-8859_10-1998.ucm":
+        "6d4fa724622cd2828aaa476e5a48af27f97cb1024b1c569d736c600141edbcda",
+    "iso-8859_14-1998.ucm":
+        "d219441ef482ce23f96c9542e79c94b6b932915c766cf05b6c18e14c361095f8",
+    "macos-0_2-10.2.ucm":
+        "540581e47f329cd534849d42a80816db34b37c731e4cb0e399aff37f8d028c77",
+    "macos-7_3-10.2.ucm":
+        "de819fcdee071431ef80bb394dc9334a3a5fb2d60c50f10644bdf38a69d75fb7",
+    "windows-874-2000.ucm":
+        "852cedb7949991c60c4d9e37fbea31110919a46761e35e702e9b26889029d204",
+    "windows-949-2000.ucm":
+        "954a3fe3c8e3d0cbd7559dd8c7c3c4ca1fa7ffdfd7374f7259fa0f237908cb16",
+}
+UNICODE_8859_16 = "https://www.unicode.org/Public/MAPPINGS/ISO8859/8859-16.TXT"
+UNICODE_8859_16_SHA256 = (
+    "9164ce844b2bf3f56805c2e9ab8453cc53868757e7f75c4b8dcee7376894d55c")
+
+
 class GeneratorError(Exception):
     """An input the generator refuses, and why."""
 
@@ -171,6 +246,10 @@ def pinned():
     for path, digest in sorted(WPT_FILES.items()):
         files.append(("wpt-" + path.rsplit("/", 1)[-1], WPT_URL % (WPT, path),
                       digest))
+    for name, digest in sorted(ICU_FILES.items()):
+        files.append(("icu-" + name, ICU_URL % (ICU, name), digest))
+    files.append(("unicode-8859-16.TXT", UNICODE_8859_16,
+                  UNICODE_8859_16_SHA256))
     return files
 
 
@@ -179,7 +258,7 @@ def cached_inputs():
     named = os.environ.get("LANDIN_INPUTS")
     root = (pathlib.Path(named) if named
             else pathlib.Path.home() / ".cache/landin/inputs")
-    return root / ("whatwg-encoding-%s" % WHATWG[:12])
+    return root / ("encoding-%s-%s" % (ICU[:8], WHATWG[:8]))
 
 
 class Inputs:
@@ -204,17 +283,18 @@ class Inputs:
             if found != self.digests[name]:
                 raise GeneratorError("%s has SHA-256 %s, not the pinned %s"
                                      % (path, found, self.digests[name]))
-            self.texts[name] = data.decode("utf-8")
+            self.texts[name] = data.decode("latin-1" if name.endswith(".ucm")
+                                           else "utf-8")
         return self.texts[name]
 
 
 def fetch(directory=None):
-    """Download every pinned file into DIRECTORY, new or empty."""
+    """Download every pinned file DIRECTORY lacks, then check them all."""
     directory = pathlib.Path(directory) if directory else cached_inputs()
-    if directory.exists() and any(directory.iterdir()):
-        raise GeneratorError("%s is not empty" % directory)
     directory.mkdir(parents=True, exist_ok=True)
     for name, url, _ in pinned():
+        if (directory / name).exists():
+            continue
         with urllib.request.urlopen(url) as response:
             (directory / name).write_bytes(response.read())
     inputs = Inputs(directory)
@@ -225,23 +305,265 @@ def fetch(directory=None):
 
 # ---------------------------------------------------------------- the data
 
-class Standard:
-    """What the tables and the fixtures need of the pinned inputs."""
+#  The ICU table each single-byte encoding's mappings come from; ISO-8859-16
+#  comes from Unicode's own table, and ISO-8859-8-I reads ISO-8859-8's.
+SINGLE_BYTE_SOURCES = {
+    "IBM866": "ibm-866_P100-1995", "ISO-8859-2": "ibm-912_P100-1995",
+    "ISO-8859-3": "ibm-913_P100-2000", "ISO-8859-4": "ibm-914_P100-1995",
+    "ISO-8859-5": "ibm-915_P100-1995", "ISO-8859-6": "ibm-1089_P100-1995",
+    "ISO-8859-7": "ibm-9005_X110-2007", "ISO-8859-8": "ibm-5012_P100-1999",
+    "ISO-8859-10": "iso-8859_10-1998", "ISO-8859-13": "ibm-921_P100-1995",
+    "ISO-8859-14": "iso-8859_14-1998", "ISO-8859-15": "ibm-923_P100-1998",
+    "KOI8-R": "ibm-878_P100-1996", "KOI8-U": "ibm-1168_P100-2002",
+    "macintosh": "macos-0_2-10.2", "windows-874": "windows-874-2000",
+    "windows-1250": "ibm-5346_P100-1998", "windows-1251": "ibm-5347_P100-1998",
+    "windows-1252": "ibm-5348_P100-1997", "windows-1253": "ibm-5349_P100-1998",
+    "windows-1254": "ibm-5350_P100-1998", "windows-1255": "ibm-5351_P100-1998",
+    "windows-1256": "ibm-5352_P100-1998", "windows-1257": "ibm-5353_P100-1998",
+    "windows-1258": "ibm-5354_P100-1998", "x-mac-cyrillic": "macos-7_3-10.2",
+}
+#  The multi-byte indexes: the ICU table and how a sequence of its bytes
+#  is the index's pointer.
+GB18030_SOURCE = "gb18030-2022"
+BIG5_SOURCE = "ibm-1375_P100-2008"
+EUC_KR_SOURCE = "windows-949-2000"
+JIS0208_SOURCE = "ibm-943_P15A-2003"
+JIS0212_SOURCE = "euc-jp-2007"
+
+UCM_LINE = re.compile(r"^((?:<U[0-9A-F]+>)+)\s+((?:\\x[0-9A-F]{2})+)\s+\|(\d)",
+                      re.MULTILINE)
+
+
+def ucm(text):
+    """(scalars, bytes, flag) of each mapping line of an ICU .ucm table."""
+    for scalars, data, flag in UCM_LINE.findall(text):
+        yield ([int(value, 16) for value in re.findall(r"U([0-9A-F]+)",
+                                                       scalars)],
+               bytes(int(value, 16) for value in data.split("\\x")[1:]),
+               int(flag))
+
+
+def decodes(text):
+    """The bytes -> scalar mappings a decoder reads from a .ucm table: its
+    round trips, |0, and its decoding-only mappings, |3."""
+    found = {}
+    for scalars, data, flag in ucm(text):
+        if flag in (0, 3) and len(scalars) == 1:
+            found.setdefault(data, scalars[0])
+    return found
+
+
+def two_byte_pointer(kind, data):
+    """The index pointer of a two-byte sequence, as the encoding's decoder
+    computes it, or None."""
+    if len(data) != 2:
+        return None
+    lead, trail = data
+    if kind == "gb18030" and 0x81 <= lead <= 0xFE and (
+            0x40 <= trail <= 0x7E or 0x80 <= trail <= 0xFE):
+        return (lead - 0x81) * 190 + trail - (0x40 if trail < 0x7F else 0x41)
+    if kind == "big5" and 0x81 <= lead <= 0xFE and (
+            0x40 <= trail <= 0x7E or 0xA1 <= trail <= 0xFE):
+        return (lead - 0x81) * 157 + trail - (0x40 if trail < 0x7F else 0x62)
+    if kind == "euc-kr" and 0x81 <= lead <= 0xFE and 0x41 <= trail <= 0xFE:
+        return (lead - 0x81) * 190 + trail - 0x41
+    if kind == "jis0208" and (0x81 <= lead <= 0x9F or 0xE0 <= lead <= 0xFC) \
+            and (0x40 <= trail <= 0x7E or 0x80 <= trail <= 0xFC):
+        pointer = ((lead - (0x81 if lead < 0xA0 else 0xC1)) * 188 + trail
+                   - (0x40 if trail < 0x7F else 0x41))
+        #  Shift_JIS's user-defined area, which the decoder maps by
+        #  arithmetic, is no part of index jis0208.
+        return None if 8836 <= pointer <= 10715 else pointer
+    return None
+
+
+class Sources:
+    """core/encoding's indexes, in the layout of the standard's index files,
+    built from the ICU and Unicode tables (D3241)."""
 
     def __init__(self, inputs):
         self.inputs = inputs
-        self.indexes = oracle.Indexes(inputs.read)
-        groups = json.loads(inputs.read("encodings.json"))
-        self.encodings = []          # (name, labels), in the standard's order
-        for group in groups:
-            for entry in group["encodings"]:
-                self.encodings.append((entry["name"], entry["labels"]))
+        self.texts = {}
 
-    def labels(self, name):
-        for found, labels in self.encodings:
-            if found == name:
-                return labels
-        raise GeneratorError("encodings.json has no %s" % name)
+    def icu(self, name):
+        return self.inputs.read("icu-%s.ucm" % name)
+
+    def index(self, name):
+        """{pointer: code point} of the index NAME."""
+        if name in SINGLE_INDEX_NAMES:
+            return self.single_byte(SINGLE_INDEX_NAMES[name])
+        if name == "gb18030-ranges":
+            return self.ranges()
+        if name == "iso-2022-jp-katakana":
+            return self.katakana()
+        if name == "jis0212":
+            found = {}
+            for data, point in decodes(self.icu(JIS0212_SOURCE)).items():
+                if len(data) == 3 and data[0] == 0x8F and 0xA1 <= data[1] \
+                        <= 0xFE and 0xA1 <= data[2] <= 0xFE:
+                    found[(data[1] - 0xA1) * 94 + data[2] - 0xA1] = point
+            return found
+        source = {"gb18030": GB18030_SOURCE, "big5": BIG5_SOURCE,
+                  "euc-kr": EUC_KR_SOURCE, "jis0208": JIS0208_SOURCE}[name]
+        found = {}
+        for data, point in decodes(self.icu(source)).items():
+            pointer = two_byte_pointer(name, data)
+            if pointer is not None:
+                found[pointer] = point
+        return found
+
+    def single_byte(self, name):
+        if name == "ISO-8859-16":
+            found = {}
+            for line in self.inputs.read("unicode-8859-16.TXT").splitlines():
+                parts = line.split("#", 1)[0].split()
+                if len(parts) >= 2 and int(parts[0], 16) >= 0x80:
+                    found[int(parts[0], 16) - 0x80] = int(parts[1], 16)
+            return found
+        found = {}
+        for data, point in decodes(self.icu(SINGLE_BYTE_SOURCES[name])).items():
+            if len(data) == 1 and data[0] >= 0x80:
+                found[data[0] - 0x80] = point
+        return found
+
+    def ranges(self):
+        """Index gb18030 ranges, from the four-byte sequences GB 18030
+        defines: those ICU's table lists, and the rest of the code points
+        below U+10000 that no one- or two-byte sequence maps either way,
+        in order, from pointer 0 to 39419; then plane 1 on from 189000."""
+        listed, near = {}, set()
+        for scalars, data, flag in ucm(self.icu(GB18030_SOURCE)):
+            if len(data) <= 2:
+                near.add(scalars[0])
+            elif len(data) == 4 and flag in (0, 3):
+                pointer = ((data[0] - 0x81) * 12600 + (data[1] - 0x30) * 1260
+                           + (data[2] - 0x81) * 10 + data[3] - 0x30)
+                listed[pointer] = scalars[0]
+        taken = set(listed.values())
+        rest = iter(point for point in range(0x80, 0x10000)
+                    if not 0xD800 <= point <= 0xDFFF and point not in near
+                    and point not in taken)
+        points = [listed[pointer] if pointer in listed else next(rest)
+                  for pointer in range(39420)]
+        if next(rest, None) is not None:
+            raise GeneratorError("gb18030's four-byte sequences leave code"
+                                 " points below U+10000 unmapped")
+        #  Pointer 7457 is U+E7C7 by the decoder's and the encoder's own
+        #  rule, the 2005 edition's change; the table keeps the run through
+        #  it, so that both its columns ascend and a search finds a range.
+        if points[7457] == 0xE7C7:
+            points[7457] = points[7456] + 1
+        found = {}
+        for pointer, point in enumerate(points):
+            if pointer == 0 or point != points[pointer - 1] + 1:
+                found[pointer] = point
+        found[189000] = 0x10000
+        starts = sorted(found)
+        if any(found[left] >= found[right]
+               for left, right in zip(starts, starts[1:])):
+            raise GeneratorError("index gb18030 ranges' code points do not"
+                                 " ascend with its pointers")
+        return found
+
+    def side(self):
+        """gb18030's two-byte sequences that encode a Private Use scalar the
+        2005 edition gave them: the table's encoding-only mappings, |1."""
+        return sorted((scalars[0], (data[0], data[1]))
+                      for scalars, data, flag in ucm(self.icu(GB18030_SOURCE))
+                      if flag == 1 and len(data) == 2)
+
+    def katakana(self):
+        """Half-width katakana as their full-width forms, by their
+        compatibility decompositions, but U+FF9E and U+FF9F as the spacing
+        marks U+309B and U+309C, as ISO-2022-JP's encoder writes them."""
+        import unicodedata
+        found = {}
+        for point in range(0xFF61, 0xFFA0):
+            if point in (0xFF9E, 0xFF9F):
+                found[point - 0xFF61] = 0x309B + point - 0xFF9E
+                continue
+            found[point - 0xFF61] = ord(unicodedata.normalize(
+                "NFKC", chr(point)))
+        return found
+
+    def read(self, name):
+        """The text of index file NAME, rendered as the standard writes it,
+        so that encoding_oracle.Indexes reads it."""
+        if name not in self.texts:
+            match = re.fullmatch(r"index-(.+)\.txt", name)
+            if match is None:
+                raise GeneratorError("%s is no index" % name)
+            self.texts[name] = "".join(
+                "%d\t0x%04X\n" % (pointer, point)
+                for pointer, point in sorted(self.index(match.group(1)).items()))
+        return self.texts[name]
+
+
+SINGLE_INDEX_NAMES = {oracle.single_byte_index(name): name
+                      for name in oracle.SINGLE_BYTE if name != "ISO-8859-8-I"}
+DIFFERENCES = ROOT / "scripts/encoding_differences.json"
+
+
+def differences(sources, inputs):
+    """Where core/encoding's indexes differ from the standard's: for each
+    index, each pointer whose code point differs and core/encoding's code
+    point there, null where it has none."""
+    found = {}
+    for index in INDEXES:
+        ours = sources.index(index)
+        theirs = oracle.parse_index(inputs.read("index-%s.txt" % index))
+        if index == "gb18030-ranges":
+            indexes = [oracle.Indexes({"index-gb18030-ranges.txt": text}
+                                      .__getitem__)
+                       for text in (sources.read("index-gb18030-ranges.txt"),
+                                    inputs.read("index-gb18030-ranges.txt"))]
+            changed = {pointer: indexes[0].ranges_point(pointer)
+                       for pointer in range(39420)
+                       if indexes[0].ranges_point(pointer)
+                       != indexes[1].ranges_point(pointer)}
+        else:
+            changed = {pointer: ours.get(pointer)
+                       for pointer in sorted(set(ours) | set(theirs))
+                       if ours.get(pointer) != theirs.get(pointer)}
+        if changed:
+            found[index] = {str(pointer): point
+                            for pointer, point in sorted(changed.items())}
+    return found
+
+
+def patched(inputs, recorded):
+    """The standard's index files with the recorded differences applied:
+    what the oracle reads, so that each fixture expects them."""
+    def read(name):
+        text = inputs.read(name)
+        match = re.fullmatch(r"index-(.+)\.txt", name)
+        if match is None or match.group(1) not in recorded:
+            return text
+        if match.group(1) == "gb18030-ranges":
+            return text
+        entries = oracle.parse_index(text)
+        for pointer, point in recorded[match.group(1)].items():
+            if point is None:
+                entries.pop(int(pointer), None)
+            else:
+                entries[int(pointer)] = point
+        return "".join("%d\t0x%04X\n" % item for item in sorted(entries.items()))
+    return read
+
+
+
+class Standard:
+    """What the tables and the fixtures need of the pinned inputs."""
+
+    def __init__(self, inputs, recorded=None):
+        self.inputs = inputs
+        self.sources = Sources(inputs)
+        self.ours = oracle.Indexes(self.sources.read)
+        if recorded is None:
+            recorded = json.loads(DIFFERENCES.read_text())
+        self.recorded = recorded
+        #  The oracle: the standard's indexes with the recorded differences.
+        self.indexes = oracle.Indexes(patched(inputs, recorded))
 
 
 def identifier(name):
@@ -299,21 +621,16 @@ def array(name, element, values):
     return ["%s: [%d]%s = [" % (name, len(values), element)] + rows(values)
 
 
-def header(what, notice=True):
-    lines = [
-        "--  %s, generated by scripts/encoding_tables.py from the" % what,
-        "--  Encoding Standard at commit %s:" % WHATWG,
-        "--  https://github.com/whatwg/encoding.",
+def header(what):
+    return [
+        "--  %s, generated by scripts/encoding_tables.py from ICU's" % what,
+        "--  mapping tables at commit %s" % ICU,
+        "--  and Unicode's ISO 8859-16 table, in the layout of the Encoding",
+        "--  Standard's indexes (D3241).",
         "--  Do not edit it: change the pin in the generator and run it again.",
+        "--  The mappings are Unicode, Inc.'s and others', under the Unicode",
+        "--  License V3, whose notice is core/encoding/LICENSE.unicode.",
     ]
-    if notice:
-        lines += [
-            "--  The indexes are the WHATWG's (Apple, Google, Mozilla,"
-            " Microsoft),",
-            "--  under the BSD 3-Clause License whose notice is",
-            "--  core/encoding/LICENSE.whatwg.",
-        ]
-    return lines
 
 
 def wrap(text, prefix="--- ", limit=79):
@@ -327,13 +644,6 @@ def wrap(text, prefix="--- ", limit=79):
     return lines
 
 
-def spoken(labels):
-    quoted = ['"%s"' % label for label in labels]
-    if len(quoted) == 1:
-        return quoted[0]
-    return ", ".join(quoted[:-1]) + " and " + quoted[-1]
-
-
 def render_single_byte(standard):
     lines = header("core/encoding's single-byte tables") + [
         "--",
@@ -343,12 +653,11 @@ def render_single_byte(standard):
         "",
     ]
     for name in oracle.SINGLE_BYTE:
-        index = standard.indexes.get(oracle.single_byte_index(name))
+        index = standard.ours.get(oracle.single_byte_index(name))
         table = identifier(name) + "_table"
         lines.append("%s: []u8 = %s" % (
             table, literal(pairs(index.get(at, 0) for at in range(128)))))
-        lines += wrap("%s, which the labels %s name." % (
-            name, spoken(standard.labels(name))))
+        lines += wrap("%s." % name)
         opening = "public %s: scheme = (" % identifier(name)
         under = " " * len(opening)
         lines += [opening + "name: \"%s\", decode: single_decode," % name,
@@ -377,7 +686,7 @@ def dense(index, start=0):
 
 
 def render_chinese(standard):
-    indexes = standard.indexes
+    indexes = standard.ours
     gb = indexes.get("gb18030")
     if any(point > 0xFFFF for point in gb.values()):
         raise GeneratorError("index gb18030 holds a scalar above U+FFFF")
@@ -401,7 +710,7 @@ def render_chinese(standard):
     big5_order = sorted(written.values(), key=lambda p: (big5[p], p))
     gb_first = first_pointers(gb)
     ranges = indexes.ranges()
-    side = sorted(oracle.Gb18030Encoder.SIDE.items())
+    side = standard.sources.side()
     lines = header("core/encoding/chinese's tables") + [
         "--",
         "--  gb18030_points holds index gb18030's code point of each pointer",
@@ -434,7 +743,7 @@ def render_chinese(standard):
 
 
 def render_japanese(standard):
-    indexes = standard.indexes
+    indexes = standard.ours
     jis = indexes.get("jis0208")
     first = first_pointers(jis)
     moved = []
@@ -467,7 +776,7 @@ def render_japanese(standard):
 
 
 def render_korean(standard):
-    index = standard.indexes.get("euc-kr")
+    index = standard.ours.get("euc-kr")
     first = first_pointers(index)
     lines = header("core/encoding/korean's tables") + [
         "--",
@@ -479,29 +788,6 @@ def render_korean(standard):
         "euc_kr_order: []u8 = %s" % literal(pairs(
             sorted(first.values(), key=lambda p: (index[p], p)))),
     ]
-    return "\n".join(lines) + "\n"
-
-
-def render_labels(standard):
-    names = [name for name, _ in standard.encodings]
-    labelled = sorted((label, names.index(name))
-                      for name, labels in standard.encodings
-                      for label in labels)
-    lines = header("core/encoding/labels' table", notice=False) + [
-        "--",
-        "--  Every encoding of the standard, in its order, and every label,",
-        "--  in byte order, with the place of the encoding it names.",
-        "",
-        "import core/encoding",
-        "import core/encoding/chinese",
-        "import core/encoding/japanese",
-        "import core/encoding/korean",
-        "",
-    ]
-    lines += array("every", "encoding.scheme",
-                   [expression(name) for name in names])
-    lines += array("names", "utf8", ['"%s"' % label for label, _ in labelled])
-    lines += array("named", "u8", [at for _, at in labelled])
     return "\n".join(lines) + "\n"
 
 
@@ -822,8 +1108,7 @@ ALL_TARGETS = HOSTED_TARGETS + ", cortex-m0"
 #  The fixtures whose images Cortex-M0's 32 KiB cannot hold; the corpus
 #  records their limit and the lanes with room run them (D3236).
 OUTSIZED = ("encoding-big5", "encoding-euc-jp", "encoding-euc-kr",
-            "encoding-gb18030", "encoding-iso-2022-jp", "encoding-shift-jis",
-            "encoding-labels")
+            "encoding-gb18030", "encoding-iso-2022-jp", "encoding-shift-jis")
 
 
 def fixture_specs(standard):
@@ -908,8 +1193,7 @@ def fixture_specs(standard):
         parts=iso_parts,
         vectors=wpt_vectors(standard, "wpt-iso-2022-jp-decoder.any.js"),
         vector_scheme="ISO-2022-JP"))
-    specs += [single_byte_spec(standard), utf_spec(standard),
-              labels_spec(standard)]
+    specs += [single_byte_spec(standard), utf_spec(standard)]
     return specs
 
 
@@ -997,66 +1281,6 @@ def utf_spec(standard):
         parts=parts)
 
 
-def labels_spec(standard):
-    names = [name for name, _ in standard.encodings]
-    labelled = [(label, names.index(name))
-                for name, labels in standard.encodings for label in labels]
-    variants = [("\t\n " + label.upper() + "\x0c\r", at)
-                for label, at in labelled]
-    unknown = ["", "utf-7", "latin 1", "\x0butf-8", "utf-8\x00",
-               "\u00a0utf-8", "utf-16x", "iso-8859-1x"]
-    declarations = (
-        ["--  Every encoding's name, in the standard's order."]
-        + array("names", "utf8", ['"%s"' % name for name in names])
-        + ["--  Every label, then each in capitals with ASCII whitespace"
-           " around,",
-           "--  and the place in `names` of the encoding each names."]
-        + array("labels_given", "[]u8",
-                [literal(label.encode("utf-8"))
-                 for label, _ in labelled + variants])
-        + array("labels_named", "u8",
-                [at for _, at in labelled + variants])
-        + ["--  Labels no encoding has."]
-        + array("unknown", "[]u8", [literal(label.encode("utf-8"))
-                                    for label in unknown])
-        + [""])
-    extra = [
-        "    --  Every label, as given and in capitals with space around.",
-        "    mut case: usize = 0",
-        "    while case < lenof labels_given do",
-        "        found := labels.find(labels_given[case]) else begin",
-        "            return",
-        "        end",
-        "        return when not text.equal(found.name,"
-        " names[usize(labels_named[case])])",
-        "        inc case",
-        "    end while",
-        "    code = 2",
-        "    --  Labels no encoding has.",
-        "    case = 0",
-        "    while case < lenof unknown do",
-        "        found := labels.find(unknown[case]) else (problem)",
-        "            _ = problem",
-        "            inc case",
-        "            continue",
-        "        end",
-        "        _ = found",
-        "        return",
-        "    end while",
-    ]
-    return dict(
-        name="encoding-labels",
-        summary="core/encoding/labels finds every label of the Encoding"
-        " Standard's encodings.json, in capitals and with ASCII whitespace"
-        " around too, and refuses labels no encoding has",
-        description=[
-            "Every label of the standard's encodings.json names its",
-            "encoding, as given and in capitals with ASCII whitespace",
-            "around it, and a label no encoding has is unknown_label."],
-        imports=["core/encoding", "core/encoding/labels", "core/text"],
-        declarations=declarations, parts=[], extra=extra)
-
-
 def render_all(standard):
     """Every generated file, by path."""
     written = {
@@ -1064,7 +1288,6 @@ def render_all(standard):
         MODULE / "chinese/tables.ldn": render_chinese(standard),
         MODULE / "japanese/tables.ldn": render_japanese(standard),
         MODULE / "korean/tables.ldn": render_korean(standard),
-        MODULE / "labels/tables.ldn": render_labels(standard),
     }
     for spec in fixture_specs(standard):
         name = spec["name"]
@@ -1096,7 +1319,7 @@ def write_or_check(written, check):
 def generated_paths():
     paths = [MODULE / "tables.ldn"] + [
         MODULE / module / "tables.ldn"
-        for module in ("chinese", "japanese", "korean", "labels")]
+        for module in ("chinese", "japanese", "korean")]
     paths += sorted(FIXTURES.glob("encoding-*/main.ldn"))
     return paths
 
@@ -1112,9 +1335,10 @@ def check_pins():
         if not head.startswith("--  Generated by") and (
                 "generated by scripts/encoding_tables.py" not in head):
             continue
-        if WHATWG not in head and WHATWG[:12] not in head:
+        commit = WHATWG if path.name == "main.ldn" else ICU
+        if commit not in head and commit[:12] not in head:
             problems.append("%s does not name the pinned commit %s"
-                            % (path.relative_to(ROOT), WHATWG))
+                            % (path.relative_to(ROOT), commit))
     for problem in problems:
         print("encoding_tables.py: %s" % problem, file=sys.stderr)
     return 1 if problems else 0
@@ -1135,8 +1359,12 @@ def main(arguments=None):
             if not options.check:
                 parser.error("name the inputs with --inputs or --fetch")
             return check_pins()
-        standard = Standard(Inputs(directory))
-        return write_or_check(render_all(standard), options.check)
+        inputs = Inputs(directory)
+        found = differences(Sources(inputs), inputs)
+        standard = Standard(inputs, found)
+        written = render_all(standard)
+        written[DIFFERENCES] = json.dumps(found, indent=1, sort_keys=True) + "\n"
+        return write_or_check(written, options.check)
     except GeneratorError as problem:
         print("encoding_tables.py: %s" % problem, file=sys.stderr)
         return 1
