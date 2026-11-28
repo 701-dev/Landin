@@ -77,9 +77,6 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-411 — Does a C program on Windows get a way to establish the argument root?](questions/Q-411.md) | D2269 stands, no initializer on Windows, and `abi/r440-native-renamed-main` names no Windows target. | nothing; a Windows arm of the fixture would follow option 2. |
-| [Q-512 — Where does the complete cross-host determinism matrix run once R22.47 cuts it per push?](questions/Q-512.md) | the complete matrix keeps running on every push; R22.47 does its study and measures, and applies no reduction. | R22.47's applying its reduction and its exit evidence; its study does not wait. |
-| [Q-513 — Does R22.49's bounded retry inside a job also run on `main`'s gate?](questions/Q-513.md) | branch and batch pushes only; `main`'s gate fails at the first failure, as today. | nothing in R22.49 but the line that says on which events its retry runs. |
-| [Q-514 — May R22.36's shadow period be counted from replayed past gates rather than 20 new ones?](questions/Q-514.md) | the 20 new complete gates, as `Q-364` answered. | R22.37's start, only if the answer is option 1 or 2. |
 
 Answered:
 
@@ -153,3 +150,6 @@ Answered:
 - [Q-364 — How long does the selection run in shadow mode before R22.37 applies it?](questions/Q-364.md)
 - [Q-410 — Which item tailors case for Turkish, Azerbaijani and Lithuanian?](questions/Q-410.md)
 - [Q-471 — Does R16 get an item for the inliner's weights, taking SR-1654 and SR-1739?](questions/Q-471.md)
+- [Q-512 — Where does the complete cross-host determinism matrix run once R22.47 cuts it per push?](questions/Q-512.md)
+- [Q-513 — Does R22.49's bounded retry inside a job also run on `main`'s gate?](questions/Q-513.md)
+- [Q-514 — May R22.36's shadow period be counted from replayed past gates rather than 20 new ones?](questions/Q-514.md)

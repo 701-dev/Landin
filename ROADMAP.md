@@ -4994,20 +4994,23 @@ which the change caused and which only the manifests showed, against
 which consumers read each host's manifest, R22.36's emission keys among
 them; and what a host difference found a day or a phase later would
 cost to bisect. It writes the answer into `docs/process.md`'s gate
-reference. Then a push runs fewer hosts or runs them less often, in the
-form `Q-512` settles, and the complete matrix with `agree` stays where it
-still decides a promotion: no tree is promoted to `main` before it
-agreed on that tree, in the boards dispatch a batch runs on its
-identical tree or beside it, and a phase gate's complete gate runs it. If the study finds a host whose miss
-would cost more than its minutes, the item keeps it and says why.
+reference. Then, as the maintainer answered `Q-512`, a branch or batch
+push emits the Linux x86-64 manifest alone, which R22.36's emission
+keys read, and the three hosts' shards with `agree` run in a batch's
+boards dispatch on the identical tree, at each phase gate's complete
+gate and in the daily scheduled gate; `item.py promote` and `main`'s
+push refuse a tree on which they have not agreed. If the study finds a
+host whose miss would cost more than its minutes per push, the item
+keeps that host on every push and says why.
 Placed here so that no phase gate waits for it; it depends on no other
 item.
 
 Exit evidence: what each of the eleven jobs protects and what a miss
 costs, written in process.md; a control that a promotion is refused on
-a tree whose complete matrix has not agreed; the measured job minutes of
-the manifests over at least ten complete gates after the change, set
-against this input's 448 a gate, named runs.
+a tree whose three hosts have not agreed; the measured job minutes of
+the manifests over at least ten branch or batch pushes after the change,
+set against this input's 448 a gate, and the three hosts agreeing in a
+batch's boards dispatch, a phase gate and a daily gate, named runs.
 
 ### R22.48 — Passed jobs kept across a fix push
 
@@ -5078,7 +5081,9 @@ beside the re-runs, so that a part that needs its retry more often than
 its noise rate, measured before the change and kept in the lane table,
 is named a regression rather than passed. A time-limited program also
 records its wall time, and the lane names programs past half their
-limit, which takes `SR-2233`. On which events a retry runs is `Q-513`'s.
+limit, which takes `SR-2233`. A retry runs on branch and batch pushes
+only, the maintainer's answer to `Q-513`: on `main`'s gate and the
+scheduled complete gate the first failure fails the job, as today.
 `SR-2217` stays open: its completion is LLDB's cause found and its retry
 removed. Placed here so that no phase gate waits for it; it depends on
 no other item.
