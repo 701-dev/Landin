@@ -1244,8 +1244,8 @@ the ISO-8859 family, KOI8-R, IBM866 and macintosh, GBK, gb18030, Big5,
 EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR, replacement and x-user-defined.
 Their decoders and encoders follow the standard's algorithms, but their
 mappings come from ICU's tables, so nine encodings differ from the
-standard in some byte sequences, as
-[Where the mappings differ](#where-the-mappings-differ) lists.
+standard in some byte sequences, which this section's part "Where the
+mappings differ" lists.
 
 | Call | What it does |
 |---|---|
