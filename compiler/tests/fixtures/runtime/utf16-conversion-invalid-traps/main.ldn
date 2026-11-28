@@ -1,0 +1,9 @@
+--  A lone low surrogate traps, inside `unchecked` too.
+public main: () -> (code: i32) =
+    mut storage: [3]u16 = [65, 56832, 66]
+    source: []u16 = storage[0..<lenof storage]
+    unchecked begin
+        invalid: utf16 = utf16(source)
+        code = i32(lenof invalid)
+    end unchecked
+end main

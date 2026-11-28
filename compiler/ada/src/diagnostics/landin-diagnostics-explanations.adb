@@ -1786,7 +1786,9 @@ package body Landin.Diagnostics.Explanations is
                & "t.from_bytes`, which reports `invalid_text`. Where they "
                & "are valid by construction, because the program has just "
                & "checked them or wrote only whole scalars, put the call i"
-               & "n an `unchecked` region.",
+               & "n an `unchecked` region. `compiler.utf16_unvalidated(uni"
+               & "ts)` does the same for UTF-16 code units (D3235), and `u"
+               & "tf16(units)` is its checked conversion.",
             when Catalogue.Bidirectional_Control =>
                "A comment or a literal holds a bidirectional control cha"
                & "racter: U+061C, U+200E, U+200F, U+202A to U+202E or U+20"

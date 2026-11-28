@@ -726,7 +726,9 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   accepted in every layout: indentation decides nothing in an accepted
   program (D1074). A text literal may hold about a mebibyte.
 - **Types and conversions.** Explicit conversion to a written type such as
-  `[]u8(text)`, the enabled scalar conversions; a range subtype is refused,
+  `[]u8(text)`, `utf16(units)`, which checks the units are well-formed
+  UTF-16, and `[]u16(text)` (D3235), the enabled scalar conversions; a
+  range subtype is refused,
   naming a distinct type and its checking function (D1661). An atom
   union may be written in place as a binding's, parameter's, return's or
   field's type. A distinct type compares wherever its base does, updates
@@ -962,7 +964,8 @@ injector as arguments, as providers.
   which reads back as the text (D3117, D3118), and a `utf8_builder` takes only text, scalars and numbers, so it
   always holds UTF-8 and lends it as one `utf8` view with no scan (D948).
   `compiler.utf8_unvalidated` makes such a view of bytes valid by
-  construction, admitted only inside `unchecked` (D949).
+  construction, admitted only inside `unchecked` (D949), and
+  `compiler.utf16_unvalidated` one of UTF-16 code units (D3235).
   `text.format` fills a template's placeholders with any value that has
   `formattable` evidence, checked against its values when it runs, each
   `{}` or Rust's `{:spec}`: fill, alignment, sign, `#`, zero padding, a
@@ -1038,8 +1041,32 @@ injector as arguments, as providers.
   hosted target, where every table is checked against the database, and
   firmware checks a sample of the scalars. An image links only the
   tables its routines reach, which stay in flash; NFKC and NFKD alone do
-  not fit Cortex-M0's 32 KiB profile. Scripts, line breaking, collation
-  and encodings other than UTF-8 are not covered.
+  not fit Cortex-M0's 32 KiB profile. Scripts, line breaking and collation
+  are not covered.
+- **Character encodings.** `core/encoding` converts between `utf8` and
+  the 40 encodings the WHATWG Encoding Standard names, by its algorithms:
+  UTF-8, UTF-16BE and UTF-16LE, the 28 single-byte encodings, GBK,
+  gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR, replacement and
+  x-user-defined. A decoder takes its input in pieces cut anywhere and
+  either replaces bytes not in the encoding with U+FFFD or refuses them;
+  an encoder either writes a scalar the encoding cannot hold as an HTML
+  numeric character reference or refuses it. Each encoding is a value,
+  and the Chinese, Japanese and Korean ones are submodules, so a program
+  carries only the tables of the encodings it names; a program names its
+  encoding, since nothing finds one by a label. The module also converts between `utf8` and
+  `utf16`, the language's UTF-16 text, and a program can make an
+  encoding of its own from its own steps. It is written in Landin and
+  allocates nothing: every call writes whole or not at all. The tables
+  are generated from ICU's mapping tables and Unicode's ISO 8859-16
+  table, so Big5, EUC-KR, EUC-JP's JIS X 0212, KOI8-U, windows-874,
+  windows-1253, windows-1255, windows-1256 and windows-1257 map some byte
+  sequences otherwise than the standard, each of them listed; every
+  two-byte input and every scalar of each encoding is checked against an
+  independent reading of the standard's algorithms with those
+  differences, and the web-platform-tests' ISO-2022-JP and gb18030
+  decoder cases pass. Firmware
+  runs UTF-8, UTF-16 and the single-byte encodings on Cortex-M0; the
+  Chinese, Japanese and Korean tables are tens of kilobytes each.
 - **Locales.** `core/locale` holds the 105 modern-coverage locales of
   CLDR 49 as values, generated from a pinned copy of CLDR, each a
   function a program links only when it names it, so a firmware image

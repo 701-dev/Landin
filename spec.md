@@ -7508,6 +7508,61 @@ directory and argument fixtures on the Windows lane, and
 `runtime/windows-run-programs`, whose arguments and environment cross
 the conversion both ways.
 
+### D3235 — Code units convert to `utf16` and back as bytes do to `utf8`
+
+**From** [0600], D199, D949 and D2187.
+
+**The discrepancy:** D2187 keeps `utf16` as a view of valid UTF-16 that
+"a literal, a conversion or a slice gives", and says it is what a
+conversion from `utf8` produces. D199 said "there is no conversion
+involving `utf16`", and D949's unscanned form takes only bytes. So a
+literal and a slice of one were the only `utf16` values a program could
+hold: a library that encodes text as UTF-16 into a caller's buffer could
+not give its units back as `utf16`, and a program could not check units
+it was given.
+
+**Chosen:** D199's matrix gains the two edges its byte rows have, for
+16-bit code units:
+
+| Source | Destination | Runtime work |
+| --- | --- | --- |
+| immutable ordinary `[]u16` | `utf16` | validate well-formed UTF-16 |
+| `utf16` | immutable ordinary `[]u16` | none |
+
+Well-formed is every high surrogate, D800 to DBFF, followed by a low one,
+DC00 to DFFF, and no low surrogate without a high one before it. Every
+other unit, U+0000 and noncharacters such as FFFF included, stands alone.
+A high surrogate that ends the units traps without a read past them. The
+conversion traps synchronously as D199's byte edge does, inside
+`unchecked` too, and declares no atom error. Each result keeps the
+source's base, length, origin and immutable permission, an empty source's
+base and origin included, and the matrix is descriptor-exact as D199's
+is: `[]u8` and `utf16` do not convert either way, and a mutable view of
+units is not itself a source.
+`compiler.utf16_unvalidated(units)` is D949's form for code units: it
+takes one immutable `[]u16`, or a `[]mut u16` weakened to it, and gives a
+`utf16` with the operand's base, length, origin and read-only permission
+and no scan, only inside `unchecked`; outside it is L0600, whose note names
+`utf16(units)` and the region. Units that are not UTF-16 are the
+`text.unvalidated` non-guarantee. A conversion between `utf8` and `utf16`
+stays a library's, which writes the units into a caller's buffer and
+makes its view of them with this builtin.
+
+**The alternatives:** a library privilege to make `utf16`, which D199 and
+D949 refused for `utf8`; returning a plain `[]u16` from encoders, which
+leaves D2187's type unreachable at runtime and the units' validity in a
+comment; and accepting `[]u8` as UTF-16 bytes, which needs a byte order
+and an alignment a view cannot promise.
+
+**Pinned by** `runtime/utf16-conversions`,
+`runtime/utf16-conversion-invalid-traps`,
+`runtime/utf16-conversion-unpaired-high-traps`,
+`positive/utf16-unvalidated-keeps-origin`,
+`negative/utf16-unvalidated-outside-unchecked`,
+`negative/text-conversion-exact-identities`, whose `[]u8` to `utf16`
+stays refused, and the `text.conversion` and `text.unvalidated`
+guarantee rows.
+
 ## DECISIONS: DECLARED TYPES, RANGES AND LAYOUT
 
 The types a program declares for itself, and what a target may do with
@@ -15656,11 +15711,11 @@ classified failure boundary before the repository gate can pass.
 | `conversion.integer-to-bool` | trap | 0150, 0180, 0190, 0200, 0310, 0700, 1880, 1940, 1950, 1960 | explicit conversion from every enabled integer to bool maps zero to false and one to true; L0300 rejects every other known value and an equivalent runtime conversion traps | `negative/integer-to-bool-known-out-of-range`, `runtime/integer-to-bool-conversions`, `runtime/integer-to-bool-out-of-range-traps` |
 | `conversion.float-to-bool` | trap | 0150, 0170, 0180, 0190, 0210, 0240, 0310, 0700, 1880, 1940, 1950, 1960 | explicit conversion from f32 or f64 to bool maps either signed zero to false and exactly positive one to true; L0300 rejects every other known finite or nonfinite value and an equivalent runtime conversion traps | `negative/float-to-bool-known-invalid`, `runtime/float-to-bool-conversions`, `runtime/float-to-bool-invalid-traps` |
 | `text.literal-storage` | static | 0260, 0270, 0280, 0430, 0570, 0600, 1770, 1880, 1900, 1940 | L0301 for a mismatched identity, writable context, byte escape in text or codepoint escape in bytes; L0303 for a write through a read-only view; quoted and raw literals default to `utf8`, decode to validated UTF-8 or UTF-16, preserve canonical view identity and static origin, and share width-keyed read-only storage with one trailing zero element excluded from slice lengths | `negative/cstring-literal-write`, `negative/raw-literal-needs-read-only-slice`, `negative/raw-literal-write`, `negative/text-literal-codepoint-in-byte-context`, `negative/text-literal-needs-byte-slice`, `negative/text-literal-needs-read-only-slice`, `negative/text-literal-write`, `negative/text-view-byte-escape`, `negative/text-view-identities-are-distinct`, `runtime/hosted-text-views`, `runtime/raw-literal-bytes`, `runtime/text-literal-bytes` |
-| `text.conversion` | trap | 0310, 0430, 0570, 0600, 0660, 0790, 0940, 1050, 1650, 1880, 1950, 1960 | four exact immutable source-derived conversions connect []u8, utf8 and first-NUL cstring carriers; direct UTF-8 validation traps, checked core/text adapters report invalid_text, empty carriers retain origin, mutable views and pointer-to-cstring are L0301, and byte/decimal helpers allocate nothing and preserve output on refusal | `negative/pointer-to-cstring-conversion`, `negative/text-conversion-exact-identities`, `negative/text-conversion-mutable-source`, `runtime/core-text-runtime-helpers`, `runtime/cstring-first-nul-validation`, `runtime/text-conversion-invalid-traps`, `runtime/text-conversion-overlong-traps`, `runtime/text-conversion-out-of-range-traps`, `runtime/text-conversion-truncated-traps`, `runtime/text-ordinary-conversions` |
+| `text.conversion` | trap | 0310, 0430, 0570, 0600, 0660, 0790, 0940, 1050, 1650, 1880, 1950, 1960 | six exact immutable source-derived conversions connect []u8, utf8, []u16, utf16 and first-NUL cstring carriers; direct UTF-8 and UTF-16 validation traps, checked core/text adapters report invalid_text, empty carriers retain origin, mutable views and pointer-to-cstring are L0301, and byte/decimal helpers allocate nothing and preserve output on refusal | `negative/pointer-to-cstring-conversion`, `negative/text-conversion-exact-identities`, `negative/text-conversion-mutable-source`, `runtime/core-text-runtime-helpers`, `runtime/cstring-first-nul-validation`, `runtime/text-conversion-invalid-traps`, `runtime/text-conversion-overlong-traps`, `runtime/text-conversion-out-of-range-traps`, `runtime/text-conversion-truncated-traps`, `runtime/text-ordinary-conversions`, `runtime/utf16-conversion-invalid-traps`, `runtime/utf16-conversion-unpaired-high-traps`, `runtime/utf16-conversions` |
 | `text.indexing` | trap | 0380, 0430, 0600, 0610, 1050, 1900, 1950, 1960 | utf8 indexed by exact usize scans linearly by codepoint ordinal; exact core/text.position supplies an O(1) byte offset; either decodes that codepoint to a u32 value, L0301 rejects every other argument or text identity, L0337 an address of the value, L0303 rejects writing through it, and an absent ordinal, end position or non-boundary position traps | `negative/utf16-indexing-is-not-utf8-indexing`, `negative/utf8-index-needs-usize-or-position`, `negative/utf8-index-position-identity-is-exact`, `negative/utf8-index-result-is-not-a-place`, `negative/utf8-index-result-has-no-address`, `runtime/utf8-indexing`, `runtime/utf8-ordinal-out-of-range-traps`, `runtime/utf8-position-at-end-traps`, `runtime/utf8-position-not-boundary-traps` |
 | `text.slicing` | trap | 0310, 0410, 0430, 0570, 0600, 0790, 1050, 1820, 1950, 1960 | utf8 and utf16 ranges take exact usize code-unit bounds, require scalar-boundary endpoints, preserve the immutable source-derived text identity, include the complete upper scalar for `..`, and evaluate source then bounds once; cstring and other bound types are L0301, mutation is L0303, L0316 enforces the return origin, and an invalid bound or split scalar traps | `negative/cstring-range-slicing-has-no-length`, `negative/text-slice-needs-usize-bounds`, `negative/text-slice-result-is-read-only`, `negative/text-slice-result-keeps-identity`, `negative/text-slice-result-keeps-origin`, `runtime/text-range-slicing`, `runtime/utf16-slice-not-boundary-traps`, `runtime/utf8-slice-lower-not-boundary-traps`, `runtime/utf8-slice-upper-not-boundary-traps` |
 | `text.traversal` | trap | 0250, 0410, 0430, 0600, 1130, 1150, 1160, 1320, 1650, 1950, 1960 | the exact utf8, utf16 and cstring identities retain one source, use private usize code-unit cursors, and yield immutable copied u32 Unicode scalars in first/at_end/item/next order; cstring stops before its first NUL and validates before decoding, malformed foreign encoding traps even in unchecked, ordinary carriers are L0348, and mutation is L0303 | `negative/text-traversal-item-is-read-only`, `negative/text-traversal-ordinary-pointer-is-not-cstring`, `runtime/cstring-traversal-invalid-traps`, `runtime/hosted-text-traversal` |
-| `text.unvalidated` | outside | 0430, 0570, 0600, 0790, 1120, 1560 | D949 non-guarantee: `compiler.utf8_unvalidated` inside `unchecked` gives a `utf8` view of its bytes' base, length, origin and read-only permission and reads none of them, so bytes that are not UTF-8 go unnoticed and later decoding may read them wrongly; outside `unchecked` it is L0600 | `negative/utf8-unvalidated-outside-unchecked`, `negative/utf8-unvalidated-escapes-its-source`, `negative/utf8-unvalidated-is-read-only`, `positive/utf8-unvalidated-keeps-origin`, `runtime/utf8-unvalidated-does-not-scan` |
+| `text.unvalidated` | outside | 0430, 0570, 0600, 0790, 1120, 1560 | D949 non-guarantee: `compiler.utf8_unvalidated` inside `unchecked` gives a `utf8` view of its bytes' base, length, origin and read-only permission and reads none of them, so bytes that are not UTF-8 go unnoticed and later decoding may read them wrongly, and D3235's `compiler.utf16_unvalidated` does the same for code units that are not UTF-16; outside `unchecked` either is L0600 | `negative/utf16-unvalidated-outside-unchecked`, `negative/utf8-unvalidated-outside-unchecked`, `negative/utf8-unvalidated-escapes-its-source`, `negative/utf8-unvalidated-is-read-only`, `positive/utf16-unvalidated-keeps-origin`, `positive/utf8-unvalidated-keeps-origin`, `runtime/utf16-conversions`, `runtime/utf8-unvalidated-does-not-scan` |
 | `arithmetic.known` | static | 0290, 0300, 0390, 1950 | L0300 or L0306 | `negative/compound-assignment-zero-divisor`, `negative/divisor-is-zero`, `negative/literal-above-its-type`, `negative/r480-recovery-zero-divisor` |
 | `arithmetic.runtime` | trap | 0290, 0300, 0320, 0390, 1120, 1950, 1960 | trap, outside [1120]'s region for `+`, `-`, `*` and unary `-` | `runtime/compound-assignment-overflow-traps`, `runtime/checked-overflow-traps`, `runtime/checked-subtraction-traps`, `runtime/checked-multiplication-traps`, `runtime/checked-negation-traps`, `runtime/signed-division-overflow-traps`, `runtime/a-zero-divisor-traps`, `runtime/a-zero-remainder-divisor-traps`, `runtime/negative-left-shift-traps`, `runtime/negative-right-shift-traps` |
 | `arithmetic.total` | static | 0320, 0330, 0340, 0350, 0390 | L0301 for an inapplicable operand; admitted nonnegative shifts and wrapping operations are total | `negative/compound-assignment-float-remainder`, `negative/condition-is-not-believed`, `runtime/compound-assignment`, `runtime/shifts-fill-with-zeros-beyond-the-width` |
@@ -38239,6 +38294,9 @@ negatives preserve live-map and exact-source refusals.
 
 ### D199 — Text conversion preserves carriers and validation has checked and trapping edges
 
+**Amended by D3235.** Code units convert to `utf16` and back as bytes do to
+`utf8`: there are two conversions involving `utf16`, and the rest stands.
+
 **The tour and prototypes said** that [0600] gives `utf8`, `utf16` and
 `cstring` identities distinct from their representations, that [0310]
 ordinary explicit conversion traps when a runtime value cannot be converted,
@@ -41815,6 +41873,9 @@ invariant and a count an earlier `utf8_length` gave is never inside one.
 `negative/core-text-utf8-builder-view-escapes`.
 
 ### D949 — `compiler.utf8_unvalidated` makes text of bytes known to be valid, inside `unchecked`
+
+**Amended by D3235.** `compiler.utf16_unvalidated(units)` makes `utf16` of
+code units the same way, and L0600 refuses it outside `unchecked` too.
 
 **The tour said** at [0600] that `utf8` holds validated UTF-8, and D199
 made the conversion from bytes validate and trap, even inside `unchecked`,
@@ -47895,6 +47956,65 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/unicode-caseless`, `runtime/unicode-caseless-scalars-1` to `runtime/unicode-caseless-scalars-4`, which between them hold every scalar's comparisons with its mappings and its neighbour to the database's folding by digest, and `runtime/unicode-caseless-sequences`, which holds the canonical match among every NormalizationTest line's forms to D145 over the database.
 
+### D3236 — `core/encoding` holds the Encoding Standard's encodings as schemes, with the Chinese, Japanese and Korean ones in submodules
+
+**The tour said** at [0600] that text is UTF-8 and that `utf16` is its own type; R22's opening asks for the encodings from generated WHATWG tables, and R20 left the failure names and the buffer conventions to this item.
+
+**Chosen:** `core/encoding` converts between `utf8` and the 40 encodings the WHATWG Encoding Standard names, the browsers' set, by the standard's algorithms over the mappings D3241 takes from ICU. An encoding is a `scheme`, a public struct of its name, its decoder's and its encoder's step, the table they read and whether its decoder drops a byte order mark, so a program may make one of its own. UTF-8, UTF-16BE, UTF-16LE, the 28 single-byte encodings, replacement and x-user-defined are values of `core/encoding`; gb18030, GBK and Big5 are `core/encoding/chinese`'s, EUC-JP, ISO-2022-JP and Shift_JIS `core/encoding/japanese`'s and EUC-KR `core/encoding/korean`'s. A program names its scheme: nothing finds one by a label, which a question to the maintainer asks about. A step is a function value a scheme holds, as D2617's walks hold theirs, so an image links the routines and tables of the schemes it names and no others, and a program that imports `core/encoding`, or `core/failure`, which names its atoms, checks the single-byte tables, 34 KB of source, and none of the 840 KB the others take. Its two failures are `malformed`, bytes not in the encoding or units that are not UTF-16, and `unmappable`, a scalar the encoding cannot write, each with a phrase in `failure.words`.
+
+**The alternatives:** an atom naming each encoding with a `match` in the decoder, which links every table into every image; every encoding in one module, which makes every importer of `core/failure` check the Chinese, Japanese and Korean tables; and `core/text/encoding`, which reads as a part of `core/text` that every text program carries. All were declined.
+
+**Pinned by** every `runtime/encoding-*` fixture and `runtime/library-shared-encoding`, whose image holds only windows-1252's table.
+
+### D3237 — The tables are 16-bit entries in byte literals laid out as the standard's indexes, and an encoder searches pointers ordered through the decoder's table
+
+**The tour said** nothing; R22's opening asks for tables from a generator with a pinned input, held current by a check, and D2614 laid out Unicode's as module arrays of numbers.
+
+**Chosen:** `scripts/encoding_tables.py` reads the mapping tables D3241 names, each file's SHA-256 checked before a byte of it is read, lays them out as the standard's indexes, a pointer per byte sequence, and writes a private `tables.ldn` in each module. A table is a `[]u8` literal of little-endian 16-bit entries, read with `encoding.entry`: the debug compiler checked four tables of 24,000 entries in 0.5 s of processor time as byte literals and in 2.9 s as arrays of numbers, a cost every program that imports the module pays. An index for decoding holds each pointer's code point, zero for none; Big5's holds the low sixteen bits, and a bitmap says which code points are in plane 2. For encoding, a table holds the pointer each code point is written with, by the standard's index pointer rules, ordered by code point, and a binary search reads each candidate's code point through the decoding table, so the code points are not held twice. Shift_JIS's pointers for the NEC selection of IBM extensions, and the gb18030 ranges, the 2005 side table and ISO-2022-JP's katakana, are small arrays: the ranges are the four-byte sequences ICU lists, the rest of the code points below U+10000 that no shorter sequence maps following in order; the side table is ICU's encoding-only two-byte mappings; and the katakana are the half-width forms' compatibility decompositions but for the two sound marks. The single-byte encoders search their 128 entries. The script test holds every generated file to the pins and, where the pinned files are in the inputs cache, to being exactly what they give.
+
+**The alternatives:** arrays of numbers, as `core/unicode` has, which would make every program that imports the Chinese tables check for seconds longer; a second table of code points for each encoder, which doubles its size; and the standard's linear search for a code point's first pointer, which takes 24,000 comparisons a scalar in gb18030. All were declined.
+
+**Pinned by** `scripts/tests/test_encoding_tables.py` and the `runtime/encoding-*` fixtures.
+
+### D3238 — A decoder and an encoder are values a call continues, and each call writes whole or not at all
+
+**The tour said** nothing; D2616 makes a routine that writes text append to a `text.utf8_builder` whole or not at all, and the standard defines each decoder and encoder as a handler of one item over a queue that restores items to its front.
+
+**Chosen:** `decoder_new(which, errors)` and `encoder_new(which, errors)` make a value the caller keeps and passes `inout` to `decode` and `encode` for each piece of input, so a sequence cut between pieces is finished by the next, and `last` says no more input follows: a sequence still open is then malformed, and ISO-2022-JP's encoder returns to ASCII. `decode` appends to a `text.utf8_builder` and `encode` to a `text.builder`, and on any failure both the builder and the value are as they were, so a refused piece may be given again. A decoder meets bytes not in its encoding `replacing` them with U+FFFD or `refusing` them with `malformed`, the standard's "replacement" and "fatal" modes; an encoder meets a scalar it cannot write `referencing` it as `&#N;` or `refusing` it with `unmappable`, its "html" and "fatal" modes, `escaping` being a keyword. A step takes one byte or one scalar, or `encoding.finished` at the end, and keeps its state in a `u64` the value holds; where the standard restores items to the queue, the step gives them to itself in order, which is the same since they are what the queue gives next.
+
+**The alternatives:** a call that converts what fits and reports how much, as `encoding_rs` does, which leaves a caller to resume in the middle of a piece; a whole-input call with no value, which cannot take input in pieces; and an error mode per call, which lets one stream change its mode. All were declined.
+
+**Pinned by** `runtime/encoding-contracts`, which cuts each sample at every byte and checks the whole-or-nothing promise, both error modes and the byte order marks.
+
+### D3239 — UTF-8 and UTF-16 decoders drop one byte order mark at the start, and UTF-16BE and UTF-16LE have encoders
+
+**The tour said** nothing; the standard's TextDecoder drops a U+FEFF at the start of UTF-8 and UTF-16 input unless asked not to, its decode hook lets a byte order mark choose the encoding, and it gives UTF-16BE, UTF-16LE and replacement no encoder, their output encoding being UTF-8.
+
+**Chosen:** the decoders of UTF-8, UTF-16BE and UTF-16LE drop one U+FEFF that is the first scalar they write, as TextDecoder does; a second is text, and a legacy encoding keeps the bytes. `encoding.bom(source)` is the standard's BOM sniff, giving the scheme a mark names and its length, or `mem.not_found`. UTF-16BE's and UTF-16LE's encoders write UTF-16 in their byte order, since a program that asks for them wants that, and replacement's encodes UTF-8, its output encoding.
+
+**The alternatives:** keeping every U+FEFF, which writes an invisible scalar at the start of text from Windows; letting a mark change the decoder's encoding, which `bom` leaves to the caller; and UTF-8 for UTF-16's encoders, as the standard's form submission has it. All were declined.
+
+**Pinned by** `runtime/encoding-contracts` and `runtime/encoding-utf`.
+
+### D3240 — `core/encoding` converts `utf16` to and from `utf8`, and checks units are UTF-16
+
+**The tour said** at [0600] that `utf16` is a view of UTF-16 code units; D2187 makes it what a conversion from `utf8` produces, and D3235 gives the language `utf16(units)` and `compiler.utf16_unvalidated`.
+
+**Chosen:** `encoding.utf16_length(source)` counts the units a `utf8` takes, `utf16_from_utf8(source, into)` writes them into the caller's `[]mut u16` and lends them as `utf16`, failing `mem.out_of_memory` before writing anything when they do not fit, `append_utf16(into, source)` appends a `utf16`'s text to a `text.utf8_builder` whole or not at all, and `utf16_from_units(units)` lends units as `utf16` when they are well-formed and fails `malformed` when not, where `utf16(units)` traps. A Windows host string, which need not be UTF-16, stays an `os_string` (D2268).
+
+**The alternatives:** a `utf16` builder like `text.utf8_builder`, which no consumer needs yet; and conversions in `core/text`, which would make it the home of a second encoding beside UTF-8. Both were declined.
+
+**Pinned by** `runtime/encoding-utf16`.
+
+### D3241 — The mappings are ICU's and Unicode's, not the standard's indexes, and every difference is listed and expected
+
+**From** the maintainer's answer of 2026-11-28 to the question this module's item asked: D2814 admits outside material into `core/*` only under terms whose sole condition is a notice kept with the source, and the WHATWG's indexes are under the BSD 3-Clause License, whose binary clause asks more.
+
+**Chosen:** the tables come from ICU's mapping tables at a pinned commit and, for ISO-8859-16, Unicode's own table, both under the Unicode License V3 that `core/unicode`'s tables are under; the notice is `core/encoding/LICENSE.unicode`. Each single-byte encoding reads the ICU table of the same code page (IBM866 `ibm-866`, the ISO-8859 family `ibm-912` to `ibm-923`, `ibm-9005`, `ibm-5012`, `iso-8859_10` and `iso-8859_14`, KOI8-R `ibm-878`, KOI8-U `ibm-1168`, macintosh and x-mac-cyrillic `macos-0_2` and `macos-7_3`, windows-874 `windows-874-2000` and windows-1250 to 1258 `ibm-5346` to `ibm-5354`); gb18030 and GBK read `gb18030-2022`, Big5 `ibm-1375` (Big5-HKSCS), EUC-KR `windows-949-2000`, JIS X 0208 `ibm-943` and JIS X 0212 `euc-jp-2007`. A decoder reads a table's round trips and decoding-only mappings, and bytes below 0x80 are ASCII whatever a table says. Where they map a byte sequence otherwise than the standard's index, `core/encoding` follows ICU, so it is no longer the standard's: Big5 differs at 789 pointers, 632 ICU maps and the standard does not, most to the Private Use Area, 125 the standard maps and ICU does not, and 32 ICU maps to the Private Use Area where the standard has a character; EUC-KR at 188, the user-defined area ICU maps to the Private Use Area; JIS X 0212, which only EUC-JP decodes, at 21 ICU maps and the standard does not; KOI8-U at 2, 0xAE and 0xBE, box drawing in ICU and Belarusian letters in the standard; windows-874 at 8 ICU maps to the Private Use Area; windows-1253 at 0xAA, which ICU maps; windows-1255 at 8 the standard maps and ICU does not; windows-1256 at 8 and windows-1257 at 7, C1 controls in ICU where the standard has letters or accents, or nothing. gb18030, GBK, Shift_JIS, ISO-2022-JP, EUC-JP's JIS X 0208 and the other 21 single-byte encodings map every sequence as the standard does. The encoders choose a code point's pointer by the standard's rules over these tables, so an encoder differs exactly where its decoder does. `scripts/encoding_differences.json` lists every differing pointer with this module's code point, the generator holds it to what the inputs give, and the oracle runs the standard's algorithms over the standard's indexes with it applied, so each fixture expects every difference by name. The standard's files stay the fixtures' oracle, read from the inputs cache, and the web-platform-tests' cases in two fixtures keep their BSD notice beside them, as the BLAS tests do. Labels are left out until the maintainer answers whether the standard's may be used.
+
+**The alternatives:** the standard's indexes under their notice, which the maintainer declined; Unicode's vendor tables, whose Microsoft and Apple files state no terms or reserve their rights; and patching ICU's mappings to the standard's where they differ, which would copy the standard's values back in. All were declined.
+
+**Pinned by** `scripts/encoding_differences.json`, `scripts/tests/test_encoding_tables.py`, and `runtime/encoding-big5`, `runtime/encoding-euc-kr`, `runtime/encoding-euc-jp` and `runtime/encoding-single-byte`, whose digests are the oracle's with the differences.
 ### D3255 — `core/locale` holds a locale as a function that returns its conventions, and CLDR's modern locales as values
 
 **The tour said** nothing; D1955 makes a locale a plain value made from a BCP 47 identifier and passed to each routine that formats or compares by it, and the roadmap left how formatting takes one to the item that brings it.

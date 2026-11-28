@@ -46940,6 +46940,191 @@ item 7 ROUTINE recovered_failure result none signature 7 params 0 slots 2 blocks
     6 JUMP target 4
   block 4 scope 17 BLOCK length 1
     7 LEAVE
+file positive/utf16-unvalidated-keeps-origin/program.ldn
+unit signatures 3 items 3
+signature 1 (in [2]usize) -> [2]usize from 1
+signature 2 (in [2]usize) -> [2]usize from 1
+signature 3 () -> i32
+item 1 ROUTINE lent result array signature 1 params 2 slots 5 blocks 3 values 11
+  elements 2 of usize
+  slot 1 lent usize param 1
+  slot 2 source elements 2 of usize param 2
+  slot 3 result elements 2 of usize return
+  slot 4 - usize
+  slot 5 - usize
+  block 1 scope 5 BLOCK length 1
+    1 JUMP target 2
+  block 2 scope 6 BLOCK length 9
+    2 LOAD_FIELD usize slot 2 field 1
+    3 LOAD_FIELD usize slot 2 field 2
+    4 STORE slot 4 <- 2
+    5 STORE slot 5 <- 3
+    6 LOAD usize slot 4
+    7 STORE_FIELD slot 3 field 1 <- 6
+    8 LOAD usize slot 5
+    9 STORE_FIELD slot 3 field 2 <- 8
+    10 JUMP target 3
+  block 3 scope 5 BLOCK length 1
+    11 LEAVE
+item 2 ROUTINE written result array signature 2 params 2 slots 17 blocks 3 values 55
+  elements 2 of usize
+  slot 1 written usize param 1
+  slot 2 into elements 2 of usize param 2
+  slot 3 result elements 2 of usize return
+  slot 4 - usize
+  slot 5 - usize
+  slot 6 - address of u16
+  slot 7 - usize
+  slot 8 - usize
+  slot 9 - address of u16
+  slot 10 - usize
+  slot 11 - usize
+  slot 12 - elements 2 of usize
+  slot 13 - usize
+  slot 14 - usize
+  slot 15 - usize
+  slot 16 - usize
+  slot 17 - usize
+  block 1 scope 8 BLOCK length 25
+    1 LOAD_FIELD usize slot 2 field 1
+    2 LOAD_FIELD usize slot 2 field 2
+    3 STORE slot 4 <- 1
+    4 STORE slot 5 <- 2
+    5 NUMBER usize 0
+    6 LOAD usize slot 4
+    7 LOAD usize slot 5
+    8 SLICE_ADDRESS usize <- 6 7 5 5
+    9 STORE slot 6 <- 8
+    10 NUMBER u16 104
+    11 LOAD usize slot 6
+    12 STORE_INDIRECT address slot 6 <- 11 10
+    13 LOAD_FIELD usize slot 2 field 1
+    14 LOAD_FIELD usize slot 2 field 2
+    15 STORE slot 7 <- 13
+    16 STORE slot 8 <- 14
+    17 NUMBER usize 1
+    18 LOAD usize slot 7
+    19 LOAD usize slot 8
+    20 SLICE_ADDRESS usize <- 18 19 17 17
+    21 STORE slot 9 <- 20
+    22 NUMBER u16 105
+    23 LOAD usize slot 9
+    24 STORE_INDIRECT address slot 9 <- 23 22
+    25 JUMP target 2
+  block 2 scope 9 BLOCK length 29
+    26 LOAD_FIELD usize slot 2 field 1
+    27 LOAD_FIELD usize slot 2 field 2
+    28 STORE slot 13 <- 26
+    29 STORE slot 14 <- 27
+    30 NUMBER usize 0
+    31 STORE slot 15 <- 30
+    32 NUMBER usize 2
+    33 STORE slot 16 <- 32
+    34 LOAD usize slot 15
+    35 LOAD usize slot 16
+    36 LOAD usize slot 13
+    37 LOAD usize slot 14
+    38 SLICE_ADDRESS usize <- 36 37 34 35 unchecked
+    39 STORE slot 17 <- 38
+    40 LOAD usize slot 16
+    41 LOAD usize slot 15
+    42 SUBTRACT usize <- 40 41 unchecked
+    43 LOAD usize slot 17
+    44 STORE_FIELD slot 12 field 1 <- 43
+    45 STORE_FIELD slot 12 field 2 <- 42
+    46 LOAD_FIELD usize slot 12 field 1
+    47 LOAD_FIELD usize slot 12 field 2
+    48 STORE slot 10 <- 46
+    49 STORE slot 11 <- 47
+    50 LOAD usize slot 10
+    51 STORE_FIELD slot 3 field 1 <- 50
+    52 LOAD usize slot 11
+    53 STORE_FIELD slot 3 field 2 <- 52
+    54 JUMP target 3
+  block 3 scope 8 BLOCK length 1
+    55 LEAVE
+item 3 ROUTINE main result i32 signature 3 params 0 slots 18 blocks 1 values 62
+  slot 1 code i32 return
+  slot 2 storage elements 2 of u16
+  slot 3 greeting elements 2 of usize
+  slot 4 - elements 2 of usize
+  slot 5 - usize
+  slot 6 - usize
+  slot 7 - usize
+  slot 8 - usize
+  slot 9 - usize
+  slot 10 units elements 2 of u16
+  slot 11 same elements 2 of usize
+  slot 12 - elements 2 of usize
+  slot 13 - usize
+  slot 14 - usize
+  slot 15 - usize
+  slot 16 - usize
+  slot 17 - usize
+  slot 18 - usize
+  block 1 scope 11 BLOCK length 62
+    1 CLEAR_ARRAY destination slot 2
+    2 STORAGE_ADDRESS usize storage slot 2
+    3 NUMBER usize 2
+    4 STORE slot 5 <- 2
+    5 STORE slot 6 <- 3
+    6 NUMBER usize 0
+    7 STORE slot 7 <- 6
+    8 NUMBER usize 2
+    9 STORE slot 8 <- 8
+    10 LOAD usize slot 7
+    11 LOAD usize slot 8
+    12 LOAD usize slot 5
+    13 LOAD usize slot 6
+    14 SLICE_ADDRESS usize <- 12 13 10 11
+    15 STORE slot 9 <- 14
+    16 LOAD usize slot 8
+    17 LOAD usize slot 7
+    18 SUBTRACT usize <- 16 17
+    19 LOAD usize slot 9
+    20 STORE_FIELD slot 4 field 1 <- 19
+    21 STORE_FIELD slot 4 field 2 <- 18
+    22 STORAGE_ADDRESS usize storage slot 4
+    23 STORAGE_ADDRESS usize storage slot 3
+    24 CALL none callee 2 written signature 2 <- 23 22
+    25 NUMBER u16 104
+    26 STORE_FIELD slot 10 field 1 <- 25
+    27 NUMBER u16 105
+    28 STORE_FIELD slot 10 field 2 <- 27
+    29 STORAGE_ADDRESS usize storage slot 10
+    30 NUMBER usize 2
+    31 STORE slot 13 <- 29
+    32 STORE slot 14 <- 30
+    33 NUMBER usize 0
+    34 STORE slot 15 <- 33
+    35 NUMBER usize 2
+    36 STORE slot 16 <- 35
+    37 LOAD usize slot 15
+    38 LOAD usize slot 16
+    39 LOAD usize slot 13
+    40 LOAD usize slot 14
+    41 SLICE_ADDRESS usize <- 39 40 37 38
+    42 STORE slot 17 <- 41
+    43 LOAD usize slot 16
+    44 LOAD usize slot 15
+    45 SUBTRACT usize <- 43 44
+    46 LOAD usize slot 17
+    47 STORE_FIELD slot 12 field 1 <- 46
+    48 STORE_FIELD slot 12 field 2 <- 45
+    49 STORAGE_ADDRESS usize storage slot 12
+    50 STORAGE_ADDRESS usize storage slot 11
+    51 CALL none callee 1 lent signature 1 <- 50 49
+    52 LOAD_FIELD usize slot 3 field 1
+    53 LOAD_FIELD usize slot 3 field 2
+    54 STORE slot 18 <- 53
+    55 LOAD_FIELD usize slot 11 field 1
+    56 LOAD_FIELD usize slot 11 field 2
+    57 LOAD usize slot 18
+    58 ADD usize <- 57 56
+    59 CONVERSION i32 <- 58
+    60 STORE slot 1 <- 59
+    61 LOAD i32 slot 1
+    62 LEAVE <- 61
 file positive/utf8-unvalidated-keeps-origin/program.ldn
 unit signatures 3 items 4
 signature 1 (in [2]usize) -> [2]usize from 1

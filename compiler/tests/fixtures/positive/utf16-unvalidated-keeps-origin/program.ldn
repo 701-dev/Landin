@@ -1,0 +1,24 @@
+--  Code units valid by construction become text without a scan, inside
+--  `unchecked`; the text keeps the units' origin, so it is returned only
+--  `from` them, and a writable view weakens to the read-only operand.
+lent: (source: []u16) -> (result: utf16 from source) =
+    unchecked begin
+        result = compiler.utf16_unvalidated(source)
+    end unchecked
+end lent
+
+written: (into: []mut u16) -> (result: utf16 from into) =
+    into[0] = 104
+    into[1] = 105
+    unchecked begin
+        result = compiler.utf16_unvalidated(into[0..<2])
+    end unchecked
+end written
+
+public main: () -> (code: i32) =
+    mut storage: [2]u16 = zeroed
+    greeting: utf16 = written(storage[0..<2])
+    units: [2]u16 = [104, 105]
+    same: utf16 = lent(units[0..<2])
+    code = i32(lenof greeting + lenof same)
+end main
