@@ -89,13 +89,19 @@ __asm__(".text\n"
 
 #endif
 
+/* main has no conditional branch: the fixture's `-Wa,-L` keeps the
+   compiler's own local labels, and Apple's assembler refuses an arm64
+   conditional branch to a label that is not assembler-local.  Each check
+   sets a bit, 1 to 8, which the status is when any failed. */
 int main(int argc, char **argv)
 {
-    if (r440_call_renamed() != 42) return 1;
+    size_t expected = (size_t)(argc - (argc > 0));
+    int failed = r440_call_renamed() != 42;
     r440_explicit_start(argc, argv, ENVIRONMENT);
-    if (r440_retained_count() != (size_t)(argc > 0 ? argc - 1 : 0)) return 2;
-    if (r440_call_renamed() != 42) return 3;
-    if (r440_retained_count() != (size_t)(argc > 0 ? argc - 1 : 0)) return 4;
+    failed |= (r440_retained_count() != expected) << 1;
+    failed |= (r440_call_renamed() != 42) << 2;
+    failed |= (r440_retained_count() != expected) << 3;
     INITIALIZE(argc, argv);
-    return r440_call_renamed();
+    int last = r440_call_renamed();
+    return last * (failed == 0) + failed;
 }

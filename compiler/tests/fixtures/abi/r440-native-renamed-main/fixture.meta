@@ -8,4 +8,5 @@ constructs: 1610, 1650, 1970, 1975
 status: 42
 targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 # -Wa,-L keeps the companion's `.L` name in its symbol table, which LLVM's
-# COFF assembler otherwise takes as its own label and leaves out (D2954).
+# COFF assembler otherwise takes as its own label and leaves out (D2954);
+# on Darwin it keeps clang's branch labels too, so the C has no branches.
