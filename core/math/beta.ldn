@@ -1,11 +1,9 @@
 --  The logarithm of the beta function, and the regularized incomplete
 --  beta functions and their inverses: Boost.Math's beta_imp, ibeta_imp
 --  and its helpers from boost/math/special_functions/beta.hpp, with
---  regularised_gamma_prefix and tgamma_delta_ratio from gamma.hpp and
---  powm1 from powm1.hpp, and the inverses from
---  boost/math/special_functions/detail/ibeta_inverse.hpp and
---  detail/t_distribution_inv.hpp, under the Boost Software License in
---  core/math/LICENSE.boost:
+--  tgamma_delta_ratio from gamma.hpp, and the inverses' estimates from
+--  boost/math/special_functions/detail/ibeta_inverse.hpp, under the
+--  Boost Software License in core/math/LICENSE.boost:
 --
 --      (C) Copyright John Maddock 2006.
 --      (C) Copyright Matt Borland 2024.
@@ -45,43 +43,7 @@ beta_odd_factorial: (n: i32) -> (result: f64) =
     result = beta_odd_factorials[usize((n - 3) / 2)]
 end beta_odd_factorial
 
---  x^y - 1, accurate where it is near zero (powm1).
-beta_powm1: (x: f64, y: f64) -> (result: f64) =
-    if abs_f64(y * (x - 1.0)) < 0.5 or abs_f64(y) < 0.2 then
-        l := y * log_f64(x)
-        if l < 0.5 then
-            result = expm1_f64(l)
-            return
-        end if
-    end if
-    result = pow_f64(x, y) - 1.0
-end beta_powm1
 
---  log(1 + x) - x (log1pmx).
-beta_log1pmx: (x: f64) -> (result: f64) =
-    a := abs_f64(x)
-    if a > 0.95 then
-        result = log_f64(1.0 + x) - x
-        return
-    end if
-    if a < beta_epsilon then
-        result = -x * x / 2.0
-        return
-    end if
-    --  The series of log(1 + x) from its second term.
-    mut power: f64 = -x * x
-    mut k: f64 = 2.0
-    result = 0.0
-    mut count: i32 = 0
-    while count < beta_iterations do
-        term := power / k
-        result = result + term
-        break when abs_f64(beta_epsilon * result) >= abs_f64(term)
-        power = -power * x
-        k = k + 1.0
-        count = count + 1
-    end while
-end beta_log1pmx
 
 --  The beta function B(a, b) for positive a and b (beta_imp).
 beta_function: (a0: f64, b0: f64) -> (result: f64) =
@@ -132,50 +94,6 @@ beta_function: (a0: f64, b0: f64) -> (result: f64) =
     result = result * sqrt_f64(beta_e / bgh)
 end beta_function
 
---  x^a e^-x / Γ(a) (regularised_gamma_prefix).
-beta_gamma_prefix: (a: f64, z: f64) -> (result: f64) =
-    if z >= beta_largest or (a > 0.0 and z == 0.0) then
-        result = 0.0
-        return
-    end if
-    agh := a + lanczos_g - 0.5
-    d := ((z - a) - lanczos_g + 0.5) / agh
-    if a < 1.0 then
-        if z <= beta_log_min or a < 1.0 / beta_largest then
-            result = exp_f64(a * log_f64(z) - z - log_gamma_f64(a))
-        else
-            result = pow_f64(z, a) * exp_f64(-z) / gamma_f64(a)
-        end if
-        return
-    end if
-    mut prefix: f64 = 0.0
-    if abs_f64(d * d * a) <= 100.0 and a > 150.0 then
-        prefix = exp_f64(a * beta_log1pmx(d) + z * (0.5 - lanczos_g) / agh)
-    else
-        alz := a * log_f64(z / agh)
-        amz := a - z
-        least := min_f64(alz, amz)
-        most := max_f64(alz, amz)
-        if least <= beta_log_min or most >= beta_log_max then
-            amza := amz / a
-            if least / 2.0 > beta_log_min and most / 2.0 < beta_log_max then
-                sq := pow_f64(z / agh, a / 2.0) * exp_f64(amz / 2.0)
-                prefix = sq * sq
-            elsif least / 4.0 > beta_log_min and most / 4.0 < beta_log_max and z > a then
-                sq := pow_f64(z / agh, a / 4.0) * exp_f64(amz / 4.0)
-                prefix = sq * sq
-                prefix = prefix * prefix
-            elsif amza > beta_log_min and amza < beta_log_max then
-                prefix = pow_f64((z * exp_f64(amza)) / agh, a)
-            else
-                prefix = exp_f64(alz + amz)
-            end if
-        else
-            prefix = pow_f64(z / agh, a) * exp_f64(amz)
-        end if
-    end if
-    result = prefix * (sqrt_f64(agh / beta_e) / lanczos_sum_scaled(a))
-end beta_gamma_prefix
 
 --  Γ(z) / Γ(z + delta) for z >= 1 (tgamma_delta_ratio's Lanczos part).
 beta_gamma_delta_ratio: (z: f64, delta: f64) -> (result: f64) =
@@ -193,107 +111,116 @@ beta_gamma_delta_ratio: (z: f64, delta: f64) -> (result: f64) =
     result = result * pow_f64(beta_e / (zgh + delta), delta)
 end beta_gamma_delta_ratio
 
+--  A pair normalised, |low| at most half an ulp of high.
+beta_pair_normal: (high: f64, low: f64) -> (result: pair) =
+    s := high + low
+    result = (high: s, low: low - (s - high))
+end beta_pair_normal
+
+--  a / b for pairs, to some 100 bits.
+beta_pair_divide: (a: pair, b: pair) -> (quotient: pair) =
+    q := a.high / b.high
+    p := two_product_f64(q, b.high)
+    r := (((a.high - p.high) - p.low) + a.low) - q * b.low
+    quotient = beta_pair_normal(q, r / b.high)
+end beta_pair_divide
+
+--  x * cgh / agh for a pair x, cgh and agh: a base of the power terms
+--  with the rounding errors of its sums and products kept.
+beta_base: (x: pair, cgh: pair, agh: pair) -> (base: pair) =
+    p := two_product_f64(x.high, cgh.high)
+    base = beta_pair_divide(beta_pair_normal(p.high, p.low + (x.high * cgh.low + x.low * cgh.high)), agh)
+end beta_base
+
+--  v + gh as a pair, for a pair v.
+beta_plus_gh: (v: pair) -> (result: pair) =
+    s := two_sum_f64(v.high, lanczos_g - 0.5)
+    result = beta_pair_normal(s.high, s.low + v.low)
+end beta_plus_gh
+
+--  x and y = 1 - x as pairs, given x and y with the smaller of them
+--  exact, as every caller's is: y = 1 - x rounds only where x < 1/2.
+beta_complements: (x: f64, y: f64) -> (xp: pair, yp: pair) =
+    if x <= y then
+        xp = (high: x, low: 0.0)
+        yp = two_sum_f64(1.0, -x)
+    else
+        yp = (high: y, low: 0.0)
+        xp = two_sum_f64(1.0, -y)
+    end if
+end beta_complements
+
+--  b1^a b2^b for the pairs b1 and b2 and exponents a and b: msun's pow
+--  of the high parts, which keeps its error below an ulp whatever the
+--  exponent, times exp(a lo/hi) for the low parts.  Where a power would
+--  over- or underflow alone, (b1^(a/2^k) b2^(b/2^k)) is squared k times.
+--  Where the product would fall below 2^-600, it is given times 2^512,
+--  and `scaled` says so.
+beta_powers: (b1: pair, a: f64, b2: pair, b: f64) -> (result: f64, scaled: bool) =
+    correction := exp_f64(a * (b1.low / b1.high) + b * (b2.low / b2.high))
+    la := a * log_f64(b1.high)
+    lb := b * log_f64(b2.high)
+    scaled = la + lb < -600.0
+    if la + lb <= beta_log_min - 400.0 then
+        result = 0.0
+        return
+    end if
+    mut k: i32 = 0
+    mut scale: f64 = 1.0
+    while (abs_f64(la) * scale > 700.0 or abs_f64(lb) * scale > 700.0) and k < 60 do
+        k = k + 1
+        scale = scale * 0.5
+    end while
+    mut step: f64 = 1.0
+    if scaled and k <= 9 then
+        step = scale_f64(1.0, 512 >> k)
+    end if
+    result = pow_f64(b1.high, a * scale) * pow_f64(b2.high, b * scale) * step
+    for i in 0..<k do
+        result = result * result
+    end for
+    if scaled and k > 9 then
+        result = scale_f64(result, 512)
+    end if
+    result = result * correction
+end beta_powers
+
+--  2^-512 times x where `scaled`, else x.
+beta_unscale: (x: f64, scaled: bool) -> (result: f64) =
+    result = if scaled then scale_f64(x, -512) else x end if
+end beta_unscale
+
 --  x^a y^b / B(a, b), the leading power terms of I_x(a, b), where almost
---  all of its error arises (ibeta_power_terms).
-beta_power_terms: (a: f64, b: f64, x: f64, y: f64) -> (result: f64) =
-    c := a + b
-    gh := lanczos_g - 0.5
-    agh := a + gh
-    bgh := b + gh
-    cgh := c + gh
+--  all of its error arises (ibeta_power_terms, its bases kept as pairs
+--  so that the error stays near an ulp for large a and b).
+beta_power_terms: (a: f64, b: f64, x: f64, y: f64) -> (result: f64, scaled: bool) =
+    scaled = false
     if a < beta_least_normal or b < beta_least_normal then
         result = 0.0
-    else
-        result = lanczos_sum_scaled(c) / (lanczos_sum_scaled(a) * lanczos_sum_scaled(b))
+        return
     end if
-    result = result * sqrt_f64(bgh / beta_e)
-    result = result * sqrt_f64(agh / cgh)
-    --  l1 and l2 are the bases of the powers less one.
-    mut l1: f64 = ((x * b - y * a) - y * gh) / agh
-    mut l2: f64 = ((y * a - x * b) - x * gh) / bgh
-    if min_f64(abs_f64(l1), abs_f64(l2)) < 0.2 then
-        if l1 * l2 > 0.0 or min_f64(a, b) < 1.0 then
-            --  The powers go the same way, or one exponent is small.
-            if abs_f64(l1) < 0.1 then
-                result = result * exp_f64(a * log1p_f64(l1))
-            else
-                result = result * pow_f64((x * cgh) / agh, a)
-            end if
-            if abs_f64(l2) < 0.1 then
-                result = result * exp_f64(b * log1p_f64(l2))
-            else
-                result = result * pow_f64((y * cgh) / bgh, b)
-            end if
-        elsif max_f64(abs_f64(l1), abs_f64(l2)) < 0.5 then
-            --  Both bases near one, the powers going opposite ways: move
-            --  one inside the other.
-            small_a := a < b
-            ratio := b / a
-            if (small_a and ratio * l2 < 0.1) or (not small_a and l1 / ratio > 0.1) then
-                mut l3: f64 = expm1_f64(ratio * log1p_f64(l2))
-                l3 = l1 + l3 + l3 * l1
-                l3 = a * log1p_f64(l3)
-                result = result * exp_f64(l3)
-            else
-                mut l3: f64 = expm1_f64(log1p_f64(l1) / ratio)
-                l3 = l2 + l3 + l3 * l2
-                l3 = b * log1p_f64(l3)
-                result = result * exp_f64(l3)
-            end if
-        elsif abs_f64(l1) < abs_f64(l2) then
-            --  The first base near one only.
-            mut l: f64 = a * log1p_f64(l1) + b * log_f64((y * cgh) / bgh)
-            if l <= beta_log_min or l >= beta_log_max then
-                l = l + log_f64(result)
-                result = exp_f64(l)
-            else
-                result = result * exp_f64(l)
-            end if
-        else
-            --  The second base near one only.
-            mut l: f64 = b * log1p_f64(l2) + a * log_f64((x * cgh) / agh)
-            if l <= beta_log_min or l >= beta_log_max then
-                l = l + log_f64(result)
-                result = exp_f64(l)
-            else
-                result = result * exp_f64(l)
-            end if
-        end if
+    c := two_sum_f64(a, b)
+    agh := beta_plus_gh((high: a, low: 0.0))
+    bgh := beta_plus_gh((high: b, low: 0.0))
+    cgh := beta_plus_gh(c)
+    mut prefix: f64 = lanczos_sum_scaled(c.high) / (lanczos_sum_scaled(a) * lanczos_sum_scaled(b))
+    prefix = prefix * sqrt_f64(bgh.high / beta_e)
+    prefix = prefix * sqrt_f64(agh.high / cgh.high)
+    if c.high < 0x1.0p900 then
+        (xp, yp) := beta_complements(x, y)
+        (result: powers, scaled: down) := beta_powers(beta_base(xp, cgh, agh), a, beta_base(yp, cgh, bgh), b)
+        result = prefix * min_f64(powers, beta_largest)
+        scaled = down
     else
-        b1 := (x * cgh) / agh
-        b2 := (y * cgh) / bgh
-        l1 = a * log_f64(b1)
-        l2 = b * log_f64(b2)
-        if l1 >= beta_log_max or l1 <= beta_log_min or l2 >= beta_log_max or l2 <= beta_log_min then
-            --  Under- or overflow: sidestep it if we can.
-            if a < b then
-                p1 := pow_f64(b2, b / a)
-                l3: f64 = if b1 <> 0.0 and p1 <> 0.0 then a * (log_f64(b1) + log_f64(p1))
-                          else beta_largest end if
-                if l3 < beta_log_max and l3 > beta_log_min then
-                    result = result * pow_f64(p1 * b1, a)
-                else
-                    result = exp_f64(l2 + l1 + log_f64(result))
-                end if
-            else
-                p1: f64 = if b1 < 1.0 and b < 1.0 and beta_largest * b < a then 0.0
-                          else pow_f64(b1, a / b) end if
-                l3: f64 = if p1 <> 0.0 and b2 <> 0.0 then (log_f64(p1) + log_f64(b2)) * b
-                          else beta_largest end if
-                if l3 < beta_log_max and l3 > beta_log_min then
-                    result = result * pow_f64(p1 * b2, b)
-                elsif result <> 0.0 then
-                    result = exp_f64(l2 + l1 + log_f64(result))
-                end if
-            end if
-        else
-            result = result * (pow_f64(b1, a) * pow_f64(b2, b))
-        end if
+        (result: powers, scaled: down) := beta_powers((high: x * (cgh.high / agh.high), low: 0.0), a,
+                                                     (high: y * (cgh.high / bgh.high), low: 0.0), b)
+        result = prefix * powers
+        scaled = down
     end if
 end beta_power_terms
 
---  I_x(a, b) by its series, s0 added (ibeta_series).
-beta_series: (a: f64, b: f64, x: f64, s0: f64) -> (result: f64) =
+--  I_x(a, b) by its series, s0 added (ibeta_series), y = 1 - x.
+beta_series: (a: f64, b: f64, x: f64, y: f64, s0: f64) -> (result: f64) =
     c := a + b
     agh := a + lanczos_g - 0.5
     bgh := b + lanczos_g - 0.5
@@ -312,21 +239,24 @@ beta_series: (a: f64, b: f64, x: f64, s0: f64) -> (result: f64) =
     if prefix - prefix <> 0.0 then
         prefix = 0.0
     end if
+    mut scaled: bool = false
     l1 := log_f64(cgh / bgh) * (b - 0.5)
     l2 := log_f64(x * cgh / agh) * a
-    if l1 > beta_log_min and l1 < beta_log_max and l2 > beta_log_min and l2 < beta_log_max then
-        if a * b < bgh * 10.0 then
-            prefix = prefix * exp_f64((b - 0.5) * log1p_f64(a / bgh))
-        else
-            prefix = prefix * pow_f64(cgh / bgh, b - 0.5)
-        end if
-        prefix = prefix * pow_f64(x * cgh / agh, a)
+    if l1 > beta_log_min and l1 < beta_log_max and l2 > beta_log_min - 300.0 and l2 < beta_log_max then
+        xp: pair = if x <= y then (high: x, low: 0.0) else two_sum_f64(1.0, -y) end if
+        aghp := beta_plus_gh((high: a, low: 0.0))
+        bghp := beta_plus_gh((high: b, low: 0.0))
+        cghp := beta_plus_gh(two_sum_f64(a, b))
+        (result: powers, scaled: down) := beta_powers(beta_base(xp, cghp, aghp), a,
+                                                     beta_pair_divide(cghp, bghp), b - 0.5)
+        prefix = prefix * powers
         prefix = prefix * sqrt_f64(agh / beta_e)
+        scaled = down
     elsif prefix <> 0.0 then
         --  Logarithms, which cancel.
         prefix = exp_f64(log_f64(prefix) + l1 + l2 + (log_f64(agh) - 1.0) / 2.0)
     end if
-    if prefix < beta_least_normal then
+    if prefix < beta_least_normal or (scaled and s0 <> 0.0) then
         result = s0
         return
     end if
@@ -347,11 +277,13 @@ beta_series: (a: f64, b: f64, x: f64, s0: f64) -> (result: f64) =
         poch = poch + 1.0
         count = count + 1
     end while
+    result = beta_unscale(result, scaled)
 end beta_series
 
 --  I_x(a, b) by its continued fraction (ibeta_fraction2).
 beta_fraction: (a: f64, b: f64, x: f64, y: f64) -> (result: f64) =
-    result = beta_power_terms(a, b, x, y)
+    (result: terms, scaled) := beta_power_terms(a, b, x, y)
+    result = terms
     if result == 0.0 then
         return
     end if
@@ -386,24 +318,36 @@ beta_fraction: (a: f64, b: f64, x: f64, y: f64) -> (result: f64) =
         break when abs_f64(delta - 1.0) <= beta_epsilon
         count = count + 1
     end while
-    result = result / f
+    result = beta_unscale(result / f, scaled)
 end beta_fraction
 
---  I_x(a, b) - I_x(a + k, b) (ibeta_a_step).
+--  a + b for pairs.
+beta_pair_add: (a: pair, b: pair) -> (sum: pair) =
+    t := two_sum_f64(a.high, b.high)
+    sum = beta_pair_normal(t.high, t.low + (a.low + b.low))
+end beta_pair_add
+
+--  I_x(a, b) - I_x(a + k, b) (ibeta_a_step), its terms' ratios, products
+--  and sum kept as pairs, so that the k roundings do not add up.
 beta_a_step: (a: f64, b: f64, x: f64, y: f64, k: i32) -> (result: f64) =
-    result = beta_power_terms(a, b, x, y) / a
+    (result: terms, scaled) := beta_power_terms(a, b, x, y)
+    result = terms / a
     if result == 0.0 then
         return
     end if
-    mut sum: f64 = 1.0
-    mut term: f64 = 1.0
+    (xp, yp) := beta_complements(x, y)
+    ab := two_sum_f64(a, b)
+    mut sum: pair = (high: 1.0, low: 0.0)
+    mut term: pair = (high: 1.0, low: 0.0)
     steps := k - 1
     for i in 0..<steps do
         fi := f64(i)
-        term = term * ((a + b + fi) * x / (a + fi + 1.0))
-        sum = sum + term
+        top := pair_multiply(beta_pair_add(ab, (high: fi, low: 0.0)), xp)
+        bottom := two_sum_f64(a, fi + 1.0)
+        term = pair_multiply(term, beta_pair_divide(top, bottom))
+        sum = beta_pair_add(sum, term)
     end for
-    result = result * sum
+    result = beta_unscale(result * sum.high, scaled)
 end beta_a_step
 
 --  I_x(a, b) for a large and b small, s0 added: DiDonato and Morris's
@@ -413,12 +357,19 @@ beta_small_b_large_a: (a: f64, b: f64, x: f64, y: f64, s0: f64, mult: f64) -> (r
     t := a + bm1 / 2.0
     lx: f64 = if y < 0.35 then log1p_f64(-y) else log_f64(x) end if
     u := -t * lx
-    h := beta_gamma_prefix(b, u)
+    h := igamma_prefix(b, u)
     if h <= beta_least_normal then
         result = s0
         return
     end if
-    mut prefix: f64 = h / beta_gamma_delta_ratio(a, b)
+    --  The prefix u^b e^-u / Γ(b) again, e^-u = x^t from pow with t and x
+    --  as pairs, so that its error does not grow with u; j below keeps h,
+    --  which agrees with gamma_upper at the rounded u.
+    tp := two_sum_f64(a, bm1 / 2.0)
+    xp: pair = if x <= y then (high: x, low: 0.0) else two_sum_f64(1.0, -y) end if
+    xt := pow_f64(xp.high, tp.high) * exp_f64(tp.low * log_f64(xp.high) + tp.high * (xp.low / xp.high))
+    exact_h := pow_f64(u, b) * xt / gamma_f64(b)
+    mut prefix: f64 = exact_h / beta_gamma_delta_ratio(a, b)
     prefix = prefix / pow_f64(t, b)
     prefix = prefix * mult
     mut p: [30]f64 = zeroed
@@ -567,7 +518,7 @@ beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
         if y < 0.5 then
             result = if invert then -expm1_f64(a * log1p_f64(-y)) else exp_f64(a * log1p_f64(-y)) end if
         else
-            result = if invert then -beta_powm1(x, a) else pow_f64(x, a) end if
+            result = if invert then -igamma_powm1(x, a) else pow_f64(x, a) end if
         end if
         return
     end if
@@ -585,10 +536,10 @@ beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
             --  Both a and b at most 1.
             if a >= min_f64(0.2, b) or pow_f64(x, a) <= 0.9 then
                 if not invert then
-                    fract = beta_series(a, b, x, 0.0)
+                    fract = beta_series(a, b, x, y, 0.0)
                 else
                     invert = false
-                    fract = -beta_series(a, b, x, -1.0)
+                    fract = -beta_series(a, b, x, y, -1.0)
                 end if
             else
                 t := a
@@ -600,10 +551,10 @@ beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
                 invert = not invert
                 if y >= 0.3 then
                     if not invert then
-                        fract = beta_series(a, b, x, 0.0)
+                        fract = beta_series(a, b, x, y, 0.0)
                     else
                         invert = false
-                        fract = -beta_series(a, b, x, -1.0)
+                        fract = -beta_series(a, b, x, y, -1.0)
                     end if
                 else
                     --  Step a up, then the series.
@@ -621,10 +572,10 @@ beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
             --  One of a and b at most 1.
             if b <= 1.0 or (x < 0.1 and pow_f64(b * x, a) <= 0.7) then
                 if not invert then
-                    fract = beta_series(a, b, x, 0.0)
+                    fract = beta_series(a, b, x, y, 0.0)
                 else
                     invert = false
-                    fract = -beta_series(a, b, x, -1.0)
+                    fract = -beta_series(a, b, x, y, -1.0)
                 end if
             else
                 t := a
@@ -636,10 +587,10 @@ beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
                 invert = not invert
                 if y >= 0.3 then
                     if not invert then
-                        fract = beta_series(a, b, x, 0.0)
+                        fract = beta_series(a, b, x, y, 0.0)
                     else
                         invert = false
-                        fract = -beta_series(a, b, x, -1.0)
+                        fract = -beta_series(a, b, x, y, -1.0)
                     end if
                 elsif a >= 15.0 then
                     if not invert then
@@ -680,10 +631,10 @@ beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
                 fract = beta_binomial_ccdf(n, k, x, y)
             elsif b * x <= 0.7 then
                 if not invert then
-                    fract = beta_series(a, b, x, 0.0)
+                    fract = beta_series(a, b, x, y, 0.0)
                 else
                     invert = false
-                    fract = -beta_series(a, b, x, -1.0)
+                    fract = -beta_series(a, b, x, y, -1.0)
                 end if
             elsif a > 15.0 then
                 --  Step b down so the series serves.
@@ -753,11 +704,11 @@ beta_derivative: (a: f64, b: f64, x: f64) -> (result: f64) =
         return
     end if
     y := (1.0 - x) * x
-    f1 := beta_power_terms(a, b, x, 1.0 - x)
-    if beta_largest * y < f1 then
+    (result: terms, scaled) := beta_power_terms(a, b, x, 1.0 - x)
+    if beta_largest * y < terms then
         result = beta_largest / 2.0
     else
-        result = f1 / y
+        result = beta_unscale(terms / y, scaled)
     end if
 end beta_derivative
 
