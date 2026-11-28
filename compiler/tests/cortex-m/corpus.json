@@ -4190,7 +4190,6 @@
         }
       }
     },
-<<<<<<< HEAD
     "runtime/math-bessel-i-f32": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -4230,7 +4229,7 @@
       "mode": "execute",
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding bessel_y at f64, computed at f64, with Steed's and Temme's methods, Hankel's expansion, the trigonometric argument reduction, the gamma function, exponentials, logarithms and powers it calls, and libgcc's soft float, is past the 32 KiB profile: 87,124 bytes of flash at size/auto, over by 54,356. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
-=======
+    },
     "runtime/math-beta-lower-f32": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -4270,7 +4269,6 @@
       "mode": "execute",
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding beta_upper_inverse at f64, the same code as beta_lower_inverse, and libgcc's soft float, is past the 32 KiB profile: 164,852 bytes of flash at size/auto, over by 132,084. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
->>>>>>> r22-12-beta
     },
     "runtime/math-cbrt": {
       "mode": "execute"
