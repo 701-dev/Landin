@@ -19,66 +19,86 @@ keeps showing what changed.
 
 ```sh
 nix develop
-python3 scripts/benchmarks.py --compiler main=PATH --core 15 --output DIR
+python3 scripts/benchmarks.py --compiler main=PATH --core N --output DIR
 ```
 
 It fetches the game's source archive and takes from it each program
 `compiler/tests/measure/benchmarks.json` names, refusing one whose SHA-256
 differs. C and Ada build with the pinned environment's GCC and GNAT
-16.1.0; Rust, Go, Node.js, Python and the libraries GMP and PCRE2 are
-nixpkgs' at `flake.lock`'s revision, which the script builds with `nix
-build`; a Rust program's crates come from its `Cargo.lock` under
-`compiler/tests/measure/benchmarks-cargo/`. It writes the tables below,
-and `results.json` holds every run.
+16.1.0; Rust, Go, Node.js, Python, the libraries GMP and PCRE2, and GNU
+`time` where the system has none are nixpkgs' at `flake.lock`'s revision,
+which the script builds with `nix build`; a Rust program's crates come
+from its `Cargo.lock` under `compiler/tests/measure/benchmarks-cargo/`.
+It writes the tables below, and `results.json` holds every run.
 
 Each language ran the game's own program, unedited. Of those that build
 and print C's output, it is one that runs on one thread and uses no
-explicit SIMD, the fastest at a smaller size on this host. Where a
-language has only programs that start threads, the fastest of those ran,
-with its pool held to one thread where it reads a setting, and every run
-was pinned to one core. The game no longer carries Zig, so Zig is left
-out. Landin was built with `--optimize speed` at the default x86-64-v1
-level, static and without a C library, by a release `refine` of `main` at
-`fa067937b`. Every output that finished was byte-identical to C's, but
-Node.js's fasta, below.
+explicit SIMD, the fastest at a smaller size. Where a language has only
+programs that start threads, the fastest of those ran, with its pool held
+to one thread where it reads a setting, and every run was pinned to one
+core. The game no longer carries Zig, so Zig is left out. Landin was built
+with `--optimize speed` at its default level, static and without a C
+library, by a release `refine` of `main` at `fa067937b`. Each figure is
+the median of three runs, interleaved, or one run when the first took
+over a minute; a run over 900 seconds would have been stopped.
 
-The host was an AMD EPYC 7302 (Zen 2) under NixOS, Linux 6.18, shared
-with other agents' builds and tests: its load average was 24.6 before the
-run and 20.7 after. Each figure is the median of three runs, interleaved,
-or one run when the first took over a minute; a run over 900 seconds was
-stopped.
+### x86-64
 
-Time in seconds, with the multiple of C's in parentheses; the geometric
-mean is over the programs both finished:
+A Hetzner Cloud CCX33 machine: eight dedicated vCPUs of an AMD EPYC
+(Milan), 32 GB, Debian 13 on Linux 6.12, running nothing else; every run
+on vCPU 3. Its load average was 3.3 at the start, the compiler build
+just finished, and 1.9 at the end. The three runs of a program differed
+by a median of 2.7 per cent. Every output was byte-identical to C's.
+
+Time in seconds, with the multiple of C's in parentheses:
 
 | | fannkuch-redux 12 | mandelbrot 16000 | fasta 25,000,000 | reverse-complement | binary-trees 21 | n-body 50,000,000 | spectral-norm 5,500 | k-nucleotide | pidigits 10,000 | regex-redux | geometric mean |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Landin | 45.6 (1.12) | 19.9 (1.06) | 2.84 (3.07) | 0.826 (0.93) | 12.0 (0.80) | 9.10 (2.62) | 2.60 (2.27) | 46.1 (6.36) | 4.49 (9.12) | 10.9 (3.97) | 2.28 |
-| C | 40.7 | 18.8 | 0.926 | 0.883 | 15.1 | 3.47 | 1.14 | 7.25 | 0.493 | 2.76 | |
-| Ada | 26.3 (0.65) | 18.5 (0.98) | 2.89 (3.12) | 3.17 (3.59) | 13.0 (0.86) | 4.10 (1.18) | 1.87 (1.63) | 9.98 (1.38) | 0.504 (1.02) | 12.9 (4.69) | 1.55 |
-| Rust | 24.0 (0.59) | 2.73 (0.15) | 2.12 (2.28) | 0.823 (0.93) | 3.50 (0.23) | 2.30 (0.66) | 1.43 (1.25) | 4.98 (0.69) | 0.498 (1.01) | 1.46 (0.53) | 0.65 |
-| Go | 28.7 (0.70) | 12.2 (0.65) | 3.70 (3.99) | 0.723 (0.82) | 19.2 (1.27) | 3.93 (1.13) | 1.88 (1.64) | 36.4 (5.01) | 0.599 (1.22) | 43.5 (15.8) | 1.79 |
-| Node.js | 43.4 (1.07) | 19.5 (1.04) | failed | 3.77 (4.27) | 14.1 (0.94) | 5.31 (1.53) | 2.11 (1.84) | 92.9 (12.8) | 7.97 (16.2) | 4.42 (1.60) | 2.52 |
-| Python 3 | over 900 | over 900 | 50.3 (54.3) | 1.36 (1.54) | 99.8 (6.61) | 412 (119) | 387 (338) | 272 (37.5) | 3.51 (7.13) | 13.4 (4.85) | 20.3 |
+| Landin | 34.7 (1.00) | 15.8 (1.20) | 1.71 (1.95) | 0.431 (0.87) | 6.5 (0.57) | 4.87 (2.00) | 1.68 (2.39) | 32.4 (7.30) | 3.06 (8.71) | 5.77 (2.76) | 1.99 |
+| C | 34.5 | 13.1 | 0.877 | 0.495 | 11.4 | 2.43 | 0.703 | 4.43 | 0.351 | 2.09 | |
+| Ada | 27.6 (0.80) | 13.1 (1.00) | 2.65 (3.02) | 3.62 (7.31) | 9.16 (0.81) | 2.76 (1.14) | 1.35 (1.92) | 6.3 (1.42) | 0.344 (0.98) | 9.25 (4.43) | 1.69 |
+| Rust | 25.4 (0.74) | 2.18 (0.17) | 1.9 (2.17) | 0.421 (0.85) | 1.65 (0.15) | 1.85 (0.76) | 1.04 (1.48) | 2.61 (0.59) | 0.348 (0.99) | 0.772 (0.37) | 0.62 |
+| Go | 25.5 (0.74) | 8.24 (0.63) | 3.22 (3.67) | 0.362 (0.73) | 16.0 (1.41) | 2.5 (1.03) | 1.34 (1.90) | 21.5 (4.85) | 0.424 (1.21) | 22.7 (10.9) | 1.71 |
+| Node.js | 35.5 (1.03) | 15.3 (1.16) | 14.5 (16.5) | 3.06 (6.18) | 10.1 (0.89) | 2.87 (1.18) | 1.41 (2.01) | 55.8 (12.6) | 6.08 (17.3) | 2.99 (1.43) | 3.09 |
+| Python 3 | 566 (16.4) | 492 (37.6) | 25.1 (28.6) | 0.845 (1.71) | 54.3 (4.78) | 238 (98.0) | 174 (247) | 122 (27.6) | 2.92 (8.32) | 8.64 (4.14) | 17.87 |
 
 Reverse-complement and k-nucleotide read fasta 25,000,000's output, and
-regex-redux fasta 5,000,000's. Node.js's fasta #8 stopped with status
-134 at 25,000,000, out of its default heap; its #1 printed a sequence
-other than C's at that size, though it agreed at 2,500,000, so Node.js
-has no fasta figure. A run of fasta again later the same evening, the host
-busier, took 5.97 seconds for Landin and 1.41 for C.
+regex-redux fasta 5,000,000's. The first run of these tables, on the
+shared EPYC 7302 of the sections below at a load average of 20 to 25,
+gave Landin 2.28 times C's time; this machine gives 1.99.
 
 Peak resident memory in megabytes:
 
 | | fannkuch-redux | mandelbrot | fasta | reverse-complement | binary-trees | n-body | spectral-norm | k-nucleotide | pidigits | regex-redux |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Landin | 1.3 | 1.6 | 1.6 | 243 | 128 | 1.6 | 1.6 | 362 | 1.4 | 148 |
-| C | 1.6 | 1.6 | 1.4 | 123 | 257 | 1.4 | 1.6 | 125 | 2.2 | 148 |
-| Ada | 1.6 | 1.3 | 1.6 | 129 | 257 | 1.4 | 1.6 | 250 | 2.1 | 149 |
-| Rust | 1.4 | 32 | 1.6 | 244 | 129 | 1.4 | 1.6 | 134 | 2.1 | 150 |
-| Go | 4.8 | 33 | 1.6 | 245 | 397 | 1.6 | 2.8 | 562 | 3.4 | 364 |
-| Node.js | 42 | 49 | — | 437 | 1,208 | 44 | 44 | 731 | 169 | 857 |
-| Python 3 | — | — | 10 | 133 | 267 | 10 | 11 | 489 | 11 | 429 |
+| Landin | 1.6 | 1.4 | 1.6 | 244 | 130 | 1.6 | 1.5 | 364 | 1.5 | 152 |
+| C | 2.2 | 2.2 | 2.2 | 124 | 258 | 2.1 | 2.3 | 125 | 3.3 | 153 |
+| Ada | 2.5 | 1.9 | 1.9 | 132 | 258 | 2.4 | 2.4 | 251 | 3.0 | 155 |
+| Rust | 2.4 | 33 | 2.3 | 248 | 130 | 2.3 | 2.5 | 135 | 3.1 | 151 |
+| Go | 11 | 36 | 5.7 | 249 | 398 | 3.7 | 5.8 | 556 | 8.2 | 371 |
+| Node.js | 61 | 68 | 70 | 397 | 1,230 | 63 | 63 | 755 | 188 | 874 |
+| Python 3 | 11 | 13 | 12 | 134 | 268 | 12 | 13 | 490 | 12 | 433 |
+
+### arm64
+
+One Cortex-X925 core of a 20-core NVIDIA arm64 workstation, ten
+Cortex-X925 and ten Cortex-A725 cores (a Linux container on Ubuntu,
+Linux 6.17), on a host otherwise idle: its load average was 2.0 at the
+start and 1.7 at the end. The three runs of a program differed by a
+median of 0.3 per cent, a tenth of them by more than 23 per cent, all
+short runs. Go's mandelbrot #1 printed an image other than C's here, and
+has no figure. C's regex-redux takes 11.7 seconds on this core against
+2.1 on the x86-64 machine, so every regex-redux multiple below is small.
+
+| | fannkuch-redux 12 | mandelbrot 16000 | fasta 25,000,000 | reverse-complement | binary-trees 21 | n-body 50,000,000 | spectral-norm 5,500 | k-nucleotide | pidigits 10,000 | regex-redux | geometric mean |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Landin | 21.1 (0.91) | 10.6 (1.15) | 1.47 (2.08) | 0.667 (0.55) | 7.65 (1.36) | 4.31 (2.91) | 1.66 (2.67) | 27.9 (8.90) | 2.6 (7.45) | 5.83 (0.50) | 1.83 |
+| C | 23.2 | 9.22 | 0.707 | 1.22 | 5.6 | 1.48 | 0.622 | 3.13 | 0.35 | 11.7 | |
+| Ada | 13.9 (0.60) | 9.25 (1.00) | 1.84 (2.60) | 2.76 (2.26) | 6.24 (1.11) | 1.71 (1.15) | 0.633 (1.02) | 5.74 (1.83) | 0.35 (1.00) | 6.68 (0.57) | 1.17 |
+| Rust | 14.7 (0.63) | 2.01 (0.22) | 1.8 (2.54) | 0.942 (0.77) | 1.77 (0.32) | 1.1 (0.74) | 0.736 (1.18) | 2.46 (0.78) | 0.352 (1.01) | 0.674 (0.06) | 0.57 |
+| Go | 12.8 (0.55) | failed | 2.45 (3.47) | 0.988 (0.81) | 15.8 (2.82) | 1.43 (0.97) | 0.666 (1.07) | 18.3 (5.84) | 0.396 (1.13) | 17.5 (1.50) | 1.53 |
+| Node.js | 24.5 (1.06) | 15.1 (1.63) | 7.87 (11.1) | 2.23 (1.83) | 11.3 (2.01) | 2.17 (1.46) | 1.16 (1.86) | 52.6 (16.8) | 5.05 (14.5) | 2.16 (0.19) | 2.48 |
+| Python 3 | 368 (15.9) | 318 (34.5) | 19.2 (27.1) | 2.07 (1.70) | 40.2 (7.18) | 146 (98.3) | 122 (197) | 98.6 (31.5) | 2.3 (6.57) | 5.59 (0.48) | 14.25 |
 
 The game's program each language ran, by its number:
 
@@ -101,24 +121,24 @@ What separates them:
   regex-redux and Python's regex-redux start workers on the one core.
 - C's fasta is #3, which counts its lookup in integers, where the tables
   further down used #2; reverse-complement is #4 where they used #5, the
-  two equal at the survey size.
+  two equal at the survey size. These two, and a quieter, newer machine,
+  are why C's times here are not those of the tables further down.
 - Rust's mandelbrot computes eight pixels together, which
   `target-cpu=native` makes vector code, and its binary-trees takes nodes
   from an arena, as Landin's zone does, where C's calls `malloc` for each.
 - C's, Ada's and Rust's pidigits are GMP's arithmetic; Landin's is its own
   `core/big`, Go's `math/big`, Node.js's BigInt and Python's integers.
 
-Landin's own figures agree with the earlier sections where they overlap:
-fannkuch-redux, mandelbrot and binary-trees within the noise of this
-loaded host. The larger multiples are k-nucleotide, whose time is the
-map's, and pidigits, whose time is `core/big`'s division; `ROADMAP.md`
-owns both.
+Landin's largest multiples on both machines are k-nucleotide, whose time
+is the map's, and pidigits, whose time is `core/big`'s division;
+`ROADMAP.md` owns both.
 
-Image sizes, `.text` and compile times are in the run's `results.json`,
-kept with [the report the script wrote](../compiler/tests/measure/benchmarks-runs/2026-11-28/report.md)
-under `compiler/tests/measure/benchmarks-runs/`; a
-Go or Rust image holds its runtime, about 0.4 to 2 megabytes, and C's
-leaves out its C library, which it loads at run time.
+Image sizes, `.text` and compile times are in each run's `results.json`,
+kept with [the x86-64 report](../compiler/tests/measure/benchmarks-runs/2026-11-28-x86-64/report.md)
+and [the arm64 report](../compiler/tests/measure/benchmarks-runs/2026-11-28-arm64/report.md)
+under `compiler/tests/measure/benchmarks-runs/`; a Go or Rust image holds
+its runtime, about 0.4 to 2 megabytes, and C's leaves out its C library,
+which it loads at run time.
 
 ## How they were measured
 

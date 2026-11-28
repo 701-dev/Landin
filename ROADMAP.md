@@ -5125,18 +5125,24 @@ Ada build with the pinned GCC and GNAT 16.1.0, the rest with nixpkgs at
 language runs, by one rule, the fastest correct single-threaded program
 without explicit SIMD from a survey of all 258 candidates, or a threaded
 one held to one thread and one core; Zig, which the game no longer
-carries, is left out (D3275). The run of 28 November, 5,650 s on core 15
-of the loaded EPYC host, is kept under
-`compiler/tests/measure/benchmarks-runs/2026-11-28/` and its tables are
-`docs/benchmarks.md`'s first section: Landin 2.28 times C's time over the
-ten, Ada 1.55, Rust 0.65, Go 1.79, Node.js 2.52 over nine and Python 20.3
-over eight; Landin's largest multiples are pidigits (9.1) and
-k-nucleotide (6.4). Node.js's fasta has no figure: #8 runs out of heap at
-25,000,000 and #1 prints another sequence there. The repository's
+carries, is left out (D3275). The recorded run is the one of 28 November
+on a Hetzner CCX33 doing nothing else, eight dedicated EPYC Milan vCPUs,
+runs differing by a median of 2.7 per cent, kept under
+`compiler/tests/measure/benchmarks-runs/2026-11-28-x86-64/`: Landin 1.99
+times C's time over the ten, Ada 1.69, Rust 0.62, Go 1.71, Node.js 3.09
+and Python 17.9, every output C's; the same run on the shared EPYC 7302
+at a load of 20 to 25 had given Landin 2.28. Beside it is a run on one
+Cortex-X925 core of an idle arm64 workstation, `2026-11-28-arm64/`,
+median spread 0.3 per cent: Landin 1.83, where Go's mandelbrot prints
+another image and has no figure. Landin's largest multiples are pidigits
+(8.7) and k-nucleotide (7.3). `docs/benchmarks.md`'s first section holds
+both. The repository's
 documents now call the game the Benchmarks Game, and `check.py` refuses
 the old name. Met on the way and fixed: the script's 900-second limit was
 checked only between reads of a program's output, so a program that wrote
 nothing hung it; it now ends the program's process group by a timer.
+A host with no GNU `time` in the usual places, the arm64 container, got
+no peak memory; the script now takes nixpkgs' `time` there.
 `benchmarks.json`'s per-program `c` key became `sources`, keyed by
 language.
 

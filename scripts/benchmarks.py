@@ -235,7 +235,14 @@ class Toolchains:
         self.bins: list[Path] = []
         self.include: list[Path] = []
         self.lib: list[Path] = []
+        # GNU time reads each run's peak; a host without one in its usual
+        # places, a container's slim system, takes nixpkgs'.
+        global TIME
+        if TIME is None:
+            attributes.append("time")
         for store in nix_paths(attributes + [f"{self.libraries[lib]['nix']}^*" for lib in libs]):
+            if TIME is None and "-time-" in store.name and (store / "bin/time").exists():
+                TIME = str(store / "bin/time")
             if (store / "bin").is_dir():
                 self.bins.append(store / "bin")
             if (store / "include").is_dir():
