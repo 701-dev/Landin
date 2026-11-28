@@ -634,7 +634,16 @@ end from_f64
 --  f32 result is the f64 one rounded once.
 
 --- The natural logarithm of the beta function, log(Γ(a)Γ(b)/Γ(a + b)),
---- for positive `a` and `b`.
+--- for positive `a` and `b`: +infinity where either is zero, NaN where
+--- either is negative, infinite or NaN.  Within 2.9 ulp at f64 where the
+--- result is at least 1 in magnitude, and within 2.9 x 2^-52 of the
+--- exact value where it is smaller: near the curve on which B(a, b) is 1,
+--- where the result passes through zero, no relative bound holds.
+--- Correctly rounded at f32 in every case measured: 200,000 inputs each
+--- width, `a` and `b` drawn across every exponent of the width, from
+--- [2^-20, 2^20] and from [0, 10].  Boost.Math's beta_imp in its Lanczos
+--- form, its bases, exponents and Lanczos sums kept as pairs; for a tiny
+--- argument log Γ(b) plus the logarithm of a ratio of gammas.
 public log_beta: (item: type is floating, a: item, b: item) -> (result: item) =
     result = item.from_f64(log_beta_f64(item.to_f64(a), item.to_f64(b)))
 end log_beta
@@ -688,25 +697,56 @@ public gamma_upper_inverse: (item: type is floating, a: item, q: item) -> (resul
     result = item.from_f64(gamma_upper_inverse_f64(item.to_f64(a), item.to_f64(q)))
 end gamma_upper_inverse
 
---- The regularized incomplete beta function I_x(a, b), for positive `a`
---- and `b` and `x` in [0, 1].
+--- The regularized incomplete beta function I_x(a, b), for positive
+--- finite `a` and `b` and `x` in [0, 1]: 0 at `x` = 0 and 1 at `x` = 1,
+--- NaN elsewhere.  At f64 within 21 ulp in 20,000 inputs with `a` and
+--- `b` in [2^-10, 2^7], the largest where min(a, b) < 1 and the result
+--- is 1 less the other tail, all but 41 within 4; within 5.0 ulp in
+--- 1,000 with `a` and `b` in [2^-10, 2^14], its error not growing with
+--- them.  Correctly rounded at f32 in 5,000 inputs with `a` and `b` in
+--- [2^-10, 2^12].  `x` drawn from [0, 1] and from [2^-40, 1].
+--- Boost.Math's ibeta_imp: its series, continued fraction, DiDonato
+--- and Morris's BGRAT, the binomial sum and the error function
+--- asymptotic, with the power terms' bases, exponents and Lanczos sums
+--- and the series' and steps' terms kept as pairs, and where min(a, b)
+--- <= 1 the smaller tail summed directly.
 public beta_lower: (item: type is floating, a: item, b: item, x: item) -> (result: item) =
     result = item.from_f64(beta_lower_f64(item.to_f64(a), item.to_f64(b), item.to_f64(x)))
 end beta_lower
 
---- 1 - I_x(a, b), accurate where it is small.
+--- 1 - I_x(a, b), accurate where it is small: 1 at `x` = 0, 0 at `x` =
+--- 1, NaN where `beta_lower` is.  At f64 within 21 ulp in 20,000 inputs
+--- with `a` and `b` in [2^-10, 2^7], all but 168 within 4, as for
+--- `beta_lower` where min(a, b) < 1, and 8.9 in 2,000 with `a` and `b`
+--- in [2^-10, 2^14].  Correctly rounded at f32 in 10,000 inputs with `a`
+--- and `b` in [2^-10, 2^14].  The same method.
 public beta_upper: (item: type is floating, a: item, b: item, x: item) -> (result: item) =
     result = item.from_f64(beta_upper_f64(item.to_f64(a), item.to_f64(b), item.to_f64(x)))
 end beta_upper
 
---- The `x` at which `beta_lower(a, b, x)` is `p`.
+--- The `x` at which `beta_lower(a, b, x)` is `p`, for positive finite
+--- `a` and `b` and `p` in [0, 1]: 0 at `p` = 0 and 1 at `p` = 1, NaN
+--- elsewhere.  At f64 within 7.6 ulp in 3,000 inputs with `a` and `b` in
+--- [1/2, 2^7] and 5.3 in 1,000 in [1/2, 2^14]; where `a` is small the
+--- result moves as p^(1/a) does, and the error grows to 3.0/a ulp in
+--- 1,000 inputs with `a` in [2^-20, 1/2].
+--- Correctly rounded at f32 in 3,000 inputs with `a` and `b` in [2^-10,
+--- 2^14].  `p` drawn from [0, 1] and from [2^-40, 1].  Boost.Math's
+--- starting estimates (Temme's three methods, DiDonato and Morris's),
+--- then Halley's iteration on `beta_lower` to full precision within a
+--- bracket of the root.
 public beta_lower_inverse: (item: type is floating, a: item, b: item, p: item)
                            -> (result: item) =
     result = item.from_f64(beta_lower_inverse_f64(item.to_f64(a), item.to_f64(b),
                                                   item.to_f64(p)))
 end beta_lower_inverse
 
---- The `x` at which `beta_upper(a, b, x)` is `q`.
+--- The `x` at which `beta_upper(a, b, x)` is `q`: 1 at `q` = 0 and 0 at
+--- `q` = 1, NaN where `beta_lower_inverse` is.  At f64 within 5.2 ulp in
+--- 3,000 inputs with `a` and `b` in [1/2, 2^7] and 5.9 ulp in 300 in
+--- [1/2, 2^12], growing to 4.4/a ulp in 1,000 with `a` in [2^-20, 1/2].
+--- Correctly rounded at f32 in 2,000 inputs with `a` and `b` in [2^-10,
+--- 2^10].  The same method.
 public beta_upper_inverse: (item: type is floating, a: item, b: item, q: item)
                            -> (result: item) =
     result = item.from_f64(beta_upper_inverse_f64(item.to_f64(a), item.to_f64(b),
