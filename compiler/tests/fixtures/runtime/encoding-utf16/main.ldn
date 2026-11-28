@@ -1,0 +1,98 @@
+--  core/encoding's conversions between the language's `utf16` and `utf8`:
+--  lengths, a round trip through a caller's units, whole-or-nothing
+--  appends, and units checked to be UTF-16.
+
+import core/encoding
+import core/mem
+import core/text
+
+round_trip: () -> (ok: bool) =
+    ok = false
+    source: utf8 = "a\u{e9}\u{65e5}\u{1f600}"
+    return when encoding.utf16_length(source) <> 5
+    mut units: [8]u16 = zeroed
+    wide := encoding.utf16_from_utf8(source, units[0..<8]) else begin
+        return
+    end
+    return when lenof wide <> 5
+    plain: []u16 = []u16(wide)
+    return when plain[0] <> 0x61 or plain[1] <> 0xe9 or plain[2] <> 0x65e5
+      or plain[3] <> 0xd83d or plain[4] <> 0xde00
+    literal: utf16 = "a\u{e9}\u{65e5}\u{1f600}"
+    mut equal: bool = lenof literal == lenof wide
+    mut at: usize = 0
+    for scalar in literal do
+        _ = scalar
+        inc at
+    end for
+    equal = equal and at == 4
+    return when not equal
+    mut buffer: [16]u8 = zeroed
+    mut into := text.utf8_over(buffer[0..<16])
+    encoding.append_utf16(into, wide) else begin
+        return
+    end
+    ok = text.equal(text.utf8_used(into), source)
+end round_trip
+
+--  Too few units, or too small a builder, write nothing.
+too_small: () -> (ok: bool) =
+    ok = false
+    mut units: [4]u16 = zeroed
+    short := encoding.utf16_from_utf8("ab\u{1f600}", units[0..<3]) else (
+        problem)
+        return when problem <> mem.out_of_memory
+        ok = true
+        return
+    end
+    _ = short
+end too_small
+
+builder_full: () -> (ok: bool) =
+    ok = false
+    wide: utf16 = "\u{65e5}\u{672c}"
+    mut buffer: [6]u8 = zeroed
+    mut into := text.utf8_over(buffer[0..<6])
+    encoding.append_utf16(into, "x") else begin
+        return
+    end
+    encoding.append_utf16(into, wide) else (problem)
+        return when problem <> mem.out_of_memory
+        ok = text.equal(text.utf8_used(into), "x")
+    end
+end builder_full
+
+--  Units are checked: a lone surrogate of either kind is malformed.
+checked: () -> (ok: bool) =
+    ok = false
+    good: [3]u16 = [0x41, 0xd83d, 0xde00]
+    found := encoding.utf16_from_units(good[0..<3]) else begin
+        return
+    end
+    return when lenof found <> 3
+    bad: [3][2]u16 = [[0xd83d, 0x41], [0xde00, 0x41], [0x41, 0xdbff]]
+    mut case: usize = 0
+    while case < 3 do
+        units: [2]u16 = bad[case]
+        refused := encoding.utf16_from_units(units[0..<2]) else (problem)
+            return when problem <> encoding.malformed
+            inc case
+            continue
+        end
+        _ = refused
+        return
+    end while
+    ok = true
+end checked
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not round_trip()
+    code = 2
+    return when not too_small()
+    code = 3
+    return when not builder_full()
+    code = 4
+    return when not checked()
+    code = 42
+end main

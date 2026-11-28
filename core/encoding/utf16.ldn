@@ -1,0 +1,81 @@
+--  The language's `utf16` and `utf8` converted into each other, and units
+--  checked to be UTF-16, for the wide calls of Windows and the formats
+--  that store UTF-16 (D2187).  A byte stream in UTF-16 is `utf_16le`'s or
+--  `utf_16be`'s instead.
+
+import core/mem
+import core/text
+
+--- How many UTF-16 code units `source` takes: one for each scalar below
+--- U+10000 and two, a surrogate pair, for each above.
+public utf16_length: (source: utf8) -> (count: usize) =
+    count = 0
+    for scalar in source do
+        count += if scalar < 0x10000 then 1 else 2 end if
+    end for
+end utf16_length
+
+--- `source` in UTF-16, written into the caller's `into` and lent from it:
+--- `mem.out_of_memory` when `into` is shorter than `utf16_length(source)`,
+--- before anything is written.
+public utf16_from_utf8: (source: utf8, into: []mut u16)
+                        -> (result: utf16 from into) ! mem.out_of_memory =
+    count: usize = utf16_length(source)
+    fail mem.out_of_memory when count > lenof into
+    mut at: usize = 0
+    for scalar in source do
+        if scalar < 0x10000 then
+            into[at] = u16(scalar)
+            inc at
+        else
+            into[at] = u16(0xd800 + ((scalar - 0x10000) >> 10))
+            into[at + 1] = u16(0xdc00 + ((scalar - 0x10000) & 0x3ff))
+            at += 2
+        end if
+    end for
+    written: []u16 = into[0..<count]
+    unchecked begin
+        --  Whole scalars, so well-formed by construction (D3235).
+        result = compiler.utf16_unvalidated(written)
+    end unchecked
+end utf16_from_utf8
+
+--- Append `source`'s text to `into` as UTF-8, whole or not at all: on
+--- `mem.out_of_memory` the builder holds what it held.
+public append_utf16: (inout into: text.utf8_builder, source: utf16)
+                     -> none ! mem.out_of_memory =
+    start: usize = text.utf8_length(into)
+    for scalar in source do
+        emit(into, scalar) else (problem)
+            text.utf8_truncate(into, start)
+            fail problem
+        end
+    end for
+end append_utf16
+
+--- `units` as `utf16`, lent, when they are well-formed UTF-16: every
+--- leading surrogate, U+D800 to U+DBFF, followed by a trailing one,
+--- U+DC00 to U+DFFF, and no trailing surrogate alone.  `malformed`
+--- otherwise; a Windows name, which need not be well-formed, is a host
+--- string instead.  The `utf16(units)` conversion makes the same check
+--- and traps.
+public utf16_from_units: (units: []u16) -> (result: utf16 from units)
+                         ! malformed =
+    mut at: usize = 0
+    while at < lenof units do
+        unit: u16 = units[at]
+        if unit >= 0xd800 and unit <= 0xdbff then
+            fail malformed when at + 1 >= lenof units
+              or units[at + 1] < 0xdc00
+              or units[at + 1] > 0xdfff
+            at += 2
+        else
+            fail malformed when unit >= 0xdc00 and unit <= 0xdfff
+            inc at
+        end if
+    end while
+    unchecked begin
+        --  Checked above (D3235).
+        result = compiler.utf16_unvalidated(units)
+    end unchecked
+end utf16_from_units
