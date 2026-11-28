@@ -1591,6 +1591,10 @@ its unnamed parameter a debugger alias with no declaration, which the
 verifier refused; the debugger programs that kept their calls because
 D339 never copied a routine whose address is taken now call through
 function values. `SR-2092` is completed and deleted.
+Landed in batch-4, with q-411-windows-root's Windows argument root,
+on gate 46188805491 and boards 46188817793. The batch's gate found the
+square-root fixture's M0 refusal row applied to every Cortex-M corpus
+lane, so it now executes on the M7 lane, whose unit has `vsqrt`.
 
 ### R16.47 — The inliner's weights from measurement
 
