@@ -348,9 +348,11 @@ fixed if compiler.os == windows then
     --- last-signal cell of its own (D503), so threads sharing a handle never
     --- see each other's failures. Use `over` for a cell of the caller's own.
     ---
-    --- The arguments are the root that `_landin_host_initialize_arguments`
-    --- established. The hosted entry establishes it before its body runs;
-    --- calling this before any root exists traps.
+    --- The arguments are the root the hosted entry establishes before its
+    --- body runs, or a C `main` by calling
+    --- `_landin_host_initialize_command_line()`.
+    --- Calling this before any root exists traps, after a line on standard
+    --- error that names that call.
     public new: () -> (handle: host) =
         _ = windows.arguments()
         handle = (failure: calling_thread, signal: calling_thread)

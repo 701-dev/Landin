@@ -1,0 +1,10 @@
+import core/io
+import hosted/blocking
+
+-- The C root omitted the Windows initializer. Acquiring the system world
+-- reads the argument root, which must trap after naming the call that
+-- establishes it.
+public extern(c) l_root: () -> (count: usize) =
+    state: blocking.host = blocking.new()
+    count = io.arguments_length(state)
+end l_root

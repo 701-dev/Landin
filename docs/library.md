@@ -3788,8 +3788,9 @@ establishes through `platform/posix`'s
 exported functions calls that initializer itself, as "A C `main` that
 calls Landin" below describes. On Windows the entry keeps the root
 itself, from the vectors it made from the command line and the
-environment block, and defines no initializer, so a program may define
-its own.
+environment block, and defines no `_landin_host_initialize_arguments`, so
+a program may define its own; a C `main` there calls
+`_landin_host_initialize_command_line()` instead.
 
 The handle borrows nothing, since the root and the descriptors belong to
 the process. Where it keeps its last errno depends on how it was made:
@@ -3841,6 +3842,14 @@ calling `_landin_host_initialize_arguments(argc, argv, envp)` from
 - The arguments a program sees begin at `argv[1]`, and there are
   `argc - 1` of them, or none. Looking up a null entry within that count
   traps.
+
+On Windows a C `main` calls `_landin_host_initialize_command_line()` from
+`platform/windows` instead. It takes nothing: it reads and splits the
+command line and the environment block as the entry does, so the
+arguments are the same host strings a Landin `main` sees, not C's `argv`
+in the ANSI code page. A call when the root exists changes nothing.
+Without it, `system.new()` and `blocking.new()` trap after the same line
+on standard error, naming this call.
 
 ### Files and directories
 

@@ -1337,6 +1337,12 @@
         }
       }
     },
+    "abi/windows-startup-uninitialized": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "abi/windows-variadic-floats": {
       "codes": [
         "L0346"

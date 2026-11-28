@@ -1184,7 +1184,9 @@ function [1570]. No Landin entry runs first in such a program to keep the
 process's arguments and environment, so C hands them over itself. It calls
 `_landin_host_initialize_arguments(argc, argv, envp)`, from
 `platform/posix`, before the first `system.new()` or `blocking.new()` and
-before it starts a thread that may make one.
+before it starts a thread that may make one. On Windows it calls
+`_landin_host_initialize_command_line()`, from `platform/windows`, which
+takes nothing and reads the command line as a Landin entry does.
 
 Without the call, `blocking.new()` or `system.new()` stops the program with
 a trap at a line of `platform/posix/processes.ldn`. A trap carries no

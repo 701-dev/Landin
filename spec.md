@@ -35960,6 +35960,9 @@ would hold refine to a rule the convention does not make.
 
 ### D2963 — A renamed `main` called from C has no Windows form yet
 
+**Superseded by D3315.** Windows has a C-callable initializer, and the
+fixture names both Windows targets; what follows is history.
+
 **From** D2269 and D2473.
 
 **The discrepancy:** `abi/r440-native-renamed-main` holds that a C
@@ -35981,6 +35984,45 @@ initializer in `hosted/system` for Windows, which changes what D2269 chose
 and is a decision of its own.
 
 **Pinned by** the fixture's `targets:`, which name no Windows target.
+
+### D3315 — A C `main` on Windows establishes the argument root from the command line
+
+**From** D1281, D2269, D2963 and the maintainer's answer of 2026-11-28.
+
+**The discrepancy:** a C program on Windows whose `main` calls hosted
+Landin code that reads its arguments had no root: `_landin_start` keeps
+the root itself (D2269), a C runtime's entry never calls it, and nothing C
+could call established one, so `arguments` trapped with no words and
+`abi/r440-native-renamed-main` named no Windows target (D2963).
+
+**Chosen:** `platform/windows` defines
+`void _landin_host_initialize_command_line(void)`, which reads
+`GetCommandLineW` and `GetEnvironmentStringsW` and splits and converts
+them as `_landin_start` does, into storage kept for the process's life,
+and keeps them as the root. When a root exists, the entry's or an
+earlier call's, it changes nothing. It takes no `argc`, `argv` or `envp`:
+C's on Windows are the command line converted to the ANSI code page, which
+a host string (D2268) is not, and taking them would give a C-driven
+program other arguments than a Landin `main` sees. Its name is not
+`_landin_host_initialize_arguments`, so the module, linked into every
+Windows program, still collides with no definition a program gives the
+hosted entry to call (D2269); like `_landin_start` it is a name of the
+compiler's own namespace, which no program defines. Reading the root
+before it exists writes `landin: the host was not initialized: a C main
+calls _landin_host_initialize_command_line() first` on standard error and
+traps, as D1281 does on a POSIX system.
+
+**The alternatives:** keeping D2269 as it stood, which leaves such a
+program no root, the maintainer's option 1; a Windows definition of
+`_landin_host_initialize_arguments` taking C's three carriers, which
+collides with a program's own and keeps the code-page arguments; and the
+initializer in `hosted/system`'s Windows arm, which is linked only into
+programs that import it but cannot reach the root `platform/windows`
+keeps without making the root public.
+
+**Pinned by** `abi/r440-native-renamed-main`, which establishes the root
+through it twice from Landin and once from C on both Windows targets, and
+`abi/windows-startup-uninitialized`, whose trap report is the line above.
 
 ### D2487 — A Windows image carries no time of its link
 
