@@ -2130,8 +2130,14 @@
       "codes": [
         "L0698"
       ],
+      "lanes": {
+        "mps2-an500": {
+          "mode": "execute",
+          "reason": "The AN500's lane description selects FPv5-D16, whose vsqrt.f32 and vsqrt.f64 compiler.square_root is (D3195)."
+        }
+      },
       "mode": "refuse",
-      "reason": "Cortex-M0 has no float unit, so compiler.square_root is refused there (D3195); math-sqrt runs the root on it"
+      "reason": "Cortex-M0, an M33 without a float unit and RV32 have no square root instruction, so compiler.square_root is refused there (D3195); math-sqrt runs the root on them"
     },
     "runtime/compiler-unreachable-dispatches": {
       "mode": "execute"
