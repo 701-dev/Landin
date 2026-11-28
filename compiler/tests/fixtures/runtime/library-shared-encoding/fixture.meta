@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Small shared core/encoding consumer decodes windows-1252 to UTF-8 and encodes the text back
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0600, 1150

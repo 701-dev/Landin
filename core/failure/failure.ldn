@@ -6,6 +6,7 @@
 import core/big
 import core/bits
 import core/cache
+import core/encoding
 import core/io
 import core/line
 import core/mem
@@ -34,6 +35,7 @@ public reason: type = mem.out_of_bounds | mem.empty | mem.not_empty
     | cache.bad_line
     | line.unsupported_rate | line.unsupported_format
     | big.not_invertible | big.not_finite | bits.invalid_varint
+    | encoding.malformed | encoding.unmappable | encoding.unknown_label
 
 --- A short English phrase for a library failure, in lower case with no
 --- final stop, so that it reads after a subject and a colon as
@@ -78,5 +80,8 @@ public words: (problem: reason) -> (phrase: []u8) =
         big.not_invertible: "no inverse for this modulus"
         big.not_finite: "not a finite number"
         bits.invalid_varint: "invalid variable-length integer"
+        encoding.malformed: "not valid in its encoding"
+        encoding.unmappable: "character not in the encoding"
+        encoding.unknown_label: "unknown encoding label"
     end match
 end words

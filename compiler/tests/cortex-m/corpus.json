@@ -3016,6 +3016,36 @@
     "runtime/else-none-ignores-a-failure": {
       "mode": "execute"
     },
+    "runtime/encoding-big5": {
+      "mode": "execute"
+    },
+    "runtime/encoding-contracts": {
+      "mode": "execute"
+    },
+    "runtime/encoding-euc-jp": {
+      "mode": "execute"
+    },
+    "runtime/encoding-euc-kr": {
+      "mode": "execute"
+    },
+    "runtime/encoding-gb18030": {
+      "mode": "execute"
+    },
+    "runtime/encoding-iso-2022-jp": {
+      "mode": "execute"
+    },
+    "runtime/encoding-labels": {
+      "mode": "execute"
+    },
+    "runtime/encoding-shift-jis": {
+      "mode": "execute"
+    },
+    "runtime/encoding-single-byte": {
+      "mode": "execute"
+    },
+    "runtime/encoding-utf": {
+      "mode": "execute"
+    },
     "runtime/environment-variables": {
       "codes": [
         "L0015"
@@ -3934,6 +3964,9 @@
       }
     },
     "runtime/library-shared-diag": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-encoding": {
       "mode": "execute"
     },
     "runtime/library-shared-failure": {

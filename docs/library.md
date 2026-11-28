@@ -57,6 +57,9 @@ several of the tasks together.
 | Change the case of text | `text.utf8_over(buffer)` makes a builder, `unicode.append_upper(into, source)`, `append_lower` or `append_title` writes the text, and `text.utf8_used(into)` lends it | [core/unicode](../core/unicode) |
 | Count characters as a reader does | `for cluster in unicode.graphemes(source) do`, counting the items | [core/unicode](../core/unicode) |
 | Compare text ignoring case | `unicode.append_folded(into, source)` for each text, `unicode.append_nfc` over each result where accents may be spelled apart, then `text.equal` | [core/unicode](../core/unicode) |
+| Decode bytes in another encoding to text | `encoding.decoder_new(encoding.windows_1252, encoding.replacing)`, `text.utf8_over(buffer)` for a builder, `encoding.decode(decoding, into, bytes, true)`, and `text.utf8_used(into)` lends the text | [core/encoding](../core/encoding) |
+| Encode text in another encoding | `encoding.encoder_new(japanese.shift_jis, encoding.refusing)`, `text.over(buffer)` for a builder, `encoding.encode(encoder, into, source, true)`, and `text.used(into)` lends the bytes | [core/encoding](../core/encoding) |
+| Find an encoding by its label | `labels.find("latin1")`, which gives the `encoding.scheme` to make a decoder or an encoder from | [core/encoding/labels](../core/encoding/labels) |
 
 A program that reads a whole file into memory chooses between two
 builders:
@@ -244,6 +247,8 @@ The library covers:
 - the elementary mathematical functions of `f32` and `f64`, `core/math`;
 - Unicode's properties, case mapping, normalization and the boundaries
   of characters, words and sentences, `core/unicode`;
+- text converted between UTF-8 and the encodings of the WHATWG Encoding
+  Standard, UTF-16 and the legacy ones, `core/encoding`;
 - regular expressions over `utf8`, matched in linear time,
   `core/regex`;
 - a command line parsed against the program's table of options and
@@ -1185,10 +1190,10 @@ end counts
 - Line breaking, Unicode's UAX #14.
 - Collation, which is ordering text as a language's readers expect.
 - Case mapping tailored to a locale.
-- Encodings other than UTF-8.
 
-Later items add encodings and locale formatting. Regular expressions
-are `core/regex`, the next section.
+A later item adds locale formatting. Encodings other than UTF-8 are
+`core/encoding`, the next section, and regular expressions are
+`core/regex`, the one after it.
 
 ### Conformance and size
 
@@ -1227,6 +1232,177 @@ bytes of code and no table.
 The program is [Text as a reader sees it](../examples.md#text-as-a-reader-sees-it):
 it counts the characters of a name and of two flags, lists the words of a
 sentence, changes case, and compares two texts ignoring case.
+
+## core/encoding
+
+Text in the encodings that are not UTF-8, converted to and from `utf8`
+as a browser converts a page or a form. The encodings are the 40 of the
+WHATWG Encoding Standard: UTF-8, UTF-16BE and UTF-16LE, 28 single-byte
+encodings such as windows-1252, the ISO-8859 family, KOI8-R, IBM866 and
+macintosh, GBK, gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR,
+replacement and x-user-defined.
+
+| Call | What it does |
+|---|---|
+| `encoding.decoder_new`, `encoding.decode` | Decode bytes in an encoding, appending their text to a `text.utf8_builder`. |
+| `encoding.encoder_new`, `encoding.encode` | Encode text in an encoding, appending its bytes to a `text.builder`. |
+| `encoding.bom` | Name the encoding a byte order mark at the start of some bytes marks, and the mark's length. |
+| `labels.find` | Find an encoding by a label such as "latin1". |
+| `encoding.utf16_length`, `encoding.utf16_from_utf8`, `encoding.append_utf16`, `encoding.utf16_from_units` | Convert between `utf8` and `utf16`, the language's UTF-16 text. |
+| `encoding.emit`, `encoding.emit_error`, `encoding.entry` | Write a decoder of your own. |
+
+An encoding is an `encoding.scheme`, a value that holds its name as the
+standard writes it, its decoder's and its encoder's step, the table they
+read and whether its decoder drops a byte order mark. The values are in
+four modules:
+
+| Module | Encodings |
+|---|---|
+| `core/encoding` | `encoding.utf_8`, `encoding.utf_16be`, `encoding.utf_16le`, the single-byte ones such as `encoding.windows_1252`, `encoding.iso_8859_2` and `encoding.koi8_r`, `encoding.replacement` and `encoding.x_user_defined` |
+| `core/encoding/chinese` | `chinese.gb18030`, `chinese.gbk`, `chinese.big5` |
+| `core/encoding/japanese` | `japanese.euc_jp`, `japanese.iso_2022_jp`, `japanese.shift_jis` |
+| `core/encoding/korean` | `korean.euc_kr` |
+
+A program carries only the tables of the encodings it names. That is why
+the Chinese, Japanese and Korean encodings are submodules: their tables
+are tens of kilobytes each.
+
+Every call writes whole or not at all. On a failure, the builder holds
+what it held before the call and the decoder or encoder is as it was.
+Nothing allocates.
+
+### Decoding
+
+`encoding.decoder_new(which, errors)` makes a decoder for the scheme
+`which`. `errors` says what it does with bytes that are not in the
+encoding:
+
+| `errors` | Bytes not in the encoding |
+|---|---|
+| `encoding.replacing` | Become U+FFFD, the replacement character, as a browser shows a page. |
+| `encoding.refusing` | Fail the call with `encoding.malformed`. |
+
+`encoding.decode(decoder, into, source, last)` decodes the bytes `source`
+and appends their text to `into`, a `text.utf8_builder` that
+`text.utf8_over(buffer)` makes. It fails with `encoding.malformed` or
+`mem.out_of_memory`.
+
+The input may come in pieces cut anywhere. A sequence that a piece ends
+inside is kept in the decoder for the next call. Pass `last` as true with
+the final piece: a sequence still unfinished then is not in the encoding.
+
+    mut into := text.utf8_over(buffer)
+    mut decoding := encoding.decoder_new(encoding.windows_1252,
+                                         encoding.replacing)
+    try encoding.decode(decoding, into, bytes, true)
+    decoded := text.utf8_used(into)
+
+The decoders of UTF-8, UTF-16BE and UTF-16LE drop one U+FEFF at the very
+start of the input, a byte order mark, as the standard's `TextDecoder`
+does.
+
+`encoding.bom(source)` reads a mark without decoding. It gives the
+encoding as `which` and the mark's length in bytes as `length`: EF BB BF
+is UTF-8, FE FF is UTF-16BE and FF FE is UTF-16LE. It fails with
+`mem.not_found` when `source` starts with none.
+
+### Encoding
+
+`encoding.encoder_new(which, errors)` makes an encoder. `errors` says
+what it does with a scalar the encoding has no bytes for:
+
+| `errors` | A scalar the encoding cannot hold |
+|---|---|
+| `encoding.referencing` | Is written as an HTML numeric character reference such as `&#26085;`, as a browser submits a form. |
+| `encoding.refusing` | Fails the call with `encoding.unmappable`. |
+
+`encoding.encode(encoder, into, source, last)` encodes the `utf8` text
+`source` and appends its bytes to `into`, a `text.builder`. It fails with
+`encoding.unmappable` or `mem.out_of_memory`. Pass `last` as true with
+the final piece of text, so that an encoding that must end in a mode
+ends there: ISO-2022-JP returns to ASCII.
+
+The standard gives UTF-16BE and UTF-16LE no encoder. Here
+`encoding.utf_16be` and `encoding.utf_16le` write each scalar's UTF-16
+units in their byte order. `encoding.replacement` encodes as UTF-8.
+
+`chinese.gbk` decodes as `chinese.gb18030` does. Its encoder writes no
+four-byte sequence, so a scalar outside GBK is unmappable.
+
+### Labels
+
+`labels.find(label)`, in `core/encoding/labels`, gives the scheme that a
+label names. It knows the standard's 228 labels and ignores ASCII case
+and ASCII whitespace around the label, so "latin1", "sjis" and " UTF-8 "
+are all found. It fails with `encoding.unknown_label`.
+
+A label of an encoding that the standard does not support, such as
+"iso-2022-kr", names `encoding.replacement`. That encoding decodes any
+input to one U+FFFD, so that nothing is read from it.
+
+`labels.find` can return any encoding, so a program that calls it carries
+every encoding's tables. A program that knows its encodings names their
+schemes instead.
+
+### UTF-16 text
+
+`utf16` is the language's UTF-16 text type, as `utf8` is its UTF-8 one.
+These routines convert whole texts between the two. `encoding.utf_16be`
+and `encoding.utf_16le` are for UTF-16 as bytes in a stated order.
+
+| Call | Result |
+|---|---|
+| `encoding.utf16_length(source)` | The number of UTF-16 units that the `utf8` text `source` takes. |
+| `encoding.utf16_from_utf8(source, into)` | `source` written into `into`, the caller's `[]mut u16`, and lent from it as `utf16`. |
+| `encoding.append_utf16(into, source)` | The `utf16` text `source` appended to `into`, a `text.utf8_builder`. |
+| `encoding.utf16_from_units(units)` | `units` as `utf16`, once checked to be well-formed UTF-16. It fails with `encoding.malformed`. |
+
+The language's own conversion `utf16(units)` makes the same check and
+traps where `utf16_from_units` fails. `[]u16(text)` gives a text's units
+back.
+
+### An encoding of your own
+
+A program makes another encoding as the submodules make theirs: a
+`scheme` struct that names its own steps.
+
+- `encoding.decode_step` is the type of a decoder's step. It takes one
+  byte, or `encoding.finished` when the input has ended, and appends the
+  scalars that the byte completes with `encoding.emit(into, scalar)`.
+  For bytes not in the encoding it calls
+  `encoding.emit_error(into, refusing)`, which appends U+FFFD or fails
+  with `encoding.malformed`.
+- `encoding.encode_step` is the type of an encoder's step. It takes one
+  scalar, or `encoding.finished`, writes its bytes and returns whether it
+  could, as `mapped`.
+
+A step keeps its state between calls in `held`, a `u64` that starts at
+zero. `encoding.entry(table, at)` reads a 16-bit entry of a table of
+little-endian pairs of bytes, as the generated tables hold theirs.
+
+### Conformance and size
+
+The tables are generated by `scripts/encoding_tables.py` from the
+standard's indexes at a pinned commit. The `encoding-*` fixtures under
+`compiler/tests/fixtures/runtime/` check every two-byte input and every
+scalar of each encoding against `scripts/encoding_oracle.py`, an
+independent reading of the standard's algorithms. They also run the
+web-platform-tests' decoder cases for ISO-2022-JP and gb18030.
+
+Firmware runs UTF-8, UTF-16 and the single-byte encodings on Cortex-M0.
+The Chinese, Japanese and Korean tables are large, tens of kilobytes
+each, and the firmware corpus records which images fit the 32 KiB
+profile.
+
+The failure atoms `encoding.malformed`, `encoding.unmappable` and
+`encoding.unknown_label` have phrases in `failure.words`.
+
+[Executable example](../compiler/tests/fixtures/runtime/example-text-encodings/main.ldn)
+
+The program is [Text in other encodings](../examples.md#text-in-other-encodings):
+it decodes a "latin1" page and a Shift_JIS file found by their labels,
+encodes Japanese text as ISO-2022-JP for mail, and shows windows-1252
+refusing Japanese and then writing it as character references.
 
 ## core/regex
 

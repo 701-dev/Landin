@@ -22,7 +22,9 @@ executes them on Cortex-M0.
 The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/big` with its submodule `core/big/limbs`, `core/bits`, `core/cache`,
 `core/cmp`, `core/complex`, `core/dense`,
-`core/diag`,
+`core/diag`, `core/encoding` with its submodules `core/encoding/chinese`,
+`core/encoding/japanese`, `core/encoding/korean` and
+`core/encoding/labels`,
 `core/failure`, `core/fault`, `core/fibre` with its submodule
 `core/fibre/stacks`, `core/io` with its submodules `core/io/fake` and
 `core/io/signal`, `core/iter`, `core/line`,

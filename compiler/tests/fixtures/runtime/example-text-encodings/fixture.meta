@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: text in other encodings by core/encoding: pages a label names decoded to UTF-8, text encoded in ISO-2022-JP, and what windows-1252 cannot hold refused or written as references, printed
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+stream: output
+status: 0
+constructs: 0600, 1150
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

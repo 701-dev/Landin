@@ -33,6 +33,10 @@ notices when copying the corresponding material:
   * The tables of core/unicode, generated from the Unicode Character
     Database: Unicode License V3; notice in core/unicode/LICENSE.unicode,
     named in the header of core/unicode/tables.ldn.
+  * The tables of core/encoding and its submodules chinese, japanese and
+    korean, generated from the indexes of the WHATWG Encoding Standard:
+    BSD 3-Clause License; notice in core/encoding/LICENSE.whatwg, named
+    in the header of each generated tables.ldn.
   * The test programs of the dense-blas-* runtime fixtures, translated
     from the reference BLAS's BLAS/TESTING of Reference-LAPACK 3.12.1:
     LAPACK's modified BSD licence; notice in each fixture's NOTICE under

@@ -47656,6 +47656,56 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/unicode-caseless`, `runtime/unicode-caseless-scalars-1` to `runtime/unicode-caseless-scalars-4`, which between them hold every scalar's comparisons with its mappings and its neighbour to the database's folding by digest, and `runtime/unicode-caseless-sequences`, which holds the canonical match among every NormalizationTest line's forms to D145 over the database.
 
+### D3236 — `core/encoding` holds the Encoding Standard's encodings as schemes, with the Chinese, Japanese and Korean ones in submodules
+
+**The tour said** at [0600] that text is UTF-8 and that `utf16` is its own type; R22's opening asks for the encodings from generated WHATWG tables, and R20 left the failure names and the buffer conventions to this item.
+
+**Chosen:** `core/encoding` converts between `utf8` and the 40 encodings of the WHATWG Encoding Standard, the browsers' set. An encoding is a `scheme`, a public struct of its name, its decoder's and its encoder's step, the table they read and whether its decoder drops a byte order mark, so a program may make one of its own. UTF-8, UTF-16BE, UTF-16LE, the 28 single-byte encodings, replacement and x-user-defined are values of `core/encoding`; gb18030, GBK and Big5 are `core/encoding/chinese`'s, EUC-JP, ISO-2022-JP and Shift_JIS `core/encoding/japanese`'s and EUC-KR `core/encoding/korean`'s, and `core/encoding/labels` finds any of them by the standard's labels. A step is a function value a scheme holds, as D2617's walks hold theirs, so an image links the routines and tables of the schemes it names and no others, and a program that imports `core/encoding`, or `core/failure`, which names its atoms, checks the single-byte tables, 34 KB of source, and none of the 840 KB the others take. Its three failures are `malformed`, bytes not in the encoding or units that are not UTF-16, `unmappable`, a scalar the encoding cannot write, and `unknown_label`, each with a phrase in `failure.words`.
+
+**The alternatives:** an atom naming each encoding with a `match` in the decoder, which links every table into every image; every encoding in one module, which makes every importer of `core/failure` check the Chinese, Japanese and Korean tables; and `core/text/encoding`, which reads as a part of `core/text` that every text program carries. All were declined.
+
+**Pinned by** every `runtime/encoding-*` fixture and `runtime/library-shared-encoding`, whose image holds only windows-1252's table.
+
+### D3237 — The tables are 16-bit entries in byte literals generated from the standard's indexes, and an encoder searches pointers ordered through the decoder's table
+
+**The tour said** nothing; R22's opening asks for tables from a generator with a pinned input, held current by a check, and D2614 laid out Unicode's as module arrays of numbers.
+
+**Chosen:** `scripts/encoding_tables.py` reads the standard's index files and `encodings.json` at a pinned commit of the whatwg/encoding repository, each file's SHA-256 checked before a byte of it is read, and writes a private `tables.ldn` in each module. A table is a `[]u8` literal of little-endian 16-bit entries, read with `encoding.entry`: the compiler checks a byte literal about ten times faster than an array literal of the same data, 0.4 s against 3.8 for 96,000 entries, which every program that imports the module pays. An index for decoding holds each pointer's code point, zero for none; Big5's holds the low sixteen bits, and a bitmap says which code points are in plane 2. For encoding, a table holds the pointer each code point is written with, by the standard's index pointer rules, ordered by code point, and a binary search reads each candidate's code point through the decoding table, so the code points are not held twice. Shift_JIS's pointers for the NEC selection of IBM extensions, and the gb18030 ranges, the 2005 side table and ISO-2022-JP's katakana, are small arrays. The single-byte encoders search their 128 entries. The script test holds every generated file to the pins and, where the pinned files are in the inputs cache, to being exactly what they give.
+
+**The alternatives:** arrays of numbers, as `core/unicode` has, which made a program that imports the Chinese tables take four seconds longer to check; a second table of code points for each encoder, which doubles its size; and the standard's linear search for a code point's first pointer, which takes 24,000 comparisons a scalar in gb18030. All were declined.
+
+**Pinned by** `scripts/tests/test_encoding_tables.py` and the `runtime/encoding-*` fixtures.
+
+### D3238 — A decoder and an encoder are values a call continues, and each call writes whole or not at all
+
+**The tour said** nothing; D2616 makes a routine that writes text append to a `text.utf8_builder` whole or not at all, and the standard defines each decoder and encoder as a handler of one item over a queue that restores items to its front.
+
+**Chosen:** `decoder_new(which, errors)` and `encoder_new(which, errors)` make a value the caller keeps and passes `inout` to `decode` and `encode` for each piece of input, so a sequence cut between pieces is finished by the next, and `last` says no more input follows: a sequence still open is then malformed, and ISO-2022-JP's encoder returns to ASCII. `decode` appends to a `text.utf8_builder` and `encode` to a `text.builder`, and on any failure both the builder and the value are as they were, so a refused piece may be given again. A decoder meets bytes not in its encoding `replacing` them with U+FFFD or `refusing` them with `malformed`, the standard's "replacement" and "fatal" modes; an encoder meets a scalar it cannot write `referencing` it as `&#N;` or `refusing` it with `unmappable`, its "html" and "fatal" modes, `escaping` being a keyword. A step takes one byte or one scalar, or `encoding.finished` at the end, and keeps its state in a `u64` the value holds; where the standard restores items to the queue, the step gives them to itself in order, which is the same since they are what the queue gives next.
+
+**The alternatives:** a call that converts what fits and reports how much, as `encoding_rs` does, which leaves a caller to resume in the middle of a piece; a whole-input call with no value, which cannot take input in pieces; and an error mode per call, which lets one stream change its mode. All were declined.
+
+**Pinned by** `runtime/encoding-contracts`, which cuts each sample at every byte and checks the whole-or-nothing promise, both error modes and the byte order marks.
+
+### D3239 — UTF-8 and UTF-16 decoders drop one byte order mark at the start, and UTF-16BE and UTF-16LE have encoders
+
+**The tour said** nothing; the standard's TextDecoder drops a U+FEFF at the start of UTF-8 and UTF-16 input unless asked not to, its decode hook lets a byte order mark choose the encoding, and it gives UTF-16BE, UTF-16LE and replacement no encoder, their output encoding being UTF-8.
+
+**Chosen:** the decoders of UTF-8, UTF-16BE and UTF-16LE drop one U+FEFF that is the first scalar they write, as TextDecoder does; a second is text, and a legacy encoding keeps the bytes. `encoding.bom(source)` is the standard's BOM sniff, giving the scheme a mark names and its length, or `mem.not_found`. UTF-16BE's and UTF-16LE's encoders write UTF-16 in their byte order, since a program that asks for them wants that, and replacement's encodes UTF-8, its output encoding.
+
+**The alternatives:** keeping every U+FEFF, which writes an invisible scalar at the start of text from Windows; letting a mark change the decoder's encoding, which `bom` leaves to the caller; and UTF-8 for UTF-16's encoders, as the standard's form submission has it. All were declined.
+
+**Pinned by** `runtime/encoding-contracts` and `runtime/encoding-utf`.
+
+### D3240 — `core/encoding` converts `utf16` to and from `utf8`, and checks units are UTF-16
+
+**The tour said** at [0600] that `utf16` is a view of UTF-16 code units; D2187 makes it what a conversion from `utf8` produces, and D3235 gives the language `utf16(units)` and `compiler.utf16_unvalidated`.
+
+**Chosen:** `encoding.utf16_length(source)` counts the units a `utf8` takes, `utf16_from_utf8(source, into)` writes them into the caller's `[]mut u16` and lends them as `utf16`, failing `mem.out_of_memory` before writing anything when they do not fit, `append_utf16(into, source)` appends a `utf16`'s text to a `text.utf8_builder` whole or not at all, and `utf16_from_units(units)` lends units as `utf16` when they are well-formed and fails `malformed` when not, where `utf16(units)` traps. A Windows host string, which need not be UTF-16, stays an `os_string` (D2268).
+
+**The alternatives:** a `utf16` builder like `text.utf8_builder`, which no consumer needs yet; and conversions in `core/text`, which would make it the home of a second encoding beside UTF-8. Both were declined.
+
+**Pinned by** `runtime/encoding-utf16`.
+
 ### D2634 — `core/complex` is one generic struct and one routine per function over `math.floating`
 
 **The tour said** nothing about complex numbers; the roadmap asks for them over `f32` and `f64` with C's Annex G treatment of infinities.

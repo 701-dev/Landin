@@ -1,0 +1,289 @@
+--  core/encoding's promises beyond each encoding's algorithm: input cut
+--  anywhere decodes as it does whole, a call writes whole or not at all,
+--  the error modes, byte order marks, and ISO-2022-JP's encoder ending in
+--  ASCII only when told the text has ended.
+
+import core/encoding
+import core/encoding/chinese
+import core/encoding/japanese
+import core/mem
+import core/text
+
+--  Decode `source` in two pieces cut at `cut`, then in pieces of one byte,
+--  and say whether both give `expected`.
+pieces: (which: encoding.scheme, source: []u8, cut: usize, expected: utf8)
+        -> (ok: bool) =
+    ok = false
+    mut buffer: [64]u8 = zeroed
+    mut into := text.utf8_over(buffer[0..<64])
+    mut decoding := encoding.decoder_new(which, encoding.refusing)
+    encoding.decode(decoding, into, source[0..<cut], false) else (problem)
+        _ = problem
+        return
+    end
+    encoding.decode(decoding, into, source[cut..<lenof source], true) else (
+        problem)
+        _ = problem
+        return
+    end
+    return when not text.equal(text.utf8_used(into), expected)
+    mut bytewise: [64]u8 = zeroed
+    mut again := text.utf8_over(bytewise[0..<64])
+    mut each := encoding.decoder_new(which, encoding.refusing)
+    mut at: usize = 0
+    while at < lenof source do
+        encoding.decode(each, again, source[at..<at + 1], false) else (
+            problem)
+            _ = problem
+            return
+        end
+        inc at
+    end while
+    encoding.decode(each, again, source[0..<0], true) else (problem)
+        _ = problem
+        return
+    end
+    ok = text.equal(text.utf8_used(again), expected)
+end pieces
+
+--  Every cut of `source`.
+every_cut: (which: encoding.scheme, source: []u8, expected: utf8)
+           -> (ok: bool) =
+    ok = false
+    mut cut: usize = 0
+    while cut <= lenof source do
+        return when not pieces(which, source, cut, expected)
+        inc cut
+    end while
+    ok = true
+end every_cut
+
+streaming: () -> (ok: bool) =
+    ok = every_cut(japanese.shift_jis, "\x93\xfa\x96{\x8c\xea\xb1",
+                   "日本語ｱ")
+         and every_cut(chinese.gb18030, "\xd6\xd0\x949\xfc6\xa2\xe3",
+                       "中😀€")
+         and every_cut(japanese.iso_2022_jp,
+                       "\x1b$BF|K\x5c\x1b(B \x1b(J\x5ca\x1b(B", "日本 ¥a")
+         and every_cut(encoding.utf_16le, "a\x00=\xd8\x00\xde", "a😀")
+         and every_cut(encoding.utf_8, "\xe6\x97\xa5\xf0\x9f\x98\x80",
+                       "日😀")
+end streaming
+
+--  A refused call leaves the builder and the decoder as they were.
+refusing: () -> (ok: bool) =
+    ok = false
+    mut buffer: [16]u8 = zeroed
+    mut into := text.utf8_over(buffer[0..<16])
+    mut decoding := encoding.decoder_new(japanese.shift_jis,
+                                         encoding.refusing)
+    --  The first byte of a pair, kept for the next call.
+    encoding.decode(decoding, into, "a\x93", false) else (problem)
+        _ = problem
+        return
+    end
+    mut failed: bool = false
+    encoding.decode(decoding, into, "b\xff", false) else (problem)
+        return when problem <> encoding.malformed
+        failed = true
+    end
+    return when not failed or not text.equal(text.utf8_used(into), "a")
+    --  The kept byte still completes its pair.
+    encoding.decode(decoding, into, "\xfa", true) else (problem)
+        _ = problem
+        return
+    end
+    return when not text.equal(text.utf8_used(into), "a日")
+    --  The same malformed input, replaced.
+    mut other: [16]u8 = zeroed
+    mut replaced := text.utf8_over(other[0..<16])
+    mut lenient := encoding.decoder_new(japanese.shift_jis,
+                                        encoding.replacing)
+    encoding.decode(lenient, replaced, "b\xff\x93", true) else (problem)
+        _ = problem
+        return
+    end
+    ok = text.equal(text.utf8_used(replaced), "b\u{fffd}\u{fffd}")
+end refusing
+
+--  A builder too small for the whole piece takes none of it.
+full: () -> (ok: bool) =
+    ok = false
+    mut buffer: [4]u8 = zeroed
+    mut into := text.utf8_over(buffer[0..<4])
+    mut decoding := encoding.decoder_new(encoding.windows_1252,
+                                         encoding.replacing)
+    encoding.decode(decoding, into, "a", false) else (problem)
+        _ = problem
+        return
+    end
+    mut failed: bool = false
+    encoding.decode(decoding, into, "\xe9\xe9", true) else (problem)
+        return when problem <> mem.out_of_memory
+        failed = true
+    end
+    return when not failed or not text.equal(text.utf8_used(into), "a")
+    mut bytes: [3]u8 = zeroed
+    mut out := text.over(bytes[0..<3])
+    mut coding := encoding.encoder_new(japanese.iso_2022_jp,
+                                       encoding.refusing)
+    encoding.encode(coding, out, "日", true) else (problem)
+        return when problem <> mem.out_of_memory
+        ok = lenof text.used(out) == 0
+    end
+end full
+
+--  Unmappable scalars refused, and written as character references.
+unmappable: () -> (ok: bool) =
+    ok = false
+    mut buffer: [32]u8 = zeroed
+    mut into := text.over(buffer[0..<32])
+    mut strict := encoding.encoder_new(encoding.windows_1252,
+                                       encoding.refusing)
+    encoding.encode(strict, into, "a", false) else (problem)
+        _ = problem
+        return
+    end
+    mut failed: bool = false
+    encoding.encode(strict, into, "b日", true) else (problem)
+        return when problem <> encoding.unmappable
+        failed = true
+    end
+    return when not failed or not mem_equal(text.used(into), "a")
+    text.clear(into)
+    mut lenient := encoding.encoder_new(encoding.windows_1252,
+                                        encoding.referencing)
+    encoding.encode(lenient, into, "a日b", true) else (problem)
+        _ = problem
+        return
+    end
+    return when not mem_equal(text.used(into), "a&#26085;b")
+    --  ISO-2022-JP names U+FFFD in place of a shift or an escape.
+    text.clear(into)
+    mut jis := encoding.encoder_new(japanese.iso_2022_jp,
+                                    encoding.referencing)
+    encoding.encode(jis, into, "日\u{e}", true) else (problem)
+        _ = problem
+        return
+    end
+    ok = mem_equal(text.used(into), "\x1b$BF|\x1b(B&#65533;")
+end unmappable
+
+mem_equal: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof left <> lenof right
+    mut at: usize = 0
+    while at < lenof left do
+        return when left[at] <> right[at]
+        inc at
+    end while
+    yes = true
+end mem_equal
+
+--  ISO-2022-JP's encoder stays in JIS X 0208 between pieces, and returns
+--  to ASCII only at the last.
+jis_pieces: () -> (ok: bool) =
+    ok = false
+    mut buffer: [32]u8 = zeroed
+    mut into := text.over(buffer[0..<32])
+    mut coding := encoding.encoder_new(japanese.iso_2022_jp,
+                                       encoding.refusing)
+    encoding.encode(coding, into, "日", false) else (problem)
+        _ = problem
+        return
+    end
+    return when not mem_equal(text.used(into), "\x1b$BF|")
+    encoding.encode(coding, into, "本", true) else (problem)
+        _ = problem
+        return
+    end
+    ok = mem_equal(text.used(into), "\x1b$BF|K\x5c\x1b(B")
+end jis_pieces
+
+--  Byte order marks: UTF-8's and UTF-16's decoders drop one at the very
+--  start, a second is text, and `bom` names the encoding one marks.
+marks: () -> (ok: bool) =
+    ok = false
+    mut buffer: [32]u8 = zeroed
+    mut into := text.utf8_over(buffer[0..<32])
+    mut decoding := encoding.decoder_new(encoding.utf_8, encoding.refusing)
+    encoding.decode(decoding, into, "", false) else (problem)
+        _ = problem
+        return
+    end
+    encoding.decode(decoding, into, "\xef\xbb", false) else (problem)
+        _ = problem
+        return
+    end
+    encoding.decode(decoding, into, "\xbfa\xef\xbb\xbf", true) else (problem)
+        _ = problem
+        return
+    end
+    return when not text.equal(text.utf8_used(into), "a\u{feff}")
+    text.utf8_clear(into)
+    mut wide := encoding.decoder_new(encoding.utf_16be, encoding.refusing)
+    encoding.decode(wide, into, "\xfe\xff\x00a", true) else (problem)
+        _ = problem
+        return
+    end
+    return when not text.equal(text.utf8_used(into), "a")
+    --  A legacy encoding keeps what UTF-8 would call a mark.
+    text.utf8_clear(into)
+    mut latin := encoding.decoder_new(encoding.windows_1252,
+                                      encoding.refusing)
+    encoding.decode(latin, into, "\xef\xbb\xbf", true) else (problem)
+        _ = problem
+        return
+    end
+    return when not text.equal(text.utf8_used(into), "ï»¿")
+    (which, length) := encoding.bom("\xff\xfeA\x00") else begin
+        return
+    end
+    return when length <> 2 or not text.equal(which.name, "UTF-16LE")
+    marked := encoding.bom("\xef\xbb\xbfx") else begin
+        return
+    end
+    return when marked.length <> 3 or not text.equal(marked.which.name,
+                                                     "UTF-8")
+    missing := encoding.bom("\xfe") else (problem)
+        ok = problem == mem.not_found
+        return
+    end
+    _ = missing
+end marks
+
+--  A sequence left unfinished is held until the last piece, then replaced.
+unfinished: () -> (ok: bool) =
+    ok = false
+    mut buffer: [16]u8 = zeroed
+    mut into := text.utf8_over(buffer[0..<16])
+    mut decoding := encoding.decoder_new(chinese.gb18030, encoding.replacing)
+    encoding.decode(decoding, into, "\x81\x30", false) else (problem)
+        _ = problem
+        return
+    end
+    return when text.utf8_length(into) <> 0
+    encoding.decode(decoding, into, "", true) else (problem)
+        _ = problem
+        return
+    end
+    ok = text.equal(text.utf8_used(into), "\u{fffd}")
+end unfinished
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not streaming()
+    code = 2
+    return when not refusing()
+    code = 3
+    return when not full()
+    code = 4
+    return when not unmappable()
+    code = 5
+    return when not jis_pieces()
+    code = 6
+    return when not marks()
+    code = 7
+    return when not unfinished()
+    code = 42
+end main
