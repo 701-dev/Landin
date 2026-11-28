@@ -93,16 +93,19 @@ needed. Enter `nix develop` once around related commands, or source the file
 harness takes it). Keep the existing host, worker, target and verification
 requirements.
 
-Run a long local command through `scripts/run_logged.py` inside that
-environment with the harness's background facility, and do independent work
-until its completion notification. In Codex, keep a yielded command's
-session id and resume it with the native process continuation tool until it
-completes, keeping the turn open while the result is needed. Without either,
-use `python3 scripts/run_logged.py --wait DIR` with a wait shorter than the
-calling tool's timeout, repeated on exit 124; its 270-second default keeps
-a subagent inside its five-minute prompt cache. A run that must outlive a
-reopened session, a suite or a gate watch, is started with `--detach
---limit SECONDS` and waited for the same way. Never wait in a `sleep` loop, nor on
+A session refresh, an account move, an update or a restart, ends the
+agent's process and every background command, watch and subagent in it,
+without a word. Start a command that can take over ten minutes, a suite or
+a gate watch, in that environment with `scripts/run_logged.py --detach
+--limit SECONDS`, which outlives it, and do independent work meanwhile. Wait with `python3 scripts/run_logged.py --wait DIR`:
+in Claude Code in the background, for its completion notification; in
+Codex resumed with the native process continuation tool, keeping the turn
+open while the result is needed; otherwise with a wait shorter than the
+calling tool's timeout, repeated on exit 124, its 270-second default
+keeping a subagent inside its five-minute prompt cache. Long helper work
+runs as a Paseo agent or a detached run, not an in-process subagent. In
+Claude Code `scripts/agent_hook.py --install` adds hooks that refuse a
+longer background command and tell a resumed session what survived. Never wait in a `sleep` loop, nor on
 `pgrep -f`, whose pattern matches the waiting shell's own command line, so
 the wait never ends. Then inspect `result.json` and the retained log, and
 report the command's scope and status, `FILTERED` or `HOST-ONLY` included;

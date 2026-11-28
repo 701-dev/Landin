@@ -2583,6 +2583,9 @@ DOCUMENT_READERS = {
     "scripts/agent_env.sh": COMMENT,
     "scripts/agent_hook.py": "the agent session hook, run by a harness and"
                              " never by a lane; its test is in scripts/tests",
+    "scripts/session_hook.py": "the reopen and background hooks, run by a"
+                               " harness and never by a lane; its docstring"
+                               " names the guide that gives their commands",
     "scripts/nix_tools.py": COMMENT,
     "scripts/benchmarks.py": "measures the Benchmark Game ports by hand; no"
                              " lane runs it, and it names its method's guide",

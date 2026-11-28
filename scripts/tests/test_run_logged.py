@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run_logged.py"
@@ -24,6 +25,12 @@ class LoggedCommands(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="landin-logged-")
         self.addCleanup(temporary.cleanup)
         self.output = Path(temporary.name) / "run with spaces"
+        #  A detached run is listed in the user's index of runs; these are
+        #  listed in one of their own.
+        runs = mock.patch.dict(os.environ, {
+            "LANDIN_RUNS_DIR": str(Path(temporary.name) / "index")})
+        runs.start()
+        self.addCleanup(runs.stop)
 
     def command(self, *arguments):
         return [sys.executable, str(SCRIPT), "--output", str(self.output),

@@ -246,12 +246,15 @@ def main(argv):
         #  The modules test the tools that take the host's heavy-job slots
         #  and start detached runs in scopes of their own; none of their
         #  runs is a heavy job, and one waiting for the host's real slots
-        #  would stall the module.  A module that tests the slots or the
+        #  would stall the module, and none belongs in the user's index
+        #  of detached runs.  A module that tests the slots or the
         #  scopes sets these itself.
         environment = {**(os.environ if environment is None else environment),
                        "LANDIN_HEAVY_JOBS": "0", "LANDIN_RUN_SCOPE": "no",
                        "LANDIN_HEAVY_JOBS_DIR": stack.enter_context(
-                           tempfile.TemporaryDirectory(prefix="landin-slots-"))}
+                           tempfile.TemporaryDirectory(prefix="landin-slots-")),
+                       "LANDIN_RUNS_DIR": stack.enter_context(
+                           tempfile.TemporaryDirectory(prefix="landin-runs-"))}
         status = run_all(work, args.jobs, environment)
     print("== %d processes at --jobs=%d in %.1f s"
           % (len(work), args.jobs, time.monotonic() - started))
