@@ -4978,7 +4978,7 @@ Landed in batch-2b, with R22.39, on gate 46095134976 and boards
 
 ### R22.50 — Locale formatting
 
-Status: planned
+Status: active
 Depends on: R22.20, R22.30, R22.45
 
 Numbers and text formatted for a locale, an explicit value from a BCP 47
