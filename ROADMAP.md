@@ -1564,7 +1564,7 @@ its caller. n-body's `advance` takes one for each of its pairs a step:
 at speed on x86-64 `sqrt_f64` is 22.4% of the program's 1.53 G
 instructions for 1,000,000 steps by `perf record`, and the call's
 set-up in `advance` a few more each pair, where the frame-routed float
-stores of SR-2093 are about 8%. D2551 left a builtin open for when a
+stores SR-1978 records are about 8%. D2551 left a builtin open for when a
 measurement shows the block's cost. Scheduled by R16.45's close at the
 roadmap manager's request, as the largest measured cost among the open
 rows on the benchmark ports. Exit evidence: a square root in a hot loop
@@ -3538,14 +3538,17 @@ order and argument. R22.74's distributions stand on them. SR-1897's
 `math.log_gamma` below -2, on which the incomplete gamma and beta
 stand, and SR-1948's facts of a width, which generic code over
 `math.floating` cannot name, are scheduled here by the register sweep of
-2026-11-26.
+2026-11-26. Since it adds to `core/math`'s public names, it also names a
+positive infinity and a quiet NaN for each floating type, SR-2144
+(the register sweep of 2026-11-28b), documented with sign and payload.
 
 Leaves out: elliptic integrals and functions, hypergeometric and Airy
 functions, the zeta function, spherical harmonics, and complex arguments.
 
 Exit evidence: each function within its stated error of MPFR's or
 another higher-precision reference's values over its stated domain, on
-every target.
+every target; SR-2144's constants round-tripped through `is_nan` and
+comparison by a fixture.
 
 ### R22.13 — Big integers and rationals
 
@@ -4532,11 +4535,15 @@ Before the selection is applied, SR-2032's emission keys, which select
 nothing today because the determinism manifests digest only the
 positive fixtures, are covered by a manifest of the corpora the lanes
 run, with those lanes declaring their targets, or recorded as not worth
-their time.
+their time. Since a push's gate changes, SR-2236 is taken too (the
+register sweep of 2026-11-28b): a new measured workload's figures,
+unrecorded off `main` and refused by `main`'s gate, cost a second push
+and complete gate; the item records them from the run it promotes on,
+or `docs/measurement.md` states the cost and its route.
 Placed here so that no phase gate waits for it; it depends on R22.36
 alone.
 
-Exit evidence: SR-2032 settled either way; controls that a selected
+Exit evidence: SR-2032 settled either way; SR-2236's completion; controls that a selected
 pass is enough for a branch and for main's push, and that a phase-gate claim refuses a commit no
 complete gate covered; the search command's tests; the first
 scheduled complete gate; a week of landings on the selected gate with
@@ -5164,7 +5171,16 @@ beside the re-runs, so that a part that needs its retry more often than
 its noise rate, measured before the change and kept in the lane table,
 is named a regression rather than passed. A time-limited program also
 records its wall time, and the lane names programs past half their
-limit, which takes `SR-2233`. A retry runs on branch and batch pushes
+limit, which takes `SR-2233`, and `compiler/tests/README.md` states each
+firmware lane's per-run and image size limits from the lanes' own
+configuration and what a fixture past one is told, which takes SR-2146
+(the register sweep of 2026-11-28b). The Microsoft links of
+`windows-microsoft` and `windows-arm64-microsoft` are a fifth part:
+gate 45932328693 lost one, "the link exited 1" with nothing from the
+linker, and passed on its rerun, SR-2062; the lane keeps a failed link's
+whole output and status, retries the one link, and the record names
+its cause or an outside signature with the evidence that it is the
+runner's. A retry runs on branch and batch pushes
 only, the maintainer's answer to `Q-513`: on `main`'s gate and the
 scheduled complete gate the first failure fails the job, as today.
 `SR-2217` stays open: its completion is LLDB's cause found and its retry
@@ -5175,7 +5191,8 @@ Exit evidence: for each of the four, a control that a part failing once
 passes on its retry and is named, that a part failing on every retry
 fails the job, and that the count past its noise rate is reported as a
 regression; the measured noise rate each lane keeps; every emulated
-program's wall time in its lane's evidence; the re-run job minutes over
+program's wall time in its lane's evidence; the firmware limits in
+`compiler/tests/README.md`; a failed Microsoft link's output kept; the re-run job minutes over
 the first week, named runs; process.md's gate reference saying the
 retries.
 
@@ -5240,7 +5257,15 @@ for a change that reaches the compiler, the library or a fixture's
 recorded files; the item measures what each costs on a developer's host
 and says it. A batch's push runs the step on the merged tree, so the
 same checks run there before its gate. A failure names the repair,
-`refine fmt` or `dev-test.sh --record=` with the fixture. Placed here so
+`refine fmt` or `dev-test.sh --record=` with the fixture. Two rows the
+step meets are taken with it (the register sweep of 2026-11-28b): SR-2333,
+since its checks wait for a heavy-job slot, where batch 4's pre-push run
+waited an hour behind long jobs, so a waiter takes a freed slot in the
+order it began to wait or the step's short checks run without one, and a
+command that cannot start is refused before it waits; and SR-2235,
+`check.py`'s 30-second `git check-ignore` timeout, which refuses a push on
+a loaded host as if the tree were wrong, so the timeout is one a loaded
+host keeps or the refusal says the host was too slow. Placed here so
 that no phase gate waits for it; it depends on no other item.
 
 Exit evidence: `test_item.py` cases that a changed fixture source selects
@@ -5248,7 +5273,7 @@ the layout case, that a change to the compiler or to a fixture's
 recorded files selects the recorded-output check and one to a document
 does not, and that a failure refuses the push with its repair; both
 checks' measured local cost; process.md's loop saying what the step
-runs.
+runs; SR-2333's and SR-2235's completions, each with a `test_*.py` case.
 
 ### R22.60 — Regular expressions
 
@@ -5573,13 +5598,18 @@ Depends on: R22.80
 
 The costs at the head of R22.80's ranked list, and, wherever they rank,
 the two that keep library programs off Cortex-M0's 32 KiB reference:
-SR-1929's `core/big` programs that both multiply and divide, and
-SR-1968's lean `core/regex` program of one pattern and one search.
+SR-1929's `core/big` programs that both multiply and divide,
+SR-1968's lean `core/regex` program of one pattern and one search, and
+SR-1950's `f32` trigonometry, which reduces in `f64` and so links about
+8 KiB of double soft float on Cortex-M0 (the register sweep of
+2026-11-28b).
 
 Exit evidence: each cost taken measured lower than its R22.80 baseline,
 and no other workload over its own; SR-1929's fixtures fitting the
 reference at `size/auto` with their profile limits removed, and
-SR-1968's program measured again with its sizes recorded.
+SR-1968's program measured again with its sizes recorded; SR-1950's
+routines reducing in `f32` or integers with their error unchanged and
+their Cortex-M0 size measured before and after.
 
 ### The library's continuous items
 
