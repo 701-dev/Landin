@@ -642,13 +642,14 @@ static int inverse_side(fn_kind k, arb_t *p, double x, arb_t target) {
     arb_init(ax);
     arb_init(r);
     arb_set_d(ax, x);
-    int side = 0;
+    /* 2 where no precision decides. */
+    int side = 2;
     for (slong prec = 128; prec <= most_precision; prec *= 2) {
         forward(k, r, p, ax, prec);
         arb_sub(r, r, target, prec);
         if (arb_is_positive(r)) { side = 1; break; }
         if (arb_is_negative(r)) { side = -1; break; }
-        if (arb_is_zero(r)) break;
+        if (arb_is_zero(r)) { side = 0; break; }
     }
     arb_clear(ax);
     arb_clear(r);
@@ -661,14 +662,22 @@ static int inverse_increasing(fn_kind k) {
 
 /* The correctly rounded inverse at the format, by bisecting its floats:
    the forward function is monotone in x, from 0 up to infinity for the
-   gamma functions and to 1 for the beta functions. */
+   gamma functions and to 1 for the beta functions.  Where no precision
+   decides a side the result is NaN, said on standard error, rather than
+   a point the bisection had not reached. */
 static double inverse_rounded(const format_t *f, fn_kind k, arb_t *p, arb_t target) {
     int s = inverse_increasing(k) ? 1 : -1;
     int beta = k == S_BETA_LOWER_INVERSE || k == S_BETA_UPPER_INVERSE;
     uint64_t lo = 0, hi = double_to_bits(f, beta ? 1.0 : INFINITY);
     while (hi - lo > 1) {
         uint64_t mid = lo + (hi - lo) / 2;
-        int g = s * inverse_side(k, p, bits_to_double(f, mid), target);
+        int side = inverse_side(k, p, bits_to_double(f, mid), target);
+        if (side == 2) {
+            fprintf(stderr, "oracle: %a is out of Arb's reach for an inverse\n",
+                    bits_to_double(f, mid));
+            return NAN;
+        }
+        int g = s * side;
         if (g == 0) return bits_to_double(f, mid);
         if (g < 0) lo = mid; else hi = mid;
     }
@@ -703,7 +712,12 @@ static double inverse_rounded(const format_t *f, fn_kind k, arb_t *p, arb_t targ
         if (g == 0) return (double_to_bits(f, xl) & 1) ? xh : xl;
         return g < 0 ? xh : xl;
     }
-    int g = s * inverse_side(k, p, half, target);
+    int side = inverse_side(k, p, half, target);
+    if (side == 2) {
+        fprintf(stderr, "oracle: %a is out of Arb's reach for an inverse\n", half);
+        return NAN;
+    }
+    int g = s * side;
     if (g == 0) return (double_to_bits(f, xl) & 1) ? xh : xl;
     return g < 0 ? xh : xl;
 }
@@ -828,6 +842,10 @@ static void special_value(const format_t *f, const fn_t *fn, mpfr_t *a, double *
             arf_get_mpfr(m, arb_midref(r), MPFR_RNDN);
             got = arb_is_finite(r) ? to_format(f, m) : NAN;
             mpfr_clear(m);
+            /* A probability stays in [0, 1] whatever the midpoint. */
+            if ((fn->kind == S_BETA_LOWER || fn->kind == S_BETA_UPPER
+                 || fn->kind == S_GAMMA_LOWER || fn->kind == S_GAMMA_UPPER) && !isnan(got))
+                got = got < 0 ? 0.0 : got > 1 ? 1.0 : got;
         }
         *out = got;
     } else {

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/math's width facts are each format's own at f32 and f64, generic code reaching them through the type parameter, and from_f64 rounds once, overflowing to an infinity where a conversion would refuse
+summary: core/math's width facts, its infinity and its quiet NaN are each format's own at f32 and f64, generic code reaching them through the type parameter, and from_f64 rounds once, overflowing to an infinity where a conversion would refuse
 program: main.ldn
 root: ../../../../..
 status: 42

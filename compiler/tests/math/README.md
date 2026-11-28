@@ -165,7 +165,9 @@ records the RV32 lanes' own limits:
 | `math-gamma-lower-inverse-f64`, `math-gamma-upper-inverse-f64` | 85820 |
 | `math-gamma-lower-inverse-f32`, `math-gamma-upper-inverse-f32` | 85996 |
 | `math-bessel-*` | 61 to 87 KiB |
-BETA_ROWS
+| `math-log-beta-f64`, `math-log-beta-f32` | 49556, 49380 |
+| `math-beta-lower-*`, `math-beta-upper-*` | 108652 at f64, 108300 at f32 |
+| `math-beta-*-inverse-*` | 164852 at f64, 164564 at f32 |
 `math-exponential-integral`, `math-log-gamma` and `math-log-gamma-f32`
 exceed 32 KiB at `none/off` alone, and are left out of Cortex-M0's
 targets as `math-erf` is.

@@ -2820,7 +2820,7 @@ result is, which is the target's own.
 | `math.classify`, `math.is_nan`, `math.is_infinite`, `math.is_finite`, `math.is_normal`, `math.is_negative` | What kind of value a float holds, and its sign bit. |
 | `math.abs`, `math.copy_sign`, `math.next_after`, `math.scale`, `math.split`, `math.whole_and_fraction`, `math.min`, `math.max` | The representation: magnitude, sign, the next float, a power of two, the fraction and exponent, the whole and fractional parts, and the lesser or greater, NaN ignored. |
 | `math.pi`, `math.tau`, `math.e`, `math.ln_2`, `math.ln_10`, `math.log2_e`, `math.log10_e`, `math.sqrt_2`, `math.sqrt_half` | The constants, as `f64`. |
-| `math.largest`, `math.least_normal`, `math.least_subnormal`, `math.epsilon`, `math.precision`, `math.least_exponent`, `math.greatest_exponent` | The width's facts, for generic code: `math.epsilon(item: item)`. |
+| `math.largest`, `math.least_normal`, `math.least_subnormal`, `math.epsilon`, `math.precision`, `math.least_exponent`, `math.greatest_exponent`, `math.infinity`, `math.nan` | The width's facts, for generic code: `math.epsilon(item: item)`; its positive infinity, and a positive quiet NaN with no payload. |
 | `math.to_f64`, `math.from_f64` | A value widened to `f64` exactly, and an `f64` rounded once to the width, an infinity where it overflows: a constant written once for both widths. |
 
 Every call takes either width: `math.sin(x)` is the `f32` sine when `x`

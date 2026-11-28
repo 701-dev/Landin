@@ -90,6 +90,8 @@ public floating: type = concept (item: type)
     least_normal: () -> (value: item)
     least_subnormal: () -> (value: item)
     epsilon: () -> (value: item)
+    infinity: () -> (value: item)
+    nan: () -> (value: item)
     precision: () -> (bits: i32)
     least_exponent: () -> (power: i32)
     greatest_exponent: () -> (power: i32)
@@ -121,6 +123,7 @@ f64 is floating (classify: classify_f64, is_negative: is_negative_f64,
                  log_gamma: log_gamma_f64,
                  largest: largest_f64, least_normal: least_normal_f64,
                  least_subnormal: least_subnormal_f64, epsilon: epsilon_f64,
+                 infinity: infinity_f64, nan: nan_f64,
                  precision: precision_f64, least_exponent: least_exponent_f64,
                  greatest_exponent: greatest_exponent_f64,
                  to_f64: to_f64_f64, from_f64: from_f64_f64)
@@ -149,6 +152,7 @@ f32 is floating (classify: classify_f32, is_negative: is_negative_f32,
                  log_gamma: log_gamma_f32,
                  largest: largest_f32, least_normal: least_normal_f32,
                  least_subnormal: least_subnormal_f32, epsilon: epsilon_f32,
+                 infinity: infinity_f32, nan: nan_f32,
                  precision: precision_f32, least_exponent: least_exponent_f32,
                  greatest_exponent: greatest_exponent_f32,
                  to_f64: to_f64_f32, from_f64: from_f64_f32)
@@ -597,6 +601,18 @@ end least_subnormal
 public epsilon: (item: type is floating) -> (value: item) =
     value = item.epsilon()
 end epsilon
+
+--- Positive infinity at the width, with no other bits set.
+public infinity: (item: type is floating) -> (value: item) =
+    value = item.infinity()
+end infinity
+
+--- A quiet NaN at the width, positive, its payload zero: the bits
+--- 0x7ff8000000000000 at f64 and 0x7fc00000 at f32.  `is_nan` is true of
+--- it, and it compares unequal to everything, itself included.
+public nan: (item: type is floating) -> (value: item) =
+    value = item.nan()
+end nan
 
 --- The bits of the width's significand, its leading one included: 53 at
 --- f64 and 24 at f32.  C's `DBL_MANT_DIG` and `FLT_MANT_DIG`.

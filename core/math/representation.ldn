@@ -301,6 +301,22 @@ epsilon_f32: () -> (value: f32) =
     value = 0x1.0p-23
 end epsilon_f32
 
+infinity_f64: () -> (value: f64) =
+    value = from_bits_f64(0x7ff0000000000000)
+end infinity_f64
+
+infinity_f32: () -> (value: f32) =
+    value = from_bits_f32(0x7f800000)
+end infinity_f32
+
+nan_f64: () -> (value: f64) =
+    value = from_bits_f64(0x7ff8000000000000)
+end nan_f64
+
+nan_f32: () -> (value: f32) =
+    value = from_bits_f32(0x7fc00000)
+end nan_f32
+
 precision_f64: () -> (bits: i32) =
     bits = 53
 end precision_f64

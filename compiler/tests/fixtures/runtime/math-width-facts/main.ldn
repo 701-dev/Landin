@@ -24,7 +24,25 @@ facts_hold: (item: type is math.floating) -> (yes: bool) =
           and epsilon == math.scale(one, 1 - math.precision(item: item))
           and math.scale(one, math.greatest_exponent(item: item)) <= big
           and math.is_infinite(math.scale(one, math.greatest_exponent(item: item) + 1))
+          and math.infinity(item: item) == big * two
+          and not math.is_negative(math.infinity(item: item))
+          and math.is_nan(math.nan(item: item))
+          and not math.is_negative(math.nan(item: item))
+          and math.nan(item: item) <> math.nan(item: item)
+          and not (math.nan(item: item) < one) and not (math.nan(item: item) >= one)
 end facts_hold
+
+--  The bits of a float, read through its address, so that the NaN's
+--  payload is seen as `nan` gives it.
+nan_bits_64: (x: f64) -> (bits: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    bits = view.val
+end nan_bits_64
+
+nan_bits_32: (x: f32) -> (bits: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    bits = view.val
+end nan_bits_32
 
 public main: () -> (code: i32) =
     code = 42
@@ -48,5 +66,9 @@ public main: () -> (code: i32) =
         code = 9
     elsif math.to_f64(0x1.921fb6p1) <> 0x1.921fb6p1 then
         code = 10
+    elsif nan_bits_64(math.nan(item: f64)) <> 0x7ff8000000000000 then
+        code = 11
+    elsif nan_bits_32(math.nan(item: f32)) <> 0x7fc00000 then
+        code = 12
     end if
 end main

@@ -3476,7 +3476,7 @@ Filed: `SR-1948`, generic float code naming no width's facts, and
 
 ### R22.12 — Special functions
 
-Status: active
+Status: complete
 Depends on: R22.10
 
 The functions statistics, physics and engineering reach for after the
@@ -3484,9 +3484,9 @@ elementary ones: the incomplete gamma and beta functions and their
 inverses, the logarithm of the beta function, the digamma function, the
 inverse error function, the exponential integral, and the Bessel
 functions of the first and second kind and their modified forms for real
-order and argument. R22.74's distributions stand on them. SR-1897's
+order and argument. R22.74's distributions stand on them. `SR-1897`'s
 `math.log_gamma` below -2, on which the incomplete gamma and beta
-stand, and SR-1948's facts of a width, which generic code over
+stand, and `SR-1948`'s facts of a width, which generic code over
 `math.floating` cannot name, are scheduled here by the register sweep of
 2026-11-26. [Q-497](roadmap/questions/Q-497.md) asks whether
 `core/math` may port Boost.Math's routines under the Boost Software
@@ -3498,6 +3498,36 @@ functions, the zeta function, spherical harmonics, and complex arguments.
 Exit evidence: each function within its stated error of MPFR's or
 another higher-precision reference's values over its stated domain, on
 every target.
+
+Done: `core/math` gains `log_beta`, `gamma_lower`, `gamma_upper` and
+their inverses, `beta_lower`, `beta_upper` and their inverses, `digamma`,
+`inverse_erf`, `inverse_erfc`, `exponential_integral` and `bessel_j`,
+`bessel_y`, `bessel_i` and `bessel_k` of any real order, each computed at
+`f64` for both widths, so every `f32` result is the `f64` one rounded
+once (D3295). They port Boost.Math, whose licence asks only a notice kept
+with the source (D3298, Q-497's default), and depart from it wherever
+`f64` lost what Boost's promotion to `long double` kept: pairs through the
+incomplete functions' prefixes and sums, exact phases and scales through
+the Bessel functions (D3299-D3301, D3303). The oracle gained Arb beside
+MPFR, an inverse found by bisecting the format's floats, and an envelope
+where a function has zeros (D3296). At `f64` the measured errors are 2.8
+to 4.5 ulp for digamma, the inverse error functions and Ei, a few ulp for
+the incomplete functions near their peaks, growing with |a - x| to 30, 21
+where min(a, b) < 1, and 23 to 51 ulp for the Bessel functions over
+|order| <= 100 (`SR-2289`); every `f32` result measured is correctly
+rounded. `log_gamma` below -1 shifts to (1, 2) by an exact product and
+expands about each zero, within 3.3 ulp for every finite `x` where it was
+10^5 near the zeros, and its `f32` routine is the `f64` one rounded once,
+correctly rounded on all but two of the 2^32 inputs (D3302, settling
+`SR-1897`). `math.floating` names each width's facts and `from_f64`
+writes a constant once for both, which `core/complex` now reads in place
+of its `pick`, with an infinity and a quiet NaN of each width (D3297,
+settling `SR-1948` and `SR-2144`). Thirty-one new `math-*` fixtures,
+`math-width-facts` among them, and `log_gamma`'s two redrawn pin it; past Cortex-M0's 32 KiB they are
+image limits that the Cortex-M7 lane executes, and RV32's lanes no
+longer hold `log_gamma` (`SR-2291`). Filed: `SR-2288`, the exhaustive
+record stale for nine routines before this item and for `log_gamma` by
+it, and `SR-2290`, the oracle's limits that measurement met.
 
 ### R22.13 — Big integers and rationals
 
