@@ -1244,7 +1244,8 @@ package Landin.Diagnostics.Catalogue is
          Source => True, Bytes => True,
          Least => 0, Most => 0, Notes => 1, Route => False,
          Fixes => No_Fix, Shown_By => Negative_Fixture,
-         Rule => +("D949: compiler.utf8_unvalidated outside an unchecked"
+         Rule => +("D949/D3235: compiler.utf8_unvalidated or"
+                   & " compiler.utf16_unvalidated outside an unchecked"
                    & " region")),
       Bidirectional_Control =>
         (Code => "L0628", Level => Warning, State => Live,

@@ -700,7 +700,11 @@ package Landin.Checking is
       C_String_To_Bytes,
       C_String_To_Utf8,
       --  D949: `compiler.utf8_unvalidated`, bytes to `utf8` with no scan.
-      Bytes_To_Utf8_Unvalidated);
+      Bytes_To_Utf8_Unvalidated,
+      --  D3235: the same three edges between code units and `utf16`.
+      Units_To_Utf16,
+      Utf16_To_Units,
+      Units_To_Utf16_Unvalidated);
 
    function Text_Conversion_Of
      (Of_Table : Table;

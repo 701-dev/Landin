@@ -28135,10 +28135,22 @@ package body Landin.Stages.Checking is
                --  no scan, so only inside an `unchecked` region.  A writable
                --  byte view weakens to the read-only operand.  The mark is
                --  the conversion's, which origins and lowering both read.
+               --  D3235's `compiler.utf16_unvalidated` is the same for code
+               --  units, `[]u16`, and `utf16`.
                if Landin.Configuration.Unvalidated_Text_Call
                  (Spellings.all, Of_Tree, Node)
                then
                   declare
+                     Wide : constant Boolean :=
+                       Landin.Configuration.Unvalidated_Wide_Text_Call
+                         (Spellings.all, Of_Tree, Node);
+                     Builtin : constant String :=
+                       (if Wide then "compiler.utf16_unvalidated"
+                        else "compiler.utf8_unvalidated");
+                     Decision : constant String :=
+                       (if Wide then "D3235" else "D949");
+                     Operand : constant String :=
+                       (if Wide then "[]u16" else "[]u8");
                      --  The region is lexical and stops at a function's
                      --  body, as lowering's does (D187).
                      function Inside_Unchecked return Boolean;
@@ -28171,11 +28183,13 @@ package body Landin.Stages.Checking is
                                       & Counted (Syn.Argument_Count
                                                    (Of_Tree, Node),
                                                  "argument")
-                                      & " and compiler.utf8_unvalidated"
+                                      & " and " & Builtin
                                       & " takes one",
-                           Note    => "D949: compiler.utf8_unvalidated"
-                                      & " takes the one byte view it makes"
-                                      & " text of",
+                           Note    => Decision & ": " & Builtin
+                                      & " takes the one "
+                                      & (if Wide then "code unit"
+                                         else "byte")
+                                      & " view it makes text of",
                            Related => Syn.Origin
                              (Of_Tree, Syn.Callee_Of (Of_Tree, Node)),
                            Because => "this builtin",
@@ -28202,16 +28216,25 @@ package body Landin.Stages.Checking is
                           (Item    => Bad.Unvalidated_Text_Checked,
                            Source  => Syn.Source_Of (Of_Tree),
                            Where   => Syn.Where (Of_Tree, Node),
-                           Message => "compiler.utf8_unvalidated makes text"
-                                      & " of bytes without reading them, so"
+                           Message => Builtin & " makes text of "
+                                      & (if Wide then "code units"
+                                         else "bytes")
+                                      & " without reading them, so"
                                       & " it is admitted only in an"
                                       & " `unchecked` region",
-                           Note    => "D949: convert input with"
-                                      & " `utf8(bytes)` or"
-                                      & " `text.from_bytes`, which check"
-                                      & " it, or write `unchecked begin ..."
-                                      & " end unchecked` around a call whose"
-                                      & " bytes are valid by construction",
+                           Note    =>
+                             (if Wide
+                              then "D3235: convert input with"
+                                   & " `utf16(units)`, which checks it,"
+                                   & " or write `unchecked begin ..."
+                                   & " end unchecked` around a call whose"
+                                   & " units are valid by construction"
+                              else "D949: convert input with"
+                                   & " `utf8(bytes)` or"
+                                   & " `text.from_bytes`, which check"
+                                   & " it, or write `unchecked begin ..."
+                                   & " end unchecked` around a call whose"
+                                   & " bytes are valid by construction"),
                            Into    => Found);
                         return Kept (Ty.Ill_Typed);
                      end if;
@@ -28232,17 +28255,25 @@ package body Landin.Stages.Checking is
                         end if;
                         if Got /= Ty.Slice_Value
                           or else Source.View /= Ty.Ordinary_View
-                          or else Source.Referent /= Ty.U8
+                          or else Source.Referent
+                            /= (if Wide then Ty.U16 else Ty.U8)
                         then
                            Bad.Report
                              (Item    => Bad.Type_Mismatch,
                               Source  => Syn.Source_Of (Of_Tree),
                               Where   => Syn.Where (Of_Tree, Value),
-                              Message => "compiler.utf8_unvalidated makes"
-                                         & " text of a byte view, `[]u8`",
-                              Note    => "D949: its operand is the `[]u8`"
-                                         & " D199's conversion to `utf8`"
-                                         & " takes",
+                              Message => Builtin & " makes text of a "
+                                         & (if Wide then "code unit"
+                                            else "byte")
+                                         & " view, `" & Operand & "`",
+                              Note    =>
+                                (if Wide
+                                 then "D3235: its operand is the `[]u16`"
+                                      & " the checked conversion to"
+                                      & " `utf16` takes"
+                                 else "D949: its operand is the `[]u8`"
+                                      & " D199's conversion to `utf8`"
+                                      & " takes"),
                               Related => Syn.Origin
                                 (Of_Tree, Syn.Callee_Of (Of_Tree, Node)),
                               Because => "this builtin",
@@ -28252,10 +28283,14 @@ package body Landin.Stages.Checking is
                         end if;
                         Landin.Checking.Note_Reference
                           (Types.all, Of_Tree, Node,
-                           Text_Reference (Ty.Utf8_View));
+                           Text_Reference
+                             (if Wide then Ty.Utf16_View
+                              else Ty.Utf8_View));
                         Landin.Checking.Note_Text_Conversion
                           (Types.all, Of_Tree, Node,
-                           Landin.Checking.Bytes_To_Utf8_Unvalidated);
+                           (if Wide
+                            then Landin.Checking.Units_To_Utf16_Unvalidated
+                            else Landin.Checking.Bytes_To_Utf8_Unvalidated));
                         return Kept (Ty.Slice_Value);
                      end;
                   end;
@@ -29637,6 +29672,28 @@ package body Landin.Stages.Checking is
                         then
                            Text_Conversion := Landin.Checking.Utf8_To_Bytes;
                         elsif Target.Kind = Ty.Slice_Value
+                          and then Target.View = Ty.Utf16_View
+                          and then not Target.Mutable
+                          and then Target.Referent = Ty.U16
+                          and then Source.Kind = Ty.Slice_Value
+                          and then Source.View = Ty.Ordinary_View
+                          and then not Source.Mutable
+                          and then Source.Referent = Ty.U16
+                        then
+                           --  D3235: code units to `utf16` and back, as
+                           --  bytes to `utf8` and back.
+                           Text_Conversion := Landin.Checking.Units_To_Utf16;
+                        elsif Target.Kind = Ty.Slice_Value
+                          and then Target.View = Ty.Ordinary_View
+                          and then not Target.Mutable
+                          and then Target.Referent = Ty.U16
+                          and then Source.Kind = Ty.Slice_Value
+                          and then Source.View = Ty.Utf16_View
+                          and then not Source.Mutable
+                          and then Source.Referent = Ty.U16
+                        then
+                           Text_Conversion := Landin.Checking.Utf16_To_Units;
+                        elsif Target.Kind = Ty.Slice_Value
                           and then Target.View = Ty.Ordinary_View
                           and then not Target.Mutable
                           and then Target.Referent = Ty.U8
@@ -29672,8 +29729,9 @@ package body Landin.Stages.Checking is
                               Message => "these exact reference identities"
                                          & " do not have a text conversion",
                               Note    => "[0310]/[0600]: only the explicit"
-                                         & " byte, utf8 and C-text"
-                                         & " boundaries are enabled",
+                                         & " byte, utf8, code unit, utf16"
+                                         & " and C-text boundaries are"
+                                         & " enabled",
                               Related => Syn.Origin (Of_Tree, Callee),
                               Because => "the destination type applied here",
                               Into    => Found);
