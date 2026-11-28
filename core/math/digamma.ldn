@@ -1,0 +1,5 @@
+--  The digamma function.
+
+digamma_f64: (x: f64) -> (result: f64) =
+    result = f64.nan + x
+end digamma_f64

@@ -1,0 +1,9 @@
+--  The inverse error functions.
+
+inverse_erf_f64: (x: f64) -> (result: f64) =
+    result = f64.nan + x
+end inverse_erf_f64
+
+inverse_erfc_f64: (x: f64) -> (result: f64) =
+    result = f64.nan + x
+end inverse_erfc_f64

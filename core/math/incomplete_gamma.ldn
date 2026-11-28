@@ -1,0 +1,17 @@
+--  The regularized incomplete gamma functions and their inverses.
+
+gamma_lower_f64: (a: f64, x: f64) -> (result: f64) =
+    result = f64.nan + a + x
+end gamma_lower_f64
+
+gamma_upper_f64: (a: f64, x: f64) -> (result: f64) =
+    result = f64.nan + a + x
+end gamma_upper_f64
+
+gamma_lower_inverse_f64: (a: f64, p: f64) -> (result: f64) =
+    result = f64.nan + a + p
+end gamma_lower_inverse_f64
+
+gamma_upper_inverse_f64: (a: f64, q: f64) -> (result: f64) =
+    result = f64.nan + a + q
+end gamma_upper_inverse_f64

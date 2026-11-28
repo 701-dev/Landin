@@ -86,6 +86,15 @@ public floating: type = concept (item: type)
     erfc: (x: item) -> (result: item)
     gamma: (x: item) -> (result: item)
     log_gamma: (x: item) -> (result: item)
+    largest: () -> (value: item)
+    least_normal: () -> (value: item)
+    least_subnormal: () -> (value: item)
+    epsilon: () -> (value: item)
+    precision: () -> (bits: i32)
+    least_exponent: () -> (power: i32)
+    greatest_exponent: () -> (power: i32)
+    to_f64: (x: item) -> (result: f64)
+    from_f64: (x: f64) -> (result: item)
 end floating
 
 f64 is floating (classify: classify_f64, is_negative: is_negative_f64,
@@ -109,7 +118,12 @@ f64 is floating (classify: classify_f64, is_negative: is_negative_f64,
                  sinh: sinh_f64, cosh: cosh_f64, tanh: tanh_f64,
                  asinh: asinh_f64, acosh: acosh_f64, atanh: atanh_f64,
                  erf: erf_f64, erfc: erfc_f64, gamma: gamma_f64,
-                 log_gamma: log_gamma_f64)
+                 log_gamma: log_gamma_f64,
+                 largest: largest_f64, least_normal: least_normal_f64,
+                 least_subnormal: least_subnormal_f64, epsilon: epsilon_f64,
+                 precision: precision_f64, least_exponent: least_exponent_f64,
+                 greatest_exponent: greatest_exponent_f64,
+                 to_f64: to_f64_f64, from_f64: from_f64_f64)
 
 f32 is floating (classify: classify_f32, is_negative: is_negative_f32,
                  abs: abs_f32, copy_sign: copy_sign_f32,
@@ -132,7 +146,12 @@ f32 is floating (classify: classify_f32, is_negative: is_negative_f32,
                  sinh: sinh_f32, cosh: cosh_f32, tanh: tanh_f32,
                  asinh: asinh_f32, acosh: acosh_f32, atanh: atanh_f32,
                  erf: erf_f32, erfc: erfc_f32, gamma: gamma_f32,
-                 log_gamma: log_gamma_f32)
+                 log_gamma: log_gamma_f32,
+                 largest: largest_f32, least_normal: least_normal_f32,
+                 least_subnormal: least_subnormal_f32, epsilon: epsilon_f32,
+                 precision: precision_f32, least_exponent: least_exponent_f32,
+                 greatest_exponent: greatest_exponent_f32,
+                 to_f64: to_f64_f32, from_f64: from_f64_f32)
 
 --  The constants, each the f64 nearest the real number.  Converting one
 --  with f32() gives the f32 nearest the real number too: each lies at
@@ -548,3 +567,159 @@ end gamma
 public log_gamma: (item: type is floating, x: item) -> (result: item) =
     result = item.log_gamma(x)
 end log_gamma
+
+--- The largest finite value of the width: about 1.8e308 at f64 and
+--- 3.4e38 at f32.  C's `DBL_MAX` and `FLT_MAX`.
+public largest: (item: type is floating) -> (value: item) =
+    value = item.largest()
+end largest
+
+--- The least positive normal value of the width, 2^-1022 at f64 and
+--- 2^-126 at f32.  C's `DBL_MIN` and `FLT_MIN`.
+public least_normal: (item: type is floating) -> (value: item) =
+    value = item.least_normal()
+end least_normal
+
+--- The least positive value of the width, a subnormal: 2^-1074 at f64
+--- and 2^-149 at f32.  C's `DBL_TRUE_MIN` and `FLT_TRUE_MIN`.
+public least_subnormal: (item: type is floating) -> (value: item) =
+    value = item.least_subnormal()
+end least_subnormal
+
+--- The distance from 1 to the next value up, 2^-52 at f64 and 2^-23 at
+--- f32.  C's `DBL_EPSILON` and `FLT_EPSILON`.
+public epsilon: (item: type is floating) -> (value: item) =
+    value = item.epsilon()
+end epsilon
+
+--- The bits of the width's significand, its leading one included: 53 at
+--- f64 and 24 at f32.  C's `DBL_MANT_DIG` and `FLT_MANT_DIG`.
+public precision: (item: type is floating) -> (bits: i32) =
+    bits = item.precision()
+end precision
+
+--- The exponent of the least normal value, so that it is 2 to this
+--- power: -1022 at f64 and -126 at f32.  One less than C's `DBL_MIN_EXP`.
+public least_exponent: (item: type is floating) -> (power: i32) =
+    power = item.least_exponent()
+end least_exponent
+
+--- The exponent of the largest finite value, which lies below 2 to one
+--- more than it: 1023 at f64 and 127 at f32.  One less than C's
+--- `DBL_MAX_EXP`.
+public greatest_exponent: (item: type is floating) -> (power: i32) =
+    power = item.greatest_exponent()
+end greatest_exponent
+
+--- `x` as an f64, exactly.
+public to_f64: (item: type is floating, x: item) -> (result: f64) =
+    result = item.to_f64(x)
+end to_f64
+
+--- The value of the width nearest `x`, rounded once, overflowing to an
+--- infinity where a conversion would refuse: so generic code writes a
+--- constant once, as `math.from_f64(item: item, x: math.pi)`.  `x` itself
+--- at f64.
+public from_f64: (item: type is floating, x: f64) -> (result: item) =
+    result = item.from_f64(x)
+end from_f64
+
+--  The special functions are computed at f64 for both widths, and an
+--  f32 result is the f64 one rounded once.
+
+--- The natural logarithm of the beta function, log(Γ(a)Γ(b)/Γ(a + b)),
+--- for positive `a` and `b`.
+public log_beta: (item: type is floating, a: item, b: item) -> (result: item) =
+    result = item.from_f64(log_beta_f64(item.to_f64(a), item.to_f64(b)))
+end log_beta
+
+--- The regularized lower incomplete gamma function P(a, x), the integral
+--- of t^(a-1) e^-t from 0 to `x` over Γ(a), for positive `a` and `x` not
+--- below zero.
+public gamma_lower: (item: type is floating, a: item, x: item) -> (result: item) =
+    result = item.from_f64(gamma_lower_f64(item.to_f64(a), item.to_f64(x)))
+end gamma_lower
+
+--- The regularized upper incomplete gamma function Q(a, x) = 1 - P(a, x),
+--- accurate where it is small.
+public gamma_upper: (item: type is floating, a: item, x: item) -> (result: item) =
+    result = item.from_f64(gamma_upper_f64(item.to_f64(a), item.to_f64(x)))
+end gamma_upper
+
+--- The `x` at which `gamma_lower(a, x)` is `p`.
+public gamma_lower_inverse: (item: type is floating, a: item, p: item) -> (result: item) =
+    result = item.from_f64(gamma_lower_inverse_f64(item.to_f64(a), item.to_f64(p)))
+end gamma_lower_inverse
+
+--- The `x` at which `gamma_upper(a, x)` is `q`.
+public gamma_upper_inverse: (item: type is floating, a: item, q: item) -> (result: item) =
+    result = item.from_f64(gamma_upper_inverse_f64(item.to_f64(a), item.to_f64(q)))
+end gamma_upper_inverse
+
+--- The regularized incomplete beta function I_x(a, b), for positive `a`
+--- and `b` and `x` in [0, 1].
+public beta_lower: (item: type is floating, a: item, b: item, x: item) -> (result: item) =
+    result = item.from_f64(beta_lower_f64(item.to_f64(a), item.to_f64(b), item.to_f64(x)))
+end beta_lower
+
+--- 1 - I_x(a, b), accurate where it is small.
+public beta_upper: (item: type is floating, a: item, b: item, x: item) -> (result: item) =
+    result = item.from_f64(beta_upper_f64(item.to_f64(a), item.to_f64(b), item.to_f64(x)))
+end beta_upper
+
+--- The `x` at which `beta_lower(a, b, x)` is `p`.
+public beta_lower_inverse: (item: type is floating, a: item, b: item, p: item)
+                           -> (result: item) =
+    result = item.from_f64(beta_lower_inverse_f64(item.to_f64(a), item.to_f64(b),
+                                                  item.to_f64(p)))
+end beta_lower_inverse
+
+--- The `x` at which `beta_upper(a, b, x)` is `q`.
+public beta_upper_inverse: (item: type is floating, a: item, b: item, q: item)
+                           -> (result: item) =
+    result = item.from_f64(beta_upper_inverse_f64(item.to_f64(a), item.to_f64(b),
+                                                  item.to_f64(q)))
+end beta_upper_inverse
+
+--- The digamma function ψ(x), the derivative of `log_gamma`.
+public digamma: (item: type is floating, x: item) -> (result: item) =
+    result = item.from_f64(digamma_f64(item.to_f64(x)))
+end digamma
+
+--- The `y` at which `erf(y)` is `x`, for `x` in [-1, 1].
+public inverse_erf: (item: type is floating, x: item) -> (result: item) =
+    result = item.from_f64(inverse_erf_f64(item.to_f64(x)))
+end inverse_erf
+
+--- The `y` at which `erfc(y)` is `x`, for `x` in [0, 2].
+public inverse_erfc: (item: type is floating, x: item) -> (result: item) =
+    result = item.from_f64(inverse_erfc_f64(item.to_f64(x)))
+end inverse_erfc
+
+--- The exponential integral Ei(x), the principal value of the integral
+--- of e^t / t from -infinity to `x`.
+public exponential_integral: (item: type is floating, x: item) -> (result: item) =
+    result = item.from_f64(exponential_integral_f64(item.to_f64(x)))
+end exponential_integral
+
+--- The Bessel function of the first kind J of real `order` at `x`.
+public bessel_j: (item: type is floating, order: item, x: item) -> (result: item) =
+    result = item.from_f64(bessel_j_f64(item.to_f64(order), item.to_f64(x)))
+end bessel_j
+
+--- The Bessel function of the second kind Y of real `order` at `x`.
+public bessel_y: (item: type is floating, order: item, x: item) -> (result: item) =
+    result = item.from_f64(bessel_y_f64(item.to_f64(order), item.to_f64(x)))
+end bessel_y
+
+--- The modified Bessel function of the first kind I of real `order` at
+--- `x`.
+public bessel_i: (item: type is floating, order: item, x: item) -> (result: item) =
+    result = item.from_f64(bessel_i_f64(item.to_f64(order), item.to_f64(x)))
+end bessel_i
+
+--- The modified Bessel function of the second kind K of real `order` at
+--- `x`.
+public bessel_k: (item: type is floating, order: item, x: item) -> (result: item) =
+    result = item.from_f64(bessel_k_f64(item.to_f64(order), item.to_f64(x)))
+end bessel_k

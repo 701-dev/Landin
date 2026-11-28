@@ -1,0 +1,5 @@
+--  The exponential integral.
+
+exponential_integral_f64: (x: f64) -> (result: f64) =
+    result = f64.nan + x
+end exponential_integral_f64

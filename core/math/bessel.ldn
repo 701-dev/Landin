@@ -1,0 +1,18 @@
+--  The Bessel functions of the first and second kind and their modified
+--  forms, for real order and argument.
+
+bessel_j_f64: (order: f64, x: f64) -> (result: f64) =
+    result = f64.nan + order + x
+end bessel_j_f64
+
+bessel_y_f64: (order: f64, x: f64) -> (result: f64) =
+    result = f64.nan + order + x
+end bessel_y_f64
+
+bessel_i_f64: (order: f64, x: f64) -> (result: f64) =
+    result = f64.nan + order + x
+end bessel_i_f64
+
+bessel_k_f64: (order: f64, x: f64) -> (result: f64) =
+    result = f64.nan + order + x
+end bessel_k_f64

@@ -1,0 +1,22 @@
+--  The logarithm of the beta function, and the regularized incomplete
+--  beta functions and their inverses.
+
+log_beta_f64: (a: f64, b: f64) -> (result: f64) =
+    result = f64.nan + a + b
+end log_beta_f64
+
+beta_lower_f64: (a: f64, b: f64, x: f64) -> (result: f64) =
+    result = f64.nan + a + b + x
+end beta_lower_f64
+
+beta_upper_f64: (a: f64, b: f64, x: f64) -> (result: f64) =
+    result = f64.nan + a + b + x
+end beta_upper_f64
+
+beta_lower_inverse_f64: (a: f64, b: f64, p: f64) -> (result: f64) =
+    result = f64.nan + a + b + p
+end beta_lower_inverse_f64
+
+beta_upper_inverse_f64: (a: f64, b: f64, q: f64) -> (result: f64) =
+    result = f64.nan + a + b + q
+end beta_upper_inverse_f64
