@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: every row of CLDR 49's decimals.tsv, its nine core locales from Arabic in Latin and in Arabic digits to Japanese, each number written plainly, as a percent, in scientific notation and compact short and long, is the text core/locale writes, byte for byte, bidirectional marks and narrow spaces included
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0570, 1150
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

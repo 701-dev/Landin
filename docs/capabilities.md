@@ -1023,8 +1023,8 @@ injector as arguments, as providers.
   generated from a pinned copy of the Unicode Character Database: a
   scalar's general category, combining class and six binary properties;
   simple case mappings and the default full upper, lower, title and
-  folded case of a text, with final sigma and without the Turkish,
-  Azerbaijani and Lithuanian tailorings, which need a locale; equality, a
+  folded case of a text, with final sigma, and Turkish, Azerbaijani and
+  Lithuanian's tailorings for a `core/locale` locale (D3258); equality, a
   prefix and a suffix without case by full folding with no buffer, and
   the canonical caseless match, checked against the database over every
   scalar and against every NormalizationTest line (D3120); the NFC,
@@ -1036,8 +1036,24 @@ injector as arguments, as providers.
   hosted target, where every table is checked against the database, and
   firmware checks a sample of the scalars. An image links only the
   tables its routines reach, which stay in flash; NFKC and NFKD alone do
-  not fit Cortex-M0's 32 KiB profile. Scripts, line breaking, collation,
-  locale-tailored case and encodings other than UTF-8 are not covered.
+  not fit Cortex-M0's 32 KiB profile. Scripts, line breaking, collation
+  and encodings other than UTF-8 are not covered.
+- **Locales.** `core/locale` holds the 105 modern-coverage locales of
+  CLDR 49 as values, generated from a pinned copy of CLDR, each a
+  function a program links only when it names it, so a firmware image
+  that writes German carries German alone: 31,100 bytes on Cortex-M0 at
+  `size/auto`, which RV32's 32 KiB does not hold (D3255, D3256). A locale is
+  passed, never global (D1955). It writes numbers plainly, as percents,
+  in scientific notation and compact short and long, in the locale's
+  digits, separators, grouping and signs, through a template's `{}` with
+  its width, precision, `+`, `0` and `e`, and gives a number's plural
+  category by CLDR's rules; every row of CLDR's own decimal test data
+  and every plural sample it lists pass on every hosted target (D3257).
+  `choose` picks the locale that fits a BCP 47 identifier, and
+  `hosted/system`'s `preferred_locale` reads the user's from the
+  environment on POSIX systems and from Windows (D3259, D3260).
+  Currencies, units, ordinal plurals, dates and collation are not
+  covered.
 - **Regular expressions.** `core/regex` compiles a pattern when the
   program runs, with the caller's allocator, and searches `utf8` in time
   linear in the text: the syntax and leftmost-first meaning of Rust's

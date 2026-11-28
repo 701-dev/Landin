@@ -1,0 +1,101 @@
+--  The locale the host's user prefers, read from the environment: the
+--  program starts itself again, by the name its own process was given,
+--  once for each environment it builds, and each copy writes the BCP 47
+--  identifier `system.preferred_locale` gives and the locale `choose`
+--  picks for it among every locale, English when it fits none.  LC_ALL
+--  comes before LC_MESSAGES and LANG, an empty one is passed over, the
+--  codeset is left out, `@latin` names a script, and C, POSIX and an
+--  environment that names nothing give no locale.
+import core/io
+import core/locale
+import core/text
+import hosted/blocking
+import hosted/system
+import platform/posix
+
+--  What a copy does: write what its environment prefers.
+copy: (host: blocking.host) -> none ! ... =
+    out := io.out(host)
+    mut store: [96]u8 = zeroed
+    tag: utf8 = system.preferred_locale(system.new(),
+                                        store[0..<96]) else (problem)
+        _ = problem
+        try io.write(host, out, "none\n")
+        return
+    end
+    chosen: utf8 = locale.tag_of(locale.choose(tag, locale.every(),
+                                               locale.en))
+    mut room: [128]u8 = zeroed
+    mut line := text.over(room[0..<128])
+    try text.format(line, "{} -> {}\n", [any(addr tag), any(addr chosen)])
+    try io.write(host, out, text.used(line))
+end copy
+
+--  Start a copy with the variables `variables` and wait for it.
+started: (host: blocking.host, variables: []text.os_variable)
+         -> none ! ... =
+    arguments: [1]text.os_string = [text.os_string_over("copy")]
+    child: io.child = try io.spawn(host, posix.program_name(),
+                                   arguments[0..<1], variables,
+                                   io.inheriting)
+    ended: io.ending = try io.wait(host, child)
+    match ended.how
+        io.exited(given): begin
+            fail io.io_failed when given <> 42
+        end
+        io.signalled: fail io.io_failed
+    end match
+end started
+
+variable: (name: utf8, value: utf8)
+          -> (result: text.os_variable from name, value) =
+    result = (name: text.os_string_over(text.bytes(name)),
+              value: text.os_string_over(text.bytes(value)))
+end variable
+
+parent: (host: blocking.host) -> none ! ... =
+    lang: [1]text.os_variable = [variable("LANG", "de_DE.UTF-8")]
+    try started(host, lang[0..<1])
+    all: [3]text.os_variable = [variable("LANG", "en_GB"),
+                                variable("LC_MESSAGES", "fr_CA"),
+                                variable("LC_ALL", "de_CH.UTF-8")]
+    try started(host, all[0..<3])
+    messages: [2]text.os_variable = [variable("LANG", "en_GB"),
+                                     variable("LC_MESSAGES", "tr_TR.UTF-8")]
+    try started(host, messages[0..<2])
+    empty: [2]text.os_variable = [variable("LC_ALL", ""),
+                                  variable("LANG", "pt_PT.ISO-8859-1")]
+    try started(host, empty[0..<2])
+    latin: [1]text.os_variable = [variable("LANG", "sr_RS.UTF-8@latin")]
+    try started(host, latin[0..<1])
+    taiwan: [1]text.os_variable = [variable("LANG", "zh_TW.UTF-8")]
+    try started(host, taiwan[0..<1])
+    bokmal: [1]text.os_variable = [variable("LANG", "nb_NO.UTF-8")]
+    try started(host, bokmal[0..<1])
+    unknown: [1]text.os_variable = [variable("LANG", "xx_YY")]
+    try started(host, unknown[0..<1])
+    c: [1]text.os_variable = [variable("LANG", "C.UTF-8")]
+    try started(host, c[0..<1])
+    posix_name: [1]text.os_variable = [variable("LC_ALL", "POSIX")]
+    try started(host, posix_name[0..<1])
+    nothing: [1]text.os_variable = [variable("HOME", "/")]
+    try started(host, nothing[0..<1])
+end parent
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    if io.arguments_length(host) <> 0 then
+        copy(host) else (problem)
+            _ = problem
+            return
+        end
+        code = 42
+        return
+    end if
+    parent(host) else (problem)
+        _ = problem
+        return
+    end
+    code = 42
+end main

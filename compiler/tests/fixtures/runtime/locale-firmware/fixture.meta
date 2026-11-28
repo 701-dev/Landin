@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: a program that names German alone writes numbers plainly, as a percent, compact short and long and at fixed places, and asks their plural categories, in German, and carries no other locale's data, so its image fits Cortex-M0's 32 KiB at the optimised profiles
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0940, 1030
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

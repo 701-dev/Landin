@@ -1,0 +1,11 @@
+de-DE -> de
+de-CH -> de-CH
+tr-TR -> tr
+pt-PT -> pt-PT
+sr-Latn-RS -> sr-Latn
+zh-TW -> zh-Hant
+nb-NO -> no
+xx-YY -> en
+none
+none
+none

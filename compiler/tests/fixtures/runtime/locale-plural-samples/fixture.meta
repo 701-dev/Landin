@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: every integer and decimal sample CLDR 49 lists under each cardinal plural rule of the generated locales' languages, written with as many places as the sample shows, is in the category core/locale's reading of the rule gives it, other included
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0570, 1150
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

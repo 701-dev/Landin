@@ -1620,7 +1620,7 @@ every live row into its file. R17.10 reviews each moved row against
 those its authority covers and puts the rest it would retire to the
 maintainer as questions. It provides the SR allocation script and files the
 rows-to-be in `roadmap/inputs/rows-to-be.md`. The rows that describe R22's
-additions (`SR-96` math, `SR-97` float text, SR-98 locale and Unicode, `SR-100`
+additions (`SR-96` math, `SR-97` float text, `SR-98` locale and Unicode, `SR-100`
 regular expressions, `SR-285` format width and radix) become `scheduled` on
 the R22 items that take them.
 Exit evidence: every row typed and under the cap; the allocation script and
@@ -4118,7 +4118,7 @@ Status: complete
 Depends on: R20
 
 Character properties, case, normalisation and segmentation over `utf8`,
-from a generated UCD table: SR-98's Unicode half. Settles how a large constant table is laid
+from a generated UCD table: `SR-98`'s Unicode half. Settles how a large constant table is laid
 out and what it costs a firmware image. From R20: where it lives, the
 sink it writes to, the end-of-iteration form segmentation uses, and
 whether it iterates through `iterable`.
@@ -4978,12 +4978,12 @@ Landed in batch-2b, with R22.39, on gate 46095134976 and boards
 
 ### R22.50 — Locale formatting
 
-Status: active
+Status: complete
 Depends on: R22.20, R22.30, R22.45
 
 Numbers and text formatted for a locale, an explicit value from a BCP 47
 identifier and never global state, from generated CLDR data a program
-uses in part: SR-98's locale half, with R22.20's template width and
+uses in part: `SR-98`'s locale half, with R22.20's template width and
 precision applied to a locale's digits and separators. From R20: a
 locale is an explicit value (D1955), and the host's preferred one is read
 through `hosted/system`; how formatting evidence takes one is this item's.
@@ -4993,6 +4993,29 @@ caseless comparison for Turkish, Azerbaijani and Lithuanian, which
 Exit evidence: CLDR's own test data pass for the locales generated; the
 tailored cases pass the Unicode database's special casing for the three
 languages; a program that uses one locale carries only its data.
+
+Done: `core/locale` holds CLDR 49's 105 modern locales as values, each a
+function returning its conventions that a program links only where it
+names it (D3255, D3256); `scripts/cldr_locales.py` generates them from
+the pinned release, patterns and plural rules as CLDR's own text. A
+`locale.number`, plain, percent, scientific or compact short and long,
+fills a template's `{}` with its width, precision, `+`, `0` and `e` in
+the locale's digits and signs, rounded as ICU rounds (D3257), and
+`locale.plural` gives its category; `text.mark_number` is new. `choose`
+fits a BCP 47 identifier by language, likely script and region (D3260),
+and `system.preferred_locale` reads LC_ALL, LC_MESSAGES and LANG, or
+Windows' user default (D3259). `core/unicode`'s `_in` routines map,
+fold and compare case as Turkish, Azerbaijani and Lithuanian do, from
+SpecialCasing's and CaseFolding's tailored entries, which
+`scripts/unicode_tables.py` now writes (D3258, Q-410). Every one of the
+8,925 rows of CLDR's decimal test data and every plural sample CLDR
+lists pass (`runtime/locale-cldr-*`, `runtime/locale-plural-samples`),
+and the tailored mappings and comparisons are the database's
+(`runtime/unicode-case-tailored`). `runtime/locale-firmware`, German
+alone, is 31,100 bytes on Cortex-M0 at `size/auto`, holding no other
+locale's data; the CLDR fixtures, carrying every locale they test, do not
+fit. Settled: `SR-98`. Filed: `SR-2268`, the formats left out, and
+`SR-2269`, the empty array literal met on the way.
 
 ### R22.60 — Regular expressions
 

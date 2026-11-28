@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: part 5 of the rows of CLDR 49's decimals_extended_numbers.tsv: powers of ten from 10^-6 to 10^12, their halves and fives, negative zero and rounding ties in the nine core locales, written by core/locale and compared byte for byte, a compact number rounding up into the next magnitude among them
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0570, 1150
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

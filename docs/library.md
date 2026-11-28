@@ -37,6 +37,7 @@ several of the tasks together.
 |---|---|---|
 | Get the handle every hosted call takes | `host := blocking.new()` | [hosted/blocking](../hosted/blocking) |
 | Print a formatted line | `io.write_format(host, io.out(host), "{} lines\n", [any(addr count)])` | [core/io](../core/io) |
+| Write a number as a person's locale writes it | `system.preferred_locale(system.new(), store)`, then `locale.choose(tag, locale.every(), locale.en)` and `locale.decimal(chosen, value)` in a `{}` | [core/locale](../core/locale) |
 | Print many lines | `io.buffered_over(host, io.out(host), storage)` once, then `io.format(out, "{} lines\n", [any(addr count)])` for each line, and `io.flush(out)`, checked, before reporting success | [core/io](../core/io) |
 | Read the command line's options and arguments | a table of `args.flag`, `args.option` and `args.positional` rows, `args.parse_process(memory, host, program, parsed)`, `args.reply(memory, host, parsed)` when it refuses, then `args.value_of(parsed, "name")` | [core/args](../core/args) |
 | Get a command-line argument as the system gave it | `io.argument(host, 0)`, and `io.arguments_length(host)` | [core/io](../core/io) |
@@ -1054,6 +1055,8 @@ is Unicode 18.0.0, which `unicode.unicode_version` names as a
 | `unicode.is_alphabetic`, `unicode.is_white_space`, `unicode.is_uppercase`, `unicode.is_lowercase`, `unicode.is_cased`, `unicode.is_case_ignorable` | Whether a scalar has a property. |
 | `unicode.simple_upper`, `unicode.simple_lower`, `unicode.simple_title`, `unicode.simple_fold` | Map one scalar to one scalar. |
 | `unicode.append_upper`, `unicode.append_lower`, `unicode.append_title`, `unicode.append_folded` | Append a text in another case, or folded for a comparison that ignores case. |
+| `unicode.append_upper_in`, `unicode.append_lower_in`, `unicode.append_title_in`, `unicode.append_folded_in` | The same for a `core/locale` locale's language: Turkish and Azerbaijani's dotted and dotless I, Lithuanian's dot above. |
+| `unicode.equal_caseless_in`, `unicode.starts_with_caseless_in`, `unicode.ends_with_caseless_in`, `unicode.equal_canonical_caseless_in` | Compare without case as a locale's language folds. |
 | `unicode.append_nfc`, `unicode.append_nfd`, `unicode.append_nfkc`, `unicode.append_nfkd` | Append a text in a normalization form. |
 | `unicode.graphemes`, `unicode.words`, `unicode.sentences` | Walk a text's characters, words or sentences in a `for` loop. |
 | `unicode.grapheme_end`, `unicode.word_end`, `unicode.sentence_end` | Find the next boundary after a position. |
@@ -1184,11 +1187,11 @@ end counts
 - Scripts and the properties not listed above.
 - Line breaking, Unicode's UAX #14.
 - Collation, which is ordering text as a language's readers expect.
-- Case mapping tailored to a locale.
 - Encodings other than UTF-8.
 
-Later items add encodings and locale formatting. Regular expressions
-are `core/regex`, the next section.
+Case for Turkish, Azerbaijani and Lithuanian takes a locale from
+`core/locale`, the section after `core/regex`. Later items add
+encodings. Regular expressions are `core/regex`, the next section.
 
 ### Conformance and size
 
@@ -1491,6 +1494,47 @@ The program runs over a hosted heap. It shows a pattern for each failure
 of `compile`, the forms of a replacement template and what a missing
 group gives, a walk's empty matches, a search from a position, an
 anchored walk, and Unicode classes and case.
+
+## core/locale
+
+Numbers written as a place writes them, from the data of the Unicode
+Common Locale Data Repository, CLDR 49. A locale is a value you pass,
+never a setting of the process: `locale.de`, `locale.de_ch`,
+`locale.zh_hant` and each of CLDR's 105 modern locales, named by its
+identifier in lower case. A program carries the data only of the locales
+it names.
+
+| Call | What it does |
+|---|---|
+| `locale.decimal(using, value)`, `locale.integer(using, value)` | A number written plainly, grouped as the locale groups: "1.234.567,891" in German. |
+| `locale.percent`, `locale.scientific`, `locale.compact`, `locale.compact_long` | A percent, scientific notation, and the short and long compact forms, "1,2 Mio." and "1,2 Millionen". |
+| `locale.with_places(number, places)` | The number with exactly that many digits after its point. |
+| `locale.append(into, number)` | Write a number into a `text.builder`; a template's `{}` takes one too, with its width, precision, `+`, `0` and `e`. |
+| `locale.plural(number)` | The number's plural category, `locale.one` or `locale.other` and the rest, which chooses the word that counts it. |
+| `locale.choose(tag, among, otherwise)` | The locale of `among` that fits a BCP 47 identifier, such as `hosted/system`'s `preferred_locale` gives. |
+| `locale.every()`, `locale.tag_of(using)` | Every locale, which links them all, and a locale's identifier. |
+
+A float is rounded from its shortest decimal, half to even, to at most
+six places, as CLDR's test data and ICU write it. A locale of the
+program's own is a `locale.locale` over a function returning its own
+`locale.conventions`.
+
+### What it leaves out
+
+- Currencies, units, per mille and ordinal plural rules.
+- Dates and times, and collation.
+- A numbering system other than the locale's default.
+
+### Conformance and size
+
+Every row of CLDR's own decimal test data, 8,925 numbers in 105 locales
+and five styles, and every plural sample CLDR lists, pass on every hosted
+target: the `locale-*` fixtures under `compiler/tests/fixtures/runtime/`.
+A program that writes numbers in German alone is 31,100 bytes on
+Cortex-M0 at `size/auto`, `runtime/locale-firmware`, and holds no other
+locale's data; it does not fit RV32's 32 KiB.
+
+[Executable example](../compiler/tests/fixtures/runtime/locale-formatting/main.ldn)
 
 ## core/args
 
@@ -3767,6 +3811,7 @@ A program that never reads, writes or sleeps may use it alone.
 | `system.last_errno(host)` | The errno number of the last failing call; on Windows its Win32 or Windows Sockets error code. |
 | `system.last_signal(host)` | The signal that ended the last child waited for; always zero on Windows. |
 | `system.descriptor_of(file)`, `system.file_of(descriptor)` | Convert between a provider's file and a `platform/posix` descriptor. On Windows `system.handle_of(file)` and `system.file_of(handle)` convert between a file and a `platform/windows` handle. |
+| `system.preferred_locale(host, store)` | The BCP 47 identifier of the locale the user prefers, from `LC_ALL`, `LC_MESSAGES` or `LANG`, or Windows' user default, for `locale.choose`. |
 | `system.socket_of(descriptor)`, `system.is_socket(file)` | A provider's socket from a socket of `platform/posix`'s, and whether a file is one. |
 | `system.clear_errno(host)`, `system.record_errno(host, errno)` | Clear the last-error cell, or keep an errno in it, for a provider built over this one. |
 | `system.start(host, path, arguments, environment, streams)` | Start a child as `io.spawn` does, for a provider built over this one that supplies `io.programs`. |

@@ -518,6 +518,16 @@ fixed if compiler.os == windows then
 
     no_name: [1]u8 = [0]
 
+    --- `LOCALE_NAME_MAX_LENGTH`: the units of the longest locale name the
+    --- system gives, its NUL counted.
+    public locale_name_room: i32 = 85
+
+    --- `GetUserDefaultLocaleName`: the name of the user's default locale,
+    --- such as "de-DE", into the `size` units at `into`; the units written,
+    --- the NUL counted, or zero with the reason in `last_error`.
+    public extern(c) link(symbol: "GetUserDefaultLocaleName") user_locale:
+        (into: ptr mut u16, size: i32) -> (count: i32)
+
     --- The process's environment as the entry read it, and the count of its
     --- entries.  `variable` reads it.
     public environment_table: type = struct
