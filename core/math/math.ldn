@@ -565,34 +565,31 @@ end log_gamma
 --- The largest finite value of the width: about 1.8e308 at f64 and
 --- 3.4e38 at f32.  C's `DBL_MAX` and `FLT_MAX`.
 public largest: (item: type is floating) -> (value: item) =
-    wide: f64 = if sizeof item == 8 then 0x1.fffffffffffffp1023 else 0x1.fffffep127 end if
-    value = item.from_f64(wide)
+    value = scale(item: item, x: item(2) - epsilon(item: item), power: greatest_exponent(item: item))
 end largest
 
 --- The least positive normal value of the width, 2^-1022 at f64 and
 --- 2^-126 at f32.  C's `DBL_MIN` and `FLT_MIN`.
 public least_normal: (item: type is floating) -> (value: item) =
-    wide: f64 = if sizeof item == 8 then 0x1.0p-1022 else 0x1.0p-126 end if
-    value = item.from_f64(wide)
+    value = scale(item: item, x: item(1), power: least_exponent(item: item))
 end least_normal
 
 --- The least positive value of the width, a subnormal: 2^-1074 at f64
 --- and 2^-149 at f32.  C's `DBL_TRUE_MIN` and `FLT_TRUE_MIN`.
 public least_subnormal: (item: type is floating) -> (value: item) =
-    wide: f64 = if sizeof item == 8 then 0x1.0p-1074 else 0x1.0p-149 end if
-    value = item.from_f64(wide)
+    value = scale(item: item, x: item(1),
+                  power: least_exponent(item: item) - precision(item: item) + 1)
 end least_subnormal
 
 --- The distance from 1 to the next value up, 2^-52 at f64 and 2^-23 at
 --- f32.  C's `DBL_EPSILON` and `FLT_EPSILON`.
 public epsilon: (item: type is floating) -> (value: item) =
-    wide: f64 = if sizeof item == 8 then 0x1.0p-52 else 0x1.0p-23 end if
-    value = item.from_f64(wide)
+    value = scale(item: item, x: item(1), power: 1 - precision(item: item))
 end epsilon
 
 --- Positive infinity at the width, with no other bits set.
 public infinity: (item: type is floating) -> (value: item) =
-    value = item.from_f64(f64.infinity)
+    value = scale(item: item, x: item(1), power: greatest_exponent(item: item) + 1)
 end infinity
 
 --- A quiet NaN at the width, positive, its payload zero: the bits
