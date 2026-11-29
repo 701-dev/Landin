@@ -1001,7 +1001,9 @@
     "build-modes-1",
     "build-modes-2",
     "build-modes-3",
-    "build-modes-4"
+    "build-modes-4",
+    "build-modes-5",
+    "build-modes-6"
    ],
    "needs": [
     "linux-debug-build",
@@ -1015,7 +1017,7 @@
     "@emit-manifest",
     "@workflow"
    ],
-   "note": "emit_manifest.py modes --shard=I/4: debug and release compilers must emit identical bytes for positive+runtime+Cortex-M corpora at the standard profiles.",
+   "note": "emit_manifest.py modes --shard=I/6: debug and release compilers must emit identical bytes for positive+runtime+Cortex-M corpora at the standard profiles.",
    "local": {
     "none": "emit_manifest.py modes over the whole corpus with both compilers; docs/process.md's closing checklist runs it when emission changed"
    },
