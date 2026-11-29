@@ -5,7 +5,7 @@ exchange and trimmed to what its items cite. Nothing was cut from it but its
 pointers to the planning files. It is not edited once the item that decides
 it is complete.*
 
-2026-11-16, over `origin/main` 29d4f681f, plus R13.92's branch
+2026-11-16, over `origin/main` acf743491, plus R13.92's branch
 `r13-92-container-holds` (read, not edited) for `from held` and D1369.
 Dates and counts were gathered in two files beside the planning copy, made
 by subagents, which stay in the planning record. The judgement is mine,

@@ -66,22 +66,24 @@ end gamma_upper
 
 --- The `x` at which `gamma_lower(a, x)` is `p`, for positive finite `a`
 --- and `p` in [0, 1]: 0 at `p` = 0 and infinity at 1, NaN for any other
---- `a` or `p`.  Its error grows as `a` falls below 1, the root moving as
---- p^(1/a): measured against Arb on 720 inputs, `a` from 2^-20 to 256
---- and `p` over (0, 1), within 1.9 ulp at f64 for `a` from 10, 5.9 from
---- 1, 18 from 0.1 and 760 below; correctly rounded at f32 on 360.
+--- `a` or `p`.  Measured against Arb, 200 inputs in each band of `a`
+--- from 2^-20 to 10 and `p` over (0, 1): within 8.0 ulp at f64 for `a`
+--- from 2^-20 to 2^-10, 10.0 to 2^-7, 2.1 to 2^-4, 6.8 to 1 and 4.1 to
+--- 10, and 1.9 above, of 720 inputs to 256; correctly rounded at f32.
 --- DiDonato and Morris's first guess refined by Halley's method on
---- `gamma_lower`, as Boost.Math does.
+--- `gamma_lower`, as Boost.Math does; below `a` = 1, where the root moves
+--- as p^(1/a) and so P's rounding over `a`, then Newton's method on log P
+--- in log x, carried in pairs, which removes that.
 public gamma_lower_inverse: (item: type is math.floating, a: item, p: item) -> (result: item) =
     result = item.from_f64(gamma_lower_inverse_f64(item.to_f64(a), item.to_f64(p)))
 end gamma_lower_inverse
 
 --- The `x` at which `gamma_upper(a, x)` is `q`: infinity at `q` = 0 and
---- 0 at 1, NaN where `gamma_lower_inverse` is.  Measured against Arb on
---- 720 inputs, `a` from 2^-20 to 8192 and `q` over (0, 1), within 2.3
---- ulp at f64 for `a` from 10, 6.4 from 1, 27 from 0.1 and 980 below;
---- correctly rounded at f32 on 360.  The method is
---- `gamma_lower_inverse`'s.
+--- 0 at 1, NaN where `gamma_lower_inverse` is.  Measured against Arb,
+--- 200 inputs in each band of `a` from 2^-20 to 8192 and `q` over (0,
+--- 1): within 8.9 ulp at f64 for `a` from 2^-20 to 2^-10, 8.1 to 2^-7,
+--- 3.0 to 2^-4, 3.6 to 1, 4.0 to 10 and 0.55 from 16 up; correctly
+--- rounded at f32.  The method is `gamma_lower_inverse`'s.
 public gamma_upper_inverse: (item: type is math.floating, a: item, q: item) -> (result: item) =
     result = item.from_f64(gamma_upper_inverse_f64(item.to_f64(a), item.to_f64(q)))
 end gamma_upper_inverse
@@ -116,14 +118,15 @@ end beta_upper
 --- The `x` at which `beta_lower(a, b, x)` is `p`, for positive finite
 --- `a` and `b` and `p` in [0, 1]: 0 at `p` = 0 and 1 at `p` = 1, NaN
 --- elsewhere.  At f64 within 7.6 ulp in 3,000 inputs with `a` and `b` in
---- [1/2, 2^7] and 5.3 in 1,000 in [1/2, 2^14]; where `a` is small the
---- result moves as p^(1/a) does, and the error grows to 3.0/a ulp in
---- 1,000 inputs with `a` in [2^-20, 1/2].
---- Correctly rounded at f32 in 3,000 inputs with `a` and `b` in [2^-10,
---- 2^14].  `p` drawn from [0, 1] and from [2^-40, 1].  Boost.Math's
+--- [1/2, 2^7] and 5.3 in 1,000 in [1/2, 2^14]; with `a` in [2^-20, 1],
+--- 100 inputs in each band, within 8.1 ulp for `b` up to 16 and 17.7 for
+--- `b` to 2^10, the error growing as digamma(b) does.  Correctly rounded
+--- at f32.  `p` drawn from [0, 1] and from [2^-60, 1].  Boost.Math's
 --- starting estimates (Temme's three methods, DiDonato and Morris's),
 --- then Halley's iteration on `beta_lower` to full precision within a
---- bracket of the root.
+--- bracket of the root; below `a` = 1, where the root moves as p^(1/a)
+--- and so I's rounding over `a`, Newton's method on log I in log x,
+--- carried in pairs, which removes that.
 public beta_lower_inverse: (item: type is math.floating, a: item, b: item, p: item)
                            -> (result: item) =
     result = item.from_f64(beta_lower_inverse_f64(item.to_f64(a), item.to_f64(b),
@@ -133,9 +136,9 @@ end beta_lower_inverse
 --- The `x` at which `beta_upper(a, b, x)` is `q`: 1 at `q` = 0 and 0 at
 --- `q` = 1, NaN where `beta_lower_inverse` is.  At f64 within 5.2 ulp in
 --- 3,000 inputs with `a` and `b` in [1/2, 2^7] and 5.9 ulp in 300 in
---- [1/2, 2^12], growing to 4.4/a ulp in 1,000 with `a` in [2^-20, 1/2].
---- Correctly rounded at f32 in 2,000 inputs with `a` and `b` in [2^-10,
---- 2^10].  The same method.
+--- [1/2, 2^12]; with `a` in [2^-20, 1], 100 inputs in each band, within
+--- 10.9 ulp for `b` up to 16 and 21.3 for `b` to 2^10.  Correctly rounded
+--- at f32.  The same method.
 public beta_upper_inverse: (item: type is math.floating, a: item, b: item, q: item)
                            -> (result: item) =
     result = item.from_f64(beta_upper_inverse_f64(item.to_f64(a), item.to_f64(b),

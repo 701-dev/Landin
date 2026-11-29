@@ -1515,6 +1515,82 @@
      ],
      "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
      "seed": 1
+    },
+    {
+     "fn": "beta_lower_inverse",
+     "width": 64,
+     "bound": 24,
+     "random": 16,
+     "hard": 4,
+     "pool": 40,
+     "domains": [
+      "log:-20:0:+"
+     ],
+     "domains2": [
+      "log:-3:0:+",
+      "log:0:10:+"
+     ],
+     "domains3": [
+      "uniform:0:1",
+      "log:-60:0:+"
+     ],
+     "specials": [
+      [
+       "0x1p-12",
+       "2",
+       "0.5"
+      ],
+      [
+       "0.001",
+       "800",
+       "0.01"
+      ],
+      [
+       "0.01",
+       "0.5",
+       "0.9"
+      ]
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 101
+    },
+    {
+     "fn": "beta_upper_inverse",
+     "width": 64,
+     "bound": 24,
+     "random": 16,
+     "hard": 4,
+     "pool": 40,
+     "domains": [
+      "log:-20:0:+"
+     ],
+     "domains2": [
+      "log:-3:0:+",
+      "log:0:10:+"
+     ],
+     "domains3": [
+      "uniform:0:1",
+      "log:-60:0:+"
+     ],
+     "specials": [
+      [
+       "0x1p-12",
+       "2",
+       "0.5"
+      ],
+      [
+       "0.001",
+       "800",
+       "0.01"
+      ],
+      [
+       "0.01",
+       "0.5",
+       "0.9"
+      ]
+     ],
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 102
     }
    ]
   }

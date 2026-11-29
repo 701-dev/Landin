@@ -1,0 +1,506 @@
+--  LAPACK's test of the factorization of general tridiagonal matrices,
+--  TESTING/LIN/dchkgt.f of Reference-LAPACK v3.12.1 with its test ratios
+--  dgtt01, dgtt02, dget04 and dget06 and its matrix product dlagtm,
+--  translated for core/dense, with the parameters of TESTING/dtest.in: N
+--  in 0 1 2 3 5 10 50, NRHS in 1 2 15, the twelve matrix kinds of the
+--  DGT path and dchkgt's seed 0 0 0 1.  The NOTICE beside this file
+--  carries LAPACK's licence.  The matrices come from
+--  compiler/tests/lapack/generate, the translation of LAPACK's own
+--  generator, so each case is the matrix dchkgt draws.
+--
+--  The routines map to core/dense as
+--      DGTTRF  dense.factor_tridiagonal
+--      DGTTRS  dense.solve_tridiagonal_lu, TRANS 'T' and 'C'
+--              dense.solve_tridiagonal_lu_transposed
+--      DGTCON  dense.condition_tridiagonal
+--  dgtt01 checks `‖L·U - P·A‖ / (‖A‖·eps)` re-formed from the factors,
+--  dgtt02 the residual of a solve, dget04 the error of the solution
+--  against the exact one scaled by the condition number, and dget06 the
+--  estimated reciprocal condition number against the one the inverse,
+--  formed a column at a time by DGTTRS, gives.  Every case is checked at
+--  f64 with dlamch's epsilon, 2^-53, and at f32 with slamch's, 2^-24,
+--  each drawing its own sequence from the seed as dchkgt and schkgt do,
+--  and every solve runs twice: with its right-hand sides and solutions
+--  laid out by columns, as LAPACK lays them out, and by rows.  The
+--  matrix's three diagonals are one array, as dchkgt keeps them.
+--
+--  Where this departs from dchkgt:
+--  1. The threshold is 20, not dtest.in's 30.
+--  2. INFO: a zero pivot fails with `dense.singular` once the
+--     factorization is complete, and DGTTRF's INFO is recovered as the
+--     first zero on U's diagonal; the check is that the call fails just
+--     when dchkgt expects INFO > 0, with that index.  DGTTRS and DGTCON
+--     return no INFO.
+--  3. Iterative refinement, DGTRFS with its test ratios 4 to 6 (dget04
+--     after it and dgtt05), is not in core/dense and is not translated;
+--     it draws nothing.  Nor are the error exits (DERRGE).
+--  4. TRANS 'C' is 'T' for a real matrix and runs as it.
+--  5. Firmware runs N to 10: the firmware corpora give a run 20 seconds
+--     of an emulator.
+--
+--  The exit code is 42 when every check passes.  Otherwise it is 10 + k
+--  at f64 and 50 + k at f32, 20 more for a solve by rows, for dchkgt's
+--  test k not under the threshold: 1 dgtt01, 2 dgtt02, 3 dget04, 7
+--  dget06, and 9 for a factorization that failed when it should not
+--  have, or did not when it should, or at another pivot.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+--  The largest order, and the list of N.
+fixed if compiler.os == freestanding then
+    nmax: usize = 10
+    dimensions: [6]usize = [0, 1, 2, 3, 5, 10]
+else
+    nmax: usize = 50
+    dimensions: [7]usize = [0, 1, 2, 3, 5, 10, 50]
+end if
+
+--  NSVAL, the numbers of right-hand sides, and the threshold.
+right_hand_sides: [3]usize = [1, 2, 15]
+nrhs_max: usize = 15
+threshold: f64 = 20.0
+kinds: i32 = 12
+
+--  The storage of one width: dchkgt's A, its three diagonals in one
+--  array, lower, diagonal and upper, and AF, the factors with U's second
+--  superdiagonal after them; the band dlatms writes; the exact
+--  solutions, right-hand sides, solutions and a residual; dgtt01's work
+--  matrix; and the generator's and the condition estimate's scratch.
+work: type (item: type is math.floating) = struct
+    a: []mut item
+    af: []mut item
+    band: []mut item
+    exact: []mut item
+    b: []mut item
+    x: []mut item
+    r: []mut item
+    product: []mut item
+    values: []mut item
+    generator: []mut item
+    scratch: []mut item
+end work
+
+mut a_64: [3 * nmax]f64 = zeroed
+mut af_64: [4 * nmax]f64 = zeroed
+mut band_64: [3 * nmax + 3]f64 = zeroed
+mut exact_64: [nmax * nrhs_max]f64 = zeroed
+mut b_64: [nmax * nrhs_max]f64 = zeroed
+mut x_64: [nmax * nrhs_max]f64 = zeroed
+mut r_64: [nmax * nrhs_max]f64 = zeroed
+mut product_64: [nmax * nmax]f64 = zeroed
+mut values_64: [nmax]f64 = zeroed
+mut generator_64: [3 * nmax]f64 = zeroed
+mut scratch_64: [3 * nmax]f64 = zeroed
+
+mut a_32: [3 * nmax]f32 = zeroed
+mut af_32: [4 * nmax]f32 = zeroed
+mut band_32: [3 * nmax + 3]f32 = zeroed
+mut exact_32: [nmax * nrhs_max]f32 = zeroed
+mut b_32: [nmax * nrhs_max]f32 = zeroed
+mut x_32: [nmax * nrhs_max]f32 = zeroed
+mut r_32: [nmax * nrhs_max]f32 = zeroed
+mut product_32: [nmax * nmax]f32 = zeroed
+mut values_32: [nmax]f32 = zeroed
+mut generator_32: [3 * nmax]f32 = zeroed
+mut scratch_32: [3 * nmax]f32 = zeroed
+
+mut pivots: [nmax]usize = zeroed
+
+--  The three diagonals of order n in `values`, as dchkgt lays them out:
+--  the lower at 0, the diagonal at n - 1 and the upper at 2n - 1.
+diagonals_of: (item: type is math.floating, values: []mut item, n: usize)
+              -> (t: dense.tridiagonal(item) from values) =
+    m: usize = if n > 0 then n - 1 else 0 end if
+    t = (lower: dense.vector_over(values[0..<m]),
+         diagonal: dense.vector_over(values[m..<m + n]),
+         upper: dense.vector_over(values[m + n..<m + n + m]))
+end diagonals_of
+
+--  An n by count matrix over `values`, by columns or by rows.
+over: (item: type is math.floating, values: []mut item, n: usize, count: usize,
+       by_rows: bool) -> (v: dense.matrix(item) from values) =
+    if by_rows then
+        v = dense.rows_over(values[0..<n * count], n, count)
+    else
+        v = dense.columns_over(values[0..<n * count], n, count)
+    end if
+end over
+
+--  dlangt: the 1-norm, or with `rows` the ∞-norm, of a tridiagonal
+--  matrix: the greatest column, or row, sum of magnitudes.
+tridiagonal_norm: (item: type is math.floating, t: dense.tridiagonal(item),
+                   rows: bool) -> (value: item) =
+    n := t.diagonal.length
+    value = item(0)
+    --  A row's sum is a column's of the transpose: swap the off-diagonals.
+    below := if rows then t.upper else t.lower end if
+    above := if rows then t.lower else t.upper end if
+    for j in 0..<n do
+        mut total := math.abs(dense.get(t.diagonal, j))
+        if j + 1 < n then
+            total = total + math.abs(dense.get(below, j))
+        end if
+        if j > 0 then
+            total = total + math.abs(dense.get(above, j - 1))
+        end if
+        if total > value or math.is_nan(total) then
+            value = total
+        end if
+    end for
+end tridiagonal_norm
+
+--  dlagtm with BETA 1: `b ← b + sign·op(A)·x`, op(A) the transpose when
+--  `transposed`, in dlagtm's order of terms.
+add_tridiagonal_product: (item: type is math.floating, b: dense.matrix(item),
+                          t: dense.tridiagonal(item), x: dense.matrix(item),
+                          transposed: bool, sign: item) -> none =
+    n := t.diagonal.length
+    below := if transposed then t.upper else t.lower end if
+    above := if transposed then t.lower else t.upper end if
+    d := t.diagonal
+    for j in 0..<b.columns do
+        for i in 0..<n do
+            mut total := dense.element(b, i, j)
+            if i > 0 then
+                total = total + sign * dense.get(below, i - 1) * dense.element(x, i - 1, j)
+            end if
+            total = total + sign * dense.get(d, i) * dense.element(x, i, j)
+            if i + 1 < n then
+                total = total + sign * dense.get(above, i) * dense.element(x, i + 1, j)
+            end if
+            dense.set_element(b, i, j, total)
+        end for
+    end for
+end add_tridiagonal_product
+
+--  dgtt01: `‖L·U - P·A‖₁ / (‖A‖₁·eps)`, U re-formed into `work` from the
+--  factors and multiplied by L and P from the last row up, as dgtt01
+--  does, the difference's norm taken over its upper Hessenberg part.
+reconstruction: (item: type is math.floating, a: dense.tridiagonal(item),
+                 f: dense.tridiagonal(item), second: dense.vector(item),
+                 piv: []mut usize, product: []mut item) -> (resid: item) =
+    n := a.diagonal.length
+    resid = item(0)
+    if n == 0 then
+        return
+    end if
+    eps := generate.epsilon(item: item)
+    w := dense.columns_over(product[0..<n * n], n, n)
+    dense.fill_matrix(w, item(0))
+    for i in 0..<n do
+        dense.set_element(w, i, i, dense.get(f.diagonal, i))
+        if i + 1 < n then
+            dense.set_element(w, i, i + 1, dense.get(f.upper, i))
+        end if
+        if i + 2 < n then
+            dense.set_element(w, i, i + 2, dense.get(second, i))
+        end if
+    end for
+    mut last := n - 1
+    mut i := n - 1
+    while i > 0 do
+        dec i
+        li := dense.get(f.lower, i)
+        count := last - i + 1
+        dense.add_scaled(dense.segment(dense.row(w, i + 1), i, count), li,
+                         dense.segment(dense.row(w, i), i, count))
+        if piv[i] == i then
+            last = if i + 2 < n - 1 then i + 2 else n - 1 end if
+        else
+            dense.swap(dense.segment(dense.row(w, i), i, count),
+                       dense.segment(dense.row(w, i + 1), i, count))
+        end if
+    end while
+    for r in 0..<n do
+        dense.set_element(w, r, r, dense.element(w, r, r) - dense.get(a.diagonal, r))
+        if r + 1 < n then
+            dense.set_element(w, r, r + 1, dense.element(w, r, r + 1) - dense.get(a.upper, r))
+            dense.set_element(w, r + 1, r, dense.element(w, r + 1, r) - dense.get(a.lower, r))
+        end if
+    end for
+    anorm := tridiagonal_norm(a, false)
+    --  dlanhs: the 1-norm of the upper Hessenberg part.
+    for j in 0..<n do
+        mut total := item(0)
+        last_row := if j + 2 < n then j + 2 else n end if
+        for r in 0..<last_row do
+            total = total + math.abs(dense.element(w, r, j))
+        end for
+        if total > resid or math.is_nan(total) then
+            resid = total
+        end if
+    end for
+    if anorm <= item(0) then
+        if resid <> item(0) then
+            resid = item(1) / eps
+        end if
+    else
+        resid = (resid / anorm) / eps
+    end if
+end reconstruction
+
+--  dgtt02: `‖B - op(A)·X‖₁ / (‖op(A)‖₁·‖X‖₁·eps)` at its worst over the
+--  columns, `b` overwritten by the residual.
+residual: (item: type is math.floating, a: dense.tridiagonal(item),
+           x: dense.matrix(item), b: dense.matrix(item), transposed: bool)
+          -> (resid: item) =
+    resid = item(0)
+    n := a.diagonal.length
+    if n == 0 or x.columns == 0 then
+        return
+    end if
+    eps := generate.epsilon(item: item)
+    anorm := tridiagonal_norm(a, transposed)
+    if anorm <= item(0) then
+        resid = item(1) / eps
+        return
+    end if
+    add_tridiagonal_product(b, a, x, transposed, item(-1))
+    for j in 0..<x.columns do
+        bnorm := dense.sum_magnitudes(dense.column(b, j))
+        xnorm := dense.sum_magnitudes(dense.column(x, j))
+        if xnorm <= item(0) then
+            resid = item(1) / eps
+        else
+            resid = math.max(resid, ((bnorm / anorm) / xnorm) / eps)
+        end if
+    end for
+end residual
+
+holds: (item: type is math.floating, ratio: item) -> (yes: bool) =
+    yes = f64(ratio) < threshold
+end holds
+
+--  The saved elements dchkgt's kinds 8 to 10 zero and restore.
+saved: type (item: type is math.floating) = struct
+    z1: item
+    z2: item
+    z3: item
+    izero: usize
+end saved
+
+--  dchkgt's A for kind `imat` of order n, drawn from `s` into `w.a`;
+--  kinds 8 to 10 zero elements of kind 7's matrix, restoring the last
+--  ones zeroed first, as dchkgt does.
+make_matrix: (item: type is math.floating, w: work(item), n: usize, imat: i32,
+              inout s: generate.seed, inout z: saved(item)) -> none =
+    k := generate.matrix_kind(generate.gt, imat, n, n, item: item)
+    m: usize = if n > 0 then n - 1 else 0 end if
+    a := w.a
+    zeroed_kind := imat >= 8 and imat <= 10
+    if imat <= 6 then
+        --  KOFF: the band's first element, so the diagonal is its
+        --  second row whatever KU is.
+        koff: usize = if k.ku == 0 or n <= 1 then 1 else 0 end if
+        generate.test_matrix(n, n, k.which, s, k.sym, w.values, k.mode, k.cond, k.largest,
+                             k.kl, k.ku, generate.band, w.band[koff..<lenof w.band], 3,
+                             w.generator)
+        z.izero = 0
+        for i in 0..<m do
+            a[i] = w.band[3 + 3 * i]
+            a[n + m + i] = w.band[2 + 3 * i]
+        end for
+        for i in 0..<n do
+            a[m + i] = w.band[1 + 3 * i]
+        end for
+        return
+    end if
+    if not zeroed_kind then
+        generate.random_vector(generate.symmetric_uniform, s, a[0..<n + 2 * m])
+        if k.largest <> item(1) then
+            for i in 0..<n + 2 * m do
+                a[i] = k.largest * a[i]
+            end for
+        end if
+    elsif z.izero > 0 then
+        if z.izero == 1 then
+            a[n - 1] = z.z2
+            if n > 1 then
+                a[0] = z.z3
+            end if
+        elsif z.izero == n then
+            a[3 * n - 3] = z.z1
+            a[2 * n - 2] = z.z2
+        else
+            a[2 * n - 3 + z.izero] = z.z1
+            a[n - 2 + z.izero] = z.z2
+            a[z.izero - 1] = z.z3
+        end if
+    end if
+    if not zeroed_kind then
+        z.izero = 0
+    elsif imat == 8 then
+        z.izero = 1
+        z.z2 = a[n - 1]
+        a[n - 1] = item(0)
+        if n > 1 then
+            z.z3 = a[0]
+            a[0] = item(0)
+        end if
+    elsif imat == 9 then
+        z.izero = n
+        z.z1 = a[3 * n - 3]
+        z.z2 = a[2 * n - 2]
+        a[3 * n - 3] = item(0)
+        a[2 * n - 2] = item(0)
+    else
+        z.izero = (n + 1) / 2
+        for i in z.izero..<n do
+            a[2 * n - 3 + i] = item(0)
+            a[n - 2 + i] = item(0)
+            a[i - 1] = item(0)
+        end for
+        a[3 * n - 3] = item(0)
+        a[2 * n - 2] = item(0)
+    end if
+end make_matrix
+
+--  One matrix of dchkgt; the first failed check's code.
+matrix_case: (item: type is math.floating, w: work(item), n: usize, imat: i32,
+              inout s: generate.seed, inout z: saved(item)) -> (failed: i32) =
+    failed = 0
+    make_matrix(w, n, imat, s, z)
+    m: usize = if n > 0 then n - 1 else 0 end if
+    a := diagonals_of(w.a, n)
+    for i in 0..<n + 2 * m do
+        w.af[i] = w.a[i]
+    end for
+    f := diagonals_of(w.af, n)
+    second_length: usize = if n > 1 then n - 2 else 0 end if
+    second := dense.vector_over(w.af[n + 2 * m..<n + 2 * m + second_length])
+    piv := pivots[0..<n]
+    mut singular := false
+    dense.factor_tridiagonal(f, second, piv) else begin
+        singular = true
+    end
+    mut first_zero := n
+    mut i := n
+    while i > 0 do
+        dec i
+        if dense.get(f.diagonal, i) == item(0) then
+            first_zero = i
+        end if
+    end while
+    if singular <> (z.izero > 0) or (singular and first_zero <> z.izero - 1) then
+        failed = 9
+        return
+    end if
+    if not holds(reconstruction(a, f, second, piv, w.product)) then
+        failed = 1
+        return
+    end if
+    mut rcondo := item(0)
+    mut rcondi := item(0)
+    for itran in 0..<usize(2) do
+        transposed := itran == 1
+        anorm := tridiagonal_norm(a, transposed)
+        mut rcondc := item(0)
+        if not singular then
+            --  ‖A⁻¹‖ from A⁻¹'s columns, or A⁻ᵀ's, one solve each.
+            mut ainvnm := item(0)
+            e := dense.columns_over(w.x[0..<n], n, 1)
+            for c in 0..<n do
+                dense.fill_matrix(e, item(0))
+                dense.set_element(e, c, 0, item(1))
+                if transposed then
+                    dense.solve_tridiagonal_lu_transposed(e, f, second, piv)
+                else
+                    dense.solve_tridiagonal_lu(e, f, second, piv)
+                end if
+                ainvnm = math.max(ainvnm, dense.sum_magnitudes(dense.column(e, 0)))
+            end for
+            rcondc = if anorm <= item(0) or ainvnm <= item(0) then item(1)
+                     else (item(1) / anorm) / ainvnm end if
+            if transposed then
+                rcondi = rcondc
+            else
+                rcondo = rcondc
+            end if
+        end if
+        kind: dense.norm_kind = if transposed then dense.infinity_norm else dense.one_norm end if
+        rcond := dense.condition_tridiagonal(f, second, piv, anorm, kind, w.scratch[0..<3 * n])
+        if not holds(generate.condition_ratio(rcond, rcondc)) then
+            failed = 7
+            return
+        end if
+    end for
+    if singular then
+        return
+    end if
+    for r in 0..<lenof right_hand_sides do
+        nrhs := right_hand_sides[r]
+        for j in 0..<nrhs do
+            generate.random_vector(generate.symmetric_uniform, s, w.exact[j * n..<(j + 1) * n])
+        end for
+        exact := dense.columns_over(w.exact[0..<n * nrhs], n, nrhs)
+        for itran in 0..<usize(3) do
+            transposed := itran > 0
+            rcondc := if transposed then rcondi else rcondo end if
+            for layout in 0..<usize(2) do
+                by_rows := layout == 1
+                b := over(w.b, n, nrhs, by_rows)
+                dense.fill_matrix(b, item(0))
+                add_tridiagonal_product(b, a, exact, transposed, item(1))
+                x := over(w.x, n, nrhs, by_rows)
+                dense.copy_matrix(x, b)
+                if transposed then
+                    dense.solve_tridiagonal_lu_transposed(x, f, second, piv)
+                else
+                    dense.solve_tridiagonal_lu(x, f, second, piv)
+                end if
+                if not holds(residual(a, x, b, transposed)) then
+                    failed = 2 + i32(layout) * 20
+                    return
+                end if
+                if not holds(generate.solution_error(x, exact, rcondc)) then
+                    failed = 3 + i32(layout) * 20
+                    return
+                end if
+            end for
+        end for
+    end for
+end matrix_case
+
+check: (item: type is math.floating, w: work(item)) -> (failed: i32) =
+    failed = 0
+    mut s := generate.seed_of(0, 0, 0, 1)
+    mut z: saved(item) = (z1: item(0), z2: item(0), z3: item(0), izero: 0)
+    for d in 0..<lenof dimensions do
+        n := dimensions[d]
+        count: i32 = if n == 0 then 1 else kinds end if
+        mut imat: i32 = 1
+        while imat <= count do
+            failed = matrix_case(w, n, imat, s, z)
+            return when failed <> 0
+            inc imat
+        end while
+    end for
+end check
+
+public main: () -> (code: i32) =
+    code = 42
+    w64: work(f64) = (a: a_64[0..<lenof a_64], af: af_64[0..<lenof af_64],
+                      band: band_64[0..<lenof band_64], exact: exact_64[0..<lenof exact_64],
+                      b: b_64[0..<lenof b_64], x: x_64[0..<lenof x_64],
+                      r: r_64[0..<lenof r_64], product: product_64[0..<lenof product_64],
+                      values: values_64[0..<lenof values_64],
+                      generator: generator_64[0..<lenof generator_64],
+                      scratch: scratch_64[0..<lenof scratch_64])
+    wide := check(w64)
+    if wide <> 0 then
+        code = 10 + wide
+        return
+    end if
+    w32: work(f32) = (a: a_32[0..<lenof a_32], af: af_32[0..<lenof af_32],
+                      band: band_32[0..<lenof band_32], exact: exact_32[0..<lenof exact_32],
+                      b: b_32[0..<lenof b_32], x: x_32[0..<lenof x_32],
+                      r: r_32[0..<lenof r_32], product: product_32[0..<lenof product_32],
+                      values: values_32[0..<lenof values_32],
+                      generator: generator_32[0..<lenof generator_32],
+                      scratch: scratch_32[0..<lenof scratch_32])
+    narrow := check(w32)
+    if narrow <> 0 then
+        code = 50 + narrow
+    end if
+end main

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the cases of LAPACK's QR test program, dchkqr, for core/dense's blocked QR factorization, the forming of Q, the products with Q and Qᵀ from both sides, the full-rank least-squares solve and the reflectors themselves, at f64 over dlatms's DQR matrices, laid out by columns and by rows, every dqrt01, dqrt02, dqrt03 and dget02 ratio below 20
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290
