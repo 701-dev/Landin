@@ -20,6 +20,13 @@
 --  LAPACK's leading dimension, NMAX, and laid out by rows with NMAX + 1,
 --  from the same data.
 --
+--  Beside dchkqr's results, a check of core/dense's reflectors
+--  themselves (result 8), at the first K and NB: for each column `x` of
+--  the matrix, dense.make_reflector's `H` applied with
+--  dense.apply_reflector from the left and from the right takes `x` to
+--  `(β, 0, …, 0)` with `|β| = ‖x‖` and keeps every column's norm,
+--  within 20 units of `M·‖x‖·eps`.
+--
 --  Where this departs from dchkqr:
 --  1. NB and NX are LAPACK's tuning through XLAENV; core/dense's panel
 --     width is its scratch's.  NB 1 runs with no scratch, a reflector
@@ -40,7 +47,7 @@
 --
 --  The exit code is 42 when every ratio is under 20, and 9 when the
 --  scratch core/dense is fastest with passes the arrays.  Otherwise it is
---  10 + r at f64, or 50 + r at f32, for result r (1 to 7) laid out by
+--  10 + r at f64, or 50 + r at f32, for result r (1 to 8) laid out by
 --  columns, and 20 more laid out by rows.
 import compiler/tests/lapack/generate
 import compiler/tests/lapack/orthogonal
@@ -211,6 +218,9 @@ one_case: (item: type is math.floating, w: work(item), inout o: outcome,
         p := orthogonal.qr_ratios(a, af, tau, l, r)
         judge(o, p.factor, 1, by_rows)
         judge(o, p.orthogonal, 2, by_rows)
+        if nb == 1 then
+            judge(o, orthogonal.reflector_ratio_of(a, l, r), 8, by_rows)
+        end if
     elsif m >= n then
         p := orthogonal.qr_leading_ratios(k, a, af, tau, l, r)
         judge(o, p.factor, 1, by_rows)

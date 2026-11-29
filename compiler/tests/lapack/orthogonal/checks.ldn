@@ -570,3 +570,54 @@ public row_space_ratio: (item: type is math.floating, op: dense.matrix(item),
     end for
     ratio = err / (item(greater(greater(rows, columns), nrhs)) * generate.epsilon(item: item))
 end row_space_ratio
+
+--- Not LAPACK's: the reflectors themselves.  For each column `x` of
+--- `a`, dense.make_reflector's `H` is applied with dense.apply_reflector
+--- to `a` from the left and to `aᵀ` from the right; `H·x` must be
+--- `(β, 0, …, 0)` with `|β| = ‖x‖`, and `H` must keep every other
+--- column's norm.  The ratio is the worst error over `m·‖x‖·eps`.
+public reflector_ratio_of: (item: type is math.floating, a: dense.matrix(item),
+                            l: layout, r: room(item)) -> (ratio: item) =
+    m := a.rows
+    n := a.columns
+    zero: item = item(0)
+    ratio = zero
+    if m == 0 or n == 0 then
+        return
+    end if
+    eps := generate.epsilon(item: item)
+    scale_by := item(m) * eps
+    for j in 0..<n do
+        x := dense.column(a, j)
+        size := dense.norm_two(x)
+        tail := dense.vector_over(r.third[0..<m - 1])
+        dense.copy(tail, dense.segment(x, 1, m - 1))
+        mut head := dense.get(x, 0)
+        tau := dense.make_reflector(head, tail)
+        if math.abs(math.abs(head) - size) > zero then
+            ratio = math.max(ratio, math.abs(math.abs(head) - size) / (size * scale_by))
+        end if
+        for side in usize(0)..<2 do
+            on_left := side == 0
+            h := if on_left then view(r.first, l, m, n) else view(r.second, l, n, m) end if
+            dense.copy_matrix(h, if on_left then a else dense.transposed(a) end if)
+            on: dense.side = if on_left then dense.left else dense.right end if
+            dense.apply_reflector(h, on, tail, tau)
+            image := if on_left then h else dense.transposed(h) end if
+            mut err := math.abs(dense.element(image, 0, j) - head)
+            for i in 1..<m do
+                err = err + math.abs(dense.element(image, i, j))
+            end for
+            if size > zero then
+                ratio = math.max(ratio, err / (size * scale_by))
+            end if
+            for k in 0..<n do
+                before := dense.norm_two(dense.column(a, k))
+                after := dense.norm_two(dense.column(image, k))
+                if before > zero then
+                    ratio = math.max(ratio, math.abs(after - before) / (before * scale_by))
+                end if
+            end for
+        end for
+    end for
+end reflector_ratio_of

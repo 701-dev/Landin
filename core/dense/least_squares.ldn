@@ -64,16 +64,16 @@ end least_squares_scratch
 --- residuals' norms.  `factors` is overwritten with the QR
 --- factorization of `A`, as `dense.factor_qr` stores it, when `m ≥ n`,
 --- and of `Aᵀ`, `A`'s LQ factorization, when `m < n`, with their `τ` in
---- `scales`, `min(m, n)` long; `A` is scaled first when its largest
+--- `scales`, `min(m, n)` long.  `A` is scaled first when its largest
 --- magnitude is near overflow or underflow, and `B` likewise, and then
---- the factors are those of the scaled `A`.  The problem with `Aᵀ` is this with
---- `dense.transposed(a)`.  `scratch` is as `dense.factor_qr` uses it,
---- `dense.least_squares_scratch` long for the fastest solve.  Fails
---- with `dense.singular`, `into` holding `Qᵀ·B` or `B`, scaled as
---- they were, and `factors` the factorization, when `R` has an exact zero on its diagonal: `A`
---- is not of full rank, and `dense.solve_least_squares_rank` solves
---- it.  Stops the program when `into` has not `max(m, n)` rows or
---- `scales` is not `min(m, n)` long.
+--- the factors are those of the scaled `A`.  The problem with `Aᵀ` is
+--- this with `dense.transposed(a)`.  `scratch` is as `dense.factor_qr`
+--- uses it, `dense.least_squares_scratch` long for the fastest solve.
+--- Fails with `dense.singular` when `R` has an exact zero on its
+--- diagonal, `into` then holding `Qᵀ·B` or `B`, scaled as they were,
+--- and `factors` the factorization: `A` is not of full rank, and
+--- `dense.solve_least_squares_rank` solves it.  Stops the program when
+--- `into` has not `max(m, n)` rows or `scales` is not `min(m, n)` long.
 public solve_least_squares: (item: type is math.floating, into: matrix(item),
                              factors: matrix(item), scales: vector(item),
                              scratch: []mut item, caller where: site)
