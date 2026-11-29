@@ -3082,18 +3082,30 @@
     "runtime/encoding-single-byte-4": {
       "mode": "execute"
     },
-    "runtime/encoding-utf": {
+    "runtime/encoding-utf-1": {
+      "mode": "execute"
+    },
+    "runtime/encoding-utf-2": {
       "mode": "execute",
       "lanes": {
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 42684 of this lane's 32 KiB, over by 9916."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34868 of this lane's 32 KiB, over by 2100."
         },
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 42940 of this lane's 32 KiB, over by 10172."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 35124 of this lane's 32 KiB, over by 2356."
         }
       }
+    },
+    "runtime/encoding-utf-3": {
+      "mode": "execute"
+    },
+    "runtime/encoding-utf-4": {
+      "mode": "execute"
+    },
+    "runtime/encoding-utf-5": {
+      "mode": "execute"
     },
     "runtime/encoding-utf16": {
       "mode": "execute"

@@ -47994,7 +47994,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** keeping every U+FEFF, which writes an invisible scalar at the start of text from Windows; letting a mark change the decoder's encoding, which `bom` leaves to the caller; and UTF-8 for UTF-16's encoders, as the standard's form submission has it. All were declined.
 
-**Pinned by** `runtime/encoding-contracts` and `runtime/encoding-utf`.
+**Pinned by** `runtime/encoding-contracts` and `runtime/encoding-utf-1` to `runtime/encoding-utf-5`.
 
 ### D3240 — `core/encoding` converts `utf16` to and from `utf8`, and checks units are UTF-16
 

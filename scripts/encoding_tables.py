@@ -1195,7 +1195,7 @@ def fixture_specs(standard):
         vector_scheme="ISO-2022-JP"))
     specs += [single_byte_spec(standard, part, SINGLE_BYTE_PARTS)
               for part in range(1, SINGLE_BYTE_PARTS + 1)]
-    specs.append(utf_spec(standard))
+    specs += utf_specs(standard)
     return specs
 
 
@@ -1255,7 +1255,7 @@ def single_byte_spec(standard, part, parts):
         parts=parts_of)
 
 
-def utf_spec(standard):
+def utf_specs(standard):
     parts = [
         pair_part("UTF-8", title="every two-byte input in UTF-8"),
         Part("every three-byte input in UTF-8 that starts 0xE0 to 0xF4",
@@ -1285,19 +1285,46 @@ def utf_spec(standard):
                   " replacement"),
         scalar_part("replacement"),
     ]
-    return dict(
-        name="encoding-utf",
-        summary="core/encoding's UTF-8, UTF-16LE, UTF-16BE, x-user-defined"
-        " and replacement give every short input and every scalar the"
-        " Encoding Standard's results, by digest; firmware walks every Nth",
-        description=[
-            "Short inputs decode alone and every scalar encodes alone in",
-            "UTF-8, UTF-16LE, UTF-16BE, x-user-defined and replacement, as",
-            "scripts/encoding_oracle.py computes the standard's algorithms",
-            "to give them; a leading byte order mark is dropped, as",
-            "TextDecoder drops it."],
-        imports=["core/encoding", "core/text"],
-        parts=parts)
+    groups = list(zip((0,) + UTF_GROUPS, UTF_GROUPS + (len(parts),)))
+    specs = []
+    for number, (first, last) in enumerate(groups, 1):
+        specs.append(dict(
+            name="encoding-utf-%d" % number,
+            summary="core/encoding's UTF-8, UTF-16LE, UTF-16BE, x-user-defined"
+            " and replacement give every short input and every scalar the"
+            " Encoding Standard's results, by digest, part %d of %d: %s;"
+            " firmware walks every Nth"
+            % (number, len(groups), sides(parts[first:last])),
+            description=[
+                "Short inputs decode alone and every scalar encodes alone in",
+                "UTF-8, UTF-16LE, UTF-16BE, x-user-defined and replacement, as",
+                "scripts/encoding_oracle.py computes the standard's algorithms",
+                "to give them; a leading byte order mark is dropped, as",
+                "TextDecoder drops it.  This is part %d of %d of the walks."
+                % (number, len(groups))],
+            imports=["core/encoding", "core/text"],
+            parts=parts[first:last]))
+    return specs
+
+
+def sides(parts):
+    """Which encodings' decoders and encoders PARTS walk, in their order."""
+    named = []
+    for part in parts:
+        side = "%s's %s" % (part.scheme, part.kind + "r")
+        if side not in named:
+            named.append(side)
+    return ", ".join(named)
+
+
+#  Where encoding-utf's walks are cut into fixtures: each number is the
+#  first walk of a fixture after the first.  At none/off the walks of one
+#  fixture took 44 seconds under user emulation of arm64 on the build
+#  host, and timed out in the gate's FreeBSD arm64 guest, whose limit is
+#  60 seconds a program; UTF-8's three-byte inputs took 10 of them and
+#  each walk of the scalars 4 to 8, so five runs of consecutive walks
+#  hold each to under a fifth of that limit.
+UTF_GROUPS = (2, 6, 9, 11)
 
 
 def render_all(standard):
