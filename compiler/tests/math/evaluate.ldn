@@ -9,6 +9,7 @@
 import core/complex
 import core/io
 import core/math
+import core/special
 import core/text
 import hosted/blocking
 
@@ -151,58 +152,92 @@ number: (name: []u8) -> (which: u32) =
         which = 35
     elsif same(name, "log_gamma") then
         which = 36
-    elsif same(name, "complex.add") then
+    elsif same(name, "log_beta") then
         which = 37
-    elsif same(name, "complex.subtract") then
+    elsif same(name, "gamma_lower") then
         which = 38
-    elsif same(name, "complex.multiply") then
+    elsif same(name, "gamma_upper") then
         which = 39
-    elsif same(name, "complex.divide") then
+    elsif same(name, "gamma_lower_inverse") then
         which = 40
-    elsif same(name, "complex.negate") then
+    elsif same(name, "gamma_upper_inverse") then
         which = 41
-    elsif same(name, "complex.conjugate") then
+    elsif same(name, "beta_lower") then
         which = 42
-    elsif same(name, "complex.project") then
+    elsif same(name, "beta_upper") then
         which = 43
-    elsif same(name, "complex.abs") then
+    elsif same(name, "beta_lower_inverse") then
         which = 44
-    elsif same(name, "complex.arg") then
+    elsif same(name, "beta_upper_inverse") then
         which = 45
-    elsif same(name, "complex.from_polar") then
+    elsif same(name, "digamma") then
         which = 46
-    elsif same(name, "complex.exp") then
+    elsif same(name, "inverse_erf") then
         which = 47
-    elsif same(name, "complex.log") then
+    elsif same(name, "inverse_erfc") then
         which = 48
-    elsif same(name, "complex.pow") then
+    elsif same(name, "exponential_integral") then
         which = 49
-    elsif same(name, "complex.sqrt") then
+    elsif same(name, "bessel_j") then
         which = 50
-    elsif same(name, "complex.sin") then
+    elsif same(name, "bessel_y") then
         which = 51
-    elsif same(name, "complex.cos") then
+    elsif same(name, "bessel_i") then
         which = 52
-    elsif same(name, "complex.tan") then
+    elsif same(name, "bessel_k") then
         which = 53
-    elsif same(name, "complex.asin") then
+    elsif same(name, "complex.add") then
         which = 54
-    elsif same(name, "complex.acos") then
+    elsif same(name, "complex.subtract") then
         which = 55
-    elsif same(name, "complex.atan") then
+    elsif same(name, "complex.multiply") then
         which = 56
-    elsif same(name, "complex.sinh") then
+    elsif same(name, "complex.divide") then
         which = 57
-    elsif same(name, "complex.cosh") then
+    elsif same(name, "complex.negate") then
         which = 58
-    elsif same(name, "complex.tanh") then
+    elsif same(name, "complex.conjugate") then
         which = 59
-    elsif same(name, "complex.asinh") then
+    elsif same(name, "complex.project") then
         which = 60
-    elsif same(name, "complex.acosh") then
+    elsif same(name, "complex.abs") then
         which = 61
-    elsif same(name, "complex.atanh") then
+    elsif same(name, "complex.arg") then
         which = 62
+    elsif same(name, "complex.from_polar") then
+        which = 63
+    elsif same(name, "complex.exp") then
+        which = 64
+    elsif same(name, "complex.log") then
+        which = 65
+    elsif same(name, "complex.pow") then
+        which = 66
+    elsif same(name, "complex.sqrt") then
+        which = 67
+    elsif same(name, "complex.sin") then
+        which = 68
+    elsif same(name, "complex.cos") then
+        which = 69
+    elsif same(name, "complex.tan") then
+        which = 70
+    elsif same(name, "complex.asin") then
+        which = 71
+    elsif same(name, "complex.acos") then
+        which = 72
+    elsif same(name, "complex.atan") then
+        which = 73
+    elsif same(name, "complex.sinh") then
+        which = 74
+    elsif same(name, "complex.cosh") then
+        which = 75
+    elsif same(name, "complex.tanh") then
+        which = 76
+    elsif same(name, "complex.asinh") then
+        which = 77
+    elsif same(name, "complex.acosh") then
+        which = 78
+    elsif same(name, "complex.atanh") then
+        which = 79
     end if
 end number
 
@@ -229,67 +264,55 @@ shape: (which: u32) -> (inputs: usize, outputs: usize) =
         inputs = 2
         outputs = 1
     elsif which == 37 then
-        inputs = 4
-        outputs = 2
+        inputs = 2
+        outputs = 1
     elsif which == 38 then
-        inputs = 4
-        outputs = 2
+        inputs = 2
+        outputs = 1
     elsif which == 39 then
-        inputs = 4
-        outputs = 2
+        inputs = 2
+        outputs = 1
     elsif which == 40 then
-        inputs = 4
-        outputs = 2
+        inputs = 2
+        outputs = 1
     elsif which == 41 then
         inputs = 2
-        outputs = 2
+        outputs = 1
     elsif which == 42 then
-        inputs = 2
-        outputs = 2
+        inputs = 3
+        outputs = 1
     elsif which == 43 then
-        inputs = 2
-        outputs = 2
+        inputs = 3
+        outputs = 1
     elsif which == 44 then
-        inputs = 2
+        inputs = 3
         outputs = 1
     elsif which == 45 then
-        inputs = 2
+        inputs = 3
         outputs = 1
-    elsif which == 46 then
-        inputs = 2
-        outputs = 2
-    elsif which == 47 then
-        inputs = 2
-        outputs = 2
-    elsif which == 48 then
-        inputs = 2
-        outputs = 2
-    elsif which == 49 then
-        inputs = 4
-        outputs = 2
     elsif which == 50 then
         inputs = 2
-        outputs = 2
+        outputs = 1
     elsif which == 51 then
         inputs = 2
-        outputs = 2
+        outputs = 1
     elsif which == 52 then
         inputs = 2
-        outputs = 2
+        outputs = 1
     elsif which == 53 then
         inputs = 2
-        outputs = 2
+        outputs = 1
     elsif which == 54 then
-        inputs = 2
+        inputs = 4
         outputs = 2
     elsif which == 55 then
-        inputs = 2
+        inputs = 4
         outputs = 2
     elsif which == 56 then
-        inputs = 2
+        inputs = 4
         outputs = 2
     elsif which == 57 then
-        inputs = 2
+        inputs = 4
         outputs = 2
     elsif which == 58 then
         inputs = 2
@@ -302,8 +325,59 @@ shape: (which: u32) -> (inputs: usize, outputs: usize) =
         outputs = 2
     elsif which == 61 then
         inputs = 2
-        outputs = 2
+        outputs = 1
     elsif which == 62 then
+        inputs = 2
+        outputs = 1
+    elsif which == 63 then
+        inputs = 2
+        outputs = 2
+    elsif which == 64 then
+        inputs = 2
+        outputs = 2
+    elsif which == 65 then
+        inputs = 2
+        outputs = 2
+    elsif which == 66 then
+        inputs = 4
+        outputs = 2
+    elsif which == 67 then
+        inputs = 2
+        outputs = 2
+    elsif which == 68 then
+        inputs = 2
+        outputs = 2
+    elsif which == 69 then
+        inputs = 2
+        outputs = 2
+    elsif which == 70 then
+        inputs = 2
+        outputs = 2
+    elsif which == 71 then
+        inputs = 2
+        outputs = 2
+    elsif which == 72 then
+        inputs = 2
+        outputs = 2
+    elsif which == 73 then
+        inputs = 2
+        outputs = 2
+    elsif which == 74 then
+        inputs = 2
+        outputs = 2
+    elsif which == 75 then
+        inputs = 2
+        outputs = 2
+    elsif which == 76 then
+        inputs = 2
+        outputs = 2
+    elsif which == 77 then
+        inputs = 2
+        outputs = 2
+    elsif which == 78 then
+        inputs = 2
+        outputs = 2
+    elsif which == 79 then
         inputs = 2
         outputs = 2
     end if
@@ -385,131 +459,165 @@ apply_64: (which: u32, record: []u8, into: []mut u8, at: usize) -> none =
     elsif which == 36 then
         put(into, at, canonical_64(bits_64(math.log_gamma(from_64(take_64(record, 0))))), 8)
     elsif which == 37 then
+        put(into, at, canonical_64(bits_64(special.log_beta(from_64(take_64(record, 0)), from_64(take_64(record, 1))))), 8)
+    elsif which == 38 then
+        put(into, at, canonical_64(bits_64(special.gamma_lower(from_64(take_64(record, 0)), from_64(take_64(record, 1))))), 8)
+    elsif which == 39 then
+        put(into, at, canonical_64(bits_64(special.gamma_upper(from_64(take_64(record, 0)), from_64(take_64(record, 1))))), 8)
+    elsif which == 40 then
+        put(into, at, canonical_64(bits_64(special.gamma_lower_inverse(from_64(take_64(record, 0)), from_64(take_64(record, 1))))), 8)
+    elsif which == 41 then
+        put(into, at, canonical_64(bits_64(special.gamma_upper_inverse(from_64(take_64(record, 0)), from_64(take_64(record, 1))))), 8)
+    elsif which == 42 then
+        put(into, at, canonical_64(bits_64(special.beta_lower(from_64(take_64(record, 0)), from_64(take_64(record, 1)), from_64(take_64(record, 2))))), 8)
+    elsif which == 43 then
+        put(into, at, canonical_64(bits_64(special.beta_upper(from_64(take_64(record, 0)), from_64(take_64(record, 1)), from_64(take_64(record, 2))))), 8)
+    elsif which == 44 then
+        put(into, at, canonical_64(bits_64(special.beta_lower_inverse(from_64(take_64(record, 0)), from_64(take_64(record, 1)), from_64(take_64(record, 2))))), 8)
+    elsif which == 45 then
+        put(into, at, canonical_64(bits_64(special.beta_upper_inverse(from_64(take_64(record, 0)), from_64(take_64(record, 1)), from_64(take_64(record, 2))))), 8)
+    elsif which == 46 then
+        put(into, at, canonical_64(bits_64(special.digamma(from_64(take_64(record, 0))))), 8)
+    elsif which == 47 then
+        put(into, at, canonical_64(bits_64(special.inverse_erf(from_64(take_64(record, 0))))), 8)
+    elsif which == 48 then
+        put(into, at, canonical_64(bits_64(special.inverse_erfc(from_64(take_64(record, 0))))), 8)
+    elsif which == 49 then
+        put(into, at, canonical_64(bits_64(special.exponential_integral(from_64(take_64(record, 0))))), 8)
+    elsif which == 50 then
+        put(into, at, canonical_64(bits_64(special.bessel_j(from_64(take_64(record, 0)), from_64(take_64(record, 1))))), 8)
+    elsif which == 51 then
+        put(into, at, canonical_64(bits_64(special.bessel_y(from_64(take_64(record, 0)), from_64(take_64(record, 1))))), 8)
+    elsif which == 52 then
+        put(into, at, canonical_64(bits_64(special.bessel_i(from_64(take_64(record, 0)), from_64(take_64(record, 1))))), 8)
+    elsif which == 53 then
+        put(into, at, canonical_64(bits_64(special.bessel_k(from_64(take_64(record, 0)), from_64(take_64(record, 1))))), 8)
+    elsif which == 54 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         w: complex.number(f64) = (real: from_64(take_64(record, 2)), imaginary: from_64(take_64(record, 3)))
         got: complex.number(f64) = complex.add(z, w)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 38 then
+    elsif which == 55 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         w: complex.number(f64) = (real: from_64(take_64(record, 2)), imaginary: from_64(take_64(record, 3)))
         got: complex.number(f64) = complex.subtract(z, w)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 39 then
+    elsif which == 56 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         w: complex.number(f64) = (real: from_64(take_64(record, 2)), imaginary: from_64(take_64(record, 3)))
         got: complex.number(f64) = complex.multiply(z, w)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 40 then
+    elsif which == 57 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         w: complex.number(f64) = (real: from_64(take_64(record, 2)), imaginary: from_64(take_64(record, 3)))
         got: complex.number(f64) = complex.divide(z, w)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 41 then
+    elsif which == 58 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.negate(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 42 then
+    elsif which == 59 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.conjugate(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 43 then
+    elsif which == 60 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.project(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 44 then
+    elsif which == 61 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         put(into, at, canonical_64(bits_64(complex.abs(z))), 8)
-    elsif which == 45 then
+    elsif which == 62 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         put(into, at, canonical_64(bits_64(complex.arg(z))), 8)
-    elsif which == 46 then
+    elsif which == 63 then
         got: complex.number(f64) = complex.from_polar(from_64(take_64(record, 0)), from_64(take_64(record, 1)))
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 47 then
+    elsif which == 64 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.exp(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 48 then
+    elsif which == 65 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.log(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 49 then
+    elsif which == 66 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         w: complex.number(f64) = (real: from_64(take_64(record, 2)), imaginary: from_64(take_64(record, 3)))
         got: complex.number(f64) = complex.pow(z, w)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 50 then
+    elsif which == 67 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.sqrt(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 51 then
+    elsif which == 68 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.sin(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 52 then
+    elsif which == 69 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.cos(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 53 then
+    elsif which == 70 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.tan(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 54 then
+    elsif which == 71 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.asin(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 55 then
+    elsif which == 72 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.acos(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 56 then
+    elsif which == 73 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.atan(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 57 then
+    elsif which == 74 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.sinh(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 58 then
+    elsif which == 75 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.cosh(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 59 then
+    elsif which == 76 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.tanh(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 60 then
+    elsif which == 77 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.asinh(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 61 then
+    elsif which == 78 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.acosh(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
         put(into, at + 8, canonical_64(bits_64(got.imaginary)), 8)
-    elsif which == 62 then
+    elsif which == 79 then
         z: complex.number(f64) = (real: from_64(take_64(record, 0)), imaginary: from_64(take_64(record, 1)))
         got: complex.number(f64) = complex.atanh(z)
         put(into, at, canonical_64(bits_64(got.real)), 8)
@@ -591,131 +699,165 @@ apply_32: (which: u32, record: []u8, into: []mut u8, at: usize) -> none =
     elsif which == 36 then
         put(into, at, canonical_32(bits_32(math.log_gamma(from_32(take_32(record, 0))))), 4)
     elsif which == 37 then
+        put(into, at, canonical_32(bits_32(special.log_beta(from_32(take_32(record, 0)), from_32(take_32(record, 1))))), 4)
+    elsif which == 38 then
+        put(into, at, canonical_32(bits_32(special.gamma_lower(from_32(take_32(record, 0)), from_32(take_32(record, 1))))), 4)
+    elsif which == 39 then
+        put(into, at, canonical_32(bits_32(special.gamma_upper(from_32(take_32(record, 0)), from_32(take_32(record, 1))))), 4)
+    elsif which == 40 then
+        put(into, at, canonical_32(bits_32(special.gamma_lower_inverse(from_32(take_32(record, 0)), from_32(take_32(record, 1))))), 4)
+    elsif which == 41 then
+        put(into, at, canonical_32(bits_32(special.gamma_upper_inverse(from_32(take_32(record, 0)), from_32(take_32(record, 1))))), 4)
+    elsif which == 42 then
+        put(into, at, canonical_32(bits_32(special.beta_lower(from_32(take_32(record, 0)), from_32(take_32(record, 1)), from_32(take_32(record, 2))))), 4)
+    elsif which == 43 then
+        put(into, at, canonical_32(bits_32(special.beta_upper(from_32(take_32(record, 0)), from_32(take_32(record, 1)), from_32(take_32(record, 2))))), 4)
+    elsif which == 44 then
+        put(into, at, canonical_32(bits_32(special.beta_lower_inverse(from_32(take_32(record, 0)), from_32(take_32(record, 1)), from_32(take_32(record, 2))))), 4)
+    elsif which == 45 then
+        put(into, at, canonical_32(bits_32(special.beta_upper_inverse(from_32(take_32(record, 0)), from_32(take_32(record, 1)), from_32(take_32(record, 2))))), 4)
+    elsif which == 46 then
+        put(into, at, canonical_32(bits_32(special.digamma(from_32(take_32(record, 0))))), 4)
+    elsif which == 47 then
+        put(into, at, canonical_32(bits_32(special.inverse_erf(from_32(take_32(record, 0))))), 4)
+    elsif which == 48 then
+        put(into, at, canonical_32(bits_32(special.inverse_erfc(from_32(take_32(record, 0))))), 4)
+    elsif which == 49 then
+        put(into, at, canonical_32(bits_32(special.exponential_integral(from_32(take_32(record, 0))))), 4)
+    elsif which == 50 then
+        put(into, at, canonical_32(bits_32(special.bessel_j(from_32(take_32(record, 0)), from_32(take_32(record, 1))))), 4)
+    elsif which == 51 then
+        put(into, at, canonical_32(bits_32(special.bessel_y(from_32(take_32(record, 0)), from_32(take_32(record, 1))))), 4)
+    elsif which == 52 then
+        put(into, at, canonical_32(bits_32(special.bessel_i(from_32(take_32(record, 0)), from_32(take_32(record, 1))))), 4)
+    elsif which == 53 then
+        put(into, at, canonical_32(bits_32(special.bessel_k(from_32(take_32(record, 0)), from_32(take_32(record, 1))))), 4)
+    elsif which == 54 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         w: complex.number(f32) = (real: from_32(take_32(record, 2)), imaginary: from_32(take_32(record, 3)))
         got: complex.number(f32) = complex.add(z, w)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 38 then
+    elsif which == 55 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         w: complex.number(f32) = (real: from_32(take_32(record, 2)), imaginary: from_32(take_32(record, 3)))
         got: complex.number(f32) = complex.subtract(z, w)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 39 then
+    elsif which == 56 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         w: complex.number(f32) = (real: from_32(take_32(record, 2)), imaginary: from_32(take_32(record, 3)))
         got: complex.number(f32) = complex.multiply(z, w)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 40 then
+    elsif which == 57 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         w: complex.number(f32) = (real: from_32(take_32(record, 2)), imaginary: from_32(take_32(record, 3)))
         got: complex.number(f32) = complex.divide(z, w)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 41 then
+    elsif which == 58 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.negate(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 42 then
+    elsif which == 59 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.conjugate(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 43 then
+    elsif which == 60 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.project(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 44 then
+    elsif which == 61 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         put(into, at, canonical_32(bits_32(complex.abs(z))), 4)
-    elsif which == 45 then
+    elsif which == 62 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         put(into, at, canonical_32(bits_32(complex.arg(z))), 4)
-    elsif which == 46 then
+    elsif which == 63 then
         got: complex.number(f32) = complex.from_polar(from_32(take_32(record, 0)), from_32(take_32(record, 1)))
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 47 then
+    elsif which == 64 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.exp(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 48 then
+    elsif which == 65 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.log(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 49 then
+    elsif which == 66 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         w: complex.number(f32) = (real: from_32(take_32(record, 2)), imaginary: from_32(take_32(record, 3)))
         got: complex.number(f32) = complex.pow(z, w)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 50 then
+    elsif which == 67 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.sqrt(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 51 then
+    elsif which == 68 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.sin(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 52 then
+    elsif which == 69 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.cos(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 53 then
+    elsif which == 70 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.tan(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 54 then
+    elsif which == 71 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.asin(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 55 then
+    elsif which == 72 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.acos(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 56 then
+    elsif which == 73 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.atan(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 57 then
+    elsif which == 74 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.sinh(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 58 then
+    elsif which == 75 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.cosh(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 59 then
+    elsif which == 76 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.tanh(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 60 then
+    elsif which == 77 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.asinh(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 61 then
+    elsif which == 78 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.acosh(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
         put(into, at + 4, canonical_32(bits_32(got.imaginary)), 4)
-    elsif which == 62 then
+    elsif which == 79 then
         z: complex.number(f32) = (real: from_32(take_32(record, 0)), imaginary: from_32(take_32(record, 1)))
         got: complex.number(f32) = complex.atanh(z)
         put(into, at, canonical_32(bits_32(got.real)), 4)
