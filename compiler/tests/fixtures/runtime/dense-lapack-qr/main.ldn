@@ -41,9 +41,11 @@
 --  3. No error exits (DERRQR, ALAERH's INFO checks): a misused
 --     core/dense routine stops the program, and dlatms, given only what
 --     dlatb4 gives it, never fails.
---  4. Firmware runs the cases up to 10, every 7th of them, the first and
---     last among them, with every case's data drawn as on a hosted
---     target: the firmware corpora give a run 20 seconds of an emulator.
+--  4. Firmware runs the cases up to 10, every K and NB of every 7th
+--     matrix, the first among them, with every case's data drawn as on a
+--     hosted target: the firmware corpora give a run 20 seconds of an
+--     emulator.  A matrix's cases run together because dqrt02 and dqrt03
+--     check the factorization its first case leaves.
 --
 --  The exit code is 42 when every ratio is under 20, and 9 when the
 --  scratch core/dense is fastest with passes the arrays.  Otherwise it is
@@ -274,13 +276,14 @@ check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
                 ks: [4]usize = [mn, 0, 1, mn / 2]
                 count: usize = if mn == 0 then 1 elsif mn == 1 then 2
                                elsif mn <= 3 then 3 else 4 end if
+                o.count += 1
+                chosen := (o.count - 1) % stride == 0
                 for ik in 0..<count do
                     k := ks[ik]
                     for inb in 0..<lenof blocks do
                         nb := blocks[inb]
                         solve := k == n and inb == 0
-                        o.count += 1
-                        if (o.count - 1) % stride <> 0 then
+                        if not chosen then
                             skip_draws(w, m, n, k, solve, s)
                             continue
                         end if
