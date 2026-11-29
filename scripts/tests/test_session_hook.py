@@ -18,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import agent_hook  # noqa: E402
 import run_logged  # noqa: E402
 import session_hook  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from temporary_git import environment  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/run_logged.py"
@@ -41,7 +43,7 @@ def recipe_command(event, matcher):
     for group in agent_hook.recipe_hooks()[event]:
         if group["matcher"] == matcher:
             return group["hooks"][0]["command"]
-    raise AssertionError("docs/process.md gives no %s hook for %r" % (event, matcher))
+    raise AssertionError(".claude/settings.json gives no %s hook for %r" % (event, matcher))
 
 
 class Hooks(unittest.TestCase):
@@ -224,6 +226,142 @@ class Hooks(unittest.TestCase):
                                       text=True, capture_output=True,
                                       env=environment, timeout=60)
                 self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
+
+
+class Rooted(unittest.TestCase):
+    """A clone with a main checkout and one item's worktree, as `item.py
+    start` leaves them."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="landin-rooted-")
+        self.addCleanup(temporary.cleanup)
+        self.scratch = Path(temporary.name).resolve()
+        self.main = self.scratch / "Landin"
+        self.worktree = self.scratch / "Landin-r9-10"
+        self.main.mkdir()
+        (self.main / ".claude").mkdir()
+        (self.main / ".claude" / "settings.json").write_text("{}\n")
+        self.git(self.main, "init", "-q", "-b", "main")
+        self.git(self.main, "add", ".")
+        self.git(self.main, "commit", "-q", "-m", "base")
+        self.git(self.main, "worktree", "add", "-q", "-b", "r9-10", str(self.worktree))
+        state = self.main / ".git" / "landin-items" / "wk-10"
+        state.mkdir(parents=True)
+        (state / "state.json").write_text(json.dumps({
+            "item": "wk-10", "branch": "r9-10", "worktree": str(self.worktree),
+            "phase": "started", "runs": []}))
+        self.brief = ("You carry out roadmap item wk-10.\n- State on disk: %s." % state)
+
+    def git(self, cwd, *arguments):
+        subprocess.run(["git", *arguments], cwd=cwd, check=True, env=environment(),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def rooted(self, **given):
+        said = io.StringIO()
+        self.assertEqual(session_hook.rooted(given, said), 0)
+        if not said.getvalue():
+            return ""
+        value = json.loads(said.getvalue())
+        self.assertEqual(value["systemMessage"],
+                         value["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(value["hookSpecificOutput"]["hookEventName"],
+                         given["hook_event_name"])
+        return value["systemMessage"]
+
+    def start(self, cwd, source="startup"):
+        return self.rooted(hook_event_name="SessionStart", source=source, cwd=str(cwd))
+
+    def prompt(self, cwd, prompt, transcript="/nonexistent"):
+        return self.rooted(hook_event_name="UserPromptSubmit", cwd=str(cwd),
+                           prompt=prompt, transcript_path=str(transcript))
+
+    def test_a_correct_session_and_one_in_the_main_checkout_hear_nothing(self):
+        for source in ("startup", "resume"):
+            self.assertEqual(self.start(self.worktree, source), "")
+            self.assertEqual(self.start(self.main, source), "")
+            self.assertEqual(self.start(self.worktree / "sub", source), "")
+        self.assertEqual(self.prompt(self.worktree, self.brief), "")
+        #  The manager's own first prompt names no item's brief.
+        self.assertEqual(self.prompt(self.main, "You are the roadmap manager."), "")
+
+    def test_another_branch_in_an_items_worktree_is_named(self):
+        self.git(self.worktree, "switch", "-q", "-c", "elsewhere")
+        said = self.start(self.worktree)
+        self.assertIn("item wk-10's, which `item.py start` put on branch r9-10", said)
+        self.assertIn("it has elsewhere checked out", said)
+        self.assertIn("`git -C %s switch r9-10`" % self.worktree, said)
+        self.assertIn("`python3 scripts/item.py resume wk-10`", said)
+        self.assertEqual(self.start(self.worktree, "compact"), "")
+        self.assertEqual(self.start(self.worktree, "clear"), "")
+
+    def test_hooks_main_changed_after_the_branch_left_it_are_named(self):
+        (self.main / ".claude" / "settings.json").write_text('{"hooks": {}}\n')
+        self.git(self.main, "commit", "-q", "-am", "hooks")
+        said = self.start(self.worktree)
+        self.assertIn("main changed this session's hooks (.claude/settings.json)", said)
+        self.assertIn("`git -C %s merge main`" % self.worktree, said)
+        #  A branch that changes the hooks itself runs its own on purpose.
+        (self.worktree / ".claude" / "settings.json").write_text('{"x": 1}\n')
+        self.git(self.worktree, "commit", "-q", "-am", "own hooks")
+        self.assertEqual(self.start(self.worktree), "")
+        self.git(self.worktree, "reset", "-q", "--hard", "HEAD~1")
+        self.git(self.worktree, "merge", "-q", "main")
+        self.assertEqual(self.start(self.worktree), "")
+
+    def test_a_brief_arriving_in_another_checkout_is_named_with_the_way_out(self):
+        said = self.prompt(self.main, self.brief)
+        self.assertIn("runs in the clone's main checkout, %s" % self.main, said)
+        self.assertIn("item wk-10's brief, whose worktree is %s on branch r9-10"
+                      % self.worktree, said)
+        self.assertIn("env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run --cwd %s"
+                      % self.worktree, said)
+        self.assertIn("`cd %s && ...`" % self.worktree, said)
+        other = self.scratch / "Landin-other"
+        self.git(self.main, "worktree", "add", "-q", "--detach", str(other))
+        self.assertIn("a checkout that is not the item's", self.prompt(other, self.brief))
+
+    def test_only_the_first_prompt_naming_one_running_item_is_checked(self):
+        transcript = self.scratch / "transcript.jsonl"
+        transcript.write_text('{"type":"user","message":{"content":"hi"}}\n')
+        self.assertEqual(self.prompt(self.main, self.brief, transcript), "")
+        transcript.write_text('{"type":"system"}\n')
+        self.assertNotEqual(self.prompt(self.main, self.brief, transcript), "")
+        #  A report naming two items' state, or an item no state is kept for.
+        self.assertEqual(self.prompt(
+            self.main, self.brief + " beside landin-items/wk-20/brief.md"), "")
+        self.assertEqual(self.prompt(self.main, "landin-items/wk-30/brief.md"), "")
+        state = self.main / ".git" / "landin-items" / "wk-10" / "state.json"
+        value = json.loads(state.read_text())
+        state.write_text(json.dumps(dict(value, phase="finished")))
+        self.assertEqual(self.prompt(self.main, self.brief), "")
+
+    def test_the_checked_in_commands_run_the_hook_on_claude_codes_input(self):
+        tools = self.scratch / "bin"
+        tools.mkdir()
+        for tool in ("sh", "bash", "cat", "dirname", "git"):
+            os.symlink(shutil.which(tool), tools / tool)
+        os.symlink(sys.executable, tools / "python3")
+        environment_ = dict(environment(), PATH=str(tools), CLAUDE_PROJECT_DIR=str(ROOT))
+        prompt = recipe_command("UserPromptSubmit", "")
+        given = {"session_id": SESSION, "transcript_path": "/nonexistent",
+                 "cwd": str(self.main), "hook_event_name": "UserPromptSubmit",
+                 "prompt": self.brief}
+        done = subprocess.run(["sh", "-c", prompt], input=json.dumps(given), text=True,
+                              capture_output=True, env=environment_, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("item wk-10's brief", json.loads(done.stdout)["systemMessage"])
+        given["prompt"] = "no brief here"
+        done = subprocess.run(["sh", "-c", prompt], input=json.dumps(given), text=True,
+                              capture_output=True, env=environment_, timeout=120)
+        self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
+        self.git(self.worktree, "switch", "-q", "-c", "elsewhere")
+        start = recipe_command("SessionStart", "startup|resume")
+        done = subprocess.run(["sh", "-c", start], input=json.dumps(
+            {"hook_event_name": "SessionStart", "source": "startup",
+             "cwd": str(self.worktree)}), text=True, capture_output=True,
+            env=environment_, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("it has elsewhere checked out", done.stdout)
 
 
 if __name__ == "__main__":

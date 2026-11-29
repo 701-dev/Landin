@@ -103,9 +103,12 @@ Codex resumed with the native process continuation tool, keeping the turn
 open while the result is needed; otherwise with a wait shorter than the
 calling tool's timeout, repeated on exit 124, its 270-second default
 keeping a subagent inside its five-minute prompt cache. Long helper work
-runs as a Paseo agent or a detached run, not an in-process subagent. In
-Claude Code `scripts/agent_hook.py --install` adds hooks that refuse a
-longer background command and tell a resumed session what survived. Never wait in a `sleep` loop, nor on
+runs as a Paseo agent or a detached run, not an in-process subagent.
+Claude Code takes hooks from the checked-in `.claude/settings.json`, no
+install step: they refuse a longer background command, tell a resumed
+session what survived, and name a session outside its item's worktree or
+branch. Without them, check at the start that `pwd` and the branch are
+the brief's. Never wait in a `sleep` loop, nor on
 `pgrep -f`, whose pattern matches the waiting shell's own command line, so
 the wait never ends. Then inspect `result.json` and the retained log, and
 report the command's scope and status, `FILTERED` or `HOST-ONLY` included;

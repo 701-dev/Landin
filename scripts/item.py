@@ -568,6 +568,29 @@ def mark_active(worktree, item, entry):
     return changed
 
 
+def launch_notes(worktree):
+    """What `start` says about the session an item's agent runs in: the
+    checked-in hooks a worktree cut before them lacks, and the directory
+    to give the agent."""
+    try:
+        hooks = (Path(worktree) / ".claude" / "settings.json").read_text(
+            encoding="utf-8")
+    except OSError:
+        hooks = ""
+    notes = []
+    if "session_hook.py" not in hooks:
+        notes.append(
+            "%s has no checked-in session hooks (.claude/settings.json): its"
+            " branch left main before them; `git -C %s merge origin/main`"
+            " gives them" % (worktree, worktree))
+    notes.append(
+        "start its agent in %s; from inside a Paseo agent, `env -u"
+        " PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run --cwd %s ...`,"
+        " since without that paseo run starts it in the caller's directory"
+        % (worktree, worktree))
+    return notes
+
+
 def start(arguments):
     item = arguments.item
     cwd = REPOSITORY[0]
@@ -684,6 +707,8 @@ def start(arguments):
     if target != MAIN:
         print("it lands on %s, its phase's breaking window" % target)
     print("brief: %s" % (item_directory(item, cwd) / "brief.md"))
+    for note in launch_notes(worktree):
+        print(note)
     if reservation:
         print("reserved: D%d-D%d, SR-%d-%d, Q-%d-%d" % (
             *reservation["D"], *reservation["SR"], *reservation["Q"]))
