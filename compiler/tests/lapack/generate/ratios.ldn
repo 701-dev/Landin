@@ -1,0 +1,150 @@
+--  The pieces of the test ratios every linear-equation family shares:
+--  dlange's and dlansy's norms, the solution error dget04 and the
+--  condition ratio dget06, and dlaset.
+import core/dense
+import core/math
+
+--- Which norm dlange or dlansy computes: `max_norm` 'M', the largest
+--- magnitude (not a norm, but LAPACK's); `one_norm` '1' or 'O', the
+--- greatest column sum; `infinity_norm` 'I', the greatest row sum;
+--- `frobenius_norm` 'F' or 'E'.
+public norm: type = max_norm | one_norm | infinity_norm | frobenius_norm
+--- The largest magnitude: NORM 'M'.
+public max_norm: atom
+--- The greatest column sum of magnitudes: NORM '1'.
+public one_norm: atom
+--- The greatest row sum of magnitudes: NORM 'I'.
+public infinity_norm: atom
+--- The Frobenius norm: NORM 'F'.
+public frobenius_norm: atom
+
+--- dlange: the norm `which` of the general matrix `a`, by core/dense's
+--- norms, which compute what dlange computes: a NaN element makes the
+--- result NaN, and 0 for an empty matrix.
+public general_norm: (item: type is math.floating, a: dense.matrix(item),
+                      which: norm) -> (value: item) =
+    if which == max_norm then
+        value = dense.matrix_norm_max(a)
+    elsif which == one_norm then
+        value = dense.matrix_norm_one(a)
+    elsif which == infinity_norm then
+        value = dense.matrix_norm_infinity(a)
+    else
+        value = dense.matrix_norm_frobenius(a)
+    end if
+end general_norm
+
+--- dlansy: the norm `which` of the symmetric matrix whose triangle
+--- `part` `a` holds, reading only that triangle; its 1-norm and
+--- ∞-norm are the same.  A NaN element makes the result NaN.
+public symmetric_norm: (item: type is math.floating, a: dense.matrix(item),
+                        part: dense.triangle, which: norm) -> (value: item) =
+    n := a.rows
+    value = item(0)
+    if which == max_norm then
+        for j in 0..<n do
+            first: usize = if part == dense.upper then 0 else j end if
+            last := if part == dense.upper then j + 1 else n end if
+            for i in first..<last do
+                here := math.abs(dense.element(a, i, j))
+                if value < here or math.is_nan(here) then
+                    value = here
+                end if
+            end for
+        end for
+    elsif which == frobenius_norm then
+        --  The strict triangle counted twice, then the diagonal, each
+        --  sum of squares by core/dense's safely scaled norm_two.
+        mut off := item(0)
+        for j in 0..<n do
+            first: usize = if part == dense.upper then 0 else j + 1 end if
+            count := if part == dense.upper then j else n - j - 1 end if
+            if count > 0 then
+                off = math.hypot(off, dense.norm_two(dense.segment(dense.column(a, j),
+                                                                   first, count)))
+            end if
+        end for
+        value = math.hypot(math.sqrt(item(2)) * off, dense.norm_two(dense.diagonal(a)))
+    else
+        --  Row i's sum is column i's: both the triangle's elements in
+        --  row i and those in column i, the diagonal once.
+        for i in 0..<n do
+            mut total := item(0)
+            for j in 0..<n do
+                upper := i <= j
+                stored := if part == dense.upper then upper else not upper or i == j end if
+                total = total + math.abs(if stored then dense.element(a, i, j)
+                                         else dense.element(a, j, i) end if)
+            end for
+            if value < total or math.is_nan(total) then
+                value = total
+            end if
+        end for
+    end if
+end symmetric_norm
+
+--- dget04: the error of the computed solutions `x` against the exact
+--- ones `exact`, a column each, `‖x - exact‖∞ / (‖exact‖∞ · rcond ·
+--- eps)` at its worst over the columns, `rcond` the reciprocal of the
+--- condition number; 1/eps when rcond is negative or a zero exact
+--- solution was not met exactly.  0 when there is nothing to check.
+public solution_error: (item: type is math.floating, x: dense.matrix(item),
+                        exact: dense.matrix(item), rcond: item) -> (resid: item) =
+    eps := epsilon(item: item)
+    resid = item(0)
+    n := exact.rows
+    if n == 0 or exact.columns == 0 then
+        return
+    end if
+    if rcond < item(0) then
+        resid = item(1) / eps
+        return
+    end if
+    for j in 0..<exact.columns do
+        column := dense.column(exact, j)
+        xnorm := math.abs(dense.get(column, dense.largest_magnitude(column)))
+        mut diffnm := item(0)
+        for i in 0..<n do
+            diffnm = math.max(diffnm, math.abs(dense.element(x, i, j)
+                                               - dense.element(exact, i, j)))
+        end for
+        if xnorm <= item(0) then
+            if diffnm > item(0) then
+                resid = item(1) / eps
+            end if
+        else
+            resid = math.max(resid, (diffnm / xnorm) * rcond)
+        end if
+    end for
+    if resid * eps < item(1) then
+        resid = resid / eps
+    end if
+end solution_error
+
+--- dget06: how far the estimated reciprocal condition number `rcond`
+--- is from the computed one `rcondc`: max/min of the two less
+--- (1 - eps), or the nonzero one over eps when the other is 0.
+public condition_ratio: (item: type is math.floating, rcond: item, rcondc: item)
+                        -> (ratio: item) =
+    eps := epsilon(item: item)
+    zero := item(0)
+    if rcond > zero then
+        if rcondc > zero then
+            ratio = math.max(rcond, rcondc) / math.min(rcond, rcondc) - (item(1) - eps)
+        else
+            ratio = rcond / eps
+        end if
+    elsif rcondc > zero then
+        ratio = rcondc / eps
+    else
+        ratio = zero
+    end if
+end condition_ratio
+
+--- dlaset 'Full': every element of `into` `off`, those of its diagonal
+--- `diagonal`.
+public set_matrix: (item: type is math.floating, into: dense.matrix(item),
+                    off: item, diagonal: item) -> none =
+    dense.fill_matrix(into, off)
+    dense.fill(dense.diagonal(into), diagonal)
+end set_matrix

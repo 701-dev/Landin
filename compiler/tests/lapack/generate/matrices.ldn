@@ -1,0 +1,467 @@
+--  The matrix generator: dlatm1's prescribed values, dlagge's and
+--  dlagsy's random orthogonal transformations of them, dlatms, which
+--  picks between those and its band-preserving Givens rotations, and
+--  dlarot and dlartg, which the rotations use.  The level 1 and 2
+--  operations dlagge and dlagsy call are written out here in the
+--  reference BLAS's order of operations, so a matrix is LAPACK's to the
+--  rounding of the elementary functions.
+import core/dense
+import core/math
+
+--  Where a call was written, for a mistaken one to be reported there.
+site: type = struct
+    file_id: u32
+    line: u32
+    column: u32
+end site
+
+--  Stop the program at the caller's call when `holds` is false.
+require: (holds: bool, caller where: site) -> none =
+    if not holds then
+        compiler.unreachable(where)
+    end if
+end require
+
+--- dlatms's SYM: `nonsymmetric`, 'N', a general matrix; `symmetric`,
+--- 'S', a symmetric one whose prescribed values are given random signs;
+--- `positive`, 'P', a symmetric one whose values keep their signs, so
+--- that positive values make it positive definite.
+public symmetry: type = nonsymmetric | symmetric | positive
+--- A general matrix: SYM 'N'.
+public nonsymmetric: atom
+--- A symmetric matrix, its values of random sign: SYM 'S'.
+public symmetric: atom
+--- A symmetric matrix, its values' signs kept: SYM 'P'.
+public positive: atom
+
+--- dlatms's PACK, how the matrix is stored: `full`, 'N', all of it;
+--- `upper_triangle`, 'U', a symmetric one's upper triangle with zeros
+--- below; `lower_triangle`, 'L', its lower triangle with zeros above;
+--- `lower_band`, 'B', a symmetric band matrix's lower band, the
+--- diagonal in row 0 and subdiagonal k in row k; `band`, 'Z', a band
+--- matrix as the BLAS's band routines store it, element (i, j) in row
+--- `ku + i - j` of column j.
+public packing: type = full | upper_triangle | lower_triangle | lower_band | band
+--- The whole matrix: PACK 'N'.
+public full: atom
+--- The upper triangle, zeros below: PACK 'U'.
+public upper_triangle: atom
+--- The lower triangle, zeros above: PACK 'L'.
+public lower_triangle: atom
+--- A symmetric band's lower band: PACK 'B'.
+public lower_band: atom
+--- A band matrix in band storage: PACK 'Z'.
+public band: atom
+
+--  gfortran's x**i for an integer i ≥ 0, by square and multiply as
+--  libgcc's __powidf2 computes it.
+power: (item: type is math.floating, x: item, exponent: i64) -> (y: item) =
+    mut n := exponent
+    mut square := x
+    y = if n % 2 == 1 then x else item(1) end if
+    n = n / 2
+    while n > 0 do
+        square = square * square
+        if n % 2 == 1 then
+            y = y * square
+        end if
+        n = n / 2
+    end while
+end power
+
+--- dlatm1: the `count` values `d[0..<count]` a test matrix is made from,
+--- by `mode`: 1, one value 1 and the rest 1/cond; 2, one value 1/cond
+--- and the rest 1; 3, geometric from 1 to 1/cond; 4, arithmetic from
+--- 1 to 1/cond; 5, random in (1/cond, 1) with uniformly distributed
+--- logarithms; 6, random of distribution `which`.  A negative mode is
+--- its positive one reversed, and mode 0 leaves `d` as it is.  With
+--- `signs`, modes 1 to 5 give each value a random sign.
+public diagonal_values: (item: type is math.floating, mode: i32, cond: item,
+                         signs: bool, which: distribution, inout s: seed,
+                         d: []mut item, count: usize, caller where: site)
+                        -> none =
+    require(mode >= -6 and mode <= 6 and lenof d >= count, where: where)
+    nonrandom := mode <> 0 and mode <> 6 and mode <> -6
+    require(not nonrandom or cond >= item(1), where: where)
+    if count == 0 or mode == 0 then
+        return
+    end if
+    n := count
+    kind := if mode < 0 then -mode else mode end if
+    one := item(1)
+    if kind == 1 then
+        for i in 0..<n do
+            d[i] = one / cond
+        end for
+        d[0] = one
+    elsif kind == 2 then
+        for i in 0..<n do
+            d[i] = one
+        end for
+        d[n - 1] = one / cond
+    elsif kind == 3 then
+        d[0] = one
+        if n > 1 then
+            alpha := math.pow(cond, -one / item(n - 1))
+            for i in 1..<n do
+                d[i] = power(alpha, i64(i))
+            end for
+        end if
+    elsif kind == 4 then
+        d[0] = one
+        if n > 1 then
+            temp := one / cond
+            alpha := (one - temp) / item(n - 1)
+            for i in 1..<n do
+                d[i] = item(n - 1 - i) * alpha + temp
+            end for
+        end if
+    elsif kind == 5 then
+        alpha := math.log(one / cond)
+        for i in 0..<n do
+            d[i] = math.exp(alpha * random_uniform(s, item: item))
+        end for
+    else
+        random_vector(which, s, d[0..<n])
+    end if
+    if nonrandom and signs then
+        for i in 0..<n do
+            if random_uniform(s, item: item) > item(0.5) then
+                d[i] = -d[i]
+            end if
+        end for
+    end if
+    if mode < 0 then
+        for i in 0..<n / 2 do
+            temp := d[i]
+            d[i] = d[n - 1 - i]
+            d[n - 1 - i] = temp
+        end for
+    end if
+end diagonal_values
+
+--  The reference BLAS's operations, on column-major storage: a vector
+--  of `n` elements from x[at] `step` apart, a matrix's element (i, j)
+--  at a[at + i + j·lda].
+
+--  dnrm2, by core/dense's norm_two, which is its algorithm.
+nrm2: (item: type is math.floating, x: []mut item, at: usize, n: usize,
+       step: usize) -> (result: item) =
+    result = item(0)
+    if n > 0 then
+        v: dense.vector(item) = (values: x[at..<lenof x], length: n, step: step)
+        result = dense.norm_two(v)
+    end if
+end nrm2
+
+--  dscal.
+scal: (item: type is math.floating, x: []mut item, at: usize, n: usize,
+       step: usize, alpha: item) -> none =
+    for i in 0..<n do
+        x[at + i * step] = alpha * x[at + i * step]
+    end for
+end scal
+
+--  Fortran's SIGN(a, b): |a| with b's sign, a negative zero b counting
+--  as positive, as gfortran's does not; LAPACK's b is never zero here.
+sign_of: (item: type is math.floating, a: item, b: item) -> (r: item) =
+    r = if b >= item(0) then math.abs(a) else -math.abs(a) end if
+end sign_of
+
+--  dgemv 'T' with α 1 and β 0: y[j] = Σᵢ a(i, j)·x[i] for j < n,
+--  nothing at all when m or n is 0.
+gemv_t: (item: type is math.floating, m: usize, n: usize, a: []mut item,
+         at: usize, lda: usize, x: []mut item, x_at: usize, x_step: usize,
+         y: []mut item, y_at: usize) -> none =
+    if m == 0 or n == 0 then
+        return
+    end if
+    for j in 0..<n do
+        mut temp := item(0)
+        for i in 0..<m do
+            temp = temp + a[at + i + j * lda] * x[x_at + i * x_step]
+        end for
+        y[y_at + j] = temp
+    end for
+end gemv_t
+
+--  dgemv 'N' with α 1 and β 0: y = A·x, a column at a time, nothing at
+--  all when m or n is 0.
+gemv_n: (item: type is math.floating, m: usize, n: usize, a: []mut item,
+         at: usize, lda: usize, x: []mut item, x_at: usize, x_step: usize,
+         y: []mut item, y_at: usize) -> none =
+    if m == 0 or n == 0 then
+        return
+    end if
+    for i in 0..<m do
+        y[y_at + i] = item(0)
+    end for
+    for j in 0..<n do
+        temp := x[x_at + j * x_step]
+        for i in 0..<m do
+            y[y_at + i] = y[y_at + i] + temp * a[at + i + j * lda]
+        end for
+    end for
+end gemv_n
+
+--  dger: A ← A + α·x·yᵀ, a column at a time, a column whose y is zero
+--  passed over.
+ger: (item: type is math.floating, m: usize, n: usize, alpha: item,
+      x: []mut item, x_at: usize, x_step: usize, y: []mut item, y_at: usize,
+      y_step: usize, a: []mut item, at: usize, lda: usize) -> none =
+    for j in 0..<n do
+        yj := y[y_at + j * y_step]
+        if yj <> item(0) then
+            temp := alpha * yj
+            for i in 0..<m do
+                a[at + i + j * lda] = a[at + i + j * lda] + x[x_at + i * x_step] * temp
+            end for
+        end if
+    end for
+end ger
+
+--  dsymv 'L' with β 0, x and y of step 1: y = α·A·x from A's lower
+--  triangle.
+symv_lower: (item: type is math.floating, n: usize, alpha: item,
+             a: []mut item, at: usize, lda: usize, x: []mut item,
+             x_at: usize, y: []mut item, y_at: usize) -> none =
+    for i in 0..<n do
+        y[y_at + i] = item(0)
+    end for
+    if alpha == item(0) then
+        return
+    end if
+    for j in 0..<n do
+        temp1 := alpha * x[x_at + j]
+        mut temp2 := item(0)
+        y[y_at + j] = y[y_at + j] + temp1 * a[at + j + j * lda]
+        for i in j + 1..<n do
+            y[y_at + i] = y[y_at + i] + temp1 * a[at + i + j * lda]
+            temp2 = temp2 + a[at + i + j * lda] * x[x_at + i]
+        end for
+        y[y_at + j] = y[y_at + j] + alpha * temp2
+    end for
+end symv_lower
+
+--  ddot, of step 1.
+dot: (item: type is math.floating, n: usize, x: []mut item, x_at: usize,
+      y: []mut item, y_at: usize) -> (total: item) =
+    total = item(0)
+    for i in 0..<n do
+        total = total + x[x_at + i] * y[y_at + i]
+    end for
+end dot
+
+--  daxpy, of step 1: y ← y + α·x, nothing when α is 0.
+axpy: (item: type is math.floating, n: usize, alpha: item, x: []mut item,
+       x_at: usize, y: []mut item, y_at: usize) -> none =
+    if alpha == item(0) then
+        return
+    end if
+    for i in 0..<n do
+        y[y_at + i] = y[y_at + i] + alpha * x[x_at + i]
+    end for
+end axpy
+
+--  dsyr2 'L', of step 1: A ← A + α·x·yᵀ + α·y·xᵀ on the lower triangle.
+syr2_lower: (item: type is math.floating, n: usize, alpha: item,
+             x: []mut item, x_at: usize, y: []mut item, y_at: usize,
+             a: []mut item, at: usize, lda: usize) -> none =
+    if alpha == item(0) then
+        return
+    end if
+    for j in 0..<n do
+        if x[x_at + j] <> item(0) or y[y_at + j] <> item(0) then
+            temp1 := alpha * y[y_at + j]
+            temp2 := alpha * x[x_at + j]
+            for i in j..<n do
+                a[at + i + j * lda] = a[at + i + j * lda] + x[x_at + i] * temp1
+                                      + y[y_at + i] * temp2
+            end for
+        end if
+    end for
+end syr2_lower
+
+--  A Householder reflector from the `n` elements from v[at] `step`
+--  apart, dlagge's and dlagsy's: v[at] becomes 1, the rest are scaled
+--  by 1/(v₀ + sign(v₀)·‖v‖), and the result is the reflector's τ and
+--  the -sign(v₀)·‖v‖ that dlagge and dlagsy put back for a band.
+reflector: type (item: type is math.floating) = struct
+    tau: item
+    wa: item
+end reflector
+
+reflect: (item: type is math.floating, v: []mut item, at: usize, n: usize,
+          step: usize) -> (r: reflector(item)) =
+    wn := nrm2(v, at, n, step)
+    wa := sign_of(wn, v[at])
+    r = (tau: item(0), wa: wa)
+    if wn <> item(0) then
+        wb := v[at] + wa
+        scal(v, at + step, n - 1, step, item(1) / wb)
+        v[at] = item(1)
+        r.tau = wb / wa
+    end if
+end reflect
+
+--- dlagge: the `m` by `n` matrix in `a` with leading dimension `lda`,
+--- `d[0..<min(m, n)]` on its diagonal multiplied on both sides by random
+--- orthogonal matrices and then reduced to `kl` subdiagonals and `ku`
+--- superdiagonals by Householder reflections.  `work` holds m + n.
+public general_matrix: (item: type is math.floating, m: usize, n: usize,
+                        kl: usize, ku: usize, d: []mut item, a: []mut item,
+                        lda: usize, inout s: seed, work: []mut item,
+                        caller where: site) -> none =
+    require((m == 0 or kl <= m - 1) and (n == 0 or ku <= n - 1), where: where)
+    require(lda >= m and lda >= 1 and lenof work >= m + n, where: where)
+    require(n == 0 or lenof a >= lda * (n - 1) + m, where: where)
+    for j in 0..<n do
+        for i in 0..<m do
+            a[i + j * lda] = item(0)
+        end for
+    end for
+    mn := if m < n then m else n end if
+    for i in 0..<mn do
+        a[i + i * lda] = d[i]
+    end for
+    if kl == 0 and ku == 0 then
+        return
+    end if
+    --  The random orthogonal transformations, from the last diagonal
+    --  element up.
+    mut i := mn
+    while i > 0 do
+        i -= 1
+        if i + 1 < m then
+            random_vector(normal, s, work[0..<m - i])
+            r := reflect(work, 0, m - i, 1)
+            gemv_t(m - i, n - i, a, i + i * lda, lda, work, 0, 1, work, m)
+            ger(m - i, n - i, -r.tau, work, 0, 1, work, m, 1, a, i + i * lda, lda)
+        end if
+        if i + 1 < n then
+            random_vector(normal, s, work[0..<n - i])
+            r := reflect(work, 0, n - i, 1)
+            gemv_n(m - i, n - i, a, i + i * lda, lda, work, 0, 1, work, n)
+            ger(m - i, n - i, -r.tau, work, n, 1, work, 0, 1, a, i + i * lda, lda)
+        end if
+    end while
+    --  The reduction to the band, a column below and a row to the right
+    --  at a time, the narrower side first.
+    below := if m >= 1 + kl then m - 1 - kl else 0 end if
+    right := if n >= 1 + ku then n - 1 - ku else 0 end if
+    steps := if below > right then below else right end if
+    for i1 in 1..<steps + 1 do
+        if kl <= ku then
+            reduce_column(m, n, kl, i1, a, lda, work)
+            reduce_row(m, n, ku, i1, a, lda, work)
+        else
+            reduce_row(m, n, ku, i1, a, lda, work)
+            reduce_column(m, n, kl, i1, a, lda, work)
+        end if
+        --  Fortran's I is i1; zero what the reflections left below the
+        --  band in column I and to the right of it in row I.
+        i0 := i1 - 1
+        if i1 <= n then
+            for j in kl + i1..<m do
+                a[j + i0 * lda] = item(0)
+            end for
+        end if
+        if i1 <= m then
+            for j in ku + i1..<n do
+                a[i0 + j * lda] = item(0)
+            end for
+        end if
+    end for
+end general_matrix
+
+--  dlagge's annihilation of column I (from 1) below subdiagonal kl.
+reduce_column: (item: type is math.floating, m: usize, n: usize, kl: usize,
+                i1: usize, a: []mut item, lda: usize, work: []mut item)
+               -> none =
+    if m >= 1 + kl and i1 <= m - 1 - kl and i1 <= n then
+        i0 := i1 - 1
+        top := kl + i0
+        r := reflect(a, top + i0 * lda, m - top, 1)
+        gemv_t(m - top, n - i1, a, top + i1 * lda, lda, a, top + i0 * lda, 1, work, 0)
+        ger(m - top, n - i1, -r.tau, a, top + i0 * lda, 1, work, 0, 1, a,
+            top + i1 * lda, lda)
+        a[top + i0 * lda] = -r.wa
+    end if
+end reduce_column
+
+--  dlagge's annihilation of row I (from 1) right of superdiagonal ku.
+reduce_row: (item: type is math.floating, m: usize, n: usize, ku: usize,
+             i1: usize, a: []mut item, lda: usize, work: []mut item) -> none =
+    if n >= 1 + ku and i1 <= n - 1 - ku and i1 <= m then
+        i0 := i1 - 1
+        left := ku + i0
+        r := reflect(a, i0 + left * lda, n - left, lda)
+        gemv_n(m - i1, n - left, a, i1 + left * lda, lda, a, i0 + left * lda, lda,
+               work, 0)
+        ger(m - i1, n - left, -r.tau, work, 0, 1, a, i0 + left * lda, lda, a,
+            i1 + left * lda, lda)
+        a[i0 + left * lda] = -r.wa
+    end if
+end reduce_row
+
+--- dlagsy: the symmetric `n` by `n` matrix in `a` with leading
+--- dimension `lda`, `d[0..<n]` on its diagonal multiplied on both sides
+--- by a random orthogonal matrix and its transpose and then reduced to
+--- `k` subdiagonals and superdiagonals by Householder reflections; both
+--- triangles are written.  `work` holds 2·n.
+public symmetric_matrix: (item: type is math.floating, n: usize, k: usize,
+                          d: []mut item, a: []mut item, lda: usize,
+                          inout s: seed, work: []mut item, caller where: site)
+                         -> none =
+    require(n == 0 or k <= n - 1, where: where)
+    require(lda >= n and lda >= 1 and lenof work >= 2 * n, where: where)
+    require(n == 0 or lenof a >= lda * (n - 1) + n, where: where)
+    half := item(0.5)
+    for j in 0..<n do
+        for i in j + 1..<n do
+            a[i + j * lda] = item(0)
+        end for
+    end for
+    for i in 0..<n do
+        a[i + i * lda] = d[i]
+    end for
+    --  The random orthogonal similarity, from the second last diagonal
+    --  element up.
+    mut i: usize = if n > 0 then n - 1 else 0 end if
+    while i > 0 do
+        i -= 1
+        size := n - i
+        random_vector(normal, s, work[0..<size])
+        r := reflect(work, 0, size, 1)
+        symv_lower(size, r.tau, a, i + i * lda, lda, work, 0, work, n)
+        alpha := -half * r.tau * dot(size, work, n, work, 0)
+        axpy(size, alpha, work, 0, work, n)
+        syr2_lower(size, -item(1), work, 0, work, n, a, i + i * lda, lda)
+    end while
+    --  The reduction to the band.
+    steps := if n >= 1 + k then n - 1 - k else 0 end if
+    for i1 in 1..<steps + 1 do
+        i0 := i1 - 1
+        top := k + i0
+        size := n - top
+        r := reflect(a, top + i0 * lda, size, 1)
+        if k >= 1 then
+            gemv_t(size, k - 1, a, top + i1 * lda, lda, a, top + i0 * lda, 1, work, 0)
+            ger(size, k - 1, -r.tau, a, top + i0 * lda, 1, work, 0, 1, a,
+                top + i1 * lda, lda)
+        end if
+        symv_lower(size, r.tau, a, top + top * lda, lda, a, top + i0 * lda, work, 0)
+        alpha := -half * r.tau * dot(size, work, 0, a, top + i0 * lda)
+        axpy(size, alpha, a, top + i0 * lda, work, 0)
+        syr2_lower(size, -item(1), a, top + i0 * lda, work, 0, a, top + top * lda, lda)
+        a[top + i0 * lda] = -r.wa
+        for j in top + 1..<n do
+            a[j + i0 * lda] = item(0)
+        end for
+    end for
+    for j in 0..<n do
+        for i2 in j + 1..<n do
+            a[j + i2 * lda] = a[i2 + j * lda]
+        end for
+    end for
+end symmetric_matrix
