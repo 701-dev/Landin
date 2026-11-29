@@ -1,0 +1,89 @@
+{
+ "fixtures": {
+  "math-exponential-integral": {
+   "summary": "core/math's exponential_integral is within five floats of MPFR's correctly rounded result at f64 and one at f32, near its zero included, for each table's specials, random inputs and hardest-to-round inputs",
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+   "tables": [
+    {
+     "fn": "exponential_integral",
+     "width": 64,
+     "bound": 5,
+     "random": 24,
+     "hard": 12,
+     "pool": 20000,
+     "domains": [
+      "uniform:-50:50",
+      "log:-1074:10:+-",
+      "uniform:0.3:0.45",
+      "uniform:-746:720"
+     ],
+     "specials": [
+      "0",
+      "-0",
+      "inf",
+      "-inf",
+      "nan",
+      "0x1p-1074",
+      "-0x1p-1074",
+      "0x1p-1022",
+      "1",
+      "-1",
+      "6",
+      "10",
+      "20",
+      "40",
+      "41",
+      "0x1.7d72952b4b5fcp-2",
+      "0x1.7d72952b4b5fdp-2",
+      "0x1.7d72952b4b5fbp-2",
+      "716",
+      "717",
+      "-745",
+      "-746",
+      "0x1.fffffffffffffp1023",
+      "-0x1.fffffffffffffp1023"
+     ]
+    },
+    {
+     "fn": "exponential_integral",
+     "width": 32,
+     "bound": 1,
+     "random": 24,
+     "hard": 12,
+     "pool": 20000,
+     "domains": [
+      "uniform:-50:50",
+      "log:-149:7:+-",
+      "uniform:0.3:0.45",
+      "uniform:-104:95"
+     ],
+     "specials": [
+      "0",
+      "-0",
+      "inf",
+      "-inf",
+      "nan",
+      "0x1p-149",
+      "-0x1p-149",
+      "0x1p-126",
+      "1",
+      "-1",
+      "6",
+      "10",
+      "20",
+      "40",
+      "41",
+      "0x1.7d7296p-2",
+      "0x1.7d7294p-2",
+      "92",
+      "93",
+      "-103",
+      "-104",
+      "0x1.fffffep127",
+      "-0x1.fffffep127"
+     ]
+    }
+   ]
+  }
+ }
+}

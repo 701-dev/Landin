@@ -8,30 +8,30 @@
 --  acosh z is ±i·acos z, whichever has a nonnegative real part.
 import core/math
 
---  π/2, π/4 and 3π/4 rounded to the width, written for each so that no
---  f64 arithmetic is done at run time to make an f32 one, and π/2's
---  rounding error.
+--  π/2, π/4 and 3π/4 rounded to the width, and π/2's rounding error:
+--  the f64 pair of π/2 less the width's π/2, rounded once.
 half_pi_high: (item: type is math.floating) -> (value: item) =
-    value = pick(item: item, wide: 0x1.921fb54442d18p0, narrow: 0x1.921fb6p0)
+    value = math.from_f64(item: item, x: 0x1.921fb54442d18p0)
 end half_pi_high
 
 quarter_pi: (item: type is math.floating) -> (value: item) =
-    value = pick(item: item, wide: 0x1.921fb54442d18p-1, narrow: 0x1.921fb6p-1)
+    value = math.from_f64(item: item, x: 0x1.921fb54442d18p-1)
 end quarter_pi
 
 three_quarters_pi: (item: type is math.floating) -> (value: item) =
-    value = pick(item: item, wide: 0x1.2d97c7f3321d2p1, narrow: 0x1.2d97c8p1)
+    value = math.from_f64(item: item, x: 0x1.2d97c7f3321d2p1)
 end three_quarters_pi
 
 half_pi_low: (item: type is math.floating) -> (value: item) =
-    value = pick(item: item, wide: 0x1.1a62633145c07p-54, narrow: -0x1.777a5cp-25)
+    rest := 0x1.921fb54442d18p0 - math.to_f64(half_pi_high(item: item))
+    value = math.from_f64(item: item, x: rest + 0x1.1a62633145c07p-54)
 end half_pi_low
 
 --  2^(p/2 + 1) for a format of p bits: past it a part's square is
 --  beyond the format's precision beside the other's, and below its
 --  inverse, z³ is beside z.
 large: (item: type is math.floating) -> (value: item) =
-    value = math.scale(item(1), precision(item: item) / 2 + 1)
+    value = math.scale(item(1), math.precision(item: item) / 2 + 1)
 end large
 
 --  Hull, Fairgrieve and Tang's arcsine and arccosine for x, y ≥ 0 finite:
@@ -62,7 +62,7 @@ arcsine_parts: (item: type is math.floating, x: item, y: item)
         imaginary = y
         return
     end if
-    if x < one and y < math.sqrt(epsilon(item: item)) * (one - x) / item(4) then
+    if x < one and y < math.sqrt(math.epsilon(item: item)) * (one - x) / item(4) then
         --  y ≪ 1 - x: asin z is asin x + iy/√(1 - x²).
         sine = math.asin(x)
         cosine = math.acos(x)
@@ -142,7 +142,7 @@ public acos: (item: type is math.floating, z: number(item)) -> (result: number(i
     y := z.imaginary
     zero: item = item(0)
     half_pi := half_pi_high(item: item)
-    pi := pick(item: item, wide: 0x1.921fb54442d18p1, narrow: 0x1.921fb6p1)
+    pi := math.from_f64(item: item, x: math.pi)
     if math.is_infinite(y) then
         mut angle := half_pi
         if math.is_nan(x) then
@@ -230,7 +230,7 @@ public atanh: (item: type is math.floating, z: number(item)) -> (result: number(
         h := math.hypot(s, t)
         real = math.scale((s / h) / h, -e)
         imaginary = half_pi - (math.scale((t / h) / h, -e) - half_pi_low(item: item))
-    elsif a == one and b < math.scale(one, -(greatest_exponent(item: item) / 2) + 12) then
+    elsif a == one and b < math.scale(one, -(math.greatest_exponent(item: item) / 2) + 12) then
         --  1 + iy with y² beyond the format: the real part is ½(ln 2 - ln y).
         real = half * (ln_2_high(item: item) - math.log(b) + ln_2_low(item: item))
         imaginary = half * math.atan2(b + b, -(b * b) + zero)

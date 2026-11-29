@@ -78,7 +78,18 @@ ARITY = {
     'tan': 1, 'asin': 1, 'acos': 1, 'atan': 1, 'atan2': 2, 'sinh': 1,
     'cosh': 1, 'tanh': 1, 'asinh': 1, 'acosh': 1, 'atanh': 1, 'erf': 1,
     'erfc': 1, 'gamma': 1, 'log_gamma': 1,
+    'log_beta': 2, 'gamma_lower': 2, 'gamma_upper': 2, 'gamma_lower_inverse': 2,
+    'gamma_upper_inverse': 2, 'beta_lower': 3, 'beta_upper': 3,
+    'beta_lower_inverse': 3, 'beta_upper_inverse': 3, 'digamma': 1,
+    'inverse_erf': 1, 'inverse_erfc': 1, 'exponential_integral': 1,
+    'bessel_j': 2, 'bessel_y': 2, 'bessel_i': 2, 'bessel_k': 2,
 }
+
+#  The functions whose error the oracle measures against an envelope
+#  where they have zeros (oracle.c says which); a table of one marked
+#  `"envelope": true` carries each case's own bound in floats after its
+#  result, which the oracle works out from the table's bound.
+ENVELOPED = ('bessel_j', 'bessel_y', 'bessel_i', 'digamma')
 
 #  core/complex's functions, by their shape: `z` a complex argument or
 #  result, two floats, the real part first, and `r` a real one.
@@ -139,7 +150,7 @@ def nix_prefix(attribute):
         capture_output=True, text=True, check=False)
     if found.returncode != 0:
         raise Failure('nix build nixpkgs#%s failed; name the prefixes with $LANDIN_MPFR,'
-                      ' $LANDIN_MPC and $LANDIN_GMP instead:\n%s'
+                      ' $LANDIN_MPC, $LANDIN_GMP and $LANDIN_FLINT instead:\n%s'
                       % (attribute, found.stderr))
     return Path(found.stdout.split()[-1])
 
@@ -153,24 +164,28 @@ def build_oracle():
     binary = out / 'oracle'
     if binary.exists() and binary.stat().st_mtime >= source.stat().st_mtime:
         return binary
-    if all(os.environ.get(name) for name in ('LANDIN_MPFR', 'LANDIN_MPC', 'LANDIN_GMP')):
+    names = ('LANDIN_MPFR', 'LANDIN_MPC', 'LANDIN_GMP', 'LANDIN_FLINT')
+    if all(os.environ.get(name) for name in names):
         mpfr_include = mpfr_lib = Path(os.environ['LANDIN_MPFR'])
         mpc_include = mpc_lib = Path(os.environ['LANDIN_MPC'])
         gmp_include = gmp_lib = Path(os.environ['LANDIN_GMP'])
+        flint = Path(os.environ['LANDIN_FLINT'])
     else:
         mpfr_include, mpfr_lib = nix_prefix('mpfr.dev'), nix_prefix('mpfr.out')
         mpc_include = mpc_lib = nix_prefix('libmpc')
         gmp_include, gmp_lib = nix_prefix('gmp.dev'), nix_prefix('gmp.out')
+        flint = nix_prefix('flint')
     compiler = shutil.which('cc') or shutil.which('clang')
     if compiler is None:
         raise Failure('no C compiler on PATH: run inside nix develop')
     command = [compiler, '-O2', '-o', str(binary), str(source),
                '-I%s/include' % mpfr_include, '-I%s/include' % mpc_include,
-               '-I%s/include' % gmp_include,
+               '-I%s/include' % gmp_include, '-I%s/include' % flint,
+               '-L%s/lib' % flint, '-Wl,-rpath,%s/lib' % flint,
                '-L%s/lib' % mpfr_lib, '-L%s/lib' % mpc_lib, '-L%s/lib' % gmp_lib,
                '-Wl,-rpath,%s/lib' % mpfr_lib, '-Wl,-rpath,%s/lib' % mpc_lib,
                '-Wl,-rpath,%s/lib' % gmp_lib,
-               '-lmpc', '-lmpfr', '-lgmp', '-lm']
+               '-lflint', '-lmpc', '-lmpfr', '-lgmp', '-lm']
     built = subprocess.run(command, capture_output=True, text=True, check=False)
     if built.returncode != 0:
         raise Failure('building the oracle failed:\n' + built.stderr)
@@ -221,6 +236,10 @@ def table_cases(oracle, table, seed):
                '--seed', str(seed), '--random', str(table.get('random', 0)),
                '--hard', str(table.get('hard', 0)),
                '--pool', str(table.get('pool', 20000))]
+    if table.get('envelope'):
+        if table['fn'] not in ENVELOPED:
+            raise Failure('%s has no envelope' % table['fn'])
+        command += ['--envelope', str(table['bound'])]
     for argument, flag in enumerate(DOMAIN_FLAGS):
         for domain in domains_of(table, argument):
             command += [flag, domain]
@@ -354,12 +373,16 @@ def runner_name(fn, width):
 
 def table_runner(table):
     """The name of the routine TABLE is run through."""
-    return runner_name(table['fn'], table['width']) + ('_norm' if table.get('norm') else '')
+    return (runner_name(table['fn'], table['width']) + ('_norm' if table.get('norm') else '')
+            + ('_envelope' if table.get('envelope') else ''))
 
 
-def real_runner(width, arity):
+def real_runner(width, arity, envelope=False):
     """The routine that runs a table of WIDTH and ARITY through a routine
-    given as a value, counting the results past the bound."""
+    given as a value, counting the results past the bound, or with
+    ENVELOPE past each case's own bound, the word after its result."""
+    if envelope:
+        return enveloped_runner(width, arity)
     kind = 'f%d' % width
     parameters = PARAMETERS[arity]
     signature = ', '.join('%s: %s' % (p, kind) for p in parameters)
@@ -380,6 +403,55 @@ run_{width}_{arity}: (cases: []u{width}, routine: ({signature}) -> (result: {kin
 end run_{width}_{arity}
 '''.format(width=width, arity=arity, signature=signature, kind=kind, reads=reads,
            arguments=', '.join(parameters), stride=arity + 1)
+
+
+def enveloped_runner(width, arity):
+    kind = 'f%d' % width
+    parameters = PARAMETERS[arity]
+    signature = ', '.join('%s: %s' % (p, kind) for p in parameters)
+    reads = '\n'.join('        %s := from_%d(cases[at + %d])' % (p, width, k)
+                      for k, p in enumerate(parameters))
+    return '''\
+run_{width}_{arity}_envelope: (cases: []u{width}, routine: ({signature}) -> (result: {kind}),
+                        bound: u{width}) -> (failures: u32) =
+    failures = 0
+    mut at: usize = 0
+    while at < lenof cases do
+{reads}
+        allowed := if cases[at + {after}] > bound then cases[at + {after}] else bound end if
+        if not within_envelope_{width}(routine({arguments}), cases[at + {arity}], allowed) then
+            failures = failures + 1
+        end if
+        at = at + {stride}
+    end while
+end run_{width}_{arity}_envelope
+'''.format(width=width, arity=arity, signature=signature, kind=kind, reads=reads,
+           arguments=', '.join(parameters), after=arity + 1, stride=arity + 2)
+
+
+ENVELOPE_CHECKER = '''\
+--  Whether `got` is within `bound` floats of `want`, as `within` has
+--  it, save that a zero's sign is not compared: the bound is the case's
+--  own, an error measured against the function's envelope, which a zero
+--  of either sign may lie within.
+within_envelope_64: (got: f64, want: u64, bound: u64) -> (yes: bool) =
+    expected := from_64(want)
+    if expected == 0.0 and got == 0.0 then
+        yes = true
+    else
+        yes = within_64(got, want, bound)
+    end if
+end within_envelope_64
+
+within_envelope_32: (got: f32, want: u32, bound: u32) -> (yes: bool) =
+    expected := from_32(want)
+    if expected == 0.0 and got == 0.0 then
+        yes = true
+    else
+        yes = within_32(got, want, bound)
+    end if
+end within_envelope_32
+'''
 
 
 PART_CHECKER = '''\
@@ -458,13 +530,13 @@ end larger_32
 '''
 
 
-def runner(fn, width, norm=False):
+def runner(fn, width, norm=False, envelope=False):
     """The routine that runs a table of FN's shape at WIDTH through a
     routine given as a value, counting the results past the bound: each
     part of a complex result is within it, in units of its own last place
     or, with NORM, of the larger part's, or the case fails."""
     if fn not in COMPLEX:
-        return real_runner(width, ARITY[fn])
+        return real_runner(width, ARITY[fn], envelope)
     parameters, result, names = signature_of(fn, width)
     arguments, given = shape(fn)
     reads, word = [], 0
@@ -556,6 +628,8 @@ import core/math
         parts.append(PART_CHECKER)
     if any(t.get('norm') for t in tables):
         parts.append(NORM_CHECKER)
+    if any(t.get('envelope') for t in tables):
+        parts.append(ENVELOPE_CHECKER)
     for index, table in enumerate(tables, start=1):
         seed = table.get('seed', index)
         words = [word for case in table_cases(oracle, table, seed) for word in case]
@@ -567,7 +641,8 @@ import core/math
         parts.append(wrapper(table, index))
     seen = {}
     for table in tables:
-        seen.setdefault(table_runner(table), (table['fn'], table['width'], bool(table.get('norm'))))
+        seen.setdefault(table_runner(table), (table['fn'], table['width'], bool(table.get('norm')),
+                                              bool(table.get('envelope'))))
     for key in sorted(seen):
         parts.append(runner(*seen[key]))
     calls = '\n'.join('''\
