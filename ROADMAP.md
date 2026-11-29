@@ -3595,6 +3595,17 @@ It found too that checking the special functions in every program of
 ends (`SR-2292`). Filed: `SR-2288`, the exhaustive
 record stale for nine routines before this item and for `log_gamma` by
 it, and `SR-2290`, the oracle's limits that measurement met.
+Landed in batch-6 on gate 46282370497 and boards 46282380994. The
+batch's gates found the complex and width-facts fixtures past
+Cortex-M0's and RV32's flash at `none/off`, `complex-divide-f32` 244
+bytes past it once core/math's width facts linked soft double into f32
+images, the beta inverses' register moves on the M7, and its 26
+fixtures' compiling taking `build-modes` past its 45 minutes. Each was
+fixed on the batch's branch, the fixtures folding to seven under
+`core/special`. Its `core/math` adds 24 bytes of `.data.rel.ro` to
+n-body and spectral-norm on every hosted target. On FreeBSD that takes
+`speed-off/spectral-norm`'s `.relro_padding` across a page, 3.5% that is
+alignment and not code.
 
 ### R22.13 — Big integers and rationals
 
@@ -3707,6 +3718,10 @@ the batch's gate and boards. Filed: `SR-2340`, a distinct scalar crossing
 every call as an aggregate under D213, most of a q15 multiply's 229
 instructions; and `SR-1979` met again, an `if` expression inside a
 conversion typed by its literal arm and refused at its typed one.
+Landed in batch-6 on gate 46282370497 and boards 46282380994, whose
+figures and cycles for its eight workloads the batch recorded. In the
+batch its oracle took `--refine` from `lane_refine`, and its timing
+workloads were split so that the angle and the sine are measured again.
 
 ### R22.15 — Dense vectors and matrices
 
@@ -5403,6 +5418,8 @@ host was too slow to answer and nothing about the tree, which settles
 `SR-2235`. `test_item.py`, `test_host_slots.py`, `test_run_logged.py`
 and `test_check_controls.py` hold each. `SR-1871`, which this item aged
 past the register's limit without touching `timing.py`, is kept.
+Landed in batch-6 on gate 46282370497 and boards 46282380994, whose
+figures the batch recorded.
 
 ### R22.60 — Regular expressions
 
