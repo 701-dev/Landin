@@ -339,7 +339,10 @@ The README has [the commands in brief](../README.md#refine-in-brief);
 
 - `refine check program.ldn ...` runs the frontend, lowering and
   verification on the named sources as one whole program, without writing
-  an artifact. It takes every option that says which program is compiled,
+  an artifact. A program checks the body of every routine it can reach and
+  of every routine of its entry module, and leaves an imported routine it
+  cannot reach to its own module's check, which checks every body as any
+  compilation without `main` does (D3555). It takes every option that says which program is compiled,
   `--link`, `--firmware-entry` and `--build-report` among them.
   `--option NAME=VALUE` overrides a build option the program declares, and
   `--build-mode debug|release` sets the built-in `compiler.build_mode`,

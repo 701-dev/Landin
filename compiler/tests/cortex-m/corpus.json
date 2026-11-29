@@ -1400,6 +1400,9 @@
     "runtime/allocator-vec-pressure": {
       "mode": "execute"
     },
+    "runtime/an-unreached-routine-is-checked-with-its-module-only": {
+      "mode": "execute"
+    },
     "runtime/any-aggregate-storage": {
       "mode": "execute"
     },
@@ -3336,6 +3339,12 @@
     },
     "runtime/failure-words": {
       "mode": "execute"
+    },
+    "runtime/failure-words-of-one-atom": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
     },
     "runtime/failure-words-own-atom": {
       "mode": "execute"

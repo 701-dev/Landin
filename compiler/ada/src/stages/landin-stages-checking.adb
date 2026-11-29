@@ -7,6 +7,7 @@ with Landin.Packed;
 with Landin.Targets.Packed;
 with Ada.Containers.Hashed_Maps;
 with Ada.Containers.Hashed_Sets;
+with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Ordered_Sets;
 with Ada.Containers.Vectors;
 with Ada.Finalization;
@@ -2838,6 +2839,600 @@ package body Landin.Stages.Checking is
         (Index_Type => Positive, Element_Type => Checked_Extent);
 
       Checked_Bodies : Checked_Extent_Vectors.Vector;
+
+      --  D3555: which module routines' bodies this compilation checks.  A
+      --  program, an entry module with an active public `main` or a
+      --  firmware image built from its entry, checks the body of every
+      --  routine it can reach and of every routine of its entry module;
+      --  the body of an imported routine nothing reaches is checked when
+      --  its own module is compiled or tested, as D771 leaves a generic
+      --  body to its instances.  Every other declaration is checked in
+      --  every compilation, and a compilation that is no program checks
+      --  every body.
+      --
+      --  What is reached is found from the resolver's bindings alone,
+      --  before any body is checked, and is never less than what D296
+      --  lowers: every routine of the entry module is a root, and so is
+      --  any routine D296 may root by an attribute, a link symbol, a C
+      --  convention, a machine convention or a placement, or by a word of
+      --  an `assembler.block`'s text, wherever that block stands.  Every
+      --  other module declaration reaches the routines and bindings it
+      --  names, as D296's walk of it does, a conformance its bindings
+      --  alone.  A reached routine or binding reaches what any resolved
+      --  reference in its declaration names, and uses the types and
+      --  concepts it names; a used type or concept walks its own
+      --  declaration so.  A conformance reaches its providers once its
+      --  concept and every type it names are used, since a selection that
+      --  reads its table needs a value of the type and the concept named
+      --  by reached code, and a used concept's first conformance at once,
+      --  D1358's witness for an erased call; an alias is used with the type
+      --  it names, and core/iter's concepts by every `for`.
+      --  An instance's body is its template's nodes, so what it calls is
+      --  reached with the template.  Lowering refuses, as a compiler
+      --  defect, a routine it reaches whose body was left unchecked
+      --  (Body_Unchecked).
+      package Reach_Vectors is new Ada.Containers.Vectors
+        (Index_Type => Positive, Element_Type => Boolean);
+      Reached_Bodies : Reach_Vectors.Vector;
+      Every_Body : Boolean := True;
+
+      function Body_Reached (Id : Res.Declaration_Id) return Boolean;
+
+      function Body_Reached (Id : Res.Declaration_Id) return Boolean
+        is (Every_Body
+            or else Id = Res.No_Declaration
+            or else Natural (Id) > Natural (Reached_Bodies.Length)
+            or else Reached_Bodies.Element (Positive (Id)));
+
+      procedure Find_Reached_Bodies;
+
+      procedure Find_Reached_Bodies is
+         package Word_Sets is new Ada.Containers.Indefinite_Ordered_Sets
+           (Element_Type => String);
+         Assembly_Words : Word_Sets.Set;
+         Default : constant Landin.Machine.Placement := (others => <>);
+         use type Landin.Machine.Placement;
+         Image_Entry : constant String :=
+           Landin.Stages.Firmware_Entry (Context);
+         Rooted : Boolean :=
+           Image_Entry /= "" and then Landin.Targets.Is_Firmware (Facts);
+
+         package Pending_Vectors is new Ada.Containers.Vectors
+           (Index_Type => Positive, Element_Type => Res.Declaration_Id);
+         --  Reached routines and bindings, and used types and concepts,
+         --  whose declarations are still to be walked.
+         Pending : Pending_Vectors.Vector;
+         --  Which types and concepts reached code names (Used), as
+         --  Reached_Bodies says which routines and bindings it reaches.
+         Used : Reach_Vectors.Vector;
+
+         --  A conformance declaration waiting for its concept and its
+         --  types to be used.
+         type Waiting_Conformance is record
+            Source  : Landin.Source.Source_Id;
+            Node    : Syn.Node_Id;
+            Done    : Boolean := False;
+            Concept : Res.Declaration_Id := Res.No_Declaration;
+            First   : Boolean := False;
+         end record;
+         --  Which concepts have a conformance in Waiting yet.
+         Conformed : Reach_Vectors.Vector;
+         package Waiting_Vectors is new Ada.Containers.Vectors
+           (Index_Type => Positive, Element_Type => Waiting_Conformance);
+         Waiting : Waiting_Vectors.Vector;
+
+         --  What a walk marks: in a declaration that is reached or used,
+         --  everything it names; in a type or concept declaration walked
+         --  as a root, the routines and bindings alone, as D296's walk of
+         --  it reaches them; in a conformance walked as a root, the
+         --  bindings alone, its providers waiting for its table.
+         type Walk_Mode is (Whole, Values, Bindings);
+
+         --  A type declaration that names another type, `memory: type =
+         --  memory_value`, is that type (D15), so a conformance written on
+         --  either is read for a value of both: each alias is used with
+         --  the type it names.
+         type Alias_Pair is record
+            Named, Alias : Res.Declaration_Id;
+         end record;
+         package Alias_Vectors is new Ada.Containers.Vectors
+           (Index_Type => Positive, Element_Type => Alias_Pair);
+         Aliases : Alias_Vectors.Vector;
+
+         procedure Note_Words (Text : String);
+
+         procedure Note_Words (Text : String) is
+            function Symbolic (C : Character) return Boolean is
+              (C in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '.' | '$');
+            First : Natural := 0;
+         begin
+            for Index in Text'Range loop
+               if Symbolic (Text (Index)) then
+                  if First = 0 then
+                     First := Index;
+                  end if;
+               elsif First /= 0 then
+                  Assembly_Words.Include (Text (First .. Index - 1));
+                  First := 0;
+               end if;
+            end loop;
+            if First /= 0 then
+               Assembly_Words.Include (Text (First .. Text'Last));
+            end if;
+         end Note_Words;
+
+         function Is_Used (Id : Res.Declaration_Id) return Boolean;
+
+         function Is_Used (Id : Res.Declaration_Id) return Boolean
+           is (Id /= Res.No_Declaration
+               and then Natural (Id) <= Natural (Used.Length)
+               and then Used.Element (Positive (Id)));
+
+         procedure Reach (Id : Res.Declaration_Id; Mode : Walk_Mode);
+
+         procedure Reach (Id : Res.Declaration_Id; Mode : Walk_Mode) is
+         begin
+            if Id = Res.No_Declaration
+              or else Natural (Id) > Natural (Reached_Bodies.Length)
+            then
+               return;
+            end if;
+            case Res.Sort_Of (Meanings.all, Id) is
+               when Res.Module_Function =>
+                  if Mode /= Bindings
+                    and then not Reached_Bodies.Element (Positive (Id))
+                  then
+                     Reached_Bodies.Replace_Element (Positive (Id), True);
+                     Pending.Append (Id);
+                  end if;
+               when Res.Module_Binding =>
+                  if not Reached_Bodies.Element (Positive (Id)) then
+                     Reached_Bodies.Replace_Element (Positive (Id), True);
+                     Pending.Append (Id);
+                  end if;
+               when Res.Module_Type | Res.Module_Concept =>
+                  if Mode = Whole and then not Is_Used (Id) then
+                     Used.Replace_Element (Positive (Id), True);
+                     Pending.Append (Id);
+                     for Pair of Aliases loop
+                        if Pair.Named = Id then
+                           Reach (Pair.Alias, Whole);
+                        end if;
+                     end loop;
+                  end if;
+               when Res.Case_Name =>
+                  --  A case names its type's value without the type: every
+                  --  type of the case's source is used.
+                  if Mode = Whole then
+                     declare
+                        From : constant Landin.Source.Source_Id :=
+                          Res.Source_Of (Meanings.all, Id);
+                     begin
+                        for Index in 1 .. Res.Declaration_Count (Meanings.all)
+                        loop
+                           declare
+                              Other : constant Res.Declaration_Id :=
+                                Res.Declaration_Id (Index);
+                           begin
+                              if Res.Sort_Of (Meanings.all, Other)
+                                   = Res.Module_Type
+                                and then Res.Source_Of (Meanings.all, Other)
+                                  = From
+                                and then not Is_Used (Other)
+                              then
+                                 Used.Replace_Element (Positive (Other), True);
+                                 Pending.Append (Other);
+                              end if;
+                           end;
+                        end loop;
+                     end;
+                  end if;
+               when others =>
+                  null;
+            end case;
+         end Reach;
+
+         --  Every resolved reference under Node, an application's [1030]
+         --  recovery clause among them.
+         procedure Visit
+           (Of_Tree : Syn.Tree; Node : Syn.Node_Id; Mode : Walk_Mode);
+
+         procedure Visit
+           (Of_Tree : Syn.Tree; Node : Syn.Node_Id; Mode : Walk_Mode) is
+         begin
+            if Res.Verdict_Of (Meanings.all, Of_Tree, Node) = Res.Bound then
+               Reach (Res.Bound_To (Meanings.all, Of_Tree, Node), Mode);
+            end if;
+            for Index in 1 .. Syn.Slot_Count (Of_Tree, Node) loop
+               declare
+                  Child : constant Syn.Node_Id :=
+                    Syn.Slot (Of_Tree, Node, Index);
+               begin
+                  if Child /= Syn.No_Node then
+                     Visit (Of_Tree, Child, Mode);
+                  end if;
+               end;
+            end loop;
+            if Syn.Kind (Of_Tree, Node) in Syn.Call | Syn.Labeled_Application
+              and then Syn.Recovery_Of (Of_Tree, Node) /= Syn.No_Node
+            then
+               Visit (Of_Tree, Syn.Recovery_Of (Of_Tree, Node), Mode);
+            end if;
+         end Visit;
+
+         --  Whether every type and concept under Node that is a module's
+         --  own is used.
+         function All_Used (Of_Tree : Syn.Tree; Node : Syn.Node_Id)
+           return Boolean;
+
+         function All_Used (Of_Tree : Syn.Tree; Node : Syn.Node_Id)
+           return Boolean is
+         begin
+            if Res.Verdict_Of (Meanings.all, Of_Tree, Node) = Res.Bound then
+               declare
+                  Means : constant Res.Declaration_Id :=
+                    Res.Bound_To (Meanings.all, Of_Tree, Node);
+               begin
+                  if Res.Sort_Of (Meanings.all, Means)
+                       in Res.Module_Type | Res.Module_Concept
+                    and then not Is_Used (Means)
+                  then
+                     return False;
+                  end if;
+               end;
+            end if;
+            for Index in 1 .. Syn.Slot_Count (Of_Tree, Node) loop
+               declare
+                  Child : constant Syn.Node_Id :=
+                    Syn.Slot (Of_Tree, Node, Index);
+               begin
+                  if Child /= Syn.No_Node
+                    and then not All_Used (Of_Tree, Child)
+                  then
+                     return False;
+                  end if;
+               end;
+            end loop;
+            return True;
+         end All_Used;
+
+         --  The module concept a conformance's concept node names.
+         function Concept_Named (Of_Tree : Syn.Tree; Node : Syn.Node_Id)
+           return Res.Declaration_Id;
+
+         function Concept_Named (Of_Tree : Syn.Tree; Node : Syn.Node_Id)
+           return Res.Declaration_Id is
+         begin
+            if Res.Verdict_Of (Meanings.all, Of_Tree, Node) = Res.Bound
+              and then Res.Sort_Of
+                (Meanings.all, Res.Bound_To (Meanings.all, Of_Tree, Node))
+                = Res.Module_Concept
+            then
+               return Res.Bound_To (Meanings.all, Of_Tree, Node);
+            end if;
+            for Index in 1 .. Syn.Slot_Count (Of_Tree, Node) loop
+               if Syn.Slot (Of_Tree, Node, Index) /= Syn.No_Node then
+                  declare
+                     Found : constant Res.Declaration_Id := Concept_Named
+                       (Of_Tree, Syn.Slot (Of_Tree, Node, Index));
+                  begin
+                     if Found /= Res.No_Declaration then
+                        return Found;
+                     end if;
+                  end;
+               end if;
+            end loop;
+            return Res.No_Declaration;
+         end Concept_Named;
+
+         function Named_In_Assembly
+           (Id : Res.Declaration_Id) return Boolean;
+
+         function Named_In_Assembly (Id : Res.Declaration_Id) return Boolean
+         is
+            Name : constant String := Landin.Source.Names.Spelling
+              (Spellings.all, Res.Name_Of (Meanings.all, Id));
+         begin
+            return Name'Length /= 0
+              and then (Assembly_Words.Contains (Name)
+                        or else Assembly_Words.Contains ("_" & Name));
+         end Named_In_Assembly;
+
+         --  Walk what is pending until nothing is.
+         procedure Drain;
+
+         procedure Drain is
+         begin
+            while not Pending.Is_Empty loop
+               declare
+                  Next : constant Res.Declaration_Id := Pending.Last_Element;
+               begin
+                  Pending.Delete_Last;
+                  Visit
+                    (Tree_For (Res.Source_Of (Meanings.all, Next)).all,
+                     Res.Node_Of (Meanings.all, Next), Whole);
+               end;
+            end loop;
+         end Drain;
+
+         Progress : Boolean := True;
+      begin
+         --  A program is rooted by its entry module's active public `main`.
+         for Index in 1 .. Res.Declaration_Count (Meanings.all) loop
+            declare
+               Id : constant Res.Declaration_Id := Res.Declaration_Id (Index);
+               From : constant Landin.Source.Source_Id :=
+                 Res.Source_Of (Meanings.all, Id);
+            begin
+               if Res.Sort_Of (Meanings.all, Id) = Res.Module_Function
+                 and then Res.Is_Public (Meanings.all, Id)
+                 and then Landin.Source.Names.Spelling
+                   (Spellings.all, Res.Name_Of (Meanings.all, Id)) = "main"
+                 and then Natural (From)
+                   <= Landin.Modules.Source_Count (Grouped.all)
+                 and then Landin.Modules.Module_Of (Grouped.all, From)
+                   = Landin.Modules.Entry_Module
+                 and then Landin.Configuration.Is_Active
+                   (Configurations (Context).all, From,
+                    Res.Node_Of (Meanings.all, Id))
+               then
+                  Rooted := True;
+               end if;
+            end;
+         end loop;
+         if not Rooted then
+            return;
+         end if;
+         Every_Body := False;
+         Reached_Bodies.Append
+           (False, Ada.Containers.Count_Type
+              (Res.Declaration_Count (Meanings.all)));
+         Used.Append
+           (False, Ada.Containers.Count_Type
+              (Res.Declaration_Count (Meanings.all)));
+         Conformed.Append
+           (False, Ada.Containers.Count_Type
+              (Res.Declaration_Count (Meanings.all)));
+
+         --  Every alias of a module type.
+         for Index in 1 .. Res.Declaration_Count (Meanings.all) loop
+            declare
+               Id : constant Res.Declaration_Id := Res.Declaration_Id (Index);
+            begin
+               if Res.Sort_Of (Meanings.all, Id) = Res.Module_Type then
+                  declare
+                     Of_Tree : constant not null access constant Syn.Tree :=
+                       Tree_For (Res.Source_Of (Meanings.all, Id));
+                     Node : constant Syn.Node_Id :=
+                       Res.Node_Of (Meanings.all, Id);
+                     Named : Syn.Node_Id := Syn.No_Node;
+                  begin
+                     if Syn.Kind (Of_Tree.all, Node) = Syn.Type_Declaration
+                     then
+                        Named := Syn.Declared_Type (Of_Tree.all, Node);
+                     end if;
+                     if Named /= Syn.No_Node
+                       and then Syn.Kind (Of_Tree.all, Named)
+                         in Syn.Type_Name | Syn.Type_Reference
+                     then
+                        declare
+                           procedure Note (At_Node : Syn.Node_Id);
+
+                           procedure Note (At_Node : Syn.Node_Id) is
+                           begin
+                              if Res.Verdict_Of
+                                   (Meanings.all, Of_Tree.all, At_Node)
+                                 = Res.Bound
+                                and then Res.Sort_Of
+                                  (Meanings.all,
+                                   Res.Bound_To
+                                     (Meanings.all, Of_Tree.all, At_Node))
+                                  = Res.Module_Type
+                              then
+                                 Aliases.Append
+                                   (Alias_Pair'
+                                      (Named => Res.Bound_To
+                                         (Meanings.all, Of_Tree.all, At_Node),
+                                       Alias => Id));
+                              end if;
+                           end Note;
+                        begin
+                           Note (Named);
+                           for Slot in 1 .. Syn.Slot_Count (Of_Tree.all, Named)
+                           loop
+                              if Syn.Slot (Of_Tree.all, Named, Slot)
+                                /= Syn.No_Node
+                              then
+                                 Note (Syn.Slot (Of_Tree.all, Named, Slot));
+                              end if;
+                           end loop;
+                        end;
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+
+         --  The words of every `assembler.block`, reached or not.
+         for Index in 1 .. Source_Count (Context) loop
+            declare
+               Src : constant Landin.Source.Source_Id :=
+                 Nth_Source (Context, Index);
+               Of_Tree : constant not null access constant Syn.Tree :=
+                 Tree_For (Src);
+            begin
+               for Node in Syn.Node_Id'(1) .. Syn.Last_Node (Of_Tree.all) loop
+                  if Landin.Configuration.Assembly_Call
+                    (Spellings.all, Of_Tree.all, Node)
+                  then
+                     for Which in 1 .. Syn.Argument_Count (Of_Tree.all, Node)
+                     loop
+                        declare
+                           Written : constant Syn.Node_Id :=
+                             Syn.Nth_Argument (Of_Tree.all, Node, Which);
+                           Argument : constant Syn.Node_Id :=
+                             (if Syn.Kind (Of_Tree.all, Written)
+                                   = Syn.Call_Argument
+                              then Syn.Expression_Projection
+                                (Of_Tree.all, Written)
+                              else Written);
+                        begin
+                           if Argument /= Syn.No_Node
+                             and then Syn.Kind (Of_Tree.all, Argument)
+                               in Syn.Text_Literal | Syn.Raw_Literal
+                           then
+                              Note_Words
+                                (Landin.Targets.Assembly.Uncommented
+                                   (Landin.Targets.Architecture_Of (Facts),
+                                    Landin.Configuration.Fixed_Text
+                                      (Source (Context, Src),
+                                       Of_Tree.all, Argument)));
+                           end if;
+                        end;
+                     end loop;
+                  end if;
+               end loop;
+            end;
+         end loop;
+
+         --  The roots.  A type or concept declaration reaches the routines
+         --  and bindings it names, as D296's walk of it does, and a
+         --  conformance its bindings; a conformance's providers wait.
+         --  core/iter's concepts are used by every `for`, which names none.
+         for Index in 1 .. Source_Count (Context) loop
+            declare
+               Src : constant Landin.Source.Source_Id :=
+                 Nth_Source (Context, Index);
+               Of_Tree : constant not null access constant Syn.Tree :=
+                 Tree_For (Src);
+               Entry_Source : constant Boolean :=
+                 Natural (Src) <= Landin.Modules.Source_Count (Grouped.all)
+                 and then Landin.Modules.Module_Of (Grouped.all, Src)
+                   = Landin.Modules.Entry_Module;
+               Iteration : constant Boolean :=
+                 Natural (Src) <= Landin.Modules.Source_Count (Grouped.all)
+                 and then Landin.Modules.Logical_Path
+                   (Grouped.all, Landin.Modules.Module_Of (Grouped.all, Src))
+                   = "core/iter";
+
+               procedure Root (In_Tree : Syn.Tree; Node : Syn.Node_Id);
+
+               procedure Root (In_Tree : Syn.Tree; Node : Syn.Node_Id) is
+               begin
+                  case Syn.Kind (In_Tree, Node) is
+                     when Syn.Function_Declaration | Syn.Binding =>
+                        declare
+                           Id : constant Res.Declaration_Id :=
+                             Declaration_At (Src, Node);
+                           Routine : constant Boolean :=
+                             Syn.Kind (In_Tree, Node)
+                               = Syn.Function_Declaration;
+                        begin
+                           if Id = Res.No_Declaration then
+                              null;
+                           elsif (Routine and then Entry_Source)
+                             or else Syn.Link_Symbol_Span (In_Tree, Node)
+                               /= Landin.Source.Empty_Span
+                             or else (Routine
+                                      and then
+                                        (Syn.Uses_C_ABI (In_Tree, Node)
+                                         or else Syn.Machine_Convention
+                                           (In_Tree, Node)
+                                           /= Landin.Machine.Ordinary))
+                             or else Landin.Configuration.Placement_Of
+                               (Source (Context, Src), In_Tree, Node,
+                                Spellings.all) /= Default
+                             or else Named_In_Assembly (Id)
+                           then
+                              Reach (Id, Whole);
+                           end if;
+                        end;
+                     when Syn.Conformance_Declaration =>
+                        Visit (In_Tree, Node, Bindings);
+                        declare
+                           Named : constant Syn.Node_Id :=
+                             Syn.Conforming_Concept (In_Tree, Node);
+                           Concept : constant Res.Declaration_Id :=
+                             Concept_Named (In_Tree, Named);
+                           First : constant Boolean :=
+                             Concept /= Res.No_Declaration
+                             and then not Conformed.Element
+                               (Positive (Concept));
+                        begin
+                           if First then
+                              Conformed.Replace_Element
+                                (Positive (Concept), True);
+                           end if;
+                           Waiting.Append
+                             (Waiting_Conformance'
+                                (Src, Node, False, Concept, First));
+                        end;
+                     when others =>
+                        if Entry_Source then
+                           Visit (In_Tree, Node, Whole);
+                        else
+                           Visit (In_Tree, Node, Values);
+                        end if;
+                        if Iteration
+                          and then Syn.Kind (In_Tree, Node)
+                            = Syn.Concept_Declaration
+                        then
+                           Reach (Declaration_At (Src, Node), Whole);
+                        end if;
+                  end case;
+               end Root;
+
+               procedure Walk is new
+                 Landin.Configuration.For_Each_Active_Declaration (Root);
+            begin
+               Walk (Configurations (Context).all, Of_Tree.all);
+            end;
+         end loop;
+
+         --  A conformance is walked once its concept and every type it
+         --  names are used, which is when a reached selection could read
+         --  its table.  The first conformance of a used concept is walked
+         --  as soon as the concept is used: an erased call through `any C`
+         --  whose program builds no table of C takes C's first conformance
+         --  as its table's witness (D1358).
+         while Progress loop
+            Drain;
+            Progress := False;
+            for Position in 1 .. Natural (Waiting.Length) loop
+               declare
+                  Held : constant Waiting_Conformance :=
+                    Waiting.Element (Position);
+                  Of_Tree : constant not null access constant Syn.Tree :=
+                    Tree_For (Held.Source);
+                  Done : constant Waiting_Conformance :=
+                    (Held.Source, Held.Node, True, Held.Concept, Held.First);
+               begin
+                  if not Held.Done
+                    and then Held.First
+                    and then Is_Used (Held.Concept)
+                  then
+                     Waiting.Replace_Element (Position, Done);
+                     Visit (Of_Tree.all, Held.Node, Whole);
+                     Progress := True;
+                  elsif not Held.Done
+                    and then All_Used
+                      (Of_Tree.all,
+                       Syn.Conforming_Concept (Of_Tree.all, Held.Node))
+                    and then
+                      (Syn.Conforming_Type (Of_Tree.all, Held.Node)
+                         = Syn.No_Node
+                       or else All_Used
+                         (Of_Tree.all,
+                          Syn.Conforming_Type (Of_Tree.all, Held.Node)))
+                  then
+                     Waiting.Replace_Element (Position, Done);
+                     Visit (Of_Tree.all, Held.Node, Whole);
+                     Progress := True;
+                  end if;
+               end;
+            end loop;
+         end loop;
+      end Find_Reached_Bodies;
 
       type Discovered_Match is record
          Source : Landin.Source.Source_Id;
@@ -42048,9 +42643,13 @@ package body Landin.Stages.Checking is
                   procedure Scan_Declaration
                     (In_Tree : Syn.Tree; Node : Syn.Node_Id) is
                   begin
+                     --  D3555: an unreached body is neither checked nor
+                     --  scanned, so it adds nothing to the graph.
                      if Syn.Kind (In_Tree, Node) = Syn.Function_Declaration
                        and then Syn.Generic_Formal_Count (In_Tree, Node) = 0
                        and then not Syn.Is_External (In_Tree, Node)
+                       and then Body_Reached
+                         (Declaration_At (Syn.Source_Of (In_Tree), Node))
                      then
                         declare
                            Id : constant Res.Declaration_Id :=
@@ -43823,7 +44422,16 @@ package body Landin.Stages.Checking is
                if not Syn.Is_External (Of_Tree, Node)
                  and then Syn.Generic_Formal_Count (Of_Tree, Node) = 0
                then
-                  Check_Routine_Body (Of_Tree, Node);
+                  declare
+                     Id : constant Res.Declaration_Id :=
+                       Declaration_At (Syn.Source_Of (Of_Tree), Node);
+                  begin
+                     if Body_Reached (Id) then
+                        Check_Routine_Body (Of_Tree, Node);
+                     else
+                        Landin.Checking.Note_Body_Unchecked (Types.all, Id);
+                     end if;
+                  end;
                end if;
             when others =>
                null;
@@ -44324,6 +44932,8 @@ package body Landin.Stages.Checking is
       --  rather than the conformance label order.
       Validate_Conformance_Entries;
 
+      Find_Reached_Bodies;
+
       --  Discover instances whose arguments already have complete types.
       --  Recovery values and aliases of them wait for their callee's exact
       --  inferred set; the error frontier below resumes those subtrees.
@@ -44345,8 +44955,12 @@ package body Landin.Stages.Checking is
                     and then Syn.Generic_Formal_Count (In_Tree, Node) = 0
                     and then not Syn.Is_External (In_Tree, Node)
                   then
-                     Discover_Generic_Calls
-                       (In_Tree, Syn.Body_Of (In_Tree, Node));
+                     if Body_Reached
+                       (Declaration_At (Syn.Source_Of (In_Tree), Node))
+                     then
+                        Discover_Generic_Calls
+                          (In_Tree, Syn.Body_Of (In_Tree, Node));
+                     end if;
                   elsif Syn.Kind (In_Tree, Node) = Syn.Binding then
                      Discover_Generic_Calls
                        (In_Tree, Syn.Value_Of (In_Tree, Node));

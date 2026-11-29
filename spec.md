@@ -41033,7 +41033,8 @@ its providers and, for an erased table, D145's parent conformances.
 symbol, which [1975] makes its linker identity rather than an export.
 Every declaration is still checked, so an unreached declaration's errors
 are still errors, except a target-limited builtin's refusal, which D564
-makes where the call is reached. Reachability can keep too much but never too little, and
+makes where the call is reached, and the body of an imported routine the
+program cannot reach, which D3555 leaves to its own module's compilation. Reachability can keep too much but never too little, and
 kept items are numbered in declaration order, so the output stays a
 function of the sources. Any compilation without a public `main` keeps
 everything.
@@ -41063,6 +41064,82 @@ D1358 roots a firmware image too, in its entry, its handlers, its placed
 declarations, its boot stage and its exported C definitions rather than in
 every routine of the entry module, and lets an erased selection's table be
 one the compilation builds for an `any` construction.
+
+### D3555 — A program checks the bodies of the imported routines it can reach
+
+**The tour said** nothing of when a body is checked, and D296 said every
+declaration is still checked though only what a program reaches is lowered.
+So a program paid for every routine body of every module it imported,
+reached or not: a hello-world over `core/io` imports `hosted/system`, whose
+failure words import every module that declares a library atom, and checked
+118 sources' bodies to call one routine. Checking bodies was the largest
+part of its compile, about three fifths of the checking stage's time and
+two fifths of the whole with the debug `refine`, and each library item
+added to it.
+
+**Chosen:** a compilation that D296 prunes, a program whose entry module
+declares an active public `main` or a firmware image built from its entry,
+checks the body of every routine of its entry module and of every module
+routine it can reach, and leaves the body of an imported routine it cannot
+reach to the compilation of that routine's own module, as D771 leaves a
+generic routine's body to its instances. A compilation that D296 does not
+prune, a check of a module without `main`, checks every body. Everything
+else is checked in every compilation as before: every source is scanned,
+parsed and resolved, so an unreached body's misspelt or missing name is
+still refused, and every module declaration other than a routine's body is
+checked, its types, signatures, constants, bindings, atoms, concepts and
+conformances, so that the rules over the whole program, a conformance
+collision among them, hold as before. A reached call's refusals are made at
+the call, which is in a checked body.
+
+What is reached is found from the resolver's bindings before any body is
+checked, and is never less than what D296 lowers. Its roots are every
+routine of the entry module and every routine or binding D296 roots by a
+link symbol, a C or machine convention, a placement or a word of an
+`assembler.block`'s text; every other module declaration but a
+conformance reaches the routines and bindings it names, as D296's walk of
+it does, and a conformance the bindings it names. A reached
+routine or binding reaches what any resolved reference in its declaration
+names, and makes a type or concept it names used; a used type or concept
+does the same for its own declaration, a type that names another,
+`memory: type = memory_value`, is used with it, being the same type
+(D15), a case's name uses every type of its source, and `core/iter`'s
+concepts are used by every `for`, which names none. A conformance reaches
+its providers once its concept and every type it names are used, which
+every selection that reads its table needs, and a used concept's first
+conformance at once, since an erased call through `any C` whose program
+builds no table of C takes that one as its witness (D1358). A generic routine reached so
+has its body checked for each instance a reached call makes, and an
+instance's body reaches what its template's does. An unreached body is
+neither checked nor scanned for [0940]'s error-set inference, so it adds
+no generic instance and no inferred atom. Lowering refuses, as a compiler
+defect, any routine it reaches whose body was left unchecked. An
+unreached body gives no warnings, as an uninstantiated generic body gives
+none (D251). D1262's trap compares `where` with the `caller` calls
+the checked bodies make, which are every call a running program can make,
+and no longer with those of bodies nothing reaches, so a program that
+traps through `compiler.unreachable(where)` emits fewer comparisons. The library is held to
+its own bodies by the harness case `commands/every library module checks
+whole`, which checks one compilation importing every library module its
+target admits, with no `main`, on every lane of every push, and for rv32
+and xtensa, which have no lane, on the native Linux x86-64 one.
+
+**The alternatives:** giving each module that declares a failure atom the
+words for it beside the atom, so that `core/failure` and
+`hosted/system/failures.ldn` need not import every such module, which
+removes the largest set of unreached modules from the programs that
+import `core/io` but leaves every other unreached body checked and the
+next widely imported module to do the same again; reaching with D296's
+own walk after checking, which needs the checked bodies' selections to
+find which conformance entries are reached and so cannot decide what to
+check; and checking every body as before, which made each library item a
+cost on every program.
+
+**Pinned by** `negative/an-unreached-routine-is-checked-with-its-module`,
+`runtime/an-unreached-routine-is-checked-with-its-module-only`, the harness
+case `commands/every library module checks whole`, and the lowering record
+`compiler/tests/lowering.ir` and the cross-host assembly manifests, which
+it leaves unchanged.
 
 ### D303 — Every routine and datum has its own section, and a static link counts what it reaches
 

@@ -21751,7 +21751,7 @@ item 212 ROUTINE new result struct signature 179 params 1 slots 5 blocks 1 value
     6 STORE slot 5 <- 5
     7 COPY_ARRAY from address slot 4 to address slot 5
     8 LEAVE
-item 213 ROUTINE require result none signature 180 params 2 slots 2 blocks 99 values 284
+item 213 ROUTINE require result none signature 180 params 2 slots 2 blocks 21 values 53
   slot 1 holds bool param 1
   slot 2 where aggregate fields u32 u32 u32 param 2
   block 1 scope 3283 BLOCK length 3
@@ -21761,7 +21761,7 @@ item 213 ROUTINE require result none signature 180 params 2 slots 2 blocks 99 va
   block 2 scope 3284 BLOCK length 1
     4 JUMP target 4
   block 3 scope 3283 BLOCK length 1
-    283 JUMP target 99
+    52 JUMP target 21
   block 4 scope 3284 BLOCK length 4
     5 LOAD_FIELD u32 slot 2 field 1
     6 NUMBER u32 6
@@ -21781,14 +21781,14 @@ item 213 ROUTINE require result none signature 180 params 2 slots 2 blocks 99 va
     17 HALT
   block 8 scope 3284 BLOCK length 4
     19 LOAD_FIELD u32 slot 2 field 1
-    20 NUMBER u32 109
+    20 NUMBER u32 110
     21 EQUAL_TO bool <- 19 20
     22 BRANCH target 10 alternative 13 <- 21
   block 9 scope 3284 BLOCK length 1
     18 HALT
   block 10 scope 3284 BLOCK length 4
     23 LOAD_FIELD u32 slot 2 field 2
-    24 NUMBER u32 27
+    24 NUMBER u32 171
     25 EQUAL_TO bool <- 23 24
     26 BRANCH target 11 alternative 14 <- 25
   block 11 scope 3284 BLOCK length 4
@@ -21798,14 +21798,11 @@ item 213 ROUTINE require result none signature 180 params 2 slots 2 blocks 99 va
     30 BRANCH target 12 alternative 14 <- 29
   block 12 scope 3284 BLOCK length 1
     31 HALT
-  block 13 scope 3284 BLOCK length 4
-    60 LOAD_FIELD u32 slot 2 field 1
-    61 NUMBER u32 110
-    62 EQUAL_TO bool <- 60 61
-    63 BRANCH target 24 alternative 27 <- 62
+  block 13 scope 3284 BLOCK length 1
+    50 HALT
   block 14 scope 3284 BLOCK length 4
     32 LOAD_FIELD u32 slot 2 field 2
-    33 NUMBER u32 28
+    33 NUMBER u32 225
     34 EQUAL_TO bool <- 32 33
     35 BRANCH target 15 alternative 17 <- 34
   block 15 scope 3284 BLOCK length 4
@@ -21817,7 +21814,7 @@ item 213 ROUTINE require result none signature 180 params 2 slots 2 blocks 99 va
     40 HALT
   block 17 scope 3284 BLOCK length 4
     41 LOAD_FIELD u32 slot 2 field 2
-    42 NUMBER u32 29
+    42 NUMBER u32 272
     43 EQUAL_TO bool <- 41 42
     44 BRANCH target 18 alternative 20 <- 43
   block 18 scope 3284 BLOCK length 4
@@ -21827,316 +21824,10 @@ item 213 ROUTINE require result none signature 180 params 2 slots 2 blocks 99 va
     48 BRANCH target 19 alternative 20 <- 47
   block 19 scope 3284 BLOCK length 1
     49 HALT
-  block 20 scope 3284 BLOCK length 4
-    50 LOAD_FIELD u32 slot 2 field 2
-    51 NUMBER u32 31
-    52 EQUAL_TO bool <- 50 51
-    53 BRANCH target 21 alternative 23 <- 52
-  block 21 scope 3284 BLOCK length 4
-    54 LOAD_FIELD u32 slot 2 field 3
-    55 NUMBER u32 5
-    56 EQUAL_TO bool <- 54 55
-    57 BRANCH target 22 alternative 23 <- 56
-  block 22 scope 3284 BLOCK length 1
-    58 HALT
-  block 23 scope 3284 BLOCK length 1
-    59 HALT
-  block 24 scope 3284 BLOCK length 4
-    64 LOAD_FIELD u32 slot 2 field 2
-    65 NUMBER u32 64
-    66 EQUAL_TO bool <- 64 65
-    67 BRANCH target 25 alternative 28 <- 66
-  block 25 scope 3284 BLOCK length 4
-    68 LOAD_FIELD u32 slot 2 field 3
-    69 NUMBER u32 5
-    70 EQUAL_TO bool <- 68 69
-    71 BRANCH target 26 alternative 28 <- 70
-  block 26 scope 3284 BLOCK length 1
-    72 HALT
-  block 27 scope 3284 BLOCK length 4
-    173 LOAD_FIELD u32 slot 2 field 1
-    174 NUMBER u32 111
-    175 EQUAL_TO bool <- 173 174
-    176 BRANCH target 62 alternative 65 <- 175
-  block 28 scope 3284 BLOCK length 4
-    73 LOAD_FIELD u32 slot 2 field 2
-    74 NUMBER u32 82
-    75 EQUAL_TO bool <- 73 74
-    76 BRANCH target 29 alternative 31 <- 75
-  block 29 scope 3284 BLOCK length 4
-    77 LOAD_FIELD u32 slot 2 field 3
-    78 NUMBER u32 5
-    79 EQUAL_TO bool <- 77 78
-    80 BRANCH target 30 alternative 31 <- 79
-  block 30 scope 3284 BLOCK length 1
-    81 HALT
-  block 31 scope 3284 BLOCK length 4
-    82 LOAD_FIELD u32 slot 2 field 2
-    83 NUMBER u32 110
-    84 EQUAL_TO bool <- 82 83
-    85 BRANCH target 32 alternative 34 <- 84
-  block 32 scope 3284 BLOCK length 4
-    86 LOAD_FIELD u32 slot 2 field 3
-    87 NUMBER u32 5
-    88 EQUAL_TO bool <- 86 87
-    89 BRANCH target 33 alternative 34 <- 88
-  block 33 scope 3284 BLOCK length 1
-    90 HALT
-  block 34 scope 3284 BLOCK length 4
-    91 LOAD_FIELD u32 slot 2 field 2
-    92 NUMBER u32 129
-    93 EQUAL_TO bool <- 91 92
-    94 BRANCH target 35 alternative 37 <- 93
-  block 35 scope 3284 BLOCK length 4
-    95 LOAD_FIELD u32 slot 2 field 3
-    96 NUMBER u32 5
-    97 EQUAL_TO bool <- 95 96
-    98 BRANCH target 36 alternative 37 <- 97
-  block 36 scope 3284 BLOCK length 1
-    99 HALT
-  block 37 scope 3284 BLOCK length 4
-    100 LOAD_FIELD u32 slot 2 field 2
-    101 NUMBER u32 152
-    102 EQUAL_TO bool <- 100 101
-    103 BRANCH target 38 alternative 40 <- 102
-  block 38 scope 3284 BLOCK length 4
-    104 LOAD_FIELD u32 slot 2 field 3
-    105 NUMBER u32 5
-    106 EQUAL_TO bool <- 104 105
-    107 BRANCH target 39 alternative 40 <- 106
-  block 39 scope 3284 BLOCK length 1
-    108 HALT
-  block 40 scope 3284 BLOCK length 4
-    109 LOAD_FIELD u32 slot 2 field 2
-    110 NUMBER u32 171
-    111 EQUAL_TO bool <- 109 110
-    112 BRANCH target 41 alternative 43 <- 111
-  block 41 scope 3284 BLOCK length 4
-    113 LOAD_FIELD u32 slot 2 field 3
-    114 NUMBER u32 5
-    115 EQUAL_TO bool <- 113 114
-    116 BRANCH target 42 alternative 43 <- 115
-  block 42 scope 3284 BLOCK length 1
-    117 HALT
-  block 43 scope 3284 BLOCK length 4
-    118 LOAD_FIELD u32 slot 2 field 2
-    119 NUMBER u32 187
-    120 EQUAL_TO bool <- 118 119
-    121 BRANCH target 44 alternative 46 <- 120
-  block 44 scope 3284 BLOCK length 4
-    122 LOAD_FIELD u32 slot 2 field 3
-    123 NUMBER u32 5
-    124 EQUAL_TO bool <- 122 123
-    125 BRANCH target 45 alternative 46 <- 124
-  block 45 scope 3284 BLOCK length 1
-    126 HALT
-  block 46 scope 3284 BLOCK length 4
-    127 LOAD_FIELD u32 slot 2 field 2
-    128 NUMBER u32 203
-    129 EQUAL_TO bool <- 127 128
-    130 BRANCH target 47 alternative 49 <- 129
-  block 47 scope 3284 BLOCK length 4
-    131 LOAD_FIELD u32 slot 2 field 3
-    132 NUMBER u32 5
-    133 EQUAL_TO bool <- 131 132
-    134 BRANCH target 48 alternative 49 <- 133
-  block 48 scope 3284 BLOCK length 1
-    135 HALT
-  block 49 scope 3284 BLOCK length 4
-    136 LOAD_FIELD u32 slot 2 field 2
-    137 NUMBER u32 225
-    138 EQUAL_TO bool <- 136 137
-    139 BRANCH target 50 alternative 52 <- 138
-  block 50 scope 3284 BLOCK length 4
-    140 LOAD_FIELD u32 slot 2 field 3
-    141 NUMBER u32 5
-    142 EQUAL_TO bool <- 140 141
-    143 BRANCH target 51 alternative 52 <- 142
-  block 51 scope 3284 BLOCK length 1
-    144 HALT
-  block 52 scope 3284 BLOCK length 4
-    145 LOAD_FIELD u32 slot 2 field 2
-    146 NUMBER u32 250
-    147 EQUAL_TO bool <- 145 146
-    148 BRANCH target 53 alternative 55 <- 147
-  block 53 scope 3284 BLOCK length 4
-    149 LOAD_FIELD u32 slot 2 field 3
-    150 NUMBER u32 5
-    151 EQUAL_TO bool <- 149 150
-    152 BRANCH target 54 alternative 55 <- 151
-  block 54 scope 3284 BLOCK length 1
-    153 HALT
-  block 55 scope 3284 BLOCK length 4
-    154 LOAD_FIELD u32 slot 2 field 2
-    155 NUMBER u32 272
-    156 EQUAL_TO bool <- 154 155
-    157 BRANCH target 56 alternative 58 <- 156
-  block 56 scope 3284 BLOCK length 4
-    158 LOAD_FIELD u32 slot 2 field 3
-    159 NUMBER u32 5
-    160 EQUAL_TO bool <- 158 159
-    161 BRANCH target 57 alternative 58 <- 160
-  block 57 scope 3284 BLOCK length 1
-    162 HALT
-  block 58 scope 3284 BLOCK length 4
-    163 LOAD_FIELD u32 slot 2 field 2
-    164 NUMBER u32 292
-    165 EQUAL_TO bool <- 163 164
-    166 BRANCH target 59 alternative 61 <- 165
-  block 59 scope 3284 BLOCK length 4
-    167 LOAD_FIELD u32 slot 2 field 3
-    168 NUMBER u32 5
-    169 EQUAL_TO bool <- 167 168
-    170 BRANCH target 60 alternative 61 <- 169
-  block 60 scope 3284 BLOCK length 1
-    171 HALT
-  block 61 scope 3284 BLOCK length 1
-    172 HALT
-  block 62 scope 3284 BLOCK length 4
-    177 LOAD_FIELD u32 slot 2 field 2
-    178 NUMBER u32 35
-    179 EQUAL_TO bool <- 177 178
-    180 BRANCH target 63 alternative 66 <- 179
-  block 63 scope 3284 BLOCK length 4
-    181 LOAD_FIELD u32 slot 2 field 3
-    182 NUMBER u32 5
-    183 EQUAL_TO bool <- 181 182
-    184 BRANCH target 64 alternative 66 <- 183
-  block 64 scope 3284 BLOCK length 1
-    185 HALT
-  block 65 scope 3284 BLOCK length 4
-    232 LOAD_FIELD u32 slot 2 field 1
-    233 NUMBER u32 112
-    234 EQUAL_TO bool <- 232 233
-    235 BRANCH target 82 alternative 85 <- 234
-  block 66 scope 3284 BLOCK length 4
-    186 LOAD_FIELD u32 slot 2 field 2
-    187 NUMBER u32 43
-    188 EQUAL_TO bool <- 186 187
-    189 BRANCH target 67 alternative 69 <- 188
-  block 67 scope 3284 BLOCK length 4
-    190 LOAD_FIELD u32 slot 2 field 3
-    191 NUMBER u32 5
-    192 EQUAL_TO bool <- 190 191
-    193 BRANCH target 68 alternative 69 <- 192
-  block 68 scope 3284 BLOCK length 1
-    194 HALT
-  block 69 scope 3284 BLOCK length 4
-    195 LOAD_FIELD u32 slot 2 field 2
-    196 NUMBER u32 327
-    197 EQUAL_TO bool <- 195 196
-    198 BRANCH target 70 alternative 72 <- 197
-  block 70 scope 3284 BLOCK length 4
-    199 LOAD_FIELD u32 slot 2 field 3
-    200 NUMBER u32 5
-    201 EQUAL_TO bool <- 199 200
-    202 BRANCH target 71 alternative 72 <- 201
-  block 71 scope 3284 BLOCK length 1
-    203 HALT
-  block 72 scope 3284 BLOCK length 4
-    204 LOAD_FIELD u32 slot 2 field 2
-    205 NUMBER u32 328
-    206 EQUAL_TO bool <- 204 205
-    207 BRANCH target 73 alternative 75 <- 206
-  block 73 scope 3284 BLOCK length 4
-    208 LOAD_FIELD u32 slot 2 field 3
-    209 NUMBER u32 5
-    210 EQUAL_TO bool <- 208 209
-    211 BRANCH target 74 alternative 75 <- 210
-  block 74 scope 3284 BLOCK length 1
-    212 HALT
-  block 75 scope 3284 BLOCK length 4
-    213 LOAD_FIELD u32 slot 2 field 2
-    214 NUMBER u32 361
-    215 EQUAL_TO bool <- 213 214
-    216 BRANCH target 76 alternative 78 <- 215
-  block 76 scope 3284 BLOCK length 4
-    217 LOAD_FIELD u32 slot 2 field 3
-    218 NUMBER u32 9
-    219 EQUAL_TO bool <- 217 218
-    220 BRANCH target 77 alternative 78 <- 219
-  block 77 scope 3284 BLOCK length 1
-    221 HALT
-  block 78 scope 3284 BLOCK length 4
-    222 LOAD_FIELD u32 slot 2 field 2
-    223 NUMBER u32 373
-    224 EQUAL_TO bool <- 222 223
-    225 BRANCH target 79 alternative 81 <- 224
-  block 79 scope 3284 BLOCK length 4
-    226 LOAD_FIELD u32 slot 2 field 3
-    227 NUMBER u32 5
-    228 EQUAL_TO bool <- 226 227
-    229 BRANCH target 80 alternative 81 <- 228
-  block 80 scope 3284 BLOCK length 1
-    230 HALT
-  block 81 scope 3284 BLOCK length 1
-    231 HALT
-  block 82 scope 3284 BLOCK length 4
-    236 LOAD_FIELD u32 slot 2 field 2
-    237 NUMBER u32 55
-    238 EQUAL_TO bool <- 236 237
-    239 BRANCH target 83 alternative 86 <- 238
-  block 83 scope 3284 BLOCK length 4
-    240 LOAD_FIELD u32 slot 2 field 3
-    241 NUMBER u32 5
-    242 EQUAL_TO bool <- 240 241
-    243 BRANCH target 84 alternative 86 <- 242
-  block 84 scope 3284 BLOCK length 1
-    244 HALT
-  block 85 scope 3284 BLOCK length 1
-    281 HALT
-  block 86 scope 3284 BLOCK length 4
-    245 LOAD_FIELD u32 slot 2 field 2
-    246 NUMBER u32 56
-    247 EQUAL_TO bool <- 245 246
-    248 BRANCH target 87 alternative 89 <- 247
-  block 87 scope 3284 BLOCK length 4
-    249 LOAD_FIELD u32 slot 2 field 3
-    250 NUMBER u32 5
-    251 EQUAL_TO bool <- 249 250
-    252 BRANCH target 88 alternative 89 <- 251
-  block 88 scope 3284 BLOCK length 1
-    253 HALT
-  block 89 scope 3284 BLOCK length 4
-    254 LOAD_FIELD u32 slot 2 field 2
-    255 NUMBER u32 89
-    256 EQUAL_TO bool <- 254 255
-    257 BRANCH target 90 alternative 92 <- 256
-  block 90 scope 3284 BLOCK length 4
-    258 LOAD_FIELD u32 slot 2 field 3
-    259 NUMBER u32 5
-    260 EQUAL_TO bool <- 258 259
-    261 BRANCH target 91 alternative 92 <- 260
-  block 91 scope 3284 BLOCK length 1
-    262 HALT
-  block 92 scope 3284 BLOCK length 4
-    263 LOAD_FIELD u32 slot 2 field 2
-    264 NUMBER u32 121
-    265 EQUAL_TO bool <- 263 264
-    266 BRANCH target 93 alternative 95 <- 265
-  block 93 scope 3284 BLOCK length 4
-    267 LOAD_FIELD u32 slot 2 field 3
-    268 NUMBER u32 5
-    269 EQUAL_TO bool <- 267 268
-    270 BRANCH target 94 alternative 95 <- 269
-  block 94 scope 3284 BLOCK length 1
-    271 HALT
-  block 95 scope 3284 BLOCK length 4
-    272 LOAD_FIELD u32 slot 2 field 2
-    273 NUMBER u32 159
-    274 EQUAL_TO bool <- 272 273
-    275 BRANCH target 96 alternative 98 <- 274
-  block 96 scope 3284 BLOCK length 4
-    276 LOAD_FIELD u32 slot 2 field 3
-    277 NUMBER u32 5
-    278 EQUAL_TO bool <- 276 277
-    279 BRANCH target 97 alternative 98 <- 278
-  block 97 scope 3284 BLOCK length 1
-    280 HALT
-  block 98 scope 3284 BLOCK length 1
-    282 HALT
-  block 99 scope 3283 BLOCK length 1
-    284 LEAVE
+  block 20 scope 3284 BLOCK length 1
+    51 HALT
+  block 21 scope 3283 BLOCK length 1
+    53 LEAVE
 item 214 ROUTINE less_u32 result bool signature 181 params 2 slots 4 blocks 1 values 8
   slot 1 left u32 param 1
   slot 2 right u32 param 2

@@ -5357,7 +5357,7 @@ runs; SR-2333's and SR-2235's completions, each with a `test_*.py` case.
 
 ### R22.52 — Checking only what a program reaches
 
-Status: active
+Status: complete
 Depends on: none
 
 Checking a small program costs what its imports declare, whether it
@@ -5406,6 +5406,35 @@ lands it against batch 6's; a negative fixture whose error lies in an
 unreached routine of an imported module, refused when that module is
 compiled itself and not when a program that does not reach it is; and
 no change to the emitted corpora.
+
+Done: a program checks the body of every routine of its entry module and
+of every imported routine it can reach, and leaves the rest to its own
+module's compilation, which, like any compilation without `main`, checks
+every body (D3555, amending D296). Profiled with `perf`, body checking
+was the largest part, two fifths of a hello-world's whole run and three
+fifths of its checking stage; what is reached is found from the
+resolver's bindings before checking, a conformance's providers once its
+concept and types are used, and lowering refuses as a compiler defect any
+reached routine left unchecked, which the build-modes comparison found
+twice before the rule took aliases and D1358's witnesses. Over the item's
+base, median of five on the build host with the debug `refine`, in
+processor seconds, `runtime/failure-words-of-one-atom` checks in 1.94
+against 3.70, `runtime/first-program` in 1.94 against 3.68,
+`runtime/example-failure-words` in 2.29 against 3.79 and
+`runtime/library-shared-math` in 1.76 against 1.82; the release `refine`
+takes 0.24 against 0.36. Peak memory moves by under 2%, since parsing and
+resolving every source sets it. The build-modes comparison of every
+request took 17 minutes against the base's 22 on that host.
+`negative/an-unreached-routine-is-checked-with-its-module` and
+`runtime/an-unreached-routine-is-checked-with-its-module-only` pin the
+refusal, and `commands/every library module checks whole` checks every
+library body on each lane's target and on rv32 and both Xtensa levels.
+The emission manifests of the base and the item over every target agree
+but for `positive/from-c`, whose D1262 trap no longer compares calls in
+bodies nothing reaches; Q-562 asks whether that may stand, its default
+taken. `check.py` holds `hosted/system/failures.ldn`'s arms to
+`failure.reason`, which `SR-2380` asked. The build-modes jobs' minutes
+against batch 6's are the gate's to report.
 
 ### R22.60 — Regular expressions
 

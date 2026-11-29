@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D3555 a program checks the bodies of the imported routines it reaches, so one importing a module whose unreached routine is wrong is accepted and runs, while the module refuses it when compiled itself
+program: main.ldn
+root: root
+status: 42
+constructs: 1410
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
