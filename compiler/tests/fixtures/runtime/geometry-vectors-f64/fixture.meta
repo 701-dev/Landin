@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/geometry's vectors at f64 over random vectors: Lagrange's identity, the cross product perpendicular to both factors and its plane form the z of the space one, normalized lengths 1 at every size, interpolation's end points exact and a zero vector refused, each within its bound in units of epsilon
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64, cortex-m0
+constructs: 0170, 0290

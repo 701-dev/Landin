@@ -1,0 +1,67 @@
+import core/geometry
+
+--  A few of core/geometry's results that are exact at f32, whose image
+--  fits Cortex-M0's flash at every profile: a cross product, a dot
+--  product and a length; a 3×3 inverse and a determinant; the quarter
+--  turn about z as a quaternion's matrix, taking x to y; the rotation of
+--  a vector by it; a rigid transform and its inverse; the identity's
+--  quaternion from its matrix; and a zero vector and a singular matrix
+--  refused.
+exercise: () -> (ok: bool) =
+    ok = false
+    x: geometry.vector3(f32) = (x: 1.0, y: 0.0, z: 0.0)
+    y: geometry.vector3(f32) = (x: 0.0, y: 1.0, z: 0.0)
+    z := geometry.cross(x, y)
+    return when z.x <> 0.0 or z.y <> 0.0 or z.z <> 1.0
+    v: geometry.vector3(f32) = (x: 2.0, y: 3.0, z: 6.0)
+    return when geometry.dot3(v, v) <> 49.0 or geometry.length3(v) <> 7.0
+    m: geometry.matrix3(f32) = (x_axis: (x: 2.0, y: 0.0, z: 0.0),
+                                y_axis: (x: 0.0, y: 4.0, z: 0.0),
+                                z_axis: (x: 1.0, y: 0.0, z: 8.0))
+    return when geometry.determinant3(m) <> 64.0
+    inverse := geometry.inverse3(m) else begin
+        return
+    end
+    return when inverse.x_axis.x <> 0.5 or inverse.y_axis.y <> 0.25 or inverse.z_axis.z <> 0.125
+      or inverse.z_axis.x <> -0.0625
+    --  A quarter turn about z is (√½, 0, 0, √½); `matrix_from_quaternion`
+    --  scales by 2 / |q|², so (1, 0, 0, 1) gives the same matrix exactly.
+    quarter: geometry.quaternion(f32) = (w: 1.0, x: 0.0, y: 0.0, z: 1.0)
+    turn := geometry.matrix_from_quaternion(quarter)
+    image := geometry.multiply_vector3(turn, x)
+    return when image.x <> 0.0 or image.y <> 1.0 or image.z <> 0.0
+    back := geometry.quaternion_from_matrix(geometry.identity3(item: f32))
+    return when back.w <> 1.0 or back.x <> 0.0 or back.y <> 0.0 or back.z <> 0.0
+    half: geometry.quaternion(f32) = (w: 0.0, x: 1.0, y: 0.0, z: 0.0)
+    flipped := geometry.rotate(half, y)
+    return when flipped.x <> 0.0 or flipped.y <> -1.0 or flipped.z <> 0.0
+    t: geometry.rigid(f32) = (rotation: half, translation: v)
+    moved := geometry.apply_rigid(t, y)
+    return when moved.x <> 2.0 or moved.y <> 2.0 or moved.z <> 6.0
+    undone := geometry.apply_rigid(geometry.invert_rigid(t), moved)
+    return when undone.x <> 0.0 or undone.y <> 1.0 or undone.z <> 0.0
+    nothing: geometry.vector3(f32) = (x: 0.0, y: 0.0, z: 0.0)
+    unit := geometry.normalize3(nothing) else (problem)
+        ok = problem == geometry.zero_length and singular_refused()
+        return
+    end
+    _ = unit
+end exercise
+
+singular_refused: () -> (yes: bool) =
+    yes = false
+    flat: geometry.matrix2(f32) = (x_axis: (x: 1.0, y: 2.0), y_axis: (x: 3.0, y: 6.0))
+    inverse := geometry.inverse2(flat) else (problem)
+        yes = problem == geometry.singular
+        return
+    end
+    _ = inverse
+end singular_refused
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := exercise()
+    if ok then
+        code = 42
+    end if
+end main

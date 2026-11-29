@@ -1,0 +1,257 @@
+--  Vectors and matrices of two, three and four elements as plain values,
+--  rotations as matrices, quaternions and an axis and angle, rigid and
+--  affine transforms and a perspective projection: what graphics,
+--  robotics and a firmware program fusing an inertial sensor's readings
+--  reach for.  Every value is a struct the caller holds, so nothing here
+--  allocates, and every routine is generic over `math.floating`, which
+--  f32 and f64 meet, so one name serves both widths.
+--
+--  Landin has no overloading, so a routine's name says the size it works
+--  on: `add3` adds two `vector3`s, `multiply_matrices4` multiplies two
+--  `matrix4`s.  A matrix is a struct of its columns, each the image of
+--  one axis, `x_axis`, `y_axis`, `z_axis` and `w_axis`, so `m.y_axis.x`
+--  is the entry in the first row and second column.  Vectors are columns
+--  and are multiplied on the right: `multiply_vector3(m, v)` is m·v.
+--
+--  The arithmetic is IEEE's in the routines' own width, rounded to
+--  nearest, with no rescaling against overflow: a length or a
+--  determinant overflows where its intermediate squares or products do.
+--  Each routine states its error as a multiple of ε, the width's
+--  distance from 1 to the next value up, times the magnitude it is
+--  relative to.  For a sum of a fixed number of products the bound is
+--  the classical one of its roundings; for the rest it is the bound an
+--  identity is held to by the `geometry-*` runtime fixtures, on every
+--  target, which is the worst of a million random inputs on the host and
+--  a quarter more (scripts/geometry_measure.py).  The routines use only
+--  IEEE arithmetic and `core/math`, so every target computes the same
+--  bits.  Nothing here is ported: each routine is written from the
+--  mathematics, and those whose accuracy needs care from the methods
+--  their comments name.
+import core/math
+
+--- A vector of two elements, `(x, y)`: `geometry.vector2(f32)`.  A struct
+--- literal makes one: `v: geometry.vector2(f32) = (x: 1.0, y: 2.0)`.
+public vector2: type (item: type is math.floating) = struct
+    x: item
+    y: item
+end vector2
+
+--- A vector of three elements, `(x, y, z)`: a point, a direction, a
+--- velocity or an axis.
+public vector3: type (item: type is math.floating) = struct
+    x: item
+    y: item
+    z: item
+end vector3
+
+--- A vector of four elements, `(x, y, z, w)`: a point in homogeneous
+--- coordinates, `w` 1 for a point and 0 for a direction, or a colour.
+public vector4: type (item: type is math.floating) = struct
+    x: item
+    y: item
+    z: item
+    w: item
+end vector4
+
+--- A vector of length zero has no direction: `normalize2`, `normalize3`,
+--- `normalize4`, `normalize_quaternion` and `rotation_between` fail with
+--- this rather than divide by zero.
+public zero_length: atom
+
+--- `a + b`, each element rounded once.
+public add2: (item: type is math.floating, a: vector2(item), b: vector2(item))
+             -> (result: vector2(item)) =
+    result = (x: a.x + b.x, y: a.y + b.y)
+end add2
+
+--- `a + b`, each element rounded once.
+public add3: (item: type is math.floating, a: vector3(item), b: vector3(item))
+             -> (result: vector3(item)) =
+    result = (x: a.x + b.x, y: a.y + b.y, z: a.z + b.z)
+end add3
+
+--- `a + b`, each element rounded once.
+public add4: (item: type is math.floating, a: vector4(item), b: vector4(item))
+             -> (result: vector4(item)) =
+    result = (x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, w: a.w + b.w)
+end add4
+
+--- `a - b`, each element rounded once.
+public subtract2: (item: type is math.floating, a: vector2(item), b: vector2(item))
+                  -> (result: vector2(item)) =
+    result = (x: a.x - b.x, y: a.y - b.y)
+end subtract2
+
+--- `a - b`, each element rounded once.
+public subtract3: (item: type is math.floating, a: vector3(item), b: vector3(item))
+                  -> (result: vector3(item)) =
+    result = (x: a.x - b.x, y: a.y - b.y, z: a.z - b.z)
+end subtract3
+
+--- `a - b`, each element rounded once.
+public subtract4: (item: type is math.floating, a: vector4(item), b: vector4(item))
+                  -> (result: vector4(item)) =
+    result = (x: a.x - b.x, y: a.y - b.y, z: a.z - b.z, w: a.w - b.w)
+end subtract4
+
+--- `-v`: every element's sign flipped.  Exact.
+public negate2: (item: type is math.floating, v: vector2(item))
+                -> (result: vector2(item)) =
+    result = (x: -v.x, y: -v.y)
+end negate2
+
+--- `-v`: every element's sign flipped.  Exact.
+public negate3: (item: type is math.floating, v: vector3(item))
+                -> (result: vector3(item)) =
+    result = (x: -v.x, y: -v.y, z: -v.z)
+end negate3
+
+--- `-v`: every element's sign flipped.  Exact.
+public negate4: (item: type is math.floating, v: vector4(item))
+                -> (result: vector4(item)) =
+    result = (x: -v.x, y: -v.y, z: -v.z, w: -v.w)
+end negate4
+
+--- `factor · v`, each element rounded once.
+public scale2: (item: type is math.floating, v: vector2(item), factor: item)
+               -> (result: vector2(item)) =
+    result = (x: factor * v.x, y: factor * v.y)
+end scale2
+
+--- `factor · v`, each element rounded once.
+public scale3: (item: type is math.floating, v: vector3(item), factor: item)
+               -> (result: vector3(item)) =
+    result = (x: factor * v.x, y: factor * v.y, z: factor * v.z)
+end scale3
+
+--- `factor · v`, each element rounded once.
+public scale4: (item: type is math.floating, v: vector4(item), factor: item)
+               -> (result: vector4(item)) =
+    result = (x: factor * v.x, y: factor * v.y, z: factor * v.z, w: factor * v.w)
+end scale4
+
+--- The dot product `a · b`, within 1.5ε·|a|·|b| of the exact value.
+public dot2: (item: type is math.floating, a: vector2(item), b: vector2(item))
+             -> (result: item) =
+    result = a.x * b.x + a.y * b.y
+end dot2
+
+--- The dot product `a · b`, within 2ε·|a|·|b| of the exact value.
+public dot3: (item: type is math.floating, a: vector3(item), b: vector3(item))
+             -> (result: item) =
+    result = a.x * b.x + a.y * b.y + a.z * b.z
+end dot3
+
+--- The dot product `a · b`, within 2.5ε·|a|·|b| of the exact value.
+public dot4: (item: type is math.floating, a: vector4(item), b: vector4(item))
+             -> (result: item) =
+    result = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+end dot4
+
+--- The Euclidean length `|v|`, the square root of `dot2(v, v)`, within
+--- 1.5ε of it relatively.  It overflows where the sum of squares does,
+--- past about 1.3e154 at f64 and 1.8e19 at f32.
+public length2: (item: type is math.floating, v: vector2(item)) -> (result: item) =
+    result = math.sqrt(dot2(v, v))
+end length2
+
+--- The Euclidean length `|v|`, the square root of `dot3(v, v)`, within
+--- 1.5ε of it relatively, with `length2`'s range.
+public length3: (item: type is math.floating, v: vector3(item)) -> (result: item) =
+    result = math.sqrt(dot3(v, v))
+end length3
+
+--- The Euclidean length `|v|`, the square root of `dot4(v, v)`, within
+--- 2ε of it relatively, with `length2`'s range.
+public length4: (item: type is math.floating, v: vector4(item)) -> (result: item) =
+    result = math.sqrt(dot4(v, v))
+end length4
+
+--- The distance `|a - b|` between two points.
+public distance2: (item: type is math.floating, a: vector2(item), b: vector2(item))
+                  -> (result: item) =
+    result = length2(subtract2(a, b))
+end distance2
+
+--- The distance `|a - b|` between two points.
+public distance3: (item: type is math.floating, a: vector3(item), b: vector3(item))
+                  -> (result: item) =
+    result = length3(subtract3(a, b))
+end distance3
+
+--- The distance `|a - b|` between two points.
+public distance4: (item: type is math.floating, a: vector4(item), b: vector4(item))
+                  -> (result: item) =
+    result = length4(subtract4(a, b))
+end distance4
+
+--- `v / |v|`, the vector of length 1 in `v`'s direction, its length
+--- within 2ε of 1, or `zero_length` when `|v|` is zero.
+public normalize2: (item: type is math.floating, v: vector2(item))
+                   -> (result: vector2(item)) ! zero_length =
+    size := length2(v)
+    fail zero_length when size == item(0)
+    result = (x: v.x / size, y: v.y / size)
+end normalize2
+
+--- `v / |v|`, the vector of length 1 in `v`'s direction, its length
+--- within 2ε of 1, or `zero_length` when `|v|` is zero.
+public normalize3: (item: type is math.floating, v: vector3(item))
+                   -> (result: vector3(item)) ! zero_length =
+    size := length3(v)
+    fail zero_length when size == item(0)
+    result = (x: v.x / size, y: v.y / size, z: v.z / size)
+end normalize3
+
+--- `v / |v|`, the vector of length 1 in `v`'s direction, its length
+--- within 2ε of 1, or `zero_length` when `|v|` is zero.
+public normalize4: (item: type is math.floating, v: vector4(item))
+                   -> (result: vector4(item)) ! zero_length =
+    size := length4(v)
+    fail zero_length when size == item(0)
+    result = (x: v.x / size, y: v.y / size, z: v.z / size, w: v.w / size)
+end normalize4
+
+--  `(1 - t)·a + t·b`, which is `a` at t = 0 and `b` at t = 1 exactly.
+mix: (item: type is math.floating, a: item, b: item, t: item) -> (result: item) =
+    result = (item(1) - t) * a + t * b
+end mix
+
+--- The point `t` of the way from `a` to `b`, `(1 - t)·a + t·b`: `a`
+--- exactly at t = 0 and `b` exactly at t = 1.
+public lerp2: (item: type is math.floating, a: vector2(item), b: vector2(item), t: item)
+              -> (result: vector2(item)) =
+    result = (x: mix(a.x, b.x, t), y: mix(a.y, b.y, t))
+end lerp2
+
+--- The point `t` of the way from `a` to `b`, as `lerp2` gives it.
+public lerp3: (item: type is math.floating, a: vector3(item), b: vector3(item), t: item)
+              -> (result: vector3(item)) =
+    result = (x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), z: mix(a.z, b.z, t))
+end lerp3
+
+--- The point `t` of the way from `a` to `b`, as `lerp2` gives it.
+public lerp4: (item: type is math.floating, a: vector4(item), b: vector4(item), t: item)
+              -> (result: vector4(item)) =
+    result = (x: mix(a.x, b.x, t), y: mix(a.y, b.y, t),
+              z: mix(a.z, b.z, t), w: mix(a.w, b.w, t))
+end lerp4
+
+--- The cross product `a × b`, perpendicular to both, of length
+--- `|a|·|b|·sin θ`, each element within 1.5ε·|a|·|b| of the exact one;
+--- right-handed: `x × y` is `z`.  `|a × b|² + (a · b)²` is `|a|²·|b|²`
+--- within 5ε·|a|²·|b|², and `(a × b) · a` is 0 within 1.5ε·|a|²·|b|.
+public cross: (item: type is math.floating, a: vector3(item), b: vector3(item))
+              -> (result: vector3(item)) =
+    result = (x: a.y * b.z - a.z * b.y,
+              y: a.z * b.x - a.x * b.z,
+              z: a.x * b.y - a.y * b.x)
+end cross
+
+--- The plane's cross product `a.x·b.y - a.y·b.x`, the `z` of `a × b`
+--- with both in the plane z = 0: positive when `b` lies anticlockwise
+--- of `a`, within 1.5ε·|a|·|b| of the exact value.
+public cross2: (item: type is math.floating, a: vector2(item), b: vector2(item))
+               -> (result: item) =
+    result = a.x * b.y - a.y * b.x
+end cross2

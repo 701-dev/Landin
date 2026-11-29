@@ -1,0 +1,293 @@
+import core/geometry
+import core/math
+
+--  The identities of core/geometry's matrices at f64, over
+--  random matrices with entries in [-1, 1): the determinant of a product
+--  is the product of the determinants, counted against the power of the
+--  factors' Frobenius norms that bounds them; a matrix times its inverse
+--  is the identity, for matrices made strictly diagonally dominant by
+--  adding five times the identity, and the inverse's inverse is the
+--  matrix; the
+--  transpose of a product is the product of the transposes in reverse,
+--  exactly; and a matrix whose column is the sum of two others is
+--  singular.
+
+fixed if compiler.os == freestanding then
+    count: usize = 150
+else
+    count: usize = 20000
+end if
+
+--  The identities, by number.
+determinant_product_2: usize = 0
+determinant_product_3: usize = 1
+determinant_product_4: usize = 2
+inverse_2: usize = 3
+inverse_3: usize = 4
+inverse_4: usize = 5
+inverse_inverse_3: usize = 6
+inverse_inverse_4: usize = 7
+identities: usize = 8
+
+--  The bound of each, in its unit: the worst of a million cases on
+--  the host, from scripts/geometry_measure.py, and a quarter more.
+bounds: [8]f64 = [1.0, 0.25, 0.05, 2.5, 4.0, 5.0, 6.5, 10.0]
+
+--  The worst residual of each identity so far, in its unit; a NaN
+--  residual is counted as infinitely bad.
+mut worst: [8]f64 = zeroed
+mut exact_failures: usize = 0
+
+note: (item: type is math.floating, which: usize, residual: item, unit: item) -> none =
+    ratio := residual / unit
+    mut wide := f64(ratio)
+    if math.is_nan(ratio) then
+        wide = 1.0e300
+    end if
+    if wide > worst[which] then
+        worst[which] = wide
+    end if
+end note
+
+--  An exact identity that failed.
+miss: () -> none =
+    exact_failures = exact_failures + 1
+end miss
+
+mut state: u32 = 0x9e3779b9
+
+--  A uniform value in [-1, 1) from a 32-bit xorshift generator, the
+--  top 24 bits of its state as a fraction, which either width holds
+--  exactly.
+uniform: (item: type is math.floating) -> (value: item) =
+    mut s := state
+    s = s ^ (s << 13)
+    s = s ^ (s >> 17)
+    s = s ^ (s << 5)
+    state = s
+    value = item(i32(s >> 8)) / item(8388608) - item(1)
+end uniform
+
+--  Whether every identity stayed within its bound.
+within: () -> (yes: bool) =
+    yes = exact_failures == 0
+    for k in 0..<identities do
+        yes = yes and worst[k] <= bounds[k]
+    end for
+end within
+
+public main: () -> (code: i32) =
+    code = 1
+    run(item: f64, eps: 0x1.0p-52)
+    if within() then
+        code = 42
+    end if
+end main
+
+random2: (item: type is math.floating, lift: item) -> (m: geometry.matrix2(item)) =
+    m = (x_axis: (x: uniform(item: item) + lift, y: uniform(item: item)),
+         y_axis: (x: uniform(item: item), y: uniform(item: item) + lift))
+end random2
+
+random3: (item: type is math.floating, lift: item) -> (m: geometry.matrix3(item)) =
+    m = (x_axis: (x: uniform(item: item) + lift, y: uniform(item: item), z: uniform(item: item)),
+         y_axis: (x: uniform(item: item), y: uniform(item: item) + lift, z: uniform(item: item)),
+         z_axis: (x: uniform(item: item), y: uniform(item: item), z: uniform(item: item) + lift))
+end random3
+
+column4: (item: type is math.floating) -> (v: geometry.vector4(item)) =
+    v = (x: uniform(item: item), y: uniform(item: item), z: uniform(item: item), w: uniform(item: item))
+end column4
+
+random4: (item: type is math.floating, lift: item) -> (m: geometry.matrix4(item)) =
+    m = (x_axis: column4(item: item), y_axis: column4(item: item),
+         z_axis: column4(item: item), w_axis: column4(item: item))
+    m.x_axis.x = m.x_axis.x + lift
+    m.y_axis.y = m.y_axis.y + lift
+    m.z_axis.z = m.z_axis.z + lift
+    m.w_axis.w = m.w_axis.w + lift
+end random4
+
+--  The Frobenius norm's power `n`: the determinant of an n×n matrix
+--  and its error are degree-n forms of the entries.
+size2: (item: type is math.floating, m: geometry.matrix2(item)) -> (size: item) =
+    size = geometry.dot2(m.x_axis, m.x_axis) + geometry.dot2(m.y_axis, m.y_axis)
+end size2
+
+size3: (item: type is math.floating, m: geometry.matrix3(item)) -> (size: item) =
+    f := geometry.dot3(m.x_axis, m.x_axis) + geometry.dot3(m.y_axis, m.y_axis)
+         + geometry.dot3(m.z_axis, m.z_axis)
+    size = f * math.sqrt(f)
+end size3
+
+size4: (item: type is math.floating, m: geometry.matrix4(item)) -> (size: item) =
+    f := geometry.dot4(m.x_axis, m.x_axis) + geometry.dot4(m.y_axis, m.y_axis)
+         + geometry.dot4(m.z_axis, m.z_axis) + geometry.dot4(m.w_axis, m.w_axis)
+    size = f * f
+end size4
+
+--  The largest of the elements' distances between two vectors, and
+--  between two matrices.
+apart_columns2: (item: type is math.floating, a: geometry.vector2(item), b: geometry.vector2(item))
+                -> (result: item) =
+    result = math.max(math.abs(a.x - b.x), math.abs(a.y - b.y))
+end apart_columns2
+
+apart_columns3: (item: type is math.floating, a: geometry.vector3(item), b: geometry.vector3(item))
+                -> (result: item) =
+    result = math.max(math.abs(a.x - b.x), math.max(math.abs(a.y - b.y), math.abs(a.z - b.z)))
+end apart_columns3
+
+apart_columns4: (item: type is math.floating, a: geometry.vector4(item), b: geometry.vector4(item))
+                -> (result: item) =
+    result = math.max(math.max(math.abs(a.x - b.x), math.abs(a.y - b.y)),
+                      math.max(math.abs(a.z - b.z), math.abs(a.w - b.w)))
+end apart_columns4
+
+apart2: (item: type is math.floating, a: geometry.matrix2(item), b: geometry.matrix2(item))
+        -> (result: item) =
+    result = math.max(apart_columns2(a.x_axis, b.x_axis), apart_columns2(a.y_axis, b.y_axis))
+end apart2
+
+apart3: (item: type is math.floating, a: geometry.matrix3(item), b: geometry.matrix3(item))
+        -> (result: item) =
+    result = math.max(apart_columns3(a.x_axis, b.x_axis),
+                      math.max(apart_columns3(a.y_axis, b.y_axis), apart_columns3(a.z_axis, b.z_axis)))
+end apart3
+
+apart4: (item: type is math.floating, a: geometry.matrix4(item), b: geometry.matrix4(item))
+        -> (result: item) =
+    result = math.max(math.max(apart_columns4(a.x_axis, b.x_axis), apart_columns4(a.y_axis, b.y_axis)),
+                      math.max(apart_columns4(a.z_axis, b.z_axis), apart_columns4(a.w_axis, b.w_axis)))
+end apart4
+
+same4: (item: type is math.floating, a: geometry.matrix4(item), b: geometry.matrix4(item))
+       -> (yes: bool) =
+    yes = apart4(a, b) == item(0)
+end same4
+
+same3: (item: type is math.floating, a: geometry.matrix3(item), b: geometry.matrix3(item))
+       -> (yes: bool) =
+    yes = apart3(a, b) == item(0)
+end same3
+
+determinants: (item: type is math.floating, eps: item) -> none =
+    zero: item = item(0)
+    a2 := random2(item: item, lift: zero)
+    b2 := random2(item: item, lift: zero)
+    product2 := geometry.multiply_matrices2(a2, b2)
+    if apart2(geometry.transpose2(product2),
+              geometry.multiply_matrices2(geometry.transpose2(b2), geometry.transpose2(a2))) <> item(0) then
+        miss()
+    end if
+    note(determinant_product_2,
+         math.abs(geometry.determinant2(product2)
+                  - geometry.determinant2(a2) * geometry.determinant2(b2)),
+         eps * size2(a2) * size2(b2))
+    a3 := random3(item: item, lift: zero)
+    b3 := random3(item: item, lift: zero)
+    product3 := geometry.multiply_matrices3(a3, b3)
+    note(determinant_product_3,
+         math.abs(geometry.determinant3(product3)
+                  - geometry.determinant3(a3) * geometry.determinant3(b3)),
+         eps * size3(a3) * size3(b3))
+    if not same3(geometry.transpose3(product3),
+                 geometry.multiply_matrices3(geometry.transpose3(b3), geometry.transpose3(a3))) then
+        miss()
+    end if
+    a4 := random4(item: item, lift: zero)
+    b4 := random4(item: item, lift: zero)
+    product4 := geometry.multiply_matrices4(a4, b4)
+    note(determinant_product_4,
+         math.abs(geometry.determinant4(product4)
+                  - geometry.determinant4(a4) * geometry.determinant4(b4)),
+         eps * size4(a4) * size4(b4))
+    if not same4(geometry.transpose4(product4),
+                 geometry.multiply_matrices4(geometry.transpose4(b4), geometry.transpose4(a4))) then
+        miss()
+    end if
+end determinants
+
+inverses: (item: type is math.floating, eps: item) -> none =
+    lift: item = item(5)
+    m2 := random2(item: item, lift: lift)
+    i2 := geometry.inverse2(m2) else begin
+        miss()
+        return
+    end
+    note(inverse_2, apart2(geometry.multiply_matrices2(m2, i2), geometry.identity2(item: item)), eps)
+    m3 := random3(item: item, lift: lift)
+    i3 := geometry.inverse3(m3) else begin
+        miss()
+        return
+    end
+    note(inverse_3, apart3(geometry.multiply_matrices3(m3, i3), geometry.identity3(item: item)), eps)
+    back3 := geometry.inverse3(i3) else begin
+        miss()
+        return
+    end
+    note(inverse_inverse_3, apart3(back3, m3), eps * item(4))
+    m4 := random4(item: item, lift: lift)
+    i4 := geometry.inverse4(m4) else begin
+        miss()
+        return
+    end
+    note(inverse_4, apart4(geometry.multiply_matrices4(m4, i4), geometry.identity4(item: item)), eps)
+    back4 := geometry.inverse4(i4) else begin
+        miss()
+        return
+    end
+    note(inverse_inverse_4, apart4(back4, m4), eps * item(4))
+end inverses
+
+refused2: (item: type is math.floating, m: geometry.matrix2(item)) -> (yes: bool) =
+    yes = false
+    i := geometry.inverse2(m) else (problem)
+        yes = problem == geometry.singular
+        return
+    end
+    _ = i
+end refused2
+
+refused3: (item: type is math.floating, m: geometry.matrix3(item)) -> (yes: bool) =
+    yes = false
+    i := geometry.inverse3(m) else (problem)
+        yes = problem == geometry.singular
+        return
+    end
+    _ = i
+end refused3
+
+refused4: (item: type is math.floating, m: geometry.matrix4(item)) -> (yes: bool) =
+    yes = false
+    i := geometry.inverse4(m) else (problem)
+        yes = problem == geometry.singular
+        return
+    end
+    _ = i
+end refused4
+
+--  Matrices whose last column is the sum of the others, or twice the
+--  first, with small integer entries, so the determinant is exactly zero.
+singular_refused: (item: type is math.floating) -> (yes: bool) =
+    m2: geometry.matrix2(item) = (x_axis: (x: item(1), y: item(2)), y_axis: (x: item(2), y: item(4)))
+    m3: geometry.matrix3(item) = (x_axis: (x: item(1), y: item(2), z: item(3)),
+                                  y_axis: (x: item(4), y: item(5), z: item(6)),
+                                  z_axis: (x: item(5), y: item(7), z: item(9)))
+    m4: geometry.matrix4(item) = (x_axis: (x: item(1), y: item(0), z: item(2), w: item(1)),
+                                  y_axis: (x: item(3), y: item(1), z: item(0), w: item(2)),
+                                  z_axis: (x: item(0), y: item(2), z: item(1), w: item(1)),
+                                  w_axis: (x: item(4), y: item(3), z: item(3), w: item(4)))
+    yes = refused2(m2) and refused3(m3) and refused4(m4)
+end singular_refused
+
+run: (item: type is math.floating, eps: item) -> none =
+    for k in 0..<count do
+        _ = k
+        determinants(item: item, eps: eps)
+        inverses(item: item, eps: eps)
+    end for
+    if not singular_refused(item: item) then
+        miss()
+    end if
+end run

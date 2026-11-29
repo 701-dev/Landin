@@ -48681,6 +48681,86 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** compiler/tests/lapack/README.md, which records the measurement and how to repeat it.
 
+### D3475 — `core/geometry` is plain structs of two, three and four elements over `math.floating`, each routine named for its size
+
+**The tour said** nothing about small vectors; the roadmap asks for vectors and matrices of two, three and four elements as plain values, with no allocator.
+
+**Chosen:** `core/geometry` declares `vector2`, `vector3` and `vector4`, structs of `x`, `y`, `z` and `w`, and `matrix2`, `matrix3` and `matrix4`, generic over `math.floating` as `core/complex` and `core/dense` are (D2634, D2694), so a value is held, passed and returned like a number and nothing allocates. Without overloading a routine's name carries the size it works on as a final digit: `add3`, `dot4`, `normalize2`, `multiply_matrices4`, `inverse3`. A routine that exists at one size only has no digit: `cross`, `rotate`, `slerp`. Every routine is written once over the concept, its arithmetic the width's own [1290]. Euler angles, a look-at view, transforms of the plane and every operation of computational geometry are left out: the roadmap leaves out the last, and the others are built from the rotations and transforms in a few lines.
+
+**The alternatives:** `core/dense`'s views, which need the caller's storage and a length check on every call for what fits in registers; one vector with a length parameter, which Landin's generics, over types only, cannot express; a concept the three sizes meet, so `add` serves all three, whose evidence-table call costs an indirect call on a target that does not specialize it, Cortex-M0 among them; and names that lead with the type, `vector3_add`, which say the same at twice the length.
+
+**Pinned by** `runtime/library-shared-geometry` and the `geometry-*` runtime fixtures, which call every routine at both widths.
+
+### D3476 — A matrix is its columns, the images of the axes, and a vector is multiplied on the right
+
+**The tour said** nothing; graphics and robotics write a transform as a matrix that multiplies a column vector, and their libraries store it by columns or by rows.
+
+**Chosen:** a matrix is a struct of its columns, `x_axis`, `y_axis`, `z_axis` and `w_axis`, each the image of one axis, so a rotation's columns are the rotated axes and a transform's translation is its last column; `m.y_axis.x` is the entry in the first row and second column. `multiply_vector3(m, v)` is m·v, and `multiply_matrices3(a, b)` is a·b, which applies `b` first, as `compose_rigid(a, b)` and `multiply_quaternions(a, b)` do. A matrix laid out in the caller's memory by columns is the struct's own layout, the one OpenGL, Vulkan and glTF use.
+
+**The alternatives:** rows, which make the translation a row and read backwards against the mathematics; entries named by row and column, `m11` to `m44`, which give no way to take a column whole; and row vectors multiplied on the left, Direct3D's old convention, which reverses every product.
+
+**Pinned by** `runtime/library-shared-geometry`, whose inverse and quarter turn check named entries, and `runtime/geometry-matrices-f32` and `runtime/geometry-matrices-f64`.
+
+### D3477 — A rotation is a quaternion of length 1, and each conversion has one canonical answer
+
+**The tour said** nothing; a rotation of space has several forms, each with an ambiguity of its own: q and -q are one rotation, and an axis and angle are any axis at angle 0.
+
+**Chosen:** `quaternion(item)` is `w + x·i + y·j + z·k`, and a rotation is one of length 1, as `rotate`, `conjugate` and the transforms take it. `matrix_from_quaternion` takes any nonzero length, scaling by 2/|q|² as Shoemake's form does, so a quaternion drifting from length 1 still gives a rotation. `quaternion_from_matrix` is Shepperd's method, the root taken of the largest of the four diagonal sums so that nothing it divides by is small, and gives the quaternion with `w` at least zero; `axis_angle_from_quaternion` gives an angle from 0 to a half turn from the arctangent of the vector part's length over `|w|`, accurate near 0 and near a half turn, and the x axis at angle 0. `rotation_between` turns nearly opposite directions by a half turn about a perpendicular first, so the axis never comes from a ratio of two small numbers. A positive angle turns anticlockwise looking down the axis, the right-hand rule, and `cross` is right-handed.
+
+**The alternatives:** the quaternion's sign left as the arithmetic gives it, which makes a round trip's comparison every caller's work; the arccosine of `w` for the angle, which loses half the digits near 0; and the axis of an antiparallel pair from the normalized cross product, which is noise.
+
+**Pinned by** `runtime/geometry-quaternions-f32`, `runtime/geometry-quaternions-f64`, `runtime/geometry-angles-f32` and `runtime/geometry-angles-f64`, whose round trips compare against these forms.
+
+### D3478 — Spherical interpolation takes the shorter arc and finds its angle by an arctangent
+
+**The tour said** nothing; Shoemake's slerp interpolates between two rotations at a constant rate, and implementations differ in the arc they take and how they find its angle.
+
+**Chosen:** `slerp(a, b, t)` and `nlerp(a, b, t)` take the shorter arc, negating `b` when its dot product with `a` is negative. `slerp` finds the angle between the two as twice the arctangent of `|a - c|` over `|a + c|`, where `c` is `b` or its negation, which stays accurate when they are close, and gives `a` exactly at t = 0 and `c` exactly at t = 1; equal rotations give `a`. `nlerp` is the normalized linear interpolation, cheaper and on the same arc but not at a constant rate.
+
+**The alternatives:** the arccosine of the dot product, which loses half the digits for close rotations and is why implementations fall back to linear interpolation under a threshold that depends on the width; and the arc `b` gives without negation, which turns the long way round for half of all pairs.
+
+**Pinned by** `runtime/geometry-angles-f32` and `runtime/geometry-angles-f64`, which hold the end points exact and the rate constant between rotations far apart and a thousandth of a radian apart.
+
+### D3479 — The perspective projection maps to clip space with depth in [0, 1], and its far plane may be at infinity
+
+**The tour said** nothing; a perspective matrix depends on the handedness of the view, the direction it looks and the depth range of the clip space it maps to.
+
+**Chosen:** `perspective(field, aspect, near, far)` takes a camera at the origin looking down -z with y up, right-handed, a vertical field of view in radians and the width over the height, and maps the view's near plane to depth 0 and its far plane to 1, the depth range of Vulkan, Direct3D, Metal and WebGPU, and its edges to -1 and 1 across and up, before the division by the fourth element `project` does; Vulkan's y points down, which a program corrects by negating `y_axis.y`. A `far` of +infinity gives the limit as the plane recedes. `project(m, p)` is m·(p, 1) divided by its fourth element.
+
+**The alternatives:** OpenGL's depth range of [-1, 1], which OpenGL 4.5's clip control lets a program replace with this one; the reversed depth some engines prefer, which a caller makes by exchanging `near` and `far`; and a left-handed view, which reverses the cross product's sense against every other routine here.
+
+**Pinned by** `runtime/geometry-angles-f32` and `runtime/geometry-angles-f64`, which take the corners of the near and far planes, and of a far plane at infinity, to the corners of clip space.
+
+### D3480 — Nothing is rescaled against overflow, and only an exact zero is refused
+
+**The tour said** nothing; `core/dense`'s norms scale against overflow (D2701), and a library of small vectors must decide whether a length, a normalization and an inverse do too and when they refuse.
+
+**Chosen:** a length is the square root of the dot product, which overflows where the sum of squares does, past about 1.3e154 at f64 and 1.8e19 at f32, as Eigen's `norm` and glam's `length` do. `normalize2` to `normalize4`, `normalize_quaternion` and `rotation_between` fail with `geometry.zero_length` when a length is exactly zero, and `inverse2` to `inverse4` and `invert_affine` with `geometry.singular` when the determinant is: a matrix near a singular one has an inverse whose error grows with its condition, as its doc comment states. The other routines refuse nothing, and a NaN or infinite element gives what IEEE arithmetic gives.
+
+**The alternatives:** scaled lengths, as `dense.norm_two` gives, which cost a division or a scaling per element on what is the inner loop of graphics, whose coordinates are far from 1e19; a tolerance below which a matrix counts as singular, which only the caller can choose against its data; and NaN for a zero vector's direction, which a program finds only far from its cause.
+
+**Pinned by** `runtime/library-shared-geometry` and the `geometry-*` fixtures' refusals of a zero vector and of singular matrices with small integer entries.
+
+### D3481 — Each routine's error is stated in units of epsilon, and the fixtures pin the identities those bounds imply
+
+**The tour said** nothing; D2553 and D2636 state `core/math`'s and `core/complex`'s errors in units in the last place against MPFR and MPC, and the roadmap asks here for identities pinned within stated error on every target.
+
+**Chosen:** an error is stated as a multiple of epsilon, the width's distance from 1 to the next float, times the magnitude it is relative to: `|a|·|b|` for a dot or a cross product, `|v|` for a rotated vector, 1 for a rotation matrix's entry, the condition number for an inverse. The `geometry-*` fixtures check, over random inputs at both widths, that each identity holds within a bound in those units: a rotation's matrix orthonormal with determinant 1 and its inverse its transpose, the quaternion's round trips through a matrix and through an axis and angle, a product of rotations rotating as the two in turn, Lagrange's identity, a matrix times its inverse, a transform composed with its inverse, and the projection of the view's corners. At f32 they also measure `dot3`, `cross`, `length3` and `normalize3` against the same computation at f64. `scripts/geometry_measure.py` runs a fixture's own checks over a million inputs per width on the host and prints each identity's worst against its bound, from which the bounds were set. The routines use only IEEE arithmetic and `core/math`, so every target computes the same bits, and the firmware lanes check a prefix of the hosted inputs.
+
+**The alternatives:** an oracle at high precision for every routine, as MPFR is for `core/math`, which these routines' inputs and outputs, up to sixteen floats each, would need a new one for and which measures what the identities already bound; and identities without stated bounds, which a change could loosen without notice.
+
+**Pinned by** the `geometry-*` runtime fixtures, on every target the gate runs.
+
+### D3482 — `core/geometry`'s fixtures run on Cortex-M0 one width each, and the trigonometric ones are image limits there
+
+**The tour said** nothing; the roadmap asks for the image size on Cortex-M0 measured, and a fixture whose image passes the constrained reference's 32 KiB of flash is a profile limit there, not an execution.
+
+**Chosen:** each `geometry-*` fixture checks one width, its residuals computed in that width, so an `f32` fixture links no double soft float. Measured on Cortex-M0's constrained reference, the flash each image needs is, at `size/auto` and at `none/off`: `library-shared-geometry` 13,128 and 17,520 bytes; the vectors' identities 16,052 and 21,340 at `f32`, 23,884 and 30,500 at `f64`; the matrices' 20,676 and 28,348 at `f32`, 31,172 and 42,020 at `f64`; the quaternions' 19,252 and 26,444 at `f32`, 29,220 and 38,612 at `f64`; the transforms' 21,564 and 29,196 at `f32`, 32,252 and 43,180 at `f64`; and the angles', which call `core/math`'s sine, cosine, tangent and arctangent, 44,372 and 62,652 at `f32`, 53,164 and 77,508 at `f64`. Every `f32` fixture but the angles' executes on Cortex-M0 at every profile, and the `f64` vectors' too; the `f64` matrices', quaternions' and transforms' exceed 32 KiB at `none/off` only, and the angles' at every profile, which `compiler/tests/cortex-m/corpus.json` records as profile limits, and the Cortex-M7 lane executes them. `core/math`'s `f32` trigonometric routines reduce their argument in `f64`, linking the double soft float. RV32's images are larger, and its lanes record their own limits (D698). A firmware run takes a shorter prefix of the hosted inputs, fewer at `f64`, whose soft float is slower.
+
+**The alternatives:** both widths in one fixture, which made every image past 32 KiB at `none/off`; and the angles split three ways, whose images came within 124 bytes of the limit at `size/auto` and would fail at the next change to `core/math`.
+
+**Pinned by** the `geometry-*` rows of `compiler/tests/cortex-m/corpus.json`, which the corpus lanes hold to their sizes.
+
 ### D2754 — A float is written as the shortest text that reads back, laid out as a Landin float literal
 
 **The tour said** at [0210] that a float literal always has a point, and nothing about writing a float as text; `core/text` wrote only integers.
