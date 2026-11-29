@@ -5256,7 +5256,7 @@ consumer is outsized at `none/off` in the freestanding lane, and
 
 ### R22.51 — The two defects a host shows, checked before a push
 
-Status: planned
+Status: active
 Depends on: none
 
 Two defects a developer's host shows in minutes failed 15 jobs over the
