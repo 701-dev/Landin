@@ -5188,7 +5188,13 @@ gate 45932328693 lost one, "the link exited 1" with nothing from the
 linker, and passed on its rerun, SR-2062; the lane keeps a failed link's
 whole output and status, retries the one link, and the record names
 its cause or an outside signature with the evidence that it is the
-runner's. A retry runs on branch and batch pushes
+runner's. The timed pair's retry takes SR-2339 (the register sweep of
+2026-11-29): `speed-off/k-nucleotide` failed `measure-time-linux-x86-64`
+twice when the base's own image moved against its earlier figure, so a
+pair over the tolerance whose base side moved against its own earlier
+figure or the run's median is timed again on a fresh interleave, or
+reported as the runner's noise, with a test fed batch 5's figures.
+A retry runs on branch and batch pushes
 only, the maintainer's answer to `Q-513`: on `main`'s gate and the
 scheduled complete gate the first failure fails the job, as today.
 `SR-2217` stays open: its completion is LLDB's cause found and its retry
@@ -5200,7 +5206,8 @@ passes on its retry and is named, that a part failing on every retry
 fails the job, and that the count past its noise rate is reported as a
 regression; the measured noise rate each lane keeps; every emulated
 program's wall time in its lane's evidence; the firmware limits in
-`compiler/tests/README.md`; a failed Microsoft link's output kept; the re-run job minutes over
+`compiler/tests/README.md`; a failed Microsoft link's output kept;
+SR-2339's completion; the re-run job minutes over
 the first week, named runs; process.md's gate reference saying the
 retries.
 
