@@ -1,0 +1,235 @@
+--  Case for a language: SpecialCasing's language-specific mappings and
+--  CaseFolding's Turkic foldings, which a locale chooses (D3258).  Turkish
+--  and Azerbaijani pair dotted İ with i and dotless I with ı; Lithuanian
+--  keeps the dot of i and j under an accent above when it lowercases a
+--  capital, and drops it when it uppercases.  Every other language takes
+--  Unicode's default, and `append_upper_in` and the rest are then the
+--  default routines.  The mappings and their conditions are
+--  `tailored_case`'s, which scripts/unicode_tables.py writes from the
+--  database; the conditions themselves, Unicode's table 3-17, are here.
+
+import core/locale
+import core/mem
+import core/text
+
+--  Which tailoring a mapping follows: Unicode's default, Turkish and
+--  Azerbaijani's, or Lithuanian's, as `tailored_case` codes them.
+default_rules: u32 = 0
+turkic_rules: u32 = 1
+lithuanian_rules: u32 = 2
+
+--  The mapping of each tailoring, for `append_each`.
+turkic_mapped: (inout into: text.utf8_builder, bytes: []u8, at: usize,
+                scalar: u32, kind: usize) -> none ! mem.out_of_memory =
+    try append_tailored(into, bytes, at, scalar, kind, turkic_rules)
+end turkic_mapped
+
+lithuanian_mapped: (inout into: text.utf8_builder, bytes: []u8, at: usize,
+                    scalar: u32, kind: usize) -> none ! mem.out_of_memory =
+    try append_tailored(into, bytes, at, scalar, kind, lithuanian_rules)
+end lithuanian_mapped
+
+--  The mapping `language`'s language takes.
+mapper_of: (language: locale.locale) -> (mapped: mapper) =
+    rules: u32 = rules_of(language)
+    mapped = if rules == turkic_rules then turkic_mapped
+             elsif rules == lithuanian_rules then lithuanian_mapped
+             else default_mapped end if
+end mapper_of
+
+--  The tailoring of `language`'s language.
+rules_of: (language: locale.locale) -> (rules: u32) =
+    held: locale.conventions = language.conventions()
+    rules = if text.equal(held.language, "tr")
+      or text.equal(held.language, "az") then turkic_rules
+            elsif text.equal(held.language, "lt") then lithuanian_rules
+            else default_rules end if
+end rules_of
+
+--  Whether `scalar` is Soft_Dotted.
+soft_dotted_scalar: (scalar: u32) -> (yes: bool) =
+    yes = false
+    for each in soft_dotted do
+        if each == scalar then
+            yes = true
+            return
+        end if
+    end for
+end soft_dotted_scalar
+
+--  Where the scalar before the one at `at` begins; `at` is not zero.
+before: (bytes: []u8, at: usize) -> (begins: usize) =
+    begins = at - 1
+    while begins > 0 and bytes[begins] >= 0x80 and bytes[begins] < 0xc0 do
+        dec begins
+    end while
+end before
+
+--  Whether the scalars before the one at `at` reach one `wanted` says
+--  before one of combining class 0 or 230: a Soft_Dotted one, for
+--  After_Soft_Dotted, or I, for After_I.
+found_before: (bytes: []u8, at: usize, soft: bool) -> (yes: bool) =
+    yes = false
+    mut back: usize = at
+    while back > 0 do
+        back = before(bytes, back)
+        (scalar, _) := decoded(bytes, back)
+        if (soft and soft_dotted_scalar(scalar))
+          or (not soft and scalar == 0x49) then
+            yes = true
+            return
+        end if
+        class: u8 = combining_class(scalar)
+        return when class == 0 or class == 230
+    end while
+end found_before
+
+--  Whether the scalars after the one at `at` reach one `wanted` says
+--  before one of class 0 or 230: one of class 230, for More_Above, or
+--  U+0307, for Before_Dot.
+found_after: (bytes: []u8, at: usize, dot: bool) -> (yes: bool) =
+    yes = false
+    (after: past) := decoded(bytes, at)
+    mut ahead: usize = past
+    while ahead < lenof bytes do
+        (scalar, after) := decoded(bytes, ahead)
+        class: u8 = combining_class(scalar)
+        if (dot and scalar == 0x307) or (not dot and class == 230) then
+            yes = true
+            return
+        end if
+        return when class == 0 or class == 230
+        ahead = after
+    end while
+end found_after
+
+--  Whether the condition coded `condition` holds of the scalar at `at`.
+condition_holds: (bytes: []u8, at: usize, condition: u32) -> (yes: bool) =
+    yes = if condition == 0 then true
+          elsif condition == 1 then found_before(bytes, at, true)
+          elsif condition == 2 then found_after(bytes, at, false)
+          elsif condition == 3 then found_before(bytes, at, false)
+          else not found_after(bytes, at, true) end if
+end condition_holds
+
+--  The words of one `tailored_case` entry, and where its lower, title
+--  and upper mappings begin in it.
+tailored_words: usize = 15
+
+--  Append the mapping of kind `kind` of `scalar`, at `at` of `bytes`,
+--  under `rules`: a tailored one when an entry of the rules is the
+--  scalar's and its condition holds, and the default otherwise.
+append_tailored: (inout into: text.utf8_builder, bytes: []u8, at: usize,
+                  scalar: u32, kind: usize, rules: u32)
+                 -> none ! mem.out_of_memory =
+    if rules == turkic_rules and kind == fold_kind then
+        mut index: usize = 0
+        while index < lenof turkic_folds do
+            if turkic_folds[index] == scalar then
+                try put(into, turkic_folds[index + 1])
+                return
+            end if
+            index += 2
+        end while
+    elsif rules <> default_rules and kind <> fold_kind then
+        mut base: usize = 0
+        while base < lenof tailored_case do
+            if tailored_case[base] == scalar and tailored_case[base + 1] == rules
+              and condition_holds(bytes, at, tailored_case[base + 2]) then
+                column: usize = base + 3 + 4 * (if kind == lower_kind then 0
+                                                elsif kind == title_kind then 1
+                                                else 2 end if)
+                for part in usize(0)..<usize(tailored_case[column]) do
+                    try put(into, tailored_case[column + 1 + part])
+                end for
+                return
+            end if
+            base += tailored_words
+        end while
+    end if
+    try append_mapped(into, scalar, kind)
+end append_tailored
+
+--- Append the uppercase of `source` to `into` as `language`'s language
+--- writes it: Turkish and Azerbaijani give i a dot, "istanbul" giving
+--- "İSTANBUL", and Lithuanian drops the dot above an i or j; every other
+--- language as `append_upper` does.  On `mem.out_of_memory` the builder
+--- holds what it held.
+public append_upper_in: (inout into: text.utf8_builder, source: utf8,
+                         language: locale.locale)
+                        -> none ! mem.out_of_memory =
+    try append_each(into, source, upper_kind, mapper_of(language))
+end append_upper_in
+
+--- Append the lowercase of `source` to `into` as `language`'s language
+--- writes it: Turkish and Azerbaijani give I no dot, "DİYARBAKIR"
+--- giving "diyarbakır", and Lithuanian keeps the dot of an I or J that
+--- takes an accent above, "Ì" giving i, a dot above and a grave; every
+--- other language as
+--- `append_lower` does.  On `mem.out_of_memory` the builder holds what it
+--- held.
+public append_lower_in: (inout into: text.utf8_builder, source: utf8,
+                         language: locale.locale)
+                        -> none ! mem.out_of_memory =
+    try append_each(into, source, lower_kind, mapper_of(language))
+end append_lower_in
+
+--- Append the title case of `source` to `into` as `language`'s language
+--- writes it, each word as `append_title` cases it with the language's
+--- mappings: "izmir" is "İzmir" in Turkish.  On `mem.out_of_memory` the
+--- builder holds what it held.
+public append_title_in: (inout into: text.utf8_builder, source: utf8,
+                         language: locale.locale)
+                        -> none ! mem.out_of_memory =
+    try append_title_by(into, source, mapper_of(language))
+end append_title_in
+
+--- Append the case folding of `source` to `into` as `language`'s
+--- language folds it: Turkish and Azerbaijani fold I to ı and İ to i, by
+--- CaseFolding's Turkic mappings, and every other language as
+--- `append_folded` does.  On `mem.out_of_memory` the builder holds what
+--- it held.
+public append_folded_in: (inout into: text.utf8_builder, source: utf8,
+                          language: locale.locale)
+                         -> none ! mem.out_of_memory =
+    try append_each(into, source, fold_kind, mapper_of(language))
+end append_folded_in
+
+--- Whether `left` and `right` are equal without case as `language`'s
+--- language folds them: in Turkish and Azerbaijani "İZMİR" equals "izmir"
+--- and "ISPARTA" does not equal "isparta", whose capital is "ISPARTA" only
+--- without its dots; every other language as `equal_caseless` compares.
+public equal_caseless_in: (left: utf8, right: utf8, language: locale.locale)
+                          -> (yes: bool) =
+    yes = equal_folded(left, right, rules_of(language) == turkic_rules)
+end equal_caseless_in
+
+--- Whether `source` begins with `prefix` without case as `language`'s
+--- language folds them, as `starts_with_caseless` asks with Unicode's
+--- default folding.
+public starts_with_caseless_in: (source: utf8, prefix: utf8,
+                                 language: locale.locale) -> (yes: bool) =
+    found := folded_prefix(text.bytes(source), text.bytes(prefix),
+                           rules_of(language) == turkic_rules)
+    yes = found.yes
+end starts_with_caseless_in
+
+--- Whether `source` ends with `suffix` without case as `language`'s
+--- language folds them, as `ends_with_caseless` asks with Unicode's
+--- default folding.
+public ends_with_caseless_in: (source: utf8, suffix: utf8,
+                               language: locale.locale) -> (yes: bool) =
+    yes = folded_suffix(source, suffix, rules_of(language) == turkic_rules)
+end ends_with_caseless_in
+
+--- Whether `left` and `right` are canonically equal without case as
+--- `language`'s language folds them: `equal_canonical_caseless` with the
+--- Turkic folding for Turkish and Azerbaijani.  The match decomposes
+--- before it folds, as Unicode's D145 does, so İ, which decomposes to I
+--- and a dot above, matches a dotless ı with a dot above there and not
+--- "i".
+public equal_canonical_caseless_in: (left: utf8, right: utf8,
+                                     language: locale.locale) -> (yes: bool) =
+    yes = equal_canonical_folded(left, right,
+                                 rules_of(language) == turkic_rules)
+end equal_canonical_caseless_in

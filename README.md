@@ -564,7 +564,8 @@ run records and what the gate checks for each target.
 - **The library:** `core` modules of allocators, containers, text, I/O,
   time, networking, random numbers, atomic cells, the elementary
   mathematical functions, complex numbers, dense linear algebra's vectors
-  and matrices, Unicode text, integers and rationals of any size, regular
+  and matrices, Unicode text, numbers written for CLDR's locales,
+  integers and rationals of any size, regular
   expressions, command-line arguments parsed against a table with their
   help, and floats written and read as text, with a template's
   placeholders taking Rust's format specification, each provider with a
@@ -579,8 +580,8 @@ run records and what the gate checks for each target.
 - **Code generation:** byte-identical output on every target whatever the
   build environment; register allocation, inlining and simplification at
   speed; and only the functions a program reaches are emitted.
-  [The Benchmark Game, measured](docs/benchmarks.md) compares five ports
-  with seven other languages.
+  [The Benchmarks Game, measured](docs/benchmarks.md) compares all ten
+  of the game's programs with C, Ada, Rust, Go, Node.js and Python.
 - **Tooling:** source debugging on every target, a formatter, a language
   server, a debug adapter that an editor runs over GDB or LLDB, explained
   diagnostics with fixes, stack-depth reports, and `refine site`, which

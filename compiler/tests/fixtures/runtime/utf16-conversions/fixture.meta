@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: code units convert to utf16 after a well-formedness scan and back with no work, compiler.utf16_unvalidated makes the same view without one, and every result keeps its source's base and length, an empty one included
+constructs: 0310, 0430, 0570, 0600, 1120, 1560
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64

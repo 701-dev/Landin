@@ -6314,6 +6314,24 @@ package body Landin.Stages.Lowering is
             Current := IR.No_Block;
             return IR.No_Value;
          end if;
+         --  D3195: one float operation, which a backend selects as its
+         --  unit's square root instruction.
+         if Landin.Configuration.Square_Root_Call
+           (Spellings.all, Of_Tree, Node)
+         then
+            declare
+               Value : constant IR.Value_Id :=
+                 Lower_Expression
+                   (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 1), Scope);
+            begin
+               if Current = IR.No_Block then
+                  return IR.No_Value;
+               end if;
+               return IR.Emit_Unary
+                        (Unit.all, Filling, IR.Square_Root, Value,
+                         Scalar_At (Of_Tree, Node), Site);
+            end;
+         end if;
          if Landin.Configuration.Assembly_Call
            (Spellings.all, Of_Tree, Node)
          then
@@ -8003,6 +8021,7 @@ package body Landin.Stages.Lowering is
 
             procedure Store_Result;
             procedure Validate_Utf8;
+            procedure Validate_Utf16;
             procedure Scan_C_String;
 
             procedure Store_Result is
@@ -8384,6 +8403,191 @@ package body Landin.Stages.Lowering is
                Store_Result;
             end Validate_Utf8;
 
+            --  D3235: a conversion into utf16 establishes the same invariant
+            --  for code units: every high surrogate, 16#D800# to 16#DBFF#,
+            --  is followed by a low one, 16#DC00# to 16#DFFF#, and no low
+            --  surrogate stands alone.  Anything else traps as D199's byte
+            --  edge does.
+            procedure Validate_Utf16 is
+               Cursor_Slot : constant IR.Slot_Id := IR.Add_Slot
+                 (Unit.all, Filling, Ty.Usize, Res.No_Declaration, Site);
+               Unit_Slot : constant IR.Slot_Id := IR.Add_Slot
+                 (Unit.all, Filling, Ty.U16, Res.No_Declaration, Site);
+               Head : constant IR.Block_Id := Fresh (Of_Tree, Node, Scope);
+               Inspect : constant IR.Block_Id :=
+                 Fresh (Of_Tree, Node, Scope);
+               Test_High : constant IR.Block_Id :=
+                 Fresh (Of_Tree, Node, Scope);
+               Test_Low : constant IR.Block_Id :=
+                 Fresh (Of_Tree, Node, Scope);
+               One : constant IR.Block_Id := Fresh (Of_Tree, Node, Scope);
+               High : constant IR.Block_Id := Fresh (Of_Tree, Node, Scope);
+               Pair : constant IR.Block_Id := Fresh (Of_Tree, Node, Scope);
+               Pair_Upper : constant IR.Block_Id :=
+                 Fresh (Of_Tree, Node, Scope);
+               Two : constant IR.Block_Id := Fresh (Of_Tree, Node, Scope);
+               Invalid : constant IR.Block_Id :=
+                 Fresh (Of_Tree, Node, Scope);
+               Done : constant IR.Block_Id := Fresh (Of_Tree, Node, Scope);
+
+               function Unit_At (Relative : Ty.Magnitude) return IR.Value_Id;
+               function Unit_Is
+                 (Op : IR.Comparison_Kind; Value : Ty.Magnitude)
+                  return IR.Value_Id;
+               procedure Branch (Test : IR.Value_Id; Yes, No : IR.Block_Id);
+               procedure Advance (Amount : Ty.Magnitude);
+
+               function Unit_At (Relative : Ty.Magnitude) return IR.Value_Id
+               is
+                  Position : IR.Value_Id := IR.Emit_Load
+                    (Unit.all, Filling, Cursor_Slot, Site);
+               begin
+                  if Relative /= 0 then
+                     Position := IR.Emit_Binary
+                       (Unit.all, Filling, IR.Add, Position,
+                        IR.Emit_Number
+                          (Unit.all, Filling, Ty.Usize, Relative, False,
+                           Site),
+                        Ty.Usize, Site);
+                  end if;
+                  declare
+                     --  Ada does not order actual argument evaluation.
+                     --  Emit the loads in one stable IR order instead.
+                     Base : constant IR.Value_Id := IR.Emit_Load
+                       (Unit.all, Filling, Base_Slot, Site);
+                     Length : constant IR.Value_Id := IR.Emit_Load
+                       (Unit.all, Filling, Length_Slot, Site);
+                     Address : constant IR.Value_Id :=
+                       IR.Emit_Slice_Address
+                         (Unit.all, Filling, Base, Length,
+                          Position, Position, Slice_Shape (Of_Tree, Node),
+                          True, Site, Required => True);
+                  begin
+                     return IR.Emit_Load_Indirect
+                       (Unit.all, Filling, Address, Ty.U16, Site);
+                  end;
+               end Unit_At;
+
+               function Unit_Is
+                 (Op : IR.Comparison_Kind; Value : Ty.Magnitude)
+                  return IR.Value_Id
+               is
+                  Operand_1 : constant IR.Value_Id :=
+                    IR.Emit_Load (Unit.all, Filling, Unit_Slot, Site);
+                  Operand_2 : constant IR.Value_Id :=
+                    IR.Emit_Number
+                      (Unit.all, Filling, Ty.U16, Value, False, Site);
+               begin
+                  return IR.Emit_Binary
+                    (Unit.all, Filling, Op, Operand_1, Operand_2,
+                     Ty.Bool, Site);
+               end Unit_Is;
+
+               procedure Branch (Test : IR.Value_Id; Yes, No : IR.Block_Id)
+               is
+               begin
+                  IR.Emit_Branch (Unit.all, Filling, Test, Yes, No, Site);
+                  IR.Leave_Block (Unit.all, Filling);
+                  Current := IR.No_Block;
+               end Branch;
+
+               procedure Advance (Amount : Ty.Magnitude) is
+                  Operand_1 : constant IR.Value_Id :=
+                    IR.Emit_Load (Unit.all, Filling, Cursor_Slot, Site);
+                  Operand_2 : constant IR.Value_Id :=
+                    IR.Emit_Number
+                      (Unit.all, Filling, Ty.Usize, Amount, False, Site);
+               begin
+                  IR.Emit_Store
+                    (Unit.all, Filling, Cursor_Slot,
+                     IR.Emit_Binary
+                       (Unit.all, Filling, IR.Add, Operand_1, Operand_2,
+                        Ty.Usize, Site),
+                     Site);
+                  Close_With_Jump (Head, Site);
+               end Advance;
+            begin
+               IR.Emit_Store
+                 (Unit.all, Filling, Cursor_Slot,
+                  IR.Emit_Number
+                    (Unit.all, Filling, Ty.Usize, 0, False, Site), Site);
+               Close_With_Jump (Head, Site);
+
+               Open (Head);
+               declare
+                  Cursor : constant IR.Value_Id := IR.Emit_Load
+                    (Unit.all, Filling, Cursor_Slot, Site);
+                  Length : constant IR.Value_Id := IR.Emit_Load
+                    (Unit.all, Filling, Length_Slot, Site);
+               begin
+                  Branch
+                    (IR.Emit_Binary
+                       (Unit.all, Filling, IR.Equal_To, Cursor, Length,
+                        Ty.Bool, Site),
+                     Done, Inspect);
+               end;
+
+               Open (Inspect);
+               IR.Emit_Store (Unit.all, Filling, Unit_Slot, Unit_At (0), Site);
+               Branch (Unit_Is (IR.Less_Than, 16#D800#), One, Test_High);
+
+               Open (Test_High);
+               Branch (Unit_Is (IR.Less_Than, 16#DC00#), High, Test_Low);
+
+               Open (Test_Low);
+               Branch (Unit_Is (IR.Less_Or_Equal, 16#DFFF#), Invalid, One);
+
+               Open (One);
+               Advance (1);
+
+               --  A high surrogate needs a unit after it, read only once
+               --  the cursor is known to have one.
+               Open (High);
+               declare
+                  Cursor : constant IR.Value_Id := IR.Emit_Load
+                    (Unit.all, Filling, Cursor_Slot, Site);
+                  Next : constant IR.Value_Id := IR.Emit_Binary
+                    (Unit.all, Filling, IR.Add, Cursor,
+                     IR.Emit_Number
+                       (Unit.all, Filling, Ty.Usize, 1, False, Site),
+                     Ty.Usize, Site);
+                  Length : constant IR.Value_Id := IR.Emit_Load
+                    (Unit.all, Filling, Length_Slot, Site);
+               begin
+                  Branch
+                    (IR.Emit_Binary
+                       (Unit.all, Filling, IR.Equal_To, Next, Length,
+                        Ty.Bool, Site),
+                     Invalid, Pair);
+               end;
+
+               Open (Pair);
+               IR.Emit_Store (Unit.all, Filling, Unit_Slot, Unit_At (1), Site);
+               Branch
+                 (Unit_Is (IR.Greater_Or_Equal, 16#DC00#), Pair_Upper,
+                  Invalid);
+               Open (Pair_Upper);
+               Branch (Unit_Is (IR.Less_Or_Equal, 16#DFFF#), Two, Invalid);
+
+               Open (Two);
+               Advance (2);
+
+               Open (Invalid);
+               declare
+                  Traps : constant IR.Value_Id := IR.Emit_Range_Check
+                    (Unit.all, Filling,
+                     IR.Emit_Number
+                       (Unit.all, Filling, Ty.U8, 1, False, Site),
+                     Ty.U8, 0, 0, Site, Representation => True);
+               begin
+                  pragma Unreferenced (Traps);
+                  Close_With_Jump (Done, Site);
+               end;
+
+               Open (Done);
+               Store_Result;
+            end Validate_Utf16;
+
             --  cstring's extent is exactly the accessible prefix before the
             --  first NUL.  This observes the terminator and never asks for a
             --  byte after it; encoding is deliberately not inspected.
@@ -8450,6 +8654,9 @@ package body Landin.Stages.Lowering is
             if Conversion in Landin.Checking.Bytes_To_Utf8
                               | Landin.Checking.Utf8_To_Bytes
                               | Landin.Checking.Bytes_To_Utf8_Unvalidated
+                              | Landin.Checking.Units_To_Utf16
+                              | Landin.Checking.Utf16_To_Units
+                              | Landin.Checking.Units_To_Utf16_Unvalidated
             then
                declare
                   Source : constant Slice_Values :=
@@ -8483,6 +8690,8 @@ package body Landin.Stages.Lowering is
                               | Landin.Checking.C_String_To_Utf8
             then
                Validate_Utf8;
+            elsif Conversion = Landin.Checking.Units_To_Utf16 then
+               Validate_Utf16;
             else
                Store_Result;
             end if;

@@ -1481,12 +1481,22 @@ REGISTER_STOPS = {
                    "caller": "inline_outer",
                    "caller_values": {"first": 2},
                    "backtrace": ["inline_leaf", "inline_outer", "main"]},
+    #  D3215-D3217: inside `slice_count`'s copy in `slice_outer`'s loop,
+    #  the copied slice read from the pieces of the caller's split slot.
+    "slice-ready": {"function": "slice_count",
+                    "values": {"values.len": 3, "limit": 5, "n": 0},
+                    "registers": [],
+                    "caller": "slice_outer",
+                    "caller_values": {"total": 0},
+                    "backtrace": ["slice_count", "slice_outer", "main"]},
 }
 REGISTER_LINES = {
     "pick-ready": source_line(REGISTER_SOURCE,
-                              "result = register_inner(picked)"),
+                              "result = inner(picked)"),
     "inner-ready": source_line(REGISTER_SOURCE, "result = held + 1"),
     "leaf-ready": source_line(REGISTER_SOURCE, "total = doubled + 1"),
+    "slice-ready": source_line(REGISTER_SOURCE,
+                               "if values[at] < limit"),
 }
 CALLER_LINE = source_line(ODD_TEMPLATE, "code = debug_outer(")
 CALLER_COLUMN = next(line.index("debug_outer") + 1 for line in

@@ -127,7 +127,6 @@ package body Landin.Build_Reports is
      is (case Value is
             when Copied => "copied",
             when No_Body => "no-body",
-            when Address_Exposed => "address-exposed",
             when Callee_Shape => "callee-shape",
             when Assembly => "assembly",
             when Weight => "weight",

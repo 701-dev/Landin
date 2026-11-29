@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Turkish, Azerbaijani, Lithuanian and English upper, lower, title and folded forms of texts holding every scalar SpecialCasing tailors, where each condition holds and fails, are the database's, and every pair of the texts compares without case, equal, prefix and suffix, as their Turkic or default foldings say
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0570, 1150
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

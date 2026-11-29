@@ -1,0 +1,310 @@
+--  The steps of the encodings this module holds itself: UTF-8, UTF-16BE
+--  and UTF-16LE, the single-byte encodings, replacement and
+--  x-user-defined, each the standard's handler for one byte or one scalar.
+
+import core/mem
+import core/text
+
+--- UTF-8, the encoding every new format uses.
+public utf_8: scheme = (name: "UTF-8", decode: utf8_decode,
+                        encode: utf8_encode, table: "", drops_bom: true)
+
+--- UTF-16 with the high byte of each unit first.  The standard gives it
+--- no encoder; this one writes each scalar's UTF-16 units in that order.
+public utf_16be: scheme = (name: "UTF-16BE", decode: utf16be_decode,
+                           encode: utf16be_encode, table: "",
+                           drops_bom: true)
+
+--- UTF-16 with the low byte of each unit first, which the label
+--- "utf-16" names.  The standard gives it no encoder; this one writes
+--- each scalar's UTF-16 units in that order.
+public utf_16le: scheme = (name: "UTF-16LE", decode: utf16le_decode,
+                           encode: utf16le_encode, table: "",
+                           drops_bom: true)
+
+--- The encoding of labels such as "iso-2022-kr" whose encodings the
+--- standard does not support: any input decodes to one U+FFFD, so that
+--- nothing is read from it.  It encodes as UTF-8, its output encoding.
+public replacement: scheme = (name: "replacement",
+                              decode: replacement_decode,
+                              encode: utf8_encode, table: "",
+                              drops_bom: false)
+
+--- Bytes 0x80 to 0xFF as the private-use scalars U+F780 to U+F7FF, by
+--- which a script has read binary data through text.
+public x_user_defined: scheme = (name: "x-user-defined",
+                                 decode: user_defined_decode,
+                                 encode: user_defined_encode, table: "",
+                                 drops_bom: false)
+
+--  UTF-8's decoder keeps, in `held`: the code point so far in bits 0 to
+--  20, the bytes seen in 24 to 25 and the bytes needed in 26 to 27, and
+--  the lower and upper bounds of the next byte in 32 to 39 and 40 to 47,
+--  zero meaning the usual 0x80 and 0xBF.
+utf8_decode: (inout held: u64, inout into: text.utf8_builder, byte: u32,
+              table: []u8, refusing: bool)
+             -> none ! malformed | mem.out_of_memory =
+    _ = table
+    needed: u64 = (held >> 26) & 3
+    if byte == finished then
+        if needed <> 0 then
+            held = 0
+            try emit_error(into, refusing)
+        end if
+        return
+    end if
+    if needed == 0 then
+        if byte <= 0x7f then
+            try emit(into, byte)
+        elsif byte >= 0xc2 and byte <= 0xdf then
+            held = (1 << 26) | u64(byte & 0x1f)
+        elsif byte >= 0xe0 and byte <= 0xef then
+            held = (2 << 26) | u64(byte & 0x0f)
+            if byte == 0xe0 then
+                held |= u64(0xa0) << 32
+            elsif byte == 0xed then
+                held |= u64(0x9f) << 40
+            end if
+        elsif byte >= 0xf0 and byte <= 0xf4 then
+            held = (3 << 26) | u64(byte & 0x07)
+            if byte == 0xf0 then
+                held |= u64(0x90) << 32
+            elsif byte == 0xf4 then
+                held |= u64(0x8f) << 40
+            end if
+        else
+            try emit_error(into, refusing)
+        end if
+        return
+    end if
+    mut lower: u64 = (held >> 32) & 0xff
+    mut upper: u64 = (held >> 40) & 0xff
+    if lower == 0 then
+        lower = 0x80
+    end if
+    if upper == 0 then
+        upper = 0xbf
+    end if
+    if u64(byte) < lower or u64(byte) > upper then
+        held = 0
+        try emit_error(into, refusing)
+        --  The byte is restored to the input: it starts what follows.
+        try utf8_decode(held, into, byte, table, refusing)
+        return
+    end if
+    point: u64 = ((held & 0x1fffff) << 6) | u64(byte & 0x3f)
+    seen: u64 = ((held >> 24) & 3) + 1
+    if seen == needed then
+        held = 0
+        try emit(into, u32(point))
+    else
+        held = (needed << 26) | (seen << 24) | point
+    end if
+end utf8_decode
+
+utf8_encode: (inout held: u64, inout into: text.builder, scalar: u32,
+              table: []u8)
+             -> (mapped: bool, reported: u32) ! mem.out_of_memory =
+    _ = held
+    _ = table
+    mapped = true
+    reported = scalar
+    return when scalar == finished
+    text.append_scalar(into, scalar) else (problem)
+        match problem
+            mem.out_of_memory: fail mem.out_of_memory
+            _: compiler.unreachable()
+        end match
+    end
+end utf8_encode
+
+--  UTF-16's decoder keeps, in `held`: a unit's first byte in bits 0 to 7,
+--  with bit 8 set while there is one, and a leading surrogate in bits 16
+--  to 31, with bit 32 set while there is one.
+utf16_decode: (inout held: u64, inout into: text.utf8_builder, byte: u32,
+               refusing: bool, big: bool)
+              -> none ! malformed | mem.out_of_memory =
+    if byte == finished then
+        if held <> 0 then
+            held = 0
+            try emit_error(into, refusing)
+        end if
+        return
+    end if
+    if held & 0x100 == 0 then
+        held |= 0x100 | u64(byte)
+        return
+    end if
+    first: u32 = u32(held & 0xff)
+    held &= ~u64(0x1ff)
+    unit: u32 = if big then (first << 8) | byte else (byte << 8) | first
+                end if
+    if held & 0x1_0000_0000 <> 0 then
+        leading: u32 = u32((held >> 16) & 0xffff)
+        held = 0
+        if unit >= 0xdc00 and unit <= 0xdfff then
+            try emit(into, 0x10000 + ((leading - 0xd800) << 10)
+                           + (unit - 0xdc00))
+            return
+        end if
+        --  The unit's two bytes are restored to the input.
+        try emit_error(into, refusing)
+        if big then
+            try utf16_decode(held, into, unit >> 8, refusing, big)
+            try utf16_decode(held, into, unit & 0xff, refusing, big)
+        else
+            try utf16_decode(held, into, unit & 0xff, refusing, big)
+            try utf16_decode(held, into, unit >> 8, refusing, big)
+        end if
+        return
+    end if
+    if unit >= 0xd800 and unit <= 0xdbff then
+        held = 0x1_0000_0000 | (u64(unit) << 16)
+    elsif unit >= 0xdc00 and unit <= 0xdfff then
+        try emit_error(into, refusing)
+    else
+        try emit(into, unit)
+    end if
+end utf16_decode
+
+utf16be_decode: (inout held: u64, inout into: text.utf8_builder, byte: u32,
+                 table: []u8, refusing: bool)
+                -> none ! malformed | mem.out_of_memory =
+    _ = table
+    try utf16_decode(held, into, byte, refusing, true)
+end utf16be_decode
+
+utf16le_decode: (inout held: u64, inout into: text.utf8_builder, byte: u32,
+                 table: []u8, refusing: bool)
+                -> none ! malformed | mem.out_of_memory =
+    _ = table
+    try utf16_decode(held, into, byte, refusing, false)
+end utf16le_decode
+
+--  Write one UTF-16 unit in the byte order `big` says.
+unit_bytes: (inout into: text.builder, unit: u32, big: bool)
+            -> none ! mem.out_of_memory =
+    mut pair: [2]u8 = [u8(unit & 0xff), u8(unit >> 8)]
+    if big then
+        pair = [u8(unit >> 8), u8(unit & 0xff)]
+    end if
+    try text.append(into, pair[0..<2])
+end unit_bytes
+
+utf16_encode: (inout into: text.builder, scalar: u32, big: bool)
+              -> none ! mem.out_of_memory =
+    return when scalar == finished
+    if scalar < 0x10000 then
+        try unit_bytes(into, scalar, big)
+        return
+    end if
+    --  A surrogate pair is written whole or not at all.
+    start: usize = text.length(into)
+    try unit_bytes(into, 0xd800 + ((scalar - 0x10000) >> 10), big)
+    unit_bytes(into, 0xdc00 + ((scalar - 0x10000) & 0x3ff), big) else (problem)
+        text.truncate(into, start)
+        fail problem
+    end
+end utf16_encode
+
+utf16be_encode: (inout held: u64, inout into: text.builder, scalar: u32,
+                 table: []u8)
+                -> (mapped: bool, reported: u32) ! mem.out_of_memory =
+    _ = held
+    _ = table
+    mapped = true
+    reported = scalar
+    try utf16_encode(into, scalar, true)
+end utf16be_encode
+
+utf16le_encode: (inout held: u64, inout into: text.builder, scalar: u32,
+                 table: []u8)
+                -> (mapped: bool, reported: u32) ! mem.out_of_memory =
+    _ = held
+    _ = table
+    mapped = true
+    reported = scalar
+    try utf16_encode(into, scalar, false)
+end utf16le_encode
+
+--  replacement's decoder keeps whether it has written its one error.
+replacement_decode: (inout held: u64, inout into: text.utf8_builder,
+                     byte: u32, table: []u8, refusing: bool)
+                    -> none ! malformed | mem.out_of_memory =
+    _ = table
+    return when byte == finished or held <> 0
+    held = 1
+    try emit_error(into, refusing)
+end replacement_decode
+
+user_defined_decode: (inout held: u64, inout into: text.utf8_builder,
+                      byte: u32, table: []u8, refusing: bool)
+                     -> none ! malformed | mem.out_of_memory =
+    _ = held
+    _ = table
+    _ = refusing
+    return when byte == finished
+    if byte < 0x80 then
+        try emit(into, byte)
+    else
+        try emit(into, 0xf780 + byte - 0x80)
+    end if
+end user_defined_decode
+
+user_defined_encode: (inout held: u64, inout into: text.builder,
+                      scalar: u32, table: []u8)
+                     -> (mapped: bool, reported: u32) ! mem.out_of_memory =
+    _ = held
+    _ = table
+    mapped = true
+    reported = scalar
+    return when scalar == finished
+    if scalar < 0x80 then
+        try text.append_byte(into, u8(scalar))
+    elsif scalar >= 0xf780 and scalar <= 0xf7ff then
+        try text.append_byte(into, u8(scalar - 0xf780 + 0x80))
+    else
+        mapped = false
+    end if
+end user_defined_encode
+
+--  A single-byte encoding's table holds the code point of each byte from
+--  0x80 to 0xFF, zero where the byte has none.
+single_decode: (inout held: u64, inout into: text.utf8_builder, byte: u32,
+                table: []u8, refusing: bool)
+               -> none ! malformed | mem.out_of_memory =
+    _ = held
+    return when byte == finished
+    if byte < 0x80 then
+        try emit(into, byte)
+        return
+    end if
+    point: u32 = entry(table, usize(byte - 0x80))
+    if point == 0 then
+        try emit_error(into, refusing)
+    else
+        try emit(into, point)
+    end if
+end single_decode
+
+single_encode: (inout held: u64, inout into: text.builder, scalar: u32,
+                table: []u8)
+               -> (mapped: bool, reported: u32) ! mem.out_of_memory =
+    _ = held
+    mapped = true
+    reported = scalar
+    return when scalar == finished
+    if scalar < 0x80 then
+        try text.append_byte(into, u8(scalar))
+        return
+    end if
+    mut at: usize = 0
+    while at < 128 do
+        if entry(table, at) == scalar then
+            try text.append_byte(into, u8(at + 0x80))
+            return
+        end if
+        inc at
+    end while
+    mapped = false
+end single_encode

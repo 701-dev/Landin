@@ -1,0 +1,8 @@
+--  A high surrogate that ends the units has no low one after it, so the
+--  conversion traps; the unit after the view, a low surrogate, is not read.
+public main: () -> (code: i32) =
+    mut storage: [3]u16 = [65, 55357, 56832]
+    source: []u16 = storage[0..<2]
+    invalid: utf16 = utf16(source)
+    code = i32(lenof invalid)
+end main

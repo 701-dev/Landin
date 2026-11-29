@@ -3,7 +3,8 @@
 --  IEEE 754 makes the square root and the fused multiply-add exact
 --  operations, correctly rounded, so the float unit's instruction gives
 --  the same bits as the routines here.  Each is taken from the float unit
---  in an assembly block where the target has one, and computed from the
+--  where the target has one, the square root as `compiler.square_root`
+--  and the fused multiply-add in an assembly block, and computed from the
 --  bits elsewhere: on Cortex-M0, RV32 and Xtensa, on a Cortex-M without
 --  double precision for f64, and for the fused multiply-add on x86-64
 --  below x86-64-v3.  cbrt and hypot are msun's s_cbrt.c, s_cbrtf.c,
@@ -118,49 +119,20 @@ sqrt_soft_f32: (x: f32) -> (result: f32) =
     result = from_bits_f32((u32(field) << 23) + (rounded - 0x800000))
 end sqrt_soft_f32
 
-fixed if compiler.arch == x86_64 then
+fixed if compiler.arch == x86_64 or compiler.arch == arm64
+  or compiler.arch == rv64 or compiler.feature.fp_dp then
     sqrt_f64: (x: f64) -> (result: f64) =
-        result = assembler.block("sqrtsd {x}, {result}", in x: f64 at float = x,
-                                 out result: f64 at float)
+        result = compiler.square_root(x)
     end sqrt_f64
     sqrt_f32: (x: f32) -> (result: f32) =
-        result = assembler.block("sqrtss {x}, {result}", in x: f32 at float = x,
-                                 out result: f32 at float)
-    end sqrt_f32
-elsif compiler.arch == arm64 then
-    sqrt_f64: (x: f64) -> (result: f64) =
-        result = assembler.block("fsqrt {result}, {x}", in x: f64 at float = x,
-                                 out result: f64 at float)
-    end sqrt_f64
-    sqrt_f32: (x: f32) -> (result: f32) =
-        result = assembler.block("fsqrt {result}, {x}", in x: f32 at float = x,
-                                 out result: f32 at float)
-    end sqrt_f32
-elsif compiler.arch == rv64 then
-    sqrt_f64: (x: f64) -> (result: f64) =
-        result = assembler.block("fsqrt.d {result}, {x}", in x: f64 at float = x,
-                                 out result: f64 at float)
-    end sqrt_f64
-    sqrt_f32: (x: f32) -> (result: f32) =
-        result = assembler.block("fsqrt.s {result}, {x}", in x: f32 at float = x,
-                                 out result: f32 at float)
-    end sqrt_f32
-elsif compiler.feature.fp_dp then
-    sqrt_f64: (x: f64) -> (result: f64) =
-        result = assembler.block("vsqrt.f64 {result}, {x}", in x: f64 at float = x,
-                                 out result: f64 at float)
-    end sqrt_f64
-    sqrt_f32: (x: f32) -> (result: f32) =
-        result = assembler.block("vsqrt.f32 {result}, {x}", in x: f32 at float = x,
-                                 out result: f32 at float)
+        result = compiler.square_root(x)
     end sqrt_f32
 elsif compiler.feature.fp then
     sqrt_f64: (x: f64) -> (result: f64) =
         result = sqrt_soft_f64(x)
     end sqrt_f64
     sqrt_f32: (x: f32) -> (result: f32) =
-        result = assembler.block("vsqrt.f32 {result}, {x}", in x: f32 at float = x,
-                                 out result: f32 at float)
+        result = compiler.square_root(x)
     end sqrt_f32
 else
     sqrt_f64: (x: f64) -> (result: f64) =

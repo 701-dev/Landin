@@ -1,9 +1,9 @@
---  The Benchmark Game's fannkuch-redux as firmware: the order is seven,
+--  The Benchmarks Game's fannkuch-redux as firmware: the order is seven,
 --  fixed, and nothing is printed.  The enumeration is the hosted port's.
 --  Every permutation's flip count, zero for one that starts with zero, is
 --  folded into a 32-bit FNV-1a hash as one byte in enumeration order, then
 --  the maximum; the hash is left in `checksum` for a debugger to read
---  after the run, and the status says whether it, the Benchmark Game's
+--  after the run, and the status says whether it, the Benchmarks Game's
 --  alternating checksum 228 and its maximum 16 are what order seven gives.
 --  The expected hash was computed by a transcription of this enumeration
 --  in another language.

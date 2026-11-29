@@ -1,0 +1,176 @@
+--  core/locale through a template and by itself: a placeholder's width,
+--  fill, alignment, `+`, `0`, precision and `e` applied to a number in a
+--  locale's own digits and signs; every digit of an `i64`; a number at
+--  fixed places; plural categories; choosing a locale by a BCP 47
+--  identifier, a locale of the program's own, and case compared for
+--  Turkish.  It exits 42 when every text and answer is the one written
+--  here.
+import core/cmp
+import core/locale
+import core/text
+import core/unicode
+
+--  Whether `template` filled with `value` writes `wanted`.
+formats: (template: utf8, value: locale.number, wanted: utf8) -> (yes: bool) =
+    yes = false
+    mut storage: [128]u8 = zeroed
+    mut line := text.over(storage[0..<128])
+    held: locale.number = value
+    text.format(line, template, [any(addr held)]) else (problem)
+        _ = problem
+        return
+    end
+    yes = cmp.compare(text.used(line), text.bytes(wanted)) == cmp.equal
+end formats
+
+--  Whether `value` alone writes `wanted`.
+writes: (value: locale.number, wanted: utf8) -> (yes: bool) =
+    yes = false
+    mut storage: [64]u8 = zeroed
+    mut line := text.over(storage[0..<64])
+    locale.append(line, value) else (problem)
+        _ = problem
+        return
+    end
+    yes = cmp.compare(text.used(line), text.bytes(wanted)) == cmp.equal
+end writes
+
+templates: () -> (yes: bool) =
+    de := locale.de
+    egypt := locale.ar_eg
+    yes = formats("[{}]", locale.decimal(de, 1234567.891), "[1.234.567,891]")
+          and formats("[{:>14}]", locale.decimal(de, -1234.5),
+                      "[      -1.234,5]")
+          and formats("[{:14}]", locale.decimal(de, 1234.5),
+                      "[       1.234,5]")
+          and formats("[{:<10}]", locale.decimal(de, 1.5), "[1,5       ]")
+          and formats("[{:*^9}]", locale.decimal(de, 7.0), "[****7****]")
+          and formats("[{:+}]", locale.decimal(de, 3.25), "[+3,25]")
+          and formats("[{:+}]", locale.decimal(de, -3.25), "[-3,25]")
+          and formats("[{:.2}]", locale.decimal(de, 2.5), "[2,50]")
+          and formats("[{:.0}]", locale.decimal(de, 2.5), "[2]")
+          and formats("[{:.0}]", locale.decimal(de, 3.5), "[4]")
+          and formats("[{:08.1}]", locale.decimal(de, -12.25), "[-00012,2]")
+          and formats("[{:06}]", locale.decimal(egypt, 12.0), "[٠٠٠٠١٢]")
+          and formats("[{:e}]", locale.decimal(de, 1234.5), "[1,2345E3]")
+          and formats("[{:.2e}]", locale.decimal(de, 0.000123456),
+                      "[1,23E-4]")
+          and formats("[{}]", locale.percent(de, 0.125), "[12,5\u{a0}%]")
+          and formats("[{:.1}]", locale.compact(locale.en, 1234565.0),
+                      "[1.2M]")
+          and formats("[{:.2}]", locale.compact_long(de, 2000000.0),
+                      "[2,00 Millionen]")
+          and formats("[{}]", locale.scientific(egypt, -0.00831765),
+                      "[\u{61c}-٨٫٣١٧٦٥أس\u{61c}-٣]")
+end templates
+
+numbers: () -> (yes: bool) =
+    de := locale.de
+    yes = writes(locale.integer(de, 9223372036854775807),
+                 "9.223.372.036.854.775.807")
+          and writes(locale.integer(de, -9223372036854775807 - 1),
+                     "-9.223.372.036.854.775.808")
+          and writes(locale.integer(locale.hi, 12345678), "1,23,45,678")
+          and writes(locale.integer(locale.es, 1234), "1234")
+          and writes(locale.integer(locale.es, 12345), "12.345")
+          and writes(locale.with_places(locale.decimal(de, 1.0), 3), "1,000")
+          and writes(locale.with_places(locale.integer(de, 5), 2), "5,00")
+          and writes(locale.decimal(de, 1.0 / 0.0), "∞")
+          and writes(locale.decimal(de, -1.0 / 0.0), "-∞")
+          and writes(locale.decimal(de, 0.0 / 0.0), "NaN")
+          and writes(locale.compact(de, 999.9), "1000")
+          and writes(locale.compact(locale.en, 999.9), "1K")
+          and writes(locale.compact(locale.en, 1.0e18), "1,000,000T")
+end numbers
+
+plurals: () -> (yes: bool) =
+    en := locale.en
+    ru := locale.ru
+    yes = locale.plural(locale.decimal(en, 1.0)) == locale.one
+          and locale.plural(locale.with_places(locale.decimal(en, 1.0), 1))
+              == locale.other
+          and locale.plural(locale.integer(en, 2)) == locale.other
+          and locale.plural(locale.integer(ru, 21)) == locale.one
+          and locale.plural(locale.integer(ru, 22)) == locale.few
+          and locale.plural(locale.integer(ru, 25)) == locale.many
+          and locale.plural(locale.integer(ru, 111)) == locale.many
+          and locale.plural(locale.decimal(ru, 1.5)) == locale.other
+          and locale.plural(locale.integer(locale.ar, 0)) == locale.zero
+          and locale.plural(locale.integer(locale.ar, 2)) == locale.two
+          and locale.plural(locale.compact_long(locale.de, 1000000.0))
+              == locale.one
+end plurals
+
+--  Whether `tag` chooses the locale whose tag is `wanted` among every
+--  locale, English otherwise.
+chooses: (tag: utf8, wanted: utf8) -> (yes: bool) =
+    chosen: locale.locale = locale.choose(tag, locale.every(), locale.en)
+    yes = text.equal(locale.tag_of(chosen), wanted)
+end chooses
+
+choosing: () -> (yes: bool) =
+    offered: [2]locale.locale = [locale.fr, locale.fr_ca]
+    yes = chooses("de", "de") and chooses("DE-at", "de")
+          and chooses("de-CH", "de-CH") and chooses("de_CH.UTF-8", "de-CH")
+          and chooses("zh-TW", "zh-Hant") and chooses("zh-HK", "zh-Hant-HK")
+          and chooses("zh", "zh") and chooses("zh-Hans-CN", "zh")
+          and chooses("sr", "sr") and chooses("sr-ME", "sr-Latn")
+          and chooses("sr-Latn-RS", "sr-Latn") and chooses("iw", "he")
+          and chooses("nb-NO", "no") and chooses("es-419", "es-419")
+          and chooses("es-AR", "es") and chooses("pt-PT", "pt-PT")
+          and chooses("C", "en") and chooses("", "en")
+          and chooses("xx-YY", "en") and chooses("uz-Cyrl", "en")
+          and text.equal(locale.tag_of(locale.choose("fr-CA", offered,
+                                                     locale.de)), "fr-CA")
+          and text.equal(locale.tag_of(locale.choose("fr-BE", offered,
+                                                     locale.de)), "fr")
+          and text.equal(locale.tag_of(locale.choose("en", offered,
+                                                     locale.de)), "de")
+end choosing
+
+--  A locale of the program's own: digits from one, a grouping of two and a
+--  pattern with quoted text.
+own_conventions: () -> (result: locale.conventions) =
+    held: locale.conventions = locale.en.conventions()
+    result = held
+    result.tag = "x-own"
+    result.digits = "abcdefghij"
+    result.group = "_"
+    result.decimal_pattern = "'n='#,#0.###"
+    result.short_patterns = []
+end own_conventions
+
+own: () -> (yes: bool) =
+    mine: locale.locale = (conventions: own_conventions)
+    yes = writes(locale.decimal(mine, 12345.5), "n=b_cd_ef.f")
+          and writes(locale.decimal(mine, -5.0), "-n=f")
+          and writes(locale.compact(mine, 12345.0), "n=b_cd_ef")
+end own
+
+--  Case compared for a language: Turkish folds I to ı, and the canonical
+--  match decomposes İ before it folds.
+cases: () -> (yes: bool) =
+    tr := locale.tr
+    yes = unicode.equal_canonical_caseless_in("I\u{30a}", "ı\u{30a}", tr)
+          and not unicode.equal_canonical_caseless_in("I", "i", tr)
+          and unicode.equal_canonical_caseless_in("I", "i", locale.en)
+          and unicode.equal_canonical_caseless_in("İ", "ı\u{307}", tr)
+          and not unicode.equal_canonical_caseless_in("İ", "i", tr)
+          and unicode.equal_canonical_caseless_in("\u{212b}", "å", tr)
+end cases
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not templates()
+    code = 2
+    return when not numbers()
+    code = 3
+    return when not plurals()
+    code = 4
+    return when not choosing()
+    code = 5
+    return when not own()
+    code = 6
+    return when not cases()
+    code = 42
+end main

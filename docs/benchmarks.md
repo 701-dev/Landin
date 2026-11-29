@@ -1,18 +1,149 @@
-# The Benchmark Game, measured
+# The Benchmarks Game, measured
 
-Five of the Benchmark Game's programs are Landin fixtures, and this page
-records what they cost against seven other languages on one machine. It is
-derived from measurements and decides nothing: `ROADMAP.md` owns the work
-they led to, and the fixtures in `examples.md` are the programs.
+All ten programs of The Computer Language Benchmarks Game are Landin
+fixtures, and this page records what they cost against the game's own
+programs in other languages on one machine. It is derived from
+measurements and decides nothing: `ROADMAP.md` owns the work they led to,
+and the fixtures in `examples.md` are the programs.
 
-The figures below are the baseline taken before any code-generation work
-aimed at them. Each later measurement is added beside them rather than in
-place of them, so the page keeps showing what changed.
+The first section measures all ten, and one command measures them again.
+The sections after it are the history of the first five: the baseline
+taken in October before any code-generation work aimed at them, and each
+later measurement added beside it rather than in its place, so the page
+keeps showing what changed.
+
+## All ten programs
+
+`scripts/benchmarks.py` built and ran every program below on 28 November
+2026, inside the pinned environment:
+
+```sh
+nix develop
+python3 scripts/benchmarks.py --compiler main=PATH --core N --output DIR
+```
+
+It fetches the game's source archive and takes from it each program
+`compiler/tests/measure/benchmarks.json` names, refusing one whose SHA-256
+differs. C and Ada build with the pinned environment's GCC and GNAT
+16.1.0; Rust, Go, Node.js, Python, the libraries GMP and PCRE2, and GNU
+`time` where the system has none are nixpkgs' at `flake.lock`'s revision,
+which the script builds with `nix build`; a Rust program's crates come
+from its `Cargo.lock` under `compiler/tests/measure/benchmarks-cargo/`.
+It writes the tables below, and `results.json` holds every run.
+
+Each language ran the game's own program, unedited. Of those that build
+and print C's output, it is one that runs on one thread and uses no
+explicit SIMD, the fastest at a smaller size. Where a language has only
+programs that start threads, the fastest of those ran, with its pool held
+to one thread where it reads a setting, and every run was pinned to one
+core. The game no longer carries Zig, so Zig is left out. Landin was built
+with `--optimize speed` at its default level, static and without a C
+library, by a release `refine` of `main` at `fa067937b`. Each figure is
+the median of three runs, interleaved, or one run when the first took
+over a minute; a run over 900 seconds would have been stopped.
+
+### x86-64
+
+A Hetzner Cloud CCX33 machine: eight dedicated vCPUs of an AMD EPYC
+(Milan), 32 GB, Debian 13 on Linux 6.12, running nothing else; every run
+on vCPU 3. Its load average was 3.3 at the start, the compiler build
+just finished, and 1.9 at the end. The three runs of a program differed
+by a median of 2.7 per cent. Every output was byte-identical to C's.
+
+Time in seconds, with the multiple of C's in parentheses:
+
+| | fannkuch-redux 12 | mandelbrot 16000 | fasta 25,000,000 | reverse-complement | binary-trees 21 | n-body 50,000,000 | spectral-norm 5,500 | k-nucleotide | pidigits 10,000 | regex-redux | geometric mean |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Landin | 34.7 (1.00) | 15.8 (1.20) | 1.71 (1.95) | 0.431 (0.87) | 6.5 (0.57) | 4.87 (2.00) | 1.68 (2.39) | 32.4 (7.30) | 3.06 (8.71) | 5.77 (2.76) | 1.99 |
+| C | 34.5 | 13.1 | 0.877 | 0.495 | 11.4 | 2.43 | 0.703 | 4.43 | 0.351 | 2.09 | |
+| Ada | 27.6 (0.80) | 13.1 (1.00) | 2.65 (3.02) | 3.62 (7.31) | 9.16 (0.81) | 2.76 (1.14) | 1.35 (1.92) | 6.3 (1.42) | 0.344 (0.98) | 9.25 (4.43) | 1.69 |
+| Rust | 25.4 (0.74) | 2.18 (0.17) | 1.9 (2.17) | 0.421 (0.85) | 1.65 (0.15) | 1.85 (0.76) | 1.04 (1.48) | 2.61 (0.59) | 0.348 (0.99) | 0.772 (0.37) | 0.62 |
+| Go | 25.5 (0.74) | 8.24 (0.63) | 3.22 (3.67) | 0.362 (0.73) | 16.0 (1.41) | 2.5 (1.03) | 1.34 (1.90) | 21.5 (4.85) | 0.424 (1.21) | 22.7 (10.9) | 1.71 |
+| Node.js | 35.5 (1.03) | 15.3 (1.16) | 14.5 (16.5) | 3.06 (6.18) | 10.1 (0.89) | 2.87 (1.18) | 1.41 (2.01) | 55.8 (12.6) | 6.08 (17.3) | 2.99 (1.43) | 3.09 |
+| Python 3 | 566 (16.4) | 492 (37.6) | 25.1 (28.6) | 0.845 (1.71) | 54.3 (4.78) | 238 (98.0) | 174 (247) | 122 (27.6) | 2.92 (8.32) | 8.64 (4.14) | 17.87 |
+
+Reverse-complement and k-nucleotide read fasta 25,000,000's output, and
+regex-redux fasta 5,000,000's. The first run of these tables, on the
+shared EPYC 7302 of the sections below at a load average of 20 to 25,
+gave Landin 2.28 times C's time; this machine gives 1.99.
+
+Peak resident memory in megabytes:
+
+| | fannkuch-redux | mandelbrot | fasta | reverse-complement | binary-trees | n-body | spectral-norm | k-nucleotide | pidigits | regex-redux |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Landin | 1.6 | 1.4 | 1.6 | 244 | 130 | 1.6 | 1.5 | 364 | 1.5 | 152 |
+| C | 2.2 | 2.2 | 2.2 | 124 | 258 | 2.1 | 2.3 | 125 | 3.3 | 153 |
+| Ada | 2.5 | 1.9 | 1.9 | 132 | 258 | 2.4 | 2.4 | 251 | 3.0 | 155 |
+| Rust | 2.4 | 33 | 2.3 | 248 | 130 | 2.3 | 2.5 | 135 | 3.1 | 151 |
+| Go | 11 | 36 | 5.7 | 249 | 398 | 3.7 | 5.8 | 556 | 8.2 | 371 |
+| Node.js | 61 | 68 | 70 | 397 | 1,230 | 63 | 63 | 755 | 188 | 874 |
+| Python 3 | 11 | 13 | 12 | 134 | 268 | 12 | 13 | 490 | 12 | 433 |
+
+### arm64
+
+One Cortex-X925 core of a 20-core NVIDIA arm64 workstation, ten
+Cortex-X925 and ten Cortex-A725 cores (a Linux container on Ubuntu,
+Linux 6.17), on a host otherwise idle: its load average was 2.0 at the
+start and 1.7 at the end. The three runs of a program differed by a
+median of 0.3 per cent, a tenth of them by more than 23 per cent, all
+short runs. Go's mandelbrot #1 printed an image other than C's here, and
+has no figure. C's regex-redux takes 11.7 seconds on this core against
+2.1 on the x86-64 machine, so every regex-redux multiple below is small.
+
+| | fannkuch-redux 12 | mandelbrot 16000 | fasta 25,000,000 | reverse-complement | binary-trees 21 | n-body 50,000,000 | spectral-norm 5,500 | k-nucleotide | pidigits 10,000 | regex-redux | geometric mean |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Landin | 21.1 (0.91) | 10.6 (1.15) | 1.47 (2.08) | 0.667 (0.55) | 7.65 (1.36) | 4.31 (2.91) | 1.66 (2.67) | 27.9 (8.90) | 2.6 (7.45) | 5.83 (0.50) | 1.83 |
+| C | 23.2 | 9.22 | 0.707 | 1.22 | 5.6 | 1.48 | 0.622 | 3.13 | 0.35 | 11.7 | |
+| Ada | 13.9 (0.60) | 9.25 (1.00) | 1.84 (2.60) | 2.76 (2.26) | 6.24 (1.11) | 1.71 (1.15) | 0.633 (1.02) | 5.74 (1.83) | 0.35 (1.00) | 6.68 (0.57) | 1.17 |
+| Rust | 14.7 (0.63) | 2.01 (0.22) | 1.8 (2.54) | 0.942 (0.77) | 1.77 (0.32) | 1.1 (0.74) | 0.736 (1.18) | 2.46 (0.78) | 0.352 (1.01) | 0.674 (0.06) | 0.57 |
+| Go | 12.8 (0.55) | failed | 2.45 (3.47) | 0.988 (0.81) | 15.8 (2.82) | 1.43 (0.97) | 0.666 (1.07) | 18.3 (5.84) | 0.396 (1.13) | 17.5 (1.50) | 1.53 |
+| Node.js | 24.5 (1.06) | 15.1 (1.63) | 7.87 (11.1) | 2.23 (1.83) | 11.3 (2.01) | 2.17 (1.46) | 1.16 (1.86) | 52.6 (16.8) | 5.05 (14.5) | 2.16 (0.19) | 2.48 |
+| Python 3 | 368 (15.9) | 318 (34.5) | 19.2 (27.1) | 2.07 (1.70) | 40.2 (7.18) | 146 (98.3) | 122 (197) | 98.6 (31.5) | 2.3 (6.57) | 5.59 (0.48) | 14.25 |
+
+The game's program each language ran, by its number:
+
+| | fannkuch-redux | mandelbrot | fasta | reverse-complement | binary-trees | n-body | spectral-norm | k-nucleotide | pidigits | regex-redux |
+|---|---|---|---|---|---|---|---|---|---|---|
+| C | #3 | #8 | #3 | #4 | #1 | #3 | #3 | #1 | #1, GMP | #5, PCRE2 |
+| Ada | #3 | #2 | #2 | #1 | #1 | #1 | #1 | #2 | #2, GMP | #5 |
+| Rust | #5 | #4 | #3 | #3 | #2 | #2 | #5 | #3 | #2, GMP | #1 |
+| Go | #3 | #1 | #1 | #1 | #6 | #3 | #4 | #8 | #3 | #1 |
+| Node.js | #8 | #2 | #8 | #2 | #7 | #6 | #7 | #8 | #2 | #4 |
+| Python 3 | #6 | #3 | #2 | #3 | #2 | #1 | #6 | #1 | #4 | #1 |
+
+What separates them:
+
+- Threads held to one: Ada's fannkuch-redux and k-nucleotide run tasks;
+  Rust's fannkuch-redux, mandelbrot, reverse-complement, binary-trees,
+  spectral-norm and regex-redux use rayon with one thread, and its
+  k-nucleotide starts threads of its own; C's k-nucleotide and
+  regex-redux are written for OpenMP and were compiled without it, and Go's
+  regex-redux and Python's regex-redux start workers on the one core.
+- C's fasta is #3, which counts its lookup in integers, where the tables
+  further down used #2; reverse-complement is #4 where they used #5, the
+  two equal at the survey size. These two, and a quieter, newer machine,
+  are why C's times here are not those of the tables further down.
+- Rust's mandelbrot computes eight pixels together, which
+  `target-cpu=native` makes vector code, and its binary-trees takes nodes
+  from an arena, as Landin's zone does, where C's calls `malloc` for each.
+- C's, Ada's and Rust's pidigits are GMP's arithmetic; Landin's is its own
+  `core/big`, Go's `math/big`, Node.js's BigInt and Python's integers.
+
+Landin's largest multiples on both machines are k-nucleotide, whose time
+is the map's, and pidigits, whose time is `core/big`'s division;
+`ROADMAP.md` owns both.
+
+Image sizes, `.text` and compile times are in each run's `results.json`,
+kept with [the x86-64 report](../compiler/tests/measure/benchmarks-runs/2026-11-28-x86-64/report.md)
+and [the arm64 report](../compiler/tests/measure/benchmarks-runs/2026-11-28-arm64/report.md)
+under `compiler/tests/measure/benchmarks-runs/`; a Go or Rust image holds
+its runtime, about 0.4 to 2 megabytes, and C's leaves out its C library,
+which it loads at run time.
 
 ## How they were measured
 
 One host: an AMD EPYC 7302 (Zen 2) under NixOS on Linux 6.18. Every program
-was pinned to one core with `taskset` and run alone at the Benchmark Game's
+was pinned to one core with `taskset` and run alone at the Benchmarks Game's
 performance size. Wall time is the median of three runs when the first took
 under a minute, and one run otherwise, with a fifteen-minute cap. Peak
 resident memory is GNU time's. Other work ran on other cores throughout,
@@ -20,12 +151,12 @@ including compiler builds during the fasta, reverse-complement and
 binary-trees runs. Repeated runs agreed within 0.3 per cent, but a
 difference of a few per cent between programs is still noise.
 
-Each language ran the Benchmark Game's own single-threaded program that uses
+Each language ran the Benchmarks Game's own single-threaded program that uses
 no explicit SIMD, where one exists. Otherwise it ran the closest program
 made sequential by the smallest change, or a port using only the standard
-library. Zig, which the Benchmark Game no longer carries, ran ports of the
+library. Zig, which the Benchmarks Game no longer carries, ran ports of the
 Landin programs. Every output was byte-identical to C's, and every output
-at the correctness size to the Benchmark Game's own file.
+at the correctness size to the Benchmarks Game's own file.
 
 | language | version and flags | checks |
 |---|---|---|
@@ -110,7 +241,7 @@ allocator resizes a block in place or with `mremap`. Then small direct calls
 are copied into their callers at `speed`, slices and small structs are split
 into scalars, a branch whose arms only compute becomes a choice, and every
 x86-64 routine starts on a 64-byte boundary. fasta's port now counts in its
-lookup, as the Benchmark Game's C program does, rather than leaving at the
+lookup, as the Benchmarks Game's C program does, rather than leaving at the
 first match.
 
 Copying an unchanged executable moved its time by up to half, with where its
@@ -145,7 +276,7 @@ binary-trees' twice as fast on Linux.
 Ordinary programs, each timed against a C one, also guided these changes:
 containers, text formatting, a lexer, word count and calls through `any`.
 Their C sources and the commands that ran them were not kept, so this page
-gives no figures for them. The comparisons above are the five Benchmark Game
+gives no figures for them. The comparisons above are the five Benchmarks Game
 programs, whose sources and method the page describes.
 
 ### At 0.2.10 and after
@@ -155,13 +286,13 @@ The measurements were taken again on 20 November 2026 with
 environment:
 
 ```sh
-python3 scripts/benchmarks.py --compiler 0.2.10=PATH --compiler candidate=PATH --core N --output DIR
+python3 scripts/benchmarks.py --compiler 0.2.10=PATH --compiler candidate=PATH --language C --core N --output DIR
 ```
 
-The C programs are pinned by their SHA-256 in
-`compiler/tests/measure/benchmarks.json`: the Benchmark Game's
-fannkuch-redux #3, mandelbrot #8, fasta #2, reverse-complement #5 and
-binary-trees #1.
+The C programs were the Benchmarks Game's fannkuch-redux #3, mandelbrot
+#8, fasta #2, reverse-complement #5 and binary-trees #1, pinned by their
+SHA-256 in `compiler/tests/measure/benchmarks.json` until all ten were
+measured.
 
 The host was an AMD EPYC 7302 (Zen 2) under NixOS, Linux 6.18. Every run was
 pinned to core 15 and took a fresh copy of its image; each figure is the

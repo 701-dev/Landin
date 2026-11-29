@@ -19,14 +19,17 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
 MODULES = tuple('core/'+name for name in
-                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'cmp', 'complex', 'dense', 'diag', 'failure', 'fault', 'fibre',
-                 'io', 'iter', 'line', 'map', 'math', 'mem', 'net', 'panic', 'pool', 'random',
+                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'cmp', 'complex', 'dense', 'diag', 'encoding', 'failure', 'fault',
+                 'fibre',
+                 'io', 'iter', 'line', 'locale', 'map', 'math', 'mem', 'net', 'panic', 'pool', 'random',
                  'regex', 'region', 'sort', 'spill', 'text', 'time', 'tree', 'unicode',
                  'vec', 'zone')) + ('platform/cortex_m',)
 #  A core module whose smallest consumer is past the reference profile's
 #  32 KiB of flash: its library-shared fixture runs on the M7 corpus lane
 #  instead, whose map has room, as its corpus row records (D2680, D3097).
-OUTSIZED = {'core/args', 'core/regex'}
+#  core/locale's is past it at none/off, where writing any number links
+#  the shortest float writer and the pattern reader unoptimized (D3256).
+OUTSIZED = {'core/args', 'core/locale', 'core/regex'}
 
 
 def imports(program):

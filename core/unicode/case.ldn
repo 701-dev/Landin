@@ -1,8 +1,8 @@
 --  Case mapping and folding: Unicode's default algorithms (its chapter
 --  3.13), with SpecialCasing's unconditional mappings and its one
 --  condition every language shares, the final sigma.  The language-specific
---  ones, Turkish and Azerbaijani's dotted I and Lithuanian's dot above, are
---  left out, since they need a locale.
+--  ones, Turkish and Azerbaijani's dotted I and Lithuanian's dot above,
+--  are tailored.ldn's, which the `_in` routines take with a locale.
 
 import core/mem
 import core/text
@@ -99,10 +99,26 @@ put_bytes: (inout into: text.utf8_builder, bytes: []u8)
     end unchecked
 end put_bytes
 
---  Append each scalar of `source` mapped by kind `kind`, the final sigma
---  aside, or, when `into` runs out of room, nothing.
-append_each: (inout into: text.utf8_builder, source: utf8, kind: usize)
-             -> none ! mem.out_of_memory =
+--  How a routine maps the scalar `scalar` at `at` of `bytes` by kind
+--  `kind`: Unicode's default, `default_mapped`, or a language's, which
+--  tailored.ldn's `_in` routines pass.  The mapping is a function value so
+--  that a program that names no locale links none of the tailoring's
+--  tables or conditions (D2617, D3258).
+mapper: type = (inout into: text.utf8_builder, bytes: []u8, at: usize,
+                scalar: u32, kind: usize) -> none ! mem.out_of_memory
+
+--  Unicode's default mapping, which reads no context but the final sigma's.
+default_mapped: (inout into: text.utf8_builder, bytes: []u8, at: usize,
+                 scalar: u32, kind: usize) -> none ! mem.out_of_memory =
+    _ = bytes
+    _ = at
+    try append_mapped(into, scalar, kind)
+end default_mapped
+
+--  Append each scalar of `source` mapped by kind `kind` by `mapped`, the
+--  final sigma aside, or, when `into` runs out of room, nothing.
+append_each: (inout into: text.utf8_builder, source: utf8, kind: usize,
+              mapped: mapper) -> none ! mem.out_of_memory =
     start: usize = text.utf8_length(into)
     undo text.utf8_truncate(into, start)
     bytes: []u8 = text.bytes(source)
@@ -113,7 +129,7 @@ append_each: (inout into: text.utf8_builder, source: utf8, kind: usize)
         then
             try put(into, 0x3c2)
         else
-            try append_mapped(into, scalar, kind)
+            try mapped(into, bytes, at, scalar, kind)
         end if
         at = after
     end while
@@ -158,7 +174,7 @@ end final_sigma
 --- `mem.out_of_memory` the builder holds what it held.
 public append_upper: (inout into: text.utf8_builder, source: utf8)
                      -> none ! mem.out_of_memory =
-    try append_each(into, source, upper_kind)
+    try append_each(into, source, upper_kind, default_mapped)
 end append_upper
 
 --- Append the lowercase of `source` to `into`: each scalar's full
@@ -167,7 +183,7 @@ end append_upper
 --- holds what it held.
 public append_lower: (inout into: text.utf8_builder, source: utf8)
                      -> none ! mem.out_of_memory =
-    try append_each(into, source, lower_kind)
+    try append_each(into, source, lower_kind, default_mapped)
 end append_lower
 
 --- Append the case folding of `source` to `into`: each scalar's full
@@ -177,7 +193,7 @@ end append_lower
 --- apart.  On `mem.out_of_memory` the builder holds what it held.
 public append_folded: (inout into: text.utf8_builder, source: utf8)
                       -> none ! mem.out_of_memory =
-    try append_each(into, source, fold_kind)
+    try append_each(into, source, fold_kind, default_mapped)
 end append_folded
 
 --- Append the title case of `source` to `into`: in each word, as
@@ -187,6 +203,14 @@ end append_folded
 --- it is.  On `mem.out_of_memory` the builder holds what it held.
 public append_title: (inout into: text.utf8_builder, source: utf8)
                      -> none ! mem.out_of_memory =
+    try append_title_by(into, source, default_mapped)
+end append_title
+
+--  Append the title case of `source` mapped by `mapped`, as
+--  `append_title` describes it.
+append_title_by: (inout into: text.utf8_builder, source: utf8,
+                  mapped: mapper)
+                 -> none ! mem.out_of_memory =
     start: usize = text.utf8_length(into)
     undo text.utf8_truncate(into, start)
     bytes: []u8 = text.bytes(source)
@@ -201,11 +225,11 @@ public append_title: (inout into: text.utf8_builder, source: utf8)
                 if scalar == 0x3a3 and final_sigma(bytes, at) then
                     try put(into, 0x3c2)
                 else
-                    try append_mapped(into, scalar, lower_kind)
+                    try mapped(into, bytes, at, scalar, lower_kind)
                 end if
             elsif is_cased(scalar) then
                 found = true
-                try append_mapped(into, scalar, title_kind)
+                try mapped(into, bytes, at, scalar, title_kind)
             else
                 try put(into, scalar)
             end if
@@ -213,4 +237,4 @@ public append_title: (inout into: text.utf8_builder, source: utf8)
         end while
         word = ends
     end while
-end append_title
+end append_title_by

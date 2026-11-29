@@ -7508,6 +7508,61 @@ directory and argument fixtures on the Windows lane, and
 `runtime/windows-run-programs`, whose arguments and environment cross
 the conversion both ways.
 
+### D3235 — Code units convert to `utf16` and back as bytes do to `utf8`
+
+**From** [0600], D199, D949 and D2187.
+
+**The discrepancy:** D2187 keeps `utf16` as a view of valid UTF-16 that
+"a literal, a conversion or a slice gives", and says it is what a
+conversion from `utf8` produces. D199 said "there is no conversion
+involving `utf16`", and D949's unscanned form takes only bytes. So a
+literal and a slice of one were the only `utf16` values a program could
+hold: a library that encodes text as UTF-16 into a caller's buffer could
+not give its units back as `utf16`, and a program could not check units
+it was given.
+
+**Chosen:** D199's matrix gains the two edges its byte rows have, for
+16-bit code units:
+
+| Source | Destination | Runtime work |
+| --- | --- | --- |
+| immutable ordinary `[]u16` | `utf16` | validate well-formed UTF-16 |
+| `utf16` | immutable ordinary `[]u16` | none |
+
+Well-formed is every high surrogate, D800 to DBFF, followed by a low one,
+DC00 to DFFF, and no low surrogate without a high one before it. Every
+other unit, U+0000 and noncharacters such as FFFF included, stands alone.
+A high surrogate that ends the units traps without a read past them. The
+conversion traps synchronously as D199's byte edge does, inside
+`unchecked` too, and declares no atom error. Each result keeps the
+source's base, length, origin and immutable permission, an empty source's
+base and origin included, and the matrix is descriptor-exact as D199's
+is: `[]u8` and `utf16` do not convert either way, and a mutable view of
+units is not itself a source.
+`compiler.utf16_unvalidated(units)` is D949's form for code units: it
+takes one immutable `[]u16`, or a `[]mut u16` weakened to it, and gives a
+`utf16` with the operand's base, length, origin and read-only permission
+and no scan, only inside `unchecked`; outside it is L0600, whose note names
+`utf16(units)` and the region. Units that are not UTF-16 are the
+`text.unvalidated` non-guarantee. A conversion between `utf8` and `utf16`
+stays a library's, which writes the units into a caller's buffer and
+makes its view of them with this builtin.
+
+**The alternatives:** a library privilege to make `utf16`, which D199 and
+D949 refused for `utf8`; returning a plain `[]u16` from encoders, which
+leaves D2187's type unreachable at runtime and the units' validity in a
+comment; and accepting `[]u8` as UTF-16 bytes, which needs a byte order
+and an alignment a view cannot promise.
+
+**Pinned by** `runtime/utf16-conversions`,
+`runtime/utf16-conversion-invalid-traps`,
+`runtime/utf16-conversion-unpaired-high-traps`,
+`positive/utf16-unvalidated-keeps-origin`,
+`negative/utf16-unvalidated-outside-unchecked`,
+`negative/text-conversion-exact-identities`, whose `[]u8` to `utf16`
+stays refused, and the `text.conversion` and `text.unvalidated`
+guarantee rows.
+
 ## DECISIONS: DECLARED TYPES, RANGES AND LAYOUT
 
 The types a program declares for itself, and what a target may do with
@@ -15656,11 +15711,11 @@ classified failure boundary before the repository gate can pass.
 | `conversion.integer-to-bool` | trap | 0150, 0180, 0190, 0200, 0310, 0700, 1880, 1940, 1950, 1960 | explicit conversion from every enabled integer to bool maps zero to false and one to true; L0300 rejects every other known value and an equivalent runtime conversion traps | `negative/integer-to-bool-known-out-of-range`, `runtime/integer-to-bool-conversions`, `runtime/integer-to-bool-out-of-range-traps` |
 | `conversion.float-to-bool` | trap | 0150, 0170, 0180, 0190, 0210, 0240, 0310, 0700, 1880, 1940, 1950, 1960 | explicit conversion from f32 or f64 to bool maps either signed zero to false and exactly positive one to true; L0300 rejects every other known finite or nonfinite value and an equivalent runtime conversion traps | `negative/float-to-bool-known-invalid`, `runtime/float-to-bool-conversions`, `runtime/float-to-bool-invalid-traps` |
 | `text.literal-storage` | static | 0260, 0270, 0280, 0430, 0570, 0600, 1770, 1880, 1900, 1940 | L0301 for a mismatched identity, writable context, byte escape in text or codepoint escape in bytes; L0303 for a write through a read-only view; quoted and raw literals default to `utf8`, decode to validated UTF-8 or UTF-16, preserve canonical view identity and static origin, and share width-keyed read-only storage with one trailing zero element excluded from slice lengths | `negative/cstring-literal-write`, `negative/raw-literal-needs-read-only-slice`, `negative/raw-literal-write`, `negative/text-literal-codepoint-in-byte-context`, `negative/text-literal-needs-byte-slice`, `negative/text-literal-needs-read-only-slice`, `negative/text-literal-write`, `negative/text-view-byte-escape`, `negative/text-view-identities-are-distinct`, `runtime/hosted-text-views`, `runtime/raw-literal-bytes`, `runtime/text-literal-bytes` |
-| `text.conversion` | trap | 0310, 0430, 0570, 0600, 0660, 0790, 0940, 1050, 1650, 1880, 1950, 1960 | four exact immutable source-derived conversions connect []u8, utf8 and first-NUL cstring carriers; direct UTF-8 validation traps, checked core/text adapters report invalid_text, empty carriers retain origin, mutable views and pointer-to-cstring are L0301, and byte/decimal helpers allocate nothing and preserve output on refusal | `negative/pointer-to-cstring-conversion`, `negative/text-conversion-exact-identities`, `negative/text-conversion-mutable-source`, `runtime/core-text-runtime-helpers`, `runtime/cstring-first-nul-validation`, `runtime/text-conversion-invalid-traps`, `runtime/text-conversion-overlong-traps`, `runtime/text-conversion-out-of-range-traps`, `runtime/text-conversion-truncated-traps`, `runtime/text-ordinary-conversions` |
+| `text.conversion` | trap | 0310, 0430, 0570, 0600, 0660, 0790, 0940, 1050, 1650, 1880, 1950, 1960 | six exact immutable source-derived conversions connect []u8, utf8, []u16, utf16 and first-NUL cstring carriers; direct UTF-8 and UTF-16 validation traps, checked core/text adapters report invalid_text, empty carriers retain origin, mutable views and pointer-to-cstring are L0301, and byte/decimal helpers allocate nothing and preserve output on refusal | `negative/pointer-to-cstring-conversion`, `negative/text-conversion-exact-identities`, `negative/text-conversion-mutable-source`, `runtime/core-text-runtime-helpers`, `runtime/cstring-first-nul-validation`, `runtime/text-conversion-invalid-traps`, `runtime/text-conversion-overlong-traps`, `runtime/text-conversion-out-of-range-traps`, `runtime/text-conversion-truncated-traps`, `runtime/text-ordinary-conversions`, `runtime/utf16-conversion-invalid-traps`, `runtime/utf16-conversion-unpaired-high-traps`, `runtime/utf16-conversions` |
 | `text.indexing` | trap | 0380, 0430, 0600, 0610, 1050, 1900, 1950, 1960 | utf8 indexed by exact usize scans linearly by codepoint ordinal; exact core/text.position supplies an O(1) byte offset; either decodes that codepoint to a u32 value, L0301 rejects every other argument or text identity, L0337 an address of the value, L0303 rejects writing through it, and an absent ordinal, end position or non-boundary position traps | `negative/utf16-indexing-is-not-utf8-indexing`, `negative/utf8-index-needs-usize-or-position`, `negative/utf8-index-position-identity-is-exact`, `negative/utf8-index-result-is-not-a-place`, `negative/utf8-index-result-has-no-address`, `runtime/utf8-indexing`, `runtime/utf8-ordinal-out-of-range-traps`, `runtime/utf8-position-at-end-traps`, `runtime/utf8-position-not-boundary-traps` |
 | `text.slicing` | trap | 0310, 0410, 0430, 0570, 0600, 0790, 1050, 1820, 1950, 1960 | utf8 and utf16 ranges take exact usize code-unit bounds, require scalar-boundary endpoints, preserve the immutable source-derived text identity, include the complete upper scalar for `..`, and evaluate source then bounds once; cstring and other bound types are L0301, mutation is L0303, L0316 enforces the return origin, and an invalid bound or split scalar traps | `negative/cstring-range-slicing-has-no-length`, `negative/text-slice-needs-usize-bounds`, `negative/text-slice-result-is-read-only`, `negative/text-slice-result-keeps-identity`, `negative/text-slice-result-keeps-origin`, `runtime/text-range-slicing`, `runtime/utf16-slice-not-boundary-traps`, `runtime/utf8-slice-lower-not-boundary-traps`, `runtime/utf8-slice-upper-not-boundary-traps` |
 | `text.traversal` | trap | 0250, 0410, 0430, 0600, 1130, 1150, 1160, 1320, 1650, 1950, 1960 | the exact utf8, utf16 and cstring identities retain one source, use private usize code-unit cursors, and yield immutable copied u32 Unicode scalars in first/at_end/item/next order; cstring stops before its first NUL and validates before decoding, malformed foreign encoding traps even in unchecked, ordinary carriers are L0348, and mutation is L0303 | `negative/text-traversal-item-is-read-only`, `negative/text-traversal-ordinary-pointer-is-not-cstring`, `runtime/cstring-traversal-invalid-traps`, `runtime/hosted-text-traversal` |
-| `text.unvalidated` | outside | 0430, 0570, 0600, 0790, 1120, 1560 | D949 non-guarantee: `compiler.utf8_unvalidated` inside `unchecked` gives a `utf8` view of its bytes' base, length, origin and read-only permission and reads none of them, so bytes that are not UTF-8 go unnoticed and later decoding may read them wrongly; outside `unchecked` it is L0600 | `negative/utf8-unvalidated-outside-unchecked`, `negative/utf8-unvalidated-escapes-its-source`, `negative/utf8-unvalidated-is-read-only`, `positive/utf8-unvalidated-keeps-origin`, `runtime/utf8-unvalidated-does-not-scan` |
+| `text.unvalidated` | outside | 0430, 0570, 0600, 0790, 1120, 1560 | D949 non-guarantee: `compiler.utf8_unvalidated` inside `unchecked` gives a `utf8` view of its bytes' base, length, origin and read-only permission and reads none of them, so bytes that are not UTF-8 go unnoticed and later decoding may read them wrongly, and D3235's `compiler.utf16_unvalidated` does the same for code units that are not UTF-16; outside `unchecked` either is L0600 | `negative/utf16-unvalidated-outside-unchecked`, `negative/utf8-unvalidated-outside-unchecked`, `negative/utf8-unvalidated-escapes-its-source`, `negative/utf8-unvalidated-is-read-only`, `positive/utf16-unvalidated-keeps-origin`, `positive/utf8-unvalidated-keeps-origin`, `runtime/utf16-conversions`, `runtime/utf8-unvalidated-does-not-scan` |
 | `arithmetic.known` | static | 0290, 0300, 0390, 1950 | L0300 or L0306 | `negative/compound-assignment-zero-divisor`, `negative/divisor-is-zero`, `negative/literal-above-its-type`, `negative/r480-recovery-zero-divisor` |
 | `arithmetic.runtime` | trap | 0290, 0300, 0320, 0390, 1120, 1950, 1960 | trap, outside [1120]'s region for `+`, `-`, `*` and unary `-` | `runtime/compound-assignment-overflow-traps`, `runtime/checked-overflow-traps`, `runtime/checked-subtraction-traps`, `runtime/checked-multiplication-traps`, `runtime/checked-negation-traps`, `runtime/signed-division-overflow-traps`, `runtime/a-zero-divisor-traps`, `runtime/a-zero-remainder-divisor-traps`, `runtime/negative-left-shift-traps`, `runtime/negative-right-shift-traps` |
 | `arithmetic.total` | static | 0320, 0330, 0340, 0350, 0390 | L0301 for an inapplicable operand; admitted nonnegative shifts and wrapping operations are total | `negative/compound-assignment-float-remainder`, `negative/condition-is-not-believed`, `runtime/compound-assignment`, `runtime/shifts-fill-with-zeros-beyond-the-width` |
@@ -19826,15 +19881,14 @@ counter's three-line test of a byte, a map's lookups.
 
 **Chosen:** at `--optimize speed`, before simplification, a direct call is
 replaced by a copy of the routine it names when that routine has a body in
-the program and nothing takes its address (no function value, image or
-evidence entry names it, and it is not an entry, an import or an export),
-it is not the routine making the call, it uses the ordinary convention and
+the program (since D3196 whether or not its address is taken), it is not the routine making the call, it uses the ordinary convention and
 Landin's own transport, it returns, it is not variadic, it has no placement
 and no assembly block, every aggregate it is passed or returns has a
 nominal shape, and it weighs at most 64 of D211's weighted operations as
 lowering made it, counted since D2100 as the routine will run. The copy's own calls stay calls: one level. A routine
 grows by at most the larger of 512 and its own weight; calls inside loops
-are copied first, then the lightest. `none` and `size` copy nothing, and
+are copied first, then the lightest. `none` and `size` copy nothing (at
+`size` D3218 makes a forwarder's call a call of what it forwards to), and
 neither does Cortex-M0, whose backend does not read the objective. One
 pass measures every routine and one copies, so the work is linear but for
 ordering each caller's calls.
@@ -19846,7 +19900,9 @@ routine's entry would have done it. When the routine only reads the
 aggregate and nothing could write the caller's storage while the copy runs
 (no `addr` of it is kept, no slice is over it, and no address of it reaches
 a parameter that may escape), the copy reads it where the caller keeps it,
-as `Landin.IR.In_Place` would have the routine read it. A parameter given a
+as `Landin.IR.In_Place` would have the routine read it, and since D3215 in
+the slot itself when the caller kept only that whole slot's address for
+the call. A parameter given a
 constant is read as that constant. Each `return` copies a stored result to
 the storage the call named, as the routine's way out does, and goes on with
 the rest of the caller's block; the caller's values that crossed the call
@@ -19876,17 +19932,20 @@ variables as it would across a call; a backtrace has both frames; a
 breakpoint on one of the routine's lines can stop in a copy, and a step
 enters and leaves one as it would a call. The routine's own out-of-line
 description is unchanged, and at `none` and `size`, where nothing is
-copied, so is every debugger session.
+copied, so is every debugger session, but that at `size` a forwarder's
+frame is not shown (D3218).
 
 **The alternatives:** copying at `size`, which grows the code an objective
 asked to keep small, for gains measured at speed, and would change the size
 debugger sessions; copying through the copies' own calls, more than one
 level, which compounds growth and compile time and nests inlined frames,
-for gains the measurements credit to the first level; and a source
+for gains the measurements credit to the first level (D3197 makes a call
+of a routine that only forwards a call of the routine it forwards to);
+and a source
 annotation, `inline` or `noinline`, which D239 withdrew and which stays
 withdrawn, the choice being the optimizer's from size and objective. Also
-declined: copying a routine whose address is taken, D211's exposure rule;
-merging a copy's first block into its caller's, so that forwarding could
+declined, until D3196: copying a routine whose address is taken, D211's
+exposure rule; merging a copy's first block into its caller's, so that forwarding could
 reach across it, because a block's scope is how a debugger tells which
 routine an address belongs to, and constants reach the copy as constants
 instead; and a bound measured after simplification, which would need the
@@ -20770,6 +20829,40 @@ all, on the M7 lane too; `runtime/assembly-keeps-call-preserved-floats`;
 and chosen`; and `backend/float assembly operands keep their banks`, whose
 arm64 block sets an integer output aside past a float output's register and
 whose verifier refuses each operand at the other bank.
+
+### D3195 — `compiler.square_root` is the float unit's square root
+
+**The tour said** at [1560] that an operation the compiler has to
+understand is built in, as the atomics are because opaque assembly in a
+hot loop wrecks the register allocation around it, and that one coming to
+mean the same on every target can move into `compiler`. D2551 took the
+square root from the float unit in an `assembler.block` and left a
+builtin open for when a measurement showed the block's cost. It did:
+`sqrt_f64` was never copied into its caller, and on x86-64 at `speed`
+n-body's `advance` spent 22.4% of its 1.53 G instructions in it.
+
+**Chosen:** `compiler.square_root(x)` takes one `f32` or `f64` and gives
+IEEE 754's square root in the same type, correctly rounded, -0.0 for
+-0.0, a NaN below zero, an infinity for an infinity. It cannot fail. It
+is admitted where the target's float unit has the instruction at that
+width: x86-64's `sqrtss` and `sqrtsd`, arm64's `fsqrt`, RISC-V's
+`fsqrt.s` and `fsqrt.d` at a level with F and D, and a Cortex-M unit's
+`vsqrt.f32`, and `vsqrt.f64` where it has double precision. Elsewhere it
+is L0698, which names `math.sqrt`. It lowers to one `Square_Root`
+operation, which every backend selects as that instruction and which
+optimization treats as any other pure float operation. `core/math`'s
+`sqrt` uses it in the same arms of its `fixed if` the blocks stood in.
+
+**The alternatives:** copying a routine with an assembly block, which
+would make every caller one: each backend keeps no register across a
+routine with a block, and `advance` would lose its allocation; and the
+builtin on every target, computing the root in software where there is
+no instruction, which would put `core/math`'s digit-by-digit routines
+into the compiler.
+
+**Pinned by** `runtime/compiler-square-root`, `runtime/math-sqrt`,
+`negative/square-root-takes-one-float` and
+`negative/square-root-cortex-m0`.
 
 ### D252 — A source has one layout, and the compiler lays it out
 
@@ -23062,7 +23155,7 @@ move, use the condition's own zero or one for a choice of one or zero and
 otherwise branch around one load inside the choice.
 
 **The alternatives:** leaving every `if` a branch, which makes a count such
-as the Benchmark Game's fasta lookup pay a mispredicted branch for almost
+as the Benchmarks Game's fasta lookup pay a mispredicted branch for almost
 every element; converting arms that contain a check, a call or a memory
 access, which speculates a trap or an effect D211 forbids; and a target
 query in the IR pass that keeps the branch where the target has no
@@ -27168,7 +27261,7 @@ Linux x86-64 workloads at four profiles and held nothing over time.
 **Chosen:** `docs/measurement.md` is the contract. Every supported target
 is measured at every level `refine targets --json` gives it and all nine
 optimization and specialization profiles, over the hosted set (the five
-Benchmark Game ports, `runtime/measure-fibre-switches` and
+Benchmarks Game ports, `runtime/measure-fibre-switches` and
 `runtime/measure-thread-switches`) and the firmware set, each keeping its
 fixture's oracle. Size is the byte count of each allocated section of the
 linked image, read by `scripts/measure.py`'s own ELF and Mach-O readers,
@@ -28658,7 +28751,8 @@ storage (no address is taken of it, nothing copies, clears or writes it in
 place) weighs nothing, for the bound and for the caller's growth budget
 alike; every other operation weighs what D211 says. A routine whose blocks
 hold a cycle is weighed as before, every operation at D211's weight, which
-is the measure D339's bound was chosen on. The heap's `align_up` now
+is the measure D339's bound was chosen on, until D3216 weighs it the same
+way. The heap's `align_up` now
 carries the mask itself, its division in `align_any`, and is copied where
 it is called at `speed`; `host_alloc` keeps the mask on its own path,
 since `size` copies no call and the call cost binary-trees 2.5% of its
@@ -28690,9 +28784,9 @@ took tracing the inliner with a rebuilt compiler.
 inliner considered, which it does only at `speed` on a hosted target: the
 caller and callee items, the call's source span, its loop depth, the
 callee's weight as far as the inliner counted it, `copied` or `kept`, and
-the first rule that decided it: `copied`, `no-body`, `address-exposed`,
-`callee-shape`, `assembly`, `weight`, `recursive`, `arguments`,
-`failure-shape`, `crossing` or `budget`. The compiler guide's build report
+the first rule that decided it: `copied`, `no-body`, `callee-shape`,
+`assembly`, `weight`, `recursive`, `arguments`, `failure-shape`,
+`crossing` or `budget` (and, until D3196, `address-exposed`). The compiler guide's build report
 section says what each means.
 
 **The alternatives:** an annotation in `--emit=ir`, which a reader must
@@ -28701,6 +28795,164 @@ only the calls kept, which leaves a reader no way to confirm a copy.
 
 **Pinned by** `ir opt/the build report says why each call stayed one` and
 the `host reports` JSON case.
+
+### D3196 — A routine whose address is taken is still copied
+
+**The tour said** nothing. D339 declined copying a routine whose address
+is taken, by D211's exposure rule. Every routine an evidence table names
+is exposed, so no `core/math` routine was ever copied: a call of
+`math.sqrt` on an `f64` copied the instance and left its call of
+`sqrt_f64`.
+
+**Chosen:** exposure no longer keeps a call. A copy changes nothing about
+the routine: its body stays, and whatever reaches it by address, a
+function value, an image, an evidence table or an export, still reaches
+that body. Every other rule of D339 still holds. A parameter the copy
+reads where the caller keeps it is described to a debugger by its name,
+and a routine the compiler made, such as an evidence table's thunk, has
+parameters without one, so they have none. The build report's
+`address-exposed` reason for a kept call is gone.
+
+**The alternatives:** exposure through evidence tables alone, which
+would leave the same reason behind for function values with no rule to
+give; and keeping the rule, which leaves every generic library call a
+call. D211's exposure rule is about specialization, where a caller the
+compiler cannot see may hand an instance another table; a copy hands its
+callee nothing it would not have had.
+
+**Pinned by** `ir opt/inlining copies small calls at speed only` and
+`ir opt/the build report says why each call stayed one`.
+
+### D3197 — A call of a routine that only forwards is a call of the routine it forwards to
+
+**The tour said** nothing. D339 copies one level: a copy's own calls stay
+calls. A generic routine's instance whose one evidence call names a
+concrete routine, `math.sqrt` of an `f64` calling `sqrt_f64`, does
+nothing but that call, so copying it into a loop left the call.
+
+**Chosen:** at `speed`, before copying, a direct call of a forwarder
+becomes a call of the routine it forwards to, given the caller's
+arguments the forwarder passed on, and D339's rules then weigh and copy
+that routine. A forwarder has one block and cannot fail; its one call
+is direct, to another routine of the ordinary convention that returns
+and cannot fail, and is given only its scalar parameters, through slots
+that hold nothing else; it returns that call's scalar result. Its other
+operations are loads, stores, constants and addresses, which nothing
+outside it can see. A chain of forwarders is followed to its end. At
+`speed` a debugger stops in the routine that does the work, called from
+the caller's line; the forwarder's frame is not shown, as a tail call's
+would not be.
+
+**The alternatives:** copying a copy's own calls when they are small,
+which needs an inline site inside another and nested inlined frames in
+DWARF and CodeView, for what retargeting gives without them; and doing
+the same at `size`, where a forwarder's call is the size profile's to
+decide, which D3218 decided.
+
+**Pinned by** `ir opt/a forwarder's caller calls what it forwards to`.
+
+### D3215 — A copy reads a slice in the slot its caller kept the address of
+
+**The tour said** nothing. D339 lets a copy read a by-value aggregate
+where its caller keeps it. When lowering had kept the argument's address
+in an address slot, as it does for a slice parameter handed on to another
+routine, the copy read through that slot, so the slot it pointed at had
+its address taken, scalar replacement left it whole, and a copied loop
+loaded the slice's pointer and length again on every pass with its range
+check: copying fasta's `select_symbol` into its caller's loop ran 13% more
+instructions than the call.
+
+**Chosen:** when every address stored to that address slot is the address
+of one whole frame slot, no part of one, the copy reads that slot itself.
+An address slot every load of which a copy dropped this way is then read
+by nothing: its stores, and the addresses only they took, are dropped too,
+so the slot's address is taken nowhere and simplification splits it into
+scalars, as it does the routine's own parameter.
+
+**The alternatives:** reading through the address slot and teaching
+hoisting to move loads through an address out of a loop, which needs
+proof that nothing in the loop writes there; and copying the slice into
+a fresh slot of the copy's own, which is what the call did.
+
+**Pinned by** `ir opt/inlined copies read slices where they are kept`.
+
+### D3216 — D339 weighs a routine with a loop as one without
+
+**The tour said** nothing. D2100 weighed a routine whose blocks hold a
+cycle as lowering made it, since copying fannkuch-redux's `reverse_prefix`
+into its caller's loop had cost cycles; fasta's `select_symbol` and
+`make_cumulative`, k-nucleotide's map probe and spectral-norm's products
+stayed calls by the same rule.
+
+**Chosen:** every routine is weighed by D2100's count, a load or store of a
+scalar slot nothing names as storage weighing nothing, whether or not its
+blocks hold a cycle. Measured against D3197's compiler at `speed`, with D3215:
+fannkuch-redux runs 14% fewer instructions and 7.3% fewer cycles on a
+Cortex-X925, fasta 14% fewer instructions and 5.5% fewer cycles,
+regex-redux 3.3% and mandelbrot 2.4% fewer cycles; on x86-64 (EPYC
+7302) fasta 15.6% fewer cycles, fannkuch-redux 4.8%, mandelbrot 3.8% and
+k-nucleotide 3.0%. No workload runs more cycles beyond its noise:
+x86-64's regex-redux, at 2.3% fewer instructions, has a median 1.3% to
+2.4% above its base's and the same least cycles.
+
+**The alternatives:** a rule by trip count or nesting, asked for to tell fannkuch-redux's case from fasta's. Measured, the two were not
+cases of a rule: copying `reverse_prefix` now gains on both machines, and
+fasta's copy lost only because it read its slice through an address
+(D3215); with that fixed both gain, and no loop measured lost. Keeping
+D2100's rule for nested loops alone was declined too: spectral-norm's
+nested products are copied and run as before.
+
+**Pinned by** `ir opt/inlined copies read slices where they are kept` and
+`compiler/tests/measure/baselines/`.
+
+### D3217 — A copied parameter read in a split slot is described by its pieces
+
+**The tour said** nothing. A source alias bars scalar replacement from
+splitting the slot it names, since a debugger describes the alias through
+that storage. D3215's copies name the slot their slice parameter is read
+in, so the alias D339 gives the copied parameter would keep the slot
+whole and undo D3215.
+
+**Chosen:** at `speed` a copied parameter's alias that names a whole
+slot, no field and no path, does not bar the slot; when it is split, DWARF
+and CodeView describe the alias by the slot's pieces, as they describe a
+split variable: each piece's location, available where it is written,
+within the alias's scope and after its site.
+
+**The alternatives:** dropping the copied parameter's alias, which leaves
+a debugger stopped in the copy unable to show the parameter; and keeping
+the slot whole for the debugger's sake, which is D3215 undone.
+
+**Pinned by** `ir opt/inlined copies read slices where they are kept` and
+the GDB sessions of `debugging/registers.ldn`.
+
+### D3218 — At size a forwarder's call is a call of the routine it forwards to
+
+**The tour said** nothing. At `size` nothing was copied, so a routine that
+only calls another and returns cost a frame and a call: the
+per-system helpers in `hosted/heap` and `hosted/thread/lock` grew every
+hosted Linux image by about 200 bytes.
+
+**Chosen:** at `size` on a hosted target, D3197's retargeting runs and
+nothing else of D339: a direct call of a forwarder becomes a call of the
+routine it forwards to, and a forwarder no call reaches is not emitted. A
+forwarder may now also return nothing after a call that returns nothing,
+at `speed` too, as `hosted/thread/lock`'s `wake_one` and `sleep_while` do.
+Hosted Linux images at `size` lose 100 to 240 bytes of text: binary-trees
+102 on x86-64, 156 on arm64 and 180 on RV64. At `size` a debugger stops in
+the routine that does the work, called from the caller's line, without the
+forwarder's frame; the derived-containers example's `evidence_less`, which
+its debugger sessions stop in at `size`, asks its ordering both ways so
+that it keeps a body of its own.
+
+**The alternatives:** copying a forwarder into each caller, which at
+`size` makes the same code with a copy's debugger description; making the
+library's per-system helpers the system calls themselves, which puts each system's call in the portable module; and
+firmware too, whose debugger contract has no such frames to drop and
+whose images D339 leaves alone.
+
+**Pinned by** `ir opt/a forwarder's caller calls what it forwards to` and
+`compiler/tests/measure/baselines/`.
 
 ### D1767 — Cortex-M makes a word constant where an operation reads it
 
@@ -35871,6 +36123,9 @@ would hold refine to a rule the convention does not make.
 
 ### D2963 — A renamed `main` called from C has no Windows form yet
 
+**Superseded by D3315.** Windows has a C-callable initializer, and the
+fixture names both Windows targets; what follows is history.
+
 **From** D2269 and D2473.
 
 **The discrepancy:** `abi/r440-native-renamed-main` holds that a C
@@ -35892,6 +36147,45 @@ initializer in `hosted/system` for Windows, which changes what D2269 chose
 and is a decision of its own.
 
 **Pinned by** the fixture's `targets:`, which name no Windows target.
+
+### D3315 — A C `main` on Windows establishes the argument root from the command line
+
+**From** D1281, D2269, D2963 and the maintainer's answer of 2026-11-28.
+
+**The discrepancy:** a C program on Windows whose `main` calls hosted
+Landin code that reads its arguments had no root: `_landin_start` keeps
+the root itself (D2269), a C runtime's entry never calls it, and nothing C
+could call established one, so `arguments` trapped with no words and
+`abi/r440-native-renamed-main` named no Windows target (D2963).
+
+**Chosen:** `platform/windows` defines
+`void _landin_host_initialize_command_line(void)`, which reads
+`GetCommandLineW` and `GetEnvironmentStringsW` and splits and converts
+them as `_landin_start` does, into storage kept for the process's life,
+and keeps them as the root. When a root exists, the entry's or an
+earlier call's, it changes nothing. It takes no `argc`, `argv` or `envp`:
+C's on Windows are the command line converted to the ANSI code page, which
+a host string (D2268) is not, and taking them would give a C-driven
+program other arguments than a Landin `main` sees. Its name is not
+`_landin_host_initialize_arguments`, so the module, linked into every
+Windows program, still collides with no definition a program gives the
+hosted entry to call (D2269); like `_landin_start` it is a name of the
+compiler's own namespace, which no program defines. Reading the root
+before it exists writes `landin: the host was not initialized: a C main
+calls _landin_host_initialize_command_line() first` on standard error and
+traps, as D1281 does on a POSIX system.
+
+**The alternatives:** keeping D2269 as it stood, which leaves such a
+program no root, the maintainer's option 1; a Windows definition of
+`_landin_host_initialize_arguments` taking C's three carriers, which
+collides with a program's own and keeps the code-page arguments; and the
+initializer in `hosted/system`'s Windows arm, which is linked only into
+programs that import it but cannot reach the root `platform/windows`
+keeps without making the root public.
+
+**Pinned by** `abi/r440-native-renamed-main`, which establishes the root
+through it twice from Landin and once from C on both Windows targets, and
+`abi/windows-startup-uninitialized`, whose trap report is the line above.
 
 ### D2487 — A Windows image carries no time of its link
 
@@ -38000,6 +38294,9 @@ negatives preserve live-map and exact-source refusals.
 
 ### D199 — Text conversion preserves carriers and validation has checked and trapping edges
 
+**Amended by D3235.** Code units convert to `utf16` and back as bytes do to
+`utf8`: there are two conversions involving `utf16`, and the rest stands.
+
 **The tour and prototypes said** that [0600] gives `utf8`, `utf16` and
 `cstring` identities distinct from their representations, that [0310]
 ordinary explicit conversion traps when a runtime value cannot be converted,
@@ -38537,7 +38834,7 @@ the firmware corpus lanes; and `runtime/library-builtin-evidence`.
 
 ### D2934 — k-nucleotide's key is a word of two-bit bases whose hash is its own bits
 
-**The tour said** that a conformance is declared once [1280], and D1360 that a hash should depend on the seed, which the hashes `core/cmp` ships do through SipHash-1-3; the Benchmark Game's k-nucleotide requires the library's hash table and lets a program give its key a hash function of its own.
+**The tour said** that a conformance is declared once [1280], and D1360 that a hash should depend on the seed, which the hashes `core/cmp` ships do through SipHash-1-3; the Benchmarks Game's k-nucleotide requires the library's hash table and lets a program give its key a hash function of its own.
 
 **Chosen:** `runtime/benchmark-game-k-nucleotide` counts runs of up to 18 bases as a distinct `u64` of two bits a base, the first base highest, one map for each length, so the word alone tells the keys apart, and the key's `hashable` returns the word without the seed: `core/map` puts every hash through MurmurHash3's finalizer before it chooses a slot, which D1360 kept for a program's own hash that is a key's value. The map is the library's, unchanged, made with a constant seed; `core/cmp`'s seed stays opaque and the library gains no unkeyed hash. Over FASTA's output for 25,000,000 the run took 61 s on the EPYC host with this hash and 96 s with `cmp.hash_word`, and the map's lookups, with the key's equality and hash, which the backend does not inline, were 85 per cent of it.
 
@@ -41576,6 +41873,9 @@ invariant and a count an earlier `utf8_length` gave is never inside one.
 `negative/core-text-utf8-builder-view-escapes`.
 
 ### D949 — `compiler.utf8_unvalidated` makes text of bytes known to be valid, inside `unchecked`
+
+**Amended by D3235.** `compiler.utf16_unvalidated(units)` makes `utf16` of
+code units the same way, and L0600 refuses it outside `unchecked` too.
 
 **The tour said** at [0600] that `utf8` holds validated UTF-8, and D199
 made the conversion from bytes validate and trap, even inside `unchecked`,
@@ -47746,6 +48046,125 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/unicode-caseless`, `runtime/unicode-caseless-scalars-1` to `runtime/unicode-caseless-scalars-4`, which between them hold every scalar's comparisons with its mappings and its neighbour to the database's folding by digest, and `runtime/unicode-caseless-sequences`, which holds the canonical match among every NormalizationTest line's forms to D145 over the database.
 
+### D3236 — `core/encoding` holds the Encoding Standard's encodings as schemes, with the Chinese, Japanese and Korean ones in submodules
+
+**The tour said** at [0600] that text is UTF-8 and that `utf16` is its own type; R22's opening asks for the encodings from generated WHATWG tables, and R20 left the failure names and the buffer conventions to this item.
+
+**Chosen:** `core/encoding` converts between `utf8` and the 40 encodings the WHATWG Encoding Standard names, the browsers' set, by the standard's algorithms over the mappings D3241 takes from ICU. An encoding is a `scheme`, a public struct of its name, its decoder's and its encoder's step, the table they read and whether its decoder drops a byte order mark, so a program may make one of its own. UTF-8, UTF-16BE, UTF-16LE, the 28 single-byte encodings, replacement and x-user-defined are values of `core/encoding`; gb18030, GBK and Big5 are `core/encoding/chinese`'s, EUC-JP, ISO-2022-JP and Shift_JIS `core/encoding/japanese`'s and EUC-KR `core/encoding/korean`'s. A program names its scheme: nothing finds one by a label, which a question to the maintainer asks about. A step is a function value a scheme holds, as D2617's walks hold theirs, so an image links the routines and tables of the schemes it names and no others, and a program that imports `core/encoding`, or `core/failure`, which names its atoms, checks the single-byte tables, 34 KB of source, and none of the 840 KB the others take. Its two failures are `malformed`, bytes not in the encoding or units that are not UTF-16, and `unmappable`, a scalar the encoding cannot write, each with a phrase in `failure.words`.
+
+**The alternatives:** an atom naming each encoding with a `match` in the decoder, which links every table into every image; every encoding in one module, which makes every importer of `core/failure` check the Chinese, Japanese and Korean tables; and `core/text/encoding`, which reads as a part of `core/text` that every text program carries. All were declined.
+
+**Pinned by** every `runtime/encoding-*` fixture and `runtime/library-shared-encoding`, whose image holds only windows-1252's table.
+
+### D3237 — The tables are 16-bit entries in byte literals laid out as the standard's indexes, and an encoder searches pointers ordered through the decoder's table
+
+**The tour said** nothing; R22's opening asks for tables from a generator with a pinned input, held current by a check, and D2614 laid out Unicode's as module arrays of numbers.
+
+**Chosen:** `scripts/encoding_tables.py` reads the mapping tables D3241 names, each file's SHA-256 checked before a byte of it is read, lays them out as the standard's indexes, a pointer per byte sequence, and writes a private `tables.ldn` in each module. A table is a `[]u8` literal of little-endian 16-bit entries, read with `encoding.entry`: the debug compiler checked four tables of 24,000 entries in 0.5 s of processor time as byte literals and in 2.9 s as arrays of numbers, a cost every program that imports the module pays. An index for decoding holds each pointer's code point, zero for none; Big5's holds the low sixteen bits, and a bitmap says which code points are in plane 2. For encoding, a table holds the pointer each code point is written with, by the standard's index pointer rules, ordered by code point, and a binary search reads each candidate's code point through the decoding table, so the code points are not held twice. Shift_JIS's pointers for the NEC selection of IBM extensions, and the gb18030 ranges, the 2005 side table and ISO-2022-JP's katakana, are small arrays: the ranges are the four-byte sequences ICU lists, the rest of the code points below U+10000 that no shorter sequence maps following in order; the side table is ICU's encoding-only two-byte mappings; and the katakana are the half-width forms' compatibility decompositions but for the two sound marks. The single-byte encoders search their 128 entries. The script test holds every generated file to the pins and, where the pinned files are in the inputs cache, to being exactly what they give.
+
+**The alternatives:** arrays of numbers, as `core/unicode` has, which would make every program that imports the Chinese tables check for seconds longer; a second table of code points for each encoder, which doubles its size; and the standard's linear search for a code point's first pointer, which takes 24,000 comparisons a scalar in gb18030. All were declined.
+
+**Pinned by** `scripts/tests/test_encoding_tables.py` and the `runtime/encoding-*` fixtures.
+
+### D3238 — A decoder and an encoder are values a call continues, and each call writes whole or not at all
+
+**The tour said** nothing; D2616 makes a routine that writes text append to a `text.utf8_builder` whole or not at all, and the standard defines each decoder and encoder as a handler of one item over a queue that restores items to its front.
+
+**Chosen:** `decoder_new(which, errors)` and `encoder_new(which, errors)` make a value the caller keeps and passes `inout` to `decode` and `encode` for each piece of input, so a sequence cut between pieces is finished by the next, and `last` says no more input follows: a sequence still open is then malformed, and ISO-2022-JP's encoder returns to ASCII. `decode` appends to a `text.utf8_builder` and `encode` to a `text.builder`, and on any failure both the builder and the value are as they were, so a refused piece may be given again. A decoder meets bytes not in its encoding `replacing` them with U+FFFD or `refusing` them with `malformed`, the standard's "replacement" and "fatal" modes; an encoder meets a scalar it cannot write `referencing` it as `&#N;` or `refusing` it with `unmappable`, its "html" and "fatal" modes, `escaping` being a keyword. A step takes one byte or one scalar, or `encoding.finished` at the end, and keeps its state in a `u64` the value holds; where the standard restores items to the queue, the step gives them to itself in order, which is the same since they are what the queue gives next.
+
+**The alternatives:** a call that converts what fits and reports how much, as `encoding_rs` does, which leaves a caller to resume in the middle of a piece; a whole-input call with no value, which cannot take input in pieces; and an error mode per call, which lets one stream change its mode. All were declined.
+
+**Pinned by** `runtime/encoding-contracts`, which cuts each sample at every byte and checks the whole-or-nothing promise, both error modes and the byte order marks.
+
+### D3239 — UTF-8 and UTF-16 decoders drop one byte order mark at the start, and UTF-16BE and UTF-16LE have encoders
+
+**The tour said** nothing; the standard's TextDecoder drops a U+FEFF at the start of UTF-8 and UTF-16 input unless asked not to, its decode hook lets a byte order mark choose the encoding, and it gives UTF-16BE, UTF-16LE and replacement no encoder, their output encoding being UTF-8.
+
+**Chosen:** the decoders of UTF-8, UTF-16BE and UTF-16LE drop one U+FEFF that is the first scalar they write, as TextDecoder does; a second is text, and a legacy encoding keeps the bytes. `encoding.bom(source)` is the standard's BOM sniff, giving the scheme a mark names and its length, or `mem.not_found`. UTF-16BE's and UTF-16LE's encoders write UTF-16 in their byte order, since a program that asks for them wants that, and replacement's encodes UTF-8, its output encoding.
+
+**The alternatives:** keeping every U+FEFF, which writes an invisible scalar at the start of text from Windows; letting a mark change the decoder's encoding, which `bom` leaves to the caller; and UTF-8 for UTF-16's encoders, as the standard's form submission has it. All were declined.
+
+**Pinned by** `runtime/encoding-contracts` and `runtime/encoding-utf`.
+
+### D3240 — `core/encoding` converts `utf16` to and from `utf8`, and checks units are UTF-16
+
+**The tour said** at [0600] that `utf16` is a view of UTF-16 code units; D2187 makes it what a conversion from `utf8` produces, and D3235 gives the language `utf16(units)` and `compiler.utf16_unvalidated`.
+
+**Chosen:** `encoding.utf16_length(source)` counts the units a `utf8` takes, `utf16_from_utf8(source, into)` writes them into the caller's `[]mut u16` and lends them as `utf16`, failing `mem.out_of_memory` before writing anything when they do not fit, `append_utf16(into, source)` appends a `utf16`'s text to a `text.utf8_builder` whole or not at all, and `utf16_from_units(units)` lends units as `utf16` when they are well-formed and fails `malformed` when not, where `utf16(units)` traps. A Windows host string, which need not be UTF-16, stays an `os_string` (D2268).
+
+**The alternatives:** a `utf16` builder like `text.utf8_builder`, which no consumer needs yet; and conversions in `core/text`, which would make it the home of a second encoding beside UTF-8. Both were declined.
+
+**Pinned by** `runtime/encoding-utf16`.
+
+### D3241 — The mappings are ICU's and Unicode's, not the standard's indexes, and every difference is listed and expected
+
+**From** the maintainer's answer of 2026-11-28 to the question this module's item asked: D2814 admits outside material into `core/*` only under terms whose sole condition is a notice kept with the source, and the WHATWG's indexes are under the BSD 3-Clause License, whose binary clause asks more.
+
+**Chosen:** the tables come from ICU's mapping tables at a pinned commit and, for ISO-8859-16, Unicode's own table, both under the Unicode License V3 that `core/unicode`'s tables are under; the notice is `core/encoding/LICENSE.unicode`. Each single-byte encoding reads the ICU table of the same code page (IBM866 `ibm-866`, the ISO-8859 family `ibm-912` to `ibm-923`, `ibm-9005`, `ibm-5012`, `iso-8859_10` and `iso-8859_14`, KOI8-R `ibm-878`, KOI8-U `ibm-1168`, macintosh and x-mac-cyrillic `macos-0_2` and `macos-7_3`, windows-874 `windows-874-2000` and windows-1250 to 1258 `ibm-5346` to `ibm-5354`); gb18030 and GBK read `gb18030-2022`, Big5 `ibm-1375` (Big5-HKSCS), EUC-KR `windows-949-2000`, JIS X 0208 `ibm-943` and JIS X 0212 `euc-jp-2007`. A decoder reads a table's round trips and decoding-only mappings, and bytes below 0x80 are ASCII whatever a table says. Where they map a byte sequence otherwise than the standard's index, `core/encoding` follows ICU, so it is no longer the standard's: Big5 differs at 789 pointers, 632 ICU maps and the standard does not, most to the Private Use Area, 125 the standard maps and ICU does not, and 32 ICU maps to the Private Use Area where the standard has a character; EUC-KR at 188, the user-defined area ICU maps to the Private Use Area; JIS X 0212, which only EUC-JP decodes, at 21 ICU maps and the standard does not; KOI8-U at 2, 0xAE and 0xBE, box drawing in ICU and Belarusian letters in the standard; windows-874 at 8 ICU maps to the Private Use Area; windows-1253 at 0xAA, which ICU maps; windows-1255 at 8 the standard maps and ICU does not; windows-1256 at 8 and windows-1257 at 7, C1 controls in ICU where the standard has letters or accents, or nothing. gb18030, GBK, Shift_JIS, ISO-2022-JP, EUC-JP's JIS X 0208 and the other 21 single-byte encodings map every sequence as the standard does. The encoders choose a code point's pointer by the standard's rules over these tables, so an encoder differs exactly where its decoder does. `scripts/encoding_differences.json` lists every differing pointer with this module's code point, the generator holds it to what the inputs give, and the oracle runs the standard's algorithms over the standard's indexes with it applied, so each fixture expects every difference by name. The standard's files stay the fixtures' oracle, read from the inputs cache, and the web-platform-tests' cases in two fixtures keep their BSD notice beside them, as the BLAS tests do. Labels are left out until the maintainer answers whether the standard's may be used.
+
+**The alternatives:** the standard's indexes under their notice, which the maintainer declined; Unicode's vendor tables, whose Microsoft and Apple files state no terms or reserve their rights; and patching ICU's mappings to the standard's where they differ, which would copy the standard's values back in. All were declined.
+
+**Pinned by** `scripts/encoding_differences.json`, `scripts/tests/test_encoding_tables.py`, and `runtime/encoding-big5`, `runtime/encoding-euc-kr`, `runtime/encoding-euc-jp` and `runtime/encoding-single-byte`, whose digests are the oracle's with the differences.
+### D3255 — `core/locale` holds a locale as a function that returns its conventions, and CLDR's modern locales as values
+
+**The tour said** nothing; D1955 makes a locale a plain value made from a BCP 47 identifier and passed to each routine that formats or compares by it, and the roadmap left how formatting takes one to the item that brings it.
+
+**Chosen:** `core/locale` is a module of its own, beside `core/text` and importing it. A `locale.locale` is a struct of one field, `conventions`, a function that returns a `locale.conventions`: the locale's tag and its language, script and region, its ten digits, its decimal point, grouping separator, plus, minus and percent signs, exponent separator, infinity and NaN, its minimum grouping digits, its decimal and percent patterns, its short and long compact patterns and its cardinal plural rules. Every locale CLDR's own decimal test data names, its 105 modern-coverage locales, is a public value named by its CLDR identifier in lower case, `locale.de`, `locale.de_ch`, `locale.zh_hant_hk`, `locale.es_419`, and Odia, whose code is a keyword, `locale.or_`; `locale.every()` lends them all. `tag_of` gives a locale's identifier. A program may make a locale of its own over a function that returns conventions it writes, its own digits or patterns among them. A locale names no global state: nothing reads one that is not passed.
+
+**The alternatives:** a locale as an identifier the library looks up on each call, which carries every locale's data into every program that formats; a struct of the data itself, which a module value cannot be, since it holds slices of arrays and a module value holds no address (L0305); and a concept with a conformance per locale, which makes a program choose its locales at compile time and makes `choose` impossible. All were declined.
+
+**Pinned by** `runtime/locale-formatting`, which formats in several locales, chooses among them and writes through a locale of its own, and the `runtime/locale-cldr-*` fixtures, which name every generated locale.
+
+### D3256 — Locale data is generated from a pinned CLDR into one function per locale, its patterns and plural rules CLDR's own text
+
+**The tour said** nothing; the R22 phase requires a table derived from outside data to come from a generator with a pinned input, its output checked in and held by a check, and the register asked for locale data a program uses only in part, as ICU4X's is.
+
+**Chosen:** `scripts/cldr_locales.py` reads CLDR 49's `cldr-common-49.zip`, pinned by URL and SHA-256 and verified before a byte is read, and writes `core/locale/locales.ldn`. For each locale it resolves every item through CLDR's inheritance, the locale, its parent by `parentLocales` or truncation, and root, an alias on the way read again from the locale itself, in the locale's default numbering system; the plural rules are found by the language. Each locale's conventions are returned by a function of its own, `de_conventions`, holding text literals and slices of arrays of patterns and rules, which two locales share when they are the same; a locale's public value holds that function. A function is linked only where something names it (D296), so a program that names `locale.de` carries German's data and no other's, and `every()`, which names them all, carries all of them. The patterns, "#,##0.###" and "0 Mio'.'", and the plural rules, "i = 1 and v = 0", are CLDR's text as CLDR writes it, read each time a number is written: a compact pattern of 2 to 20 bytes stands where an expanded form would hold six texts, and the data can be checked against CLDR by eye. It also writes the `runtime/locale-cldr-*` fixtures from CLDR's `common/testData/decimal`, every row, and `runtime/locale-plural-samples` from the samples CLDR lists under each plural rule.
+
+**The alternatives:** an array of every locale's data indexed by a locale's number, which links them all wherever one is used; patterns compiled by the generator into prefixes, suffixes and grouping sizes per sign, which multiplies the data by about four; plural rules compiled into a byte program, which saves reading text and makes the data opaque; and a locale's data as a module of its own per locale, which makes a program import each locale and makes every module check its own copy of the types. All were declined.
+
+**Pinned by** `scripts/tests/test_cldr_locales.py`, which runs the generator on a small repository of its own and holds the checked-in files to the pin, and `runtime/locale-firmware`, a program that names German alone and fits Cortex-M0's 32 KiB, which every locale's data would not.
+
+### D3257 — A number is written for a locale by a `locale.number`, which a placeholder takes as `text.formattable` evidence, and rounds as ICU's number formatter does
+
+**The tour said** nothing; D2758 gave a placeholder Rust's format specification and left a locale's digits and separators to the locale's item, and the library review left how formatting evidence takes a locale to it.
+
+**Chosen:** `locale.decimal(using, value)`, `integer`, `percent`, `scientific`, `compact` and `compact_long` make a `locale.number`, an opaque value with `text.formattable` evidence, which `locale.append` writes into a builder whole or not at all and a template's `{}` fills. A float is read as the shortest decimal that reads back as it, `text.append_f64`'s, and rounded from that decimal half to even, as ICU does; `integer` keeps every digit of an `i64`. A plain or percent number keeps at most six places, a scientific one six after its first digit, and a compact one its integer digits, or two digits when it has fewer, as ICU's `NumberFormatter` does by default; `with_places` and a placeholder's precision fix the places instead. A compact number is scaled by its magnitude's pattern, chosen again when rounding reaches the next magnitude, and takes the pattern of its plural category, `other`'s when it has none; a pattern "0" writes the number in full; a compact number groups only from five digits. Grouping waits for the locale's minimum grouping digits, so Spanish writes "1234" and "12.345". A pattern's `-` is the locale's minus sign, its `;` part a negative number's, and without one the sign goes before the pattern's text. In a placeholder, `+` gives a number that is not negative the locale's plus sign, `e` or `E` writes it in scientific notation with the locale's exponent separator, and `0` pads it after its sign to the width with the locale's zero; the width, fill and alignment are the template's, counted in scalars, and `text.mark_number`, new, lets a conformance's text go right as a library number's does. `locale.plural` gives a number's plural category as written; a compact number's is that of its digits before the pattern.
+
+**The alternatives:** rounding the float's exact binary value, as `printf` and `text.append_f64_fixed` do, which writes 2.675 at two places as "2.67", its binary value lying below the tie, where ICU and CLDR write "2.68"; typed `append_*_in` routines alone, which a template cannot take; a format specification of its own for percent and compact notation, which Rust's has no letter for; and currency, units, per mille and compact currency, which need data this item does not generate. All were declined.
+
+**Pinned by** the `runtime/locale-cldr-*` fixtures, which hold every row of CLDR 49's decimal test data, 8,925 numbers in 105 locales and five styles, to the text CLDR expects byte for byte; `runtime/locale-plural-samples`; and `runtime/locale-formatting`, which fills placeholders with width, fill, alignment, `+`, `0`, precision and `e`.
+
+### D3258 — Case for Turkish, Azerbaijani and Lithuanian is `core/unicode`'s `_in` routines, which take a locale
+
+**The tour said** nothing; D2619 left the language-specific conditions of SpecialCasing out until a locale value could select them, and the maintainer's answer of 2026-11-27 gave the tailoring to the item that brings the locale value, D3120's calls staying locale-free.
+
+**Chosen:** `unicode.append_upper_in`, `append_lower_in`, `append_title_in`, `append_folded_in`, `equal_caseless_in`, `starts_with_caseless_in`, `ends_with_caseless_in` and `equal_canonical_caseless_in` take the text and then a `locale.locale`, whose language chooses the rules: Turkish and Azerbaijani's, Lithuanian's, or Unicode's default for any other, for which each is its default routine. The mappings are SpecialCasing's entries for `tr`, `az` and `lt`, with their conditions, After_Soft_Dotted, More_Above, After_I and Not_Before_Dot, read as Unicode's table 3-17 states them, and the folding is CaseFolding's Turkic entries, I to ı and İ to i; Lithuanian folds as the default does. `scripts/unicode_tables.py` writes the entries, the Turkic foldings and the Soft_Dotted scalars into `tables.ldn` from the pinned database, and the conditions are code. The canonical caseless match decomposes before it folds, as D145 does, so under Turkic folding İ, which decomposes to I and a dot above, matches a dotless ı followed by U+0307 and not "i". `core/unicode` imports `core/locale` for its type.
+
+**The alternatives:** the routines in `core/locale`, which would make every program that formats a number check `core/unicode`'s tables; a flag for Turkic folding in D3120's calls, which that answer declined as a second way to name a language; and the tailored entries written by hand, which the generator could no longer hold to the database. All were declined.
+
+**Pinned by** `runtime/unicode-case-tailored`, which `scripts/unicode_tables.py` writes from SpecialCasing and CaseFolding: every scalar the three languages tailor, where each condition holds and fails, uppercased, lowercased, titlecased and folded in Turkish, Azerbaijani, Lithuanian and English, and every pair of its texts compared without case.
+
+### D3259 — The host's preferred locale is the first of LC_ALL, LC_MESSAGES and LANG on POSIX, and the user's default locale name on Windows
+
+**The tour said** nothing; D1955 reads the host's preferred locale through `hosted/system` like any other host fact.
+
+**Chosen:** `system.preferred_locale(handle, store)` writes a BCP 47 identifier into the caller's store and lends it. A POSIX system's comes from the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set and not empty, the order in which a program's messages take their language and ICU reads it; its POSIX form loses its codeset, writes `_` as `-`, and takes `@latin` and `@cyrillic` as a script, so "sr_RS.UTF-8@latin" is "sr-Latn-RS". "C" and "POSIX" name no language, and the call fails `mem.not_found` for them, as for an environment that names nothing; a store too short fails `mem.out_of_memory`. Windows gives `GetUserDefaultLocaleName`'s name. macOS is a POSIX system here: a program started from a terminal has `LANG`, and the system preferences' languages, which only CoreFoundation reads, are not read.
+
+**The alternatives:** `LC_NUMERIC` for numbers, which would give a program two preferred locales; the result as a `locale.locale`, which would make `hosted/system` choose among the program's locales for it; and CoreFoundation on macOS, which would link a framework into every Darwin program that asks. All were declined.
+
+**Pinned by** `runtime/system-preferred-locale`, a program that starts itself again with eleven environments it builds and writes what each prefers and the locale chosen for it, and `runtime/system-preferred-locale-windows`.
+
+### D3260 — `choose` fits a locale by language, then script, then region
+
+**The tour said** nothing; D1955 makes a locale from a BCP 47 identifier, and the host's identifier rarely names one of a program's locales exactly.
+
+**Chosen:** `locale.choose(tag, among, otherwise)` reads the tag's language, script and region, separated by `-` or `_` and compared without case, and stops at what follows the region or a `.` or `@`. A language CLDR replaces, "iw" by "he", or keeps under one of the locales' languages as its parent, "nb" under "no", is read as that language. The script is the tag's or, for a language the locales write in more than one script, the one CLDR's likely subtags give it in the tag's region or alone, so "zh-TW" is Traditional Chinese and "sr-ME" Latin; a locale fits when it is of the language and, where a script is known, of that script. Of those, one of the tag's region is chosen, then one of no region, then any, the first in `among` of each; with none, `otherwise`. The tables are in `locales.ldn` and are linked only into a program that calls `choose`.
+
+**The alternatives:** RFC 4647's lookup, which truncates the tag and would choose German for "de-AT" alone of these too but Simplified Chinese for "zh-TW"; CLDR's full locale matcher, whose distance tables are larger than the locales; and failing when nothing fits, which every caller would answer with a default. All were declined.
+
+**Pinned by** `runtime/locale-formatting` and `runtime/system-preferred-locale`.
+
 ### D2634 — `core/complex` is one generic struct and one routine per function over `math.floating`
 
 **The tour said** nothing about complex numbers; the roadmap asks for them over `f32` and `f64` with C's Annex G treatment of infinities.
@@ -47794,7 +48213,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** RE2's syntax, which differs in small ways from the crate whose test suite is the oracle; POSIX's leftmost-longest meaning, which no common engine of the last twenty years gives; and one failure atom for every refusal, which tells a user nothing about what to change. All were declined.
 
-**Pinned by** `runtime/regex-rust-suite`; `runtime/regex-redux-patterns`, which runs the Benchmark Game's regex-redux patterns, which the crate's suite does not hold; and `runtime/regex-api`, which refuses a pattern of each kind with its own atom.
+**Pinned by** `runtime/regex-rust-suite`; `runtime/regex-redux-patterns`, which runs the Benchmarks Game's regex-redux patterns, which the crate's suite does not hold; and `runtime/regex-api`, which refuses a pattern of each kind with its own atom.
 
 ### D2675 — A pattern compiles to a byte program whose classes are tries of their scalars' UTF-8
 
@@ -48156,12 +48575,32 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/library-shared-args`' corpus row and `environments/cortex-m/freestanding.py`'s `OUTSIZED`.
 
-### D3098 — The examples read their arguments through `core/args`, and the Benchmark Game programs keep reading their one number by hand
+### D3098 — The examples read their arguments through `core/args`, and the Benchmarks Game programs keep reading their one number by hand
 
 **The tour said** at [1650] how a program reads its arguments, which its own line counter still teaches with `io.argument`.
 
-**Chosen:** the examples page's line count, sum, dice, plugin loader, directory listing and tree copy declare their arguments to `core/args` and read them back from it, and a refused argument is answered by `args.reply`, with the status 2. The five Benchmark Game programs keep reading their one number with `io.argument`, as the reference programs they are measured against read `argv[1]`, so that what `docs/benchmarks.md` compares stays what the other languages' programs do. The tree copy takes two paths or none; a table cannot say that two arguments come together, so its `main` refuses one path alone itself.
+**Chosen:** the examples page's line count, sum, dice, plugin loader, directory listing and tree copy declare their arguments to `core/args` and read them back from it, and a refused argument is answered by `args.reply`, with the status 2. The five Benchmarks Game programs keep reading their one number with `io.argument`, as the reference programs they are measured against read `argv[1]`, so that what `docs/benchmarks.md` compares stays what the other languages' programs do. The tree copy takes two paths or none; a table cannot say that two arguments come together, so its `main` refuses one path alone itself.
 
-**The alternatives:** moving the Benchmark Game programs too, which adds the parser to images measured against programs that have none; and leaving the examples as they were, which the item's exit evidence declines.
+**The alternatives:** moving the Benchmarks Game programs too, which adds the parser to images measured against programs that have none; and leaving the examples as they were, which the item's exit evidence declines.
 
 **Pinned by** `runtime/line-count`, `runtime/example-sum-arguments`, `runtime/example-dice-and-cards`, `runtime/plugin-loading`, `runtime/directory-listing` and `runtime/tree-copy`.
+
+### D3275 — Each other language runs the game's own program, chosen by one rule
+
+**The tour said** nothing. `docs/benchmarks.md` compared five ports in October with programs chosen by hand, some made sequential by edits nobody kept, and Zig through ports of the Landin programs, so its table could not be measured again.
+
+**Chosen:** for each of the ten programs and each of C, Ada, Rust, Go, Node.js and Python 3, the game's own program, unedited: of those that build with the pinned toolchains and print C's output, one that runs on one thread and uses no explicit SIMD, the fastest at a survey size on the measuring host, a near tie going to the lower number or the one with fewer crates. Where a language has only programs that start threads, the fastest of those runs, its pool held to one thread where it reads a setting (`GOMAXPROCS`, `RAYON_NUM_THREADS`, `OMP_NUM_THREADS`) and its threads on the one core every run is pinned to; a C program written for OpenMP is compiled without `-fopenmp` and so runs sequentially. A program keeps the libraries the game lets it use: GMP for pidigits, PCRE2 for regex-redux, klib's `khash.h` for C's k-nucleotide, and a Rust program's crates. `compiler/tests/measure/benchmarks.json` names each choice by its archive member and SHA-256. The game no longer carries Zig, so Zig is left out.
+
+**The alternatives:** the game's fastest programs, which measure how many cores the host has rather than the code; programs made sequential by edits, which no hash pins; leaving out the libraries, which would leave C and Rust without a pidigits or a regex-redux; and keeping Zig through ports in this repository, which would be our programs in Zig rather than the game's.
+
+**Pinned by** `scripts/tests/test_benchmarks.py`'s table cases, which hold every program's member, digest, libraries, files and crates to the table.
+
+### D3276 — The other languages' toolchains are flake.lock's nixpkgs, built by the script
+
+**The tour said** nothing. The October measurement took whatever compilers the host's nix profile held, and recorded their versions only in prose.
+
+**Chosen:** C and Ada build with the pinned environment's GCC and GNAT, the versions `environments/pins.sh` names. Rust, Cargo, Go, Node.js, Python and the libraries GMP and PCRE2 are nixpkgs' packages at `flake.lock`'s revision, which `scripts/benchmarks.py` builds with `nix build --inputs-from` the checkout, so moving the lock moves them on purpose and nothing else does. A Rust program's crates are resolved by its own `Cargo.lock` under `compiler/tests/measure/benchmarks-cargo/`, whose checksums cargo verifies, and a file from outside the game's archive is fetched by URL and SHA-256. The report records every version it ran.
+
+**The alternatives:** a development shell for the measurement in `flake.nix`, which every lane evaluates, so that adding a language would gate alone as a toolchain change; and the host's own toolchains, which another host could not reproduce.
+
+**Pinned by** `scripts/tests/test_benchmarks.py`, whose case for the crates holds each pinned version to its lock and the lock to its checksums.

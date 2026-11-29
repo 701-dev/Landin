@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: a locale's number fills a template's placeholder with its width, fill, alignment, +, 0 padding in the locale's own zero, precision and e; an i64's every digit, fixed places, infinities and NaN, compact rounding into the next magnitude, plural categories in English, Russian, Arabic and German, choosing a locale by a BCP 47 identifier, its likely script, a replaced language and a region, a locale of the program's own and Turkish's canonical caseless match are each as written here
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0940, 1030
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

@@ -5991,6 +5991,31 @@ package body Landin.Backend.X86_64 is
                            then "jo" else "jc"));
                   end;
 
+               when Landin.IR.Square_Root =>
+                  --  D3195: SSE's square root is IEEE 754's, correctly
+                  --  rounded, and reads its source in a register or in
+                  --  memory; the result is computed where it lives when
+                  --  that is a register.
+                  declare
+                     Single : constant Boolean :=
+                       Landin.IR.Result_Of (Of_Unit, Item, Value)
+                         = Landin.Types.F32;
+                     Instruction : constant String :=
+                       (if Single then "sqrtss " else "sqrtsd ");
+                     Source : constant String := Value_Operand (Operand (1));
+                     Into : constant String := Value_Operand (Value);
+                  begin
+                     if Optimized
+                       and then Allocation_Plan.Value (Positive (Value)).Kind
+                         = Allocation.SSE
+                     then
+                        Emit (Instruction & Source & ", " & Into);
+                     else
+                        Emit (Instruction & Source & ", %xmm0");
+                        Emit (Float_Move (Single, "%xmm0", Into));
+                     end if;
+                  end;
+
                when Landin.IR.Complement =>
                   --  [0330]'s `~` gives its own type back, so every pattern
                   --  it can produce is one the type holds and no edge is
@@ -9116,6 +9141,7 @@ package body Landin.Backend.X86_64 is
                         | Landin.IR.Evidence_Parent
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
+                        | Landin.IR.Square_Root
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address
                         | Landin.IR.Place_Address | Landin.IR.Slice_Address

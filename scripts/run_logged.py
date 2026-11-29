@@ -8,8 +8,10 @@
     python3 scripts/run_logged.py --wait DIRECTORY [--timeout SECONDS]
     python3 scripts/run_logged.py --stop DIRECTORY
 
-Use the agent's background-command facility for completion notifications.
-This wrapper stays attached to the command and forwards the signals that end
+A long command is started with `--detach`, and its `--wait` put in the
+agent's background-command facility for a completion notification: an
+attached run ends with the agent session that started it.  Without it, this
+wrapper stays attached to the command and forwards the signals that end
 it: an interruption, a termination, a hangup and a quit all reach the
 command, which runs in a session of its own and would otherwise outlive a
 wrapper whose terminal or harness went away, holding its build lock with no
@@ -76,6 +78,13 @@ the agents beside the runs keep a share.  `result.json` names the
 unit, the cap, the memory's peak and the kernel's kills under the cap
 (`oom_kills`).  Without systemd, or with `LANDIN_RUN_SCOPE=no`, a
 detached run starts as before, in a session of its own.
+
+Every detached run is also listed in an index of the user's, a small file
+under `$LANDIN_RUNS_DIR`, else `$XDG_STATE_HOME/landin/runs`, naming its
+directory, the directory it started in and the Claude Code session that
+started it (`CLAUDE_CODE_SESSION_ID`), so a reopened session can be told
+which of its runs went on without it (`scripts/session_hook.py`).  A
+record whose run directory is gone is removed as the next one is written.
 """
 import argparse
 import datetime
@@ -113,6 +122,9 @@ DEFAULT_GRACE = 10
 STARTED = "started\n"
 SCOPE = "LANDIN_RUN_SCOPE"
 MEMORY_MAX = "LANDIN_RUN_MEMORY_MAX"
+RUNS_DIRECTORY = "LANDIN_RUNS_DIR"
+#  What Claude Code sets in every command of a session.
+SESSION = "CLAUDE_CODE_SESSION_ID"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import host_slots  # noqa: E402
@@ -304,7 +316,54 @@ def wait(output, timeout, parser):
         time.sleep(1)
 
 
-def detach(argv, output):
+def runs_directory():
+    """The index of detached runs."""
+    given = os.environ.get(RUNS_DIRECTORY)
+    if given:
+        return Path(given)
+    state = os.environ.get("XDG_STATE_HOME") or os.path.join(
+        os.path.expanduser("~"), ".local", "state")
+    return Path(state) / "landin" / "runs"
+
+
+def index_records(where=None):
+    """Every record of the index, the path of its file added as `record`."""
+    where = runs_directory() if where is None else where
+    found = []
+    for path in sorted(where.glob("*.json")) if where.is_dir() else []:
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and isinstance(record.get("output"), str):
+            found.append(dict(record, record=str(path)))
+    return found
+
+
+def index_detached(output, command):
+    """List a detached run in the index, and drop the records of runs whose
+    directory is gone.  An index that cannot be written costs the run
+    nothing but its listing, which is said."""
+    where = runs_directory()
+    try:
+        where.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for record in index_records(where):
+            if not Path(record["output"]).exists():
+                Path(record["record"]).unlink(missing_ok=True)
+        name = "%s-%d.json" % (re.sub(r"[^A-Za-z0-9_.-]", "_", output.name)[:64],
+                               time.time_ns())
+        temporary = where / (name + ".tmp")
+        temporary.write_text(json.dumps(
+            {"output": str(output), "cwd": os.getcwd(), "command": command,
+             "session": os.environ.get(SESSION, ""), "started_at": timestamp()})
+            + "\n")
+        temporary.replace(where / name)
+    except OSError as error:
+        print("run_logged.py: the run is not listed in %s (%s); a reopened"
+              " session will not name it" % (where, error), file=sys.stderr)
+
+
+def detach(argv, output, command):
     """Start this wrapper again in a session of its own, in a scope unit of
     its own where systemd allows, and return at once."""
     scope = scope_prefix(output)
@@ -319,6 +378,7 @@ def detach(argv, output):
                              " before its command started%s\n"
                              % (": systemd-run refused its scope" if scope else ""))
             return 2
+        index_detached(output, command)
         print("detached: %s" % output)
         if scope:
             print("scope: %s, memory cap %s" % (scope[5][len("--unit="):],
@@ -422,7 +482,7 @@ def main(argv=None):
     if args.detach and DETACHED not in os.environ:
         if output.exists():
             parser.error("cannot create a new output directory %s: it exists" % output)
-        return detach(sys.argv[1:] if argv is None else list(argv), output)
+        return detach(sys.argv[1:] if argv is None else list(argv), output, command)
     try:
         output.mkdir(mode=0o700, parents=True, exist_ok=False)
     except OSError as error:

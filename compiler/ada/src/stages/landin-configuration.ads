@@ -45,9 +45,22 @@ package Landin.Configuration is
       Node : Landin.Syntax.Node_Id) return Boolean;
 
    --  Whether NODE calls `compiler.utf8_unvalidated`, D949's view of bytes
-   --  as text with no scan, admitted only in an `unchecked` region.  Its
-   --  argument is the checker's to type.
+   --  as text with no scan, admitted only in an `unchecked` region, or
+   --  `compiler.utf16_unvalidated`, D3235's view of code units as `utf16`
+   --  the same way.  Its argument is the checker's to type.
    function Unvalidated_Text_Call
+     (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
+      Node : Landin.Syntax.Node_Id) return Boolean;
+
+   --  Whether NODE is the `compiler.utf16_unvalidated` form of the above.
+   function Unvalidated_Wide_Text_Call
+     (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
+      Node : Landin.Syntax.Node_Id) return Boolean;
+
+   --  Whether NODE calls `compiler.square_root`, D3195's correctly
+   --  rounded square root of one float, the float unit's own instruction.
+   --  Its argument and the target's unit are the checker's to judge.
+   function Square_Root_Call
      (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
       Node : Landin.Syntax.Node_Id) return Boolean;
 

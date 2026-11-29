@@ -40,7 +40,6 @@ package Landin.Build_Reports is
    --  target, and the rule that decided it.  The reasons a call stays one,
    --  in the order the inliner asks them:
    --  No_Body           the callee has no body here: an import or external;
-   --  Address_Exposed   its address is taken, or it is an entry or export;
    --  Callee_Shape      its convention, transport, result, placement,
    --                    parameters or slots are not a copyable routine's,
    --                    or it never returns, or it is a received copy's;
@@ -57,7 +56,7 @@ package Landin.Build_Reports is
    --  Budget            the caller's growth bound was spent on calls
    --                    planned before it.
    type Copy_Reason is
-     (Copied, No_Body, Address_Exposed, Callee_Shape, Assembly, Weight,
+     (Copied, No_Body, Callee_Shape, Assembly, Weight,
       Recursive, Arguments, Failure_Shape, Crossing, Budget);
 
    type Copy_Decision is record

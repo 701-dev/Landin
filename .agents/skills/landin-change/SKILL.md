@@ -17,7 +17,9 @@ scripts/item.py --help` lists the steps.
 ## After any reopen, first
 
 A restart, a resume or a change of account ends the session's background
-commands. Run `python3 scripts/item.py resume ITEM` (or without ITEM from
+commands, watches and Agent-tool subagents; in Claude Code the hooks
+`scripts/agent_hook.py --install` adds say so on a resume and list the
+detached runs that survived. Run `python3 scripts/item.py resume ITEM` (or without ITEM from
 the item's worktree) before anything else: it prints the worktree's state,
 every recorded run as running, finished or lost, the gate runs, the
 journal's last lines and the next step. A detached run survives a reopen;
@@ -40,8 +42,8 @@ what a successor needs is never only in the conversation.
 2. **Work** only in the worktree. Choose exact `dev-test.sh` selectors in one
    invocation; run anything longer than a few minutes as `item.py run ITEM
    NAME --limit SECONDS -- COMMAND`, which is `run_logged.py --detach` kept
-   in the state, and wait with the `run_logged.py --wait DIR` it prints, or
-   by the harness's notification. Script controls: `python3
+   in the state, and wait with the `run_logged.py --wait DIR` it prints,
+   in the background where the harness notifies on completion. Script controls: `python3
    scripts/script_tests.py NAME ...` runs named modules and shards
    `check.py`'s controls; whole `test_check_controls` under plain unittest
    takes over ten minutes. A new script that names `ROADMAP.md`,
@@ -59,8 +61,11 @@ what a successor needs is never only in the conversation.
    [a batch](../../../docs/process.md#a-batch), `item.py batch add BATCH
    ITEM`; leave the branch alone from then on. A failed job the batch's
    gate routes to the item (`item.py batch route`, written into its
-   journal) is fixed on the batch's branch, in the batch's worktree; an
-   item that cannot be fixed there is dropped and joins a later batch.
+   journal) is fixed in the item's own worktree on the branch the route
+   names, cut from the batch's head, which the integrator fast-forwards
+   the batch to; an item whose `batch add` refused a conflict merges the
+   batch's branch into its own and resolves it there. An item that cannot
+   be fixed so is dropped and joins a later batch.
    A change to the toolchain, CI or the rig gates alone, as a batch of
    one, by steps 5 to 8 itself.
 5. **Push and boards**, the batch's integrator, or an item that gates
@@ -142,6 +147,11 @@ own beyond what `item.py` keeps:
 - `item.py status` lists the running items; `item.py stalled` names any
   that nothing has moved for an hour, with its next step, and exits 1. An
   idle agent is not proof that its runs ended: the state says.
+- Long helper work, a stream, a review or anything that runs past a few
+  minutes, goes to a Paseo agent or a detached run, not an in-process
+  Agent-tool subagent: a session refresh ends the subagent with the
+  session, often before it has written anything. An in-process subagent
+  is for a short lookup the session waits on.
 - Act on reports, not raw material: the report's runs and commits are what
   to check (`gh run view RUN`, `git log -1 COMMIT`).
 - Form batches from the items reported complete: `item.py batch form

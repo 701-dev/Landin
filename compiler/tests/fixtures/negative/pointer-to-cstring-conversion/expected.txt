@@ -7,4 +7,4 @@ error[L0301]: these exact reference identities do not have a text conversion
   |
 2 |     result: cstring = cstring(source)
   |                       ^^^^^^^ the destination type applied here
-  = note: [0310]/[0600]: only the explicit byte, utf8 and C-text boundaries are enabled
+  = note: [0310]/[0600]: only the explicit byte, utf8, code unit, utf16 and C-text boundaries are enabled

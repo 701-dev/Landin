@@ -376,7 +376,11 @@ reaches every Bash command of the session and of its subagents:
 ```json
 {"hooks": {"SessionStart": [{"matcher": "", "hooks": [{"type": "command",
   "timeout": 180,
-  "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\"; e=\"$CLAUDE_ENV_FILE\"; [ -x \"$s\" ] && [ -n \"$e\" ] && f=$(\"$s\") && [ -n \"$f\" ] || exit 0; m=\"# landin agent_env\"; for o in \"${e%/*}\"/*-hook-[0-9]*.sh; do [ \"$o\" = \"$e\" ] || ! grep -q -e \"^$m\" -e \"^export LANDIN_ENV_KEY=\" \"$o\" 2>/dev/null || : > \"$o\"; done; : > \"$e\"; n=$(cat \"${e%/*}\"/*-hook-[0-9]*.sh \"$f\" 2>/dev/null | wc -c); if [ \"$n\" -lt 65536 ]; then { echo \"$m $(cksum < \"$f\")\"; cat \"$f\"; } > \"$e\"; else echo \"landin: the pinned environment is not loaded: with it this session's hook scripts would hold $n bytes, past the 64 KiB that leaves a command room in Linux's 128 KiB for one argument; start a fresh session\" >&2; fi; exit 0"}]}]}}
+  "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\"; e=\"$CLAUDE_ENV_FILE\"; [ -x \"$s\" ] && [ -n \"$e\" ] && f=$(\"$s\") && [ -n \"$f\" ] || exit 0; m=\"# landin agent_env\"; for o in \"${e%/*}\"/*-hook-[0-9]*.sh; do [ \"$o\" = \"$e\" ] || ! grep -q -e \"^$m\" -e \"^export LANDIN_ENV_KEY=\" \"$o\" 2>/dev/null || : > \"$o\"; done; : > \"$e\"; n=$(cat \"${e%/*}\"/*-hook-[0-9]*.sh \"$f\" 2>/dev/null | wc -c); if [ \"$n\" -lt 65536 ]; then { echo \"$m $(cksum < \"$f\")\"; cat \"$f\"; } > \"$e\"; else echo \"landin: the pinned environment is not loaded: with it this session's hook scripts would hold $n bytes, past the 64 KiB that leaves a command room in Linux's 128 KiB for one argument; start a fresh session\" >&2; fi; exit 0"}]},
+ {"matcher": "resume|fork", "hooks": [{"type": "command", "timeout": 180,
+  "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/session_hook.py\"; [ -f \"$s\" ] && f=$(\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\" 2> /dev/null) && . \"$f\" && command -v python3 > /dev/null || exit 0; exec python3 -I \"$s\" reopened"}]}],
+ "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "timeout": 60,
+  "command": "i=$(cat); case $i in *'\"run_in_background\":true'*) ;; *) exit 0 ;; esac; s=\"$CLAUDE_PROJECT_DIR/scripts/session_hook.py\"; [ -f \"$s\" ] && f=$(\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\" 2> /dev/null) && . \"$f\" && command -v python3 > /dev/null || exit 0; printf '%s' \"$i\" | python3 -I \"$s\" background"}]}]}}
 ```
 
 Claude Code keeps the file a hook writes, one per hook position in the
@@ -392,11 +396,13 @@ files with it would pass 64 KiB, saying so: an environment is about 23 KB,
 and the rest of the argument is Claude Code's own preamble, under 1 KB, and
 the command. A session's files therefore hold one environment, whatever the
 number of resumes. `scripts/tests/test_agent_env.py` runs the command above
-as written here, and `python3 scripts/agent_hook.py --install` writes it
-into `~/.claude/settings.json`, where one copy serves every checkout and
-worktree and does nothing in a project without `scripts/agent_env.sh`;
-`--check` names a copy older than this one, which can break every command
-of a session, so run it after this command changes.
+as written here, and `python3 scripts/agent_hook.py --install` writes it,
+with the two hooks after it, which the paragraphs on a reopened session
+below describe, into `~/.claude/settings.json`, where one copy serves every
+checkout and worktree and does nothing in a project without the scripts
+they name; `--check` names a copy older than this one, which can break
+every command of a session or lack a hook, so run it after these commands
+change.
 The file is the environment of the checkout the session started in; in a
 worktree whose flake or pins differ, `. "$(./scripts/agent_env.sh)"` run
 there adds that worktree's. The hook is
@@ -415,19 +421,37 @@ With nothing to add the helper prints `/dev/null`, which sources as
 nothing; the snippet's `-n` test only guards against a helper that failed
 and printed nothing. Re-run it after changing the flake or pins.
 
-In Claude Code, launch the long command through Bash's `run_in_background`
-facility and use its completion notification. For a remote handoff, request
-the host tool's completion notification. Continue independent work while it
-runs; do not launch shell loops that sleep and probe logs. In Codex, keep
-the session id returned by a yielded shell call and use its native process
-continuation tool until completion; a running command alone is not evidence
-that the agent will resume after ending its turn. When notifications and
-native continuation are unavailable, block on the logged run itself:
+A session refresh, an account move at a usage limit, an update or a
+restart of the agent's service, ends the agent's process and everything
+inside it, Bash commands started with `run_in_background`, Monitor watches
+and Agent-tool subagents, with nothing in the conversation saying so. A
+run started with `--detach` goes on in a session and, where the user's
+systemd runs, a scope of its own, which a restart of the service's cgroup
+does not reach; so does a Paseo agent. A Claude Code process ended with
+SIGTERM on 2026-11-28 took its plain background command and an attached
+`run_logged.py` with it, the latter's `result.json` saying
+`interrupted_by` 15, and left the detached run going. So a command that
+can take over ten minutes, a suite or a gate watch, starts detached:
 
 ```sh
-python3 scripts/run_logged.py --wait "$feedback_parent/checking-and-lowering"
+python3 scripts/run_logged.py --output "$feedback_parent/parser" \
+  --detach --limit 7200 -- ./scripts/dev-test.sh --suite=parser
+python3 scripts/run_logged.py --wait "$feedback_parent/parser"
 ```
 
+It returns at once, and `--wait` attaches to the run from the old session
+or a new one; `item.py run` is the same, kept in the item's state. Long
+helper work, a stream or a review, goes to a Paseo agent or a detached run
+rather than an in-process subagent. Do independent work meanwhile, not
+shell loops that sleep and probe logs. In Claude Code the wait is what goes
+in the background, for the completion notification, with `--timeout 7000`
+under a Bash `timeout` of 7200000: a lost wait loses nothing and is made
+again. For a remote handoff, request the host tool's completion
+notification. In Codex, keep the session id returned by a yielded shell
+call and use its native process continuation tool until completion; a
+running command alone is not evidence that the agent will resume after
+ending its turn. When notifications and
+native continuation are unavailable, block on the wait in the foreground.
 It returns the run's summary and exit status once `result.json` exists. After
 270 seconds by default it exits 124 and prints the log's last line instead,
 so the same call is made again. The default is under five minutes because
@@ -442,57 +466,38 @@ is shorter: a tool limited to 60 seconds can use `--timeout 45`. A tool that yie
 resume that session instead of opening another wait. Exit 124 means the
 logged command is still running, not that it failed.
 
-A session that is reopened ends its background commands: a restart, a
-resume and a change of account each do it, and a suite an hour in is lost
-with nothing in the conversation saying so. Start a run that must outlive
-that with `--detach --limit SECONDS`:
-
-```sh
-python3 scripts/run_logged.py --output "$feedback_parent/parser" \
-  --detach --limit 7200 -- ./scripts/dev-test.sh --suite=parser
-python3 scripts/run_logged.py --wait "$feedback_parent/parser"
-```
-
-It returns at once and the run goes on in a session of its own, which
-`--wait` attaches to from the old session or a new one. Nothing ends such a
-run by accident, so the limit is required: past it the wrapper ends the
-command and `result.json` says `limit_reached`. `--stop DIRECTORY` ends it
-early. A complete suite stopped by its limit is continued, not started
-again: `python3 scripts/resume_tests.py DIRECTORY` runs, in one
-invocation, every suite the cut-off run's log does not show passed, a
-`FILTERED` run that with the first covers the suite only on the same tree,
-which it says. Either ends the run's whole process group: what is still in it
+Nothing ends a detached run by accident, so the limit is required: past it
+the wrapper ends the command and `result.json` says `limit_reached`.
+`--stop DIRECTORY` ends it early. A complete suite stopped by its limit is
+continued, not started again: `python3 scripts/resume_tests.py DIRECTORY`
+runs, in one invocation, every suite the cut-off run's log does not show
+passed, a `FILTERED` run that with the first covers the suite only on the
+same tree, which it says. Either ends the run's whole process group: what is still in it
 `--grace` seconds (10) after the SIGTERM, such as an emulator a test
 started, is killed, and `result.json`'s `group_killed` says whether that
 was needed. A build waiting for a lock no record names prints, on Linux,
 the pid and program of a process holding it through an inherited
-descriptor, and elsewhere the `fuser -v` or `lsof` command that finds one. A detached run sends no completion notification; in a main session,
-put the `--wait` itself in the background to get one. A run whose wrapper
-died without a result exits 125 at once. Those two statuses are the wait's
-own: a finished run whose command itself exited 124 or 125, as `timeout`
-does, makes the wait exit 1 and say so, and the first line it prints is
-`state=finished`, `state=running` or `state=lost`. Do not wait with `sleep`
+descriptor, and elsewhere the `fuser -v` or `lsof` command that finds one.
+A run whose wrapper died without a result exits 125 at once. Those two
+statuses are the wait's own: a finished run whose command itself exited 124
+or 125, as `timeout` does, makes the wait exit 1 and say so, and the first
+line it prints is `state=finished`, `state=running` or `state=lost`. Do not wait with `sleep`
 loops over the log, nor with `pgrep -f`, whose pattern also matches the
 waiting shell's own command line, so the wait never ends. A live progress
 inspection is appropriate when diagnosing a stall, rather than as a timer.
+A run past two hours, such as `./scripts/parallel-equivalence.sh
+--suite='fixture execution'`, takes a `--limit` above it.
 
-A harness limits how long a background command may run, two hours in
-Claude Code, and stops it there. `./scripts/parallel-equivalence.sh
---suite='fixture execution'` runs the suite twice, the first time on one
-worker, and takes about two hours on a loaded host. Start such a run in a
-session of its own, so that it outlives the command that started it, and
-wait on its directory:
-
-```sh
-setsid nohup python3 scripts/run_logged.py \
-    --output "$feedback_parent/equivalence" -- \
-    ./scripts/parallel-equivalence.sh --suite='fixture execution' \
-    > /dev/null 2>&1 &
-python3 scripts/run_logged.py --wait "$feedback_parent/equivalence"
-```
-
-The wait is the repeated call above. A detached run sends no completion
-notification, so a turn that needs its result stays open on the wait.
+The rule stands without a harness's help, and Codex has none. In Claude
+Code the two hooks after the environment's hold to it, and
+`scripts/session_hook.py`'s help says what each lets through: on a
+`resume` or `fork`, which continue a conversation in a new process, one
+says the in-process work is gone and lists the detached runs the session
+started or its checkout holds, each finished, still running or lost; the
+other refuses a `run_in_background` command that is neither detached
+nor short, with the detached form. Short is a `timeout` of at most ten
+minutes, which the harness enforces, so a reopen costs at most that and a
+build, a focused case or a probe stays in the background as it was.
 
 Independent work beside a running build may edit and commit any tracked
 file the compiler is not built from: a document, a fixture, a library
@@ -1547,7 +1552,8 @@ this clone runs, complete in its own `ROADMAP.md`, or a branch that is no
 item's. A conflict confined to the files `check.py --generate` writes is
 resolved by regenerating them; any other conflict, or a reserved number
 the batch took from it, leaves that member out: the integrator resolves no
-member's source. `item.py batch list` names each batch and its members. A
+member's source: its agent merges the batch's branch into its own,
+resolves and checks it there, and `batch add` takes it again. `item.py batch list` names each batch and its members. A
 member leaves its branch alone while the batch is open; it does not push,
 merge, wait for the token or promote.
 
@@ -1567,9 +1573,13 @@ When the batch's gate fails, read its first failed job: an infrastructure
 failure is re-run, that job alone. Otherwise `item.py batch route BATCH
 --run RUN` names the member each failed job belongs to: the one whose
 change reaches the failing lane's inputs in `.github/gate-lanes.json`, the
-last joined of them, or the one that joined last when none does. Its
-agent fixes it on the batch's branch, in the batch's worktree, and the
-batch is pushed again. A member that cannot be fixed there is dropped,
+last joined of them, or the one that joined last when none does; a
+generated file names one only when no other path does. Its agent fixes
+it in its own worktree on the branch `batch route` names, cut from the
+batch's head: not the member's branch, which `promote` holds to its
+merged head, nor the batch's worktree, which the integrator builds in.
+The integrator fast-forwards the batch to the fix and pushes it again.
+A member that cannot be fixed so is dropped,
 `item.py batch drop BATCH MEMBER`, which rebuilds the branch from the tree
 before the members, never by a revert, and names the commits made after
 the merges to pick again; the dropped member's branch is left as it was,

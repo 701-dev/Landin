@@ -2059,6 +2059,8 @@ the bytes come from input, convert them with `utf8(bytes)`, which traps on
 malformed bytes, or `text.from_bytes`, which reports `invalid_text`. Where
 they are valid by construction, because the program has just checked them
 or wrote only whole scalars, put the call in an `unchecked` region.
+`compiler.utf16_unvalidated(units)` does the same for UTF-16 code units
+(D3235), and `utf16(units)` is its checked conversion.
 
 ```landin
 trusted: (source: []u8) -> (result: utf8 from source) =
@@ -3404,4 +3406,21 @@ missing: atom
 look: () -> none ! missing | missing =
     fail missing
 end look
+```
+
+### L0698
+
+`compiler.square_root(x)` is the float unit's square root instruction
+(D3195), and this target has none for an `x` of this width. Cortex-M0, RV32
+and Xtensa have no square root instruction at all, and a Cortex-M float unit
+without double precision has none for an `f64`. Call `math.sqrt` from
+`core/math` instead: it uses the instruction where there is one and computes
+the same correctly rounded result where there is not. Otherwise, compile for
+a target whose float unit has the instruction.
+
+```landin
+-- refine: --target=cortex-m0
+root: (x: f32) -> (result: f32) =
+    result = compiler.square_root(x)
+end root
 ```

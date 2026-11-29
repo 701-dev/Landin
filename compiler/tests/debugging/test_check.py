@@ -392,6 +392,20 @@ def register_transcript(lines: dict[str, int], pc: str = "0x401063",
                 f"#0  {leaf} (base=2) at {source}:{lines['leaf-ready']}\n"
                 f"#1  inline_outer (start=<optimized out>) at {source}:36\n"
                 f"#2  0x0000000000401161 in main () at {source}:47"),
+        section("register-slice-ready-line",
+                frame("slice_count", lines["slice-ready"])),
+        section("register-slice-ready-pc", "0x401200"),
+        "LANDIN-VALUE register-slice-ready.values.len=3",
+        "LANDIN-VALUE register-slice-ready.limit=5",
+        "LANDIN-VALUE register-slice-ready.n=0",
+        section("register-slice-ready-caller",
+                f"#1  slice_outer (values=...) at {source}:60"),
+        "LANDIN-VALUE register-slice-ready-caller.total=0",
+        section("register-slice-ready-backtrace",
+                f"#0  slice_count (values=..., limit=5) at {source}:"
+                f"{lines['slice-ready']}\n"
+                f"#1  slice_outer (values=...) at {source}:60\n"
+                f"#2  0x0000000000401161 in main () at {source}:70"),
         section("inferior-exit", "[Inferior 1 (process 1) exited with code 052]"),
     )) + "\n"
 

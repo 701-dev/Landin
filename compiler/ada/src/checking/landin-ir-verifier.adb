@@ -7716,6 +7716,9 @@ package body Landin.IR.Verifier is
                                              Landin.Types.Integer_Name,
                                          when Logical_Not =>
                                            Operand_Kind /= Landin.Types.Bool,
+                                         when Square_Root =>
+                                           Operand_Kind not in
+                                             Landin.Types.Float_Name,
                                          when others => True)
                                  then
                                     return (Kind => Result_Disagrees,

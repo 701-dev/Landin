@@ -1601,6 +1601,8 @@ package body Landin.Stages.Resolution is
            (Spellings.all, Of_Tree, Node)
            or else Landin.Configuration.Unvalidated_Text_Call
              (Spellings.all, Of_Tree, Node)
+           or else Landin.Configuration.Square_Root_Call
+             (Spellings.all, Of_Tree, Node)
          then
             for I in 1 .. Syn.Argument_Count (Of_Tree, Node) loop
                Resolve (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, I), Inside);

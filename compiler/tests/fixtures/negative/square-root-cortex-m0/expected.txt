@@ -1,0 +1,6 @@
+error[L0698]: cortex-m0 has no square root instruction for an f32, so it has no compiler.square_root for one
+  --> ../tests/fixtures/negative/square-root-cortex-m0/main.ldn:5:14
+  |
+5 |     result = compiler.square_root(x)
+  |              ^^^^^^^^^^^^^^^^^^^^^^^
+  = note: D3195: call math.sqrt from core/math, which gives the root on every target and computes it where the float unit cannot

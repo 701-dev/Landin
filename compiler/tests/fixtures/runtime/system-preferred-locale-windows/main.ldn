@@ -1,0 +1,41 @@
+--  The locale the host's user prefers on Windows, the user's default
+--  locale name, which is never empty: it reads as a BCP 47 identifier
+--  whose language core/locale's `choose` reads, a letter first and only
+--  letters, digits and hyphens after it; a store too short for it is
+--  refused.
+import core/locale
+import core/mem
+import core/text
+import hosted/system
+
+public main: () -> (code: i32) =
+    code = 1
+    mut store: [96]u8 = zeroed
+    tag: utf8 = system.preferred_locale(system.new(), store[0..<96])
+        else (problem)
+        _ = problem
+        return
+    end
+    code = 2
+    bytes: []u8 = text.bytes(tag)
+    return when lenof bytes == 0
+    return when not ((bytes[0] >= u8('a') and bytes[0] <= u8('z'))
+                     or (bytes[0] >= u8('A') and bytes[0] <= u8('Z')))
+    for byte in bytes do
+        return when not ((byte >= u8('a') and byte <= u8('z'))
+                         or (byte >= u8('A') and byte <= u8('Z'))
+                         or (byte >= u8('0') and byte <= u8('9'))
+                         or byte == u8('-'))
+    end for
+    code = 3
+    mut short: [1]u8 = zeroed
+    _ = system.preferred_locale(system.new(), short[0..<1]) else (problem)
+        code = match problem
+            mem.out_of_memory: 42
+            mem.not_found: 4
+        end match
+        return
+    end
+    chosen: locale.locale = locale.choose(tag, locale.every(), locale.en)
+    _ = chosen
+end main

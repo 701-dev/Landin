@@ -295,6 +295,13 @@ package Landin.IR is
       Negation,
       Complement,
       Logical_Not,
+      --  D3195: `compiler.square_root`, the correctly rounded square root
+      --  of an `f32` or `f64` that IEEE 754 defines, given back in the
+      --  operand's own type.  It cannot trap: the root of a negative
+      --  number is a NaN.  Checking admits it only on a target whose float
+      --  unit has the instruction at that width, so every backend that
+      --  meets one selects that instruction.
+      Square_Root,
       --  [1890]/D162: ordinary arithmetic also admits floats; the remainder,
       --  wrapping, shift and bitwise subset remains integer-only.
       Multiply,
@@ -389,7 +396,7 @@ package Landin.IR is
 
    subtype Measurement_Kind is Opcode range Measure_Size .. Measure_Offset;
 
-   subtype Unary_Kind is Opcode range Negation .. Logical_Not;
+   subtype Unary_Kind is Opcode range Negation .. Square_Root;
 
    subtype Numeric_Kind is Opcode range Multiply .. Bitwise_Or;
 
@@ -4177,6 +4184,12 @@ package Landin.IR is
    function Source_Alias_Path
      (Of_Unit : Unit; Item : Item_Id; Index : Positive)
       return Path_Step_Array;
+
+   --  D3217: whether the alias names a whole frame slot that scalar
+   --  replacement split, so that a debugger describes it by the slot's
+   --  pieces (First_Piece) as it would the slot's own variable.
+   function Alias_Names_Pieces
+     (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean;
 
    ------------------------------------------------------------------
    --  Inlined copies

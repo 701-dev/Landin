@@ -1,0 +1,144 @@
+--  The locale the host's user prefers, as the BCP 47 identifier
+--  `core/locale`'s `choose` reads (D1955, D3259): a POSIX system names it
+--  in the environment, and Windows gives the user's default locale name.
+
+import core/mem
+import core/text
+import platform/posix
+import platform/windows
+
+--  Whether `bytes` are `word`.
+spelled: (bytes: []u8, word: utf8) -> (yes: bool) =
+    yes = text.equal(text.from_bytes(bytes) else "", word)
+end spelled
+
+--  Write the POSIX locale name `name`, "de_DE.UTF-8", into `store` as a
+--  BCP 47 identifier, "de-DE": its language and territory, `_` written
+--  `-`, and the script its modifier names, `@latin` as `Latn` and
+--  `@cyrillic` as `Cyrl`, after the language; the codeset and any other
+--  modifier are left out.  "C" and "POSIX", and a name that is no
+--  language, name no locale.
+posix_tag: (name: []u8, store: []mut u8) -> (tag: utf8 from store)
+           ! mem.not_found | mem.out_of_memory =
+    tag = ""
+    mut ends: usize = 0
+    while ends < lenof name and name[ends] <> u8('.') and name[ends] <> u8('@') do
+        inc ends
+    end while
+    base: []u8 = name[0..<ends]
+    mut modifier: []u8 = name[0..<0]
+    for byte, at in name do
+        if byte == u8('@') and lenof modifier == 0 then
+            modifier = name[at + 1..<lenof name]
+        end if
+    end for
+    fail mem.not_found when lenof base == 0 or spelled(base, "C")
+      or spelled(base, "POSIX")
+    for byte in base do
+        fail mem.not_found when not ((byte >= u8('a') and byte <= u8('z'))
+                                     or (byte >= u8('A') and byte <= u8('Z'))
+                                     or (byte >= u8('0') and byte <= u8('9'))
+                                     or byte == u8('_') or byte == u8('-'))
+    end for
+    mut language: usize = 0
+    while language < lenof base and base[language] <> u8('_')
+      and base[language] <> u8('-') do
+        inc language
+    end while
+    fail mem.not_found when language == 0
+    script: utf8 = if spelled(modifier, "latin") then "-Latn"
+                   elsif spelled(modifier, "cyrillic") then "-Cyrl"
+                   else "" end if
+    length: usize = lenof base + lenof text.bytes(script)
+    fail mem.out_of_memory when length > lenof store
+    mut at: usize = 0
+    for byte in base[0..<language] do
+        store[at] = byte
+        inc at
+    end for
+    for byte in text.bytes(script) do
+        store[at] = byte
+        inc at
+    end for
+    for byte in base[language..<lenof base] do
+        store[at] = if byte == u8('_') then u8('-') else byte end if
+        inc at
+    end for
+    tag = text.from_bytes(store[0..<length]) else (problem)
+        _ = problem
+        fail mem.not_found
+    end
+end posix_tag
+
+fixed if compiler.os <> windows then
+    --  The value of the variable `name` when it is set and not empty.
+    named: (name: utf8) -> (value: []u8) ! mem.not_found =
+        table: posix.environment_table = posix.environment()
+        for index in usize(0)..<table.count do
+            item: text.os_variable = posix.variable(table, index)
+            if text.os_string_equal(item.name, name) then
+                value = text.os_string_bytes(item.value)
+                fail mem.not_found when lenof value == 0
+                return
+            end if
+        end for
+        fail mem.not_found
+    end named
+
+    --- The BCP 47 identifier of the locale the host's user prefers, written
+    --- into `store` and lent from it: "de-DE".  A POSIX system names it in
+    --- the environment, and the first of `LC_ALL`, `LC_MESSAGES` and `LANG`
+    --- that is set and not empty is read, as the language of a program's
+    --- messages is; its POSIX form, "de_DE.UTF-8", is written as BCP 47
+    --- writes it, and the modifiers `@latin` and `@cyrillic` as a script,
+    --- "sr_RS@latin" as "sr-Latn-RS".  Windows gives the user's default
+    --- locale name, "de-DE".  `mem.not_found` when the host names none, or
+    --- names "C" or "POSIX", which are no language, and
+    --- `mem.out_of_memory` when `store` is too short for it; 96 bytes hold
+    --- every name.  `locale.choose` takes it to choose among a program's
+    --- locales.
+    public preferred_locale: (handle: host, store: []mut u8)
+                             -> (tag: utf8 from store)
+                             ! mem.not_found | mem.out_of_memory =
+        _ = handle.failure
+        tag = ""
+        found: []u8 = named("LC_ALL") else (missing)
+            _ = missing
+            named("LC_MESSAGES") else (unset)
+                _ = unset
+                try named("LANG")
+            end
+        end
+        tag = try posix_tag(found, store)
+    end preferred_locale
+else
+    --- The BCP 47 identifier of the locale the host's user prefers, written
+    --- into `store` and lent from it: "de-DE".  A POSIX system names it in
+    --- the environment, and the first of `LC_ALL`, `LC_MESSAGES` and `LANG`
+    --- that is set and not empty is read, as the language of a program's
+    --- messages is; its POSIX form, "de_DE.UTF-8", is written as BCP 47
+    --- writes it, and the modifiers `@latin` and `@cyrillic` as a script,
+    --- "sr_RS@latin" as "sr-Latn-RS".  Windows gives the user's default
+    --- locale name, "de-DE".  `mem.not_found` when the host names none, or
+    --- names "C" or "POSIX", which are no language, and
+    --- `mem.out_of_memory` when `store` is too short for it; 96 bytes hold
+    --- every name.  `locale.choose` takes it to choose among a program's
+    --- locales.
+    public preferred_locale: (handle: host, store: []mut u8)
+                             -> (tag: utf8 from store)
+                             ! mem.not_found | mem.out_of_memory =
+        _ = handle.failure
+        tag = ""
+        mut room: [85]u16 = zeroed
+        got: i32 = windows.user_locale(addr room[0],
+                                       windows.locale_name_room)
+        fail mem.not_found when got <= 1
+        units: []u16 = room[0..<usize(got) - 1]
+        fail mem.out_of_memory when windows.host_length(units) > lenof store
+        count: usize = windows.to_host(units, store)
+        tag = text.from_bytes(store[0..<count]) else (problem)
+            _ = problem
+            fail mem.not_found
+        end
+    end preferred_locale
+end if

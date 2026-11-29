@@ -1,4 +1,4 @@
---  A direct single-threaded implementation of the Benchmark Game workload.
+--  A direct single-threaded implementation of the Benchmarks Game workload.
 --  The maximum depth is the program's argument: ten for the correctness
 --  output and twenty-one for the performance run.  Every node is its own
 --  allocation, made from a zone over the host heap, which takes blocks

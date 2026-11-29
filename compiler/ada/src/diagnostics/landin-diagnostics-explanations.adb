@@ -1786,7 +1786,9 @@ package body Landin.Diagnostics.Explanations is
                & "t.from_bytes`, which reports `invalid_text`. Where they "
                & "are valid by construction, because the program has just "
                & "checked them or wrote only whole scalars, put the call i"
-               & "n an `unchecked` region.",
+               & "n an `unchecked` region. `compiler.utf16_unvalidated(uni"
+               & "ts)` does the same for UTF-16 code units (D3235), and `u"
+               & "tf16(units)` is its checked conversion.",
             when Catalogue.Bidirectional_Control =>
                "A comment or a literal holds a bidirectional control cha"
                & "racter: U+061C, U+200E, U+200F, U+202A to U+202E or U+20"
@@ -2448,7 +2450,17 @@ package body Landin.Diagnostics.Explanations is
                & "the `|` before it, and `refine fix` applies it. Like L06"
                & "84 it is raised only in a program with no error. `--allo"
                & "w=L0697` suppresses the warning; `--deny=L0697` makes it"
-               & " an invocation error.");
+               & " an invocation error.",
+            when Catalogue.Square_Root_Unavailable =>
+               "`compiler.square_root(x)` is the float unit's square roo"
+               & "t instruction (D3195), and this target has none for an `"
+               & "x` of this width. Cortex-M0, RV32 and Xtensa have no squ"
+               & "are root instruction at all, and a Cortex-M float unit w"
+               & "ithout double precision has none for an `f64`. Call `mat"
+               & "h.sqrt` from `core/math` instead: it uses the instructio"
+               & "n where there is one and computes the same correctly rou"
+               & "nded result where there is not. Otherwise, compile for a"
+               & " target whose float unit has the instruction.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3635,6 +3647,15 @@ package body Landin.Diagnostics.Explanations is
                & "    fail missing"
                & LF
                & "end look"
+               & LF,
+            when Catalogue.Square_Root_Unavailable =>
+               "-- refine: --target=cortex-m0"
+               & LF
+               & "root: (x: f32) -> (result: f32) ="
+               & LF
+               & "    result = compiler.square_root(x)"
+               & LF
+               & "end root"
                & LF);
 
    function Fixture (Of_Code : Catalogue.Code_Name) return String
@@ -4507,6 +4528,8 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Removed_Form =>
                "",
             when Catalogue.Atom_Named_Twice =>
+               "",
+            when Catalogue.Square_Root_Unavailable =>
                "");
 
 end Landin.Diagnostics.Explanations;

@@ -23,7 +23,7 @@ order:
 - Then comes [firmware](#firmware-for-a-microcontroller): a program with
   no operating system under it, built for a Cortex-M0 and run in an
   emulator.
-- Last come [the Benchmark Game ports](#benchmark-game-programs), used to
+- Last come [the Benchmarks Game ports](#benchmarks-game-programs), used to
   compare Landin with other languages.
 
 Each section names the tour entries it leans on, such as [0570], so you can
@@ -811,6 +811,132 @@ the flags of the Netherlands and Japan: 16 bytes, 4 scalars, 2 characters
 STRASSE
 The ǅungla Of Straße
 STRASSE and Straße say the same: true
+```
+
+## Text in other encodings
+
+Text that is not UTF-8, with `core/encoding`. Each encoding is a value
+the program names, `encoding.windows_1252` or `japanese.shift_jis`, and
+a decoder appends the bytes' text to a `text.utf8_builder` over the
+caller's buffer. An encoder writes text in an encoding, here ISO-2022-JP with its
+escape sequences, and meets a scalar the encoding cannot hold by failing
+or by writing an HTML character reference, as the program chose.
+
+Fixture source: `compiler/tests/fixtures/runtime/example-text-encodings/main.ldn`.
+
+```landin
+--  Text in other encodings: bytes from Windows decoded to UTF-8, text
+--  encoded for an old mail reader, and what an encoding cannot hold, by
+--  core/encoding.
+import core/encoding
+import core/encoding/japanese
+import core/io
+import core/text
+import hosted/blocking
+
+--  Write `bytes` as two hexadecimal digits each, a space between them.
+hex: (inout out: io.buffered_writer(blocking.host), bytes: []u8) -> none =
+    digits: []u8 = "0123456789abcdef"
+    mut pair: [3]u8 = [0x20, 0, 0]
+    mut first: usize = 1
+    for byte in bytes do
+        pair[1] = digits[usize(byte >> 4)]
+        pair[2] = digits[usize(byte & 15)]
+        io.put(out, pair[first..<3]) else none
+        first = 0
+    end for
+    io.put(out, "\n") else none
+end hex
+
+--  Write `scalar` as itself if it is Latin or a currency sign, and as its
+--  number, [U+65E5], if it is beyond them.
+shown: (inout out: io.buffered_writer(blocking.host), scalar: u32) -> none =
+    mut bytes: [8]u8 = zeroed
+    mut piece := text.over(bytes)
+    if scalar < 0x2100 then
+        text.append_scalar(piece, scalar) else none
+    else
+        text.append(piece, "[U+") else none
+        digits: []u8 = "0123456789ABCDEF"
+        mut shift: u32 = 16
+        while shift > 0 do
+            shift -= 4
+            text.append_byte(piece, digits[usize((scalar >> shift) & 15)])
+                else none
+        end while
+        text.append_byte(piece, u8(']')) else none
+    end if
+    io.put(out, text.used(piece)) else none
+end shown
+
+public main: () -> (code: i32) =
+    code = 1
+    host := blocking.new()
+    mut storage: [256]u8 = zeroed
+    mut out := io.buffered_over(host, io.out(host), storage)
+    defer io.flush(out) else none
+
+    --  A page in windows-1252 and a file from Windows in Japanese,
+    --  Shift_JIS: each scheme's decoder makes the bytes text.  The
+    --  Japanese is printed as its scalars' numbers.
+    pages: [2][]u8 = ["caf\xe9 cr\xe8me \x80 3", "\x93\xfa\x96{\x8c\xea"]
+    schemes: [2]encoding.scheme = [encoding.windows_1252, japanese.shift_jis]
+    mut buffer: [64]u8 = zeroed
+    for index in usize(0)..<2 do
+        which := schemes[index]
+        mut into := text.utf8_over(buffer)
+        mut decoding := encoding.decoder_new(which, encoding.replacing)
+        encoding.decode(decoding, into, pages[index], true)
+            else begin return end
+        decoded := text.utf8_used(into)
+        io.format(out, "{}: ", [any(addr which.name)])
+            else none
+        for scalar in decoded do
+            shown(out, scalar)
+        end for
+        io.put(out, "\n") else none
+    end for
+
+    --  The same text for a mail reader that takes only ISO-2022-JP, which
+    --  switches to JIS X 0208 and back to ASCII by escape sequences.
+    mut bytes: [64]u8 = zeroed
+    mut mail := text.over(bytes)
+    mut jis := encoding.encoder_new(japanese.iso_2022_jp, encoding.refusing)
+    encoding.encode(jis, mail, "\u{65e5}\u{672c}\u{8a9e} mail", true) else begin return end
+    hex(out, text.used(mail))
+
+    --  windows-1252 has no Japanese: refused, or written as references.
+    mut narrow := text.over(bytes)
+    mut strict := encoding.encoder_new(encoding.windows_1252, encoding.refusing)
+    encoding.encode(strict, narrow, "caf\u{e9} \u{65e5}\u{672c}", true) else (problem)
+        _ = problem
+        io.format(out, "windows-1252 cannot hold U+65E5\n", []) else none
+    end
+    mut lenient := encoding.encoder_new(encoding.windows_1252,
+                                        encoding.referencing)
+    encoding.encode(lenient, narrow, "caf\u{e9} \u{65e5}\u{672c}", true) else begin return end
+    hex(out, text.used(narrow))
+    --  Read back, as a browser shows a submitted form's references.
+    mut into := text.utf8_over(buffer)
+    mut decoding := encoding.decoder_new(encoding.windows_1252,
+                                         encoding.replacing)
+    encoding.decode(decoding, into, text.used(narrow), true)
+        else begin return end
+    shown := text.utf8_used(into)
+    io.format(out, "{}\n", [any(addr shown)]) else none
+    code = 0
+end main
+```
+
+It prints
+
+```text
+windows-1252: café crème € 3
+Shift_JIS: [U+65E5][U+672C][U+8A9E]
+1b 24 42 46 7c 4b 5c 38 6c 1b 28 42 20 6d 61 69 6c
+windows-1252 cannot hold U+65E5
+63 61 66 e9 20 26 23 32 36 30 38 35 3b 26 23 32 36 34 31 32 3b
+café &#26085;&#26412;
 ```
 
 ## Insertion sort
@@ -4184,10 +4310,10 @@ says where QEMU comes from and how to read a program that prints nothing.
 The gate runs this example on that emulator alone, not on the three
 systems the others run on.
 
-## Benchmark Game programs
+## Benchmarks Game programs
 
 The last ten programs are direct ports of
-[the Benchmark Game](https://benchmarksgame-team.pages.debian.net/benchmarksgame/)'s
+[the Benchmarks Game](https://benchmarksgame-team.pages.debian.net/benchmarksgame/)'s
 workloads, there to compare Landin with other languages.
 [docs/benchmarks.md](docs/benchmarks.md) has the measurements. The ports
 are longer and tuned for speed rather than for teaching.
@@ -4204,7 +4330,7 @@ refine compile --optimize speed main.ldn -o fannkuch-redux
 ./fannkuch-redux 12
 ```
 
-## Benchmark Game fannkuch-redux
+## Benchmarks Game fannkuch-redux
 
 [fannkuch-redux](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/fannkuchredux.html)
 flips every permutation of the order its argument names, from one to
@@ -4214,7 +4340,7 @@ of flips. The correctness input is 7 and the performance input 12.
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-fannkuch-redux/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload.
+--  A direct single-threaded implementation of the Benchmarks Game workload.
 --  The order is the program's argument: seven for the correctness output,
 --  twelve for the performance run, and never more than sixteen.
 import core/io
@@ -4342,7 +4468,7 @@ end main
 Pfannkuchen(7) = 16
 ```
 
-## Benchmark Game Mandelbrot
+## Benchmarks Game Mandelbrot
 
 [Mandelbrot](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/mandelbrot.html)
 plots the Mandelbrot set as a binary PBM (portable bitmap) image whose
@@ -4464,7 +4590,7 @@ end main
 image of the set, 5011 bytes, which most image viewers open: the header
 `P4`, the width and the height, and then one bit for each pixel.
 
-## Benchmark Game FASTA
+## Benchmarks Game FASTA
 
 [FASTA](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/fasta.html)
 writes DNA sequences of the length its argument names, by copying one
@@ -4478,7 +4604,7 @@ Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-fasta/main.ldn`.
 ```landin
 --  The sequence length is the program's argument: 1000 for the correctness
 --  output, 25000000 for the performance run.  A symbol is chosen as the
---  Benchmark Game's C program chooses it, by counting the cumulative
+--  Benchmarks Game's C program chooses it, by counting the cumulative
 --  probabilities the random number reaches rather than stopping at the
 --  first it does not, and the naïve LCG advances once for every random
 --  nucleotide.
@@ -4635,7 +4761,7 @@ AAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAG
 GCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCG
 ```
 
-## Benchmark Game reverse-complement
+## Benchmarks Game reverse-complement
 
 [reverse-complement](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/revcomp.html)
 reads FASTA's output on its standard input and writes each sequence
@@ -4651,7 +4777,7 @@ on the hosted heap [1360]. The performance input is FASTA's output for
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-reverse-complement/main.ldn`.
 
 ```landin
---  The Benchmark Game's reverse-complement workload: read a FASTA file on
+--  The Benchmarks Game's reverse-complement workload: read a FASTA file on
 --  standard input and write each record's header line as it is, then its
 --  sequence reversed, every base replaced by its IUB complement, in lines
 --  of sixty.  A sequence may be as long as the input, so the whole input is
@@ -4783,7 +4909,7 @@ GGCGCGCGCCACCACGCCCGGCTAATTTTTGTATTTTTAGTAGAGACGGGGTTTCACCAT
 GTTGGCCAGGCTGGTCTCGAACTCCTGACCTCAGGTGATCCGCCCGCCTCGGCCTCCCAA
 ```
 
-## Benchmark Game binary-trees
+## Benchmarks Game binary-trees
 
 [binary-trees](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/binarytrees.html)
 builds, walks and frees many perfect binary trees. A missing child is an
@@ -4796,7 +4922,7 @@ correctness input is 10 and the performance input 21.
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-binary-trees/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload.
+--  A direct single-threaded implementation of the Benchmarks Game workload.
 --  The maximum depth is the program's argument: ten for the correctness
 --  output and twenty-one for the performance run.  Every node is its own
 --  allocation, made from a zone over the host heap, which takes blocks
@@ -4953,7 +5079,7 @@ stretch tree of depth 11	 check: 4095
 long lived tree of depth 10	 check: 2047
 ```
 
-## Benchmark Game pidigits
+## Benchmarks Game pidigits
 
 [pidigits](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/pidigits.html)
 computes the digits of pi one at a time with Gibbons' unbounded spigot
@@ -4966,7 +5092,7 @@ performance input 10,000.
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-pidigits/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload,
+--  A direct single-threaded implementation of the Benchmarks Game workload,
 --  Gibbons' unbounded spigot over core/big's integers rather than GMP.
 --  The count of digits is the program's argument: thirty for the
 --  correctness output and ten thousand for the performance run.  Each term
@@ -5136,7 +5262,7 @@ end main
 6264338327	:30
 ```
 
-## Benchmark Game regex-redux
+## Benchmarks Game regex-redux
 
 [regex-redux](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/regexredux.html)
 reads FASTA's output on its standard input into a `core/text` builder that
@@ -5157,7 +5283,7 @@ reads, and the performance input is FASTA's output for 5,000,000:
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-regex-redux/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload
+--  A direct single-threaded implementation of the Benchmarks Game workload
 --  over core/regex.  FASTA on standard input has its header lines and line
 --  breaks taken out by `>.*\n|\n`; each of the nine variants is then
 --  counted over what is left, and the five IUB replacements are applied to
@@ -5314,7 +5440,7 @@ agggtaa[cgt]|[acg]ttaccct 2
 5262
 ```
 
-## Benchmark Game k-nucleotide
+## Benchmarks Game k-nucleotide
 
 [k-nucleotide](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/knucleotide.html)
 reads FASTA's output on its standard input and counts every run of 1, 2,
@@ -5332,7 +5458,7 @@ places with `{:.3}`. The performance input is FASTA's output for
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-k-nucleotide/main.ldn`.
 
 ```landin
---  The Benchmark Game's k-nucleotide workload: read a FASTA file on
+--  The Benchmarks Game's k-nucleotide workload: read a FASTA file on
 --  standard input, take the sequence of the record named THREE, and count
 --  every run of k bases in it in a core/map table, for k of 1, 2, 3, 4, 6,
 --  12 and 18.  Each base and each pair is written with its share of all
@@ -5618,7 +5744,7 @@ GG 3.341
 0	GGTATTTTAATTTATAGT
 ```
 
-## Benchmark Game n-body
+## Benchmarks Game n-body
 
 [n-body](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/nbody.html)
 follows the Sun and the four Jovian planets under Newton's gravity, a
@@ -5632,7 +5758,7 @@ performance input 50,000,000.
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-n-body/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload,
+--  A direct single-threaded implementation of the Benchmarks Game workload,
 --  the Jovian planets orbiting the Sun under Newton's gravity, integrated
 --  by the symplectic Euler method in steps of a hundredth of a day.  The
 --  count of steps is the program's argument: a thousand for the
@@ -5798,7 +5924,7 @@ end main
 -0.169087605
 ```
 
-## Benchmark Game spectral-norm
+## Benchmarks Game spectral-norm
 
 [spectral-norm](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/spectralnorm.html)
 estimates the largest singular value of an infinite matrix whose entries
@@ -5812,7 +5938,7 @@ performance input 5,500.
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-spectral-norm/main.ldn`.
 
 ```landin
---  A direct single-threaded implementation of the Benchmark Game workload,
+--  A direct single-threaded implementation of the Benchmarks Game workload,
 --  the spectral norm of the infinite matrix A whose entry at row i and
 --  column j is 1/((i + j)(i + j + 1)/2 + i + 1), counted from zero, by ten
 --  rounds of the power method on its first n rows and columns.  The order

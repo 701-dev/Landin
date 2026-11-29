@@ -115,7 +115,7 @@ L0575  Live     D683: an esp-app-image description without compiler.esp_image, o
 L0578  Live     D688: a .ramtext routine in a profile whose data region code does not run in
 L0349  Live     D251: an unused local with an effect-free literal initializer
 L0350  Live     D760: an untyped float literal converted to an integer that its f32 rounding changes
-L0600  Live     D949: compiler.utf8_unvalidated outside an unchecked region
+L0600  Live     D949/D3235: compiler.utf8_unvalidated or compiler.utf16_unvalidated outside an unchecked region
 L0628  Live     D1077: a bidirectional control character in a comment or a literal
 L0684  Live     D1261: a call-site `else` that binds an error its block never reads
 L0692  Live     D1342: a declaration that takes a predeclared type's name
@@ -153,3 +153,4 @@ L0694  Live     D1384: a split command refine was built with that its installati
 L0695  Live     D1387: an external command whose description refine cannot accept
 L0696  Live     D1847: the language removed this form, and the refusal names the one that replaces it
 L0697  Live     D2175: an atom set names one member twice
+L0698  Live     D3195: compiler.square_root of a width the target's float unit has no square root for

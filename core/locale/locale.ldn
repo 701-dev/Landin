@@ -1,0 +1,267 @@
+--  Locales: numbers written as a place writes them, and the plural
+--  category a number takes there, from the data of the Unicode Common
+--  Locale Data Repository that locales.ldn holds, which
+--  scripts/cldr_locales.py generates from a pinned release.
+--
+--  A locale is a plain value, never global state (D1955): each routine
+--  that writes or chooses by one takes it as an argument, so the same
+--  call gives the same text on every machine.  Each locale CLDR's own
+--  number tests name is a public value here, `locale.de`, `locale.de_ch`,
+--  `locale.zh_hant`, and a program carries the data only of the locales
+--  it names (D3256).  `choose` picks one by a BCP 47 identifier, such as
+--  the one `hosted/system`'s `preferred_locale` reads from the host,
+--  among the locales the caller offers.
+--
+--  A number is written by a `number` value, which a template's `{}`
+--  takes as `text.formattable` evidence (D3257): its width, precision,
+--  `+`, `0` and `e` apply as they do to an `f64`, in the locale's digits
+--  and symbols.  `core/unicode`'s `_in` routines take a locale to map
+--  and compare case as Turkish, Azerbaijani and Lithuanian do (D3258).
+--  Nothing is allocated, and a routine that writes appends whole or not
+--  at all.
+
+import core/mem
+import core/text
+
+--- A locale: the conventions of a language as a place writes it.  Its
+--- function returns its data; the module's own locales are CLDR's, and a
+--- program may make one of its own over a function that returns its own
+--- `conventions`.
+public locale: type = struct
+    conventions: () -> (result: conventions)
+end locale
+
+--- A plural category, as CLDR's rules name them: `zero`.
+public zero: atom
+--- `one`.
+public one: atom
+--- `two`.
+public two: atom
+--- `few`.
+public few: atom
+--- `many`.
+public many: atom
+--- `other`: what a number is when no rule of its locale holds.
+public other: atom
+--- The category a locale's rules give a number, which chooses the form
+--- of a word that counts it: "1 Million" but "2 Millionen".
+public plural_category: type = zero | one | two | few | many | other
+
+--- One of a locale's plural rules: `condition` is CLDR's, such as
+--- "i = 1 and v = 0", over the number as it is written.
+public plural_rule: type = struct
+    category: plural_category
+    condition: utf8
+end plural_rule
+
+--- A compact pattern: how a number of `magnitude` digits after its first,
+--- three for the thousands, is written short, "0K" or "0 Mio'.'", as CLDR
+--- writes it, for the plural category `category`.  The pattern "0" says
+--- that a number of that magnitude is written in full.
+public compact_pattern: type = struct
+    magnitude: u8
+    category: plural_category
+    pattern: utf8
+end compact_pattern
+
+--- What a locale holds.  `tag` is its BCP 47 identifier, `de-CH`, and
+--- `language`, `script` and `region` its parts, the script the one the
+--- language is likely written in when the tag names none and the region
+--- empty when it names none.  `digits` are the ten digits from zero, and
+--- the symbols are the decimal point, the grouping separator, the plus
+--- and minus signs, the percent sign, the exponent's separator, the
+--- infinity and the not-a-number.  A pattern is CLDR's, "#,##0.###":
+--- its grouping and its text before and after the number, `%` the
+--- percent sign, `-` the minus sign and quoted text as it is; a
+--- `;` part, when there is one, is a negative number's.  Grouping waits
+--- until a number has `minimum_grouping` digits more than its first
+--- group.  The compact patterns are for `compact` and `compact_long`.
+public conventions: type = struct
+    tag: utf8
+    language: utf8
+    script: utf8
+    region: utf8
+    digits: utf8
+    decimal: utf8
+    group: utf8
+    plus: utf8
+    minus: utf8
+    percent: utf8
+    exponent: utf8
+    infinity: utf8
+    nan: utf8
+    minimum_grouping: u8
+    decimal_pattern: utf8
+    percent_pattern: utf8
+    short_patterns: []compact_pattern
+    long_patterns: []compact_pattern
+    plural_rules: []plural_rule
+end conventions
+
+--- The BCP 47 identifier of `using`, such as "de-CH".
+public tag_of: (using: locale) -> (tag: utf8) =
+    held: conventions = using.conventions()
+    tag = held.tag
+end tag_of
+
+--  What `likely_scripts` holds: the script a language is likely written in,
+--  alone or in a region.
+likely_script: type = struct
+    language: utf8
+    region: utf8
+    script: utf8
+end likely_script
+
+--  What `language_aliases` holds: a language subtag CLDR replaces, and
+--  its replacement.
+language_alias: type = struct
+    alias: utf8
+    language: utf8
+end language_alias
+
+--  The language `language` names: its replacement when CLDR replaces it.
+replaced: (language: []u8) -> (result: []u8 from language) =
+    result = language
+    for each in language_aliases do
+        if same_letters(text.bytes(each.alias), language) then
+            result = text.bytes(each.language)
+            return
+        end if
+    end for
+end replaced
+
+--  The parts of a BCP 47 identifier `choose` compares: its language, its
+--  script and its region, each a range of the identifier's bytes, empty
+--  when it has none.
+parts_value: type = struct
+    language: []u8
+    script: []u8
+    region: []u8
+end parts_value
+
+--  Whether `byte` is an ASCII letter.
+letter: (byte: u8) -> (yes: bool) =
+    yes = (byte >= u8('a') and byte <= u8('z'))
+          or (byte >= u8('A') and byte <= u8('Z'))
+end letter
+
+--  Whether `byte` is an ASCII digit.
+digit: (byte: u8) -> (yes: bool) =
+    yes = byte >= u8('0') and byte <= u8('9')
+end digit
+
+--  Whether two runs of ASCII are equal but for case.
+same_letters: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof left <> lenof right
+    for byte, at in left do
+        mut ours: u8 = byte
+        mut theirs: u8 = right[at]
+        if ours >= u8('A') and ours <= u8('Z') then ours += 32 end if
+        if theirs >= u8('A') and theirs <= u8('Z') then theirs += 32 end if
+        return when ours <> theirs
+    end for
+    yes = true
+end same_letters
+
+--  The parts of `source`: a language of letters first, then a script of
+--  four letters and a region of two letters or three digits, each
+--  optional and in that order; subtags are separated by `-` or `_`, and
+--  what comes after the region, or after a `.` or `@` as a POSIX locale
+--  name writes its encoding, is not read.
+parts_of: (source: []u8) -> (result: parts_value from source) =
+    result = (language: source[0..<0], script: source[0..<0],
+              region: source[0..<0])
+    mut at: usize = 0
+    mut index: usize = 0
+    while at < lenof source do
+        mut ends: usize = at
+        while ends < lenof source and source[ends] <> u8('-')
+          and source[ends] <> u8('_') and source[ends] <> u8('.')
+          and source[ends] <> u8('@') do
+            inc ends
+        end while
+        part: []u8 = source[at..<ends]
+        mut letters: bool = lenof part > 0
+        mut digits: bool = lenof part > 0
+        for byte in part do
+            if not letter(byte) then letters = false end if
+            if not digit(byte) then digits = false end if
+        end for
+        if index == 0 then
+            return when not letters
+            result.language = part
+        elsif index == 1 and lenof part == 4 and letters then
+            result.script = part
+        elsif index <= 2 and ((lenof part == 2 and letters)
+                              or (lenof part == 3 and digits)) then
+            result.region = part
+            return
+        else
+            return
+        end if
+        inc index
+        return when ends >= lenof source or source[ends] == u8('.')
+          or source[ends] == u8('@')
+        at = ends + 1
+    end while
+end parts_of
+
+--  The script `language` is likely written in, in `region` or alone, when
+--  this module's locales write it in more than one; empty otherwise.
+likely_of: (language: []u8, region: []u8) -> (script: []u8 from language) =
+    script = language[0..<0]
+    for each in likely_scripts do
+        if same_letters(text.bytes(each.language), language)
+          and same_letters(text.bytes(each.region), region) then
+            script = text.bytes(each.script)
+            return
+        end if
+    end for
+    return when lenof region == 0
+    for each in likely_scripts do
+        if same_letters(text.bytes(each.language), language)
+          and lenof text.bytes(each.region) == 0 then
+            script = text.bytes(each.script)
+            return
+        end if
+    end for
+end likely_of
+
+--- The locale of `among` that best fits the BCP 47 identifier `tag`, or
+--- `otherwise` when none fits.  A locale fits when it is of the tag's
+--- language, or of the language CLDR replaces it by or keeps it under,
+--- "nb" by "no", and, where the tag names a script or its language is
+--- likely written in one, of that script: "zh-TW" is Traditional
+--- Chinese.  Of those, one of the tag's region is chosen first, then one
+--- of no region, then any, the first in `among` of each.  The language is
+--- compared without case, `-` and `_` both separate parts, and what
+--- follows the region is not read, so a POSIX name such as "de_DE.UTF-8"
+--- chooses German.  `every()` offers every locale this module holds.
+public choose: (tag: utf8, among: []locale, otherwise: locale)
+               -> (chosen: locale) =
+    chosen = otherwise
+    mut wanted: parts_value = parts_of(text.bytes(tag))
+    return when lenof wanted.language == 0
+    wanted.language = replaced(wanted.language)
+    mut script: []u8 = wanted.script
+    if lenof script == 0 then
+        script = likely_of(wanted.language, wanted.region)
+    end if
+    mut best: u8 = 0
+    for each in among do
+        held: conventions = each.conventions()
+        if same_letters(text.bytes(held.language), wanted.language)
+          and (lenof script == 0
+               or same_letters(text.bytes(held.script), script)) then
+            region: []u8 = text.bytes(held.region)
+            score: u8 = if lenof region == 0 then 2
+                        elsif same_letters(region, wanted.region) then 3
+                        else 1 end if
+            if score > best then
+                best = score
+                chosen = each
+            end if
+        end if
+    end for
+end choose

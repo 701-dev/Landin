@@ -95,7 +95,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -1555,16 +1555,16 @@ shorter calls brought under their limits.
 
 ### R16.46 — A square root is its instruction
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
-SR-2092: `math.sqrt` of an `f64` is a call to `sqrt_f64`, whose
+`SR-2092`: `math.sqrt` of an `f64` is a call to `sqrt_f64`, whose
 `assembler.block` around one `sqrtsd` or `fsqrt` is never copied into
 its caller. n-body's `advance` takes one for each of its pairs a step:
 at speed on x86-64 `sqrt_f64` is 22.4% of the program's 1.53 G
 instructions for 1,000,000 steps by `perf record`, and the call's
 set-up in `advance` a few more each pair, where the frame-routed float
-stores of SR-2093 are about 8%. D2551 left a builtin open for when a
+stores SR-1978 records are about 8%. D2551 left a builtin open for when a
 measurement shows the block's cost. Scheduled by R16.45's close at the
 roadmap manager's request, as the largest measured cost among the open
 rows on the benchmark ports. Exit evidence: a square root in a hot loop
@@ -1572,17 +1572,41 @@ costing its one instruction on every target with a float unit, n-body
 measured in instructions and cycles against the item's base on x86-64
 and arm64, and no other combination over its own.
 
+Done: `compiler.square_root` (D3195) is one float operation that every
+backend selects as its unit's instruction, refused as L0698 where there
+is none, and `core/math`'s `sqrt` uses it. At `speed` a routine whose
+address is taken is copied (D3196), and a call of a routine that only
+forwards is a call of the routine it forwards to (D3197), so `math.sqrt`
+of an `f64` in a loop is the instruction. n-body at `speed` against the
+item's base: 27.2% fewer cycles and 15.7% fewer instructions on x86-64
+(EPYC 7302), 36.3% fewer cycles and 16.9% fewer instructions on a
+Cortex-X925 core, 19.8% fewer instructions on RV64 under QEMU, and 3.2%
+to 9.9% fewer instructions at `size`; k-nucleotide 1.4% to 7.0% fewer
+instructions. No other workload moved past its noise: at most 0.16% more
+instructions, and x86-64's thread switches 1.3% more cycles on the same
+instructions, inside their 2.9% spread. Cortex-M's `sqrt_f64` is a
+frameless `vsqrt` and its return, still called, since firmware copies
+nothing (D339). Fixed on the way: a copy of a compiler-made thunk gave
+its unnamed parameter a debugger alias with no declaration, which the
+verifier refused; the debugger programs that kept their calls because
+D339 never copied a routine whose address is taken now call through
+function values. `SR-2092` is completed and deleted.
+Landed in batch-4, with q-411-windows-root's Windows argument root,
+on gate 46188805491 and boards 46188817793. The batch's gate found the
+square-root fixture's M0 refusal row applied to every Cortex-M corpus
+lane, so it now executes on the M7 lane, whose unit has `vsqrt`.
+
 ### R16.47 — The inliner's weights from measurement
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
-Two rows wait on `Landin.IR.Inlining`'s weights. SR-1654: D2100 never
+Two rows wait on `Landin.IR.Inlining`'s weights. `SR-1654`: D2100 never
 copies a routine with a loop, which avoids fannkuch-redux's 3% to 7%
 more cycles from `reverse_prefix` and gives up fasta's 12% fewer from
 `select_symbol` and `make_cumulative`; k-nucleotide's loop over
 `core/map`'s `at` and spectral-norm's looping products meet the same
-rule. SR-1739: the size profile keeps a routine that only forwards to
+rule. `SR-1739`: the size profile keeps a routine that only forwards to
 another as a call, which cost every hosted Linux image about 200 bytes
 after R21.20 and about 300 more above x86-64-v1 after R21.70. Scheduled
 by Q-471's answer. Exit evidence: the size profile copying a forwarding
@@ -1591,6 +1615,34 @@ rule that tells fannkuch-redux's case from fasta's by trip count or
 nesting, fasta, fannkuch-redux, k-nucleotide and spectral-norm measured
 in cycles on x86-64 and arm64 against the item's base; and no other
 combination over its own.
+
+Done: `SR-1654`'s two cases were not cases of a rule. Copying fasta's
+`select_symbol` lost because the copy read its slice through the address
+slot lowering kept, so the slice stayed in memory and its loop reloaded
+and range-checked it on every pass; a copy now reads the slot itself and
+drops the address it no longer takes (D3215), and a copied parameter's
+debugger alias is described by the pieces of the split slot (D3217,
+DWARF and CodeView, with a GDB and LLDB stop in `registers.ldn`). With
+that, a routine with a loop is weighed as one without (D3216): against
+R16.46 at `speed`, fasta runs 15.6% fewer cycles on x86-64 (EPYC 7302)
+and 5.5% on a Cortex-X925, fannkuch-redux 4.8% and 7.4%, mandelbrot
+3.8% and 2.4%, regex-redux 3.3% fewer on arm64 and k-nucleotide 3.0%
+fewer on x86-64; spectral-norm's nested products are copied and run as
+before. No workload runs more cycles past its noise; x86-64's
+regex-redux, at 2.3% fewer instructions, has a median up to 2.4% above
+its base's and the same least cycles. At `size` D3197's retargeting
+runs alone, and a forwarder may return nothing (D3218): hosted Linux
+images lose 100 to 240 bytes, binary-trees 102 on x86-64, about half the
+growth R21.20 declared; `hosted/heap`'s `release_pages`, which handles
+its unmap's failure and so forwards nothing, stays a call, filed as
+`SR-2248`. A debugger at
+`size` no longer shows a forwarder's frame, so the derived-containers
+example's `evidence_less`, which its sessions stop in, asks its ordering
+both ways. The batch's gate records the baselines. `SR-1654` is
+completed and deleted, and `SR-1739` deleted with its remainder in
+`SR-2248`.
+Landed in batch-5 on gate 46204219065 and boards 46204223768, whose
+figures the batch recorded.
 
 ### The continuous items
 
@@ -1620,7 +1672,7 @@ every live row into its file. R17.10 reviews each moved row against
 those its authority covers and puts the rest it would retire to the
 maintainer as questions. It provides the SR allocation script and files the
 rows-to-be in `roadmap/inputs/rows-to-be.md`. The rows that describe R22's
-additions (`SR-96` math, `SR-97` float text, SR-98 locale and Unicode, `SR-100`
+additions (`SR-96` math, `SR-97` float text, `SR-98` locale and Unicode, `SR-100`
 regular expressions, `SR-285` format width and radix) become `scheduled` on
 the R22 items that take them.
 Exit evidence: every row typed and under the cap; the allocation script and
@@ -3488,16 +3540,19 @@ order and argument. R22.74's distributions stand on them. `SR-1897`'s
 `math.log_gamma` below -2, on which the incomplete gamma and beta
 stand, and `SR-1948`'s facts of a width, which generic code over
 `math.floating` cannot name, are scheduled here by the register sweep of
-2026-11-26. [Q-497](roadmap/questions/Q-497.md) asks whether
-`core/math` may port Boost.Math's routines under the Boost Software
-License.
+2026-11-26. Since it adds to `core/math`'s public names, it also names a
+positive infinity and a quiet NaN for each floating type, `SR-2144`
+(the register sweep of 2026-11-28b), documented with sign and payload.
+[Q-497](roadmap/questions/Q-497.md) asks whether `core/math` may port
+Boost.Math's routines under the Boost Software License.
 
 Leaves out: elliptic integrals and functions, hypergeometric and Airy
 functions, the zeta function, spherical harmonics, and complex arguments.
 
 Exit evidence: each function within its stated error of MPFR's or
 another higher-precision reference's values over its stated domain, on
-every target.
+every target; `SR-2144`'s constants round-tripped through `is_nan` and
+comparison by a fixture.
 
 Done: `core/math` gains `log_beta`, `gamma_lower`, `gamma_upper` and
 their inverses, `beta_lower`, `beta_upper` and their inverses, `digamma`,
@@ -4150,7 +4205,7 @@ Status: complete
 Depends on: R20
 
 Character properties, case, normalisation and segmentation over `utf8`,
-from a generated UCD table: SR-98's Unicode half. Settles how a large constant table is laid
+from a generated UCD table: `SR-98`'s Unicode half. Settles how a large constant table is laid
 out and what it costs a firmware image. From R20: where it lives, the
 sink it writes to, the end-of-iteration form segmentation uses, and
 whether it iterates through `iterable`.
@@ -4514,11 +4569,15 @@ Before the selection is applied, SR-2032's emission keys, which select
 nothing today because the determinism manifests digest only the
 positive fixtures, are covered by a manifest of the corpora the lanes
 run, with those lanes declaring their targets, or recorded as not worth
-their time.
+their time. Since a push's gate changes, SR-2236 is taken too (the
+register sweep of 2026-11-28b): a new measured workload's figures,
+unrecorded off `main` and refused by `main`'s gate, cost a second push
+and complete gate; the item records them from the run it promotes on,
+or `docs/measurement.md` states the cost and its route.
 Placed here so that no phase gate waits for it; it depends on R22.36
 alone.
 
-Exit evidence: SR-2032 settled either way; controls that a selected
+Exit evidence: SR-2032 settled either way; SR-2236's completion; controls that a selected
 pass is enough for a branch and for main's push, and that a phase-gate claim refuses a commit no
 complete gate covered; the search command's tests; the first
 scheduled complete gate; a week of landings on the selected gate with
@@ -4619,7 +4678,7 @@ Landed in batch-2b, with R22.46, on gate 46095134976 and boards
 
 ### R22.40 — Character encodings
 
-Status: planned
+Status: complete
 Depends on: R22.30, R21.10
 
 Conversions between `utf8`, `utf16` and the legacy encodings from
@@ -4628,6 +4687,45 @@ Implements `utf16` as R21.10 decided it. From R20: the failure names and
 the buffer conventions.
 Exit evidence: the WHATWG test data pass on every target the namespace
 admits.
+
+Done: `core/encoding` converts between `utf8` and the 40 encodings the
+Encoding Standard names, by its algorithms, each a `scheme` value whose
+steps are function values, so an image links only the tables of the
+encodings it names; the Chinese, Japanese and Korean ones are the
+submodules `chinese`, `japanese` and `korean` (D3236). Per Q-482's
+answer the mappings are ICU's tables and Unicode's ISO 8859-16, not the
+standard's indexes: Big5, EUC-KR, EUC-JP's JIS X 0212, KOI8-U,
+windows-874, windows-1253, windows-1255, windows-1256 and windows-1257
+map some sequences otherwise, each listed in
+`scripts/encoding_differences.json` and expected by the fixtures, and
+labels are left out pending Q-483 (D3241). `scripts/encoding_tables.py`
+lays the tables out as byte literals of 16-bit entries, an encoder
+searching pointers ordered through the decoder's table (D3237). A
+decoder or encoder is a value each piece of input continues, every call
+whole or not at all, replacing or refusing malformed bytes and
+referencing or refusing unmappable scalars (D3238); UTF-8's and UTF-16's
+decoders drop one byte order mark and UTF-16 has encoders (D3239). The
+language gains `utf16(units)`, `[]u16(text)` and
+`compiler.utf16_unvalidated` (D3235), over which the module converts
+`utf16` to and from `utf8` (D3240). The `encoding-*` fixtures decode every
+two-byte input, gb18030's every four-byte sequence and EUC-JP's every
+three-byte one, and encode every scalar, against
+`scripts/encoding_oracle.py`, which runs the standard's algorithms over
+its indexes with the differences and passes the web-platform-tests'
+ISO-2022-JP and gb18030 decoder cases, which the fixtures run too. They
+pass on every hosted target; firmware runs UTF-8, UTF-16 and the
+single-byte encodings with strides on Cortex-M0, RV32 and Xtensa, the
+`library-shared-encoding` probe being 9,076 bytes at `size/auto`, while
+the Chinese, Japanese and Korean images, too large for 32 KiB, run whole
+on the M7 lane and on Xtensa's emulator memory, as the corpus records.
+`SR-2258` and `SR-2259` record two refusals met writing the module and
+`SR-2260` a run that waited for a slot to find it could not start.
+Landed in batch-5 on gate 46204219065 and boards 46204223768. Merged
+with R22.50 by its own merge of the batch; the batch's checks then found
+`positive/from-c`'s recorded lowering and the parser and hosted debugger
+workloads' closures taking `core/encoding` and
+`hosted/system/preferred`, and a library-page link to a heading that
+renders under another anchor, both fixed.
 
 ### R22.41 — Bits and byte order
 
@@ -4838,7 +4936,7 @@ image, `explain` and the usage line take it to 36,360, past the profile,
 and at `none/off` the parser is 35,708 bytes, so `core/args` is outsized
 as `core/regex` is (D3097). The examples page's line count, sum, dice,
 plugin loader, directory listing and tree copy read their arguments
-through it, and the Benchmark Game programs keep reading their number as
+through it, and the Benchmarks Game programs keep reading their number as
 the programs they are measured against do (D3098). A table cannot say
 that two arguments come together, which the tree copy checks by hand,
 `SR-2183`. Gate run 45993916766 and boards run 45993929218 passed on 1714f568b.
@@ -5008,14 +5106,144 @@ Landed in batch-2b, with R22.39, on gate 46095134976 and boards
 46095150639.
 
 
-### R22.50 — Locale formatting
+### R22.47 — The determinism manifests' cost per push
 
 Status: planned
+Depends on: none
+Promotion: maintainer
+
+The eleven `determinism / manifest` jobs, four shards on Linux x86-64,
+three on Linux arm64 and four on Darwin, took 14,338 of the gate's
+45,957 job minutes over the 70 runs of 2026-11-27 and 11-28, 31%, about
+448 a complete gate, and none of them failed there
+(`roadmap/inputs/gate-cost-2026-11-28.md`). The item first establishes
+what each host's shards protect and what a miss would cost: from
+`.github/gate-causes.jsonl`'s 59 failed manifest jobs since 2026-10-07,
+which the change caused and which only the manifests showed, against
+`determinism / agree`, the only job comparing the hosts, which has none;
+which consumers read each host's manifest, R22.36's emission keys among
+them; and what a host difference found a day or a phase later would
+cost to bisect. It writes the answer into `docs/process.md`'s gate
+reference. Then, as the maintainer answered `Q-512`, a branch or batch
+push emits the Linux x86-64 manifest alone, which R22.36's emission
+keys read, and the three hosts' shards with `agree` run in a batch's
+boards dispatch on the identical tree, at each phase gate's complete
+gate and in the daily scheduled gate; `item.py promote` and `main`'s
+push refuse a tree on which they have not agreed. If the study finds a
+host whose miss would cost more than its minutes per push, the item
+keeps that host on every push and says why.
+Placed here so that no phase gate waits for it; it depends on no other
+item.
+
+Exit evidence: what each of the eleven jobs protects and what a miss
+costs, written in process.md; a control that a promotion is refused on
+a tree whose three hosts have not agreed; the measured job minutes of
+the manifests over at least ten branch or batch pushes after the change,
+set against this input's 448 a gate, and the three hosts agreeing in a
+batch's boards dispatch, a phase gate and a daily gate, named runs.
+
+### R22.48 — Passed jobs kept across a fix push
+
+Status: planned
+Depends on: none
+Promotion: maintainer
+
+When one job of a gate fails, the fix push runs every job again: in the
+11 failed runs of 2026-11-27 and 11-28 the failed jobs took 521 job
+minutes and the jobs that passed beside them 9,067, all discarded
+(`roadmap/inputs/gate-cost-2026-11-28.md`). R22.37 does not keep them:
+its selection compares the change with the base, the newest passed
+complete gate on the commit's history, and a failed run is never a
+base, so a fix push keeps every lane the whole candidate reaches. This
+item keeps a job that passed on an ancestor tree of the same branch when
+no input its lane declares in `.github/gate-lanes.json` changed between
+the two heads, and records in the run's summary which jobs it took and
+from which run; the aggregate covers each kept job by that run's result.
+A job is kept only from a run in which it ran, a measurement job whose
+run reported a figure move only as R22.34 allows, and `main`'s push and
+a phase gate's complete gate keep nothing. A batch's gate with kept jobs
+is then its members' exit evidence, which a pass not run on the tree it
+covers never was: Mechanics' completion rule and process.md's "Reusing
+a pass" change with it, and that is why the promotion is the
+maintainer's. With R22.37 applied the
+two compose: a lane the selection would run takes the fix run's pass
+where its inputs allow. Its shadow is a replay of the history
+`scripts/gate_history.py` caches, not a wait: for every failed run whose
+branch pushed again and ran everything, whether any job the rule would
+have kept failed on the next tree. Over the 13 such pairs of the
+input's window the rule kept 2,250 of 10,114 re-run minutes, most of it
+one fix of a script; a fix that reaches the compiler or the corpus keeps
+little. Placed here so that no phase gate waits for it; it depends on no
+other item, reading only the lane table R22.36 landed.
+
+Exit evidence: the replay over every pair since 2026-09-21, with each
+kept job that failed on the next tree named, which must be none or
+answered by a narrower lane input before the rule is applied; controls
+that a fix push keeps a job whose lane its diff does not reach, runs one
+it reaches, keeps nothing from a run that kept it, and that `main` keeps
+nothing; the job minutes kept over the first week, named runs;
+process.md's gate reference saying the rule.
+
+### R22.49 — Noise retried inside its job, and reported
+
+Status: planned
+Depends on: none
+Promotion: maintainer
+
+Noise cost a whole gate cycle each time it failed a job over the 70
+runs of 2026-11-27 and 11-28, about 5,900 job minutes in the runs after
+it, most of them after four known causes
+(`roadmap/inputs/gate-cost-2026-11-28.md`): `measure-time`'s
+tolerance, three boards dispatches, after `measure.py time` had already
+timed each pair again; the emulated FreeBSD and RV64 lanes at their
+time limits; a flaky script test, `test_host_slots.py`'s detached run
+and `test_tool_cancellation.py`'s handler race; and the Windows arm64
+debugger session, which D2970 already runs again when LLDB loses a step
+and which still failed once. None is an outside signature R22.36's
+re-run takes, and a re-run of the whole job costs its minutes again.
+Each of the four checks retries inside its job the one part that met
+the noise: the timed pair, the one program past its limit, the one test,
+the one debugger session, at most twice and never past the job's limit.
+A retry is reported, never silent: the job's summary names each retried
+part with its first result and its retried ones, the aggregate counts
+retries in one annotation, and `gate_history.py` records them as causes
+beside the re-runs, so that a part that needs its retry more often than
+its noise rate, measured before the change and kept in the lane table,
+is named a regression rather than passed. A time-limited program also
+records its wall time, and the lane names programs past half their
+limit, which takes `SR-2233`, and `compiler/tests/README.md` states each
+firmware lane's per-run and image size limits from the lanes' own
+configuration and what a fixture past one is told, which takes SR-2146
+(the register sweep of 2026-11-28b). The Microsoft links of
+`windows-microsoft` and `windows-arm64-microsoft` are a fifth part:
+gate 45932328693 lost one, "the link exited 1" with nothing from the
+linker, and passed on its rerun, SR-2062; the lane keeps a failed link's
+whole output and status, retries the one link, and the record names
+its cause or an outside signature with the evidence that it is the
+runner's. A retry runs on branch and batch pushes
+only, the maintainer's answer to `Q-513`: on `main`'s gate and the
+scheduled complete gate the first failure fails the job, as today.
+`SR-2217` stays open: its completion is LLDB's cause found and its retry
+removed. Placed here so that no phase gate waits for it; it depends on
+no other item.
+
+Exit evidence: for each of the four, a control that a part failing once
+passes on its retry and is named, that a part failing on every retry
+fails the job, and that the count past its noise rate is reported as a
+regression; the measured noise rate each lane keeps; every emulated
+program's wall time in its lane's evidence; the firmware limits in
+`compiler/tests/README.md`; a failed Microsoft link's output kept; the re-run job minutes over
+the first week, named runs; process.md's gate reference saying the
+retries.
+
+### R22.50 — Locale formatting
+
+Status: complete
 Depends on: R22.20, R22.30, R22.45
 
 Numbers and text formatted for a locale, an explicit value from a BCP 47
 identifier and never global state, from generated CLDR data a program
-uses in part: SR-98's locale half, with R22.20's template width and
+uses in part: `SR-98`'s locale half, with R22.20's template width and
 precision applied to a locale's digits and separators. From R20: a
 locale is an explicit value (D1955), and the host's preferred one is read
 through `hosted/system`; how formatting evidence takes one is this item's.
@@ -5025,6 +5253,76 @@ caseless comparison for Turkish, Azerbaijani and Lithuanian, which
 Exit evidence: CLDR's own test data pass for the locales generated; the
 tailored cases pass the Unicode database's special casing for the three
 languages; a program that uses one locale carries only its data.
+
+Done: `core/locale` holds CLDR 49's 105 modern locales as values, each a
+function returning its conventions that a program links only where it
+names it (D3255, D3256); `scripts/cldr_locales.py` generates them from
+the pinned release, patterns and plural rules as CLDR's own text. A
+`locale.number`, plain, percent, scientific or compact short and long,
+fills a template's `{}` with its width, precision, `+`, `0` and `e` in
+the locale's digits and signs, rounded as ICU rounds (D3257), and
+`locale.plural` gives its category; `text.mark_number` is new. `choose`
+fits a BCP 47 identifier by language, likely script and region (D3260),
+and `system.preferred_locale` reads LC_ALL, LC_MESSAGES and LANG, or
+Windows' user default (D3259). `core/unicode`'s `_in` routines map,
+fold and compare case as Turkish, Azerbaijani and Lithuanian do, from
+SpecialCasing's and CaseFolding's tailored entries, which
+`scripts/unicode_tables.py` now writes (D3258, Q-410). Every one of the
+8,925 rows of CLDR's decimal test data and every plural sample CLDR
+lists pass (`runtime/locale-cldr-*`, `runtime/locale-plural-samples`),
+and the tailored mappings and comparisons are the database's
+(`runtime/unicode-case-tailored`). `runtime/locale-firmware`, German
+alone, is 31,100 bytes on Cortex-M0 at `size/auto`, holding no other
+locale's data; the CLDR fixtures, carrying every locale they test, do not
+fit. Settled: `SR-98`. Filed: `SR-2268`, the formats left out, and
+`SR-2269`, the empty array literal met on the way.
+Landed in batch-5, with R22.40's encodings, on gate 46204219065 and
+boards 46204223768. The batch's first gate found the default case
+routines reaching the tailored mappings, which linked the language
+tables into every case-changing program and put
+`runtime/unicode-case-scalars` past Cortex-M0's flash at `none/off`: the
+mapping is now a function value, and only the `_in` routines reach the
+tailoring (30,600 bytes there, from 38,036). `core/locale`'s shared
+consumer is outsized at `none/off` in the freestanding lane, and
+`unicode-caseless-scalars-1` to `-4` give their measured sizes.
+
+### R22.51 — The two defects a host shows, checked before a push
+
+Status: planned
+Depends on: none
+
+Two defects a developer's host shows in minutes failed 15 jobs over the
+70 runs of 2026-11-27 and 11-28 (`roadmap/inputs/gate-cost-2026-11-28.md`):
+an unformatted fixture source, `runtime/random-distributions`, seven
+jobs, and a recorded diagnostic a compiler change moved and did not
+record, `negative/generic-closed-parameter-refusals`, eight. The
+pre-push checks of `item.py push` select the corpus's layout case only
+for a fixture source a push adds, which R22.46 made after the first of
+them, and no check of a fixture's recorded output. The step then
+selects `formatting/the corpus is formatted` for a changed fixture
+source as well as an added one, and `fixture execution/recorded
+expectations hold`, or the fixtures it selects where that is as good,
+for a change that reaches the compiler, the library or a fixture's
+recorded files; the item measures what each costs on a developer's host
+and says it. A batch's push runs the step on the merged tree, so the
+same checks run there before its gate. A failure names the repair,
+`refine fmt` or `dev-test.sh --record=` with the fixture. Two rows the
+step meets are taken with it (the register sweep of 2026-11-28b): SR-2333,
+since its checks wait for a heavy-job slot, where batch 4's pre-push run
+waited an hour behind long jobs, so a waiter takes a freed slot in the
+order it began to wait or the step's short checks run without one, and a
+command that cannot start is refused before it waits; and SR-2235,
+`check.py`'s 30-second `git check-ignore` timeout, which refuses a push on
+a loaded host as if the tree were wrong, so the timeout is one a loaded
+host keeps or the refusal says the host was too slow. Placed here so
+that no phase gate waits for it; it depends on no other item.
+
+Exit evidence: `test_item.py` cases that a changed fixture source selects
+the layout case, that a change to the compiler or to a fixture's
+recorded files selects the recorded-output check and one to a document
+does not, and that a failure refuses the push with its repair; both
+checks' measured local cost; process.md's loop saying what the step
+runs; SR-2333's and SR-2235's completions, each with a `test_*.py` case.
 
 ### R22.60 — Regular expressions
 
@@ -5134,7 +5432,7 @@ and boards 46067909961, whose figures cb8ebf901 records.
 
 ### R22.63 — The ten programs measured
 
-Status: planned
+Status: complete
 Depends on: R22.21, R22.22, R22.23, R22.62
 
 `docs/benchmarks.md` compares all ten programs of The Computer Language
@@ -5146,6 +5444,40 @@ by its own name.
 
 Exit evidence: the script, the table it wrote for the ten, and its run
 recorded.
+
+Done: `scripts/benchmarks.py` measures all ten ports against the game's
+own programs in C, Ada, Rust, Go, Node.js and Python 3, which
+`compiler/tests/measure/benchmarks.json` pins by archive member and
+SHA-256, a file from elsewhere (klib's `khash.h`) by URL and SHA-256, and a
+Rust program's crates by a `Cargo.lock` under `benchmarks-cargo/`. C and
+Ada build with the pinned GCC and GNAT 16.1.0, the rest with nixpkgs at
+`flake.lock`'s revision through `nix build --inputs-from` (D3276). Each
+language runs, by one rule, the fastest correct single-threaded program
+without explicit SIMD from a survey of all 258 candidates, or a threaded
+one held to one thread and one core; Zig, which the game no longer
+carries, is left out (D3275). The recorded run is the one of 28 November
+on a Hetzner CCX33 doing nothing else, eight dedicated EPYC Milan vCPUs,
+runs differing by a median of 2.7 per cent, kept under
+`compiler/tests/measure/benchmarks-runs/2026-11-28-x86-64/`: Landin 1.99
+times C's time over the ten, Ada 1.69, Rust 0.62, Go 1.71, Node.js 3.09
+and Python 17.9, every output C's; the same run on the shared EPYC 7302
+at a load of 20 to 25 had given Landin 2.28. Beside it is a run on one
+Cortex-X925 core of an idle arm64 workstation, `2026-11-28-arm64/`,
+median spread 0.3 per cent: Landin 1.83, where Go's mandelbrot prints
+another image and has no figure. Landin's largest multiples are pidigits
+(8.7) and k-nucleotide (7.3). `docs/benchmarks.md`'s first section holds
+both. The repository's
+documents now call the game the Benchmarks Game, and `check.py` refuses
+the old name. Met on the way and fixed: the script's 900-second limit was
+checked only between reads of a program's output, so a program that wrote
+nothing hung it; it now ends the program's process group by a timer.
+A host with no GNU `time` in the usual places, the arm64 container, got
+no peak memory; the script now takes nixpkgs' `time` there.
+`benchmarks.json`'s per-program `c` key became `sources`, keyed by
+language.
+Landed in batch-5 on gate 46204219065 and boards 46204223768; the
+batch's checks found two links to the renamed headings, in
+`docs/library.md` and in `examples.md` itself, both fixed.
 
 ### R22.70 — Functions of one variable
 
@@ -5318,13 +5650,18 @@ Depends on: R22.80
 
 The costs at the head of R22.80's ranked list, and, wherever they rank,
 the two that keep library programs off Cortex-M0's 32 KiB reference:
-SR-1929's `core/big` programs that both multiply and divide, and
-SR-1968's lean `core/regex` program of one pattern and one search.
+SR-1929's `core/big` programs that both multiply and divide,
+SR-1968's lean `core/regex` program of one pattern and one search, and
+SR-1950's `f32` trigonometry, which reduces in `f64` and so links about
+8 KiB of double soft float on Cortex-M0 (the register sweep of
+2026-11-28b).
 
 Exit evidence: each cost taken measured lower than its R22.80 baseline,
 and no other workload over its own; SR-1929's fixtures fitting the
 reference at `size/auto` with their profile limits removed, and
-SR-1968's program measured again with its sizes recorded.
+SR-1968's program measured again with its sizes recorded; SR-1950's
+routines reducing in `f32` or integers with their error unchanged and
+their Cortex-M0 size measured before and after.
 
 ### The library's continuous items
 

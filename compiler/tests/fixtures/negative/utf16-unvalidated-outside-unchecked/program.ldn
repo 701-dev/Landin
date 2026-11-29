@@ -1,0 +1,5 @@
+--  Text made without a scan is admitted only where the program says it
+--  answers for the code units.
+trusted: (source: []u16) -> (result: utf16 from source) =
+    result = compiler.utf16_unvalidated(source)
+end trusted

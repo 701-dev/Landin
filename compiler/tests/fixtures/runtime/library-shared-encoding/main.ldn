@@ -1,0 +1,36 @@
+import core/encoding
+import core/text
+
+--  A little of core/encoding, as small as Cortex-M0 holds: windows-1252
+--  decoded to UTF-8 and encoded back, with a byte it lacks replaced.
+exercise: () -> (ok: bool) =
+    ok = false
+    mut buffer: [16]u8 = zeroed
+    mut into := text.utf8_over(buffer[0..<16])
+    mut decoding := encoding.decoder_new(encoding.windows_1252,
+                                         encoding.replacing)
+    encoding.decode(decoding, into, "caf\xe9 \x80", true) else (problem)
+        _ = problem
+        return
+    end
+    return when not text.equal(text.utf8_used(into), "café €")
+    mut bytes: [16]u8 = zeroed
+    mut out := text.over(bytes[0..<16])
+    mut encoding_state := encoding.encoder_new(encoding.windows_1252,
+                                               encoding.refusing)
+    encoding.encode(encoding_state, out, text.utf8_used(into), true) else (
+        problem)
+        _ = problem
+        return
+    end
+    written: []u8 = text.used(out)
+    ok = lenof written == 6 and written[3] == 0xe9 and written[5] == 0x80
+end exercise
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := exercise()
+    if ok then
+        code = 42
+    end if
+end main
