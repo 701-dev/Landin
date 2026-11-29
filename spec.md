@@ -34137,7 +34137,8 @@ to targets it does not choose.
 
 ### D1365 — The build-mode comparison is dealt round shards, not split by target
 
-**Amended by D1374**, which deals a request by its key's digest.
+**Amended by D1374**, which deals a request by its key's digest, and by
+D3635, which makes the shards six.
 
 **The discrepancy:** the gate's `build-modes` jobs split the five mode
 targets by hand, one Linux target with firmware targets in each, as the
@@ -34190,6 +34191,33 @@ until a profile or a mode is added.
 
 **Pinned by** `scripts/tests/test_host_determinism.py`: `BuildModes` and
 `Workflows`, that the shards together are every request once.
+
+### D3635 — The build-mode comparison runs in six shards
+
+**The discrepancy:** the gate ran D1365's comparison in four shards under
+a 45-minute limit, and in batch 6's gate 46282370497 they took 27.5, 37.9,
+42.0 and 42.8 minutes over 31,724 requests. The shards held 7,843 to
+8,041 requests each, so the spread was the runners' speed, not the
+dealing: in its first 30 seconds the fastest compared 596 requests and
+the slowest 400. Batch 7 adds 456 requests of about 6 seconds and 264 of
+about 2.4, which put its slowest quarter at an estimated 39.5 to 44.5
+minutes.
+
+**Chosen:** `build-modes-1` to `build-modes-6`, `--shard=I/6`, under the
+same 45-minute limit. A sixth of batch 7's requests takes about two
+thirds of a quarter's time, so the slowest runner's shard keeps a margin
+of about fifteen minutes. The push gate grows from 101 jobs to 103, and
+its jobs at once, 56 at their peak in that run, to about 58 under the
+account's cap of 60.
+
+**The alternatives:** a higher limit, which leaves a slow runner's shard
+to run longer each time the corpus grows, past whatever limit was
+chosen; five shards, a smaller margin for the next batch's requests; and
+fewer requests, a choice about the corpus rather than the gate.
+
+**Pinned by** `scripts/tests/test_host_determinism.py`'s `Workflows`, that
+the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
+that the shards together are every request once.
 
 ### D659 — The lowering record lowers a fixture where the harness compiles it
 
