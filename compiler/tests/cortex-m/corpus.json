@@ -2942,7 +2942,9 @@
       "reason": "At every profile the image holding dchkpt's checks of the definite tridiagonal factorization, its solve and condition number at both widths, with the LAPACK test-matrix generator and libgcc's soft double, is past the 32 KiB profile: 176,664 bytes of flash at size/auto, over by 143,896. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/dense-linear-systems": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the library page's example of the LU, Cholesky, LDLT and least-squares solves, with libgcc's soft double, is past the 32 KiB profile: 91,504 bytes of flash at size/auto, over by 58,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/dense-solve-small": {
       "mode": "execute",
