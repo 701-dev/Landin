@@ -3494,6 +3494,9 @@
     "runtime/float-operations-by-arguments": {
       "mode": "execute"
     },
+    "runtime/float-parameters-in-registers": {
+      "mode": "execute"
+    },
     "runtime/float-text-parse": {
       "mode": "execute",
       "profile_limit": "selected-image",

@@ -47816,6 +47816,16 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/math-log-beta-f64` and `-f32`, `math-beta-lower-*`, `math-beta-upper-*`, `math-beta-lower-inverse-*` and `math-beta-upper-inverse-*`.
 
+### D3305 — A Cortex-M routine's banked float parameters move into their registers as one parallel copy
+
+**The tour said** nothing; D616 stores a banked float parameter's register to its slot at entry, before any call could clobber it, and the register allocator may hold a float slot in a register.
+
+**Chosen:** where a float parameter's slot is held in a register, its move from the argument register is one of a parallel copy, made after every parameter's store has read its incoming register: a move whose target another pending move still reads waits, and a cycle passes one value through the stack with `vpush` and `vpop`, which nothing between them addresses. The moves were made one at a time in parameter order, so a slot held in a later parameter's incoming register overwrote it first: at `size` and `speed` on the hard-float Cortex-M lanes, `math.beta_lower_inverse` began its iteration with its upper bracket equal to its guess. The other backends need nothing: a parameter on arm64 and RISC-V may hold only its own argument register, Xtensa resolves its entry as a parallel copy, and Cortex-M's core-register parameters go through their homes.
+
+**The alternatives:** forbidding the allocator to hold a slot in another parameter's argument register, as arm64 does, which gives up registers in every routine with many float parameters for a fault of the entry alone.
+
+**Pinned by** `runtime/float-parameters-in-registers`, whose routines hold f64, f32 and mixed parameters across a loop, one set rotated into a cycle, on the Cortex-M7 lane at `size` and `speed`, and `runtime/math-beta-lower-inverse-f64`.
+
 ### D2594 — `core/big` keeps a number in 32-bit limbs on every target, in two layers
 
 **The tour said** nothing about numbers wider than `u64`, and D237 left `u128` out of the language. The roadmap asks for arbitrary precision in two layers: one over the caller's limbs with no allocator, as GMP's `mpn` is, for firmware and a parser that may not allocate, and one that grows through the caller's allocator.
