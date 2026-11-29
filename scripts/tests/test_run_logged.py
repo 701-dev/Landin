@@ -92,6 +92,18 @@ class LoggedCommands(unittest.TestCase):
         self.assertEqual(self.result()["exit_status"], 127)
         self.assertIn("launch_error", self.result())
 
+    def test_a_missing_interpreter_is_named_and_takes_no_slot(self):
+        script = self.output.parent / "chain.sh"
+        script.write_text("#!/no/such/bash\necho never\n")
+        script.chmod(0o755)
+        result = subprocess.run(self.command(str(script)), capture_output=True,
+                                text=True, timeout=HANG)
+        self.assertEqual(result.returncode, 127)
+        record = self.result()
+        self.assertIn("names the interpreter /no/such/bash", record["launch_error"])
+        self.assertIn("run it as `bash %s`" % script, record["launch_error"])
+        self.assertNotIn("heavy_job_slot", record)
+
     def test_signal_exit_is_not_reported_as_success(self):
         result = self.run_python(
             "import os, signal; os.kill(os.getpid(), signal.SIGTERM)")

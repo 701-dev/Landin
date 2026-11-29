@@ -5220,7 +5220,13 @@ gate 45932328693 lost one, "the link exited 1" with nothing from the
 linker, and passed on its rerun, SR-2062; the lane keeps a failed link's
 whole output and status, retries the one link, and the record names
 its cause or an outside signature with the evidence that it is the
-runner's. A retry runs on branch and batch pushes
+runner's. The timed pair's retry takes SR-2339 (the register sweep of
+2026-11-29): `speed-off/k-nucleotide` failed `measure-time-linux-x86-64`
+twice when the base's own image moved against its earlier figure, so a
+pair over the tolerance whose base side moved against its own earlier
+figure or the run's median is timed again on a fresh interleave, or
+reported as the runner's noise, with a test fed batch 5's figures.
+A retry runs on branch and batch pushes
 only, the maintainer's answer to `Q-513`: on `main`'s gate and the
 scheduled complete gate the first failure fails the job, as today.
 `SR-2217` stays open: its completion is LLDB's cause found and its retry
@@ -5232,7 +5238,8 @@ passes on its retry and is named, that a part failing on every retry
 fails the job, and that the count past its noise rate is reported as a
 regression; the measured noise rate each lane keeps; every emulated
 program's wall time in its lane's evidence; the firmware limits in
-`compiler/tests/README.md`; a failed Microsoft link's output kept; the re-run job minutes over
+`compiler/tests/README.md`; a failed Microsoft link's output kept;
+SR-2339's completion; the re-run job minutes over
 the first week, named runs; process.md's gate reference saying the
 retries.
 
@@ -5288,7 +5295,7 @@ consumer is outsized at `none/off` in the freestanding lane, and
 
 ### R22.51 — The two defects a host shows, checked before a push
 
-Status: planned
+Status: complete
 Depends on: none
 
 Two defects a developer's host shows in minutes failed 15 jobs over the
@@ -5307,11 +5314,11 @@ recorded files; the item measures what each costs on a developer's host
 and says it. A batch's push runs the step on the merged tree, so the
 same checks run there before its gate. A failure names the repair,
 `refine fmt` or `dev-test.sh --record=` with the fixture. Two rows the
-step meets are taken with it (the register sweep of 2026-11-28b): SR-2333,
+step meets are taken with it (the register sweep of 2026-11-28b): `SR-2333`,
 since its checks wait for a heavy-job slot, where batch 4's pre-push run
 waited an hour behind long jobs, so a waiter takes a freed slot in the
 order it began to wait or the step's short checks run without one, and a
-command that cannot start is refused before it waits; and SR-2235,
+command that cannot start is refused before it waits; and `SR-2235`,
 `check.py`'s 30-second `git check-ignore` timeout, which refuses a push on
 a loaded host as if the tree were wrong, so the timeout is one a loaded
 host keeps or the refusal says the host was too slow. Placed here so
@@ -5322,7 +5329,31 @@ the layout case, that a change to the compiler or to a fixture's
 recorded files selects the recorded-output check and one to a document
 does not, and that a failure refuses the push with its repair; both
 checks' measured local cost; process.md's loop saying what the step
-runs; SR-2333's and SR-2235's completions, each with a `test_*.py` case.
+runs; `SR-2333`'s and `SR-2235`'s completions, each with a `test_*.py` case.
+
+Done: `item.py push`'s pre-push step selects `formatting/the corpus is
+formatted` for a changed fixture source as well as an added one, and
+`fixture execution/recorded expectations hold` for a change to
+`compiler/ada/` or the library other than a Markdown file; a change only
+to fixtures selects `--fixture=` for each changed one whose
+`fixture.meta` names an `expect` file, the whole case past twenty. On
+this host, loaded about 20, the layout case took 11 s and the recorded
+case 265 s on one worker, two fixtures alone 16 s, the test program's
+build aside. A failed check's refusal repeats the repairs its log names,
+`refine fmt FILE` for each unformatted source and the one `dev-test.sh
+--record=` command, which the last fifteen lines it quoted could miss. A
+batch's push runs the step on its merged tree's changes against its
+target. `host_slots.py`'s waiters take freed slots in the order they
+began to wait, each holding a locked ticket a dead waiter's leaves
+unheld, and say how many wait before them, which settles `SR-2333`;
+`run_logged.py` refuses a command that cannot start before it waits,
+naming a missing program or `#!` interpreter and the way to run it, and
+`item.py run` says that refusal rather than raising a traceback.
+`check.py` gives `git check-ignore` 600 seconds and, past them, says the
+host was too slow to answer and nothing about the tree, which settles
+`SR-2235`. `test_item.py`, `test_host_slots.py`, `test_run_logged.py`
+and `test_check_controls.py` hold each. `SR-1871`, which this item aged
+past the register's limit without touching `timing.py`, is kept.
 
 ### R22.60 — Regular expressions
 
