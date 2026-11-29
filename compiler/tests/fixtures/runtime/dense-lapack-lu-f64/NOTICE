@@ -1,6 +1,6 @@
 The program in main.ldn is translated from TESTING/LIN/dchkge.f, with its
 dget01.f, dget02.f, dget03.f, dget04.f and dget06.f, of Reference-LAPACK
-v3.12.1, and run at f64 and at f32. Its licence follows.
+v3.12.1, and run at f64. Its licence follows.
 
 Copyright (c) 1992-2023 The University of Tennessee and The University
                         of Tennessee Research Foundation.  All rights

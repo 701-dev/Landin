@@ -17,13 +17,14 @@
 --  solve, dget03 `‖I - A⁻¹·A‖ / (n·‖A‖·‖A⁻¹‖·eps)`, dget04 the error of
 --  the solution against the exact one scaled by the condition number, and
 --  dget06 the estimated reciprocal condition number against the one the
---  inverse gives.  Every case is checked at f64 with dlamch's epsilon,
---  2^-53, and at f32 with slamch's, 2^-24, each drawing its own sequence
---  from the seed as dchkge and schkge do, and each runs twice: on the
---  matrix laid out by columns, as LAPACK lays it out, with the scratch
---  `dense.lu_scratch` and `dense.lu_inverse_scratch` give, and on the same
---  matrix, its right-hand sides and solutions laid out by rows, with the
---  least scratch each routine takes.
+--  inverse gives.  This program checks every case at f64 with dlamch's
+--  epsilon, 2^-53, drawing the sequence dchkge draws from the seed;
+--  runtime/dense-lapack-lu-f32 is the same text at f32, the two kept apart
+--  so each image stays within the firmware lanes' reach.  Each case runs
+--  twice: on the matrix laid out by columns, as LAPACK lays it out, with
+--  the scratch `dense.lu_scratch` and `dense.lu_inverse_scratch` give,
+--  and on the same matrix, its right-hand sides and solutions laid out by
+--  rows, with the least scratch each routine takes.
 --
 --  Where this departs from dchkge:
 --  1. The threshold is 20, not dtest.in's 30.
@@ -47,7 +48,7 @@
 --     an emulator and its RAM holds no more.
 --
 --  The exit code is 42 when every check passes.  Otherwise it is 10 + k
---  at f64 by columns, 30 + k by rows, and 50 + k and 70 + k at f32, for
+--  by columns and 30 + k by rows, for
 --  dchkge's test k not under the threshold: 1 dget01, 2 dget03, 3
 --  dget02, 4 dget04, 8 dget06, and 9 for a factorization that failed
 --  when it should not have, or did not when it should, or at another
@@ -55,6 +56,9 @@
 import compiler/tests/lapack/generate
 import core/dense
 import core/math
+
+--  The width this program checks.
+real: type = f64
 
 --  The largest order, and the lists of M and N.
 fixed if compiler.os == freestanding then
@@ -100,29 +104,17 @@ work: type (item: type is math.floating) = struct
     scratch: []mut item
 end work
 
-mut a_64: [nmax * nmax]f64 = zeroed
-mut factors_64: [nmax * nmax]f64 = zeroed
-mut factors_by_rows_64: [nmax * nmax]f64 = zeroed
-mut inverse_64: [nmax * nmax]f64 = zeroed
-mut product_64: [nmax * (nmax + nrhs_max)]f64 = zeroed
-mut exact_64: [2 * nmax * nrhs_max]f64 = zeroed
-mut b_64: [2 * nmax * nrhs_max]f64 = zeroed
-mut x_64: [nmax * nrhs_max]f64 = zeroed
-mut values_64: [nmax]f64 = zeroed
-mut generator_64: [3 * nmax]f64 = zeroed
-mut scratch_64: [scratch_length]f64 = zeroed
-
-mut a_32: [nmax * nmax]f32 = zeroed
-mut factors_32: [nmax * nmax]f32 = zeroed
-mut factors_by_rows_32: [nmax * nmax]f32 = zeroed
-mut inverse_32: [nmax * nmax]f32 = zeroed
-mut product_32: [nmax * (nmax + nrhs_max)]f32 = zeroed
-mut exact_32: [2 * nmax * nrhs_max]f32 = zeroed
-mut b_32: [2 * nmax * nrhs_max]f32 = zeroed
-mut x_32: [nmax * nrhs_max]f32 = zeroed
-mut values_32: [nmax]f32 = zeroed
-mut generator_32: [3 * nmax]f32 = zeroed
-mut scratch_32: [scratch_length]f32 = zeroed
+mut a_storage: [nmax * nmax]real = zeroed
+mut factors_storage: [nmax * nmax]real = zeroed
+mut factors_by_rows_storage: [nmax * nmax]real = zeroed
+mut inverse_storage: [nmax * nmax]real = zeroed
+mut product_storage: [nmax * (nmax + nrhs_max)]real = zeroed
+mut exact_storage: [2 * nmax * nrhs_max]real = zeroed
+mut b_storage: [2 * nmax * nrhs_max]real = zeroed
+mut x_storage: [nmax * nrhs_max]real = zeroed
+mut values_storage: [nmax]real = zeroed
+mut generator_storage: [3 * nmax]real = zeroed
+mut scratch_storage: [scratch_length]real = zeroed
 
 mut pivots: [nmax]usize = zeroed
 mut pivots_by_rows: [nmax]usize = zeroed
@@ -504,29 +496,18 @@ end check
 
 public main: () -> (code: i32) =
     code = 42
-    w64: work(f64) = (a: a_64[0..<lenof a_64], factors: factors_64[0..<lenof factors_64],
-                      factors_by_rows: factors_by_rows_64[0..<lenof factors_by_rows_64],
-                      inverse: inverse_64[0..<lenof inverse_64],
-                      product: product_64[0..<lenof product_64],
-                      exact: exact_64[0..<lenof exact_64], b: b_64[0..<lenof b_64],
-                      x: x_64[0..<lenof x_64], values: values_64[0..<lenof values_64],
-                      generator: generator_64[0..<lenof generator_64],
-                      scratch: scratch_64[0..<lenof scratch_64])
-    wide := check(w64)
-    if wide <> 0 then
-        code = 10 + wide
-        return
-    end if
-    w32: work(f32) = (a: a_32[0..<lenof a_32], factors: factors_32[0..<lenof factors_32],
-                      factors_by_rows: factors_by_rows_32[0..<lenof factors_by_rows_32],
-                      inverse: inverse_32[0..<lenof inverse_32],
-                      product: product_32[0..<lenof product_32],
-                      exact: exact_32[0..<lenof exact_32], b: b_32[0..<lenof b_32],
-                      x: x_32[0..<lenof x_32], values: values_32[0..<lenof values_32],
-                      generator: generator_32[0..<lenof generator_32],
-                      scratch: scratch_32[0..<lenof scratch_32])
-    narrow := check(w32)
-    if narrow <> 0 then
-        code = 50 + narrow
+    w: work(real) = (a: a_storage[0..<lenof a_storage],
+                     factors: factors_storage[0..<lenof factors_storage],
+                     factors_by_rows: factors_by_rows_storage[0..<lenof factors_by_rows_storage],
+                     inverse: inverse_storage[0..<lenof inverse_storage],
+                     product: product_storage[0..<lenof product_storage],
+                     exact: exact_storage[0..<lenof exact_storage],
+                     b: b_storage[0..<lenof b_storage], x: x_storage[0..<lenof x_storage],
+                     values: values_storage[0..<lenof values_storage],
+                     generator: generator_storage[0..<lenof generator_storage],
+                     scratch: scratch_storage[0..<lenof scratch_storage])
+    failed := check(w)
+    if failed <> 0 then
+        code = 10 + failed
     end if
 end main

@@ -2849,10 +2849,11 @@
     "runtime/dense-lapack-generator": {
       "mode": "execute"
     },
-    "runtime/dense-lapack-lu": {
-      "mode": "execute",
-      "profile_limit": "selected-image",
-      "reason": "At every profile the image holding dchkge's checks of the LU factorization, its solves, inverse and condition estimate at both widths, with the LAPACK test-matrix generator and libgcc's soft double, is past the 32 KiB profile: 224,296 bytes of flash at size/auto, over by 191,528, and 22,184 bytes of RAM, over the 12 KiB by 9,896. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    "runtime/dense-lapack-lu-f32": {
+      "mode": "execute"
+    },
+    "runtime/dense-lapack-lu-f64": {
+      "mode": "execute"
     },
     "runtime/dense-lapack-tridiagonal": {
       "mode": "execute",
