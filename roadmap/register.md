@@ -79,6 +79,7 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-483 — May `core/encoding` find an encoding by the Encoding Standard's labels?](questions/Q-483.md) | labels are left out: `core/encoding/labels` and its fixture were removed, and a program names its scheme. | whether `core/encoding/labels` returns; nothing else. |
+| [Q-527 — Should an R16 item win back RV64 mandelbrot's 34% now?](questions/Q-527.md) | no item. SR-2360 stands, and the recorded baseline keeps the higher figure. | nothing. |
 
 Answered:
 
