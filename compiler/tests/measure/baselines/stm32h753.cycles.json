@@ -33,6 +33,86 @@
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
+  "armv7e-m/none-all/fractional-angle-f32": {
+   "cycles": 224227,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "2c752e4656d9a698bd258b69c2834c8e86c6ecf99f1fc1a0f6bfbeeb7f8d222a",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "armv7e-m/none-all/fractional-angle-q15": {
+   "cycles": 456887,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "bd7d6ae119ee56d6638539a7fa400ac6a490358ae6eef2e112c4ee61db731354",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "armv7e-m/none-all/fractional-angle-q31": {
+   "cycles": 455922,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "71a0a06f50a73197fafd5fe0def175239fd299362b1b40c49b56061c991b7220",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "armv7e-m/none-all/fractional-f32": {
+   "cycles": 542036,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "7df19461900dd93982f5e17b6d27fae9a11adb5764ad7a8d237006c4cd9ab6ce",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "armv7e-m/none-all/fractional-q15": {
+   "cycles": 1864500,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "0c1e2a039a094b23bb369ff093b46eab46491ab43fd93396a284b34c9571142f",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "armv7e-m/none-all/fractional-q31": {
+   "cycles": 2387047,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "57a5ed1bf88038aadef5077a74e2a07cf47327342399ec7445f771c6ad4052e8",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "armv7e-m/none-all/fractional-sine-q15": {
+   "cycles": 351925,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "fb6a1cd6433bc74bfaff9658a054758ae3f85f7fd676b68797de13a9cbbe8319",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "armv7e-m/none-all/fractional-sine-q31": {
+   "cycles": 348597,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "77bde1b301ff329dce39bcf07e47bd12ffa2dbd2323137a0b9b5be2d5704f805",
+   "runs": 3,
+   "checksum": "0x9558faa5"
+  },
   "armv7e-m/none-all/mandelbrot": {
    "cycles": 9814020,
    "unit": "cycles",
@@ -88,6 +168,86 @@
    "image": "2ec52174b40c15d8dc6a84a84b8169f5954698f48ddcdd24c1a9cb302ee8381c",
    "runs": 3,
    "checksum": "0x05b0c76f"
+  },
+  "armv7e-m/none-auto/fractional-angle-f32": {
+   "cycles": 224227,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "2c752e4656d9a698bd258b69c2834c8e86c6ecf99f1fc1a0f6bfbeeb7f8d222a",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "armv7e-m/none-auto/fractional-angle-q15": {
+   "cycles": 456887,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "bd7d6ae119ee56d6638539a7fa400ac6a490358ae6eef2e112c4ee61db731354",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "armv7e-m/none-auto/fractional-angle-q31": {
+   "cycles": 455922,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "71a0a06f50a73197fafd5fe0def175239fd299362b1b40c49b56061c991b7220",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "armv7e-m/none-auto/fractional-f32": {
+   "cycles": 542036,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "7df19461900dd93982f5e17b6d27fae9a11adb5764ad7a8d237006c4cd9ab6ce",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "armv7e-m/none-auto/fractional-q15": {
+   "cycles": 1864500,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "0c1e2a039a094b23bb369ff093b46eab46491ab43fd93396a284b34c9571142f",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "armv7e-m/none-auto/fractional-q31": {
+   "cycles": 2387047,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "57a5ed1bf88038aadef5077a74e2a07cf47327342399ec7445f771c6ad4052e8",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "armv7e-m/none-auto/fractional-sine-q15": {
+   "cycles": 351925,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "fb6a1cd6433bc74bfaff9658a054758ae3f85f7fd676b68797de13a9cbbe8319",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "armv7e-m/none-auto/fractional-sine-q31": {
+   "cycles": 348597,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "77bde1b301ff329dce39bcf07e47bd12ffa2dbd2323137a0b9b5be2d5704f805",
+   "runs": 3,
+   "checksum": "0x9558faa5"
   },
   "armv7e-m/none-auto/mandelbrot": {
    "cycles": 9814020,
@@ -145,6 +305,86 @@
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
+  "armv7e-m/none-off/fractional-angle-f32": {
+   "cycles": 224484,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "168c69ab7aa54dd8a04a4c58cf0f3cfbd13b2230aad2c56608fd2a798c24827f",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "armv7e-m/none-off/fractional-angle-q15": {
+   "cycles": 457585,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "e5fa0e523ea24582165cd16e0a036743246b0b55f762e48e1dce8f295cbfb277",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "armv7e-m/none-off/fractional-angle-q31": {
+   "cycles": 456818,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "9eb409c203a4abdb96fbdeb3e7980780b2630813f618997879b59899cbf89613",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "armv7e-m/none-off/fractional-f32": {
+   "cycles": 545624,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "30f6d2f452e32aa1c54b547e825e3b72929f7a53e244f6efea4f7f8bacf98646",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "armv7e-m/none-off/fractional-q15": {
+   "cycles": 1868674,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "9097f3ad4312385030e7e1fb64b7cbc9ba86e67b14cb5fe3128eb47ac98d4923",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "armv7e-m/none-off/fractional-q31": {
+   "cycles": 2390145,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "24955e1801a904b1eada2c33d21c32b162b8034b373f783238fba420cef04cad",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "armv7e-m/none-off/fractional-sine-q15": {
+   "cycles": 352757,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "2248bcdc9c8d23e2946da2db7ab2ddbc1be914241f155e24ae4a8ce871506954",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "armv7e-m/none-off/fractional-sine-q31": {
+   "cycles": 349365,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "15ac36c615878754d6b499e8b71cfc0119404984f7d98e7dc65b919205e3847e",
+   "runs": 3,
+   "checksum": "0x9558faa5"
+  },
   "armv7e-m/none-off/mandelbrot": {
    "cycles": 9814020,
    "unit": "cycles",
@@ -200,6 +440,86 @@
    "image": "86a8de5af22129ede4d64dbd6581d62617ebc7b80732058e2a941ea71c493f00",
    "runs": 3,
    "checksum": "0x05b0c76f"
+  },
+  "armv7e-m/size-all/fractional-angle-f32": {
+   "cycles": 64802,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "f07e0681cc21c01fe370d3ecf66268a6639ecbd8be9d100339dc6607b7e6797a",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "armv7e-m/size-all/fractional-angle-q15": {
+   "cycles": 108936,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "934621aef83700c977716247edd727d19db78c9d163155e0436db26cfcde57e7",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "armv7e-m/size-all/fractional-angle-q31": {
+   "cycles": 106722,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "4bca9a1395b975d4ca9c2935a23e8f58cd3f1ba4aa160a6e236d0cd31c6b9039",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "armv7e-m/size-all/fractional-f32": {
+   "cycles": 123549,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "d3e03288bc33183036501b0dcaef9850731bb0466829fc4d3003a87ca7a4d1be",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "armv7e-m/size-all/fractional-q15": {
+   "cycles": 415682,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "2cd864722c932fa2f8e3593614cfe9c943e1bc4a7c059b30699c044511eee06e",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "armv7e-m/size-all/fractional-q31": {
+   "cycles": 576504,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "ca9423d456c608bcde226cbee43fc96910efce20157cc4b968cca7686b24f007",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "armv7e-m/size-all/fractional-sine-q15": {
+   "cycles": 65590,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "98f57af376142e1a5bfbd074c9358f533c1fe9c5812f12d109917e3698b801de",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "armv7e-m/size-all/fractional-sine-q31": {
+   "cycles": 60620,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "3c0e33cb247ada5cbea22056c4691360c15c92a532b681cfba75be98ca6229d0",
+   "runs": 3,
+   "checksum": "0x9558faa5"
   },
   "armv7e-m/size-all/mandelbrot": {
    "cycles": 1737960,
@@ -257,6 +577,86 @@
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
+  "armv7e-m/size-auto/fractional-angle-f32": {
+   "cycles": 64802,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "f07e0681cc21c01fe370d3ecf66268a6639ecbd8be9d100339dc6607b7e6797a",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "armv7e-m/size-auto/fractional-angle-q15": {
+   "cycles": 108936,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "934621aef83700c977716247edd727d19db78c9d163155e0436db26cfcde57e7",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "armv7e-m/size-auto/fractional-angle-q31": {
+   "cycles": 106722,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "4bca9a1395b975d4ca9c2935a23e8f58cd3f1ba4aa160a6e236d0cd31c6b9039",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "armv7e-m/size-auto/fractional-f32": {
+   "cycles": 123549,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "d3e03288bc33183036501b0dcaef9850731bb0466829fc4d3003a87ca7a4d1be",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "armv7e-m/size-auto/fractional-q15": {
+   "cycles": 415682,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "2cd864722c932fa2f8e3593614cfe9c943e1bc4a7c059b30699c044511eee06e",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "armv7e-m/size-auto/fractional-q31": {
+   "cycles": 576504,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "ca9423d456c608bcde226cbee43fc96910efce20157cc4b968cca7686b24f007",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "armv7e-m/size-auto/fractional-sine-q15": {
+   "cycles": 65590,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "98f57af376142e1a5bfbd074c9358f533c1fe9c5812f12d109917e3698b801de",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "armv7e-m/size-auto/fractional-sine-q31": {
+   "cycles": 60620,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "3c0e33cb247ada5cbea22056c4691360c15c92a532b681cfba75be98ca6229d0",
+   "runs": 3,
+   "checksum": "0x9558faa5"
+  },
   "armv7e-m/size-auto/mandelbrot": {
    "cycles": 1737960,
    "unit": "cycles",
@@ -312,6 +712,86 @@
    "image": "86a8de5af22129ede4d64dbd6581d62617ebc7b80732058e2a941ea71c493f00",
    "runs": 3,
    "checksum": "0x05b0c76f"
+  },
+  "armv7e-m/size-off/fractional-angle-f32": {
+   "cycles": 64225,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "a7544eaff9181e0a96baa051a9d5f180a0533d05703f65d865a57ea3df1fd670",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "armv7e-m/size-off/fractional-angle-q15": {
+   "cycles": 109186,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "c70d96d9340e2460774fc7e25042542cdad582f5d24acff65a2a906d7e15016a",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "armv7e-m/size-off/fractional-angle-q31": {
+   "cycles": 107222,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "2dee91314831ee8c3627de30e46f293e2a42fa2f6d6c80f51bcdebd399d56b17",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "armv7e-m/size-off/fractional-f32": {
+   "cycles": 125296,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "dfdebeba66f4d05478c308557e65fa3d1e9415927e3876dbce21d9b6ce68213d",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "armv7e-m/size-off/fractional-q15": {
+   "cycles": 417300,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "49fe1bffe3a37e69b4d1b308790abd3db4ec206fb433b2b7809bbe3186eba933",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "armv7e-m/size-off/fractional-q31": {
+   "cycles": 578170,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "985ce4ddc92a7da41de37311b00a07921e4f9857c5b656c191997047d6b6bec2",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "armv7e-m/size-off/fractional-sine-q15": {
+   "cycles": 64785,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "89383f29d28197a20bacc895d8505b513ae21b59381cd9c4d3b2e0b7f5e6a5fb",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "armv7e-m/size-off/fractional-sine-q31": {
+   "cycles": 61345,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "69110bd6f65b969397371f83325aadbd4c1bc076a005113bfeb0c294808fad3e",
+   "runs": 3,
+   "checksum": "0x9558faa5"
   },
   "armv7e-m/size-off/mandelbrot": {
    "cycles": 1737960,
@@ -369,6 +849,86 @@
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
+  "armv7e-m/speed-all/fractional-angle-f32": {
+   "cycles": 62845,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "9207dab067fe00dca1e4a3abf9c5d5a6aad5391704f32b78ec6dbdd5f8ced69a",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "armv7e-m/speed-all/fractional-angle-q15": {
+   "cycles": 105994,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "6432f406b3fa00f2ba9c4b1184b147d38090759784c4cf9ce72b08f95acb504c",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "armv7e-m/speed-all/fractional-angle-q31": {
+   "cycles": 107614,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "832c39a1b0272f247ed7b824864392f9817261183638c73087625474e9f09b32",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "armv7e-m/speed-all/fractional-f32": {
+   "cycles": 115624,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "1eeb0dbbc92fe790d7c98f6980e8e5d2bc6a08f58b2bfa433e3b6720c8a2e264",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "armv7e-m/speed-all/fractional-q15": {
+   "cycles": 396292,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "b05786eca684c12305eb53dfd2ad9d67a3969bf837d0f85804b4bdc12638983d",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "armv7e-m/speed-all/fractional-q31": {
+   "cycles": 562509,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "15dfd74f296a57eed418577f2273e1e0a1886de7196c87c6e80b3f48898f2b21",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "armv7e-m/speed-all/fractional-sine-q15": {
+   "cycles": 60213,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "c027da9099ddc1b23d6aab655aeccd24484fe5c6b260dd112ddf12c75c2f5c8b",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "armv7e-m/speed-all/fractional-sine-q31": {
+   "cycles": 59028,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "307990be0662bd29baf1bef14ed550707dbb9642ccba714a40dbc4138d888c78",
+   "runs": 3,
+   "checksum": "0x9558faa5"
+  },
   "armv7e-m/speed-all/mandelbrot": {
    "cycles": 1582793,
    "unit": "cycles",
@@ -425,6 +985,86 @@
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
+  "armv7e-m/speed-auto/fractional-angle-f32": {
+   "cycles": 62845,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "9207dab067fe00dca1e4a3abf9c5d5a6aad5391704f32b78ec6dbdd5f8ced69a",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "armv7e-m/speed-auto/fractional-angle-q15": {
+   "cycles": 105994,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "6432f406b3fa00f2ba9c4b1184b147d38090759784c4cf9ce72b08f95acb504c",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "armv7e-m/speed-auto/fractional-angle-q31": {
+   "cycles": 107614,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "832c39a1b0272f247ed7b824864392f9817261183638c73087625474e9f09b32",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "armv7e-m/speed-auto/fractional-f32": {
+   "cycles": 115624,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "1eeb0dbbc92fe790d7c98f6980e8e5d2bc6a08f58b2bfa433e3b6720c8a2e264",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "armv7e-m/speed-auto/fractional-q15": {
+   "cycles": 396292,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "b05786eca684c12305eb53dfd2ad9d67a3969bf837d0f85804b4bdc12638983d",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "armv7e-m/speed-auto/fractional-q31": {
+   "cycles": 562509,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "15dfd74f296a57eed418577f2273e1e0a1886de7196c87c6e80b3f48898f2b21",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "armv7e-m/speed-auto/fractional-sine-q15": {
+   "cycles": 60213,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "c027da9099ddc1b23d6aab655aeccd24484fe5c6b260dd112ddf12c75c2f5c8b",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "armv7e-m/speed-auto/fractional-sine-q31": {
+   "cycles": 59028,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "307990be0662bd29baf1bef14ed550707dbb9642ccba714a40dbc4138d888c78",
+   "runs": 3,
+   "checksum": "0x9558faa5"
+  },
   "armv7e-m/speed-auto/mandelbrot": {
    "cycles": 1582793,
    "unit": "cycles",
@@ -480,6 +1120,86 @@
    "image": "0cc5f3f4ba0631dd5e7686d8878665c2c4be435c04e3032b1d648ae4ab3ed3c4",
    "runs": 3,
    "checksum": "0x05b0c76f"
+  },
+  "armv7e-m/speed-off/fractional-angle-f32": {
+   "cycles": 62527,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "b9784f97fe7ff7bcf54f7d38053801b69c63f277ff710638f57d26bdbe967d1e",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "armv7e-m/speed-off/fractional-angle-q15": {
+   "cycles": 106698,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "a2082d13334b109c9d4a161f8fc8dff2dd2852a651ebfe4d277c3343f813f607",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "armv7e-m/speed-off/fractional-angle-q31": {
+   "cycles": 108254,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "bc743922cdb19928aaa8110a978e9fe10f8bcf8307ed9fa51a5a673fdaf41915",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "armv7e-m/speed-off/fractional-f32": {
+   "cycles": 115905,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "5e2c8cfe09a4170e9b4da3e35d55b97f5b05bb07275a98b330c1d02f2c5a025c",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "armv7e-m/speed-off/fractional-q15": {
+   "cycles": 397932,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "1c8c966168539823aff3f905b2e41afc573b3fbe24baae811c0b2bdcc67bdcdf",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "armv7e-m/speed-off/fractional-q31": {
+   "cycles": 564262,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "e3eaea6017366e6cf7ecef07b1e06a4da400b5bfd8648124e41d1ce722f2d136",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "armv7e-m/speed-off/fractional-sine-q15": {
+   "cycles": 60384,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "ad4ccfe6c99d055e50d10a0135386562c3c71dea6a77004dd86f736a93bd8123",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "armv7e-m/speed-off/fractional-sine-q31": {
+   "cycles": 59536,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "4a3eb61ffbd60412e0971c40dd7a87d226661a8b2c2d5a56a85f49d823ca9cc7",
+   "runs": 3,
+   "checksum": "0x9558faa5"
   },
   "armv7e-m/speed-off/mandelbrot": {
    "cycles": 1582793,
