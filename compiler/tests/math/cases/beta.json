@@ -1,7 +1,8 @@
 {
  "fixtures": {
-  "math-log-beta-f64": {
-   "summary": "core/math's log_beta is within sixteen floats of the correctly rounded result at f64, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
+  "special-beta": {
+   "summary": "core/special's log_beta, beta_lower and beta_upper, the regularized incomplete beta function and its complement, and their inverses in x, are within sixteen floats of Arb's correctly rounded result at f64 and one at f32, for each table's specials, random inputs and hardest-to-round inputs",
+   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
    "tables": [
     {
      "fn": "log_beta",
@@ -120,13 +121,9 @@
        "0.25"
       ]
      ],
-     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
-    }
-   ]
-  },
-  "math-log-beta-f32": {
-   "summary": "core/math's log_beta is within one float of the correctly rounded result at f32, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 1
+    },
     {
      "fn": "log_beta",
      "width": 32,
@@ -244,13 +241,9 @@
        "0.25"
       ]
      ],
-     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
-    }
-   ]
-  },
-  "math-beta-lower-f64": {
-   "summary": "core/math's beta_lower is within sixteen floats of the correctly rounded result at f64, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 1
+    },
     {
      "fn": "beta_lower",
      "width": 64,
@@ -417,13 +410,9 @@
        "0.57"
       ]
      ],
-     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
-    }
-   ]
-  },
-  "math-beta-lower-f32": {
-   "summary": "core/math's beta_lower is within one float of the correctly rounded result at f32, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 1
+    },
     {
      "fn": "beta_lower",
      "width": 32,
@@ -590,13 +579,9 @@
        "0.57"
       ]
      ],
-     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
-    }
-   ]
-  },
-  "math-beta-upper-f64": {
-   "summary": "core/math's beta_upper is within sixteen floats of the correctly rounded result at f64, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 1
+    },
     {
      "fn": "beta_upper",
      "width": 64,
@@ -763,13 +748,9 @@
        "0.57"
       ]
      ],
-     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
-    }
-   ]
-  },
-  "math-beta-upper-f32": {
-   "summary": "core/math's beta_upper is within one float of the correctly rounded result at f32, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 1
+    },
     {
      "fn": "beta_upper",
      "width": 32,
@@ -936,13 +917,9 @@
        "0.57"
       ]
      ],
-     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
-    }
-   ]
-  },
-  "math-beta-lower-inverse-f64": {
-   "summary": "core/math's beta_lower_inverse is within sixteen floats of the correctly rounded result at f64, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 1
+    },
     {
      "fn": "beta_lower_inverse",
      "width": 64,
@@ -1089,13 +1066,9 @@
        "0.9"
       ]
      ],
-     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
-    }
-   ]
-  },
-  "math-beta-lower-inverse-f32": {
-   "summary": "core/math's beta_lower_inverse is within one float of the correctly rounded result at f32, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 1
+    },
     {
      "fn": "beta_lower_inverse",
      "width": 32,
@@ -1242,13 +1215,9 @@
        "0.9"
       ]
      ],
-     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
-    }
-   ]
-  },
-  "math-beta-upper-inverse-f64": {
-   "summary": "core/math's beta_upper_inverse is within sixteen floats of the correctly rounded result at f64, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 1
+    },
     {
      "fn": "beta_upper_inverse",
      "width": 64,
@@ -1395,13 +1364,9 @@
        "0.9"
       ]
      ],
-     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
-    }
-   ]
-  },
-  "math-beta-upper-inverse-f32": {
-   "summary": "core/math's beta_upper_inverse is within one float of the correctly rounded result at f32, Arb's, for the table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 1
+    },
     {
      "fn": "beta_upper_inverse",
      "width": 32,
@@ -1548,7 +1513,8 @@
        "0.9"
       ]
      ],
-     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
+     "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
+     "seed": 1
     }
    ]
   }

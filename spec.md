@@ -47726,15 +47726,15 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** admitting BSD and MIT sources with a notice every linking program reproduces, which would add an obligation for the project's users, and which the maintainer refused; and porting nothing, which replaces measured code with new code for no licensing gain.
 
 **Pinned by** `LICENSE`'s list of third-party material, the notice in `core/math/math.ldn` and each `core/math` file's opening comment naming the msun files it ports, and `core/unicode/LICENSE.unicode` named in `tables.ldn`'s header.
-### D3295 — `core/math`'s special functions compute at `f64` for both widths, and their domains are the oracle's
+### D3295 — The special functions compute at `f64` for both widths, and their domains are the oracle's
 
 **The tour said** nothing; the roadmap asks for the incomplete gamma and beta functions and their inverses, the logarithm of the beta function, digamma, the inverse error function, the exponential integral and the Bessel functions of real order.
 
-**Chosen:** the routines are `math.log_beta`, `gamma_lower` and `gamma_upper` (the regularized P and Q), `gamma_lower_inverse` and `gamma_upper_inverse`, `beta_lower` and `beta_upper` (I_x(a, b) and its complement), `beta_lower_inverse` and `beta_upper_inverse`, `digamma`, `inverse_erf`, `inverse_erfc`, `exponential_integral` (Ei) and `bessel_j`, `bessel_y`, `bessel_i` and `bessel_k`, each generic over `math.floating` as D2552's are, with the function's parameters first and its argument last. Each is computed at `f64` for both widths: an `f32` call widens its arguments exactly, and its result is the `f64` one rounded once, so the `f32` routines are correctly rounded but for results within a sliver of a midpoint, and need no constants of their own. The values outside each domain and at the points the definition fixes are those `compiler/tests/math/oracle.c`'s `special_case` gives, which the routines' doc comments state: NaN for any NaN input, for a parameter that is not finite or not positive, and outside the argument's interval; for a Bessel function of a negative `x` unless the order is an integer for J and I, and at `x = 0` for J, Y and I of a negative order that is not an integer, whose limit's sign depends on the order. `log_gamma` takes the same convention at `f32` (D3302).
+**Chosen:** the routines are `special.log_beta`, `gamma_lower` and `gamma_upper` (the regularized P and Q), `gamma_lower_inverse` and `gamma_upper_inverse`, `beta_lower` and `beta_upper` (I_x(a, b) and its complement), `beta_lower_inverse` and `beta_upper_inverse`, `digamma`, `inverse_erf`, `inverse_erfc`, `exponential_integral` (Ei) and `bessel_j`, `bessel_y`, `bessel_i` and `bessel_k`, each generic over `math.floating` as D2552's are, with the function's parameters first and its argument last. Each is computed at `f64` for both widths: an `f32` call widens its arguments exactly, and its result is the `f64` one rounded once, so the `f32` routines are correctly rounded but for results within a sliver of a midpoint, and need no constants of their own. The values outside each domain and at the points the definition fixes are those `compiler/tests/math/oracle.c`'s `special_case` gives, which the routines' doc comments state: NaN for any NaN input, for a parameter that is not finite or not positive, and outside the argument's interval; for a Bessel function of a negative `x` unless the order is an integer for J and I, and at `x = 0` for J, Y and I of a negative order that is not an integer, whose limit's sign depends on the order. `log_gamma` takes the same convention at `f32` (D3302).
 
 **The alternatives:** a routine per width with its own coefficients, msun's way for the elementary functions, which doubles the code to port and measure for routines whose `f32` callers are rare; and C++17's names (`cyl_bessel_j`, `cyl_neumann`, `expint`), which name the mathematics less plainly than the family names do. The cost is speed on a target whose float unit has single precision alone, where an `f32` call takes soft double, and size on Cortex-M0, as the trigonometric functions' `f32` reduction already does.
 
-**Pinned by** the `math-*` fixtures of the new routines, whose `f32` tables are bound to one float, and the specials in each table.
+**Pinned by** the `special-*` fixtures, whose `f32` tables are bound to one float, and the specials in each table.
 
 ### D3296 — The special functions are checked against Arb, an inverse by bisecting its floats, and a function with zeros against its envelope
 
@@ -47750,21 +47750,21 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The tour said** nothing, and generic code over `math.floating` had no way to name the largest value, the epsilon, the precision or the exponent range of its width, nor to write a constant once for both, so that `core/complex` chose by `sizeof item`.
 
-**Chosen:** the concept gains `largest`, `least_normal`, `least_subnormal`, `epsilon`, `infinity`, `nan`, `precision`, `least_exponent`, `greatest_exponent`, `to_f64` and `from_f64`, and each is a public routine over the type parameter, `math.epsilon(item: item)`. `nan` is the quiet NaN with no payload and a clear sign bit. `from_f64` rounds once and overflows to an infinity, where a conversion would refuse, so a constant is written once as an `f64`, `math.from_f64(item: item, x: math.pi)`. `core/complex`'s `pick` and its own copies of the facts leave: pi and its kin are rounded from `f64`, ln 2's split is cut to twelve bits below the width's precision, the exponent edges are derived from the facts.
+**Chosen:** the width's facts are public routines over the type parameter, `math.epsilon(item: item)`: `largest`, `least_normal`, `least_subnormal`, `epsilon`, `infinity`, `nan`, `precision`, `least_exponent`, `greatest_exponent`, `to_f64` and `from_f64`. Only `to_f64`, `from_f64` and `nan` are entries of `math.floating`, since they need each width's own code; the others choose an `f64` value by `sizeof item` and round it with `from_f64`, because every entry of the concept costs every program that imports `core/math` about 0.07 seconds of checking with the debug compiler, and eleven entries took `math-sqrt` from 2.2 to 2.9 seconds. `nan` is the quiet NaN with no payload and a clear sign bit. `from_f64` rounds once and overflows to an infinity, where a conversion would refuse, so a constant is written once as an `f64`, `math.from_f64(item: item, x: math.pi)`. `core/complex`'s `pick` and its own copies of the facts leave: pi and its kin are rounded from `f64`, ln 2's split is cut to twelve bits below the width's precision, the exponent edges are derived from the facts.
 
-**The alternatives:** constants as concept entries of their own, `pi`, `ln_2` and the rest per width, which grows the concept with each constant a module needs; and keeping `pick`, which the row asked to retire.
+**The alternatives:** every fact an entry of the concept, which measured 0.77 seconds a program; constants as concept entries of their own, `pi`, `ln_2` and the rest per width, which grows the concept with each constant a module needs; and keeping `pick`, which the row asked to retire.
 
 **Pinned by** `runtime/math-width-facts`, and `core/complex`'s fixtures and measurements, within the errors their routines state.
 
-### D3298 — `core/math` ports Boost.Math under the Boost Software License
+### D3298 — The special functions port Boost.Math under the Boost Software License
 
 **The tour said** nothing; D2814 admits third-party code under terms that ask no more than a notice kept with the source.
 
-**Chosen:** the Boost Software License 1.0 asks that its notice go with every copy of the source, but not with machine code a compiler made from it, so it meets D2814. The special functions port Boost.Math's methods where it has one: each file names the Boost sources it ports and keeps their copyright lines, `core/math/LICENSE.boost` holds the licence, and `LICENSE` names it. The reading is put to the maintainer as a question, its default this.
+**Chosen:** the Boost Software License 1.0 asks that its notice go with every copy of the source, but not with machine code a compiler made from it, so it meets D2814. The special functions port Boost.Math's methods where it has one: each file names the Boost sources it ports and keeps their copyright lines, `core/special/LICENSE.boost` holds the licence, and `LICENSE` names it. The reading is put to the maintainer as a question, its default this.
 
 **The alternatives:** writing every routine from the published mathematics, which replaces two decades of measured methods and coefficients with new ones.
 
-**Pinned by** the opening comments of `core/math/lanczos.ldn`, `incomplete_gamma.ldn`, `beta.ldn`, `bessel.ldn`, `digamma.ldn`, `inverse_error.ldn` and `exponential_integral.ldn`, and `LICENSE`.
+**Pinned by** the opening comments of `core/special/special.ldn`, `lanczos.ldn`, `incomplete_gamma.ldn`, `beta.ldn`, `bessel.ldn`, `digamma.ldn`, `inverse_error.ldn` and `exponential_integral.ldn`, and `LICENSE`.
 
 ### D3299 — digamma reflects every negative argument exactly, the inverse error functions take Boost's rationals alone, and Ei's arguments are exact differences
 
@@ -47774,7 +47774,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** Boost's forms as written, which measured about 16 ulp of the envelope near -1/2 for digamma, 6.6 ulp for Ei on (3, 6] and 5.9 for E1 near 1.
 
-**Pinned by** `runtime/math-digamma`, `math-inverse-erf`, `math-inverse-erfc` and `math-exponential-integral`, their specials at -0.5, -0.25, -0.75 and -1.5, and the least subnormal.
+**Pinned by** `runtime/special-digamma`, `special-inverse-erf`, `special-inverse-erfc` and `special-exponential-integral`, their specials at -0.5, -0.25, -0.75 and -1.5, and the least subnormal.
 
 ### D3300 — The incomplete gamma functions carry their prefix and Temme's variable in pairs
 
@@ -47784,7 +47784,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** Boost's forms in `f64`, which measured 4 to 26 ulp for a in 20 to 200, 80 ulp through Temme's y, 22 ulp of Q at a = 2326 and 9,340 ulp past the prefix's overflow.
 
-**Pinned by** `runtime/math-gamma-lower-f64` and `-f32`, `math-gamma-upper-*`, `math-gamma-lower-inverse-*` and `math-gamma-upper-inverse-*`.
+**Pinned by** `runtime/special-gamma`.
 
 ### D3301 — The Bessel functions depart from Boost where `f64` loses what its promotion kept
 
@@ -47794,7 +47794,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** Boost as written, which without its promotion to `long double` gave up to 1.3 million ulp on J and 216,332 on K.
 
-**Pinned by** `runtime/math-bessel-j-f64` and `-f32`, `math-bessel-y-*`, `math-bessel-i-*` and `math-bessel-k-*`.
+**Pinned by** `runtime/special-bessel`.
 
 ### D3302 — `log_gamma` below -1 shifts to (1, 2) by an exact product and expands about each zero
 
@@ -47814,17 +47814,27 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** Boost as written in `f64`, which measured 337 ulp at a = 835 through the bases alone and lost subnormal results whole; and Boost's `ibeta_roots`, whose second derivative has the wrong sign.
 
-**Pinned by** `runtime/math-log-beta-f64` and `-f32`, `math-beta-lower-*`, `math-beta-upper-*`, `math-beta-lower-inverse-*` and `math-beta-upper-inverse-*`.
+**Pinned by** `runtime/special-beta`.
+
+### D3304 — The special functions are a module of their own, `core/special`
+
+**The tour said** nothing; D3295 named the routines in `core/math`.
+
+**Chosen:** the special functions are `core/special`, which imports `core/math` and reaches its routines through their public generic names, `math.exp(x)` at `f64`, and keeps its own copies of the pair arithmetic and of msun's sine and cosine kernels for sin(pi x). The checker checks a whole imported module whatever a program calls, so in `core/math` they took every program of the elementary functions from 2.2 to 3.6 seconds to compile with the debug compiler, its checking stage from 1.5 to 2.8, and batch 6's `build-modes` past its limit; in a module of their own a program pays for them only when it imports them. Their fixtures are `special-*`, one per family with both widths' tables, since each compile checks both modules whatever it calls: `special-gamma`, `special-beta` and `special-bessel`, past Cortex-M0's flash already, and `special-digamma`, `special-exponential-integral`, `special-inverse-erf` and `special-inverse-erfc`. The module is put to the maintainer as a question, its default this.
+
+**The alternatives:** keeping them in `core/math`, every importer paying the checking cost and `build-modes` a higher limit; and a checker that checks only what a program reaches, which would cover the next large module too and is left to the register.
+
+**Pinned by** the `special-*` fixtures and `runtime/library-shared-special`, which import `core/special`, and `runtime/library-shared-math`, which imports `core/math` without it.
 
 ### D3305 — A Cortex-M routine's banked float parameters move into their registers as one parallel copy
 
 **The tour said** nothing; D616 stores a banked float parameter's register to its slot at entry, before any call could clobber it, and the register allocator may hold a float slot in a register.
 
-**Chosen:** where a float parameter's slot is held in a register, its move from the argument register is one of a parallel copy, made after every parameter's store has read its incoming register: a move whose target another pending move still reads waits, and a cycle passes one value through the stack with `vpush` and `vpop`, which nothing between them addresses. The moves were made one at a time in parameter order, so a slot held in a later parameter's incoming register overwrote it first: at `size` and `speed` on the hard-float Cortex-M lanes, `math.beta_lower_inverse` began its iteration with its upper bracket equal to its guess. The other backends need nothing: a parameter on arm64 and RISC-V may hold only its own argument register, Xtensa resolves its entry as a parallel copy, and Cortex-M's core-register parameters go through their homes.
+**Chosen:** where a float parameter's slot is held in a register, its move from the argument register is one of a parallel copy, made after every parameter's store has read its incoming register: a move whose target another pending move still reads waits, and a cycle passes one value through the stack with `vpush` and `vpop`, which nothing between them addresses. The moves were made one at a time in parameter order, so a slot held in a later parameter's incoming register overwrote it first: at `size` and `speed` on the hard-float Cortex-M lanes, `special.beta_lower_inverse` began its iteration with its upper bracket equal to its guess. The other backends need nothing: a parameter on arm64 and RISC-V may hold only its own argument register, Xtensa resolves its entry as a parallel copy, and Cortex-M's core-register parameters go through their homes.
 
 **The alternatives:** forbidding the allocator to hold a slot in another parameter's argument register, as arm64 does, which gives up registers in every routine with many float parameters for a fault of the entry alone.
 
-**Pinned by** `runtime/float-parameters-in-registers`, whose routines hold f64, f32 and mixed parameters across a loop, one set rotated into a cycle, on the Cortex-M7 lane at `size` and `speed`, and `runtime/math-beta-lower-inverse-f64`.
+**Pinned by** `runtime/float-parameters-in-registers`, whose routines hold f64, f32 and mixed parameters across a loop, one set rotated into a cycle, on the Cortex-M7 lane at `size` and `speed`, and `runtime/special-beta`.
 
 ### D2594 — `core/big` keeps a number in 32-bit limbs on every target, in two layers
 

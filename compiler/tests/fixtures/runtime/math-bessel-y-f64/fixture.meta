@@ -1,8 +1,0 @@
-class: runtime
-profiles: standard
-summary: core/math's bessel_y is within 56 floats of the correctly rounded value at f64, or within 56 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs
-program: main.ldn
-root: ../../../../..
-status: 42
-targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
-constructs: 0170, 0290

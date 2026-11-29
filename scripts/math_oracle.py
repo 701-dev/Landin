@@ -85,6 +85,20 @@ ARITY = {
     'bessel_j': 2, 'bessel_y': 2, 'bessel_i': 2, 'bessel_k': 2,
 }
 
+#  The functions core/special holds; the rest of ARITY are core/math's.
+SPECIAL = ('log_beta', 'gamma_lower', 'gamma_upper', 'gamma_lower_inverse',
+           'gamma_upper_inverse', 'beta_lower', 'beta_upper', 'beta_lower_inverse',
+           'beta_upper_inverse', 'digamma', 'inverse_erf', 'inverse_erfc',
+           'exponential_integral', 'bessel_j', 'bessel_y', 'bessel_i', 'bessel_k')
+
+
+def qualified(fn):
+    """FN as a program calls it."""
+    if fn in COMPLEX:
+        return fn
+    return ('special.' if fn in SPECIAL else 'math.') + fn
+
+
 #  The functions whose error the oracle measures against an envelope
 #  where they have zeros (oracle.c says which); a table of one marked
 #  `"envelope": true` carries each case's own bound in floats after its
@@ -587,7 +601,7 @@ end {name}
 def wrapper(table, index):
     """The routine value table INDEX is run through: one width's call."""
     parameters, result, names = signature_of(table['fn'], table['width'])
-    fn = table['fn'] if table['fn'] in COMPLEX else 'math.' + table['fn']
+    fn = qualified(table['fn'])
     return '''\
 call_{index}: ({parameters}) -> (result: {result}) =
     result = {fn}({arguments})
@@ -610,6 +624,14 @@ def fixture_program(name, fixture, oracle):
 --  and otherwise with the number of the first table that was not, from 1.
 import core/complex
 import core/math
+'''
+    elif any(t['fn'] in SPECIAL for t in tables):
+        opening = '''\
+--  Each table holds inputs and the correctly rounded result for them, of
+--  Arb or MPFR; the program exits 42 when every result core/special gives
+--  is within the table's bound of it, counted in floats, and otherwise
+--  with the number of the first table that was not, from 1.
+import core/special
 '''
     else:
         opening = '''\
@@ -703,7 +725,7 @@ def evaluate_program():
             else:
                 reads.append('from_%d(take_%d(record, %d))' % (width, width, word))
                 word += 1
-        call = '%s(%s)' % (fn if fn in COMPLEX else 'math.' + fn, ', '.join(reads))
+        call = '%s(%s)' % (qualified(fn), ', '.join(reads))
         if result == 'z':
             return '''\
     elsif which == {number} then
@@ -743,6 +765,7 @@ def evaluate_program():
 import core/complex
 import core/io
 import core/math
+import core/special
 import core/text
 import hosted/blocking
 

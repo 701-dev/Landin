@@ -1015,21 +1015,21 @@ injector as arguments, as providers.
   `fma`, exponentials, logarithms and powers, the trigonometric and
   hyperbolic functions and their inverses, `erf`, `erfc`, `gamma` and
   `log_gamma`, rounding, remainders, classification and the
-  representation, the constants and each width's facts. Beyond C it has
-  the special functions: the incomplete gamma and beta functions and
-  their inverses, `log_beta`, `digamma`, the inverse error functions, the
-  exponential integral and the Bessel functions J, Y, I and K of real
-  order, ported from Boost.Math and computed at `f64` for both widths
-  (D3295-D3303). It is written in Landin, from msun,
+  representation, the constants and each width's facts. It is written in Landin, from msun,
   so a result is the same on every target, Cortex-M0's soft float
   included; the square root and `fma` are the float unit's instructions
   where there is one (D2551, D2552), the square root as
   `compiler.square_root`, which a backend selects as one instruction and
   which `speed` copies into a loop that calls `math.sqrt` (D3195-D3197). Each routine's error is stated and
-  checked against MPFR, or Arb where MPFR lacks the function, on every
-  target, and measured on every input of
+  checked against MPFR on every target, and measured on every input of
   each one-argument `f32` routine, on a host and recorded against the
   code it checked, whose freshness the gate reports (D2553, D2874).
+- **Special functions.** `core/special` has the incomplete gamma and
+  beta functions and their inverses, `log_beta`, `digamma`, the inverse
+  error functions, the exponential integral and the Bessel functions J,
+  Y, I and K of real order, each generic over `f32` and `f64` and
+  computed at `f64`, ported from Boost.Math, each routine's error stated
+  and checked against Arb or MPFR on every target (D3295-D3304).
 - **Unicode text.** `core/unicode` follows Unicode 18.0.0, its tables
   generated from a pinned copy of the Unicode Character Database: a
   scalar's general category, combining class and six binary properties;

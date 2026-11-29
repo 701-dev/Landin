@@ -3544,7 +3544,9 @@ stand, and `SR-1948`'s facts of a width, which generic code over
 positive infinity and a quiet NaN for each floating type, `SR-2144`
 (the register sweep of 2026-11-28b), documented with sign and payload.
 [Q-497](roadmap/questions/Q-497.md) asks whether `core/math` may port
-Boost.Math's routines under the Boost Software License.
+Boost.Math's routines under the Boost Software License. [Q-498](roadmap/questions/Q-498.md)
+asks whether the special functions stay a module of their own,
+`core/special`.
 
 Leaves out: elliptic integrals and functions, hypergeometric and Airy
 functions, the zeta function, spherical harmonics, and complex arguments.
@@ -3554,7 +3556,8 @@ another higher-precision reference's values over its stated domain, on
 every target; `SR-2144`'s constants round-tripped through `is_nan` and
 comparison by a fixture.
 
-Done: `core/math` gains `log_beta`, `gamma_lower`, `gamma_upper` and
+Done: `core/special`, a module of its own beside `core/math` (D3304,
+Q-498's default), holds `log_beta`, `gamma_lower`, `gamma_upper` and
 their inverses, `beta_lower`, `beta_upper` and their inverses, `digamma`,
 `inverse_erf`, `inverse_erfc`, `exponential_integral` and `bessel_j`,
 `bessel_y`, `bessel_i` and `bessel_k` of any real order, each computed at
@@ -3574,13 +3577,21 @@ rounded. `log_gamma` below -1 shifts to (1, 2) by an exact product and
 expands about each zero, within 3.3 ulp for every finite `x` where it was
 10^5 near the zeros, and its `f32` routine is the `f64` one rounded once,
 correctly rounded on all but two of the 2^32 inputs (D3302, settling
-`SR-1897`). `math.floating` names each width's facts and `from_f64`
+`SR-1897`). `core/math` names each width's facts and `from_f64`
 writes a constant once for both, which `core/complex` now reads in place
 of its `pick`, with an infinity and a quiet NaN of each width (D3297,
-settling `SR-1948` and `SR-2144`). Thirty-one new `math-*` fixtures,
-`math-width-facts` among them, and `log_gamma`'s two redrawn pin it; past Cortex-M0's 32 KiB they are
-image limits that the Cortex-M7 lane executes, and RV32's lanes no
-longer hold `log_gamma` (`SR-2291`). Filed: `SR-2288`, the exhaustive
+settling `SR-1948` and `SR-2144`). Seven `special-*` fixtures, one per
+family with both widths' tables, `math-width-facts`, and
+`log_gamma`'s two redrawn pin it; past Cortex-M0's 32 KiB they are image
+limits that the Cortex-M7 lane executes, and RV32's lanes no longer hold
+`log_gamma` (`SR-2291`). Batch 6's gate found the Cortex-M backend moving
+banked float parameters into their registers one at a time, so that a
+slot held in a later parameter's incoming register overwrote it, which
+`beta_lower_inverse` met on the Cortex-M7 at `size` and `speed`; the
+moves are now one parallel copy (D3305, `float-parameters-in-registers`).
+It found too that checking the special functions in every program of
+`core/math` took `build-modes` past its limit, which their own module
+ends (`SR-2292`). Filed: `SR-2288`, the exhaustive
 record stale for nine routines before this item and for `log_gamma` by
 it, and `SR-2290`, the oracle's limits that measurement met.
 

@@ -114,7 +114,7 @@ records as their profile limits; the other profiles execute them.
 
 ## The special functions against Arb
 
-The routines D3295 adds, and `log_gamma` since D3302, compute at `f64`
+`core/special`'s routines (D3295, D3304), and `log_gamma` since D3302, compute at `f64`
 for both widths, so an `f32` table's bound is one float. Their oracle is
 Arb, FLINT's ball arithmetic, for all but `digamma` and
 `exponential_integral`, which MPFR gives (D3296):
@@ -154,21 +154,18 @@ records the RV32 lanes' own limits:
 
 | fixture | flash at `size/auto` |
 |---|---:|
-| `math-inverse-erf` | 23088 |
-| `math-inverse-erfc` | 22976 |
-| `math-digamma` | 23520 |
-| `math-exponential-integral` | 27408 |
+| `library-shared-special`, the inverse error functions at `f32` | 21328 |
+| `special-inverse-erf` | 23472 |
+| `special-inverse-erfc` | 23128 |
+| `special-digamma` | 23896 |
+| `special-exponential-integral` | 27800 |
 | `math-log-gamma` | 29012 |
 | `math-log-gamma-f32` | 29292 |
-| `math-gamma-lower-f64`, `math-gamma-upper-f64` | 73540 |
-| `math-gamma-lower-f32`, `math-gamma-upper-f32` | 73444 |
-| `math-gamma-lower-inverse-f64`, `math-gamma-upper-inverse-f64` | 85820 |
-| `math-gamma-lower-inverse-f32`, `math-gamma-upper-inverse-f32` | 85996 |
-| `math-bessel-*` | 61 to 87 KiB |
-| `math-log-beta-f64`, `math-log-beta-f32` | 49556, 49380 |
-| `math-beta-lower-*`, `math-beta-upper-*` | 108652 at f64, 108300 at f32 |
-| `math-beta-*-inverse-*` | 164852 at f64, 164564 at f32 |
-`math-exponential-integral`, `math-log-gamma` and `math-log-gamma-f32`
+| `special-gamma`, the incomplete gamma functions and their inverses | 105688 |
+| `special-bessel`, J, Y, I and K | 119208 |
+| `special-beta`, `log_beta` and the incomplete beta functions and their inverses | 195360 |
+
+`special-exponential-integral`, `math-log-gamma` and `math-log-gamma-f32`
 exceed 32 KiB at `none/off` alone, and are left out of Cortex-M0's
 targets as `math-erf` is.
 
