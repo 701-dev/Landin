@@ -3944,7 +3944,7 @@
       "lanes": {
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 50632 of this lane's 32 KiB, over by 17864; at size/off RV32's needs FLASH 34744 of this lane's 32 KiB, over by 1976; at size/auto RV32's needs FLASH 34576 of this lane's 32 KiB, over by 1808; at speed/auto RV32's needs FLASH 32960 of this lane's 32 KiB, over by 192."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 50632 of this lane's 32 KiB, over by 17864; at size/off RV32's needs FLASH 34744 of this lane's 32 KiB, over by 1976; at size/auto RV32's needs FLASH 34576 of this lane's 32 KiB, over by 1808; at speed/auto RV32's needs FLASH 32904 of this lane's 32 KiB, over by 136."
         },
         "sifive-e": {
           "mode": "limit",
