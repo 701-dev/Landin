@@ -1,0 +1,477 @@
+--  core/dense's linear systems on small matrices whose answers are known:
+--  the LU factorization of square and rectangular matrices, its solves
+--  and transposed solves, determinant, inverse and condition estimate,
+--  the triangular inverse, the general tridiagonal factorization, its
+--  solves, condition estimate and one-call solve, and the definite
+--  tridiagonal factorization, solve and condition number, each with the
+--  failure a singular or indefinite matrix gives and the storage it
+--  leaves.  The matrices hold small integers, and every result whose
+--  arithmetic is exact, a reconstructed factorization, a determinant or
+--  an integer inverse, is compared for equality; the rest are held to a
+--  few units of the precision's epsilon.  Every dense matrix is laid out
+--  both by columns and by rows.  Run at f64 and at f32, the program exits
+--  42 when every check holds, and otherwise with the number of the first
+--  that did not, plus 50 at f32.
+import core/dense
+import core/math
+
+mut wide_a: [16]f64 = zeroed
+mut wide_f: [16]f64 = zeroed
+mut wide_b: [16]f64 = zeroed
+mut wide_s: [64]f64 = zeroed
+mut narrow_a: [16]f32 = zeroed
+mut narrow_f: [16]f32 = zeroed
+mut narrow_b: [16]f32 = zeroed
+mut narrow_s: [64]f32 = zeroed
+mut pivots: [4]usize = zeroed
+
+--  The arrays one width's checks use.
+work: type (item: type is math.floating) = struct
+    a: []mut item
+    f: []mut item
+    b: []mut item
+    s: []mut item
+end work
+
+--  The precision's epsilon.
+epsilon: (item: type is math.floating) -> (value: item) =
+    value = if sizeof item == 8 then math.scale(item(1), -52)
+            else math.scale(item(1), -23) end if
+end epsilon
+
+--  Whether `x` is within 16 epsilons of `want`, relative to the larger
+--  of 1 and `want`.
+close: (item: type is math.floating, x: item, want: item) -> (yes: bool) =
+    yes = math.abs(x - want)
+          <= item(16) * epsilon(item: item) * math.max(item(1), math.abs(want))
+end close
+
+--  A `rows` by `columns` matrix over `values`, by columns or by rows.
+over: (item: type is math.floating, values: []mut item, rows: usize,
+       columns: usize, by_rows: bool) -> (m: dense.matrix(item) from values) =
+    if by_rows then
+        m = dense.rows_over(values[0..<rows * columns], rows, columns)
+    else
+        m = dense.columns_over(values[0..<rows * columns], rows, columns)
+    end if
+end over
+
+--  Set `m` from `entries`, given by rows.
+set_rows: (item: type is math.floating, m: dense.matrix(item), entries: []i32)
+          -> none =
+    for i in 0..<m.rows do
+        for j in 0..<m.columns do
+            dense.set_element(m, i, j, item(entries[i * m.columns + j]))
+        end for
+    end for
+end set_rows
+
+--  Whether P·L·U, from `f`'s factors and `pivots`, is exactly `a`.
+reconstructs: (item: type is math.floating, a: dense.matrix(item),
+               f: dense.matrix(item), pivots: []mut usize) -> (yes: bool) =
+    yes = true
+    m := a.rows
+    n := a.columns
+    k := if m < n then m else n end if
+    --  Row i of L·U, then the interchanges undone in reverse on the rows.
+    mut product: [16]item = zeroed
+    for i in 0..<m do
+        for j in 0..<n do
+            mut total := item(0)
+            for p in 0..<k do
+                l: item = if p < i then dense.element(f, i, p)
+                          elsif p == i then item(1) else item(0) end if
+                u: item = if p <= j then dense.element(f, p, j) else item(0) end if
+                total = total + l * u
+            end for
+            product[i * n + j] = total
+        end for
+    end for
+    mut step := k
+    while step > 0 do
+        dec step
+        other := pivots[step]
+        if other <> step then
+            for j in 0..<n do
+                kept := product[step * n + j]
+                product[step * n + j] = product[other * n + j]
+                product[other * n + j] = kept
+            end for
+        end if
+    end while
+    for i in 0..<m do
+        for j in 0..<n do
+            if product[i * n + j] <> dense.element(a, i, j) then
+                yes = false
+            end if
+        end for
+    end for
+end reconstructs
+
+--  The dense checks on one layout; the first failed check's number.
+check_lu: (item: type is math.floating, w: work(item), by_rows: bool)
+          -> (failed: i32) =
+    failed = 0
+    piv := pivots[0..<4]
+    --  A = [2 1 1; 4 -6 0; -2 7 2], determinant -16.
+    entries: [9]i32 = [2, 1, 1, 4, -6, 0, -2, 7, 2]
+    a := over(w.a, 3, 3, by_rows)
+    f := over(w.f, 3, 3, by_rows)
+    set_rows(a, entries[0..<9])
+    dense.copy_matrix(f, a)
+    failed = 1
+    dense.factor_lu(f, piv, w.s) else begin
+        return
+    end
+    failed = 2
+    return when piv[0] <> 1 or not reconstructs(a, f, piv)
+    failed = 3
+    return when dense.determinant_lu(f, piv) <> item(-16)
+    --  A·x = (7, -8, 18) and Aᵀ·x = (4, 10, 7) for x = (1, 2, 3), both
+    --  right-hand sides at once, as the columns of B.
+    b := over(w.b, 3, 2, by_rows)
+    rhs: [6]i32 = [7, 7, -8, -8, 18, 18]
+    set_rows(b, rhs[0..<6])
+    dense.scale(dense.column(b, 1), item(2))
+    dense.solve_lu(b, f, piv)
+    for i in 0..<usize(3) do
+        failed = 4
+        return when not close(dense.element(b, i, 0), item(i + 1))
+        return when not close(dense.element(b, i, 1), item(2 * (i + 1)))
+    end for
+    trhs: [3]i32 = [4, 10, 7]
+    c := over(w.b, 3, 1, by_rows)
+    set_rows(c, trhs[0..<3])
+    dense.solve_lu_transposed(c, f, piv)
+    for i in 0..<usize(3) do
+        failed = 5
+        return when not close(dense.element(c, i, 0), item(i + 1))
+    end for
+    --  The inverse, whose norms the condition estimates, exact for a
+    --  matrix this small, are compared with.
+    inverse := over(w.b, 3, 3, by_rows)
+    dense.copy_matrix(inverse, f)
+    failed = 6
+    dense.invert_lu(inverse, piv, w.s) else begin
+        return
+    end
+    --  -16·A⁻¹ is the adjugate, an integer matrix.
+    adjugate: [9]i32 = [-12, 5, 6, -8, 6, 4, 16, -16, -16]
+    for i in 0..<usize(3) do
+        for j in 0..<usize(3) do
+            failed = 7
+            return when not close(item(-16) * dense.element(inverse, i, j),
+                                  item(adjugate[i * 3 + j]))
+        end for
+    end for
+    one_rc := dense.condition_lu(f, dense.matrix_norm_one(a), dense.one_norm,
+                                 w.s[0..<9])
+    one_true := item(1) / (dense.matrix_norm_one(a) * dense.matrix_norm_one(inverse))
+    failed = 8
+    return when not close(one_rc, one_true)
+    infinity_rc := dense.condition_lu(f, dense.matrix_norm_infinity(a),
+                                      dense.infinity_norm, w.s[0..<9])
+    infinity_true := item(1) / (dense.matrix_norm_infinity(a)
+                                * dense.matrix_norm_infinity(inverse))
+    failed = 9
+    return when not close(infinity_rc, infinity_true)
+
+    --  With the least scratch, one column of L at a time, the same
+    --  inverse.
+    dense.copy_matrix(inverse, f)
+    failed = 10
+    dense.invert_lu(inverse, piv, w.s[0..<3]) else begin
+        return
+    end
+    for i in 0..<usize(3) do
+        for j in 0..<usize(3) do
+            return when not close(item(-16) * dense.element(inverse, i, j),
+                                  item(adjugate[i * 3 + j]))
+        end for
+    end for
+
+    --  Rectangular, 2 by 3 and 3 by 2, with multipliers of a few bits so
+    --  that P·L·U is exact.
+    wide_entries: [6]i32 = [1, 2, 3, 4, 5, 6]
+    a23 := over(w.a, 2, 3, by_rows)
+    f23 := over(w.f, 2, 3, by_rows)
+    set_rows(a23, wide_entries[0..<6])
+    dense.copy_matrix(f23, a23)
+    failed = 11
+    dense.factor_lu(f23, piv[0..<2], w.s[0..<0]) else begin
+        return
+    end
+    return when not reconstructs(a23, f23, piv)
+    a32 := over(w.a, 3, 2, by_rows)
+    f_tall := over(w.f, 3, 2, by_rows)
+    tall_entries: [6]i32 = [1, 2, 2, 3, 4, 5]
+    set_rows(a32, tall_entries[0..<6])
+    dense.copy_matrix(f_tall, a32)
+    failed = 12
+    dense.factor_lu(f_tall, piv[0..<2], w.s[0..<0]) else begin
+        return
+    end
+    return when piv[0] <> 2 or not reconstructs(a32, f_tall, piv)
+
+    --  Singular: [1 2; 2 4] completes, then fails, U(1,1) zero.
+    singular_entries: [4]i32 = [1, 2, 2, 4]
+    s := over(w.a, 2, 2, by_rows)
+    sf := over(w.f, 2, 2, by_rows)
+    set_rows(s, singular_entries[0..<4])
+    dense.copy_matrix(sf, s)
+    mut failed_singular := false
+    dense.factor_lu(sf, piv[0..<2], w.s) else begin
+        failed_singular = true
+    end
+    failed = 13
+    return when not failed_singular or dense.element(sf, 1, 1) <> item(0)
+      or not reconstructs(s, sf, piv)
+    failed = 14
+    return when dense.determinant_lu(sf, piv) <> item(0)
+    failed = 15
+    return when dense.condition_lu(sf, item(6), dense.one_norm, w.s[0..<6]) <> item(0)
+    --  The inverse of a singular factorization fails and leaves it.
+    failed_singular = false
+    dense.invert_lu(sf, piv[0..<2], w.s[0..<2]) else begin
+        failed_singular = true
+    end
+    failed = 16
+    return when not failed_singular or dense.element(sf, 0, 1) <> item(4)
+
+    --  The triangular inverse: the unit upper [1 2 3; 0 1 4; 0 0 1] has
+    --  the integer inverse [1 -2 5; 0 1 -4; 0 0 1]; its lower triangle,
+    --  holding 9s, is neither read nor written.
+    unit_entries: [9]i32 = [1, 2, 3, 9, 1, 4, 9, 9, 1]
+    unit_inverse: [9]i32 = [1, -2, 5, 9, 1, -4, 9, 9, 1]
+    t := over(w.a, 3, 3, by_rows)
+    set_rows(t, unit_entries[0..<9])
+    dense.set_element(t, 0, 0, item(7))
+    dense.set_element(t, 1, 1, item(7))
+    dense.set_element(t, 2, 2, item(7))
+    failed = 17
+    dense.invert_triangular(t, dense.upper, dense.unit) else begin
+        return
+    end
+    for i in 0..<usize(3) do
+        for j in 0..<usize(3) do
+            want: item = if i == j then item(7) else item(unit_inverse[i * 3 + j]) end if
+            failed = 18
+            return when dense.element(t, i, j) <> want
+        end for
+    end for
+    --  The same as a lower triangle, the transpose, with a stored
+    --  diagonal of 2s: the inverse of [2 0 0; 4 2 0; 6 8 2] is
+    --  [1/2 0 0; -1 1/2 0; 5/2 -2 1/2].
+    lower_entries: [9]i32 = [2, 9, 9, 4, 2, 9, 6, 8, 2]
+    lower_inverse: [9]i32 = [1, 9, 9, -2, 1, 9, 5, -4, 1]
+    set_rows(t, lower_entries[0..<9])
+    failed = 19
+    dense.invert_triangular(t, dense.lower, dense.stored) else begin
+        return
+    end
+    for i in 0..<usize(3) do
+        for j in 0..<usize(3) do
+            want: item = if i < j then item(9) else item(lower_inverse[i * 3 + j]) / item(2) end if
+            failed = 20
+            return when dense.element(t, i, j) <> want
+        end for
+    end for
+    --  A zero on a stored diagonal fails and leaves the matrix.
+    dense.set_element(t, 1, 1, item(0))
+    failed_singular = false
+    dense.invert_triangular(t, dense.lower, dense.stored) else begin
+        failed_singular = true
+    end
+    failed = 21
+    return when not failed_singular or dense.element(t, 0, 0) <> item(1) / item(2)
+    failed = 0
+end check_lu
+
+--  A vector over `values[first..<first + length]`.
+part: (item: type is math.floating, values: []mut item, first: usize,
+       length: usize) -> (v: dense.vector(item) from values) =
+    v = dense.vector_over(values[first..<first + length])
+end part
+
+--  Set `v` from `entries`.
+set_vector: (item: type is math.floating, v: dense.vector(item), entries: []i32)
+            -> none =
+    for i in 0..<v.length do
+        dense.set(v, i, item(entries[i]))
+    end for
+end set_vector
+
+--  The tridiagonal checks; the first failed check's number, from 22.
+check_tridiagonal: (item: type is math.floating, w: work(item)) -> (failed: i32) =
+    failed = 0
+    piv := pivots[0..<4]
+    --  A, order 4, rows [1 2 0 0; 3 2 1 0; 0 1 3 1; 0 0 2 4]: the first
+    --  step interchanges rows.
+    lower_entries: [3]i32 = [3, 1, 2]
+    diagonal_entries: [4]i32 = [1, 2, 3, 4]
+    upper_entries: [3]i32 = [2, 1, 1]
+    a: dense.tridiagonal(item) = (lower: part(w.a, 0, 3), diagonal: part(w.a, 3, 4),
+                                  upper: part(w.a, 7, 3))
+    set_vector(a.lower, lower_entries[0..<3])
+    set_vector(a.diagonal, diagonal_entries[0..<4])
+    set_vector(a.upper, upper_entries[0..<3])
+    f: dense.tridiagonal(item) = (lower: part(w.f, 0, 3), diagonal: part(w.f, 3, 4),
+                                  upper: part(w.f, 7, 3))
+    second := part(w.f, 10, 2)
+    dense.copy(f.lower, a.lower)
+    dense.copy(f.diagonal, a.diagonal)
+    dense.copy(f.upper, a.upper)
+    failed = 22
+    dense.factor_tridiagonal(f, second, piv) else begin
+        return
+    end
+    failed = 23
+    return when piv[0] <> 1 or piv[1] <> 1 or piv[3] <> 3
+    --  A·x for x = (1, 2, 3, 4) is (5, 10, 15, 22), and Aᵀ·x is
+    --  (7, 9, 19, 19).
+    b := dense.columns_over(w.b[0..<8], 4, 2)
+    rhs: [8]i32 = [5, 10, 15, 22, 7, 9, 19, 19]
+    for i in 0..<usize(4) do
+        dense.set_element(b, i, 0, item(rhs[i]))
+        dense.set_element(b, i, 1, item(rhs[i]))
+    end for
+    dense.solve_tridiagonal_lu(dense.block(b, 0, 0, 4, 1), f, second, piv)
+    failed = 24
+    for i in 0..<usize(4) do
+        return when not close(dense.element(b, i, 0), item(i + 1))
+    end for
+    for i in 0..<usize(4) do
+        dense.set_element(b, i, 1, item(rhs[i + 4]))
+    end for
+    dense.solve_tridiagonal_lu_transposed(dense.block(b, 0, 1, 4, 1), f, second, piv)
+    failed = 25
+    for i in 0..<usize(4) do
+        return when not close(dense.element(b, i, 1), item(i + 1))
+    end for
+    --  The condition estimates, against the inverse formed column by
+    --  column from the factors: ‖A‖₁ = 6 and ‖A‖∞ = 6.
+    inverse := dense.columns_over(w.s[16..<32], 4, 4)
+    dense.set_identity(inverse)
+    dense.solve_tridiagonal_lu(inverse, f, second, piv)
+    one_true := item(1) / (item(6) * dense.matrix_norm_one(inverse))
+    one_rc := dense.condition_tridiagonal(f, second, piv, item(6), dense.one_norm,
+                                          w.s[0..<12])
+    failed = 26
+    return when not close(one_rc, one_true)
+    infinity_true := item(1) / (item(6) * dense.matrix_norm_infinity(inverse))
+    infinity_rc := dense.condition_tridiagonal(f, second, piv, item(6),
+                                               dense.infinity_norm, w.s[0..<12])
+    failed = 27
+    return when not close(infinity_rc, infinity_true)
+    --  The one-call solve of the same system.
+    for i in 0..<usize(4) do
+        dense.set_element(b, i, 0, item(rhs[i]))
+    end for
+    failed = 28
+    dense.solve_tridiagonal(dense.block(b, 0, 0, 4, 1), a) else begin
+        return
+    end
+    for i in 0..<usize(4) do
+        return when not close(dense.element(b, i, 0), item(i + 1))
+    end for
+    --  Singular: [1 1; 1 1] completes, then fails, U(1,1) zero; the
+    --  one-call solve fails too.
+    sl := part(w.a, 0, 1)
+    sd := part(w.a, 1, 2)
+    su := part(w.a, 3, 1)
+    dense.fill(sl, item(1))
+    dense.fill(sd, item(1))
+    dense.fill(su, item(1))
+    s: dense.tridiagonal(item) = (lower: sl, diagonal: sd, upper: su)
+    mut failed_singular := false
+    dense.factor_tridiagonal(s, part(w.f, 0, 0), piv[0..<2]) else begin
+        failed_singular = true
+    end
+    failed = 29
+    return when not failed_singular or dense.get(sd, 1) <> item(0)
+      or dense.get(sl, 0) <> item(1)
+    failed = 30
+    return when dense.condition_tridiagonal(s, part(w.f, 0, 0), piv[0..<2], item(2),
+                                            dense.one_norm, w.s[0..<6]) <> item(0)
+    dense.fill(sd, item(1))
+    failed_singular = false
+    dense.solve_tridiagonal(dense.block(b, 0, 0, 2, 1), s) else begin
+        failed_singular = true
+    end
+    failed = 31
+    return when not failed_singular
+
+    --  Definite: diagonal 4, off-diagonal 2, order 3; L·D·Lᵀ has
+    --  D = (4, 3, 8/3) and L's multipliers (1/2, 2/3).
+    dd := part(w.a, 0, 3)
+    de := part(w.a, 3, 2)
+    dense.fill(dd, item(4))
+    dense.fill(de, item(2))
+    p: dense.symmetric_tridiagonal(item) = (diagonal: dd, off_diagonal: de)
+    failed = 32
+    dense.factor_tridiagonal_definite(p) else begin
+        return
+    end
+    return when dense.get(dd, 0) <> item(4) or dense.get(dd, 1) <> item(3)
+      or not close(dense.get(dd, 2), item(8) / item(3))
+      or dense.get(de, 0) <> item(1) / item(2)
+      or not close(dense.get(de, 1), item(2) / item(3))
+    --  A·(1, 2, 3) = (8, 16, 16).
+    x := dense.columns_over(w.b[0..<3], 3, 1)
+    definite_rhs: [3]i32 = [8, 16, 16]
+    for i in 0..<usize(3) do
+        dense.set_element(x, i, 0, item(definite_rhs[i]))
+    end for
+    dense.solve_tridiagonal_definite(x, p)
+    failed = 33
+    for i in 0..<usize(3) do
+        return when not close(dense.element(x, i, 0), item(i + 1))
+    end for
+    --  ‖A‖₁ = 8, and A⁻¹ = [3 -2 1; -2 4 -2; 1 -2 3]/8, ‖A⁻¹‖₁ = 1.
+    failed = 34
+    return when not close(dense.condition_tridiagonal_definite(p, item(8), w.s[0..<3]),
+                          item(1) / item(8))
+    --  Indefinite: diagonal (1, 1), off-diagonal 2: D's second element
+    --  is 1 - 4, and the factorization stops there.
+    id := part(w.a, 0, 2)
+    ie := part(w.a, 2, 1)
+    dense.fill(id, item(1))
+    dense.fill(ie, item(2))
+    q: dense.symmetric_tridiagonal(item) = (diagonal: id, off_diagonal: ie)
+    mut indefinite := false
+    dense.factor_tridiagonal_definite(q) else begin
+        indefinite = true
+    end
+    failed = 35
+    return when not indefinite or dense.get(id, 1) <> item(-3)
+    failed = 36
+    return when dense.condition_tridiagonal_definite(q, item(3), w.s[0..<2]) <> item(0)
+    failed = 0
+end check_tridiagonal
+
+check: (item: type is math.floating, w: work(item)) -> (failed: i32) =
+    failed = check_lu(w, false)
+    if failed == 0 then
+        failed = check_lu(w, true)
+    end if
+    if failed == 0 then
+        failed = check_tridiagonal(w)
+    end if
+end check
+
+public main: () -> (code: i32) =
+    code = 42
+    wide: work(f64) = (a: wide_a[0..<16], f: wide_f[0..<16], b: wide_b[0..<16],
+                       s: wide_s[0..<64])
+    failed_wide := check(wide)
+    if failed_wide <> 0 then
+        code = failed_wide
+        return
+    end if
+    narrow: work(f32) = (a: narrow_a[0..<16], f: narrow_f[0..<16],
+                         b: narrow_b[0..<16], s: narrow_s[0..<64])
+    failed_narrow := check(narrow)
+    if failed_narrow <> 0 then
+        code = failed_narrow + 50
+    end if
+end main

@@ -43,7 +43,7 @@ public symmetric_norm: (item: type is math.floating, a: dense.matrix(item),
     value = item(0)
     if which == max_norm then
         for j in 0..<n do
-            first := if part == dense.upper then 0 else j end if
+            first: usize = if part == dense.upper then 0 else j end if
             last := if part == dense.upper then j + 1 else n end if
             for i in first..<last do
                 here := math.abs(dense.element(a, i, j))
@@ -57,7 +57,7 @@ public symmetric_norm: (item: type is math.floating, a: dense.matrix(item),
         --  sum of squares by core/dense's safely scaled norm_two.
         mut off := item(0)
         for j in 0..<n do
-            first := if part == dense.upper then 0 else j + 1 end if
+            first: usize = if part == dense.upper then 0 else j + 1 end if
             count := if part == dense.upper then j else n - j - 1 end if
             if count > 0 then
                 off = math.hypot(off, dense.norm_two(dense.segment(dense.column(a, j),
