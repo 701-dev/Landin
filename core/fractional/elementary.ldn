@@ -1,0 +1,390 @@
+--  The square root, the reciprocal and the elementary functions.  The
+--  square root and the reciprocal are exact integer operations, rounded
+--  once.  The others reduce their argument exactly, sum a series in
+--  fractions of 2^32 (wide.ldn), and round once to the format, and q15
+--  and q31 share them: a q15 argument is widened to a q31's exactly.
+
+sqrt_q15: (x: q15) -> (result: q15) =
+    r := i16(x)
+    if r <= 0 then
+        result = q15(0)
+    else
+        (root: root, up: up) := square_root_u32(u32(r) << 15)
+        result = q15(i16(if up and root < 0x7fff then root + 1 else root end if))
+    end if
+end sqrt_q15
+
+sqrt_q31: (x: q31) -> (result: q31) =
+    r := i32(x)
+    if r <= 0 then
+        result = q31(0)
+    else
+        (root: root, up: up) := square_root_u64(u64(r) << 31)
+        result = q31(i32(if up and root < 0x7fffffff then root + 1 else root end if))
+    end if
+end sqrt_q31
+
+--  1 / x for x = ±a / 2^bits: with a of `length` bits, it is
+--  f · 2^(bits - length + 1) with f = 2^(length - 1) / a in (1/2, 1],
+--  whose units are 2^(bits + length - 1) / a, rounded; an f of 1 is
+--  written as 1/2 at the next power.
+reciprocal_q15: (x: q15) -> (fraction: q15, power: i32) =
+    r := i32(i16(x))
+    if r == 0 then
+        fraction = q15(0x7fff)
+        power = 17
+    else
+        negative := r < 0
+        a := u32(if negative then -r else r end if)
+        length := u32(bit_length(u64(a)))
+        mut m: u32 = rounded_quotient_u32(u32(1) << (14 + length), a, negative)
+        mut p: i32 = 16 - i32(length)
+        if m == 0x8000 then
+            m = 0x4000
+            p = p + 1
+        end if
+        fraction = q15(if negative then -i16(m) else i16(m) end if)
+        power = p
+    end if
+end reciprocal_q15
+
+reciprocal_q31: (x: q31) -> (fraction: q31, power: i32) =
+    r := i64(i32(x))
+    if r == 0 then
+        fraction = q31(0x7fffffff)
+        power = 33
+    else
+        negative := r < 0
+        a := magnitude(r)
+        length := bit_length(a)
+        mut m: u64 = rounded_quotient(u64(1) << (30 + length), a, negative)
+        mut p: i32 = 32 - i32(length)
+        if m == 0x80000000 then
+            m = 0x40000000
+            p = p + 1
+        end if
+        fraction = q31(if negative then -i32(m) else i32(m) end if)
+        power = p
+    end if
+end reciprocal_q31
+
+--  sin(πt/4) for t a fraction of 2^32, by its Taylor series to the term
+--  in t^11, which leaves less than 2^-36.
+sine_series: (t: u32) -> (result: u32) =
+    result = high(t, sine_sum(t))
+end sine_series
+
+--  sin(πt/4) / t, the sum the sine's series multiplies by t.
+sine_sum: (t: u32) -> (result: u32) =
+    z := high(t, t)
+    mut sum: u32 = sine_terms[5]
+    mut k: usize = 5
+    while k > 0 do
+        k = k - 1
+        sum = sine_terms[k] - high(z, sum)
+    end while
+    result = sum
+end sine_sum
+
+--  1 - cos(πt/4), by its series to the term in t^10, which leaves less
+--  than 2^-32.
+cosine_series: (t: u32) -> (result: u32) =
+    z := high(t, t)
+    mut sum: u32 = cosine_terms[4]
+    mut k: usize = 4
+    while k > 0 do
+        k = k - 1
+        sum = cosine_terms[k] - high(z, sum)
+    end while
+    result = high(z, sum)
+end cosine_series
+
+--  The magnitude of an i32 as a u32, -2^31 included.
+magnitude_u32: (v: i32) -> (result: u32) =
+    result = if v < 0 then u32(-(v + 1)) + 1 else u32(v) end if
+end magnitude_u32
+
+--  The sine of `angle` half-turns, a fraction of 2^31, in units of
+--  `bits`: its magnitude brought to [0, 1/2] by sin(π - θ) = sin θ, and
+--  past a quarter-turn taken as the cosine of what is left.
+sine_units: (angle: i32, bits: u32) -> (result: i32) =
+    negative := angle < 0
+    mut y: u32 = magnitude_u32(angle)
+    if y > 0x40000000 then
+        y = 0x80000000 - y
+    end if
+    drop := 32 - bits
+    largest := (u32(1) << bits) - 1
+    mut m: u32 = 0
+    if y < 0x20000000 then
+        m = rounded_u32(sine_series(y << 3), drop)
+    elsif y == 0x20000000 then
+        m = rounded_u32(sqrt_half, drop)
+    else
+        m = (u32(1) << bits) - rounded_u32(cosine_series((0x40000000 - y) << 3), drop)
+    end if
+    --  -1 is in the range and 1 is not.
+    if negative then
+        result = if m == 0 then 0 else -i32(m - 1) - 1 end if
+    else
+        result = i32(if m > largest then largest else m end if)
+    end if
+end sine_units
+
+--  The cosine is the sine a quarter-turn on, which wraps at a half-turn.
+cosine_units: (angle: i32, bits: u32) -> (result: i32) =
+    result = sine_units(angle +% 0x40000000, bits)
+end cosine_units
+
+sin_q15: (x: q15) -> (result: q15) =
+    result = q15(i16(sine_units(i32(i16(x)) << 16, 15)))
+end sin_q15
+
+sin_q31: (x: q31) -> (result: q31) =
+    result = q31(sine_units(i32(x), 31))
+end sin_q31
+
+cos_q15: (x: q15) -> (result: q15) =
+    result = q15(i16(cosine_units(i32(i16(x)) << 16, 15)))
+end cos_q15
+
+cos_q31: (x: q31) -> (result: q31) =
+    result = q31(cosine_units(i32(x), 31))
+end cos_q31
+
+--  The tangent has a half-turn's period, so |angle| past a half-turn is
+--  the negated tangent of what is left; from a quarter-turn it is an end
+--  of the range, and below one the sine over the cosine.
+tangent_units: (angle: i32, bits: u32) -> (result: i32) =
+    mut negative: bool = angle < 0
+    mut y: u32 = magnitude_u32(angle)
+    if y > 0x40000000 then
+        y = 0x80000000 - y
+        negative = not negative
+    end if
+    if y >= 0x20000000 then
+        result = if negative then -i32((u32(1) << bits) - 1) - 1 else i32((u32(1) << bits) - 1) end if
+    else
+        --  t · sum / 2^64 over c / 2^32, at twice the result's units: the
+        --  sine's last product is exact here and divides once.
+        t := y << 3
+        c := 0x100000000 - u64(cosine_series(t))
+        twice := ((u64(t) *% u64(sine_sum(t))) >> u64(31 - bits)) / c
+        mut m: u32 = u32((twice + 1) >> 1)
+        if m > (u32(1) << bits) - 1 then
+            m = (u32(1) << bits) - 1
+        end if
+        result = if negative then -i32(m) else i32(m) end if
+    end if
+end tangent_units
+
+tan_q15: (x: q15) -> (result: q15) =
+    result = q15(i16(tangent_units(i32(i16(x)) << 16, 15)))
+end tan_q15
+
+tan_q31: (x: q31) -> (result: q31) =
+    result = q31(tangent_units(i32(x), 31))
+end tan_q31
+
+--  The angle of (x, y) in half-turns, in units of `bits`, a half-turn
+--  wrapped to -1.  With s the smaller of |x| and |y| and l the larger,
+--  atan(s / l) is atan(k / 8) + atan(t), k the nearest eighth to s / l
+--  and t = (8s - kl) / (8l + ks), exact in integers until its one
+--  division, and |t| <= 1/16, whose series to the term in t^7 leaves
+--  less than 2^-39.
+angle_units: (y: i64, x: i64, bits: u32) -> (result: i32) =
+    if x == 0 and y == 0 then
+        result = 0
+        return
+    end if
+    ay := magnitude(y)
+    ax := magnitude(x)
+    steep := ay > ax
+    small := if steep then ax else ay end if
+    large := if steep then ay else ax end if
+    target := small << 4
+    mut k: u64 = 0
+    mut edge: u64 = large
+    while k < 8 and target >= edge do
+        k = k + 1
+        edge = edge + (large << 1)
+    end while
+    eighths := small << 3
+    kl := k *% large
+    above := eighths >= kl
+    difference := if above then eighths - kl else kl - eighths end if
+    t := u32((difference << 32) / ((large << 3) + k *% small))
+    z := high(t, t)
+    mut sum: u32 = odd_terms[2]
+    sum = odd_terms[1] - high(z, sum)
+    sum = odd_terms[0] - high(z, sum)
+    arctangent := t - high(t, high(z, sum))
+    radians := if above then arctangent_eighths[usize(k)] + arctangent
+               else arctangent_eighths[usize(k)] - arctangent end if
+    mut h: i64 = i64(high(radians, one_over_pi))
+    if steep then
+        h = 0x80000000 - h
+    end if
+    if x < 0 then
+        h = 0x100000000 - h
+    end if
+    if y < 0 then
+        h = -h
+    end if
+    drop := i64(32 - bits)
+    units := (h + (i64(1) << (drop - 1))) >> drop
+    one := i64(1) << i64(bits)
+    result = i32(if units >= one then units - 2 * one else units end if)
+end angle_units
+
+atan2_q15: (y: q15, x: q15) -> (result: q15) =
+    result = q15(i16(angle_units(i64(i16(y)), i64(i16(x)), 15)))
+end atan2_q15
+
+atan2_q31: (y: q31, x: q31) -> (result: q31) =
+    result = q31(angle_units(i64(i32(y)), i64(i32(x)), 31))
+end atan2_q31
+
+atan_q15: (x: q15) -> (result: q15) =
+    result = q15(i16(angle_units(i64(i16(x)), 0x8000, 15)))
+end atan_q15
+
+atan_q31: (x: q31) -> (result: q31) =
+    result = q31(angle_units(i64(i32(x)), 0x80000000, 31))
+end atan_q31
+
+--  e^x for x = r / 2^31: x = n ln 2 + w with n the integer nearest
+--  x / ln 2, so |w| <= 0.35, and e^w = 1 + w + w^2 Q(w), Q's series to
+--  the term in w^7, which leaves less than 2^-36.  The result is
+--  e^w · 2^n, its fraction brought to [1/2, 1).
+exponential_units: (r: i32, bits: u32) -> (fraction: i32, power: i32) =
+    --  ln 2 / 2 as a fraction of 2^31.
+    n: i64 = if r > 744261118 then 1 elsif r < -744261118 then -1 else 0 end if
+    w := (i64(r) << 1) - n *% i64(ln_2)
+    negative := w < 0
+    wm := u32(if negative then -w else w end if)
+    mut sum: u32 = exponential_terms[7]
+    mut k: usize = 7
+    while k > 0 do
+        k = k - 1
+        sum = if negative then exponential_terms[k] - high(wm, sum)
+              else exponential_terms[k] + high(wm, sum) end if
+    end while
+    square := high(high(wm, wm), sum)
+    mut p: i32 = i32(n)
+    mut units: u64 = 0
+    if negative then
+        units = rounded_u64(0x100000000 - u64(wm - square), u64(32 - bits))
+    else
+        units = rounded_u64(0x100000000 + u64(wm) + u64(square), u64(33 - bits))
+        p = p + 1
+    end if
+    if units == u64(1) << u64(bits) then
+        units = units >> 1
+        p = p + 1
+    end if
+    fraction = i32(units)
+    power = p
+end exponential_units
+
+exp_q15: (x: q15) -> (fraction: q15, power: i32) =
+    (fraction: units, power: p) := exponential_units(i32(i16(x)) << 16, 15)
+    fraction = q15(i16(units))
+    power = p
+end exp_q15
+
+exp_q31: (x: q31) -> (fraction: q31, power: i32) =
+    (fraction: units, power: p) := exponential_units(i32(x), 31)
+    fraction = q31(units)
+    power = p
+end exp_q31
+
+--  A negative value's magnitude `m` times 2^-point, as a fraction of
+--  `bits` and a power: the fraction's magnitude in [1/2, 1).
+negative_units: (m: u64, point: i64, bits: u32) -> (fraction: i32, power: i32) =
+    length := bit_length(m)
+    mut units: u64 = rounded_u64(m, length - u64(bits))
+    mut p: i64 = i64(length) - point
+    if units == u64(1) << u64(bits) then
+        units = units >> 1
+        p = p + 1
+    end if
+    fraction = -i32(units)
+    power = i32(p)
+end negative_units
+
+--  ln x for x = r / 2^31 > 0: x = m · 2^-e with m in [1/√2, √2), and
+--  ln m = 2 atanh(s) = 2s (1 + s^2/3 + s^4/5 + ...) with
+--  s = (m - 1) / (m + 1), |s| <= 0.172, by the series to the term in
+--  s^12, which leaves less than 2^-36 of it.  s is divided out to 58
+--  bits whatever its size, so a logarithm near zero keeps its relative
+--  precision; past it, ln x = ln m - e ln 2 is summed in fractions of
+--  2^40.
+logarithm_units: (r: i32, bits: u32) -> (fraction: i32, power: i32) =
+    if r <= 0 then
+        fraction = -i32((u32(1) << bits) - 1) - 1
+        power = if bits == 15 then 5 else 6 end if
+        return
+    end if
+    length := u32(bit_length(u64(r)))
+    mut big: u32 = u32(r) << (31 - length)
+    mut e: i64 = i64(31 - length)
+    --  2^30.5, rounded up: below it m < 1/√2.
+    if big < 1518500250 then
+        big = big << 1
+        e = e + 1
+    end if
+    above := big >= 0x80000000
+    difference := if above then big - 0x80000000 else 0x80000000 - big end if
+    total := u64(big) + 0x80000000
+    mut magnitude_log: u64 = 0
+    mut point: i64 = 0
+    if difference <> 0 then
+        --  s = q · 2^-scale, divided out in two steps to at least 58 bits.
+        first_shift := 63 - bit_length(u64(difference))
+        numerator := u64(difference) << first_shift
+        first := numerator / total
+        --  A q15 needs no more than the first division's 29 bits.
+        second: u64 = if bits == 15 then 0
+                      else ((numerator - first *% total) << 29) / total end if
+        q := (first << 29) | second
+        scale := first_shift + 29
+        s := u32(q >> (scale - 32))
+        z := high(s, s)
+        mut sum: u32 = odd_terms[4]
+        mut k: usize = 4
+        while k > 0 do
+            k = k - 1
+            sum = odd_terms[k] + high(z, sum)
+        end while
+        series := u64(high(z, sum))
+        magnitude_log = q + (q >> 32) *% series + (((q & 0xffffffff) *% series) >> 32)
+        point = i64(scale) - 1
+    end if
+    if e == 0 then
+        (fraction: f, power: p) := negative_units(magnitude_log, point, bits)
+        fraction = f
+        power = p
+    else
+        --  ln m - e ln 2 in fractions of 2^40.
+        lm: i64 = if difference == 0 then 0
+                  else i64(rounded_u64(magnitude_log, u64(point - 40))) end if
+        signed := if above then lm else -lm end if
+        sum40 := signed - e *% 0xb17217f7d2
+        (fraction: f, power: p) := negative_units(magnitude(sum40), 40, bits)
+        fraction = f
+        power = p
+    end if
+end logarithm_units
+
+log_q15: (x: q15) -> (fraction: q15, power: i32) =
+    (fraction: units, power: p) := logarithm_units(i32(i16(x)) << 16, 15)
+    fraction = q15(i16(units))
+    power = p
+end log_q15
+
+log_q31: (x: q31) -> (fraction: q31, power: i32) =
+    (fraction: units, power: p) := logarithm_units(i32(x), 31)
+    fraction = q31(units)
+    power = p
+end log_q31

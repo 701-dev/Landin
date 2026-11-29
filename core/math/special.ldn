@@ -1,8 +1,9 @@
 --  The error and gamma functions.  erf, erfc and log_gamma are msun's
---  s_erf.c, s_erff.c, e_lgamma_r.c and e_lgammaf_r.c, with the sine and
---  cosine kernels of k_sin.c, k_cos.c, k_sinf.c and k_cosf.c for
---  log_gamma's sin(πx), under Sun's notice in math.ldn.  gamma is this
---  module's own: msun's tgamma is under another licence.
+--  s_erf.c, s_erff.c and e_lgamma_r.c, with the sine and cosine kernels
+--  of k_sin.c and k_cos.c for log_gamma's sin(πx), under Sun's notice in
+--  math.ldn.  gamma, and log_gamma between -24 and -1, are this module's
+--  own: msun's tgamma is under another licence.  log_gamma at f32 is the
+--  f64 routine rounded once.
 
 --  For erf and erfc (s_erf.c): on [0, 0.84375] erf(x) = x + x*P/Q in x^2;
 --  on [0.84375, 1.25] erf(1+s) = erx + P1(s)/Q1(s), erx = 0.84506291151
@@ -102,8 +103,8 @@ erff_sb3: f32 = -0x1.8617d8p-1
 --  [1.5, 2.5]-ish intervals: near the minimum ymin = 1.4616... lgamma(x)
 --  = tf + z^2*poly(z), z = x - ymin; on [2, 3] lgamma(2+s) = 0.5*s +
 --  s*P(s)/Q(s); for x >= 8 Stirling's series, lgamma(x) ~ (x-0.5)*(log(x)
---  - 1) + w(1/x); and for x < 0 the reflection lgamma(x) = log(π/|x
---  sin(πx)|) - lgamma(-x).
+--  - 1) + w(1/x); and for -1 < x < 0 and x <= -24 the reflection
+--  lgamma(x) = log(π/|x sin(πx)|) - lgamma(-x).
 lgamma_a0: f64 = 0x1.3c467e37db0c8p-4
 lgamma_a1: f64 = 0x1.4a34cc4a60fadp-2
 lgamma_a2: f64 = 0x1.13e001a5562a7p-4
@@ -166,39 +167,123 @@ lgamma_w4: f64 = -0x1.380cb8c0fe741p-11
 lgamma_w5: f64 = 0x1.b67ba4cdad5d1p-11
 lgamma_w6: f64 = -0x1.ab89d0b9e43e4p-10
 
-lgammaf_pi: f32 = 0x1.921fb6p1
-lgammaf_a0: f32 = 0x1.3c467ep-4
-lgammaf_a1: f32 = 0x1.4a34d2p-2
-lgammaf_a2: f32 = 0x1.13dcp-4
-lgammaf_a3: f32 = 0x1.52289ep-6
-lgammaf_a4: f32 = 0x1.c99f36p-8
-lgammaf_a5: f32 = 0x1.0ddb48p-8
-lgammaf_tc: f32 = 0x1.762d86p0
-lgammaf_tf: f32 = -0x1.f19b9cp-4
-lgammaf_t0: f32 = -0x1.02a96ep-35
-lgammaf_t1: f32 = -0x1.95577p-26
-lgammaf_t2: f32 = 0x1.ef72dp-2
-lgammaf_t3: f32 = -0x1.2e41aep-3
-lgammaf_t4: f32 = 0x1.089b62p-4
-lgammaf_t5: f32 = -0x1.0d1108p-5
-lgammaf_t6: f32 = 0x1.3188f4p-6
-lgammaf_t7: f32 = -0x1.4424a2p-7
-lgammaf_u0: f32 = -0x1.3c467ep-4
-lgammaf_u1: f32 = 0x1.793c8p-1
-lgammaf_u2: f32 = 0x1.fb8b6cp-2
-lgammaf_v1: f32 = 0x1.1c0db6p0
-lgammaf_v2: f32 = 0x1.af4e1p-3
-lgammaf_v3: f32 = -0x1.517ee2p-7
-lgammaf_s0: f32 = -0x1.3c467ep-4
-lgammaf_s1: f32 = 0x1.147794p-2
-lgammaf_s2: f32 = 0x1.248f12p-3
-lgammaf_s3: f32 = 0x1.87373p-7
-lgammaf_r1: f32 = 0x1.5bfb18p-1
-lgammaf_r2: f32 = 0x1.db6066p-4
-lgammaf_r3: f32 = 0x1.ec672cp-9
-lgammaf_w0: f32 = 0x1.acfe3ap-2
-lgammaf_w1: f32 = 0x1.55553ep-4
-lgammaf_w2: f32 = -0x1.69ed8cp-9
+--  log|Γ(x)| for -24 < x < -1 is this module's own, not msun's, whose
+--  reflection subtracts two nearly equal logarithms near each zero of
+--  log|Γ(x)| below -2.  With x in (-n, -n+1), t = x + n + 1 in (1, 2) and
+--  P = x(x+1)...(x+n), log|Γ(x)| = log Γ(t) - log|P|: t and each factor
+--  are exact, P is kept as a pair, and neither term is much larger than
+--  the result unless the result is near zero, so that away from the
+--  zeros the error is msun's log Γ(t) and log's, within 2 ulp.  Within
+--  each zero x0's window, where |log|Γ(x)|| < 1/16, d = x - x0 and the
+--  nearest pole p, u = d/(x0 - p):
+--
+--      log|Γ(x)| = ψ(x0) d + Σ_{k>=2} c_k d^k + (u - log(1 + u)),
+--
+--  where c_k are the Taylor coefficients of log|Γ(x)| + log|1 + d/(x0 -
+--  p)| at x0, whose next pole is at least 1 away, so that a few suffice,
+--  and u - log(1 + u) = u^2/(2 + u) - 2s^3(1/3 + s^2/5 + ...), s = u/(2 +
+--  u).  The tables hold, for n from 3 to 18, the zero near -n and then the
+--  one near -n + 1: x0 as a pair, x0 - p, ψ(x0), the window's radius, and
+--  the index of the first of the zero's coefficients c_2, c_3, ... in
+--  `lgamma_zero_terms`, enough that the rest is below 2^-62.  Below -18
+--  each zero lies within an ulp of its pole, and no input is near one.
+--  They were computed with mpmath at 320 bits.  Below -24 msun's
+--  reflection is within 3 ulp: the result is then larger than its terms'
+--  rounding.
+lgamma_shift_bound: f64 = -24.0
+lgamma_atanh: [8]f64 = [
+    0x1.5555555555555p-2, 0x1.999999999999ap-3, 0x1.2492492492492p-3,
+    0x1.c71c71c71c71cp-4, 0x1.745d1745d1746p-4, 0x1.3b13b13b13b14p-4,
+    0x1.1111111111111p-4, 0x1.e1e1e1e1e1e1ep-5]
+lgamma_zero_high: [32]f64 = [
+    -0x1.5fb410a1bd901p+1, -0x1.3a7fc9600f86cp+1, -0x1.fa471547c2fe5p+1,
+    -0x1.9260dbc9e59afp+1, -0x1.3f7577a6eeafdp+2, -0x1.0284e78599581p+2,
+    -0x1.7fe92f591f40dp+2, -0x1.4086a57f0b6d9p+2, -0x1.bffcbf76b86f0p+2,
+    -0x1.8016b25897c8dp+2, -0x1.ffff97f8159cfp+2, -0x1.c0033fdedfe1fp+2,
+    -0x1.1ffffa3884bd0p+3, -0x1.000034028b3f9p+3, -0x1.3fffff6c0d7c0p+3,
+    -0x1.200005c7768fbp+3, -0x1.5ffffff28cdd4p+3, -0x1.40000093f2777p+3,
+    -0x1.7ffffffee1127p+3, -0x1.6000000d7322ap+3, -0x1.9fffffffe9edcp+3,
+    -0x1.800000011eed9p+3, -0x1.bffffffffe6c7p+3, -0x1.a000000016124p+3,
+    -0x1.dfffffffffe52p+3, -0x1.c000000001939p+3, -0x1.fffffffffffe5p+3,
+    -0x1.e0000000001aep+3, -0x1.0ffffffffffffp+4, -0x1.000000000000dp+4,
+    -0x1.2000000000000p+4, -0x1.1000000000001p+4]
+lgamma_zero_low: [32]f64 = [
+    0x1.a19a96d2e6f85p-54, -0x1.55f64f98af8d0p-55, -0x1.70d4561291237p-56,
+    -0x1.f717cd335a7b3p-53, 0x1.5de5eab7f12cfp-53, 0x1.e78c1e9e43cfep-53,
+    -0x1.7dd4ed62cbd32p-52, -0x1.95262b72ca9cap-55, 0x1.853b29347b806p-57,
+    0x1.27e0f49a4ba72p-54, -0x1.e54f415a91586p-55, 0x1.20bb7d2324678p-52,
+    -0x1.ff90c9d2ae925p-53, -0x1.f60cb3cec1cedp-52, 0x1.197cea8c42d7dp-51,
+    -0x1.b5b610ffb70d4p-54, 0x1.c9924a65aa486p-53, -0x1.927b45d95e154p-52,
+    -0x1.ce1f7906b30f5p-54, -0x1.8aecb2d37ff52p-51, 0x1.84f40342d001cp-51,
+    0x1.19d5307e1fb5ep-53, 0x1.d2a30f3dae0fbp-51, -0x1.84e03341ee8ddp-51,
+    0x1.fcf9ccfd8867ep-51, -0x1.d2a2f4a73af63p-51, -0x1.80c18cc43ea26p-53,
+    -0x1.fcf9ccde87210p-51, -0x1.ab4e23f3d49f1p-51, -0x1.cfe7ce6768509p-50,
+    0x1.6827863b97d9ap-53, 0x1.ab4e23f3d4bbcp-51]
+lgamma_zero_pole: [32]f64 = [
+    0x1.025f7af2137fap-2, -0x1.d3fe4b007c361p-2, 0x1.6e3aae0f406bdp-5,
+    -0x1.260dbc9e59af8p-3, 0x1.1510b222a0657p-7, -0x1.4273c2ccac062p-5,
+    0x1.6d0a6e0bf2a09p-10, -0x1.0d4afe16db219p-7, 0x1.a044a3c880185p-13,
+    -0x1.6b25897c8ced8p-10, 0x1.a01fa98c3c356p-16, -0x1.9fef6ff0f5be9p-13,
+    0x1.71ded0bf801bdp-19, -0x1.a01459fc9f60dp-16, 0x1.27e50808cbe75p-22,
+    -0x1.71dda3ec36b6cp-19, 0x1.ae64583932495p-26, -0x1.27e4eee649ed1p-22,
+    0x1.1eed8f18f0438p-29, -0x1.ae6454c576597p-26, 0x1.6124613d00d0bp-33,
+    -0x1.1eed8ee62acf8p-29, 0x1.93974a8c3cf6cp-37, -0x1.612461380cd08p-33,
+    0x1.ae7f3e733f622p-41, -0x1.93974a8bd29cfp-37, 0x1.ae7f3e733bc16p-45,
+    -0x1.ae7f3e7337a1dp-41, 0x1.952c77030ad84p-49, -0x1.ae7f3e733b428p-45,
+    0x1.6827863b97d9ap-53, -0x1.952c77030ad11p-49]
+lgamma_zero_slope: [32]f64 = [
+    -0x1.ea12da904b18cp+0, 0x1.83fe966af535fp+0, -0x1.4b99d966c5647p+4,
+    0x1.f20a65f2fac55p+2, -0x1.d224a3ef9e41fp+6, 0x1.aca5cf4921642p+4,
+    -0x1.661f6a43a5e12p+9, 0x1.ed72e0829ae02p+6, -0x1.3abf7a5cea91bp+12,
+    0x1.69de49e3af2aap+9, -0x1.3af76fe4c2fabp+15, 0x1.3b407aa387bd1p+12,
+    -0x1.625edfc63db2fp+18, 0x1.3b088fed67718p+15, -0x1.baf7da5f3795dp+21,
+    0x1.6261203919440p+18, -0x1.308a7d8eadb7cp+25, 0x1.baf825a0c63b2p+21,
+    -0x1.c8cfbfaf2b0c8p+28, 0x1.308a827152450p+25, -0x1.7328cbfacb4e5p+32,
+    0x1.c8cfc050d4f38p+28, -0x1.44c3b27faa6bcp+36, 0x1.7328cc0534b1bp+32,
+    -0x1.30777757fa84ap+40, 0x1.44c3b28055944p+36, -0x1.30777757ffa65p+44,
+    0x1.30777758057b6p+40, -0x1.437eeecd7ffa4p+48, 0x1.307777580059bp+44,
+    -0x1.6beecca72fffap+52, 0x1.437eeecd8005cp+48]
+lgamma_zero_radius: [32]f64 = [
+    0x1.485d8693668e9p-5, 0x1.8fb60aff54c8bp-5, 0x1.9a2c3db5015dfp-9,
+    0x1.0e52cac7cb37ep-7, 0x1.22709fe43d3d0p-11, 0x1.3a906039075b0p-9,
+    0x1.79bdadf82ee6ep-14, 0x1.11dd234144a73p-11, 0x1.adbc212657ce1p-17,
+    0x1.75b4a40107da9p-14, 0x1.ad6d51086e982p-20, 0x1.ad069db4bc4bap-17,
+    0x1.7dad0b5436559p-23, 0x1.ad553866c21a8p-20, 0x1.315656af05310p-26,
+    0x1.7daa8a7545ec2p-23, 0x1.bc205ad1c775cp-30, 0x1.315621231ab24p-26,
+    0x1.28158fa3b486ap-33, 0x1.bc2053771804fp-30, 0x1.6c694e160b55cp-37,
+    0x1.28158f378b12dp-33, 0x1.a07859382d7c2p-41, 0x1.6c694e0b7e047p-37,
+    0x1.bc3c1ae626569p-45, 0x1.a07859374aeb0p-41, 0x1.bc3c1ae61e9c0p-49,
+    0x1.bc3c1ae615d33p-45, 0x1.a21a73ab67a2dp-53, 0x1.bc3c1ae61d8dcp-49,
+    0x1.73a5bc2694fc1p-57, 0x1.a21a73ab67939p-53]
+lgamma_zero_first: [33]i32 = [
+    0, 12, 27, 33, 40, 44, 49, 52, 56, 58, 61,
+    62, 64, 65, 66, 67, 68, 69, 70, 70, 71, 71,
+    71, 71, 71, 71, 71, 71, 71, 71, 71, 71, 71]
+lgamma_zero_terms: [71]f64 = [
+    0x1.b8b1cf1e8c74ep+0, 0x1.4fc33cdbd6279p-1, 0x1.e47cea59adc77p-1,
+    0x1.99c2aa49d94f4p-1, 0x1.0140cf7d0379fp+0, 0x1.1108e0a3c7eecp+0,
+    0x1.4d5e9b9e56434p+0, 0x1.81f24acf763a5p+0, 0x1.d7b06d681511bp+0,
+    0x1.1c1920098c8dfp+1, 0x1.5e35b1d8df9c9p+1, 0x1.aef07edbd125bp+1,
+    0x1.3b74ee31a1fdep+1, -0x1.0a50d12c23126p+1, 0x1.7ee74076716e8p+1,
+    -0x1.0ebd1392dd9efp+2, 0x1.a23eb4686a100p+2, -0x1.486ee4f053ec1p+3,
+    0x1.08e29e5fa65b7p+4, -0x1.b1580a8e6351cp+4, 0x1.6730c4ae85d45p+5,
+    -0x1.2caa3f1211171p+6, 0x1.fb99fd690eeefp+6, -0x1.af77038c66618p+7,
+    0x1.70efd28d9740bp+8, -0x1.3d1630ccda966p+9, 0x1.11bda0481586ep+10,
+    0x1.8a28880247c1ap+0, 0x1.6ce6691c0062ep-4, 0x1.19d85f48d1bf5p-1,
+    0x1.79435ecd7b5e4p-4, 0x1.69cadac15a005p-2, 0x1.7899b238ac481p-4,
+    0x1.93e4c0d086d95p+0, -0x1.605a21c337bbdp-2, 0x1.4def50fffdb63p-1,
+    -0x1.595d723a2bceep-2, 0x1.01ab93fd91a9ep-1, -0x1.79002b7bd6e39p-2,
+    0x1.e74d521ac7d25p-2, 0x1.8deaecb1b44a5p+0, 0x1.a442703259639p-7,
+    0x1.1501ec1270324p-1, 0x1.1921ffc0358b1p-6, 0x1.8a4ef90ed8703p+0,
+    -0x1.7f6f92c4013e1p-4, 0x1.18afa07cacf20p-1, -0x1.4c0a16aaada81p-4,
+    0x1.667dcaaed7055p-2, 0x1.91725e8baa807p+0, -0x1.dc9f52b51b779p-11,
+    0x1.14ed176a3dc2ap-1, 0x1.8dfbffa392dafp+0, -0x1.7ccbf310a8157p-6,
+    0x1.14ffdd8c144b1p-1, -0x1.12f522e10f46fp-6, 0x1.940fa897d8224p+0,
+    -0x1.4a5b34efff42dp-9, 0x1.917481c282d03p+0, -0x1.c56dc7c2bca4bp-8,
+    0x1.14ed20caf47e4p-1, 0x1.960fc1151518dp+0, 0x1.940fe3821eb07p+0,
+    -0x1.bae799de1b571p-9, 0x1.97a44eb9b4e9dp+0, 0x1.960fc6d25f64cp+0,
+    0x1.98ebfd0a1e4ddp+0, 0x1.97a44f3c7d767p+0, 0x1.99facc65cf896p+0,
+    0x1.98ebfd14d45dfp+0, 0x1.99facc669f6cdp+0]
 
 sin_pi_s1: f64 = -0x1.5555555555549p-3
 sin_pi_s2: f64 = 0x1.111111110f8a6p-7
@@ -212,14 +297,6 @@ cos_pi_c3: f64 = 0x1.a01a019cb159p-16
 cos_pi_c4: f64 = -0x1.27e4f809c52adp-22
 cos_pi_c5: f64 = 0x1.1ee9ebdb4b1c4p-29
 cos_pi_c6: f64 = -0x1.8fae9be8838d4p-37
-sin_pif_s1: f64 = -0x1.5555554cbac77p-3
-sin_pif_s2: f64 = 0x1.11110896efbb2p-7
-sin_pif_s3: f64 = -0x1.a00f9e2cae774p-13
-sin_pif_s4: f64 = 0x1.6cd878c3b46a7p-19
-cos_pif_c0: f64 = -0x1.ffffffd0c5e81p-2
-cos_pif_c1: f64 = 0x1.55553e1053a42p-5
-cos_pif_c2: f64 = -0x1.6c087e80f1e27p-10
-cos_pif_c3: f64 = 0x1.99342e0ee5069p-16
 
 --  Γ(1.5 + t) on |t| <= 0.5: the f64 polynomial's constant term as a
 --  pair, then its other coefficients; then the f32 polynomial's.
@@ -571,53 +648,6 @@ sin_pi_kernel_cos_f64: (x: f64) -> (result: f64) =
     result = w + (((1.0 - w) - hz) + z * r)
 end sin_pi_kernel_cos_f64
 
-sin_pi_f32: (x: f32) -> (result: f32) =
-    mut y: f32 = -x
-    mut vz: f32 = y + 0x1.0p23
-    mut z: f32 = vz - 0x1.0p23
-    if z == y then
-        result = 0.0
-        return
-    end if
-    vz = y + 0x1.0p21
-    mut n: u32 = bits_f32(vz)
-    z = vz - 0x1.0p21
-    if z > y then
-        z = z - 0.25
-        n = n -% 1
-    end if
-    n = n & 7
-    y = y - z + f32(n) * 0.25
-    if n == 0 then
-        y = sin_pi_kernel_sin_f32(f64(lgammaf_pi * y))
-    elsif n <= 2 then
-        y = sin_pi_kernel_cos_f32(f64(lgammaf_pi * (0.5 - y)))
-    elsif n <= 4 then
-        y = sin_pi_kernel_sin_f32(f64(lgammaf_pi * (1.0 - y)))
-    elsif n <= 6 then
-        y = -sin_pi_kernel_cos_f32(f64(lgammaf_pi * (y - 1.5)))
-    else
-        y = sin_pi_kernel_sin_f32(f64(lgammaf_pi * (y - 2.0)))
-    end if
-    result = -y
-end sin_pi_f32
-
---  msun's k_sinf.c and k_cosf.c: f64 kernels with an f32 result.
-sin_pi_kernel_sin_f32: (x: f64) -> (result: f32) =
-    z := x * x
-    w := z * z
-    r := sin_pif_s3 + z * sin_pif_s4
-    s := z * x
-    result = f32((x + s * (sin_pif_s1 + z * sin_pif_s2)) + s * w * r)
-end sin_pi_kernel_sin_f32
-
-sin_pi_kernel_cos_f32: (x: f64) -> (result: f32) =
-    z := x * x
-    w := z * z
-    r := cos_pif_c2 + z * cos_pif_c3
-    result = f32(((1.0 + z * cos_pif_c0) + w * cos_pif_c1) + (w * z) * r)
-end sin_pi_kernel_cos_f32
-
 log_gamma_f64: (x: f64) -> (result: f64) =
     hx := high_word(x)
     lx := low_word(x)
@@ -636,23 +666,37 @@ log_gamma_f64: (x: f64) -> (result: f64) =
         result = -log_f64(abs_f64(x))
         return
     end if
-    mut a: f64 = x
-    mut nadj: f64 = 0.0
-    if negative then
-        if ix >= 0x43300000 then
-            --  |x| >= 2^52: a negative integer.
-            result = f64.infinity
-            return
-        end if
-        t := sin_pi_f64(x)
-        if t == 0.0 then
-            result = f64.infinity
-            return
-        end if
-        --  Γ(x)Γ(-x)(-x) = π/sin(πx).
-        nadj = log_f64(pi / abs_f64(t * x))
-        a = -x
+    if not negative then
+        result = log_gamma_above_f64(x)
+        return
     end if
+    if ix >= 0x43300000 then
+        --  |x| >= 2^52: a negative integer.
+        result = f64.infinity
+        return
+    end if
+    if x < -1.0 and x > lgamma_shift_bound then
+        if floor_f64(x) == x then
+            result = f64.infinity
+            return
+        end if
+        result = log_gamma_shifted_f64(x)
+        return
+    end if
+    t := sin_pi_f64(x)
+    if t == 0.0 then
+        result = f64.infinity
+        return
+    end if
+    --  Γ(x)Γ(-x)(-x) = π/sin(πx).
+    result = log_f64(pi / abs_f64(t * x)) - log_gamma_above_f64(-x)
+end log_gamma_f64
+
+--  msun's log|Γ(a)| for a >= 2^-56.
+log_gamma_above_f64: (a: f64) -> (result: f64) =
+    hx := high_word(a)
+    lx := low_word(a)
+    ix := hx & 0x7fffffff
     mut r: f64 = 0.0
     if ((ix -% 0x3ff00000) | lx) == 0 or ((ix -% 0x40000000) | lx) == 0 then
         --  lgamma(1) = lgamma(2) = 0.
@@ -740,120 +784,65 @@ log_gamma_f64: (x: f64) -> (result: f64) =
         --  2^56 <= a.
         r = a * (log_f64(a) - 1.0)
     end if
-    result = if negative then nadj - r else r end if
-end log_gamma_f64
+    result = r
+end log_gamma_above_f64
 
+--  log|Γ(x)| for -24 < x < -1, x not an integer.
+log_gamma_shifted_f64: (x: f64) -> (result: f64) =
+    whole := floor_f64(x)
+    n := i32(-whole)
+    if n >= 3 and n <= 18 then
+        mut i: usize = usize(2 * (n - 3))
+        last := i + 1
+        while i <= last do
+            d := x - lgamma_zero_high[i]
+            if abs_f64(d) <= lgamma_zero_radius[i] then
+                result = log_gamma_near_zero_f64(d, i)
+                return
+            end if
+            i = i + 1
+        end while
+    end if
+    --  x + n, then each factor down to x, all exact.
+    mut product: pair = (high: x - whole, low: 0.0)
+    mut k: f64 = 0.0
+    while k < -whole do
+        product = pair_multiply(product, (high: x + k, low: 0.0))
+        k = k + 1.0
+    end while
+    t := (x - whole) + 1.0
+    result = log_gamma_above_f64(t) - (log_f64(abs_f64(product.high)) + product.low / product.high)
+end log_gamma_shifted_f64
+
+--  log|Γ(x)| within zero i's window, given x - x0's high part, exact.
+log_gamma_near_zero_f64: (high: f64, i: usize) -> (result: f64) =
+    d := two_sum_f64(high, -lgamma_zero_low[i])
+    u := d.high / lgamma_zero_pole[i]
+    s := u / (2.0 + u)
+    s2 := s * s
+    mut q: f64 = lgamma_atanh[7]
+    mut k: usize = 7
+    while k > 0 do
+        k = k - 1
+        q = lgamma_atanh[k] + s2 * q
+    end while
+    --  u - log(1 + u).
+    pole := u * u / (2.0 + u) - 2.0 * s * s2 * q
+    first := usize(lgamma_zero_first[i])
+    mut j: usize = usize(lgamma_zero_first[i + 1])
+    mut p: f64 = 0.0
+    while j > first do
+        j = j - 1
+        p = lgamma_zero_terms[j] + d.high * p
+    end while
+    slope := lgamma_zero_slope[i]
+    result = slope * d.high + (slope * d.low + (d.high * d.high * p + pole))
+end log_gamma_near_zero_f64
+
+--  log_gamma_f64 rounded once: within its 3.3 ulp, an f32 result is
+--  correctly rounded but for a value within 2^-27 ulp of a midpoint.
 log_gamma_f32: (x: f32) -> (result: f32) =
-    hx := bits_f32(x)
-    ix := hx & 0x7fffffff
-    negative := hx >= 0x80000000
-    if ix >= 0x7f800000 then
-        result = x * x
-        return
-    end if
-    if ix < 0x32000000 then
-        --  |x| < 2^-27: -log|x|.
-        if ix == 0 then
-            result = f32.infinity
-            return
-        end if
-        result = -log_f32(abs_f32(x))
-        return
-    end if
-    mut a: f32 = x
-    mut nadj: f32 = 0.0
-    if negative then
-        if ix >= 0x4b000000 then
-            --  |x| >= 2^23: a negative integer.
-            result = f32.infinity
-            return
-        end if
-        t := sin_pi_f32(x)
-        if t == 0.0 then
-            result = f32.infinity
-            return
-        end if
-        nadj = log_f32(lgammaf_pi / abs_f32(t * x))
-        a = -x
-    end if
-    mut r: f32 = 0.0
-    if ix == 0x3f800000 or ix == 0x40000000 then
-        r = 0.0
-    elsif ix < 0x40000000 then
-        mut y: f32 = 0.0
-        mut i: i32 = 0
-        if ix <= 0x3f666666 then
-            r = -log_f32(a)
-            if ix >= 0x3f3b4a20 then
-                y = 1.0 - a
-                i = 0
-            elsif ix >= 0x3e6d3308 then
-                y = a - (lgammaf_tc - 1.0)
-                i = 1
-            else
-                y = a
-                i = 2
-            end if
-        else
-            r = 0.0
-            if ix >= 0x3fdda618 then
-                y = 2.0 - a
-                i = 0
-            elsif ix >= 0x3f9da620 then
-                y = a - lgammaf_tc
-                i = 1
-            else
-                y = a - 1.0
-                i = 2
-            end if
-        end if
-        if i == 0 then
-            z := y * y
-            p1 := lgammaf_a0 + z * (lgammaf_a2 + z * lgammaf_a4)
-            p2 := z * (lgammaf_a1 + z * (lgammaf_a3 + z * lgammaf_a5))
-            p := y * p1 + p2
-            r = r + (p - y / 2.0)
-        elsif i == 1 then
-            p := lgammaf_t0 + y * lgammaf_t1 + y * y * (lgammaf_t2 + y * (lgammaf_t3
-                                                                          + y * (lgammaf_t4 + y * (lgammaf_t5 + y * (lgammaf_t6 + y * lgammaf_t7)))))
-            r = r + (lgammaf_tf + p)
-        else
-            p1 := y * (lgammaf_u0 + y * (lgammaf_u1 + y * lgammaf_u2))
-            p2 := 1.0 + y * (lgammaf_v1 + y * (lgammaf_v2 + y * lgammaf_v3))
-            r = r + (p1 / p2 - y / 2.0)
-        end if
-    elsif ix < 0x41000000 then
-        --  2 <= a < 8.
-        i := trunc_f32(a)
-        y := a - i
-        p := y * (lgammaf_s0 + y * (lgammaf_s1 + y * (lgammaf_s2 + y * lgammaf_s3)))
-        q := 1.0 + y * (lgammaf_r1 + y * (lgammaf_r2 + y * lgammaf_r3))
-        r = y / 2.0 + p / q
-        if i >= 3.0 then
-            mut z: f32 = 1.0
-            mut k: f32 = i - 1.0
-            while k >= 2.0 do
-                z = z * (y + k)
-                k = k - 1.0
-            end while
-            r = r + log_f32(z)
-        end if
-    elsif ix < 0x4d000000 then
-        --  8 <= a < 2^27.
-        t := log_f32(a)
-        z := 1.0 / a
-        y := z * z
-        w := lgammaf_w0 + z * (lgammaf_w1 + y * lgammaf_w2)
-        r = (a - 0.5) * (t - 1.0) + w
-    elsif ix < 0x7c44af8e then
-        r = a * (log_f32(a) - 1.0)
-    else
-        --  From 0x1.895f1cp+121 up the logarithm of gamma is past f32's
-        --  largest float, which msun's product rounds to: overflow.
-        huge: f32 = 0x1.0p127
-        r = huge * huge
-    end if
-    result = if negative then nadj - r else r end if
+    result = from_f64_f32(log_gamma_f64(f64(x)))
 end log_gamma_f32
 
 --  The gamma function is not msun's, whose tgamma is under another

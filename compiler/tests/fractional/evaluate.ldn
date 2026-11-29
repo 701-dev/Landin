@@ -1,0 +1,216 @@
+--  The program scripts/fractional_oracle.py runs on the host: it reads
+--  records of three little-endian u64 from standard input, an operation's
+--  number and its two arguments, and writes for each two u64, the
+--  operation's result and the power of a scaled one.  A fraction is its
+--  integer in two's complement, and a float its bits.  The numbers are
+--  the list `OPERATIONS` in the script: q15's routines from 0, q31's from
+--  32.
+import core/fractional
+import core/io
+import hosted/blocking
+
+signed: (v: u64) -> (result: i64) =
+    result = if v < 0x8000000000000000 then i64(v) else -i64(~v) - 1 end if
+end signed
+
+unsigned: (v: i64) -> (result: u64) =
+    result = if v >= 0 then u64(v) else ~u64(-(v + 1)) end if
+end unsigned
+
+from_64: (bits: u64) -> (x: f64) =
+    view: ptr f64 = ptr(usize(addr bits))
+    x = view.val
+end from_64
+
+from_32: (bits: u64) -> (x: f32) =
+    narrow: u32 = u32(bits & 0xffffffff)
+    view: ptr f32 = ptr(usize(addr narrow))
+    x = view.val
+end from_32
+
+bits_64: (x: f64) -> (bits: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    bits = view.val
+end bits_64
+
+bits_32: (x: f32) -> (bits: u64) =
+    view: ptr u32 = ptr(usize(addr x))
+    bits = u64(view.val)
+end bits_32
+
+take: (record: []u8, index: usize) -> (value: u64) =
+    value = 0
+    for k in 0..<usize(8) do
+        value = value | (u64(record[index * 8 + k]) << u64(8 * k))
+    end for
+end take
+
+put: (into: []mut u8, at: usize, value: u64) -> none =
+    for k in 0..<usize(8) do
+        into[at + k] = u8((value >> u64(8 * k)) & 0xff)
+    end for
+end put
+
+h: (v: u64) -> (x: fractional.q15) =
+    x = fractional.q15(i16(signed(v)))
+end h
+
+w: (v: u64) -> (x: fractional.q31) =
+    x = fractional.q31(i32(signed(v)))
+end w
+
+of_h: (x: fractional.q15) -> (v: u64) =
+    v = unsigned(i64(i16(x)))
+end of_h
+
+of_w: (x: fractional.q31) -> (v: u64) =
+    v = unsigned(i64(i32(x)))
+end of_w
+
+apply_q15: (op: u64, a: u64, b: u64) -> (first: u64, second: u64) =
+    second = 0
+    first = 0
+    if op == 0 then
+        first = of_h(fractional.add(h(a), h(b)))
+    elsif op == 1 then
+        first = of_h(fractional.subtract(h(a), h(b)))
+    elsif op == 2 then
+        first = of_h(fractional.negate(h(a)))
+    elsif op == 3 then
+        first = of_h(fractional.abs(h(a)))
+    elsif op == 4 then
+        first = of_h(fractional.multiply(h(a), h(b)))
+    elsif op == 5 then
+        first = of_h(fractional.divide(h(a), h(b)))
+    elsif op == 6 then
+        first = of_h(fractional.shift(h(a), i32(signed(b))))
+    elsif op == 7 then
+        first = of_h(fractional.sqrt(h(a)))
+    elsif op == 8 then
+        got := fractional.reciprocal(h(a))
+        first = of_h(got.fraction)
+        second = unsigned(i64(got.power))
+    elsif op == 9 then
+        first = of_h(fractional.sin(h(a)))
+    elsif op == 10 then
+        first = of_h(fractional.cos(h(a)))
+    elsif op == 11 then
+        first = of_h(fractional.tan(h(a)))
+    elsif op == 12 then
+        first = of_h(fractional.atan(h(a)))
+    elsif op == 13 then
+        first = of_h(fractional.atan2(h(a), h(b)))
+    elsif op == 14 then
+        got := fractional.exp(h(a))
+        first = of_h(got.fraction)
+        second = unsigned(i64(got.power))
+    elsif op == 15 then
+        got := fractional.log(h(a))
+        first = of_h(got.fraction)
+        second = unsigned(i64(got.power))
+    elsif op == 16 then
+        first = of_h(fractional.from_f32(item: fractional.q15, x: from_32(a)))
+    elsif op == 17 then
+        first = of_h(fractional.from_f64(item: fractional.q15, x: from_64(a)))
+    elsif op == 18 then
+        first = bits_32(fractional.to_f32(h(a)))
+    elsif op == 19 then
+        first = bits_64(fractional.to_f64(h(a)))
+    elsif op == 20 then
+        first = of_h(fractional.narrow(w(a)))
+    elsif op == 21 then
+        first = of_w(fractional.widen(h(a)))
+    end if
+end apply_q15
+
+apply_q31: (op: u64, a: u64, b: u64) -> (first: u64, second: u64) =
+    second = 0
+    first = 0
+    if op == 0 then
+        first = of_w(fractional.add(w(a), w(b)))
+    elsif op == 1 then
+        first = of_w(fractional.subtract(w(a), w(b)))
+    elsif op == 2 then
+        first = of_w(fractional.negate(w(a)))
+    elsif op == 3 then
+        first = of_w(fractional.abs(w(a)))
+    elsif op == 4 then
+        first = of_w(fractional.multiply(w(a), w(b)))
+    elsif op == 5 then
+        first = of_w(fractional.divide(w(a), w(b)))
+    elsif op == 6 then
+        first = of_w(fractional.shift(w(a), i32(signed(b))))
+    elsif op == 7 then
+        first = of_w(fractional.sqrt(w(a)))
+    elsif op == 8 then
+        got := fractional.reciprocal(w(a))
+        first = of_w(got.fraction)
+        second = unsigned(i64(got.power))
+    elsif op == 9 then
+        first = of_w(fractional.sin(w(a)))
+    elsif op == 10 then
+        first = of_w(fractional.cos(w(a)))
+    elsif op == 11 then
+        first = of_w(fractional.tan(w(a)))
+    elsif op == 12 then
+        first = of_w(fractional.atan(w(a)))
+    elsif op == 13 then
+        first = of_w(fractional.atan2(w(a), w(b)))
+    elsif op == 14 then
+        got := fractional.exp(w(a))
+        first = of_w(got.fraction)
+        second = unsigned(i64(got.power))
+    elsif op == 15 then
+        got := fractional.log(w(a))
+        first = of_w(got.fraction)
+        second = unsigned(i64(got.power))
+    elsif op == 16 then
+        first = of_w(fractional.from_f32(item: fractional.q31, x: from_32(a)))
+    elsif op == 17 then
+        first = of_w(fractional.from_f64(item: fractional.q31, x: from_64(a)))
+    elsif op == 18 then
+        first = bits_32(fractional.to_f32(w(a)))
+    elsif op == 19 then
+        first = bits_64(fractional.to_f64(w(a)))
+    end if
+end apply_q31
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 2
+    mut buffer: [24576]u8 = zeroed
+    mut output: [16384]u8 = zeroed
+    mut held: usize = 0
+    loop do
+        got := io.read(host, io.input(host), buffer[held..<lenof buffer]) else begin return end
+        held = held + got
+        whole := held / 24
+        for r in 0..<whole do
+            record := buffer[r * 24..<r * 24 + 24]
+            op := take(record, 0)
+            a := take(record, 1)
+            b := take(record, 2)
+            mut first: u64 = 0
+            mut second: u64 = 0
+            if op >= 32 then
+                (first: f, second: s) := apply_q31(op - 32, a, b)
+                first = f
+                second = s
+            else
+                (first: f, second: s) := apply_q15(op, a, b)
+                first = f
+                second = s
+            end if
+            put(output, r * 16, first)
+            put(output, r * 16 + 8, second)
+        end for
+        io.write(host, io.out(host), output[0..<whole * 16]) else begin return end
+        rest := held - whole * 24
+        for k in 0..<rest do
+            buffer[k] = buffer[whole * 24 + k]
+        end for
+        held = rest
+        break when got == 0
+    end loop
+    code = 0
+end main

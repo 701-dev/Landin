@@ -69,7 +69,7 @@
     ".text": 297692,
     ".rodata": 45239,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 552,
     ".data": 128,
     ".bss": 152
    }
@@ -111,7 +111,7 @@
     ".text": 345384,
     ".rodata": 52755,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 648,
     ".data": 128,
     ".bss": 248
    }
@@ -193,7 +193,7 @@
     ".text": 297692,
     ".rodata": 45239,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 552,
     ".data": 128,
     ".bss": 152
    }
@@ -235,7 +235,7 @@
     ".text": 345384,
     ".rodata": 52755,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 648,
     ".data": 128,
     ".bss": 248
    }
@@ -317,7 +317,7 @@
     ".text": 297756,
     ".rodata": 45239,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 552,
     ".data": 128,
     ".bss": 152
    }
@@ -359,7 +359,7 @@
     ".text": 345568,
     ".rodata": 52755,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 648,
     ".data": 128,
     ".bss": 248
    }
@@ -689,7 +689,7 @@
     ".text": 70704,
     ".rodata": 32876,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 552,
     ".data": 128,
     ".bss": 152
    }
@@ -731,7 +731,7 @@
     ".text": 89292,
     ".rodata": 40267,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 648,
     ".data": 128,
     ".bss": 248
    }
@@ -1061,7 +1061,7 @@
     ".text": 68692,
     ".rodata": 31918,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 552,
     ".data": 128,
     ".bss": 152
    }
@@ -1103,7 +1103,7 @@
     ".text": 87832,
     ".rodata": 39091,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 648,
     ".data": 128,
     ".bss": 248
    }
@@ -1185,7 +1185,7 @@
     ".text": 302460,
     ".rodata": 45961,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 552,
     ".data": 128,
     ".bss": 152
    }
@@ -1227,7 +1227,7 @@
     ".text": 348592,
     ".rodata": 53215,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 648,
     ".data": 128,
     ".bss": 248
    }
@@ -1309,7 +1309,7 @@
     ".text": 302460,
     ".rodata": 45961,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 552,
     ".data": 128,
     ".bss": 152
    }
@@ -1351,7 +1351,7 @@
     ".text": 348592,
     ".rodata": 53215,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 648,
     ".data": 128,
     ".bss": 248
    }
@@ -1433,7 +1433,7 @@
     ".text": 302524,
     ".rodata": 45961,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 552,
     ".data": 128,
     ".bss": 152
    }
@@ -1475,7 +1475,7 @@
     ".text": 348776,
     ".rodata": 53215,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 648,
     ".data": 128,
     ".bss": 248
    }
@@ -1805,7 +1805,7 @@
     ".text": 72396,
     ".rodata": 33540,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 552,
     ".data": 128,
     ".bss": 152
    }
@@ -1847,7 +1847,7 @@
     ".text": 90436,
     ".rodata": 40719,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 648,
     ".data": 128,
     ".bss": 248
    }
@@ -2177,7 +2177,7 @@
     ".text": 70484,
     ".rodata": 32528,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 552,
     ".data": 128,
     ".bss": 152
    }
@@ -2219,7 +2219,7 @@
     ".text": 89240,
     ".rodata": 39489,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 648,
     ".data": 128,
     ".bss": 248
    }

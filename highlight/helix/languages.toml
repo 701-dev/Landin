@@ -16,4 +16,4 @@ args = ["lsp"]
 
 [[grammar]]
 name = "landin"
-source = { git = "https://github.com/701-dev/Landin", rev = "a4a4b244c17cf182dc04b09e80f68ba6a2189c3e", subpath = "highlight/tree-sitter" }
+source = { git = "https://github.com/701-dev/Landin", rev = "a502ec1082b4c58086121357c004280be6a7173e", subpath = "highlight/tree-sitter" }

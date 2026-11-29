@@ -1,0 +1,43 @@
+--  The fixed-point sine timing workload at q31, which the boards time
+--  against its q15 counterpart: the sine of each of 64 samples, an angle
+--  in half-turns, the samples drawn from one linear congruential
+--  generator, the same in both.  It has no soft-float counterpart, whose
+--  `math.sin` does not fit RV32's 32 KiB at `none`.  Every result is
+--  folded into a 32-bit FNV-1a hash left in `checksum` for a debugger to
+--  read after the run, and the status says whether it is the one the host
+--  computes.
+import core/fractional
+
+--- The hash of every result, which a debugger reads by its symbol.
+mut checksum: u32 = 0
+
+expected: u32 = 0x9558faa5
+
+--  The next sample in [-1, 1): the high 16 bits of a linear congruential
+--  generator, as a q15's integer.
+draw: (inout state: u32) -> (value: i32) =
+    state = state *% 1664525 +% 1013904223
+    value = i32(state >> 16) - 0x8000
+end draw
+
+--  FNV-1a, 32 bits: fold a word into the hash, low byte first.
+fold: (inout hash: u32, word: u32) -> none =
+    for k in 0..<u32(4) do
+        hash = (hash ^ ((word >> (8 * k)) & 0xff)) *% 16777619
+    end for
+end fold
+
+as_word: (x: fractional.q31) -> (word: u32) =
+    word = u32(i64(i32(x)) + 0x80000000)
+end as_word
+
+public main: () -> (code: i32) =
+    mut source: u32 = 0x2214
+    mut hash: u32 = 0x811c9dc5
+    for i in 0..<usize(64) do
+        x := fractional.q31(i32(draw(source) << 16))
+        fold(hash, as_word(fractional.sin(x)))
+    end for
+    checksum = hash
+    code = if hash == expected then 42 else 1 end if
+end main

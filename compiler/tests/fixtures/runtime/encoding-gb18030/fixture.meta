@@ -1,8 +1,0 @@
-class: runtime
-profiles: standard
-summary: core/encoding's gb18030 and GBK give every two-byte input, every four-byte sequence and every scalar the Encoding Standard's results, by digest, and the web-platform-tests' gb18030 decoder cases their text; firmware walks every Nth
-program: main.ldn
-root: ../../../../..
-status: 42
-targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
-constructs: 0600, 1140
