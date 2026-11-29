@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the cases of LAPACK's test of the LU factorization, dchkge, for core/dense's factor_lu, solve_lu and solve_lu_transposed, invert_lu and condition_lu over LAPACK's own test matrices at f64 and f32, laid out by columns and by rows, with hosted cases that cross the block: every dget01, dget02, dget03, dget04 and dget06 ratio below 20 and every singular matrix failing at its zero pivot
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

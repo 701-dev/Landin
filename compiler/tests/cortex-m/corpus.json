@@ -2849,6 +2849,26 @@
     "runtime/dense-lapack-generator": {
       "mode": "execute"
     },
+    "runtime/dense-lapack-lu": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchkge's checks of the LU factorization, its solves, inverse and condition estimate at both widths, with the LAPACK test-matrix generator and libgcc's soft double, is past the 32 KiB profile: 224,296 bytes of flash at size/auto, over by 191,528, and 22,184 bytes of RAM, over the 12 KiB by 9,896. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/dense-lapack-tridiagonal": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchkgt's checks of the general tridiagonal factorization, its solves and condition estimate at both widths, with the LAPACK test-matrix generator and libgcc's soft double, is past the 32 KiB profile: 194,808 bytes of flash at size/auto, over by 162,040. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/dense-lapack-tridiagonal-definite": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchkpt's checks of the definite tridiagonal factorization, its solve and condition number at both widths, with the LAPACK test-matrix generator and libgcc's soft double, is past the 32 KiB profile: 176,664 bytes of flash at size/auto, over by 143,896. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/dense-solve-small": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the small exact checks of the LU, triangular-inverse and tridiagonal routines at both widths, with libgcc's soft double, is past the 32 KiB profile: 134,628 bytes of flash at size/auto, over by 101,860. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
     "runtime/dense-views-and-norms": {
       "mode": "execute",
       "profile_limit": "selected-image",
