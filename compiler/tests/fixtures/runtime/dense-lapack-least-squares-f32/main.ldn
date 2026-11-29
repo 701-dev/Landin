@@ -5,17 +5,24 @@
 --  and the threshold 20.  The NOTICE beside this file carries LAPACK's
 --  licence.
 --
+--  This program solves with DGELS's runs at f32 with slamch's, 2^-24
+--  (results 1 and 2), and draws DGELSY's data without solving with it;
+--  runtime/dense-lapack-least-squares-f64 is the same text at f64, and
+--  runtime/dense-lapack-least-squares-rank-f32 and -f64 solve with
+--  DGELSY's.  They are four programs because one holding both widths and
+--  both drivers takes too long under the emulated lanes' time limit.
+--
 --  Kinds 1 to 3 are full rank, dqrt13's matrices at three scales, and
 --  kinds 4 to 6 rank-deficient, dqrt15's, of three quarters of full
 --  rank, at the same scales.  For the full-rank kinds ddrvls runs DGELS,
 --  DGELST and DGETSLS, each on a fresh dqrt13 matrix and fresh
 --  right-hand sides for every NB, and for DGETSLS every MB, with TRANS
---  'N' and 'T'; all three solve the one problem, and each runs here as
---  dense.solve_least_squares, TRANS 'T' as the transposed view of A.
---  dqrt16 checks the residual (results 1, 3 and 5) and, for an
+--  'N' and 'T'; DGELS runs here as dense.solve_least_squares, TRANS 'T'
+--  as the transposed view of A, and the other two as departure 2 says.
+--  dqrt16 checks the residual (result 1) and, for an
 --  overdetermined problem, dqrt17 that it is orthogonal to A's range,
 --  or for an underdetermined one dqrt14 that the solution lies in A's
---  row space (2, 4 and 6).  For every kind ddrvls runs DGELSY, here
+--  row space (2).  For every kind ddrvls runs DGELSY, here
 --  dense.solve_least_squares_rank with dqrt15's matrix and ddrvls's
 --  RCOND, √eps - (√eps - eps)/2: dqrt12 checks the singular values of
 --  the triangular factor of the rank it found against dqrt15's (7),
@@ -33,11 +40,13 @@
 --  1. DGELSS and DGELSD, the SVD drivers (results 11 to 18), are not
 --     core/dense's and are left out; they draw no random numbers, so
 --     the rest draw what ddrvls draws.
---  2. DGELST, DGETSLS and DGELS are one routine here: DGELST's
---     compact-WY QR and DGETSLS's tall-skinny QR are other ways LAPACK
---     factors the same matrix, and core/dense has the one,
---     dense.solve_least_squares, blocked in the compact WY form.  Their
---     loops run it on the data ddrvls draws for them.
+--  2. DGELST's compact-WY QR and DGETSLS's tall-skinny QR are other
+--     ways LAPACK factors the matrix DGELS factors, and core/dense has
+--     the one, dense.solve_least_squares, which DGELS's runs test.  Their
+--     loops draw the matrices and right-hand sides ddrvls draws for
+--     them, so DGELSY's data is ddrvls's, and solve nothing: they would
+--     be DGELS's runs again on other data, at seven times the time.
+--     Results 3 to 6 are theirs and are not computed.
 --  3. NB, NX and MB are LAPACK's tuning through XLAENV; core/dense's
 --     panel width is its scratch's.  NB 1 runs dense.solve_least_squares
 --     with no scratch, a reflector at a time, and
@@ -45,8 +54,10 @@
 --     NB 3 with 3·(3 + NMAX) more, panels of at least 3 and nothing for
 --     dense.multiply, which multiplies unpacked; NB 20 with the scratch
 --     each is fastest with, panels of 32, which the cases of 50 cross.
---     NX and MB have no counterpart: the three NB 3 runs and DGETSLS's
---     five MB runs repeat the same blocking on new data.
+--     NX and MB have no counterpart, so the three NB 3 runs would be one
+--     blocking three times: the second and third of DGELS's draw their
+--     data and solve nothing, and of DGELSY's, whose data they share,
+--     only the first runs.
 --  4. dqrt12 computes the factor's singular values by one-sided Jacobi
 --     rotations rather than dgebd2 and dbdsqr, as
 --     compiler/tests/lapack/orthogonal says.
@@ -81,6 +92,11 @@ else
     room: usize = 10000
 end if
 
+--  Which of ddrvls's drivers this program solves with: it draws the
+--  other's data all the same, so each sees the matrices ddrvls gives it.
+solves_full_rank: bool = true
+solves_rank: bool = false
+
 threshold: f64 = 20.0
 dimensions: [7]usize = [0, 1, 2, 3, 5, 10, 50]
 right_sides: [3]usize = [1, 2, 15]
@@ -109,19 +125,6 @@ end work
 size: usize = nmax * (nmax + 1)
 side_size: usize = (nmax + 1) * most_sides
 check_size: usize = (nmax + most_sides) * nmax + nmax
-
-mut copy_a_64: [size]f64 = zeroed
-mut copy_b_64: [side_size]f64 = zeroed
-mut copy_s_64: [nmax]f64 = zeroed
-mut a_64: [size]f64 = zeroed
-mut b_64: [size]f64 = zeroed
-mut drawn_64: [side_size]f64 = zeroed
-mut c_64: [side_size]f64 = zeroed
-mut w_64: [side_size]f64 = zeroed
-mut check_64: [check_size]f64 = zeroed
-mut tau_64: [2 * nmax]f64 = zeroed
-mut scratch_64: [room]f64 = zeroed
-mut products_64: [room]f64 = zeroed
 
 mut copy_a_32: [size]f32 = zeroed
 mut copy_b_32: [side_size]f32 = zeroed
@@ -245,7 +248,7 @@ end full_rank_solve
 --  by 1/NCOLS, solved in both layouts.
 full_rank_driver: (item: type is math.floating, w: work(item), inout o: outcome,
                    m: usize, n: usize, nrhs: usize, scale: i32, loops: usize,
-                   first: i32, inout s: generate.seed) -> none =
+                   first: i32, solving: bool, inout s: generate.seed) -> none =
     copy_a := dense.matrix_over(w.copy_a[0..<size], m, n, 1, nmax)
     _ = orthogonal.full_rank_matrix(scale, copy_a, s)
     for run in 0..<loops do
@@ -259,6 +262,9 @@ full_rank_driver: (item: type is math.floating, w: work(item), inout o: outcome,
             if columns > 0 then
                 generate.random_vector(generate.symmetric_uniform, s, w.drawn[0..<columns * nrhs])
                 dense.scale_matrix(coefficients, item(1) / item(columns))
+            end if
+            if not solving or run % lenof blocks == 2 or run % lenof blocks == 3 then
+                continue
             end if
             copy_b := dense.matrix_over(w.copy_b[0..<side_size], rows, nrhs, 1, nmax)
             dense.multiply(copy_b, item(1), op, coefficients, item(0), w.products)
@@ -328,9 +334,9 @@ check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
                 for irank in 1..<3 do
                     for scale in 1..<4 do
                         if irank == 1 then
-                            full_rank_driver(w, o, m, n, nrhs, scale, 5, 1, s)
-                            full_rank_driver(w, o, m, n, nrhs, scale, 5, 3, s)
-                            full_rank_driver(w, o, m, n, nrhs, scale, 25, 5, s)
+                            full_rank_driver(w, o, m, n, nrhs, scale, 5, 1, solves_full_rank, s)
+                            full_rank_driver(w, o, m, n, nrhs, scale, 5, 3, false, s)
+                            full_rank_driver(w, o, m, n, nrhs, scale, 25, 5, false, s)
                             if o.failure <> 0 then
                                 code = o.failure
                                 return
@@ -341,7 +347,7 @@ check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
                         _ = orthogonal.deficient_matrix(scale, irank, copy_a, copy_b, w.copy_s,
                                                         s, w.check, w.products)
                         for inb in 0..<lenof blocks do
-                            if runs(o) then
+                            if solves_rank and inb <> 2 and inb <> 3 and runs(o) then
                                 rank_solve(w, o, copy_a, copy_b, blocks[inb], rcond, false)
                                 rank_solve(w, o, copy_a, copy_b, blocks[inb], rcond, true)
                                 if o.failure <> 0 then
@@ -363,24 +369,13 @@ public main: () -> (code: i32) =
         code = 9
         return
     end if
-    w64: work(f64) = (copy_a: copy_a_64[0..<size], copy_b: copy_b_64[0..<side_size],
-                      copy_s: copy_s_64[0..<nmax], a: a_64[0..<size], b: b_64[0..<size],
-                      drawn: drawn_64[0..<side_size], c: c_64[0..<side_size],
-                      w: w_64[0..<side_size], check: check_64[0..<check_size],
-                      tau: tau_64[0..<2 * nmax], scratch: scratch_64[0..<room],
-                      products: products_64[0..<room])
-    mut failed := check_all(w64)
-    if failed <> 0 then
-        code = 10 + failed
-        return
-    end if
     w32: work(f32) = (copy_a: copy_a_32[0..<size], copy_b: copy_b_32[0..<side_size],
                       copy_s: copy_s_32[0..<nmax], a: a_32[0..<size], b: b_32[0..<size],
                       drawn: drawn_32[0..<side_size], c: c_32[0..<side_size],
                       w: w_32[0..<side_size], check: check_32[0..<check_size],
                       tau: tau_32[0..<2 * nmax], scratch: scratch_32[0..<room],
                       products: products_32[0..<room])
-    failed = check_all(w32)
+    mut failed := check_all(w32)
     if failed <> 0 then
         code = 50 + failed
         return

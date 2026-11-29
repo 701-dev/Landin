@@ -5,6 +5,12 @@
 --  and N in 0 1 2 3 5 10 50 with M ≤ N, the three DTZ kinds, and the
 --  threshold 20.  The NOTICE beside this file carries LAPACK's licence.
 --
+--  This program runs every case at f64 with dlamch('Epsilon'), 2^-53;
+--  runtime/dense-lapack-orthogonal-f32 is the same text run at f32 with
+--  slamch's, 2^-24.  They are two programs because one holding both widths
+--  takes too long under the emulated lanes' time limit and passes, at
+--  none/off, the 256 KiB of Xtensa code an l32r's literal reaches.
+--
 --  Kind 1 is the zero matrix; kinds 2 and 3 are dlatms's of mode 2 and
 --  3, uniform singular values of condition 1/eps, reduced to upper
 --  trapezoidal form by an unblocked QR, dgeqr2, here dense.factor_qr
@@ -74,16 +80,6 @@ mut second_64: [size]f64 = zeroed
 mut third_64: [size]f64 = zeroed
 mut values_64: [size + nmax]f64 = zeroed
 mut gen_64: [3 * nmax]f64 = zeroed
-
-mut a_32: [size]f32 = zeroed
-mut af_32: [size]f32 = zeroed
-mut s_32: [nmax]f32 = zeroed
-mut tau_32: [nmax]f32 = zeroed
-mut first_32: [size]f32 = zeroed
-mut second_32: [size]f32 = zeroed
-mut third_32: [size]f32 = zeroed
-mut values_32: [size + nmax]f32 = zeroed
-mut gen_32: [3 * nmax]f32 = zeroed
 
 --  Whether `ratio` fails: not under the threshold, or NaN.
 fails: (item: type is math.floating, ratio: item) -> (yes: bool) =
@@ -164,15 +160,6 @@ public main: () -> (code: i32) =
     mut failed := check_all(w64)
     if failed <> 0 then
         code = 10 + failed
-        return
-    end if
-    w32: work(f32) = (a: a_32[0..<size], af: af_32[0..<size], s: s_32[0..<nmax],
-                      tau: tau_32[0..<nmax], first: first_32[0..<size],
-                      second: second_32[0..<size], third: third_32[0..<size],
-                      values: values_32[0..<size + nmax], gen: gen_32[0..<3 * nmax])
-    failed = check_all(w32)
-    if failed <> 0 then
-        code = 50 + failed
         return
     end if
     code = 42

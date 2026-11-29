@@ -1,0 +1,384 @@
+--  LAPACK's test of its linear least-squares drivers,
+--  TESTING/LIN/ddrvls.f of Reference-LAPACK v3.12.1, translated for
+--  core/dense's two, with the parameters of its dtest.in: M and N in 0
+--  1 2 3 5 10 50, NRHS in 1 2 15, the six DLS kinds, NB in 1 3 3 3 20,
+--  and the threshold 20.  The NOTICE beside this file carries LAPACK's
+--  licence.
+--
+--  This program solves with DGELSY's runs at f32 with slamch's, 2^-24
+--  (results 7 to 10), and draws DGELS's data without solving with it;
+--  runtime/dense-lapack-least-squares-rank-f64 is the same text at f64,
+--  and runtime/dense-lapack-least-squares-f32 and -f64 solve with DGELS's.
+--  They are four programs because one holding both widths and both drivers
+--  takes too long under the emulated lanes' time limit.
+--
+--  Kinds 1 to 3 are full rank, dqrt13's matrices at three scales, and
+--  kinds 4 to 6 rank-deficient, dqrt15's, of three quarters of full
+--  rank, at the same scales.  For the full-rank kinds ddrvls runs DGELS,
+--  DGELST and DGETSLS, each on a fresh dqrt13 matrix and fresh
+--  right-hand sides for every NB, and for DGETSLS every MB, with TRANS
+--  'N' and 'T'; DGELS runs here as dense.solve_least_squares, TRANS 'T'
+--  as the transposed view of A, and the other two as departure 2 says.
+--  dqrt16 checks the residual (result 1) and, for an
+--  overdetermined problem, dqrt17 that it is orthogonal to A's range,
+--  or for an underdetermined one dqrt14 that the solution lies in A's
+--  row space (2).  For every kind ddrvls runs DGELSY, here
+--  dense.solve_least_squares_rank with dqrt15's matrix and ddrvls's
+--  RCOND, √eps - (√eps - eps)/2: dqrt12 checks the singular values of
+--  the triangular factor of the rank it found against dqrt15's (7),
+--  dqrt16 the residual (8), dqrt17 its orthogonality when M passes the
+--  rank (9) and dqrt14 the solution's row space when N passes it (10).
+--  The test matrices are compiler/tests/lapack/generate's random numbers
+--  through compiler/tests/lapack/orthogonal's dqrt13 and dqrt15, and
+--  the ratios compiler/tests/lapack/orthogonal's.  Every case is checked
+--  at f64 with dlamch('Epsilon'), 2^-53, and at f32 with slamch's, 2^-24,
+--  and each solve runs twice, on A and B laid out by columns with
+--  LAPACK's leading dimension, NMAX, and laid out by rows with NMAX + 1,
+--  from the same data.
+--
+--  Where this departs from ddrvls:
+--  1. DGELSS and DGELSD, the SVD drivers (results 11 to 18), are not
+--     core/dense's and are left out; they draw no random numbers, so
+--     the rest draw what ddrvls draws.
+--  2. DGELST's compact-WY QR and DGETSLS's tall-skinny QR are other
+--     ways LAPACK factors the matrix DGELS factors, and core/dense has
+--     the one, dense.solve_least_squares, which DGELS's runs test.  Their
+--     loops draw the matrices and right-hand sides ddrvls draws for
+--     them, so DGELSY's data is ddrvls's, and solve nothing: they would
+--     be DGELS's runs again on other data, at seven times the time.
+--     Results 3 to 6 are theirs and are not computed.
+--  3. NB, NX and MB are LAPACK's tuning through XLAENV; core/dense's
+--     panel width is its scratch's.  NB 1 runs dense.solve_least_squares
+--     with no scratch, a reflector at a time, and
+--     dense.solve_least_squares_rank with its least, min(M, N) + 2·N;
+--     NB 3 with 3·(3 + NMAX) more, panels of at least 3 and nothing for
+--     dense.multiply, which multiplies unpacked; NB 20 with the scratch
+--     each is fastest with, panels of 32, which the cases of 50 cross.
+--     NX and MB have no counterpart, so the three NB 3 runs would be one
+--     blocking three times: the second and third of DGELS's draw their
+--     data and solve nothing, and of DGELSY's, whose data they share,
+--     only the first runs.
+--  4. dqrt12 computes the factor's singular values by one-sided Jacobi
+--     rotations rather than dgebd2 and dbdsqr, as
+--     compiler/tests/lapack/orthogonal says.
+--  5. No error exits (DERRLS, ALAERH's INFO checks): a misused core/dense
+--     routine stops the program.  dense.solve_least_squares fails with
+--     dense.singular on an exactly singular factor, which the full-rank
+--     kinds never give it; such a failure fails the run's residual
+--     check.
+--  6. Firmware runs the cases up to 10 and NRHS 1 and 2, every 11th
+--     solve of each driver's loops, the first and last among them, with
+--     every case's data drawn as on a hosted target: the firmware
+--     corpora give a run 20 seconds of an emulator.
+--
+--  The exit code is 42 when every ratio is under 20, and 9 when the
+--  scratch core/dense is fastest with passes the arrays.  Otherwise it
+--  is 10 + r at f64, or 50 + r at f32, for result r (1 to 10) laid out
+--  by columns, and 20 more laid out by rows.
+import compiler/tests/lapack/generate
+import compiler/tests/lapack/orthogonal
+import core/dense
+import core/math
+
+fixed if compiler.os == freestanding then
+    nmax: usize = 10
+    sides: usize = 2
+    stride: usize = 11
+    room: usize = 1200
+else
+    nmax: usize = 50
+    sides: usize = 3
+    stride: usize = 1
+    room: usize = 10000
+end if
+
+--  Which of ddrvls's drivers this program solves with: it draws the
+--  other's data all the same, so each sees the matrices ddrvls gives it.
+solves_full_rank: bool = false
+solves_rank: bool = true
+
+threshold: f64 = 20.0
+dimensions: [7]usize = [0, 1, 2, 3, 5, 10, 50]
+right_sides: [3]usize = [1, 2, 15]
+blocks: [5]usize = [1, 3, 3, 3, 20]
+most_sides: usize = 15
+
+--  The storage of one width: ddrvls's COPYA and COPYB by columns with
+--  leading dimension NMAX and COPYS; A and B as the routine receives
+--  them; the drawn coefficients, C, the checks' work and scales; the
+--  routines' scratch and dense.multiply's for the reference products.
+work: type (item: type is math.floating) = struct
+    copy_a: []mut item
+    copy_b: []mut item
+    copy_s: []mut item
+    a: []mut item
+    b: []mut item
+    drawn: []mut item
+    c: []mut item
+    w: []mut item
+    check: []mut item
+    tau: []mut item
+    scratch: []mut item
+    products: []mut item
+end work
+
+size: usize = nmax * (nmax + 1)
+side_size: usize = (nmax + 1) * most_sides
+check_size: usize = (nmax + most_sides) * nmax + nmax
+
+mut copy_a_32: [size]f32 = zeroed
+mut copy_b_32: [side_size]f32 = zeroed
+mut copy_s_32: [nmax]f32 = zeroed
+mut a_32: [size]f32 = zeroed
+mut b_32: [size]f32 = zeroed
+mut drawn_32: [side_size]f32 = zeroed
+mut c_32: [side_size]f32 = zeroed
+mut w_32: [side_size]f32 = zeroed
+mut check_32: [check_size]f32 = zeroed
+mut tau_32: [2 * nmax]f32 = zeroed
+mut scratch_32: [room]f32 = zeroed
+mut products_32: [room]f32 = zeroed
+
+mut permutation_store: [nmax]usize = zeroed
+
+greater: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greater
+
+lesser: (x: usize, y: usize) -> (result: usize) =
+    result = if x < y then x else y end if
+end lesser
+
+--  The scratch each routine here is fastest with at NMAX, within the
+--  `room` the arrays hold.
+fastest: () -> (length: usize) =
+    length = dense.least_squares_scratch(nmax, nmax, most_sides)
+    length = greater(length, dense.least_squares_rank_scratch(nmax, nmax, most_sides))
+    length = greater(length, dense.product_scratch(nmax, nmax, nmax))
+end fastest
+
+--  The scratch length for ddrvls's NB, as departure 3 says, for
+--  dense.solve_least_squares_rank when `rank` and an `m` by `n` matrix.
+scratch_for: (nb: usize, rank: bool, m: usize, n: usize) -> (length: usize) =
+    least := if rank then lesser(m, n) + 2 * n else 0 end if
+    if nb == 1 then
+        length = least
+    elsif nb < 20 then
+        length = least + nb * (nb + nmax)
+    else
+        length = fastest()
+    end if
+end scratch_for
+
+--  The layout of the routine's matrices.
+layout_of: (by_rows: bool) -> (l: orthogonal.layout) =
+    l = (by_rows: by_rows, lead: if by_rows then nmax + 1 else nmax end if)
+end layout_of
+
+--  The outcome so far: the first failure's code, 0 while none, and the
+--  solves counted for firmware's stride.
+outcome: type = struct
+    failure: i32
+    count: usize
+end outcome
+
+--  Record result `r` of layout `by_rows`: a ratio not under the
+--  threshold, or NaN, is the failure.
+judge: (item: type is math.floating, inout o: outcome, ratio: item, r: i32,
+        by_rows: bool) -> none =
+    if o.failure == 0 and (not (f64(ratio) < threshold)) then
+        o.failure = r + (if by_rows then 20 else 0 end if)
+    end if
+end judge
+
+--  Whether the solve numbered next runs, by firmware's stride; a hosted
+--  target runs every one.
+runs: (inout o: outcome) -> (yes: bool) =
+    o.count += 1
+    yes = (o.count - 1) % stride == 0
+end runs
+
+--  One full-rank solve in one layout, results `first` and `first + 1`:
+--  DGELS, DGELST or DGETSLS with TRANS 'N' or, `transpose`, 'T'.
+full_rank_solve: (item: type is math.floating, w: work(item), inout o: outcome,
+                  copy_a: dense.matrix(item), copy_b: dense.matrix(item),
+                  nb: usize, transpose: bool, first: i32, by_rows: bool) -> none =
+    m := copy_a.rows
+    n := copy_a.columns
+    nrhs := copy_b.columns
+    big := greater(m, n)
+    l := layout_of(by_rows)
+    op := if transpose then dense.transposed(copy_a) else copy_a end if
+    rows := op.rows
+    columns := op.columns
+    a := orthogonal.view(w.a, l, m, n)
+    dense.copy_matrix(a, copy_a)
+    b := orthogonal.view(w.b, l, big, nrhs)
+    dense.fill_matrix(b, item(0))
+    dense.copy_matrix(dense.block(b, 0, 0, rows, nrhs), copy_b)
+    factors := if transpose then dense.transposed(a) else a end if
+    mut solved := true
+    dense.solve_least_squares(b, factors, dense.vector_over(w.tau[0..<lesser(m, n)]),
+                              w.scratch[0..<scratch_for(nb, false, m, n)]) else (problem)
+        _ = problem
+        solved = false
+    end
+    if not solved then
+        judge(o, item(1) / item(0), first, by_rows)
+        return
+    end if
+    x := dense.block(b, 0, 0, columns, nrhs)
+    c := dense.columns_over(w.c[0..<rows * nrhs], rows, nrhs)
+    dense.copy_matrix(c, copy_b)
+    judge(o, orthogonal.residual_ratio(op, x, c, w.products), first, by_rows)
+    if (not transpose and m >= n) or (transpose and m < n) then
+        residual := dense.columns_over(w.c[0..<rows * nrhs], rows, nrhs)
+        products := dense.columns_over(w.w[0..<nrhs * columns], nrhs, columns)
+        ratio := orthogonal.orthogonal_residual_ratio(op, dense.matrix_norm_one(copy_a), x,
+                                                      copy_b, residual, products, w.products)
+        judge(o, ratio, first + 1, by_rows)
+    else
+        judge(o, orthogonal.row_space_ratio(op, x, w.check, w.tau), first + 1, by_rows)
+    end if
+end full_rank_solve
+
+--  One of ddrvls's full-rank drivers, `loops` NB runs, results `first`
+--  and `first + 1`: a fresh dqrt13 matrix, then for every run and TRANS
+--  fresh right-hand sides in A's range, `op·W` with W drawn and scaled
+--  by 1/NCOLS, solved in both layouts.
+full_rank_driver: (item: type is math.floating, w: work(item), inout o: outcome,
+                   m: usize, n: usize, nrhs: usize, scale: i32, loops: usize,
+                   first: i32, solving: bool, inout s: generate.seed) -> none =
+    copy_a := dense.matrix_over(w.copy_a[0..<size], m, n, 1, nmax)
+    _ = orthogonal.full_rank_matrix(scale, copy_a, s)
+    for run in 0..<loops do
+        nb := blocks[run % lenof blocks]
+        for t in usize(0)..<2 do
+            transpose := t == 1
+            op := if transpose then dense.transposed(copy_a) else copy_a end if
+            rows := op.rows
+            columns := op.columns
+            coefficients := dense.columns_over(w.drawn[0..<columns * nrhs], columns, nrhs)
+            if columns > 0 then
+                generate.random_vector(generate.symmetric_uniform, s, w.drawn[0..<columns * nrhs])
+                dense.scale_matrix(coefficients, item(1) / item(columns))
+            end if
+            if not solving or run % lenof blocks == 2 or run % lenof blocks == 3 then
+                continue
+            end if
+            copy_b := dense.matrix_over(w.copy_b[0..<side_size], rows, nrhs, 1, nmax)
+            dense.multiply(copy_b, item(1), op, coefficients, item(0), w.products)
+            if runs(o) then
+                full_rank_solve(w, o, copy_a, copy_b, nb, transpose, first, false)
+                full_rank_solve(w, o, copy_a, copy_b, nb, transpose, first, true)
+                if o.failure <> 0 then
+                    return
+                end if
+            end if
+        end for
+    end for
+end full_rank_driver
+
+--  One rank-deficient solve, DGELSY, in one layout: results 7 to 10.
+rank_solve: (item: type is math.floating, w: work(item), inout o: outcome,
+             copy_a: dense.matrix(item), copy_b: dense.matrix(item), nb: usize,
+             threshold_rank: item, by_rows: bool) -> none =
+    m := copy_a.rows
+    n := copy_a.columns
+    nrhs := copy_b.columns
+    big := greater(m, n)
+    mn := lesser(m, n)
+    l := layout_of(by_rows)
+    a := orthogonal.view(w.a, l, m, n)
+    dense.copy_matrix(a, copy_a)
+    b := orthogonal.view(w.b, l, big, nrhs)
+    dense.fill_matrix(b, item(0))
+    dense.copy_matrix(dense.block(b, 0, 0, m, nrhs), copy_b)
+    rank := dense.solve_least_squares_rank(b, a, threshold_rank, permutation_store[0..<n],
+                                           dense.vector_over(w.tau[0..<mn]),
+                                           w.scratch[0..<scratch_for(nb, true, m, n)])
+    judge(o, orthogonal.singular_value_ratio(dense.block(a, 0, 0, rank, rank), w.copy_s,
+                                             w.check), 7, by_rows)
+    x := dense.block(b, 0, 0, n, nrhs)
+    c := dense.columns_over(w.c[0..<m * nrhs], m, nrhs)
+    dense.copy_matrix(c, copy_b)
+    judge(o, orthogonal.residual_ratio(copy_a, x, c, w.products), 8, by_rows)
+    if m > rank then
+        residual := dense.columns_over(w.c[0..<m * nrhs], m, nrhs)
+        products := dense.columns_over(w.w[0..<nrhs * n], nrhs, n)
+        ratio := orthogonal.orthogonal_residual_ratio(copy_a, dense.matrix_norm_one(copy_a), x,
+                                                      copy_b, residual, products, w.products)
+        judge(o, ratio, 9, by_rows)
+    end if
+    if n > rank then
+        judge(o, orthogonal.row_space_ratio(copy_a, x, w.check, w.tau), 10, by_rows)
+    end if
+end rank_solve
+
+--  Every case at one width: 0 when all pass, otherwise the failure.
+check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
+    mut o: outcome = (failure: 0, count: 0)
+    mut s := generate.seed_of(1988, 1989, 1990, 1991)
+    eps := generate.epsilon(item: item)
+    root := math.sqrt(eps)
+    rcond := root - (root - eps) / item(2)
+    for im in 0..<lenof dimensions do
+        m := dimensions[im]
+        for inn in 0..<lenof dimensions do
+            n := dimensions[inn]
+            if m > nmax or n > nmax then
+                continue
+            end if
+            for ins in 0..<sides do
+                nrhs := right_sides[ins]
+                for irank in 1..<3 do
+                    for scale in 1..<4 do
+                        if irank == 1 then
+                            full_rank_driver(w, o, m, n, nrhs, scale, 5, 1, solves_full_rank, s)
+                            full_rank_driver(w, o, m, n, nrhs, scale, 5, 3, false, s)
+                            full_rank_driver(w, o, m, n, nrhs, scale, 25, 5, false, s)
+                            if o.failure <> 0 then
+                                code = o.failure
+                                return
+                            end if
+                        end if
+                        copy_a := dense.matrix_over(w.copy_a[0..<size], m, n, 1, nmax)
+                        copy_b := dense.matrix_over(w.copy_b[0..<side_size], m, nrhs, 1, nmax)
+                        _ = orthogonal.deficient_matrix(scale, irank, copy_a, copy_b, w.copy_s,
+                                                        s, w.check, w.products)
+                        for inb in 0..<lenof blocks do
+                            if solves_rank and inb <> 2 and inb <> 3 and runs(o) then
+                                rank_solve(w, o, copy_a, copy_b, blocks[inb], rcond, false)
+                                rank_solve(w, o, copy_a, copy_b, blocks[inb], rcond, true)
+                                if o.failure <> 0 then
+                                    code = o.failure
+                                    return
+                                end if
+                            end if
+                        end for
+                    end for
+                end for
+            end for
+        end for
+    end for
+    code = 0
+end check_all
+
+public main: () -> (code: i32) =
+    if fastest() > room then
+        code = 9
+        return
+    end if
+    w32: work(f32) = (copy_a: copy_a_32[0..<size], copy_b: copy_b_32[0..<side_size],
+                      copy_s: copy_s_32[0..<nmax], a: a_32[0..<size], b: b_32[0..<size],
+                      drawn: drawn_32[0..<side_size], c: c_32[0..<side_size],
+                      w: w_32[0..<side_size], check: check_32[0..<check_size],
+                      tau: tau_32[0..<2 * nmax], scratch: scratch_32[0..<room],
+                      products: products_32[0..<room])
+    mut failed := check_all(w32)
+    if failed <> 0 then
+        code = 50 + failed
+        return
+    end if
+    code = 42
+end main

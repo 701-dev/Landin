@@ -1,5 +1,5 @@
-The program in main.ldn is translated from TESTING/LIN/ddrvls.f of
-Reference-LAPACK v3.12.1, and run at f64 and at f32. Its licence follows.
+The program in main.ldn is translated from TESTING/LIN/dchktz.f of
+Reference-LAPACK v3.12.1, and run at f32. Its licence follows.
 
 Copyright (c) 1992-2023 The University of Tennessee and The University
                         of Tennessee Research Foundation.  All rights

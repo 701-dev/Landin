@@ -4,6 +4,12 @@
 --  DQR matrix kinds of dlatb4, NB in 1 3 3 3 20, NRHS 1, and the
 --  threshold 20.  The NOTICE beside this file carries LAPACK's licence.
 --
+--  This program runs every case at f64 with dlamch('Epsilon'), 2^-53;
+--  runtime/dense-lapack-qr-f32 is the same text run at f32 with slamch's,
+--  2^-24.  They are two programs because one holding both widths takes too
+--  long under the emulated lanes' time limit and passes, at none/off, the
+--  256 KiB of Xtensa code an l32r's literal reaches.
+--
 --  For each matrix dlatms makes, at each K of dchkqr's (min(M, N), 0, 1
 --  and min(M, N)/2) and each NB, dqrt01 factors it with
 --  dense.factor_qr, forms the whole Q with dense.form_q and checks
@@ -24,7 +30,7 @@
 --  themselves (result 8), at the first K and NB: for each column `x` of
 --  the matrix, dense.make_reflector's `H` applied with
 --  dense.apply_reflector from the left and from the right takes `x` to
---  `(β, 0, …, 0)` with `|β| = ‖x‖` and keeps every column's norm,
+--  `(β, 0, …, 0)` with `|β| = ‖x‖` and keeps the next column's norm,
 --  within 20 units of `M·‖x‖·eps`.
 --
 --  Where this departs from dchkqr:
@@ -34,8 +40,9 @@
 --     of at least 3 and leaves dense.multiply none, so it multiplies
 --     unpacked; NB 20 with the scratch core/dense is fastest with,
 --     panels of 32, which the cases of 50 cross.  NX, the crossover to
---     the unblocked code, has no counterpart and the three NB 3 runs
---     are the same run three times.
+--     the unblocked code, has no counterpart, so the three NB 3 runs
+--     would be one run three times: the second and third draw dqrt03's
+--     numbers and run nothing.
 --  2. dqrt01p, dgeqrfp's test of a nonnegative diagonal, and dgennd are
 --     left out (results 8 and 9): core/dense has no dgeqrfp.
 --  3. No error exits (DERRQR, ALAERH's INFO checks): a misused
@@ -129,23 +136,6 @@ mut x_64: [size]f64 = zeroed
 mut d_64: [nmax]f64 = zeroed
 mut gen_64: [3 * nmax]f64 = zeroed
 
-mut a_32: [size]f32 = zeroed
-mut af_32: [size]f32 = zeroed
-mut afr_32: [size]f32 = zeroed
-mut tau_32: [nmax]f32 = zeroed
-mut taur_32: [nmax]f32 = zeroed
-mut first_32: [size]f32 = zeroed
-mut second_32: [size]f32 = zeroed
-mut third_32: [size]f32 = zeroed
-mut c_32: [size]f32 = zeroed
-mut scratch_32: [room]f32 = zeroed
-mut products_32: [room]f32 = zeroed
-mut xact_32: [size]f32 = zeroed
-mut b_32: [size]f32 = zeroed
-mut x_32: [size]f32 = zeroed
-mut d_32: [nmax]f32 = zeroed
-mut gen_32: [3 * nmax]f32 = zeroed
-
 --  The scratch length for dchkqr's NB, as departure 1 says.
 scratch_for: (nb: usize) -> (length: usize) =
     if nb == 1 then
@@ -156,6 +146,12 @@ scratch_for: (nb: usize) -> (length: usize) =
         length = fastest()
     end if
 end scratch_for
+
+--  Whether NB's run repeats an earlier one: the second and third NB 3,
+--  whose blocking is the first's.
+repeat: (inb: usize) -> (yes: bool) =
+    yes = inb == 2 or inb == 3
+end repeat
 
 --  The layout of the routines' matrices, by columns or by rows.
 layout_of: (by_rows: bool) -> (l: orthogonal.layout) =
@@ -283,7 +279,7 @@ check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
                     for inb in 0..<lenof blocks do
                         nb := blocks[inb]
                         solve := k == n and inb == 0
-                        if not chosen then
+                        if not chosen or repeat(inb) then
                             skip_draws(w, m, n, k, solve, s)
                             continue
                         end if
@@ -318,18 +314,6 @@ public main: () -> (code: i32) =
     mut failed := check_all(w64)
     if failed <> 0 then
         code = 10 + failed
-        return
-    end if
-    w32: work(f32) = (a: a_32[0..<size], af: af_32[0..<size], af_rows: afr_32[0..<size],
-                      tau: tau_32[0..<nmax], tau_rows: taur_32[0..<nmax],
-                      first: first_32[0..<size], second: second_32[0..<size],
-                      third: third_32[0..<size], c: c_32[0..<size],
-                      scratch: scratch_32[0..<room], products: products_32[0..<room],
-                      xact: xact_32[0..<size], b: b_32[0..<size], x: x_32[0..<size],
-                      d: d_32[0..<nmax], gen: gen_32[0..<3 * nmax])
-    failed = check_all(w32)
-    if failed <> 0 then
-        code = 50 + failed
         return
     end if
     code = 42
