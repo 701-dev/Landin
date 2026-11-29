@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: The fixed-point q31 timing workload as firmware filters 64 samples through a 16-tap FIR, takes their dot product with the output and each sample's square root, exponential, logarithm and angle with the output in core/fractional, folds every result into an FNV-1a hash left in a module-level word, and returns 42 when it is the host's
+summary: The fixed-point q31 timing workload as firmware filters 64 samples through a 16-tap FIR, takes their dot product with the output and each sample's square root, exponential and logarithm in core/fractional, folds every result into an FNV-1a hash left in a module-level word, and returns 42 when it is the host's
 program: main.ldn
 root: ../../../../..
 status: 42

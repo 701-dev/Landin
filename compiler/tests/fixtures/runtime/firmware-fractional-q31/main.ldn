@@ -1,8 +1,7 @@
 --  The fixed-point timing workload at q31, which the boards time against
 --  its q15 and f32 counterparts: a 16-tap FIR filter over 64 samples, the
 --  dot product of the samples with the output, and for each sample its
---  square root, e to it, its logarithm and the angle of the point it makes
---  with the output.
+--  square root, e to it and its logarithm.
 --  The samples and taps are drawn from one linear congruential generator,
 --  the same in all three.  Every result is folded into a 32-bit FNV-1a
 --  hash left in `checksum` for a debugger to read after the run, and the
@@ -12,7 +11,7 @@ import core/fractional
 --- fractional.q31he hash of every result, which a debugger reads by its symbol.
 mut checksum: u32 = 0
 
-expected: u32 = 0x5164e18a
+expected: u32 = 0x8723ed55
 
 mut samples: [64]fractional.q31 = zeroed
 mut taps: [16]fractional.q31 = zeroed
@@ -53,7 +52,6 @@ public main: () -> (code: i32) =
     fold(hash, as_word(fractional.dot(samples, filtered)))
     for i in 0..<lenof samples do
         x := samples[i]
-        fold(hash, as_word(fractional.atan2(x, filtered[i])))
         fold(hash, as_word(fractional.sqrt(fractional.abs(x))))
         grown := fractional.exp(x)
         fold(hash, as_word(grown.fraction))

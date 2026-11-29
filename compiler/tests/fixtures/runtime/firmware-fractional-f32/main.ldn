@@ -1,9 +1,8 @@
---  The fixed-point timing workload at f32 in software, which the boards time against
---  its q15 and q31 counterparts: a 16-tap FIR filter over 64 samples, the
---  dot product of the samples with the output, and for each sample its
---  square root, e to it, its logarithm and the angle of the point it makes
---  with the output.  Each is the same function of the same value as the
---  fractions compute: the angle in half-turns, and the logarithm of |x|.
+--  The fixed-point timing workloads' counterpart in f32, in software where
+--  there is no float unit, which the boards time against the q15 and q31
+--  ones: a 16-tap FIR filter over 64 samples, the dot product of the
+--  samples with the output, and for each sample its square root, e to it
+--  and the logarithm of its magnitude, as the fractions compute them.
 --  The samples and taps are drawn from one linear congruential generator,
 --  the same in all three.  Every result is folded into a 32-bit FNV-1a
 --  hash left in `checksum` for a debugger to read after the run, and the
@@ -13,7 +12,7 @@ import core/math
 --- The hash of every result, which a debugger reads by its symbol.
 mut checksum: u32 = 0
 
-expected: u32 = 0x079a319b
+expected: u32 = 0x0c4b3be3
 
 mut samples: [64]f32 = zeroed
 mut taps: [16]f32 = zeroed
@@ -37,8 +36,6 @@ bits: (x: f32) -> (word: u32) =
     view: ptr u32 = ptr(usize(addr x))
     word = view.val
 end bits
-
-pi: f32 = 3.14159265
 
 public main: () -> (code: i32) =
     mut source: u32 = 0x2214
@@ -68,7 +65,6 @@ public main: () -> (code: i32) =
     fold(hash, bits(dot))
     for i in 0..<lenof samples do
         x := samples[i]
-        fold(hash, bits(math.atan2(x, filtered[i]) / pi))
         fold(hash, bits(math.sqrt(math.abs(x))))
         fold(hash, bits(math.exp(x)))
         fold(hash, bits(math.log(math.abs(x))))

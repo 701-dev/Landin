@@ -3650,8 +3650,12 @@ q15. The seven `fractional-*` fixtures and `library-shared-fractional`
 pin the routines on every target, firmware lanes included, and the
 timing workloads `fractional-q15`, `fractional-q31` and `fractional-f32`
 (D3381) time one block of signal work on every board, the RP2040's
-Cortex-M0+ among them: 0.70 M instructions at q15 and 0.97 M at q31
-against 1.14 M in soft float on the Cortex-M0 reference at `speed/auto`.
+Cortex-M0+ among them: 0.56 M instructions at q15 and 0.83 M at q31
+against 0.86 M in soft float on the Cortex-M0 reference at `speed/auto`.
+They hold no trigonometric function, so that each fits 32 KiB at every
+profile on every firmware target: `math.sin` and `atan2`'s 64-bit
+integer code took the f32 and the RV32 fixed-point images past it at
+`none`, which the batch's integrator found before the push.
 Their size, instruction and cycle baselines are new keys, recorded from
 the batch's gate and boards. Filed: `SR-2340`, a distinct scalar crossing
 every call as an aggregate under D213, most of a q15 multiply's 229

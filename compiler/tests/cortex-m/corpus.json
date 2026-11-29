@@ -3399,30 +3399,10 @@
       "mode": "execute"
     },
     "runtime/firmware-fractional-q15": {
-      "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 35584 of this lane's 32 KiB, over by 2816."
-        },
-        "sifive-e": {
-          "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 35064 of this lane's 32 KiB, over by 2296."
-        }
-      }
+      "mode": "execute"
     },
     "runtime/firmware-fractional-q31": {
-      "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 37784 of this lane's 32 KiB, over by 5016."
-        },
-        "sifive-e": {
-          "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 37256 of this lane's 32 KiB, over by 4488."
-        }
-      }
+      "mode": "execute"
     },
     "runtime/firmware-mandelbrot": {
       "mode": "execute"
