@@ -31,6 +31,7 @@ with Landin.Backend.RiscV_Instructions;
 with Landin.Backend.X86_64;
 with Landin.Debugging;
 with Landin.IR;
+with Landin.IR.Pipeline;
 with Landin.IR.Simplification;
 with Landin.IR.Testing_Support;
 with Landin.IR.Verifier;
@@ -10063,6 +10064,129 @@ package body Landin.Tests.Backend_Suite is
       end loop;
    end RISCV_Keeps_Values_In_Registers;
 
+   --  D3535: at speed a RISC-V slot placed in a register over its
+   --  interval gives it up across a loop that uses no part of the slot
+   --  and whose values went to the frame: the block before the loop
+   --  begins by storing the register to the slot's cell, and the block
+   --  after it by loading it back.  Size keeps the slot where it is.
+   procedure RISCV_Slots_Give_Registers_Up_Across_Loops
+     (Item : in out Landin.Testing.Context);
+
+   procedure RISCV_Slots_Give_Registers_Up_Across_Loops
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "pack: (n: usize, c: f64, row: []mut u8) -> none =" & LF
+        & "    size: f64 = f64(n)" & LF
+        & "    first: usize = 0" & LF
+        & "    for column in first..<lenof row do" & LF
+        & "        start: usize = column * 8" & LF
+        & "        mut bits: usize = n - start" & LF
+        & "        if bits > 8 then" & LF
+        & "            bits = 8" & LF
+        & "        end if" & LF
+        & "        mut packed: u8 = 0" & LF
+        & "        for offset in first..<bits do" & LF
+        & "            packed <<= 1" & LF
+        & "            r: f64 = 2.0 * f64(start + offset) / size - 1.5" & LF
+        & "            mut x: f64 = 0.0" & LF
+        & "            mut y: f64 = 0.0" & LF
+        & "            mut xx: f64 = 0.0" & LF
+        & "            mut yy: f64 = 0.0" & LF
+        & "            mut i: u32 = 0" & LF
+        & "            while i < 50 and xx + yy <= 4.0 do" & LF
+        & "                y = 2.0 * x * y + c" & LF
+        & "                x = xx - yy + r" & LF
+        & "                xx = x * x" & LF
+        & "                yy = y * y" & LF
+        & "                inc i" & LF
+        & "            end while" & LF
+        & "            if xx + yy <= 4.0 then" & LF
+        & "                packed |= 1" & LF
+        & "            end if" & LF
+        & "        end for" & LF
+        & "        row[column] = packed << u8(8 - bits)" & LF
+        & "    end for" & LF
+        & "end pack" & LF
+        & "public main: () -> (code: i32) =" & LF
+        & "    mut room: [4]u8 = zeroed" & LF
+        & "    pack(32, 0.25, room)" & LF
+        & "    code = i32(room[0] & 1)" & LF
+        & "end main" & LF;
+   begin
+      for Objective in Landin.Optimization.Size
+        .. Landin.Optimization.Speed
+      loop
+         declare
+            use type Landin.Optimization.Objective;
+            Facts : constant Landin.Targets.Target_Facts :=
+              Landin.Targets.Linux_RV64;
+            Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+            Ran : Natural;
+            Report : Landin.Build_Reports.Report;
+            Assembly : Ada.Strings.Unbounded.Unbounded_String;
+            Name : constant String :=
+              "RV64 " & Landin.Optimization.Spelling (Objective);
+         begin
+            Lower (Work, Source, Ran);
+            Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+            if not Landin.Stages.Failed (Work) then
+               Landin.IR.Pipeline.Run_On_Verified
+                 (Landin.Stages.Code (Work).all, Facts,
+                  (Objective, Landin.Optimization.Off), Report);
+               Landin.Backend.RiscV.Emit
+                 (Landin.Stages.Code (Work).all,
+                  Landin.Stages.Meanings (Work).all,
+                  Landin.Stages.Identities (Work).all, Facts,
+                  (Objective, Landin.Optimization.Off), Assembly, Report,
+                  Level => Landin.Targets.Levels.Default_Level (Facts));
+               declare
+                  Text : constant String :=
+                    Ada.Strings.Unbounded.To_String (Assembly);
+                  Pack : constant Natural := Index (Text, LF & "pack:");
+                  Ends : constant Natural :=
+                    (if Pack = 0 then 0
+                     else Ada.Strings.Fixed.Index
+                       (Text, ".size pack,", Pack));
+                  Routine : constant String :=
+                    (if Ends = 0 then "" else Text (Pack .. Ends));
+                  --  Whether a block begins by storing a held register
+                  --  to a frame cell that a later block begins by
+                  --  loading it back from.
+                  Gapped : Boolean := False;
+                  From : Natural := Routine'First;
+               begin
+                  loop
+                     declare
+                        Save : constant Natural := Ada.Strings.Fixed.Index
+                          (Routine, ":" & LF & HT & "sd x", From);
+                        Close : constant Natural :=
+                          (if Save = 0 then 0
+                           else Ada.Strings.Fixed.Index
+                             (Routine, "(x8)" & LF, Save));
+                     begin
+                        exit when Save = 0 or else Close = 0;
+                        if Ada.Strings.Fixed.Index
+                            (Routine, ":" & LF & HT & "ld "
+                             & Routine (Save + 6 .. Close + 4), Close) /= 0
+                        then
+                           Gapped := True;
+                        end if;
+                        From := Close;
+                     end;
+                  end loop;
+                  Landin.Testing.Check
+                    (Item, Routine /= "", Name & ": pack is emitted");
+                  Landin.Testing.Check
+                    (Item, Gapped = (Objective = Landin.Optimization.Speed),
+                     Name & ": a slot gives its register up across the "
+                     & "inner loops at speed alone");
+               end;
+            end if;
+         end;
+      end loop;
+   end RISCV_Slots_Give_Registers_Up_Across_Loops;
+
    --  D2307: at speed RISC-V makes a value whose last use stores it
    --  into a slot held in a register in that register, so a loop's body
    --  moves nothing into its slots; D2308: at XLEN 32 the loop's head,
@@ -11951,6 +12075,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RISC-V stores into slot registers",
          RISCV_Stores_Into_Slot_Registers'Access);
+      Landin.Testing.Register
+        (Into, "backend", "RISC-V slots give registers up across loops",
+         RISCV_Slots_Give_Registers_Up_Across_Loops'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V compares without copies",
          RISCV_Compares_Operands_In_Place'Access);

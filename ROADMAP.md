@@ -1646,7 +1646,7 @@ figures the batch recorded.
 
 ### R16.48 — A slot gives up its register across a loop that does not use it
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 Since R16.47, RV64 mandelbrot runs 34% more instructions at speed, the
@@ -1660,11 +1660,25 @@ instructions where `in_set`'s own loop ran 43. A slot placed in a
 register then gives it up across a loop that does not use the slot,
 saved before the loop and restored after it, so the values in that loop
 can have it. This is the first of the continuous items taken next.
-It takes SR-2360's first route, as Q-527's answer has it.
+It takes `SR-2360`'s first route, as Q-527's answer has it.
 
 Exit evidence: RV64 mandelbrot at speed at or below 47.0M instructions
 with D3216's copy kept; no other recorded instruction count, size or
 cycle figure above its base's.
+
+Done: at `speed` a RISC-V slot held over its interval gives its register
+up across a loop whose values went to the frame and which uses no part of
+it, stored at the block before the loop and loaded back at the one way
+out, when placing the routine again that way costs less frame traffic
+(D3535). RV64 mandelbrot at `speed` runs 45,621,561 instructions at
+rv64gc speed-off, from 63,078,093, in all twelve `speed`
+configurations, its `.text` 48 bytes smaller; D3216's copy is kept, and
+no other RV64 instruction count or size, nor any RV32 size, moved. A
+first cost model, which weighed a gap's save and reload where they run,
+cost n-body 16 instructions through `energy`'s short inner loop; a gap
+is now weighed as if it ran every round of its loop. `SR-2360`'s
+completion, mandelbrot at or below its 46,972,891 of before R16.47 with
+`in_set` copied, is met, and the row is deleted.
 
 ### R16.49 — `f64` values in rv64gc's float registers
 
@@ -1679,7 +1693,7 @@ values compete with integers for the integer file. Where the target has
 the D extension, `f64` and `f32` values are allocated in its float
 registers, which touches selection, allocation, the calling
 convention's float arguments and results, and the debug descriptions of
-a value held there: SR-2360's second route, which Q-527's answer makes
+a value held there: `SR-2360`'s second route, which Q-527's answer makes
 an item of its own. Taken after R16.48.
 
 Exit evidence: rv64gc's float workloads, mandelbrot, n-body and
