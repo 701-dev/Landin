@@ -246,10 +246,10 @@ end multiply_lower_transposed
 --- `into`, the inverse's triangle written over it and the other neither
 --- read nor written, LAPACK's potri: the factor's inverse, then the
 --- product of it with its transpose.  `scratch` is
---- `dense.cholesky_scratch` long for the fastest; a shorter
---- one works in narrower blocks, or unblocked.  Fails with `singular` when the factor's diagonal holds a
---- zero, leaving the triangle as it was.  Stops the program when
---- `into` is not square.
+--- `dense.cholesky_scratch` long for the fastest; a shorter one works in
+--- narrower blocks, or unblocked.  Fails with `singular` when the
+--- factor's diagonal holds a zero, leaving the triangle as it was.
+--- Stops the program when `into` is not square.
 public invert_cholesky: (item: type is math.floating, into: matrix(item),
                          part: triangle, scratch: []mut item,
                          caller where: site) -> none ! singular =
@@ -272,7 +272,8 @@ public condition_cholesky: (item: type is math.floating, factor: matrix(item),
                             scratch: []mut item, caller where: site)
                            -> (reciprocal: item) =
     n := factor.rows
-    require(factor.columns == n and lenof scratch >= 3 * n, where: where)
+    require(factor.columns == n and lenof scratch >= n + norm_estimate_scratch(n),
+            where: where)
     reciprocal = item(0)
     if n == 0 then
         reciprocal = item(1)
@@ -282,8 +283,8 @@ public condition_cholesky: (item: type is math.floating, factor: matrix(item),
         return
     end if
     l := lower_view(factor, part)
-    x := vector_over(scratch[2 * n..<3 * n])
-    mut estimate := start_norm_estimate(n, scratch[0..<2 * n])
+    x := vector_over(scratch[0..<n])
+    mut estimate := start_norm_estimate(n, scratch[n..<n + norm_estimate_scratch(n)])
     while estimate_norm_one(estimate, x) do
         --  A⁻¹ is symmetric: its transpose's product is the same.
         solve_triangular_vector(x, l, lower, stored)
