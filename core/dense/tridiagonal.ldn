@@ -127,7 +127,7 @@ end factor_tridiagonal
 --  `b ← A⁻¹·b` from the factors.
 solve_factored_vector: (item: type is math.floating, b: vector(item),
                         f: tridiagonal(item), second_upper: vector(item),
-                        pivots: []mut usize) -> none =
+                        pivots: []usize) -> none =
     n := b.length
     if n == 0 then
         return
@@ -166,7 +166,7 @@ end solve_factored_vector
 --  `b ← A⁻ᵀ·b` from the factors: `Aᵀ = Uᵀ·Lᵀ·P`.
 solve_factored_transposed_vector: (item: type is math.floating, b: vector(item),
                                    f: tridiagonal(item), second_upper: vector(item),
-                                   pivots: []mut usize) -> none =
+                                   pivots: []usize) -> none =
     n := b.length
     if n == 0 then
         return
@@ -203,7 +203,7 @@ end solve_factored_transposed_vector
 --  Stop the program at the caller's call unless `f`, `second_upper`
 --  and `pivots` are factors of order `n`.
 require_factors: (item: type is math.floating, f: tridiagonal(item),
-                  second_upper: vector(item), pivots: []mut usize,
+                  second_upper: vector(item), pivots: []usize,
                   caller where: site) -> (n: usize) =
     n = order_of(f, where: where)
     require(second_upper.length == second_length(n) and lenof pivots >= n,
@@ -218,7 +218,7 @@ end require_factors
 --- disagree.
 public solve_tridiagonal_lu: (item: type is math.floating, into: matrix(item),
                               factors: tridiagonal(item), second_upper: vector(item),
-                              pivots: []mut usize, caller where: site) -> none =
+                              pivots: []usize, caller where: site) -> none =
     n := require_factors(factors, second_upper, pivots, where: where)
     require(into.rows == n, where: where)
     for j in 0..<into.columns do
@@ -233,7 +233,7 @@ public solve_tridiagonal_lu_transposed: (item: type is math.floating,
                                          into: matrix(item),
                                          factors: tridiagonal(item),
                                          second_upper: vector(item),
-                                         pivots: []mut usize,
+                                         pivots: []usize,
                                          caller where: site) -> none =
     n := require_factors(factors, second_upper, pivots, where: where)
     require(into.rows == n, where: where)
@@ -253,7 +253,7 @@ end solve_tridiagonal_lu_transposed
 --- disagree or `scratch` is short.
 public condition_tridiagonal: (item: type is math.floating,
                                factors: tridiagonal(item),
-                               second_upper: vector(item), pivots: []mut usize,
+                               second_upper: vector(item), pivots: []usize,
                                norm_of_a: item, kind: norm_kind,
                                scratch: []mut item, caller where: site)
                               -> (reciprocal: item) =

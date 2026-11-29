@@ -44,7 +44,7 @@ end divide_by
 --  Interchange row `i` of `a` with row `pivots[i]`, for each `i` from
 --  `first` to before `last` in order: LAPACK's laswp.  A matrix laid out
 --  by columns is walked a column at a time, one by rows a row at a time.
-swap_rows: (item: type is math.floating, a: matrix(item), pivots: []mut usize,
+swap_rows: (item: type is math.floating, a: matrix(item), pivots: []usize,
             first: usize, last: usize) -> none =
     if a.columns == 0 then
         return
@@ -74,7 +74,7 @@ swap_rows: (item: type is math.floating, a: matrix(item), pivots: []mut usize,
 end swap_rows
 
 --  The same interchanges undone: from `last - 1` down to `first`.
-unswap_rows: (item: type is math.floating, a: matrix(item), pivots: []mut usize,
+unswap_rows: (item: type is math.floating, a: matrix(item), pivots: []usize,
               first: usize, last: usize) -> none =
     mut i := last
     while i > first do
@@ -204,7 +204,7 @@ end factor_lu
 --- NaNs.  Stops the program when `lu` is not square of `into`'s rows or
 --- `pivots` is short.
 public solve_lu: (item: type is math.floating, into: matrix(item),
-                  lu: matrix(item), pivots: []mut usize,
+                  lu: matrix(item), pivots: []usize,
                   caller where: site) -> none =
     n := lu.rows
     require(lu.columns == n and into.rows == n and lenof pivots >= n,
@@ -221,7 +221,7 @@ end solve_lu
 --- `dense.factor_lu`'s factors of `A`, LAPACK's getrs with TRANS 'T'.
 --- As `dense.solve_lu` otherwise.
 public solve_lu_transposed: (item: type is math.floating, into: matrix(item),
-                             lu: matrix(item), pivots: []mut usize,
+                             lu: matrix(item), pivots: []usize,
                              caller where: site) -> none =
     n := lu.rows
     require(lu.columns == n and into.rows == n and lenof pivots >= n,
@@ -242,7 +242,7 @@ end solve_lu_transposed
 --- determinant is outside the range of `item`.  Stops the program when
 --- `lu` is not square or `pivots` is short.
 public determinant_lu: (item: type is math.floating, lu: matrix(item),
-                        pivots: []mut usize, caller where: site)
+                        pivots: []usize, caller where: site)
                        -> (value: item) =
     n := lu.rows
     require(lu.columns == n and lenof pivots >= n, where: where)
@@ -343,7 +343,7 @@ end lu_inverse_scratch
 --- diagonal.  Stops the program when `into` is not square, `pivots` is
 --- short or `scratch` holds less than a column.
 public invert_lu: (item: type is math.floating, into: matrix(item),
-                   pivots: []mut usize, scratch: []mut item,
+                   pivots: []usize, scratch: []mut item,
                    caller where: site) -> none ! singular =
     n := into.rows
     require(into.columns == n and lenof pivots >= n and lenof scratch >= n,
