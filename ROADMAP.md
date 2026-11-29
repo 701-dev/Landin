@@ -3543,10 +3543,11 @@ stand, and `SR-1948`'s facts of a width, which generic code over
 2026-11-26. Since it adds to `core/math`'s public names, it also names a
 positive infinity and a quiet NaN for each floating type, `SR-2144`
 (the register sweep of 2026-11-28b), documented with sign and payload.
-[Q-497](roadmap/questions/Q-497.md) asks whether `core/math` may port
-Boost.Math's routines under the Boost Software License. [Q-498](roadmap/questions/Q-498.md)
-asks whether the special functions stay a module of their own,
-`core/special`.
+[Q-497](roadmap/questions/Q-497.md) asked whether `core/math` may port
+Boost.Math's routines under the Boost Software License; the maintainer
+agreed. [Q-498](roadmap/questions/Q-498.md)
+asked whether the special functions stay a module of their own,
+`core/special`; the maintainer chose it.
 
 Leaves out: elliptic integrals and functions, hypergeometric and Airy
 functions, the zeta function, spherical harmonics, and complex arguments.
@@ -3557,13 +3558,13 @@ every target; `SR-2144`'s constants round-tripped through `is_nan` and
 comparison by a fixture.
 
 Done: `core/special`, a module of its own beside `core/math` (D3304,
-Q-498's default), holds `log_beta`, `gamma_lower`, `gamma_upper` and
+Q-498's answer), holds `log_beta`, `gamma_lower`, `gamma_upper` and
 their inverses, `beta_lower`, `beta_upper` and their inverses, `digamma`,
 `inverse_erf`, `inverse_erfc`, `exponential_integral` and `bessel_j`,
 `bessel_y`, `bessel_i` and `bessel_k` of any real order, each computed at
 `f64` for both widths, so every `f32` result is the `f64` one rounded
 once (D3295). They port Boost.Math, whose licence asks only a notice kept
-with the source (D3298, Q-497's default), and depart from it wherever
+with the source (D3298, as Q-497's answer allows), and depart from it wherever
 `f64` lost what Boost's promotion to `long double` kept: pairs through the
 incomplete functions' prefixes and sums, exact phases and scales through
 the Bessel functions (D3299-D3301, D3303). The oracle gained Arb beside

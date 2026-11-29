@@ -80,8 +80,6 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-483 — May `core/encoding` find an encoding by the Encoding Standard's labels?](questions/Q-483.md) | labels are left out: `core/encoding/labels` and its fixture were removed, and a program names its scheme. | whether `core/encoding/labels` returns; nothing else. |
-| [Q-497 — May `core/math` port Boost.Math's special functions under the Boost Software License?](questions/Q-497.md) | option 1: R22.12's routines port Boost.Math where it has the method, with its notice preserved in the source and named in `LICENSE`, and place no condition on a program. | nothing; option 2 would replace the ported routines before a release names them. |
-| [Q-498 — Do the special functions stay a module of their own, `core/special`?](questions/Q-498.md) | option 1, the special functions in `core/special`, as R22.12 leaves them. | nothing; a release should not ship before it is answered, since the answer names the module programs import. |
 | [Q-527 — Should an R16 item win back RV64 mandelbrot's 34% now?](questions/Q-527.md) | no item. SR-2360 stands, and the recorded baseline keeps the higher figure. | nothing. |
 
 Answered:
@@ -158,6 +156,8 @@ Answered:
 - [Q-411 — Does a C program on Windows get a way to establish the argument root?](questions/Q-411.md)
 - [Q-471 — Does R16 get an item for the inliner's weights, taking SR-1654 and SR-1739?](questions/Q-471.md)
 - [Q-482 — May `core/encoding` carry tables generated from the WHATWG's indexes?](questions/Q-482.md)
+- [Q-497 — May `core/math` port Boost.Math's special functions under the Boost Software License?](questions/Q-497.md)
+- [Q-498 — Do the special functions stay a module of their own, `core/special`?](questions/Q-498.md)
 - [Q-512 — Where does the complete cross-host determinism matrix run once R22.47 cuts it per push?](questions/Q-512.md)
 - [Q-513 — Does R22.49's bounded retry inside a job also run on `main`'s gate?](questions/Q-513.md)
 - [Q-514 — May R22.36's shadow period be counted from replayed past gates rather than 20 new ones?](questions/Q-514.md)
