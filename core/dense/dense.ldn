@@ -75,6 +75,22 @@ public left: atom
 --- The square matrix is on the right: `B·A`.
 public right: atom
 
+--- A factorization or solve met an exactly zero pivot: the matrix is
+--- singular, to the precision of the arithmetic or exactly.
+public singular: atom
+
+--- A Cholesky factorization met a leading minor that is not positive:
+--- the matrix is not positive definite.
+public not_positive_definite: atom
+
+--- Which norm a condition estimate is of: the greatest column sum of
+--- magnitudes, `one_norm`, or the greatest row sum, `infinity_norm`.
+public norm_kind: type = one_norm | infinity_norm
+--- The 1-norm, the greatest column sum of magnitudes.
+public one_norm: atom
+--- The ∞-norm, the greatest row sum of magnitudes.
+public infinity_norm: atom
+
 --  Where a call was written, the struct a `caller` parameter takes
 --  ([1560]): a mistaken call stops the program and is reported there.
 site: type = struct
