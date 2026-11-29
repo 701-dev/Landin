@@ -1,0 +1,441 @@
+--  The LU factorization with partial pivoting and what stands on it:
+--  solving with one or many right-hand sides and with the transpose, the
+--  inverse, the determinant and the condition estimate; and the inverse
+--  of a triangular matrix.
+--
+--  The factorization is Gaussian elimination with partial pivoting,
+--  `P·A = L·U` with `L` unit lower triangular and `U` upper, as Golub and
+--  Van Loan, "Matrix Computations", 4th ed. (2013), §3.4, set it out.  It
+--  is blocked to the right: each panel of `lu_block` columns is factored
+--  by the recursive elimination of Toledo, "Locality of reference in LU
+--  decomposition with partial pivoting", SIAM J. Matrix Anal. Appl. 18
+--  (1997), which halves the panel's columns so most of its work is a
+--  matrix product too, and the rest of the matrix is updated by one
+--  triangular solve and one `dense.multiply`, where the time goes.
+--  Higham, "Accuracy and Stability of Numerical Algorithms", 2nd ed.
+--  (2002), ch. 9 and §14.3, gives the errors these meet and the inverse's
+--  method.
+import core/math
+
+--  The columns of one panel, chosen by timing n = 1000 at f64.
+lu_block: usize = 64
+
+--  The smallest normal number: below it a reciprocal overflows, and a
+--  column is divided by its pivot rather than multiplied by the
+--  reciprocal.
+safe_minimum: (item: type is math.floating) -> (value: item) =
+    value = if sizeof item == 8 then math.scale(item(1), -1022)
+            else math.scale(item(1), -126) end if
+end safe_minimum
+
+--  `x ← x / pivot`, by the reciprocal when it does not overflow.
+divide_by: (item: type is math.floating, x: vector(item), pivot: item) -> none =
+    if math.abs(pivot) >= safe_minimum(item: item) then
+        scale(x, item(1) / pivot)
+    else
+        mut at: usize = 0
+        for i in 0..<x.length do
+            x.values[at] = x.values[at] / pivot
+            at += x.step
+        end for
+    end if
+end divide_by
+
+--  Interchange row `i` of `a` with row `pivots[i]`, for each `i` from
+--  `first` to before `last` in order: LAPACK's laswp.  A matrix laid out
+--  by columns is walked a column at a time, one by rows a row at a time.
+swap_rows: (item: type is math.floating, a: matrix(item), pivots: []mut usize,
+            first: usize, last: usize) -> none =
+    if a.columns == 0 then
+        return
+    end if
+    if a.row_step <= a.column_step then
+        for j in 0..<a.columns do
+            base := j * a.column_step
+            for i in first..<last do
+                p := pivots[i]
+                if p <> i then
+                    here := base + i * a.row_step
+                    there := base + p * a.row_step
+                    kept := a.values[here]
+                    a.values[here] = a.values[there]
+                    a.values[there] = kept
+                end if
+            end for
+        end for
+    else
+        for i in first..<last do
+            p := pivots[i]
+            if p <> i then
+                swap(row(a, i), row(a, p))
+            end if
+        end for
+    end if
+end swap_rows
+
+--  The same interchanges undone: from `last - 1` down to `first`.
+unswap_rows: (item: type is math.floating, a: matrix(item), pivots: []mut usize,
+              first: usize, last: usize) -> none =
+    mut i := last
+    while i > first do
+        dec i
+        p := pivots[i]
+        if p <> i then
+            swap(row(a, i), row(a, p))
+        end if
+    end while
+end unswap_rows
+
+--  Factor the panel `a`, at least as many rows as columns, in place by
+--  Toledo's recursion, `pivots[i]` the row of `a` row `i` was
+--  interchanged with.  The interchanges reach every column of `a`.
+--  Reports whether a pivot was exactly zero; the elimination then goes
+--  on past it, leaving that column of `L` unscaled.
+factor_panel: (item: type is math.floating, a: matrix(item), pivots: []mut usize,
+               scratch: []mut item) -> (zero_pivot: bool) =
+    m := a.rows
+    n := a.columns
+    zero_pivot = false
+    if n == 0 then
+        return
+    end if
+    if n == 1 then
+        c := column(a, 0)
+        p := largest_magnitude(c)
+        pivots[0] = p
+        pivot := a.values[p * a.row_step]
+        if pivot == item(0) then
+            zero_pivot = true
+            return
+        end if
+        if p <> 0 then
+            a.values[p * a.row_step] = a.values[0]
+            a.values[0] = pivot
+        end if
+        if m > 1 then
+            divide_by(segment(c, 1, m - 1), pivot)
+        end if
+        return
+    end if
+    --  [A11 A12; A21 A22]: factor the left half, update the right, factor
+    --  what remains of it, and carry its interchanges back to the left.
+    n1 := n / 2
+    n2 := n - n1
+    left_half := block(a, 0, 0, m, n1)
+    right_half := block(a, 0, n1, m, n2)
+    if factor_panel(left_half, pivots[0..<n1], scratch) then
+        zero_pivot = true
+    end if
+    swap_rows(right_half, pivots, 0, n1)
+    a12 := block(a, 0, n1, n1, n2)
+    solve_triangular(a12, left, item(1), block(a, 0, 0, n1, n1), lower, unit)
+    a22 := block(a, n1, n1, m - n1, n2)
+    multiply(a22, item(-1), block(a, n1, 0, m - n1, n1), a12, item(1), scratch)
+    if factor_panel(a22, pivots[n1..<n], scratch) then
+        zero_pivot = true
+    end if
+    for i in n1..<n do
+        pivots[i] += n1
+    end for
+    swap_rows(left_half, pivots, n1, n)
+end factor_panel
+
+--- How many elements of scratch `dense.factor_lu` is fastest with for
+--- a matrix of `rows` by `columns`: what its largest matrix product
+--- packs.
+public lu_scratch: (rows: usize, columns: usize) -> (length: usize) =
+    length = product_scratch(rows, columns, lesser(lu_block, lesser(rows, columns)))
+end lu_scratch
+
+--- Factor `into`, `rows` by `columns`, as `P·A = L·U` by Gaussian
+--- elimination with partial pivoting, in place, LAPACK's getrf: `L`,
+--- unit lower triangular (lower trapezoidal when there are more rows
+--- than columns) below the diagonal, its ones not stored, and `U`,
+--- upper triangular (trapezoidal when there are more columns), on and
+--- above it.  `pivots[i]`, for `i` below the lesser of rows and columns,
+--- is the row row `i` was interchanged with at step `i`, counting from
+--- 0; `pivots` must hold at least that many.  Blocked over
+--- `dense.multiply`, with `scratch` as its packing: `dense.lu_scratch`
+--- long for the fastest, and shorter, an empty one included, still
+--- works.  Fails with `singular` when a pivot is exactly zero, after
+--- completing the factorization as the elimination goes on past it:
+--- the first zero on `U`'s diagonal is that pivot, and `L`'s column
+--- below it is left unscaled.  Stops the program when `pivots` is
+--- short.
+public factor_lu: (item: type is math.floating, into: matrix(item),
+                   pivots: []mut usize, scratch: []mut item,
+                   caller where: site) -> none ! singular =
+    m := into.rows
+    n := into.columns
+    k := lesser(m, n)
+    require(lenof pivots >= k, where: where)
+    mut zero_pivot := false
+    mut j: usize = 0
+    while j < k do
+        jb := lesser(lu_block, k - j)
+        panel := block(into, j, j, m - j, jb)
+        if factor_panel(panel, pivots[j..<j + jb], scratch) then
+            zero_pivot = true
+        end if
+        for i in j..<j + jb do
+            pivots[i] += j
+        end for
+        if j > 0 then
+            swap_rows(block(into, 0, 0, m, j), pivots, j, j + jb)
+        end if
+        if j + jb < n then
+            swap_rows(block(into, 0, j + jb, m, n - j - jb), pivots, j, j + jb)
+            a12 := block(into, j, j + jb, jb, n - j - jb)
+            solve_triangular(a12, left, item(1), block(into, j, j, jb, jb), lower, unit)
+            if j + jb < m then
+                multiply(block(into, j + jb, j + jb, m - j - jb, n - j - jb), item(-1),
+                         block(into, j + jb, j, m - j - jb, jb), a12, item(1), scratch)
+            end if
+        end if
+        j += jb
+    end while
+    fail singular when zero_pivot
+end factor_lu
+
+--- Solve `A·X = B` for `X`, in place in `into`, which holds `B`, from
+--- `dense.factor_lu`'s factors `lu` of a square `A` and its `pivots`,
+--- LAPACK's getrs; each column of `into` is a right-hand side.  `U` is
+--- not checked for a zero on its diagonal, which gives infinities or
+--- NaNs.  Stops the program when `lu` is not square of `into`'s rows or
+--- `pivots` is short.
+public solve_lu: (item: type is math.floating, into: matrix(item),
+                  lu: matrix(item), pivots: []mut usize,
+                  caller where: site) -> none =
+    n := lu.rows
+    require(lu.columns == n and into.rows == n and lenof pivots >= n,
+            where: where)
+    if n == 0 or into.columns == 0 then
+        return
+    end if
+    swap_rows(into, pivots, 0, n)
+    solve_triangular(into, left, item(1), lu, lower, unit)
+    solve_triangular(into, left, item(1), lu, upper, stored)
+end solve_lu
+
+--- Solve `Aᵀ·X = B` for `X`, in place in `into`, which holds `B`, from
+--- `dense.factor_lu`'s factors of `A`, LAPACK's getrs with TRANS 'T'.
+--- As `dense.solve_lu` otherwise.
+public solve_lu_transposed: (item: type is math.floating, into: matrix(item),
+                             lu: matrix(item), pivots: []mut usize,
+                             caller where: site) -> none =
+    n := lu.rows
+    require(lu.columns == n and into.rows == n and lenof pivots >= n,
+            where: where)
+    if n == 0 or into.columns == 0 then
+        return
+    end if
+    --  Aᵀ = Uᵀ·Lᵀ·P: Uᵀ is lower and Lᵀ unit upper in the transposed view.
+    t := transposed(lu)
+    solve_triangular(into, left, item(1), t, lower, stored)
+    solve_triangular(into, left, item(1), t, upper, unit)
+    unswap_rows(into, pivots, 0, n)
+end solve_lu_transposed
+
+--- The determinant of a square `A` from `dense.factor_lu`'s factors `lu`
+--- and `pivots`: the product of `U`'s diagonal, its sign changed for
+--- each interchange.  It may overflow or underflow where the
+--- determinant is outside the range of `item`.  Stops the program when
+--- `lu` is not square or `pivots` is short.
+public determinant_lu: (item: type is math.floating, lu: matrix(item),
+                        pivots: []mut usize, caller where: site)
+                       -> (value: item) =
+    n := lu.rows
+    require(lu.columns == n and lenof pivots >= n, where: where)
+    value = item(1)
+    for i in 0..<n do
+        value = value * lu.values[i * lu.row_step + i * lu.column_step]
+        if pivots[i] <> i then
+            value = -value
+        end if
+    end for
+end determinant_lu
+
+--  Whether the diagonal of a square `a` holds an exact zero.
+zero_on_diagonal: (item: type is math.floating, a: matrix(item)) -> (yes: bool) =
+    yes = false
+    d := diagonal(a)
+    for i in 0..<d.length do
+        if d.values[i * d.step] == item(0) then
+            yes = true
+        end if
+    end for
+end zero_on_diagonal
+
+--  Invert the upper triangular `a` in place, unblocked: column `j` of
+--  the inverse above the diagonal is `-T⁻¹·a_j / a_jj`, with `T⁻¹` the
+--  inverse already formed to its left.
+invert_upper_unblocked: (item: type is math.floating, a: matrix(item),
+                         diagonal: diagonal_kind) -> none =
+    for j in 0..<a.columns do
+        mut factor := item(-1)
+        at := j * a.row_step + j * a.column_step
+        if diagonal == stored then
+            a.values[at] = item(1) / a.values[at]
+            factor = -a.values[at]
+        end if
+        if j > 0 then
+            x := segment(column(a, j), 0, j)
+            multiply_triangular_vector(x, block(a, 0, 0, j, j), upper, diagonal)
+            scale(x, factor)
+        end if
+    end for
+end invert_upper_unblocked
+
+--  Invert the upper triangular `a` in place, by blocks of `lu_block`
+--  from the left: with the inverse `T` of the leading `j` columns
+--  formed, the block column above the next diagonal block `D` becomes
+--  `-T·A₁₂·D⁻¹`, and `D` is inverted unblocked.
+invert_upper: (item: type is math.floating, a: matrix(item),
+               diagonal: diagonal_kind) -> none =
+    n := a.columns
+    mut j: usize = 0
+    while j < n do
+        jb := lesser(lu_block, n - j)
+        if j > 0 then
+            above := block(a, 0, j, j, jb)
+            multiply_triangular(above, left, item(1), block(a, 0, 0, j, j), upper, diagonal)
+            solve_triangular(above, right, item(-1), block(a, j, j, jb, jb), upper, diagonal)
+        end if
+        invert_upper_unblocked(block(a, j, j, jb, jb), diagonal)
+        j += jb
+    end while
+end invert_upper
+
+--- Invert the triangular matrix `into` in place, the triangle `part`
+--- and its diagonal as `diagonal` says, LAPACK's trtri; the other
+--- triangle is neither read nor written.  Blocked.  Fails with
+--- `singular`, leaving `into` as it was, when a stored diagonal element
+--- is exactly zero.  Stops the program when `into` is not square.
+public invert_triangular: (item: type is math.floating, into: matrix(item),
+                           part: triangle, diagonal: diagonal_kind,
+                           caller where: site) -> none ! singular =
+    require(into.rows == into.columns, where: where)
+    fail singular when diagonal == stored and zero_on_diagonal(into)
+    --  The inverse of a transpose is the transpose of the inverse.
+    if part == upper then
+        invert_upper(into, diagonal)
+    else
+        invert_upper(transposed(into), diagonal)
+    end if
+end invert_triangular
+
+--- How many elements of scratch `dense.invert_lu` is fastest with for
+--- an `order` by `order` matrix: a block of columns of `L` and the
+--- packing of its product.
+public lu_inverse_scratch: (order: usize) -> (length: usize) =
+    width := lesser(lu_block, order)
+    length = order * width + product_scratch(order, width, order)
+end lu_inverse_scratch
+
+--- Replace `into`, holding `dense.factor_lu`'s factors of a square `A`
+--- with `pivots`, by `A⁻¹`, LAPACK's getri: `U` is inverted, then
+--- `A⁻¹·L = U⁻¹` is solved for `A⁻¹` by blocks of columns from the
+--- right, and the interchanges are applied to its columns in reverse.
+--- `scratch` must hold at least one column, `order` elements; with
+--- `dense.lu_inverse_scratch` it is fastest, and between the two it
+--- takes as many columns of `L` at a time as fit.  Fails with
+--- `singular`, leaving `into` as it was, when `U` has a zero on its
+--- diagonal.  Stops the program when `into` is not square, `pivots` is
+--- short or `scratch` holds less than a column.
+public invert_lu: (item: type is math.floating, into: matrix(item),
+                   pivots: []mut usize, scratch: []mut item,
+                   caller where: site) -> none ! singular =
+    n := into.rows
+    require(into.columns == n and lenof pivots >= n and lenof scratch >= n,
+            where: where)
+    if n == 0 then
+        return
+    end if
+    try invert_triangular(into, upper, stored)
+    --  As many columns of L as the scratch holds, up to a block, leaving
+    --  the rest for the product's packing.
+    mut width := lesser(lu_block, n)
+    while width > 1 and lenof scratch < n * width + product_scratch(n, width, n) do
+        dec width
+    end while
+    saved := columns_over(scratch[0..<n * width], n, width)
+    packing := scratch[n * width..<lenof scratch]
+    --  The block columns from the right, the last one possibly narrower.
+    mut start := (n - 1) / width * width
+    mut more := true
+    while more do
+        jb := lesser(width, n - start)
+        --  Keep the columns of L below the diagonal, zeroing them.
+        for c in 0..<jb do
+            j := start + c
+            for i in j + 1..<n do
+                at := i * into.row_step + j * into.column_step
+                saved.values[i + c * n] = into.values[at]
+                into.values[at] = item(0)
+            end for
+        end for
+        target := block(into, 0, start, n, jb)
+        if start + jb < n then
+            multiply(target, item(-1), block(into, 0, start + jb, n, n - start - jb),
+                     block(saved, start + jb, 0, n - start - jb, jb), item(1), packing)
+        end if
+        solve_triangular(target, right, item(1), block(saved, start, 0, jb, jb),
+                         lower, unit)
+        if start == 0 then
+            more = false
+        else
+            start -= width
+        end if
+    end while
+    --  A⁻¹ = U⁻¹·L⁻¹·P: the interchanges, in reverse, on its columns.
+    unswap_rows(transposed(into), pivots, 0, n)
+end invert_lu
+
+--- An estimate of the reciprocal of `A`'s condition number,
+--- `1 / (‖A‖·‖A⁻¹‖)` in the 1-norm when `kind` is `one_norm` or the
+--- ∞-norm when it is `infinity_norm`, from `dense.factor_lu`'s factors
+--- `lu` of a square `A` and `norm_of_a`, `A`'s norm of that kind,
+--- LAPACK's gecon.  `‖A⁻¹‖` is estimated by `dense.estimate_norm_one`
+--- through solves with `L` and `U`; the interchanges change no norm of
+--- `A⁻¹` and are not needed.  The estimate is at least the true
+--- reciprocal, and in practice within a factor of three of it.  It is 1
+--- for an empty matrix, and 0 when `norm_of_a` is 0 or infinite or `U`
+--- has a zero on its diagonal.  `scratch` must hold at least
+--- `3·order` elements.  Stops the program when `lu` is not square or
+--- `scratch` is short.
+public condition_lu: (item: type is math.floating, lu: matrix(item),
+                      norm_of_a: item, kind: norm_kind, scratch: []mut item,
+                      caller where: site) -> (reciprocal: item) =
+    n := lu.rows
+    require(lu.columns == n and lenof scratch >= n + norm_estimate_scratch(n), where: where)
+    reciprocal = item(0)
+    if n == 0 then
+        reciprocal = item(1)
+        return
+    end if
+    if math.is_nan(norm_of_a) then
+        reciprocal = norm_of_a
+        return
+    end if
+    if norm_of_a == item(0) or math.is_infinite(norm_of_a) or zero_on_diagonal(lu) then
+        return
+    end if
+    x := vector_over(scratch[0..<n])
+    mut estimate := start_norm_estimate(n, scratch[n..<n + norm_estimate_scratch(n)], item: item)
+    t := transposed(lu)
+    --  The ∞-norm of A⁻¹ is the 1-norm of A⁻ᵀ: the products swap.
+    while estimate_norm_one(estimate, x) do
+        if estimate.transpose == (kind == one_norm) then
+            --  x ← A⁻ᵀ·x = L⁻ᵀ·U⁻ᵀ·x.
+            solve_triangular_vector(x, t, lower, stored)
+            solve_triangular_vector(x, t, upper, unit)
+        else
+            --  x ← A⁻¹·x = U⁻¹·L⁻¹·x.
+            solve_triangular_vector(x, lu, lower, unit)
+            solve_triangular_vector(x, lu, upper, stored)
+        end if
+    end while
+    if estimate.value <> item(0) then
+        reciprocal = (item(1) / estimate.value) / norm_of_a
+    end if
+end condition_lu

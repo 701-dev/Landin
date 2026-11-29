@@ -28,7 +28,11 @@
 --  The exit code is 42 when every comparison holds.  Otherwise it is
 --  10 + r at f64, or 50 + r at f32, where r names the comparison:
 --  1 dlaruv, 2 to 4 dlarnv's three distributions, 5 dlaran and dlarnd,
---  6 the seeds they leave, 7 a case's D, 8 its A, 9 its seed.
+--  6 the seeds they leave, 7 a case's D, 8 its A, 9 its seed, 10 the
+--  shared pieces of the ratios: dlamch's constants, dlange's and
+--  dlansy's norms, dget04, dget06 and dlaset, on cases whose answers
+--  are exact.  Every public routine of the module runs at both widths,
+--  dlatm1, dlagge and dlagsy within dlatms.
 import compiler/tests/lapack/generate
 import core/dense
 import core/math
@@ -137,8 +141,7 @@ check_random: (item: type is math.floating, w: work(item), expected: []item,
         return
     end if
     for k in 0..<3 do
-        which: generate.distribution = if k == 0 then generate.uniform
-                                       elsif k == 1 then generate.symmetric_uniform else generate.normal end if
+        which := distribution_of(i32(k))
         s = start_seed()
         generate.random_vector(which, s, w.x[0..<vector_count])
         scale := if k == 2 then largest_expected(vector_count, expected, at) else item(0) end if
@@ -173,6 +176,11 @@ check_random: (item: type is math.floating, w: work(item), expected: []item,
         code = 6
     end if
 end check_random
+
+distribution_of: (code: i32) -> (which: generate.distribution) =
+    which = if code == 0 then generate.uniform
+            elsif code == 1 then generate.symmetric_uniform else generate.normal end if
+end distribution_of
 
 path_of: (code: i32) -> (p: generate.path) =
     p = if code == 1 then generate.ge elsif code == 2 then generate.gt
@@ -220,11 +228,87 @@ check_case: (item: type is math.floating, w: work(item), c: oracle_case,
     end if
 end check_case
 
+--  The shared pieces of the test ratios, on small cases whose answers
+--  are exact: 0 when every one holds, else 10.
+check_pieces: (item: type is math.floating, w: work(item)) -> (code: i32) =
+    code = 10
+    eps := generate.epsilon(item: item)
+    wide := sizeof item == 8
+    if eps <> (if wide then item(0x1.0p-53) else item(0x1.0p-24) end if)
+      or generate.precision(item: item) <> item(2) * eps
+      or generate.safe_minimum(item: item)
+         <> (if wide then item(0x1.0p-1022) else item(0x1.0p-126) end if) then
+        return
+    end if
+    --  dlange of [1 2; 2 4] by columns: max 4, 1-norm 6, ∞-norm 6 and
+    --  Frobenius 5, within the rounding of its scaled sums.
+    w.a[0] = item(1)
+    w.a[1] = item(2)
+    w.a[2] = item(2)
+    w.a[3] = item(4)
+    g := dense.columns_over(w.a[0..<4], 2, 2)
+    if generate.general_norm(g, generate.max_norm) <> item(4)
+      or generate.general_norm(g, generate.one_norm) <> item(6)
+      or generate.general_norm(g, generate.infinity_norm) <> item(6)
+      or math.abs(generate.general_norm(g, generate.frobenius_norm) - item(5)) > item(8) * eps then
+        return
+    end if
+    --  dlansy of [1 2; 2 -4] from either triangle, 99 in the other: max
+    --  4, 1- and ∞-norm 6, Frobenius 5.
+    w.a[3] = item(-4)
+    for p in 0..<2 do
+        part: dense.triangle = if p == 0 then dense.upper else dense.lower end if
+        w.a[1] = if p == 0 then item(99) else item(2) end if
+        w.a[2] = if p == 0 then item(2) else item(99) end if
+        if generate.symmetric_norm(g, part, generate.max_norm) <> item(4)
+          or generate.symmetric_norm(g, part, generate.one_norm) <> item(6)
+          or generate.symmetric_norm(g, part, generate.infinity_norm) <> item(6)
+          or math.abs(generate.symmetric_norm(g, part, generate.frobenius_norm) - item(5))
+             > item(8) * eps then
+            return
+        end if
+    end for
+    --  dget04 of x = (1, 2.5) against (1, 2) at rcond 1/2: 1/8 over eps,
+    --  and 1/eps at a negative rcond.
+    w.a[0] = item(1)
+    w.a[1] = item(2.5)
+    w.d[0] = item(1)
+    w.d[1] = item(2)
+    x := dense.columns_over(w.a[0..<2], 2, 1)
+    exact := dense.columns_over(w.d[0..<2], 2, 1)
+    if generate.solution_error(x, exact, item(0.5)) <> item(0.125) / eps
+      or generate.solution_error(x, exact, item(-1)) <> item(1) / eps then
+        return
+    end if
+    --  dget06: 2 - (1 - eps), the one estimate over eps when the other
+    --  is 0, and 0 for both 0.
+    if generate.condition_ratio(item(0.5), item(0.25)) <> item(2) - (item(1) - eps)
+      or generate.condition_ratio(item(0), item(0.25)) <> item(0.25) / eps
+      or generate.condition_ratio(item(0.25), item(0)) <> item(0.25) / eps
+      or generate.condition_ratio(item(0), item(0)) <> item(0) then
+        return
+    end if
+    --  dlaset of a 2 by 3 matrix by rows.
+    s := dense.rows_over(w.a[0..<6], 2, 3)
+    generate.set_matrix(s, item(7), item(1))
+    for i in 0..<usize(6) do
+        want := if i == 0 or i == 4 then item(1) else item(7) end if
+        if w.a[i] <> want then
+            return
+        end if
+    end for
+    code = 0
+end check_pieces
+
 --  Every comparison at one width: 0 when all hold, else r.
 check_all: (item: type is math.floating, w: work(item), expected: []item,
             seeds: []i32) -> (code: i32) =
     mut at: cursor = (value: 0, seed: 0)
     code = check_random(w, expected, seeds, at)
+    if code <> 0 then
+        return
+    end if
+    code = check_pieces(w)
     if code <> 0 then
         return
     end if

@@ -1,0 +1,482 @@
+--  Tridiagonal systems: the LU factorization with partial pivoting of a
+--  general tridiagonal matrix, its solves and condition estimate, the
+--  one-call solve, and the `L·D·Lᵀ` factorization of a symmetric positive
+--  definite one, its solve and its condition number.
+--
+--  Elimination with partial pivoting keeps a tridiagonal matrix's `U`
+--  within the diagonal and two above it, and `L` unit lower bidiagonal
+--  but for the interchanges, as Golub and Van Loan, "Matrix
+--  Computations", 4th ed. (2013), §4.3, set out; Higham, "Accuracy and
+--  Stability of Numerical Algorithms", 2nd ed. (2002), §9.6, bounds its
+--  error.  The definite matrix needs no pivoting.  The ∞-norm of the
+--  inverse of a symmetric positive definite tridiagonal matrix is
+--  computed exactly, not estimated, by Higham, "Efficient algorithms for
+--  computing the condition number of a tridiagonal matrix", SIAM J. Sci.
+--  Stat. Comput. 7 (1986): its inverse's magnitudes are those of the
+--  matrix with the off-diagonal's signs made negative, an M-matrix,
+--  whose inverse times the vector of ones is all positive.
+import core/math
+
+--- A tridiagonal matrix of order `n`, as three vectors: its `diagonal`
+--- of `n` elements and the `lower` and `upper` diagonals of `n - 1`
+--- below and above it, element `i` of each in row `i + 1` and column
+--- `i`, and row `i` and column `i + 1`.  All three are empty for an
+--- empty matrix.
+public tridiagonal: type (item: type is math.floating) = struct
+    lower: vector(item)
+    diagonal: vector(item)
+    upper: vector(item)
+end tridiagonal
+
+--- A symmetric tridiagonal matrix of order `n`, as its `diagonal` of `n`
+--- elements and its `off_diagonal` of `n - 1`, element `i` in row `i`
+--- and column `i + 1` and in row `i + 1` and column `i`.
+public symmetric_tridiagonal: type (item: type is math.floating) = struct
+    diagonal: vector(item)
+    off_diagonal: vector(item)
+end symmetric_tridiagonal
+
+--  The length of the diagonals beside one of `n` elements.
+beside: (n: usize) -> (length: usize) =
+    length = if n == 0 then 0 else n - 1 end if
+end beside
+
+--  The order of `t`, stopping the program at the caller's call when its
+--  diagonals' lengths disagree.
+order_of: (item: type is math.floating, t: tridiagonal(item), caller where: site)
+          -> (n: usize) =
+    n = t.diagonal.length
+    require(t.lower.length == beside(n) and t.upper.length == beside(n),
+            where: where)
+end order_of
+
+order_of_symmetric: (item: type is math.floating, t: symmetric_tridiagonal(item),
+                     caller where: site) -> (n: usize) =
+    n = t.diagonal.length
+    require(t.off_diagonal.length == beside(n), where: where)
+end order_of_symmetric
+
+--  The length of the second superdiagonal of `U`.
+second_length: (n: usize) -> (length: usize) =
+    length = if n < 2 then 0 else n - 2 end if
+end second_length
+
+--- Factor the tridiagonal `into` as `P·A = L·U` by elimination with
+--- partial pivoting, in place, LAPACK's gttrf.  On return `into.lower`
+--- holds `L`'s multipliers, `into.diagonal` and `into.upper` `U`'s
+--- diagonal and first superdiagonal, and `second_upper`, of `n - 2`
+--- elements (none when `n` is below 2), its second superdiagonal.
+--- `pivots[i]` is the row row `i` was interchanged with at step `i`,
+--- `i` or `i + 1`; `pivots` must hold `n`.  Fails with `singular` when a
+--- pivot is exactly zero, after completing the factorization: the first
+--- zero on `into.diagonal` is that pivot.  Stops the program when the
+--- lengths disagree.
+public factor_tridiagonal: (item: type is math.floating, into: tridiagonal(item),
+                            second_upper: vector(item), pivots: []mut usize,
+                            caller where: site) -> none ! singular =
+    n := order_of(into, where: where)
+    require(second_upper.length == second_length(n) and lenof pivots >= n,
+            where: where)
+    l := into.lower
+    d := into.diagonal
+    u := into.upper
+    for i in 0..<n do
+        pivots[i] = i
+    end for
+    fill(second_upper, item(0))
+    mut i: usize = 0
+    while i + 1 < n do
+        di := d.values[i * d.step]
+        li := l.values[i * l.step]
+        if math.abs(di) >= math.abs(li) then
+            --  No interchange: eliminate the element below the pivot.
+            if di <> item(0) then
+                factor := li / di
+                l.values[i * l.step] = factor
+                at := (i + 1) * d.step
+                d.values[at] = d.values[at] - factor * u.values[i * u.step]
+            end if
+        else
+            --  Interchange rows i and i + 1, which brings the next row's
+            --  upper element into the second superdiagonal.
+            factor := di / li
+            d.values[i * d.step] = li
+            l.values[i * l.step] = factor
+            next := d.values[(i + 1) * d.step]
+            kept := u.values[i * u.step]
+            u.values[i * u.step] = next
+            d.values[(i + 1) * d.step] = kept - factor * next
+            if i + 2 < n then
+                above := u.values[(i + 1) * u.step]
+                second_upper.values[i * second_upper.step] = above
+                u.values[(i + 1) * u.step] = -factor * above
+            end if
+            pivots[i] = i + 1
+        end if
+        inc i
+    end while
+    mut zero_pivot := false
+    for k in 0..<n do
+        if d.values[k * d.step] == item(0) then
+            zero_pivot = true
+        end if
+    end for
+    fail singular when zero_pivot
+end factor_tridiagonal
+
+--  `b ← A⁻¹·b` from the factors.
+solve_factored_vector: (item: type is math.floating, b: vector(item),
+                        f: tridiagonal(item), second_upper: vector(item),
+                        pivots: []mut usize) -> none =
+    n := b.length
+    if n == 0 then
+        return
+    end if
+    l := f.lower
+    d := f.diagonal
+    u := f.upper
+    s := b.step
+    --  L⁻¹, the interchanges among it.
+    for i in 0..<n - 1 do
+        multiplier := l.values[i * l.step]
+        if pivots[i] == i then
+            b.values[(i + 1) * s] = b.values[(i + 1) * s] - multiplier * b.values[i * s]
+        else
+            kept := b.values[i * s]
+            b.values[i * s] = b.values[(i + 1) * s]
+            b.values[(i + 1) * s] = kept - multiplier * b.values[i * s]
+        end if
+    end for
+    --  U⁻¹, back substitution over its three diagonals.
+    mut i := n
+    while i > 0 do
+        dec i
+        mut total := b.values[i * s]
+        if i + 1 < n then
+            total = total - u.values[i * u.step] * b.values[(i + 1) * s]
+        end if
+        if i + 2 < n then
+            total = total - second_upper.values[i * second_upper.step]
+                            * b.values[(i + 2) * s]
+        end if
+        b.values[i * s] = total / d.values[i * d.step]
+    end while
+end solve_factored_vector
+
+--  `b ← A⁻ᵀ·b` from the factors: `Aᵀ = Uᵀ·Lᵀ·P`.
+solve_factored_transposed_vector: (item: type is math.floating, b: vector(item),
+                                   f: tridiagonal(item), second_upper: vector(item),
+                                   pivots: []mut usize) -> none =
+    n := b.length
+    if n == 0 then
+        return
+    end if
+    l := f.lower
+    d := f.diagonal
+    u := f.upper
+    s := b.step
+    for i in 0..<n do
+        mut total := b.values[i * s]
+        if i >= 1 then
+            total = total - u.values[(i - 1) * u.step] * b.values[(i - 1) * s]
+        end if
+        if i >= 2 then
+            total = total - second_upper.values[(i - 2) * second_upper.step]
+                            * b.values[(i - 2) * s]
+        end if
+        b.values[i * s] = total / d.values[i * d.step]
+    end for
+    mut i := n - 1
+    while i > 0 do
+        dec i
+        multiplier := l.values[i * l.step]
+        if pivots[i] == i then
+            b.values[i * s] = b.values[i * s] - multiplier * b.values[(i + 1) * s]
+        else
+            kept := b.values[(i + 1) * s]
+            b.values[(i + 1) * s] = b.values[i * s] - multiplier * kept
+            b.values[i * s] = kept
+        end if
+    end while
+end solve_factored_transposed_vector
+
+--  Stop the program at the caller's call unless `f`, `second_upper`
+--  and `pivots` are factors of order `n`.
+require_factors: (item: type is math.floating, f: tridiagonal(item),
+                  second_upper: vector(item), pivots: []mut usize,
+                  caller where: site) -> (n: usize) =
+    n = order_of(f, where: where)
+    require(second_upper.length == second_length(n) and lenof pivots >= n,
+            where: where)
+end require_factors
+
+--- Solve `A·X = B` for `X`, in place in `into`, which holds `B`, from
+--- `dense.factor_tridiagonal`'s factors `factors`, `second_upper` and
+--- `pivots` of `A`, LAPACK's gttrs; each column of `into` is a
+--- right-hand side.  A zero on `U`'s diagonal is not checked for and
+--- gives infinities or NaNs.  Stops the program when the lengths
+--- disagree.
+public solve_tridiagonal_lu: (item: type is math.floating, into: matrix(item),
+                              factors: tridiagonal(item), second_upper: vector(item),
+                              pivots: []mut usize, caller where: site) -> none =
+    n := require_factors(factors, second_upper, pivots, where: where)
+    require(into.rows == n, where: where)
+    for j in 0..<into.columns do
+        solve_factored_vector(column(into, j), factors, second_upper, pivots)
+    end for
+end solve_tridiagonal_lu
+
+--- Solve `Aᵀ·X = B` for `X`, in place in `into`, from
+--- `dense.factor_tridiagonal`'s factors of `A`, LAPACK's gttrs with
+--- TRANS 'T'.  As `dense.solve_tridiagonal_lu` otherwise.
+public solve_tridiagonal_lu_transposed: (item: type is math.floating,
+                                         into: matrix(item),
+                                         factors: tridiagonal(item),
+                                         second_upper: vector(item),
+                                         pivots: []mut usize,
+                                         caller where: site) -> none =
+    n := require_factors(factors, second_upper, pivots, where: where)
+    require(into.rows == n, where: where)
+    for j in 0..<into.columns do
+        solve_factored_transposed_vector(column(into, j), factors, second_upper,
+                                         pivots)
+    end for
+end solve_tridiagonal_lu_transposed
+
+--- An estimate of the reciprocal of `A`'s condition number in the
+--- 1-norm, `kind` `one_norm`, or the ∞-norm, `infinity_norm`, from
+--- `dense.factor_tridiagonal`'s factors of `A` and `norm_of_a`, `A`'s
+--- norm of that kind, LAPACK's gtcon, by `dense.estimate_norm_one`
+--- through the factors' solves.  It is 1 for an empty matrix and 0 when
+--- `norm_of_a` is 0 or `U` has a zero on its diagonal.  `scratch` must
+--- hold at least `3·n` elements.  Stops the program when the lengths
+--- disagree or `scratch` is short.
+public condition_tridiagonal: (item: type is math.floating,
+                               factors: tridiagonal(item),
+                               second_upper: vector(item), pivots: []mut usize,
+                               norm_of_a: item, kind: norm_kind,
+                               scratch: []mut item, caller where: site)
+                              -> (reciprocal: item) =
+    n := require_factors(factors, second_upper, pivots, where: where)
+    require(lenof scratch >= n + norm_estimate_scratch(n), where: where)
+    reciprocal = item(0)
+    if n == 0 then
+        reciprocal = item(1)
+        return
+    end if
+    if math.is_nan(norm_of_a) then
+        reciprocal = norm_of_a
+        return
+    end if
+    if norm_of_a == item(0) or math.is_infinite(norm_of_a) then
+        return
+    end if
+    d := factors.diagonal
+    for i in 0..<n do
+        if d.values[i * d.step] == item(0) then
+            return
+        end if
+    end for
+    x := vector_over(scratch[0..<n])
+    mut estimate := start_norm_estimate(n, scratch[n..<n + norm_estimate_scratch(n)], item: item)
+    while estimate_norm_one(estimate, x) do
+        if estimate.transpose == (kind == one_norm) then
+            solve_factored_transposed_vector(x, factors, second_upper, pivots)
+        else
+            solve_factored_vector(x, factors, second_upper, pivots)
+        end if
+    end while
+    if estimate.value <> item(0) then
+        reciprocal = (item(1) / estimate.value) / norm_of_a
+    end if
+end condition_tridiagonal
+
+--- Solve `A·X = B` for `X` for the tridiagonal `a`, in place in `into`,
+--- which holds `B`, by elimination with partial pivoting applied to `B`
+--- as it goes, LAPACK's gtsv; each column of `into` is a right-hand
+--- side.  `a` is overwritten: its `diagonal` and `upper` by `U`'s
+--- diagonal and first superdiagonal and its `lower` by `U`'s second
+--- superdiagonal, from its first element on.  Fails with `singular`,
+--- stopping at that step with `into` and `a` partly updated, when a pivot
+--- is exactly zero.  Stops the program when the lengths disagree.
+public solve_tridiagonal: (item: type is math.floating, into: matrix(item),
+                           a: tridiagonal(item), caller where: site)
+                          -> none ! singular =
+    n := order_of(a, where: where)
+    require(into.rows == n, where: where)
+    if n == 0 then
+        return
+    end if
+    l := a.lower
+    d := a.diagonal
+    u := a.upper
+    for i in 0..<n - 1 do
+        di := d.values[i * d.step]
+        li := l.values[i * l.step]
+        if math.abs(di) >= math.abs(li) then
+            fail singular when di == item(0)
+            factor := li / di
+            d.values[(i + 1) * d.step] = d.values[(i + 1) * d.step]
+                                         - factor * u.values[i * u.step]
+            for j in 0..<into.columns do
+                b := column(into, j)
+                b.values[(i + 1) * b.step] = b.values[(i + 1) * b.step]
+                                             - factor * b.values[i * b.step]
+            end for
+            l.values[i * l.step] = item(0)
+        else
+            factor := di / li
+            d.values[i * d.step] = li
+            next := d.values[(i + 1) * d.step]
+            d.values[(i + 1) * d.step] = u.values[i * u.step] - factor * next
+            u.values[i * u.step] = next
+            if i + 2 < n then
+                above := u.values[(i + 1) * u.step]
+                l.values[i * l.step] = above
+                u.values[(i + 1) * u.step] = -factor * above
+            else
+                l.values[i * l.step] = item(0)
+            end if
+            for j in 0..<into.columns do
+                b := column(into, j)
+                kept := b.values[i * b.step]
+                b.values[i * b.step] = b.values[(i + 1) * b.step]
+                b.values[(i + 1) * b.step] = kept - factor * b.values[(i + 1) * b.step]
+            end for
+        end if
+    end for
+    fail singular when d.values[(n - 1) * d.step] == item(0)
+    for j in 0..<into.columns do
+        b := column(into, j)
+        s := b.step
+        mut i := n
+        while i > 0 do
+            dec i
+            mut total := b.values[i * s]
+            if i + 1 < n then
+                total = total - u.values[i * u.step] * b.values[(i + 1) * s]
+            end if
+            if i + 2 < n then
+                total = total - l.values[i * l.step] * b.values[(i + 2) * s]
+            end if
+            b.values[i * s] = total / d.values[i * d.step]
+        end while
+    end for
+end solve_tridiagonal
+
+--- Factor the symmetric positive definite tridiagonal `into` as
+--- `L·D·Lᵀ`, in place, LAPACK's pttrf: `into.diagonal` becomes `D` and
+--- `into.off_diagonal` the subdiagonal of the unit lower bidiagonal `L`.
+--- Fails with `not_positive_definite` when an element of `D` is not
+--- positive, a NaN included, stopping there: the elements before it are
+--- factored, it holds what the elimination left in it, and the rest are
+--- as they were, as LAPACK's pttrf leaves them.  Stops the program when
+--- the lengths disagree.
+public factor_tridiagonal_definite: (item: type is math.floating,
+                                     into: symmetric_tridiagonal(item),
+                                     caller where: site)
+                                    -> none ! not_positive_definite =
+    n := order_of_symmetric(into, where: where)
+    d := into.diagonal
+    e := into.off_diagonal
+    for i in 0..<n do
+        di := d.values[i * d.step]
+        fail not_positive_definite when not (di > item(0))
+        if i + 1 < n then
+            ei := e.values[i * e.step]
+            multiplier := ei / di
+            e.values[i * e.step] = multiplier
+            at := (i + 1) * d.step
+            d.values[at] = d.values[at] - multiplier * ei
+        end if
+    end for
+end factor_tridiagonal_definite
+
+--- Solve `A·X = B` for `X`, in place in `into`, which holds `B`, from
+--- `dense.factor_tridiagonal_definite`'s factors of `A`, LAPACK's pttrs;
+--- each column of `into` is a right-hand side.  Stops the program when
+--- the lengths disagree.
+public solve_tridiagonal_definite: (item: type is math.floating,
+                                    into: matrix(item),
+                                    factors: symmetric_tridiagonal(item),
+                                    caller where: site) -> none =
+    n := order_of_symmetric(factors, where: where)
+    require(into.rows == n, where: where)
+    if n == 0 then
+        return
+    end if
+    d := factors.diagonal
+    e := factors.off_diagonal
+    for j in 0..<into.columns do
+        b := column(into, j)
+        s := b.step
+        for i in 1..<n do
+            b.values[i * s] = b.values[i * s] - e.values[(i - 1) * e.step] * b.values[(i - 1) * s]
+        end for
+        b.values[(n - 1) * s] = b.values[(n - 1) * s] / d.values[(n - 1) * d.step]
+        mut i := n - 1
+        while i > 0 do
+            dec i
+            b.values[i * s] = b.values[i * s] / d.values[i * d.step]
+                              - b.values[(i + 1) * s] * e.values[i * e.step]
+        end while
+    end for
+end solve_tridiagonal_definite
+
+--- The reciprocal of `A`'s condition number in the 1-norm, which for a
+--- symmetric matrix is its ∞-norm, from
+--- `dense.factor_tridiagonal_definite`'s factors of `A` and `norm_of_a`,
+--- `A`'s 1-norm, LAPACK's ptcon.  `‖A⁻¹‖` is computed exactly, as
+--- Higham's method gives it, not estimated.  It is 1 for an empty
+--- matrix and 0 when `norm_of_a` is 0 or an element of `D` is not
+--- positive.  `scratch` must hold at least `n` elements.  Stops the
+--- program when the lengths disagree or `scratch` is short.
+public condition_tridiagonal_definite: (item: type is math.floating,
+                                        factors: symmetric_tridiagonal(item),
+                                        norm_of_a: item, scratch: []mut item,
+                                        caller where: site)
+                                       -> (reciprocal: item) =
+    n := order_of_symmetric(factors, where: where)
+    require(lenof scratch >= n, where: where)
+    reciprocal = item(0)
+    if n == 0 then
+        reciprocal = item(1)
+        return
+    end if
+    if math.is_nan(norm_of_a) then
+        reciprocal = norm_of_a
+        return
+    end if
+    if norm_of_a == item(0) then
+        return
+    end if
+    d := factors.diagonal
+    e := factors.off_diagonal
+    for i in 0..<n do
+        if not (d.values[i * d.step] > item(0)) then
+            return
+        end if
+    end for
+    --  Solve M(L)·D·M(L)ᵀ·x = (1, ..., 1), M(L) the unit bidiagonal with
+    --  the multipliers' magnitudes negated: x = |A⁻¹|·(1, ..., 1).
+    x := scratch[0..<n]
+    x[0] = item(1)
+    for i in 1..<n do
+        x[i] = item(1) + x[i - 1] * math.abs(e.values[(i - 1) * e.step])
+    end for
+    x[n - 1] = x[n - 1] / d.values[(n - 1) * d.step]
+    mut i := n - 1
+    while i > 0 do
+        dec i
+        x[i] = x[i] / d.values[i * d.step] + x[i + 1] * math.abs(e.values[i * e.step])
+    end while
+    mut largest := item(0)
+    for k in 0..<n do
+        if math.abs(x[k]) > largest then
+            largest = math.abs(x[k])
+        end if
+    end for
+    if largest <> item(0) then
+        reciprocal = (item(1) / largest) / norm_of_a
+    end if
+end condition_tridiagonal_definite
