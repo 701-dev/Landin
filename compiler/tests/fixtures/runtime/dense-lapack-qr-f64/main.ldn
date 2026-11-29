@@ -1,0 +1,320 @@
+--  LAPACK's test of the QR factorization, TESTING/LIN/dchkqr.f of
+--  Reference-LAPACK v3.12.1, translated for core/dense, with the
+--  parameters of its dtest.in: M and N in 0 1 2 3 5 10 50, the eight
+--  DQR matrix kinds of dlatb4, NB in 1 3 3 3 20, NRHS 1, and the
+--  threshold 20.  The NOTICE beside this file carries LAPACK's licence.
+--
+--  This program runs every case at f64 with dlamch('Epsilon'), 2^-53;
+--  runtime/dense-lapack-qr-f32 is the same text run at f32 with slamch's,
+--  2^-24.  They are two programs because one holding both widths takes too
+--  long under the emulated lanes' time limit and passes, at none/off, the
+--  256 KiB of Xtensa code an l32r's literal reaches.
+--
+--  For each matrix dlatms makes, at each K of dchkqr's (min(M, N), 0, 1
+--  and min(M, N)/2) and each NB, dqrt01 factors it with
+--  dense.factor_qr, forms the whole Q with dense.form_q and checks
+--  ‖R - Qᵀ·A‖ and ‖I - Qᵀ·Q‖ (results 1 and 2); dqrt02 forms Q's first
+--  N columns from K reflectors and checks the same (1 and 2); dqrt03
+--  checks dense.multiply_q and dense.multiply_q_transposed from both
+--  sides against the formed Q (3 to 6); and at K = N and the first NB,
+--  dget02 checks the solution dense.solve_least_squares finds for
+--  right-hand sides dlarhs makes (7).  The test matrices are
+--  compiler/tests/lapack/generate's, the ratios
+--  compiler/tests/lapack/orthogonal's.  Every case is checked at f64
+--  with dlamch('Epsilon'), 2^-53, and at f32 with slamch's, 2^-24, and
+--  each runs twice, on the routines' matrices laid out by columns with
+--  LAPACK's leading dimension, NMAX, and laid out by rows with NMAX + 1,
+--  from the same data.
+--
+--  Beside dchkqr's results, a check of core/dense's reflectors
+--  themselves (result 8), at the first K and NB: for each column `x` of
+--  the matrix, dense.make_reflector's `H` applied with
+--  dense.apply_reflector from the left and from the right takes `x` to
+--  `(β, 0, …, 0)` with `|β| = ‖x‖` and keeps the next column's norm,
+--  within 20 units of `M·‖x‖·eps`.
+--
+--  Where this departs from dchkqr:
+--  1. NB and NX are LAPACK's tuning through XLAENV; core/dense's panel
+--     width is its scratch's.  NB 1 runs with no scratch, a reflector
+--     at a time; NB 3 with NB·(NB + NMAX) elements, which cuts panels
+--     of at least 3 and leaves dense.multiply none, so it multiplies
+--     unpacked; NB 20 with the scratch core/dense is fastest with,
+--     panels of 32, which the cases of 50 cross.  NX, the crossover to
+--     the unblocked code, has no counterpart, so the three NB 3 runs
+--     would be one run three times: the second and third draw dqrt03's
+--     numbers and run nothing.
+--  2. dqrt01p, dgeqrfp's test of a nonnegative diagonal, and dgennd are
+--     left out (results 8 and 9): core/dense has no dgeqrfp.
+--  3. No error exits (DERRQR, ALAERH's INFO checks): a misused
+--     core/dense routine stops the program, and dlatms, given only what
+--     dlatb4 gives it, never fails.
+--  4. Firmware runs the cases up to 10, every K and NB of every 7th
+--     matrix, the first among them, with every case's data drawn as on a
+--     hosted target: the firmware corpora give a run 20 seconds of an
+--     emulator.  A matrix's cases run together because dqrt02 and dqrt03
+--     check the factorization its first case leaves.
+--
+--  The exit code is 42 when every ratio is under 20, and 9 when the
+--  scratch core/dense is fastest with passes the arrays.  Otherwise it is
+--  10 + r at f64, or 50 + r at f32, for result r (1 to 8) laid out by
+--  columns, and 20 more laid out by rows.
+import compiler/tests/lapack/generate
+import compiler/tests/lapack/orthogonal
+import core/dense
+import core/math
+
+fixed if compiler.os == freestanding then
+    nmax: usize = 10
+    stride: usize = 7
+    room: usize = 600
+else
+    nmax: usize = 50
+    stride: usize = 1
+    room: usize = 8000
+end if
+
+threshold: f64 = 20.0
+dimensions: [7]usize = [0, 1, 2, 3, 5, 10, 50]
+blocks: [5]usize = [1, 3, 3, 3, 20]
+kinds: i32 = 8
+nrhs: usize = 1
+
+--  The storage of one width: the matrix as dlatms makes it, by columns
+--  with leading dimension NMAX, and the factorization in each layout,
+--  with its scales; the checks' three matrices, the drawn C, the
+--  routines' scratch and dense.multiply's for the reference products;
+--  the right-hand sides and solutions of the solve, and dlatms's.
+work: type (item: type is math.floating) = struct
+    a: []mut item
+    af: []mut item
+    af_rows: []mut item
+    tau: []mut item
+    tau_rows: []mut item
+    first: []mut item
+    second: []mut item
+    third: []mut item
+    c: []mut item
+    scratch: []mut item
+    products: []mut item
+    xact: []mut item
+    b: []mut item
+    x: []mut item
+    d: []mut item
+    gen: []mut item
+end work
+
+size: usize = nmax * (nmax + 1)
+
+greater: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greater
+
+--  The scratch every routine here is fastest with at NMAX, within the
+--  `room` the arrays hold.
+fastest: () -> (length: usize) =
+    length = dense.qr_scratch(nmax, nmax)
+    length = greater(length, dense.form_q_scratch(nmax, nmax))
+    length = greater(length, dense.multiply_q_scratch(nmax, nmax))
+    length = greater(length, dense.least_squares_scratch(nmax, nmax, nrhs))
+    length = greater(length, dense.product_scratch(nmax, nmax, nmax))
+end fastest
+
+mut a_64: [size]f64 = zeroed
+mut af_64: [size]f64 = zeroed
+mut afr_64: [size]f64 = zeroed
+mut tau_64: [nmax]f64 = zeroed
+mut taur_64: [nmax]f64 = zeroed
+mut first_64: [size]f64 = zeroed
+mut second_64: [size]f64 = zeroed
+mut third_64: [size]f64 = zeroed
+mut c_64: [size]f64 = zeroed
+mut scratch_64: [room]f64 = zeroed
+mut products_64: [room]f64 = zeroed
+mut xact_64: [size]f64 = zeroed
+mut b_64: [size]f64 = zeroed
+mut x_64: [size]f64 = zeroed
+mut d_64: [nmax]f64 = zeroed
+mut gen_64: [3 * nmax]f64 = zeroed
+
+--  The scratch length for dchkqr's NB, as departure 1 says.
+scratch_for: (nb: usize) -> (length: usize) =
+    if nb == 1 then
+        length = 0
+    elsif nb < 20 then
+        length = nb * (nb + nmax)
+    else
+        length = fastest()
+    end if
+end scratch_for
+
+--  Whether NB's run repeats an earlier one: the second and third NB 3,
+--  whose blocking is the first's.
+repeat: (inb: usize) -> (yes: bool) =
+    yes = inb == 2 or inb == 3
+end repeat
+
+--  The layout of the routines' matrices, by columns or by rows.
+layout_of: (by_rows: bool) -> (l: orthogonal.layout) =
+    l = (by_rows: by_rows, lead: if by_rows then nmax + 1 else nmax end if)
+end layout_of
+
+--  The outcome so far: the first failure's code, 0 while none.
+outcome: type = struct
+    failure: i32
+    count: usize
+end outcome
+
+--  Record result `r` of layout `by_rows`: a ratio not under the
+--  threshold, or NaN, is the failure.
+judge: (item: type is math.floating, inout o: outcome, ratio: item, r: i32,
+        by_rows: bool) -> none =
+    if o.failure == 0 and (not (f64(ratio) < threshold)) then
+        o.failure = r + (if by_rows then 20 else 0 end if)
+    end if
+end judge
+
+--  The room the checks use, the routine's scratch cut for NB.
+room_of: (item: type is math.floating, w: work(item), nb: usize)
+         -> (r: orthogonal.room(item) from w) =
+    r = (first: w.first, second: w.second, third: w.third,
+         scratch: w.scratch[0..<scratch_for(nb)], products: w.products)
+end room_of
+
+--  The random numbers a skipped case's dqrt03 and dlarhs would draw.
+skip_draws: (item: type is math.floating, w: work(item), m: usize, n: usize,
+             k: usize, solve: bool, inout s: generate.seed) -> none =
+    if m >= k then
+        for side in usize(0)..<2 do
+            _ = side
+            for j in 0..<(if side == 0 then n else m end if) do
+                _ = j
+                count := if side == 0 then m else n end if
+                generate.random_vector(generate.symmetric_uniform, s, w.c[0..<count])
+            end for
+        end for
+        if solve then
+            for j in 0..<nrhs do
+                _ = j
+                generate.random_vector(generate.symmetric_uniform, s, w.c[0..<n])
+            end for
+        end if
+    end if
+end skip_draws
+
+--  One case of dchkqr's loops, IK and INB, in one layout.
+one_case: (item: type is math.floating, w: work(item), inout o: outcome,
+           a: dense.matrix(item), ik: usize, k: usize, nb: usize, solve: bool,
+           by_rows: bool, inout s: generate.seed) -> none =
+    m := a.rows
+    n := a.columns
+    l := layout_of(by_rows)
+    r := room_of(w, nb)
+    af_storage := if by_rows then w.af_rows else w.af end if
+    tau := if by_rows then w.tau_rows else w.tau end if
+    af := orthogonal.view(af_storage, l, m, n)
+    if ik == 0 then
+        p := orthogonal.qr_ratios(a, af, tau, l, r)
+        judge(o, p.factor, 1, by_rows)
+        judge(o, p.orthogonal, 2, by_rows)
+        if nb == 1 then
+            judge(o, orthogonal.reflector_ratio_of(a, l, r), 8, by_rows)
+        end if
+    elsif m >= n then
+        p := orthogonal.qr_leading_ratios(k, a, af, tau, l, r)
+        judge(o, p.factor, 1, by_rows)
+        judge(o, p.orthogonal, 2, by_rows)
+    end if
+    if m >= k then
+        mut results: [4]item = zeroed
+        orthogonal.product_ratios(m, n, k, af, tau, l, s, w.c, r, results[0..<4])
+        for t in usize(0)..<4 do
+            judge(o, results[t], 3 + i32(t), by_rows)
+        end for
+        if solve then
+            xact := dense.columns_over(w.xact[0..<n * nrhs], n, nrhs)
+            b := dense.columns_over(w.b[0..<m * nrhs], m, nrhs)
+            orthogonal.right_sides(a, xact, b, s, w.products)
+            x := orthogonal.view(w.x, l, m, nrhs)
+            dense.copy_matrix(x, b)
+            solved := orthogonal.view(w.third, l, m, n)
+            dense.copy_matrix(solved, a)
+            dense.solve_least_squares(x, solved, dense.vector_over(w.gen[0..<n]),
+                                      r.scratch) else (problem)
+                _ = problem
+                o.failure = 7 + (if by_rows then 20 else 0 end if)
+                return
+            end
+            ratio := orthogonal.solve_ratio(a, dense.block(x, 0, 0, n, nrhs), b,
+                                            w.products)
+            judge(o, ratio, 7, by_rows)
+        end if
+    end if
+end one_case
+
+--  Every case at one width: 0 when all pass, otherwise the failure.
+check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
+    mut o: outcome = (failure: 0, count: 0)
+    mut s := generate.seed_of(1988, 1989, 1990, 1991)
+    for im in 0..<lenof dimensions do
+        m := dimensions[im]
+        for inn in 0..<lenof dimensions do
+            n := dimensions[inn]
+            if m > nmax or n > nmax then
+                continue
+            end if
+            mn := if m < n then m else n end if
+            for imat in 1..<kinds + 1 do
+                kind := generate.matrix_kind(generate.qr, imat, m, n, item: item)
+                generate.test_matrix(m, n, kind.which, s, kind.sym, w.d, kind.mode,
+                                     kind.cond, kind.largest, kind.kl, kind.ku,
+                                     generate.full, w.a, nmax, w.gen)
+                a := dense.matrix_over(w.a[0..<size], m, n, 1, nmax)
+                ks: [4]usize = [mn, 0, 1, mn / 2]
+                count: usize = if mn == 0 then 1 elsif mn == 1 then 2
+                               elsif mn <= 3 then 3 else 4 end if
+                o.count += 1
+                chosen := (o.count - 1) % stride == 0
+                for ik in 0..<count do
+                    k := ks[ik]
+                    for inb in 0..<lenof blocks do
+                        nb := blocks[inb]
+                        solve := k == n and inb == 0
+                        if not chosen or repeat(inb) then
+                            skip_draws(w, m, n, k, solve, s)
+                            continue
+                        end if
+                        before := s
+                        one_case(w, o, a, ik, k, nb, solve, false, s)
+                        s = before
+                        one_case(w, o, a, ik, k, nb, solve, true, s)
+                        if o.failure <> 0 then
+                            code = o.failure
+                            return
+                        end if
+                    end for
+                end for
+            end for
+        end for
+    end for
+    code = 0
+end check_all
+
+public main: () -> (code: i32) =
+    if fastest() > room then
+        code = 9
+        return
+    end if
+    w64: work(f64) = (a: a_64[0..<size], af: af_64[0..<size], af_rows: afr_64[0..<size],
+                      tau: tau_64[0..<nmax], tau_rows: taur_64[0..<nmax],
+                      first: first_64[0..<size], second: second_64[0..<size],
+                      third: third_64[0..<size], c: c_64[0..<size],
+                      scratch: scratch_64[0..<room], products: products_64[0..<room],
+                      xact: xact_64[0..<size], b: b_64[0..<size], x: x_64[0..<size],
+                      d: d_64[0..<nmax], gen: gen_64[0..<3 * nmax])
+    failed := check_all(w64)
+    if failed <> 0 then
+        code = 10 + failed
+        return
+    end if
+    code = 42
+end main

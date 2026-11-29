@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the cases of LAPACK's test of the symmetric positive definite tridiagonal factorization, dchkpt, for core/dense's factor_tridiagonal_definite, solve_tridiagonal_definite and condition_tridiagonal_definite over LAPACK's own test matrices at f64 and f32, right-hand sides laid out by columns and by rows: every dptt01, dptt02, dget04 and dget06 ratio below 20 and every matrix with a zero failing where its D is not positive
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

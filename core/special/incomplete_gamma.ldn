@@ -838,13 +838,89 @@ igamma_inverse_guess: (a: f64, p: f64, q: f64) -> (result: f64) =
     end if
 end igamma_inverse_guess
 
+--  log y for a positive finite y, as a pair holding it to about 2^-60 of
+--  itself: y = 2^k m with m in [sqrt(1/2), sqrt(2)), f = m - 1 exactly,
+--  and log m = 2 atanh(s) = 2s + 2s^3/3 + ..., s = f / (2 + f), whose
+--  leading 2s is carried as a pair and the rest of the series in f64.
+igamma_log_pair: (y: f64) -> (value: pair) =
+    (fraction: fraction, power: power) := math.split(y)
+    mut m: f64 = 2.0 * fraction
+    mut scale: i32 = power - 1
+    if m > 0x1.6a09e667f3bcdp0 then
+        m = 0.5 * m
+        scale = scale + 1
+    end if
+    f := m - 1.0
+    d := two_sum_f64(2.0, f)
+    s := f / d.high
+    s_low := (math.fma(-s, d.high, f) - s * d.low) / d.high
+    z := s * s
+    --  2/3 + 2z/5 + ... + 2z^11/25: beyond it the series is below 2^-62
+    --  of 2s, |s| being at most 0.172.
+    mut poly: f64 = 2.0 / 25.0
+    mut k: i32 = 11
+    while k > 0 do
+        poly = 2.0 / f64(2 * k + 1) + z * poly
+        k = k - 1
+    end while
+    tail := s * z * poly
+    m_log := two_sum_f64(2.0 * s, tail + 2.0 * s_low)
+    --  k ln 2, its high part exact for any k an f64's exponent takes.
+    kf := f64(scale)
+    whole := two_sum_f64(kf * 0x1.62e42feep-1, m_log.high)
+    low := whole.low + m_log.low + kf * 0x1.a39ef35793c76p-33
+    value = two_sum_f64(whole.high, low)
+end igamma_log_pair
+
+--  e^-x times the sum over n of x^n / n! times (n! / ((a+1)...(a+n)) - 1),
+--  the amount by which P(a, x)'s series departs from e^x, scaled: each
+--  factor's departure from 1 is found as expm1 of a sum of log1p(a/k), so
+--  the result, of the order of a, carries no cancellation.
+igamma_series_departure: (a: f64, x: f64) -> (result: f64) =
+    mut term: f64 = 1.0
+    mut log_ratio: f64 = 0.0
+    mut sum: f64 = 0.0
+    for n in 1..<i32(400) do
+        term = term * x / f64(n)
+        log_ratio = log_ratio - math.log1p(a / f64(n))
+        add := term * math.expm1(log_ratio)
+        sum = sum + add
+        break when f64(n) > x and math.abs(add) <= 0x1.0p-62 * math.abs(sum)
+    end for
+    result = sum * math.exp(-x)
+end igamma_series_departure
+
+--  The root of P(a, x) = P* for a below 1, where x moves as P*^(1/a), so
+--  that any relative error d in P becomes d / a in x: Newton's method on
+--  log P(a, e^u) - log P* in u = log x, carried as a pair, with
+--  log P(a, x) = a u - log Gamma(1 + a) + log1p(T), T being
+--  igamma_series_departure, and its slope a e^-x / (1 + T).  `target` is
+--  log P* as a pair, `start` the root's logarithm to within a few
+--  thousand ulp of the root.
+igamma_inverse_refine: (a: f64, start: f64, target: pair) -> (result: f64) =
+    mut u: pair = (high: start, low: 0.0)
+    lg := igamma_log_gamma_1p(a)
+    for step in 0..<i32(4) do
+        x := math.exp(u.high) * (1.0 + u.low)
+        t := igamma_series_departure(a, x)
+        au := two_product_f64(a, u.high)
+        g := ((au.high - target.high) + (au.low + a * u.low - target.low)) - lg + math.log1p(t)
+        slope := a * math.exp(-x) / (1.0 + t)
+        du := g / slope
+        moved := two_sum_f64(u.high, -du)
+        u = two_sum_f64(moved.high, moved.low + u.low)
+        break when math.abs(du) <= 0x1.0p-62 * math.abs(u.high) + 0x1.0p-1074
+    end for
+    result = math.exp(u.high) * (1.0 + u.low)
+end igamma_inverse_refine
+
 --  The x > 0 where P(a, x) = p, or Q(a, x) = p where invert, for p in
 --  (0, 1): Halley's method on P(a, x) - p, or Q(a, x) - q where p is
 --  above 0.9 (igamma_inverse.hpp's gamma_p_inverse_func), from
 --  DiDonato and Morris's guess, within a bracket each evaluation
 --  narrows; a step that leaves it bisects it instead, geometrically
 --  while it is wide.
-igamma_inverse: (a: f64, p_0: f64, invert_0: bool) -> (result: f64) =
+igamma_inverse_halley: (a: f64, p_0: f64, invert_0: bool) -> (result: f64) =
     --  Where the root is below e^-600, P(a, x) is x^a / Γ(a + 1) to an
     --  f64's precision, so x is exp((log P + log Γ(a + 1)) / a), which
     --  rounds to a subnormal or to 0 where the iteration's P could not.
@@ -961,6 +1037,34 @@ igamma_inverse: (a: f64, p_0: f64, invert_0: bool) -> (result: f64) =
         x = next
     end while
     result = x
+end igamma_inverse_halley
+
+--  The inverse: Halley's method, then for a below 1 and a root below 16,
+--  igamma_inverse_refine wherever it is the more accurate.  Halley's
+--  iteration on P moves the root by its rounding over P's logarithmic
+--  slope, a e^-x at small x, so by some 4 e^x / a ulp, and on Q by some
+--  4 Q e^x / (a x^a); the refinement by some 3 e^x, the rounding of
+--  log Gamma(1 + a) and log1p(T) over that slope.  log P* is a pair: P*
+--  is p, or 1 - q, which a pair holds exactly.
+igamma_inverse: (a: f64, p: f64, invert: bool) -> (result: f64) =
+    x := igamma_inverse_halley(a, p, invert)
+    on_p := if invert then p > 0.9 else p <= 0.9 end if
+    q := if invert then p else 1.0 - p end if
+    if not (a < 1.0 and x < 16.0 and (on_p or q > a * math.pow(x, a))) then
+        result = x
+        return
+    end if
+    mut target: pair = (high: 0.0, low: 0.0)
+    if invert then
+        rest := two_sum_f64(1.0, -p)
+        head := igamma_log_pair(rest.high)
+        target = two_sum_f64(head.high, head.low + rest.low / rest.high)
+    else
+        target = igamma_log_pair(p)
+    end if
+    start := if x > 0.0 then math.log(x)
+             else (target.high + igamma_log_gamma_1p(a)) / a end if
+    result = igamma_inverse_refine(a, start, target)
 end igamma_inverse
 
 --  NaN outside the domain, and the ends p = 0 and p = 1, which the

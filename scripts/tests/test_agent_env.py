@@ -13,17 +13,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/agent_env.sh"
-RECIPE = ROOT / "docs/process.md"
+SETTINGS = ROOT / ".claude/settings.json"
 
 
 def session_start_command():
-    """The SessionStart hook's command, as docs/process.md gives it."""
-    text = RECIPE.read_text(encoding="utf-8")
-    for block in re.findall(r"```json\n(.*?)```", text, re.S):
-        if '"SessionStart"' in block:
-            hooks = json.loads(block)["hooks"]["SessionStart"]
-            return hooks[0]["hooks"][0]["command"]
-    raise AssertionError("docs/process.md gives no SessionStart hook")
+    """The SessionStart hook's command, as .claude/settings.json gives it."""
+    hooks = json.loads(SETTINGS.read_text(encoding="utf-8"))["hooks"]["SessionStart"]
+    return hooks[0]["hooks"][0]["command"]
 
 
 class AgentEnvTest(unittest.TestCase):
@@ -229,7 +225,7 @@ class AgentEnvTest(unittest.TestCase):
 
 
 class SessionStartHookTest(unittest.TestCase):
-    """The hook docs/process.md gives leaves a session one environment.
+    """The hook .claude/settings.json gives leaves a session one environment.
 
     Claude Code names the file a SessionStart hook writes after the hook's
     place among those it runs, keeps it across resumes, and puts every such

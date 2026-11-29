@@ -167,6 +167,15 @@ class Start(Clone):
         for rule in ("exact `dev-test.sh` selectors", "no `-j` or `taskset`",
                      "agent_env.sh", "run_logged.py --wait"):
             self.assertIn(rule, brief)
+        #  The base has no checked-in hooks, which start names, and the
+        #  agent's directory, which `paseo run --cwd` alone does not keep.
+        self.assertIn("%s has no checked-in session hooks" % worktree, out)
+        self.assertIn("env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run"
+                      " --cwd %s" % worktree, out)
+        (worktree / ".claude").mkdir()
+        (worktree / ".claude" / "settings.json").write_text(
+            '{"command": "scripts/session_hook.py"}')
+        self.assertEqual(len(item.launch_notes(worktree)), 1)
 
     def test_start_from_another_worktree_places_it_beside_the_main_one(self):
         elsewhere = self.top / "elsewhere" / "checkout"

@@ -12,7 +12,7 @@ are the departures `check.py`'s library conventions check finds, and its
 table `LIBRARY_CONVENTION_DEPARTURES` names them until they are applied.
 The last three are departures from the subject rule, which the check cannot
 see. Found over every public routine and the 29 concepts of `core`, `hosted`
-and `platform` at `065886126`.
+and `platform` at `f32e1c8bf`.
 
 | Old form | New form | Decision | `refine fix` |
 |---|---|---|---|

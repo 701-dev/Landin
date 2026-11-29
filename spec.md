@@ -47915,6 +47915,16 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/float-parameters-in-registers`, whose routines hold f64, f32 and mixed parameters across a loop, one set rotated into a cycle, on the Cortex-M7 lane at `size` and `speed`, and `runtime/special-beta`.
 
+### D3575 — Below a = 1 the incomplete gamma and beta inverses refine the root in log x, carried in pairs
+
+**The tour said** nothing; D3300 and D3303 ported Boost's inverses, whose Halley iteration on P or I leaves the forward function's rounding over a in the root where it moves as p^(1/a), some 1,000 ulp near a = 10^-3.
+
+**Chosen:** below a = 1, where the root is small enough for the series, the inverse ends with Newton's method on log P(a, e^u) - log P*, or log I_x(a, b) - log I*, in u = log x carried as a pair. log P* is a pair, p or 1 - q, held exactly; a u is an exact product; the rest of the logarithm, log Gamma(1 + a), and for the beta functions log(a B(a, b)), whose log Gamma(b + a) - log Gamma(b) is found by Gauss-Legendre quadrature of digamma, and the series' departure from e^x or (1 - x)^-b, summed as terms of the order of a, are each of the order of a, so their rounding no longer grows by 1/a. Each inverse takes the refinement where its estimated error, some 3 e^x ulp for the gamma functions and 3 (|digamma(b)| + 1) for the beta functions, is below the iteration's.
+
+**The alternatives:** Halley's iteration as it stood, whose error grows as 1/a; and evaluating P and I themselves in pairs everywhere, which would double the forward functions' cost for the inverses' sake.
+
+**Pinned by** `runtime/special-gamma`'s and `runtime/special-beta`'s inverse tables at small a, bound to 16 and 24 floats at `f64`.
+
 ### D2594 — `core/big` keeps a number in 32-bit limbs on every target, in two layers
 
 **The tour said** nothing about numbers wider than `u64`, and D237 left `u128` out of the language. The roadmap asks for arbitrary precision in two layers: one over the caller's limbs with no allocator, as GMP's `mpn` is, for firmware and a parser that may not allocate, and one that grows through the caller's allocator.
@@ -48583,6 +48593,126 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** a kernel per target in assembly, as OpenBLAS's are, which would leave the language's own code generation unmeasured. Declined for now.
 
 **Pinned by** `compiler/tests/dense/README.md`, which records the measurement and how to repeat it.
+
+### D3455 — The factorizations are `core/dense`'s, in place over the caller's views, and written from the mathematics
+
+**The tour said** nothing about solving linear systems; the roadmap asks for LU with partial pivoting, Cholesky, symmetric indefinite LDLᵀ with Bunch–Kaufman pivoting, QR by Householder reflections with and without column pivoting and the complete orthogonal factorization, their solves, determinants, inverses and condition estimates, linear least squares of full and of deficient rank, and tridiagonal systems, blocked over the products as LAPACK's are.
+
+**Chosen:** they are routines of `core/dense` beside the products, generic over `math.floating` and written once, named for what they compute with LAPACK's name in each doc comment: `factor_lu`, `solve_lu`, `solve_lu_transposed`, `determinant_lu`, `invert_lu`, `condition_lu`, `invert_triangular`; `factor_cholesky` and its four; `factor_ldl` and its four; `factor_qr`, `multiply_q`, `multiply_q_transposed`, `form_q`, `make_reflector`, `apply_reflector`; `factor_qr_pivoted`; `factor_complete_orthogonal`, `multiply_z`, `multiply_z_transposed`; `solve_least_squares` and `solve_least_squares_rank`; and the tridiagonal ones. A factorization overwrites the matrix it is given, named `into` as D2695 names what a routine writes, and a least-squares solver, which writes both its right-hand sides and its matrix, names the matrix `factors`. Pivots are caller storage, `[]mut usize` numbered from 0, read as `[]usize` by the solves; a reflector's factors are a caller's `vector(item)`, `scales`. As D2702 for the products, nothing is ported: each routine is written from the published method its comment names, Toledo's recursive LU, Bunch and Kaufman's pivoting, Schreiber and Van Loan's compact WY representation, Quintana-Ortí, Sun and Bischof's blocked pivoted QR with Drmač and Bujanović's norm downdating, Bischof's incremental condition estimation, Higham's 1-norm estimator, so `LICENSE` gains nothing for the library.
+
+**The alternatives:** a module of its own, `core/linear`, which would repeat every view and atom `core/dense` declares or import it whole for each; LAPACK's names, `dgetrf` and `dsytrf`, which a reader must already know; and a factorization object owning its pivots and work space, which needs an allocator in the value (D269).
+
+**Pinned by** `runtime/dense-linear-systems`, `runtime/dense-solve-small` and the `dense-lapack-*` fixtures.
+
+### D3456 — A singular or indefinite matrix fails, the factorization done as far as LAPACK takes it
+
+**The tour said** at [0940] that a foreseeable condition is a declared failure; LAPACK reports a zero pivot through `INFO` and returns the factors anyway.
+
+**Chosen:** `dense.singular` and `dense.not_positive_definite` are `core/dense`'s atoms. `factor_lu`, `factor_ldl` and `factor_tridiagonal` complete the factorization past an exactly zero pivot, as `getrf`, `sytrf` and `gttrf` do, then fail `singular`, so the factors are there for a caller that wants them; `INFO`'s index is the first zero of `U`'s diagonal. `factor_cholesky` stops at the first column whose pivot is not positive, a NaN included, leaves that pivot on the diagonal, as `potf2` does, and fails `not_positive_definite`; `factor_tridiagonal_definite` likewise. `solve_tridiagonal`, `gtsv`, stops at the zero pivot, as LAPACK's does. The inverses fail `singular` with `into` unchanged, and `solve_least_squares` fails `singular` when `R` has an exact zero on its diagonal. Both atoms have words in `core/failure`, which therefore imports `core/dense` (D388), and in `hosted/system`'s `system.words`; what that costs every program asking for words is in the register.
+
+**The alternatives:** the index of the first zero pivot as a result, which every caller of a nonsingular matrix would then read and ignore, and which a failure cannot carry; stopping at the zero pivot, which loses the factors LAPACK's own tests read; and the program stopped, as D2698 does for a mistaken call, which makes a matrix a program meets at run time a defect of the program.
+
+**Pinned by** the `dense-lapack-*` fixtures' singular and indefinite kinds and `runtime/dense-solve-small`'s failure checks.
+
+### D3457 — Work space is the caller's scratch, and a shorter one cuts narrower blocks
+
+**The tour said** nothing; D2700 gave the matrix product a caller's scratch and `product_scratch`.
+
+**Chosen:** a routine that needs work space takes `scratch: []mut item`, and a function beside it, `lu_scratch(rows, columns)`, `cholesky_scratch(order)`, `qr_scratch(rows, columns)`, `least_squares_scratch(rows, columns, right_sides)` and the rest, gives the length it is fastest with. A shorter scratch factors in narrower blocks, and the routines whose blocks are all the work they need factor unblocked with none, a column or a reflector at a time. The condition estimates need the estimator's two vectors and one more, pivoted QR its columns' norms, `2·n`, and the rank-deficient solve those and its `Z` factors: a shorter scratch stops the program, and each doc comment says the minimum.
+
+**The alternatives:** an allocator in each signature, which makes every factorization fail for memory a caller can as well give; and a fixed minimum for every routine, which keeps firmware from factoring a small matrix in the RAM it has.
+
+**Pinned by** the `dense-lapack-*` fixtures, which run each factorization with no scratch, with LAPACK's `NB` of 3 and 20 as scratch for blocks of that width, and with the fastest length.
+
+### D3458 — The factorizations are blocked over `dense.multiply`, their blocks measured at n=1000
+
+**The tour said** nothing; the roadmap asks for the factorizations blocked over the products as LAPACK's are, and only `dense.multiply` among those is packed for the cache (D2700).
+
+**Chosen:** each blocked routine factors a panel and updates the rest of the matrix through `dense.multiply`. `factor_lu` is right-looking in blocks of 64 columns with Toledo's recursive panel, as `getrf2`; `factor_cholesky` and `factor_ldl` in blocks of 48, the trailing update a product per block column and the diagonal block formed whole in scratch, `factor_ldl`'s panel as `lasyf`'s; `factor_qr`, `multiply_q`, `form_q` and `factor_qr_pivoted` in blocks of 32 by the compact WY representation, the pivoted panels as `laqps`'s. Each block is the fastest of a sweep at n=1000 on one Zen 2 core, from 16 to 192 columns. `invert_triangular` is blocked over the in-place triangular products. `factor_complete_orthogonal` and `multiply_z` are unblocked, as `latrz` and `ormr3`: `solve_least_squares_rank` runs them on the rank's rows alone, where their work is the rank squared times the deficiency. The solves are loops over the second level.
+
+**The alternatives:** unblocked factorizations, which the roadmap rules out and which ran at the second level's speed; LAPACK's block of 64 for every routine, which the sweeps measured slower for Cholesky, LDLᵀ and QR; and blocked `tzrzf`, deferred until a measurement asks for it.
+
+**Pinned by** the hosted `dense-lapack-*` cases at orders past each block, 65, 130, 130 by 70 and 70 by 130 for LU and 50 for the others, and `compiler/tests/lapack/README.md`'s timing.
+
+### D3459 — A condition estimate is Higham's 1-norm estimator, driven by reverse communication
+
+**The tour said** nothing; LAPACK's `gecon`, `pocon`, `sycon` and `gtcon` estimate the norm of `A`'s inverse with `lacn2`, which returns to its caller for each product.
+
+**Chosen:** `dense.start_norm_estimate(order, scratch)` makes a `norm_estimate(item)` and `dense.estimate_norm_one(estimate, x)` steps it, Higham's Algorithm 4.1 of 1988: each call that returns true leaves a vector in `x` for the caller to replace by `B·x`, or `Bᵀ·x` when `estimate.transpose`, and the last leaves the estimate in `estimate.value`, a lower bound on the 1-norm of `B`. The condition estimates take `B` to be `A`'s inverse through their factors, the infinity norm's as the 1-norm of its transpose, and return the reciprocal condition number, 0 for a zero on the factor's diagonal; `condition_tridiagonal_definite` computes the inverse's norm exactly, as `ptcon`. Their triangular solves are the plain ones, not `latrs`'s scaled solves, so a factor near overflow can give an infinite estimate and a reciprocal of 0.
+
+**The alternatives:** a function value for each product, which every condition estimate would then build over its factors; and `latrs`'s overflow protection, which no case of LAPACK's tests reaches.
+
+**Pinned by** the `dense-lapack-*` fixtures' `dget06` ratios.
+
+### D3460 — The upper triangle factors as the lower one's transpose: `Uᵀ·U` and `Uᵀ·D·U`
+
+**The tour said** nothing; D2697 makes a triangle the view's own, and LAPACK factors an upper symmetric matrix as `Uᵀ·U` in `potrf` and as `U·D·Uᵀ` from its last column in `sytrf`.
+
+**Chosen:** `factor_cholesky`, `factor_ldl` and their solves, inverses and estimates run the lower triangle's algorithm on the transposed view when given `dense.upper`. Cholesky's upper factor is then `potrf`'s, `A = Uᵀ·U`; LDLᵀ's is `A = Uᵀ·D·U`, pivoted from the first column, where `sytrf`'s is `U·D·Uᵀ` from the last. A view's steps are unsigned (D2696), so no view runs `sytrf`'s upper order.
+
+**The alternatives:** a second code path for `sytrf`'s upper form, which doubles the most intricate routine for a form whose solves give the same answers.
+
+**Pinned by** `runtime/dense-lapack-ldl-f64` and `-f32`, whose `dsyt01` rebuilds the upper cases as `Uᵀ·D·U`.
+
+### D3461 — An LDLᵀ pivot says which row it swapped and whether it is half of a 2 by 2 block
+
+**The tour said** nothing; `sytrf`'s `IPIV` marks a 2 by 2 block by a negative entry on both its rows.
+
+**Chosen:** `dense.ldl_pivot` is a struct of `swapped: usize`, the row interchanged with this one, its own index when none, and `paired: bool`; a 2 by 2 block is two consecutive entries with `paired` true, the first never interchanged and the second interchanged with the row chosen. The pairs tile, so a scan in either direction finds them.
+
+**The alternatives:** a sentinel in a `[]usize`, which unsigned pivots cannot hold and a reader must decode; and a second caller array of block sizes, two arrays for one fact.
+
+**Pinned by** `runtime/dense-lapack-ldl-f64` and `-f32`.
+
+### D3462 — A tridiagonal matrix is three vectors
+
+**The tour said** nothing; LAPACK passes a tridiagonal matrix as the arrays `DL`, `D` and `DU`.
+
+**Chosen:** `dense.tridiagonal(item)` holds the vectors `lower`, `diagonal` and `upper`, of `n - 1`, `n` and `n - 1`, and `dense.symmetric_tridiagonal(item)` the `diagonal` and `off_diagonal`; each is a view of the caller's storage. `factor_tridiagonal` leaves its factors in the three and in a caller's `second_upper` of `n - 2` with its pivots, each `i` or `i + 1`, as `gttrf` does; `factor_tridiagonal_definite` leaves `L·D·Lᵀ`'s `D` and `L` in its two.
+
+**The alternatives:** a factorization struct holding the second superdiagonal and the pivots, which hides caller storage in a value; and a banded matrix view, which banded storage beyond tridiagonal, left out, would be the place for.
+
+**Pinned by** `runtime/dense-lapack-tridiagonal`, `runtime/dense-lapack-tridiagonal-definite` and `runtime/dense-solve-small`.
+
+### D3463 — Least squares factors `A` or `Aᵀ` in `factors`, and a transposed problem is a transposed view
+
+**The tour said** nothing; LAPACK's `gels` takes `TRANS` and solves an underdetermined system through `A`'s LQ factorization.
+
+**Chosen:** `solve_least_squares(into, factors, scales, scratch)` solves `A·X = B` in the least-squares sense when `A` has at least as many rows as columns, from its QR factorization, and gives the solution of least norm otherwise, from the QR factorization of `Aᵀ`, which is `A`'s LQ in `A`'s storage; `into` holds `B` in its first rows, has `max(m, n)` rows and holds `X` in its first `n`, the overdetermined residuals below. `factors` and `scales` are left holding the factorization, of the scaled `A` when `A` was scaled away from overflow or underflow; the residual rows are unscaled by `B`'s factor alone, where `gels` multiplies them by `A`'s as well. `Aᵀ·X = B` is the same call on `dense.transposed(a)`. `solve_least_squares_rank(into, factors, threshold, permutation, scales, scratch)` factors `A·P = Q·R`, takes the rank to be the largest leading block of `R` whose condition, estimated incrementally, is under `1 / threshold`, `smax·threshold > smin` as `gelsy`'s rule, reduces those rows by the complete orthogonal factorization and returns the minimum-norm solution and the rank. Its incremental estimate is written from the 2 by 2 eigenproblem each new column adds, not from `laic1`'s cases. `Qᵀ·B` is applied before `R` is reduced, so `Z`'s factors stay in scratch and are not returned.
+
+**The alternatives:** a separate LQ factorization, whose storage is the transposed view's QR; `TRANS`, which D2697 replaces with a view; and residual rows scaled as `gels` scales them, which then are not the residuals.
+
+**Pinned by** `runtime/dense-lapack-least-squares-f64` and `-f32`, and `-least-squares-rank-f64` and `-f32`.
+
+### D3464 — Pivoted QR moves every column, and a determinant is the product of its factors
+
+**The tour said** nothing; `geqp3` reads `JPVT` to fix columns in front, and LAPACK returns no determinant.
+
+**Chosen:** `factor_qr_pivoted` writes `permutation` and does not read it: every column is free to move, column `j` of `A·P` being column `permutation[j]` of `A`. `determinant_lu`, `determinant_cholesky` and `determinant_ldl` return the product of the diagonal, or of `D`'s blocks' determinants, with the interchanges' sign, in the element type, so a large or small matrix's determinant can overflow or underflow.
+
+**The alternatives:** fixed columns, which only `dchkq3`'s kinds 4 to 6 use and no consumer has asked for; and a determinant as a scaled mantissa and exponent, which a caller who needs it can form from the diagonal.
+
+**Pinned by** `runtime/dense-lapack-qr-pivoted-f64` and `-f32`, which run `dchkq3`'s fixed-column kinds with every column free, and `runtime/dense-solve-small`'s determinants.
+
+### D3465 — `core/dense`'s factorizations are tested by LAPACK's own test programs, over its own matrix generator, under 20
+
+**The tour said** nothing; the roadmap asks for LAPACK's scaled residual tests for these families under its threshold over its generator's matrix kinds on every target. `dtest.in`'s threshold is 30, where the roadmap says 20.
+
+**Chosen:** `TESTING/LIN`'s `dchkge`, `dchkpo`, `dchksy`, `dchkqr`, `dchkq3`, `dchktz`, `dchkgt`, `dchkpt` and `ddrvls` of Reference-LAPACK 3.12.1 are translated into the `dense-lapack-*` runtime fixtures, each split by width where one image was too large or too slow, with `dtest.in`'s dimensions, their reference computations and ratios, every ratio held under 20, the stricter of the two thresholds, at `f64` and `f32` with `dlamch`'s epsilon for each, and every matrix also laid out by rows. The matrices come from one test-support module, `compiler/tests/lapack/generate`, a translation of `dlatms` and the generators under it, which every fixture imports from the root; `runtime/dense-lapack-generator` holds it to values LAPACK's own generator computes, its random numbers exactly and its matrices within 8 units of `dlamch('P')`. QR's checks are in `compiler/tests/lapack/orthogonal`. Each fixture's header names its departures: refinement (`dgerfs`, `dporfs` and their ratios) and the SVD drivers are left out; LAPACK's `NB` becomes a scratch length; `INFO` is recovered from the factors where it can be; `dqrt12`'s singular values come from a one-sided Jacobi iteration, `core/dense` having no singular value decomposition yet. Firmware runs the orders up to 10 and a stride of the cases in its 20 seconds on the Cortex-M7 and Xtensa lanes, and Cortex-M0 and the RV32 lanes record the images as limits. The test code is a translation of LAPACK's, and each fixture's and module's directory carries LAPACK's licence in a NOTICE, which `LICENSE` names; none of it is linked into a program.
+
+**The alternatives:** tests of the library's own design, which would not be LAPACK's kinds of matrix; a copy of the generator in each fixture, which nine fixtures would keep in step by hand; and dtest.in's 30, which the roadmap's text tightens.
+
+**Pinned by** the `dense-lapack-*` fixtures and compiler/tests/lapack/README.md.
+
+### D3466 — The factorizations at n=1000 take eight to ten times LAPACK's time over OpenBLAS on one core
+
+**The tour said** nothing; the roadmap asks for n=1000 timed against LAPACK over OpenBLAS on one core.
+
+**Chosen:** `scripts/lapack_timing.py` builds `compiler/tests/lapack/timing.ldn` at `--optimize speed` and `timing.c` against the pinned nixpkgs's OpenBLAS, whose LAPACK takes 64-bit integers, factors the same 1000 by 1000 `f64` matrices with each, checks each by a solve's scaled residual under 20, and reports the medians of interleaved runs on one pinned core. The sweeps that chose the blocks, on an AMD EPYC 7302 core at a load near 10, measured LU at 8.4 times LAPACK's `dgetrf`, Cholesky at 9.3 to 9.6, LDLᵀ at 8.6 to 8.7, QR at 8.8, pivoted QR at 9.7 and least squares at 8.2, and the rank-deficient solve at 9.3 times `gelsy`: each about `dense.multiply`'s own 8.2 (D2703), since most of each factorization's time is in the product's kernel. The script's run on the integrated tree, on a host loaded near 40, gave 6.0 to 13.4.
+
+**The alternatives:** timing the factorization with its solve, which at n=1000 the solve hardly changes; and a checksum of the factors, which differs between correct factorizations.
+
+**Pinned by** compiler/tests/lapack/README.md, which records the measurement and how to repeat it.
 
 ### D2754 — A float is written as the shortest text that reads back, laid out as a Landin float literal
 

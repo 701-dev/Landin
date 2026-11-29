@@ -8,23 +8,38 @@
 --  and the products of the BLAS's three levels: scaled sums and dot
 --  products, plane rotations, matrix-vector products and rank-one
 --  updates, matrix products, triangular products and solves, and
---  symmetric rank-k updates.  Every routine is generic over
+--  symmetric rank-k updates.  On the products stand the factorizations
+--  of LAPACK's linear equations and least squares, blocked as LAPACK's
+--  are: LU with partial pivoting, Cholesky, the symmetric indefinite
+--  LDLᵀ with Bunch and Kaufman's pivoting, QR by Householder reflections
+--  with and without column pivoting and the complete orthogonal
+--  factorization, with their solves, determinants, inverses and
+--  condition estimates; least squares of full and of deficient rank;
+--  and tridiagonal systems.  Every routine is generic over
 --  `math.floating`, which f32 and f64 meet, and is written once.
 --
 --  A view holds a writable slice: a routine writes only the views its
---  signature names `into`, and reads the rest.  The routines that write
---  one view while reading another expect them not to overlap, as the
---  BLAS does, unless the routine says it works in place.  A view whose
---  extent passes its storage, or operands whose shapes disagree, is a
---  mistake in the calling program, and stops it, reported at the call.
+--  signature names `into`, and `factors` for a solver that leaves its
+--  matrix factored, and reads the rest.  The routines that write one
+--  view while reading another expect them not to overlap, as the BLAS
+--  does, unless the routine says it works in place.  A view whose extent
+--  passes its storage, or operands whose shapes disagree, is a mistake in
+--  the calling program, and stops it, reported at the call.  A matrix
+--  that is singular or not positive definite is a condition a program
+--  meets, and the routines that meet it fail with `dense.singular` or
+--  `dense.not_positive_definite`.  Work space is the caller's too: a
+--  routine that needs it takes `scratch`, and a function beside it gives
+--  the length it is fastest with.
 --
 --  Nothing here is ported: each routine is written from the mathematics,
 --  and the ones whose accuracy or speed needs care from the published
---  methods its comment names.  The `dense-*` runtime fixtures translate
---  the cases of the reference BLAS's test programs and hold every test
---  ratio under their threshold on every hosted target and on the
---  Cortex-M7 and Xtensa emulators, as
---  compiler/tests/dense/README.md describes.
+--  methods its comment names.  The `dense-blas-*` runtime fixtures
+--  translate the cases of the reference BLAS's test programs, and the
+--  `dense-lapack-*` fixtures those of LAPACK's for linear equations and
+--  least squares; they hold every test ratio under its threshold on
+--  every hosted target and on the Cortex-M7 and Xtensa emulators, as
+--  compiler/tests/dense/README.md and compiler/tests/lapack/README.md
+--  describe.
 import core/math
 
 --- A vector of `length` elements, element `i` at `values[i * step]`.
@@ -74,6 +89,22 @@ public side: type = left | right
 public left: atom
 --- The square matrix is on the right: `B·A`.
 public right: atom
+
+--- A factorization or solve met an exactly zero pivot: the matrix is
+--- singular, to the precision of the arithmetic or exactly.
+public singular: atom
+
+--- A Cholesky factorization met a leading minor that is not positive:
+--- the matrix is not positive definite.
+public not_positive_definite: atom
+
+--- Which norm a condition estimate is of: the greatest column sum of
+--- magnitudes, `one_norm`, or the greatest row sum, `infinity_norm`.
+public norm_kind: type = one_norm | infinity_norm
+--- The 1-norm, the greatest column sum of magnitudes.
+public one_norm: atom
+--- The ∞-norm, the greatest row sum of magnitudes.
+public infinity_norm: atom
 
 --  Where a call was written, the struct a `caller` parameter takes
 --  ([1560]): a mistaken call stops the program and is reported there.

@@ -1,0 +1,266 @@
+--  The QR factorization with column pivoting: at each step the column
+--  of greatest remaining norm is moved to the front before its
+--  reflector is made, so that `R`'s diagonal falls in magnitude and a
+--  matrix of low numerical rank shows it in `R`'s trailing rows.
+--
+--  The method is Businger and Golub's, "Linear least squares solutions
+--  by Householder transformations", Numer. Math. 7 (1965), blocked as
+--  Quintana-Ortí, Sun and Bischof, "A BLAS-3 version of the QR
+--  factorization with column pivoting", SIAM J. Sci. Comput. 19 (1998):
+--  a panel chooses its pivots against norms kept current by
+--  downdating, defers its update of the columns after it to a matrix
+--  `F` of their products with the panel's reflectors, and applies it
+--  through `dense.multiply` at the panel's end.  A downdated norm is
+--  trusted only while the test of Drmač and Bujanović, "On the failure
+--  of rank-revealing QR factorization software — a case study", ACM
+--  TOMS 35 (2008), says cancellation has not consumed it; a column that
+--  fails it ends the panel and has its norm computed again, as LAPACK's
+--  geqp3 does.
+import core/math
+
+--  The columns' norms: `partial[j]` the downdated norm of column `j`
+--  below the rows already reduced, `exact[j]` its value when last
+--  computed, and a negative `exact[j]` marking a column whose norm must
+--  be computed again.
+column_norms: type (item: type is math.floating) = struct
+    partial: []mut item
+    exact: []mut item
+end column_norms
+
+--  Exchange columns `x` and `y` of `a`, their norms and their entries
+--  of the permutation, `first` being `a`'s first column in the whole.
+exchange_columns: (item: type is math.floating, a: matrix(item),
+                   norms: column_norms(item), permutation: []mut usize,
+                   first: usize, x: usize, y: usize) -> none =
+    swap(column(a, x), column(a, y))
+    kept := permutation[first + x]
+    permutation[first + x] = permutation[first + y]
+    permutation[first + y] = kept
+    norms.partial[x] = norms.partial[y]
+    norms.exact[x] = norms.exact[y]
+end exchange_columns
+
+--  The column of greatest partial norm from `from` on; the first of
+--  equal ones.
+pivot_column: (item: type is math.floating, norms: column_norms(item),
+               start: usize, count: usize) -> (index: usize) =
+    index = start + largest_magnitude(vector_over(norms.partial[start..<count]))
+end pivot_column
+
+--  Downdate column `j`'s norm after the row whose element in it is
+--  `element` was reduced: `‖x'‖ = ‖x‖·√(1 - (|e|/‖x‖)²)`.  Returns
+--  false, leaving the norm, when Drmač and Bujanović's test says the
+--  result has lost too much to cancellation and must be computed again.
+downdate: (item: type is math.floating, norms: column_norms(item), j: usize,
+           element: item, tolerance: item) -> (kept: bool) =
+    kept = true
+    zero: item = item(0)
+    one: item = item(1)
+    if norms.partial[j] == zero then
+        return
+    end if
+    ratio := math.abs(element) / norms.partial[j]
+    remaining := math.max(zero, (one + ratio) * (one - ratio))
+    drift := norms.partial[j] / norms.exact[j]
+    if remaining * drift * drift <= tolerance then
+        kept = false
+    else
+        norms.partial[j] = norms.partial[j] * math.sqrt(remaining)
+    end if
+end downdate
+
+--  The pivoted factorization a reflector at a time, LAPACK's laqp2, of
+--  `a`'s rows from `offset` on: `a` holds the columns from `first` on,
+--  every row, so an exchange moves the rows already reduced too.
+factor_pivoted_unblocked: (item: type is math.floating, a: matrix(item),
+                           offset: usize, scales: vector(item),
+                           norms: column_norms(item), permutation: []mut usize,
+                           first: usize) -> none =
+    m := a.rows
+    n := a.columns
+    tolerance := math.sqrt(roundoff_of(item: item))
+    count := least_of(m - offset, n)
+    for i in 0..<count do
+        row_i := offset + i
+        pivot := pivot_column(norms, i, n)
+        if pivot <> i then
+            exchange_columns(a, norms, permutation, first, pivot, i)
+        end if
+        tail := segment(column(a, i), row_i + 1, m - row_i - 1)
+        diagonal_at := row_i * a.row_step + i * a.column_step
+        mut head := a.values[diagonal_at]
+        tau := make_reflector(head, tail)
+        a.values[diagonal_at] = head
+        scales.values[(first + i) * scales.step] = tau
+        if i + 1 < n then
+            reflect_left(block(a, row_i, i + 1, m - row_i, n - i - 1), tail, tau)
+        end if
+        for j in i + 1..<n do
+            element := a.values[row_i * a.row_step + j * a.column_step]
+            if not downdate(norms, j, element, tolerance) then
+                mut fresh := item(0)
+                if row_i + 1 < m then
+                    fresh = norm_two(segment(column(a, j), row_i + 1, m - row_i - 1))
+                end if
+                norms.partial[j] = fresh
+                norms.exact[j] = fresh
+            end if
+        end for
+    end for
+end factor_pivoted_unblocked
+
+--  One blocked panel, LAPACK's laqps: up to `width` reflectors of the
+--  rows from `offset` on, the columns after each updated only in the
+--  panel's own row and in `f`, `n` by `width`, until the panel's end
+--  applies `A ← A - V·Fᵀ` to the rest through `dense.multiply`.  A norm
+--  that fails the downdate test ends the panel early.  Returns how many
+--  columns it reduced.
+factor_pivoted_panel: (item: type is math.floating, a: matrix(item),
+                       offset: usize, width: usize, scales: vector(item),
+                       norms: column_norms(item), permutation: []mut usize,
+                       first: usize, f: matrix(item), products: []mut item,
+                       rest: []mut item) -> (done: usize) =
+    m := a.rows
+    n := a.columns
+    one: item = item(1)
+    zero: item = item(0)
+    tolerance := math.sqrt(roundoff_of(item: item))
+    last_row := least_of(m, n + offset)
+    mut stale := false
+    mut k: usize = 0
+    while k < width and not stale do
+        row_k := offset + k
+        pivot := pivot_column(norms, k, n)
+        if pivot <> k then
+            exchange_columns(a, norms, permutation, first, pivot, k)
+            swap(segment(row(f, pivot), 0, k), segment(row(f, k), 0, k))
+        end if
+        below := m - row_k
+        v := segment(column(a, k), row_k, below)
+        --  The panel's earlier reflectors, deferred, reach column k.
+        if k > 0 then
+            multiply_vector(v, -one, block(a, row_k, 0, below, k),
+                            segment(row(f, k), 0, k), one)
+        end if
+        diagonal_at := row_k * a.row_step + k * a.column_step
+        mut head := a.values[diagonal_at]
+        tau := make_reflector(head, segment(v, 1, below - 1))
+        scales.values[(first + k) * scales.step] = tau
+        --  v's leading 1 stands in the diagonal while the products read
+        --  it.
+        a.values[diagonal_at] = one
+        f_k := column(f, k)
+        if k + 1 < n then
+            multiply_vector(segment(f_k, k + 1, n - k - 1), tau,
+                            transposed(block(a, row_k, k + 1, below, n - k - 1)),
+                            v, zero)
+        end if
+        fill(segment(f_k, 0, k + 1), zero)
+        if k > 0 then
+            --  F's column k also carries the earlier reflectors' part:
+            --  F(:, k) -= τ·F(:, 0:k)·V(:, 0:k)ᵀ·v.
+            p := vector_over(products[0..<k])
+            multiply_vector(p, -tau, transposed(block(a, row_k, 0, below, k)), v, zero)
+            multiply_vector(f_k, one, block(f, 0, 0, n, k), p, one)
+        end if
+        --  The panel's row, row_k, of the columns after k is brought up
+        --  to date now, as the norms' downdate reads it.
+        if k + 1 < n then
+            multiply_vector(segment(row(a, row_k), k + 1, n - k - 1), -one,
+                            block(f, k + 1, 0, n - k - 1, k + 1),
+                            segment(row(a, row_k), 0, k + 1), one)
+        end if
+        if row_k + 1 < last_row then
+            for j in k + 1..<n do
+                element := a.values[row_k * a.row_step + j * a.column_step]
+                if not downdate(norms, j, element, tolerance) then
+                    norms.exact[j] = -one
+                    stale = true
+                end if
+            end for
+        end if
+        a.values[diagonal_at] = head
+        inc k
+    end while
+    done = k
+    next_row := offset + done
+    if done < least_of(n, m - offset) then
+        multiply(block(a, next_row, done, m - next_row, n - done), -one,
+                 block(a, next_row, 0, m - next_row, done),
+                 transposed(block(f, done, 0, n - done, done)), one, rest)
+    end if
+    for j in done..<n do
+        if norms.exact[j] < zero then
+            fresh := norm_two(segment(column(a, j), next_row, m - next_row))
+            norms.partial[j] = fresh
+            norms.exact[j] = fresh
+        end if
+    end for
+end factor_pivoted_panel
+
+--- How many elements of scratch `dense.factor_qr_pivoted` is fastest
+--- with for a matrix of `rows` by `columns`; it needs at least
+--- `2·columns`.
+public qr_pivoted_scratch: (rows: usize, columns: usize) -> (length: usize) =
+    width := least_of(qr_block, least_of(rows, columns))
+    length = 2 * columns
+    if width > 1 then
+        length += width * (columns + 1) + product_scratch(rows, columns, width)
+    end if
+end qr_pivoted_scratch
+
+--- Factor `into`, `m` by `n`, as `A·P = Q·R` with column pivoting,
+--- LAPACK's geqp3: column `j` of `A·P` is column `permutation[j]` of
+--- `A`, the column of greatest remaining norm at step `j`, so `R`'s
+--- diagonal does not grow in magnitude.  `R` and `Q`'s reflectors are
+--- stored as `dense.factor_qr` stores them, `Q` the product of
+--- `k = min(m, n)` reflectors with their `τ` in `scales`.  `scratch`
+--- holds the columns' norms, `2·n` elements at least, and beyond them
+--- the blocked panels' `F` and the products' packing:
+--- `dense.qr_pivoted_scratch` gives the fastest length, and one of
+--- `2·n` factors a reflector at a time.  Every column is free to move;
+--- `permutation` is written, not read.  Stops the program when `scales`
+--- is not `k` long, `permutation` not `n` long, or `scratch` shorter
+--- than `2·n`.
+public factor_qr_pivoted: (item: type is math.floating, into: matrix(item),
+                           scales: vector(item), permutation: []mut usize,
+                           scratch: []mut item, caller where: site) -> none =
+    m := into.rows
+    n := into.columns
+    k := least_of(m, n)
+    require(scales.length == k and lenof permutation == n
+            and lenof scratch >= 2 * n, where: where)
+    norms: column_norms(item) = (partial: scratch[0..<n], exact: scratch[n..<2 * n])
+    for j in 0..<n do
+        permutation[j] = j
+        value := norm_two(column(into, j))
+        norms.partial[j] = value
+        norms.exact[j] = value
+    end for
+    room := lenof scratch - 2 * n
+    mut width := least_of(qr_block, k)
+    while width > 1 and width * (n + 1) > room do
+        dec width
+    end while
+    mut j: usize = 0
+    if width > 1 then
+        while k - j > width do
+            columns := n - j
+            f := columns_over(scratch[2 * n..<2 * n + columns * width], columns, width)
+            products := scratch[2 * n + columns * width..<2 * n + columns * width + width]
+            rest := scratch[2 * n + columns * width + width..<lenof scratch]
+            panel_norms: column_norms(item) = (partial: norms.partial[j..<n],
+                                               exact: norms.exact[j..<n])
+            done := factor_pivoted_panel(block(into, 0, j, m, columns), j, width,
+                                         scales, panel_norms, permutation, j, f,
+                                         products, rest)
+            j += done
+        end while
+    end if
+    if j < k then
+        tail_norms: column_norms(item) = (partial: norms.partial[j..<n],
+                                          exact: norms.exact[j..<n])
+        factor_pivoted_unblocked(block(into, 0, j, m, n - j), j, scales,
+                                 tail_norms, permutation, j)
+    end if
+end factor_qr_pivoted

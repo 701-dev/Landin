@@ -11106,8 +11106,10 @@ PROCESS_SECTION_BUDGETS = {
     #  the tools took over the host's memory rules: the selection
     #  by the gate's table, the heavy-job slots and the detached scopes;
     #  and again when the hooks for a reopened session joined the block
-    #  agent_hook.py installs from, and long runs became detached runs.
-    "Local agent feedback": 22000,
+    #  agent_hook.py installs from, and long runs became detached runs;
+    #  and again when the hooks became the checked-in .claude/settings.json
+    #  and the rule for a session's checkout joined them.
+    "Local agent feedback": 22300,
     "Parallel sessions and shared resources": 14600,
     #  Raised when gate_watch.py learned --verdict.
     "Command reference": 8500,
@@ -11124,9 +11126,11 @@ PROCESS_SECTION_BUDGETS = {
     #  schedule did; and again when figures were recorded from the run
     #  that measured them (D2854), and when the records of checks too
     #  long for a gate did; and again when the batch, its failure routing
-    #  and what gates alone replaced the train; and again when the
-    #  compiler shards' row named D3555's library-wide check.
-    "The mechanical gate": 61600,
+    #  and what gates alone replaced the train; and by a hundred bytes
+    #  when the documents job took the check of commit identities, and
+    #  again when the compiler shards' row named D3555's library-wide
+    #  check.
+    "The mechanical gate": 61700,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and

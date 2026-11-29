@@ -6,6 +6,7 @@
 import core/big
 import core/bits
 import core/cache
+import core/dense
 import core/encoding
 import core/failure
 import core/io
@@ -67,6 +68,8 @@ fixed if compiler.os <> windows then
             big.not_invertible: failure.words(big.not_invertible)
             big.not_finite: failure.words(big.not_finite)
             bits.invalid_varint: failure.words(bits.invalid_varint)
+            dense.singular: failure.words(dense.singular)
+            dense.not_positive_definite: failure.words(dense.not_positive_definite)
             encoding.malformed: failure.words(encoding.malformed)
             encoding.unmappable: failure.words(encoding.unmappable)
             _ (rest): posix.words(rest)

@@ -1,0 +1,464 @@
+--  LAPACK's test of the symmetric indefinite factorization with Bunch
+--  and Kaufman's pivoting, TESTING/LIN/dchksy.f of Reference-LAPACK
+--  v3.12.1, translated for core/dense at f64, with the parameters of its
+--  dtest.in: N in 0 1 2 3 5 10 50, NRHS in 1 2 15, NB in 1 3 3 3 20,
+--  the ten matrix kinds of the path DSY, and the threshold 20.  The
+--  NOTICE beside this file carries LAPACK's licence.
+--
+--  For each order, kind and triangle, compiler/tests/lapack/generate
+--  draws dlatms's matrix from the seed (1988, 1989, 1990, 1991) as
+--  dchksy does; kinds 3 to 5 then have a row and column zeroed, and
+--  kind 6 the leading or trailing rows and columns from N/2 + 1, which
+--  the factorization must report.  The tests, as dchksy numbers them:
+--      1  DSYT01, the factors' product against A
+--      2  DPOT03, A times the inverse against the identity
+--      3  DPOT02, the residual of the solutions
+--      4  DPOT02, the residual of a second set, where dchksy solves
+--         with DSYTRS2
+--      5  DGET04, the second set against the exact solutions
+--      9  DGET06, the condition estimate against the inverse's
+--  The routines map to core/dense as
+--      DSYTRF  dense.factor_ldl
+--      DSYTRI  dense.invert_ldl, where dchksy calls DSYTRI2
+--      DSYTRS  dense.solve_ldl, and in place of DSYTRS2
+--      DSYCON  dense.condition_ldl
+--  and the reference products to dense.multiply_symmetric and
+--  dense.add_outer.  This program checks every case at f64
+--  with dlamch('E'), 2^-53; runtime/dense-lapack-ldl-f32 is the
+--  same text at f32 with slamch('E'), 2^-24, two programs so that
+--  each image fits the firmware lanes.  Every case runs twice: on
+--  the matrix laid out by columns, as dchksy lays it out, and on the
+--  same matrix laid out by rows, the right-hand sides drawn once for
+--  both.
+--
+--  Where this departs from dchksy:
+--  1. The upper triangle: core/dense factors it as `Uᵀ·D·U` with the
+--     steps from the first column, the lower triangle's factorization
+--     on the transposed view, where DSYTRF factors `U·D·Uᵀ` from the
+--     last.  DSYT01's reconstruction, DLAVSY's products, follows
+--     core/dense's form: both triangles are rebuilt as the lower one,
+--     `L·D·Lᵀ` with `L` in the product form of each step's
+--     interchange and columns.
+--  2. NB sets the scratch, dense.factor_ldl's panel as wide as it holds
+--     columns of the matrix, as DSYTRF's NB is LWORK / N: NB 1 gives
+--     the unblocked factorization, and 3 and 20 panels of that width.
+--     A sixth value, the scratch dense.ldl_scratch asks for, runs
+--     core/dense's own panels of 48, which N 50 crosses.
+--  3. DSYTRF's INFO: core/dense fails with `singular` once the
+--     factorization is complete, without the index, so the check is
+--     that kinds 3 to 6 fail and the rest do not.
+--  4. DSYTRI2 and DSYTRS2 are not in core/dense: the inverse is
+--     dense.invert_ldl, DSYTRI's, and the second set of solutions is
+--     solved as the first.  Its right-hand sides are still drawn, so
+--     the seed runs as dchksy's.
+--  5. Tests 6 to 8 (DSYRFS and DPOT05) are left out: core/dense has no
+--     iterative refinement.  No error exits (DERRSY): a misused routine
+--     stops the program.
+--  6. Firmware runs the orders to 10, with arrays for them: N 50's
+--     arrays and time are past its lanes.
+--
+--  The exit code is 42 when every check holds.  Otherwise it is 10 + t,
+--  where t is the test whose ratio was not
+--  under 20, or 6 for a failure other than dchksy expects.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+orders: [7]usize = [0, 1, 2, 3, 5, 10, 50]
+right_hand_sides: [3]usize = [1, 2, 15]
+--  NB: dtest.in's five, and 0 for the scratch core/dense asks for.
+block_sizes: [6]usize = [1, 3, 3, 3, 20, 0]
+--  Firmware runs the orders to 10, as the header's last departure says.
+fixed if compiler.os == freestanding then
+    order_count: usize = 6
+else
+    order_count: usize = 7
+end if
+kinds: i32 = 10
+threshold: f64 = 20.0
+
+--  The arrays dchksy's driver passes, at one width.
+buffers: type (item: type is math.floating) = struct
+    a: []mut item
+    factored: []mut item
+    inverse: []mut item
+    generated: []mut item
+    b: []mut item
+    x: []mut item
+    exact: []mut item
+    work: []mut item
+    values: []mut item
+    scratch: []mut item
+    pivots: []mut dense.ldl_pivot
+end buffers
+
+--  The arrays, for N to 50 on hosted targets and to 10 on firmware.
+fixed if compiler.os == freestanding then
+    mut storage_a: [100]f64 = zeroed
+    mut storage_factored: [100]f64 = zeroed
+    mut storage_inverse: [100]f64 = zeroed
+    mut storage_generated: [100]f64 = zeroed
+    mut storage_b: [150]f64 = zeroed
+    mut storage_x: [150]f64 = zeroed
+    mut storage_exact: [150]f64 = zeroed
+    mut storage_work: [100]f64 = zeroed
+    mut storage_values: [30]f64 = zeroed
+    mut storage_scratch: [420]f64 = zeroed
+    mut pivot_storage: [10]dense.ldl_pivot = zeroed
+else
+    mut storage_a: [2500]f64 = zeroed
+    mut storage_factored: [2500]f64 = zeroed
+    mut storage_inverse: [2500]f64 = zeroed
+    mut storage_generated: [2500]f64 = zeroed
+    mut storage_b: [750]f64 = zeroed
+    mut storage_x: [750]f64 = zeroed
+    mut storage_exact: [750]f64 = zeroed
+    mut storage_work: [2500]f64 = zeroed
+    mut storage_values: [150]f64 = zeroed
+    mut storage_scratch: [9600]f64 = zeroed
+    mut pivot_storage: [50]dense.ldl_pivot = zeroed
+end if
+
+--  An n by m view of `values`, laid out by columns or by rows.
+view: (item: type is math.floating, values: []mut item, rows: usize,
+       columns: usize, by_rows: bool) -> (m: dense.matrix(item) from values) =
+    if by_rows then
+        m = dense.rows_over(values[0..<rows * columns], rows, columns)
+    else
+        m = dense.columns_over(values[0..<rows * columns], rows, columns)
+    end if
+end view
+
+--  The triangle `part` of `m` as the lower triangle of a view.
+lower_of: (item: type is math.floating, m: dense.matrix(item), part: dense.triangle)
+          -> (l: dense.matrix(item) from m) =
+    l = if part == dense.lower then m else dense.transposed(m) end if
+end lower_of
+
+--  dlacpy UPLO: the triangle `part` of `source_matrix` into `into`.
+copy_triangle: (item: type is math.floating, into: dense.matrix(item),
+                source_matrix: dense.matrix(item), part: dense.triangle) -> none =
+    to := lower_of(into, part)
+    source := lower_of(source_matrix, part)
+    for j in 0..<to.columns do
+        for i in j..<to.rows do
+            dense.set_element(to, i, j, dense.element(source, i, j))
+        end for
+    end for
+end copy_triangle
+
+--  dlansy('1'): the 1-norm of the symmetric matrix `a`'s triangle holds.
+norm_one: (item: type is math.floating, a: dense.matrix(item), part: dense.triangle)
+          -> (value: item) =
+    value = generate.symmetric_norm(a, part, generate.one_norm)
+end norm_one
+
+--  DPOT03: ‖I - A·A⁻¹‖₁·rcond / (n·eps), with rcond, the reciprocal of
+--  the condition number, from the two norms; A⁻¹ in `inverse`'s
+--  triangle `part`, which it fills out to the whole matrix.
+residual_of_inverse: (item: type is math.floating, a: dense.matrix(item),
+                      inverse: dense.matrix(item), part: dense.triangle,
+                      work: dense.matrix(item))
+                     -> (resid: item, rcond: item) =
+    n := a.rows
+    eps := generate.epsilon(item: item)
+    resid = item(0)
+    rcond = item(1)
+    if n == 0 then
+        return
+    end if
+    anorm := norm_one(a, part)
+    ainvnm := norm_one(inverse, part)
+    if anorm <= item(0) or ainvnm <= item(0) then
+        rcond = item(0)
+        resid = item(1) / eps
+        return
+    end if
+    rcond = (item(1) / anorm) / ainvnm
+    l := lower_of(inverse, part)
+    for j in 0..<n do
+        for i in j + 1..<n do
+            dense.set_element(l, j, i, dense.element(l, i, j))
+        end for
+    end for
+    dense.multiply_symmetric(work, dense.left, item(-1), a, part, inverse, item(0))
+    for i in 0..<n do
+        dense.set_element(work, i, i, dense.element(work, i, i) + item(1))
+    end for
+    resid = generate.general_norm(work, generate.one_norm)
+    resid = ((resid * rcond) / eps) / item(n)
+end residual_of_inverse
+
+--  DPOT02: the largest over the columns of ‖B - A·X‖₁ / (‖A‖₁·‖X‖₁·eps),
+--  `b` overwritten by the residual.
+residual_of_solutions: (item: type is math.floating, a: dense.matrix(item),
+                        part: dense.triangle, x: dense.matrix(item),
+                        b: dense.matrix(item)) -> (resid: item) =
+    n := a.rows
+    eps := generate.epsilon(item: item)
+    resid = item(0)
+    if n == 0 or x.columns == 0 then
+        return
+    end if
+    anorm := norm_one(a, part)
+    if anorm <= item(0) then
+        resid = item(1) / eps
+        return
+    end if
+    dense.multiply_symmetric(b, dense.left, item(-1), a, part, x, item(1))
+    for j in 0..<x.columns do
+        bnorm := dense.sum_magnitudes(dense.column(b, j))
+        xnorm := dense.sum_magnitudes(dense.column(x, j))
+        if xnorm <= item(0) then
+            resid = item(1) / eps
+        else
+            resid = math.max(resid, ((bnorm / anorm) / xnorm) / eps)
+        end if
+    end for
+end residual_of_solutions
+
+--  dlarhs for the path DSY: `nrhs` exact solutions drawn by dlarnv's
+--  uniform on (-1, 1), a column at a time, into `exact`, laid out by
+--  columns, and B = A·X.
+draw_solutions: (item: type is math.floating, inout s: generate.seed,
+                 a: dense.matrix(item), part: dense.triangle,
+                 exact_values: []mut item, b: dense.matrix(item))
+                -> (exact: dense.matrix(item) from exact_values) =
+    n := a.rows
+    nrhs := b.columns
+    exact = dense.columns_over(exact_values[0..<n * nrhs], n, nrhs)
+    for j in 0..<nrhs do
+        generate.random_vector(generate.symmetric_uniform, s, exact_values[j * n..<j * n + n])
+    end for
+    dense.multiply_symmetric(b, dense.left, item(1), a, part, exact, item(0))
+end draw_solutions
+
+--  DSYT01: ‖L·D·Lᵀ - A‖₁ / (n·‖A‖₁·eps) on the triangle `part`, the
+--  product formed in `c`, by columns, from the factorization in
+--  `factored`'s triangle `part` with `pivots`: `D`, then from the last
+--  step to the first each step's columns of `L` on both sides, then its
+--  interchange.
+residual_of_factors: (item: type is math.floating, a: dense.matrix(item),
+                      factored: dense.matrix(item), part: dense.triangle,
+                      pivots: []dense.ldl_pivot, c: dense.matrix(item))
+                     -> (resid: item) =
+    n := a.rows
+    eps := generate.epsilon(item: item)
+    resid = item(0)
+    if n == 0 then
+        return
+    end if
+    anorm := norm_one(a, part)
+    l := lower_of(factored, part)
+    dense.fill_matrix(c, item(0))
+    mut k: usize = 0
+    while k < n do
+        dense.set_element(c, k, k, dense.element(l, k, k))
+        if pivots[k].paired then
+            off := dense.element(l, k + 1, k)
+            dense.set_element(c, k + 1, k, off)
+            dense.set_element(c, k, k + 1, off)
+            dense.set_element(c, k + 1, k + 1, dense.element(l, k + 1, k + 1))
+            k += 2
+        else
+            k += 1
+        end if
+    end while
+    k = n
+    while k > 0 do
+        size: usize = if pivots[k - 1].paired then 2 else 1 end if
+        first := k - size
+        rest := n - k
+        if rest > 0 then
+            for t in first..<k do
+                dense.add_outer(dense.block(c, k, 0, rest, n), item(1),
+                                dense.segment(dense.column(l, t), k, rest), dense.row(c, t))
+            end for
+            for t in first..<k do
+                dense.add_outer(dense.block(c, 0, k, n, rest), item(1), dense.column(c, t),
+                                dense.segment(dense.column(l, t), k, rest))
+            end for
+        end if
+        last := k - 1
+        swapped := pivots[last].swapped
+        if swapped <> last then
+            dense.swap(dense.row(c, last), dense.row(c, swapped))
+            dense.swap(dense.column(c, last), dense.column(c, swapped))
+        end if
+        k = first
+    end while
+    al := lower_of(a, part)
+    for j in 0..<n do
+        for i in j..<n do
+            dense.set_element(c, i, j, dense.element(c, i, j) - dense.element(al, i, j))
+        end for
+    end for
+    resid = norm_one(c, dense.lower)
+    if anorm <= item(0) then
+        if resid <> item(0) then
+            resid = item(1) / eps
+        end if
+    else
+        resid = ((resid / item(n)) / anorm) / eps
+    end if
+end residual_of_factors
+
+--  Zero, in the matrix by columns in `values`, what dchksy zeroes for
+--  kind `imat` with `zero` its IZERO, from 1: for kinds 3 to 5 row and
+--  column `zero` of the triangle `part`; for kind 6 the rows and
+--  columns to `zero` of the upper triangle, or from `zero` on of the
+--  lower.
+zero_kind: (item: type is math.floating, values: []mut item, n: usize,
+            imat: i32, zero: usize, part: dense.triangle) -> none =
+    a := dense.columns_over(values[0..<n * n], n, n)
+    if imat < 6 then
+        l := lower_of(a, part)
+        z := zero - 1
+        for j in 0..<n do
+            if j <= z then
+                dense.set_element(l, z, j, item(0))
+            else
+                dense.set_element(l, j, z, item(0))
+            end if
+        end for
+    elsif part == dense.upper then
+        for j in 0..<n do
+            to := if j + 1 < zero then j + 1 else zero end if
+            for i in 0..<to do
+                dense.set_element(a, i, j, item(0))
+            end for
+        end for
+    else
+        for j in 0..<n do
+            from_row := if j + 1 > zero then j + 1 else zero end if
+            for i in from_row - 1..<n do
+                dense.set_element(a, i, j, item(0))
+            end for
+        end for
+    end if
+end zero_kind
+
+--  The tests of one matrix, laid out by rows or by columns: the
+--  generated matrix in `w.generated` by columns, `zeroed` whether its
+--  kind zeroed some of it.  Returns the first failing test, or 0.
+run_layout: (item: type is math.floating, w: buffers(item), n: usize,
+             part: dense.triangle, zeroed_kind: bool, by_rows: bool,
+             inout s: generate.seed) -> (failed: i32) =
+    failed = 0
+    limit := item(threshold)
+    generated := dense.columns_over(w.generated[0..<n * n], n, n)
+    a := view(w.a, n, n, by_rows)
+    dense.copy_matrix(a, generated)
+    factored := view(w.factored, n, n, by_rows)
+    pivots := w.pivots[0..<n]
+    for nb_index in 0..<usize(6) do
+        --  An NB of N or more is one block, unblocked, as LAPACK's.
+        nb := if block_sizes[nb_index] < n then block_sizes[nb_index] else n end if
+        room: usize = if block_sizes[nb_index] == 0 then dense.ldl_scratch(n)
+                      else n * nb + nb * nb + dense.product_scratch(n, nb, nb) end if
+        dense.fill_matrix(factored, item(0))
+        copy_triangle(factored, a, part)
+        mut refused := false
+        dense.factor_ldl(factored, part, pivots, w.scratch[0..<room]) else (problem)
+            _ = problem
+            refused = true
+        end
+        failed = 6
+        return when refused <> zeroed_kind
+        product := dense.columns_over(w.inverse[0..<n * n], n, n)
+        failed = 1
+        return when not (residual_of_factors(a, factored, part, pivots, product) < limit)
+        failed = 0
+        mut rcondc := item(0)
+        if not refused then
+            inverse := view(w.inverse, n, n, by_rows)
+            dense.copy_matrix(inverse, factored)
+            if nb_index == 0 then
+                dense.invert_ldl(inverse, part, pivots, w.scratch[0..<n]) else (problem)
+                    _ = problem
+                    failed = 6
+                    return
+                end
+                work := view(w.work, n, n, by_rows)
+                (resid: inverse_resid, rcond: rcond_of_inverse) := residual_of_inverse(a, inverse, part, work)
+                rcondc = rcond_of_inverse
+                failed = 2
+                return when not (inverse_resid < limit)
+                failed = 0
+            end if
+        end if
+        if nb_index == 0 then
+            if not refused then
+                for r in 0..<usize(3) do
+                    nrhs := right_hand_sides[r]
+                    b := view(w.b, n, nrhs, by_rows)
+                    x := view(w.x, n, nrhs, by_rows)
+                    _ = draw_solutions(s, a, part, w.exact, b)
+                    dense.copy_matrix(x, b)
+                    dense.solve_ldl(x, factored, part, pivots)
+                    failed = 3
+                    return when not (residual_of_solutions(a, part, x, b) < limit)
+                    exact := draw_solutions(s, a, part, w.exact, b)
+                    dense.copy_matrix(x, b)
+                    dense.solve_ldl(x, factored, part, pivots)
+                    failed = 4
+                    return when not (residual_of_solutions(a, part, x, b) < limit)
+                    failed = 5
+                    return when not (generate.solution_error(x, exact, rcondc) < limit)
+                    failed = 0
+                end for
+            end if
+            anorm := norm_one(a, part)
+            rcond := dense.condition_ldl(factored, part, pivots, anorm, w.scratch[0..<3 * n])
+            failed = 9
+            return when not (generate.condition_ratio(rcond, rcondc) < limit)
+            failed = 0
+        end if
+    end for
+end run_layout
+
+--  dchksy at one width: every order, kind and triangle.
+check: (item: type is math.floating, w: buffers(item)) -> (failed: i32) =
+    failed = 0
+    mut s := generate.seed_of(1988, 1989, 1990, 1991)
+    for order_index in 0..<order_count do
+        n := orders[order_index]
+        lda: usize = if n > 0 then n else 1 end if
+        last: i32 = if n == 0 then 1 else kinds end if
+        for imat in 1..last do
+            zeroed_kind := imat >= 3 and imat <= 6
+            if zeroed_kind and i32(n) < imat - 2 then
+                continue
+            end if
+            for p in 0..<2 do
+                part: dense.triangle = if p == 0 then dense.upper else dense.lower end if
+                k := generate.matrix_kind(item: item, p: generate.sy, imat: imat, m: n, n: n)
+                pack: generate.packing = if part == dense.upper then generate.upper_triangle
+                                         else generate.lower_triangle end if
+                generate.test_matrix(n, n, k.which, s, k.sym, w.values, k.mode, k.cond,
+                                     k.largest, k.kl, k.ku, pack, w.generated, lda, w.work)
+                if zeroed_kind then
+                    zero: usize = if imat == 3 then 1 elsif imat == 4 then n else n / 2 + 1 end if
+                    zero_kind(w.generated, n, imat, zero, part)
+                end if
+                --  Both layouts draw the same solutions, and leave the
+                --  seed as dchksy's one does.
+                start := s
+                failed = run_layout(w, n, part, zeroed_kind, false, s)
+                return when failed <> 0
+                after := s
+                s = start
+                failed = run_layout(w, n, part, zeroed_kind, true, s)
+                return when failed <> 0
+                s = after
+            end for
+        end for
+    end for
+end check
+
+public main: () -> (code: i32) =
+    w: buffers(f64) = (a: storage_a[0..<lenof storage_a], factored: storage_factored[0..<lenof storage_factored], inverse: storage_inverse[0..<lenof storage_inverse], generated: storage_generated[0..<lenof storage_generated], b: storage_b[0..<lenof storage_b], x: storage_x[0..<lenof storage_x], exact: storage_exact[0..<lenof storage_exact], work: storage_work[0..<lenof storage_work], values: storage_values[0..<lenof storage_values], scratch: storage_scratch[0..<lenof storage_scratch], pivots: pivot_storage[0..<lenof pivot_storage])
+    code = 10 + check(w)
+    return when code <> 10
+    code = 42
+end main
