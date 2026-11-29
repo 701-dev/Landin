@@ -1,0 +1,257 @@
+--  The LAPACK test-matrix generator of compiler/tests/lapack/generate,
+--  which the `dense-lapack-*` fixtures share, against LAPACK itself:
+--  expected.ldn holds what Reference-LAPACK 3.12.1's own dlaruv,
+--  dlarnv, dlaran, dlarnd, dlatb4 and dlatms, compiled by gfortran,
+--  draw for the cases of compiler/tests/lapack/oracle/cases.py, at
+--  double and at single precision, which oracle.py beside it writes.
+--  The NOTICE beside this file carries LAPACK's licence.
+--
+--  Every case starts from the seed LAPACK's test programs start from,
+--  (1988, 1989, 1990, 1991), and runs at f64 against the d-routines and
+--  at f32 against the s-routines:
+--  1. dlaruv's first 8 numbers, dlarnv's first 130 of each distribution,
+--     which crosses its batch of 64, and a run of dlaran and dlarnd;
+--  2. dlatms's values D and its matrix A, in the storage and leading
+--     dimension each path's test program gives it, for every kind
+--     dlatb4 gives the paths DGE, DPO, DSY and DQR and kinds 1 to 6 of
+--     DGT and DPT, at sizes that take each of dlatms's ways of making
+--     a matrix: the diagonal, dlagge, dlagsy, and the Givens rotations
+--     from the bottom up and, by increasing values, from the top down;
+--  3. the seed every one of them leaves.
+--  The uniform numbers and every seed are compared exactly.  A number
+--  that passes through the elementary functions, the normal ones, the
+--  values D and the matrices, is compared within `tolerance` units of
+--  dlamch('Precision') of its case's largest magnitude: core/math's
+--  sin, cos, log, exp and pow are not glibc's, and a rotation spreads a
+--  last-place difference over its matrix.
+--
+--  The exit code is 42 when every comparison holds.  Otherwise it is
+--  10 + r at f64, or 50 + r at f32, where r names the comparison:
+--  1 dlaruv, 2 to 4 dlarnv's three distributions, 5 dlaran and dlarnd,
+--  6 the seeds they leave, 7 a case's D, 8 its A, 9 its seed.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+--  A case of cases.py: `path` 1 to 6 for dlatb4's kind `imat` of DGE,
+--  DGT, DPO, DPT, DSY or DQR, 0 for dlatms called with `sym` (0 'N',
+--  1 'S', 2 'P'), `mode`, `kl` and `ku` directly; `pack` 0 to 4 for
+--  'N', 'U', 'L', 'B' and 'Z'; the matrix `m` by `n` with leading
+--  dimension `lda`.
+oracle_case: type = struct
+    path: i32
+    imat: i32
+    sym: i32
+    mode: i32
+    kl: usize
+    ku: usize
+    m: usize
+    n: usize
+    pack: i32
+    lda: usize
+end oracle_case
+
+--  dlaruv's and dlarnv's counts of cases.py.
+uniform_count: usize = 8
+vector_count: usize = 130
+
+--  The comparisons' tolerance, in units of dlamch('Precision').
+tolerance: (item: type is math.floating) -> (value: item) =
+    value = item(8)
+end tolerance
+
+--  The arrays of one width.
+work: type (item: type is math.floating) = struct
+    x: []mut item
+    a: []mut item
+    d: []mut item
+    scratch: []mut item
+end work
+
+mut x_64: [256]f64 = zeroed
+mut a_64: [64]f64 = zeroed
+mut d_64: [16]f64 = zeroed
+mut scratch_64: [64]f64 = zeroed
+mut x_32: [256]f32 = zeroed
+mut a_32: [64]f32 = zeroed
+mut d_32: [16]f32 = zeroed
+mut scratch_32: [64]f32 = zeroed
+
+--  Where the comparison has reached in the expected values.
+cursor: type = struct
+    value: usize
+    seed: usize
+end cursor
+
+start_seed: () -> (s: generate.seed) =
+    s = generate.seed_of(1988, 1989, 1990, 1991)
+end start_seed
+
+--  Whether `s` is the next seed of `seeds`.
+same_seed: (s: generate.seed, seeds: []i32, inout at: cursor) -> (yes: bool) =
+    yes = s.first == seeds[at.seed] and s.second == seeds[at.seed + 1]
+          and s.third == seeds[at.seed + 2] and s.fourth == seeds[at.seed + 3]
+    at.seed += 4
+end same_seed
+
+--  Whether the `count` values of `x` are the next expected ones,
+--  exactly or, when `scale` is above 0, within the tolerance of it.
+same_values: (item: type is math.floating, x: []item, count: usize,
+              expected: []item, scale: item, inout at: cursor) -> (yes: bool) =
+    yes = true
+    bound := tolerance(item: item) * generate.precision(item: item) * scale
+    for i in 0..<count do
+        want := expected[at.value + i]
+        if scale > item(0) then
+            if not (math.abs(x[i] - want) <= bound) then
+                yes = false
+            end if
+        elsif x[i] <> want then
+            yes = false
+        end if
+    end for
+    at.value += count
+end same_values
+
+--  The largest magnitude of the next `count` expected values.
+largest_expected: (item: type is math.floating, count: usize, expected: []item,
+                   at: cursor) -> (value: item) =
+    value = item(0)
+    for i in 0..<count do
+        value = math.max(value, math.abs(expected[at.value + i]))
+    end for
+end largest_expected
+
+--  The random numbers: 0 when they are LAPACK's, else r.
+check_random: (item: type is math.floating, w: work(item), expected: []item,
+               seeds: []i32, inout at: cursor) -> (code: i32) =
+    code = 0
+    mut s := start_seed()
+    generate.uniform_batch(s, w.x, uniform_count)
+    if not same_values(w.x, uniform_count, expected, item(0), at) then
+        code = 1
+        return
+    end if
+    if not same_seed(s, seeds, at) then
+        code = 6
+        return
+    end if
+    for k in 0..<3 do
+        which: generate.distribution = if k == 0 then generate.uniform
+                                       elsif k == 1 then generate.symmetric_uniform else generate.normal end if
+        s = start_seed()
+        generate.random_vector(which, s, w.x[0..<vector_count])
+        scale := if k == 2 then largest_expected(vector_count, expected, at) else item(0) end if
+        if not same_values(w.x, vector_count, expected, scale, at) then
+            code = 2 + i32(k)
+            return
+        end if
+        if not same_seed(s, seeds, at) then
+            code = 6
+            return
+        end if
+    end for
+    s = start_seed()
+    for i in 0..<4 do
+        w.x[usize(i)] = generate.random_uniform(s, item: item)
+    end for
+    w.x[4] = generate.random_number(generate.uniform, s, item: item)
+    w.x[5] = generate.random_number(generate.uniform, s, item: item)
+    w.x[6] = generate.random_number(generate.symmetric_uniform, s, item: item)
+    w.x[7] = generate.random_number(generate.symmetric_uniform, s, item: item)
+    if not same_values(w.x, 8, expected, item(0), at) then
+        code = 5
+        return
+    end if
+    w.x[0] = generate.random_number(generate.normal, s, item: item)
+    w.x[1] = generate.random_number(generate.normal, s, item: item)
+    if not same_values(w.x, 2, expected, largest_expected(2, expected, at), at) then
+        code = 5
+        return
+    end if
+    if not same_seed(s, seeds, at) then
+        code = 6
+    end if
+end check_random
+
+path_of: (code: i32) -> (p: generate.path) =
+    p = if code == 1 then generate.ge elsif code == 2 then generate.gt
+        elsif code == 3 then generate.po elsif code == 4 then generate.pt
+        elsif code == 5 then generate.sy else generate.qr end if
+end path_of
+
+pack_of: (code: i32) -> (p: generate.packing) =
+    p = if code == 0 then generate.full elsif code == 1 then generate.upper_triangle
+        elsif code == 2 then generate.lower_triangle elsif code == 3 then generate.lower_band
+        else generate.band end if
+end pack_of
+
+--  One case's matrix: 0 when it is LAPACK's, else r.
+check_case: (item: type is math.floating, w: work(item), c: oracle_case,
+             expected: []item, seeds: []i32, inout at: cursor) -> (code: i32) =
+    code = 0
+    mut k: generate.kind(item) = (sym: generate.nonsymmetric, kl: c.kl, ku: c.ku,
+                                  largest: item(1), mode: c.mode, cond: item(2),
+                                  which: generate.symmetric_uniform)
+    if c.path <> 0 then
+        k = generate.matrix_kind(path_of(c.path), c.imat, c.m, c.n, item: item)
+    else
+        k.sym = if c.sym == 0 then generate.nonsymmetric
+                elsif c.sym == 1 then generate.symmetric else generate.positive end if
+    end if
+    for i in 0..<lenof w.a do
+        w.a[i] = item(-7)
+    end for
+    mut s := start_seed()
+    generate.test_matrix(c.m, c.n, k.which, s, k.sym, w.d, k.mode, k.cond, k.largest,
+                         k.kl, k.ku, pack_of(c.pack), w.a, c.lda, w.scratch)
+    count := if c.m < c.n then c.m else c.n end if
+    if not same_values(w.d, count, expected, largest_expected(count, expected, at), at) then
+        code = 7
+        return
+    end if
+    size := c.lda * c.n
+    if not same_values(w.a, size, expected, largest_expected(size, expected, at), at) then
+        code = 8
+        return
+    end if
+    if not same_seed(s, seeds, at) then
+        code = 9
+    end if
+end check_case
+
+--  Every comparison at one width: 0 when all hold, else r.
+check_all: (item: type is math.floating, w: work(item), expected: []item,
+            seeds: []i32) -> (code: i32) =
+    mut at: cursor = (value: 0, seed: 0)
+    code = check_random(w, expected, seeds, at)
+    if code <> 0 then
+        return
+    end if
+    for i in 0..<case_count do
+        code = check_case(w, cases[i], expected, seeds, at)
+        if code <> 0 then
+            return
+        end if
+    end for
+end check_all
+
+public main: () -> (code: i32) =
+    w64: work(f64) = (x: x_64[0..<lenof x_64], a: a_64[0..<lenof a_64],
+                      d: d_64[0..<lenof d_64], scratch: scratch_64[0..<lenof scratch_64])
+    mut failed := check_all(w64, expected_64[0..<lenof expected_64],
+                            seeds_64[0..<lenof seeds_64])
+    if failed <> 0 then
+        code = 10 + failed
+        return
+    end if
+    w32: work(f32) = (x: x_32[0..<lenof x_32], a: a_32[0..<lenof a_32],
+                      d: d_32[0..<lenof d_32], scratch: scratch_32[0..<lenof scratch_32])
+    failed = check_all(w32, expected_32[0..<lenof expected_32],
+                       seeds_32[0..<lenof seeds_32])
+    if failed <> 0 then
+        code = 50 + failed
+        return
+    end if
+    code = 42
+end main
