@@ -95,7 +95,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -1643,6 +1643,69 @@ completed and deleted, and `SR-1739` deleted with its remainder in
 `SR-2248`.
 Landed in batch-5 on gate 46204219065 and boards 46204223768, whose
 figures the batch recorded.
+
+### R16.48 — A slot gives up its register across a loop that does not use it
+
+Status: planned
+Depends on: R16.10
+
+Since R16.47, RV64 mandelbrot runs 34% more instructions at speed, the
+rv64gc speed-off count 46,972,891 becoming 63,078,093 in all twelve RV64
+speed configurations. D3216 copies `in_set`'s loop into `pack_row`'s
+inner loop, and the RISC-V allocator places each of `pack_row`'s slots
+in a register over its whole interval before values take what is left:
+x19 to x25 stay held across the copied loop, which uses one of them, so
+the copy's temporaries go to the frame and each round runs 61
+instructions where `in_set`'s own loop ran 43. A slot placed in a
+register then gives it up across a loop that does not use the slot,
+saved before the loop and restored after it, so the values in that loop
+can have it. This is the first of the continuous items taken next.
+
+Exit evidence: RV64 mandelbrot at speed at or below 47.0M instructions
+with D3216's copy kept; no other recorded instruction count, size or
+cycle figure above its base's.
+
+### R16.49 — `f64` values in rv64gc's float registers
+
+Status: planned
+Depends on: R16.10
+
+The RISC-V backend holds every value, `f64` included, in the seventeen
+integer registers D1503 offers, and moves each operand to a float
+register for the operation and back: three of each operation's four
+instructions in mandelbrot's loop are `fmv.d.x` and `fmv.x.d`, and float
+values compete with integers for the integer file. Where the target has
+the D extension, `f64` and `f32` values are allocated in its float
+registers, which touches selection, allocation, the calling
+convention's float arguments and results, and the debug descriptions of
+a value held there. Taken after R16.48.
+
+Exit evidence: rv64gc's float workloads, mandelbrot, n-body and
+spectral-norm among them, measured in instructions against the item's
+base and lower; RV32's images unchanged where they have no D extension;
+a GDB stop showing an `f64` held in a float register; no other
+combination over its own.
+
+### R16.50 — x86-64 floats kept in their registers
+
+Status: planned
+Depends on: R16.10
+
+SR-1978's scalar costs on x86-64 at speed: `core/dense`'s `kernel` in
+`products.ldn` stores each element it loads from the packed operands to
+its frame slot though nothing reads it there, and writes a product to a
+frame temporary and adds from it, about twelve needless stores and loads
+in each round of eight multiply-adds; and an `f64` stored through a
+pointer goes through the frame and a general register, as n-body's
+`advance` writes each velocity, about 8% of its instructions at speed,
+where arm64 stores the float register directly. Vector instructions are
+not this item's. Taken after R16.49.
+
+Exit evidence: the kernel's round keeping its loads and products in
+registers, the product timed with `scripts/dense_timing.py` before and
+after; an `f64` stored from its float register, n-body's and
+spectral-norm's instructions measured before and after; no other
+combination over its own.
 
 ### The continuous items
 
@@ -4666,7 +4729,7 @@ standard's indexes: Big5, EUC-KR, EUC-JP's JIS X 0212, KOI8-U,
 windows-874, windows-1253, windows-1255, windows-1256 and windows-1257
 map some sequences otherwise, each listed in
 `scripts/encoding_differences.json` and expected by the fixtures, and
-labels are left out pending Q-483 (D3241). `scripts/encoding_tables.py`
+labels are left out, as Q-483's answer keeps them (D3241). `scripts/encoding_tables.py`
 lays the tables out as byte literals of 16-bit entries, an encoder
 searching pointers ordered through the decoder's table (D3237). A
 decoder or encoder is a value each piece of input continues, every call
@@ -5291,6 +5354,58 @@ recorded files selects the recorded-output check and one to a document
 does not, and that a failure refuses the push with its repair; both
 checks' measured local cost; process.md's loop saying what the step
 runs; SR-2333's and SR-2235's completions, each with a `test_*.py` case.
+
+### R22.52 — Checking only what a program reaches
+
+Status: planned
+Depends on: none
+
+Checking a small program costs what its imports declare, whether it
+uses it or not, since D296 lowers only what a program reaches but still
+checks every declaration. `core/failure` imports every module that
+declares a failure atom, so that `failure.words` has its phrase (D388),
+and `hosted/system/failures.ldn` imports them again, so a program that
+asks for any atom's words checks every such module whole: R22.16's
+`core/dense` took a twelve-line program calling `failure.words` from
+3.71 s and 86 MB to 5.49 s and 114 MB with the debug refine
+(`SR-2380`), and R22.12's growth of `core/math` took a program importing
+it from 1.5 s to 2.8 s. The build-modes comparison, which compiles the
+corpora with the debug refine, then ran out its 45-minute limit in two
+of its four shards in batch 6's first gate, run 46224901491, the other
+two taking 42 and 27 minutes. Each library item adds to it.
+
+A program's compilation then checks the body of every routine it
+reaches, as D296 reaches them, and every routine of its entry module;
+the body of an imported module's routine the program does not reach is
+checked when that module is itself compiled or tested, as D771 leaves a
+generic routine's body to its instances. What stays checked in every
+program is everything a reached routine's meaning depends on: every
+reached module's declarations other than routine bodies, its types,
+signatures, constants, bindings, atoms and conformances, so that the
+rules over the whole program, a conformance collision among them, hold as
+before; and every refusal a reached call makes. The library's own
+consistency is held by a check that compiles each library module whole
+on every push, named in `docs/process.md`'s lane table. The item first
+measures where the small programs' time goes with the stage report
+(D1381), and if checking unreached bodies is not most of it, says so and
+takes the larger part instead, or `SR-2380`'s other route, phrases a
+module declares beside its own atoms so that `core/failure` need not
+import them; whichever it takes, `check.py` holds
+`hosted/system/failures.ldn`'s match to `core/failure`'s set. It amends
+D296's sentence that every declaration is still checked, in `spec.md`.
+Placed here, beside the gate-cost items, because R16's basis measures the
+code the compiler emits and R22.80's the library's code at run time, and
+neither measures compile time; it depends on no other item.
+
+Exit evidence: the checking time and peak memory of named small
+programs, the twelve-line `failure.words` program, a program importing
+`core/math` and a hello-world over `core/io`, each a fixture, measured
+with the debug refine, median of five, against the item's base and
+lower; the build-modes jobs' minutes in the gate of the batch that
+lands it against batch 6's; a negative fixture whose error lies in an
+unreached routine of an imported module, refused when that module is
+compiled itself and not when a program that does not reach it is; and
+no change to the emitted corpora.
 
 ### R22.60 — Regular expressions
 
