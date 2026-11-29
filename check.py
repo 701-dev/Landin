@@ -11106,8 +11106,10 @@ PROCESS_SECTION_BUDGETS = {
     #  the tools took over the host's memory rules: the selection
     #  by the gate's table, the heavy-job slots and the detached scopes;
     #  and again when the hooks for a reopened session joined the block
-    #  agent_hook.py installs from, and long runs became detached runs.
-    "Local agent feedback": 22000,
+    #  agent_hook.py installs from, and long runs became detached runs;
+    #  and again when the hooks became the checked-in .claude/settings.json
+    #  and the rule for a session's checkout joined them.
+    "Local agent feedback": 22300,
     "Parallel sessions and shared resources": 14600,
     #  Raised when gate_watch.py learned --verdict.
     "Command reference": 8500,
