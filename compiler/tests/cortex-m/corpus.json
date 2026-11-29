@@ -3070,7 +3070,16 @@
       "profile_limit": "selected-image",
       "reason": "It reads the JIS X 0208 decoding index and its encoder's order: the image is 48,884 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 16,116,, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
-    "runtime/encoding-single-byte": {
+    "runtime/encoding-single-byte-1": {
+      "mode": "execute"
+    },
+    "runtime/encoding-single-byte-2": {
+      "mode": "execute"
+    },
+    "runtime/encoding-single-byte-3": {
+      "mode": "execute"
+    },
+    "runtime/encoding-single-byte-4": {
       "mode": "execute"
     },
     "runtime/encoding-utf": {

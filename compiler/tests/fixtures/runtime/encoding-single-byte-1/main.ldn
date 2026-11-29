@@ -2,7 +2,8 @@
 --  Standard at commit 7d2e3e08e11f; do not
 --  edit it.
 --  Every byte decodes alone and every scalar below U+10000
---  encodes alone in each of the 28 single-byte encodings, as
+--  encodes alone in each single-byte encoding from IBM866
+--  to ISO-8859-7, part 1 of 4 of the 28, as
 --  scripts/encoding_oracle.py computes the standard's algorithms
 --  over its indexes to give them.
 
@@ -13,27 +14,20 @@ import core/text
 --  emulator's session; a hosted target walks them all.
 fixed if compiler.os == freestanding then
     stride_1: u32 = 7
-    expected_1: u32 = 0x007d15de
+    expected_1: u32 = 0xfe3e8aad
     stride_2: u32 = 997
-    expected_2: u32 = 0x1f2ad49a
+    expected_2: u32 = 0xf83bd911
 else
     stride_1: u32 = 1
-    expected_1: u32 = 0x14c3a0e2
+    expected_1: u32 = 0xb66fc19a
     stride_2: u32 = 1
-    expected_2: u32 = 0x6da1bb46
+    expected_2: u32 = 0x6b837991
 end if
 
-schemes: [28]encoding.scheme = [
+schemes: [7]encoding.scheme = [
     encoding.ibm866, encoding.iso_8859_2, encoding.iso_8859_3,
     encoding.iso_8859_4, encoding.iso_8859_5, encoding.iso_8859_6,
-    encoding.iso_8859_7, encoding.iso_8859_8, encoding.iso_8859_8_i,
-    encoding.iso_8859_10, encoding.iso_8859_13, encoding.iso_8859_14,
-    encoding.iso_8859_15, encoding.iso_8859_16, encoding.koi8_r,
-    encoding.koi8_u, encoding.macintosh, encoding.windows_874,
-    encoding.windows_1250, encoding.windows_1251, encoding.windows_1252,
-    encoding.windows_1253, encoding.windows_1254, encoding.windows_1255,
-    encoding.windows_1256, encoding.windows_1257, encoding.windows_1258,
-    encoding.x_mac_cyrillic]
+    encoding.iso_8859_7]
 
 --  FNV-1a, 32 bits: fold one byte into the digest.
 feed: (inout state: u32, value: u8) -> none =
@@ -85,20 +79,20 @@ end encoded
 
 public main: () -> (code: i32) =
     code = 1
-    --  Every byte in every single-byte encoding.
+    --  Every byte in each of these encodings.
     mut state: u32 = 0x811c9dc5
     mut at: u32 = 0
-    while at < 7168 do
+    while at < 1792 do
         input: [1]u8 = [u8(at % 256)]
         decoded(schemes[usize(at / 256)], input[0..<1], state)
         at += stride_1
     end while
     return when state <> expected_1
     code = 2
-    --  Every scalar below U+10000 in every single-byte encoding.
+    --  Every scalar below U+10000 in each of these encodings.
     state = 0x811c9dc5
     at = 0
-    while at < 1835008 do
+    while at < 458752 do
         point: u32 = at % 0x10000
         if point < 0xd800 or point > 0xdfff then
             encoded(schemes[usize(at / 0x10000)], point, state)

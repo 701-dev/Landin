@@ -48014,7 +48014,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** the standard's indexes under their notice, which the maintainer declined; Unicode's vendor tables, whose Microsoft and Apple files state no terms or reserve their rights; and patching ICU's mappings to the standard's where they differ, which would copy the standard's values back in. All were declined.
 
-**Pinned by** `scripts/encoding_differences.json`, `scripts/tests/test_encoding_tables.py`, and `runtime/encoding-big5`, `runtime/encoding-euc-kr`, `runtime/encoding-euc-jp` and `runtime/encoding-single-byte`, whose digests are the oracle's with the differences.
+**Pinned by** `scripts/encoding_differences.json`, `scripts/tests/test_encoding_tables.py`, and `runtime/encoding-big5`, `runtime/encoding-euc-kr`, `runtime/encoding-euc-jp` and `runtime/encoding-single-byte-1` to `runtime/encoding-single-byte-4`, whose digests are the oracle's with the differences.
 ### D3255 — `core/locale` holds a locale as a function that returns its conventions, and CLDR's modern locales as values
 
 **The tour said** nothing; D1955 makes a locale a plain value made from a BCP 47 identifier and passed to each routine that formats or compares by it, and the roadmap left how formatting takes one to the item that brings it.

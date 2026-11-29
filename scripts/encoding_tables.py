@@ -1193,13 +1193,30 @@ def fixture_specs(standard):
         parts=iso_parts,
         vectors=wpt_vectors(standard, "wpt-iso-2022-jp-decoder.any.js"),
         vector_scheme="ISO-2022-JP"))
-    specs += [single_byte_spec(standard), utf_spec(standard)]
+    specs += [single_byte_spec(standard, part, SINGLE_BYTE_PARTS)
+              for part in range(1, SINGLE_BYTE_PARTS + 1)]
+    specs.append(utf_spec(standard))
     return specs
 
 
-def single_byte_spec(standard):
-    names = oracle.SINGLE_BYTE
+#  How many fixtures share the single-byte encodings, each a run of
+#  consecutive encodings as long as the others'.  At none/off one fixture
+#  of all 28 took 10.8 seconds natively on x86-64, 55 under user emulation
+#  of RV64 and 61 under user emulation of arm64, and timed out on the
+#  gate's RV64 and FreeBSD arm64 lanes, whose limits are 120 and 60
+#  seconds a program; nearly all of it is the walk of the scalars, which
+#  costs the same in each encoding, so a quarter of the encodings holds
+#  each lane to well under half its limit.
+SINGLE_BYTE_PARTS = 4
+
+
+def single_byte_spec(standard, part, parts):
+    every = oracle.SINGLE_BYTE
+    size = len(every) // parts
+    assert size * parts == len(every)
+    names = every[(part - 1) * size:part * size]
     count = len(names)
+    which = "%s to %s" % (names[0], names[-1])
 
     def byte(at):
         return (names[at // 256], bytes((at % 256,)))
@@ -1208,12 +1225,12 @@ def single_byte_spec(standard):
         point = at % 0x10000
         return (names[at // 0x10000],
                 None if 0xD800 <= point <= 0xDFFF else point)
-    parts = [
-        Part("every byte in every single-byte encoding", "decode", None,
+    parts_of = [
+        Part("every byte in each of these encodings", "decode", None,
              count * 256, 1, 7, byte,
              ["        input: [1]u8 = [u8(at % 256)]",
               "        decoded(schemes[usize(at / 256)], input[0..<1], state)"]),
-        Part("every scalar below U+10000 in every single-byte encoding",
+        Part("every scalar below U+10000 in each of these encodings",
              "encode", None, count * 0x10000, 1, 997, scalar,
              ["        point: u32 = at % 0x10000",
               "        if point < 0xd800 or point > 0xdfff then",
@@ -1221,19 +1238,21 @@ def single_byte_spec(standard):
               "        end if"]),
     ]
     return dict(
-        name="encoding-single-byte",
-        summary="core/encoding's 28 single-byte encodings give every byte"
-        " and every scalar below U+10000 the Encoding Standard's results,"
-        " by digest; firmware walks every Nth",
+        name="encoding-single-byte-%d" % part,
+        summary="core/encoding's single-byte encodings %s, part %d of %d of"
+        " the 28, give every byte and every scalar below U+10000 the"
+        " Encoding Standard's results, by digest; firmware walks every Nth"
+        % (which, part, parts),
         description=[
             "Every byte decodes alone and every scalar below U+10000",
-            "encodes alone in each of the 28 single-byte encodings, as",
+            "encodes alone in each single-byte encoding from %s" % names[0],
+            "to %s, part %d of %d of the 28, as" % (names[-1], part, parts),
             "scripts/encoding_oracle.py computes the standard's algorithms",
             "over its indexes to give them."],
         imports=["core/encoding", "core/text"],
         declarations=array("schemes", "encoding.scheme",
                            [expression(name) for name in names]) + [""],
-        parts=parts)
+        parts=parts_of)
 
 
 def utf_spec(standard):

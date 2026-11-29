@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/encoding's 28 single-byte encodings give every byte and every scalar below U+10000 the Encoding Standard's results, by digest; firmware walks every Nth
+summary: core/encoding's single-byte encodings KOI8-R to windows-1252, part 3 of 4 of the 28, give every byte and every scalar below U+10000 the Encoding Standard's results, by digest; firmware walks every Nth
 program: main.ldn
 root: ../../../../..
 status: 42
