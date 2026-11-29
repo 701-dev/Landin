@@ -1,0 +1,628 @@
+--  The factorization of a symmetric matrix that need not be definite,
+--  `A = L·D·Lᵀ`, with `D` block diagonal of 1×1 and 2×2 blocks and `L`
+--  unit lower triangular times symmetric interchanges, and what is
+--  computed from it: solutions for many right-hand sides, the inverse, a
+--  condition estimate and the determinant.
+--
+--  The pivots are Bunch and Kaufman's, "Some stable methods for
+--  calculating inertia and solving symmetric linear systems", Math.
+--  Comp. 31 (1977): a column takes a 1×1 pivot unless its largest
+--  element below the diagonal outweighs the diagonal by more than
+--  `1/α`, with `α = (1 + √17)/8`, and then, by comparing the largest of
+--  the row it points at, a 1×1 pivot from that row or a 2×2 block of
+--  both.  Higham's "Accuracy and Stability of Numerical Algorithms", 2nd
+--  ed. (2002), §11.1, bounds the growth this allows.  The blocked form
+--  factors a panel of columns while it accumulates their product with
+--  `D`, as Jones and Patrick, "Bunch-Kaufman factorization for real
+--  symmetric indefinite banded matrices", SIAM J. Matrix Anal. Appl. 14
+--  (1993), and LAPACK's sytrf do, and updates the matrix to the panel's
+--  right through `dense.multiply`.
+--
+--  `L` is kept in product form: the column of step k is permuted only
+--  by the interchanges of steps up to k, so `A = P₀·L₀·P₁·L₁ ⋯ D ⋯`, as
+--  LAPACK's sytrf keeps it.  The upper triangle's factorization is the
+--  lower's on the transposed view, `A = Uᵀ·D·U` with the steps taken
+--  from the first column, rather than sytrf's `U·D·Uᵀ` from the last.
+import core/math
+
+--- One step of a symmetric indefinite factorization's pivoting, an
+--- element per row of the matrix.  Row and column `index` were
+--- interchanged with `swapped`, its own index when they were not.
+--- `paired` says D's block there is 2×2: the pairs are consecutive
+--- elements, the first never interchanged and the second interchanged
+--- with the row the pivot search chose.
+public ldl_pivot: type = struct
+    swapped: usize
+    paired: bool
+end ldl_pivot
+
+--  The columns a panel of the blocked factorization factors at most:
+--  chosen by timing n = 1000 at f64.
+ldl_block: usize = 64
+
+--  Bunch and Kaufman's α, (1 + √17)/8, which bounds the growth of a
+--  step's elements by (1 + 1/α) for a 1×1 pivot and its square for a
+--  2×2.
+bunch_kaufman_alpha: (item: type is math.floating) -> (alpha: item) =
+    alpha = (item(1) + math.sqrt(item(17))) / item(8)
+end bunch_kaufman_alpha
+
+--- How many elements of scratch `dense.factor_ldl` is fastest with for
+--- a matrix of `order` rows and columns.
+public ldl_scratch: (order: usize) -> (length: usize) =
+    width := lesser(ldl_block, order)
+    length = order * width + width * width + product_scratch(order, width, width)
+end ldl_scratch
+
+--  The inverse of a 2×2 block of `D`, `[[p, q], [q, r]]`.
+inverse_block: type (item: type is math.floating) = struct
+    p: item
+    q: item
+    r: item
+end inverse_block
+
+--  The inverse of the 2×2 block `[[a, b], [b, c]]`, whose `b` the pivot
+--  search made its largest element in magnitude, formed through `a/b`
+--  and `c/b` so that neither the determinant nor its terms overflow.
+
+invert_block: (item: type is math.floating, a: item, b: item, c: item)
+              -> (inverse: inverse_block(item)) =
+    a_by_b := a / b
+    c_by_b := c / b
+    factor := item(1) / (a_by_b * c_by_b - item(1)) / b
+    inverse = (p: factor * c_by_b, q: -factor, r: factor * a_by_b)
+end invert_block
+
+--  Swap the first `count` elements of rows `i` and `j` of `a`.
+swap_rows: (item: type is math.floating, a: matrix(item), i: usize, j: usize,
+            count: usize) -> none =
+    if count > 0 and i <> j then
+        swap(segment(row(a, i), 0, count), segment(row(a, j), 0, count))
+    end if
+end swap_rows
+
+--  The symmetric interchange of rows and columns `i` and `j` of the
+--  lower triangle of `a` from row and column `start` on, `start <= i < j`;
+--  the elements of columns `start` to `i` other than row `i`'s and `j`'s
+--  are not moved.
+interchange_lower: (item: type is math.floating, a: matrix(item),
+                    start: usize, i: usize, j: usize) -> none =
+    n := a.rows
+    if j + 1 < n then
+        swap(segment(column(a, i), j + 1, n - j - 1),
+             segment(column(a, j), j + 1, n - j - 1))
+    end if
+    for t in i + 1..<j do
+        kept := element(a, t, i)
+        set_element(a, t, i, element(a, j, t))
+        set_element(a, j, t, kept)
+    end for
+    kept := element(a, i, i)
+    set_element(a, i, i, element(a, j, j))
+    set_element(a, j, j, kept)
+    for t in start..<i do
+        kept_left := element(a, i, t)
+        set_element(a, i, t, element(a, j, t))
+        set_element(a, j, t, kept_left)
+    end for
+end interchange_lower
+
+--  The greatest magnitude of `x` and its first index, NaN aside.
+largest: type (item: type is math.floating) = struct
+    value: item
+    index: usize
+end largest
+
+find_largest: (item: type is math.floating, x: vector(item))
+              -> (found: largest(item)) =
+    found = (value: item(0), index: 0)
+    if x.length > 0 then
+        found.index = largest_at(x)
+        found.value = math.abs(get(x, found.index))
+    end if
+end find_largest
+
+--  The pivot a step chose: `chosen` to be interchanged with row
+--  `step + size - 1`, `size` 1 or 2.
+choice: type = struct
+    chosen: usize
+    size: usize
+end choice
+
+--  Bunch and Kaufman's choice at `step` when the diagonal's magnitude
+--  `absakk` is less than `α` times `colmax`, the largest below it, in
+--  row `pointed`, whose own largest off its diagonal is `rowmax` and
+--  whose diagonal's magnitude is `pointed_diagonal`.
+decide: (item: type is math.floating, absakk: item, colmax: item,
+         rowmax: item, pointed_diagonal: item, step: usize, pointed: usize)
+        -> (c: choice) =
+    alpha := bunch_kaufman_alpha(item: item)
+    c = (chosen: step, size: 1)
+    if absakk >= alpha * colmax * (colmax / rowmax) then
+        c.chosen = step
+    elsif pointed_diagonal >= alpha * rowmax then
+        c.chosen = pointed
+    else
+        c = (chosen: pointed, size: 2)
+    end if
+end decide
+
+--  The 1×1 step's update of the lower triangle `a` from column `k`: the
+--  trailing matrix less `x·xᵀ/d`, and the column `x/d`.
+eliminate_one: (item: type is math.floating, a: matrix(item), k: usize) -> none =
+    n := a.rows
+    rest := n - k - 1
+    if rest > 0 then
+        pivot := element(a, k, k)
+        x := segment(column(a, k), k + 1, rest)
+        add_symmetric_outer(block(a, k + 1, k + 1, rest, rest), lower,
+                            -(item(1) / pivot), x)
+        scale(x, item(1) / pivot)
+    end if
+end eliminate_one
+
+--  `L`'s two columns from the 2×2 step's `W = L·D`, `w1` and `w2` over
+--  the same storage: each row of `W` times `D⁻¹`.
+divide_by_block: (item: type is math.floating, w1: vector(item),
+                  w2: vector(item), d: inverse_block(item)) -> none =
+    for i in 0..<w1.length do
+        first_value := get(w1, i)
+        second_value := get(w2, i)
+        set(w1, i, d.p * first_value + d.q * second_value)
+        set(w2, i, d.q * first_value + d.r * second_value)
+    end for
+end divide_by_block
+
+--  The 2×2 step's update of the lower triangle `a` from columns `k` and
+--  `k + 1`: the trailing matrix less `W·D⁻¹·Wᵀ`, and the columns
+--  `W·D⁻¹`.
+eliminate_two: (item: type is math.floating, a: matrix(item), k: usize) -> none =
+    n := a.rows
+    rest := n - k - 2
+    if rest > 0 then
+        d := invert_block(element(a, k, k), element(a, k + 1, k),
+                          element(a, k + 1, k + 1))
+        w1 := segment(column(a, k), k + 2, rest)
+        w2 := segment(column(a, k + 1), k + 2, rest)
+        trailing := block(a, k + 2, k + 2, rest, rest)
+        add_symmetric_outer(trailing, lower, -d.p, w1)
+        add_symmetric_outers(trailing, lower, -d.q, w1, w2)
+        add_symmetric_outer(trailing, lower, -d.r, w2)
+        divide_by_block(w1, w2, d)
+    end if
+end eliminate_two
+
+--  Record the step at `k` of `c`'s size in `pivots`, indices plus
+--  `offset`.
+record_pivot: (pivots: []mut ldl_pivot, k: usize, c: choice, offset: usize)
+              -> none =
+    if c.size == 1 then
+        pivots[k] = (swapped: offset + c.chosen, paired: false)
+    else
+        pivots[k] = (swapped: offset + k, paired: true)
+        pivots[k + 1] = (swapped: offset + c.chosen, paired: true)
+    end if
+end record_pivot
+
+--  The unblocked factorization of the lower triangle of `a`, a step at
+--  a time, its pivots recorded in `pivots` with indices plus `offset`.
+--  Reports whether a column was zero: that step records no
+--  interchange, leaves its zero column, and the factorization goes on.
+factor_ldl_unblocked: (item: type is math.floating, a: matrix(item),
+                       pivots: []mut ldl_pivot, offset: usize)
+                      -> (zero: bool) =
+    alpha := bunch_kaufman_alpha(item: item)
+    n := a.rows
+    zero = false
+    mut k: usize = 0
+    while k < n do
+        absakk := math.abs(element(a, k, k))
+        below := find_largest(segment(column(a, k), k + 1, n - k - 1))
+        colmax := below.value
+        pointed := k + 1 + below.index
+        mut c: choice = (chosen: k, size: 1)
+        empty := not (math.max(absakk, colmax) > item(0)) or math.is_nan(absakk)
+        if empty then
+            --  A zero column, or a NaN on the diagonal.
+            zero = true
+        elsif absakk < alpha * colmax then
+            left_of := find_largest(segment(row(a, pointed), k, pointed - k))
+            under := find_largest(segment(column(a, pointed), pointed + 1,
+                                          n - pointed - 1))
+            c = decide(absakk, colmax, math.max(left_of.value, under.value),
+                       math.abs(element(a, pointed, pointed)), k, pointed)
+        end if
+        last := k + c.size - 1
+        if c.chosen <> last then
+            interchange_lower(a, k, last, c.chosen)
+        end if
+        if c.size == 1 then
+            if empty then
+                pivots[k] = (swapped: offset + k, paired: false)
+            else
+                eliminate_one(a, k)
+                record_pivot(pivots, k, c, offset)
+            end if
+        else
+            eliminate_two(a, k)
+            record_pivot(pivots, k, c, offset)
+        end if
+        k += c.size
+    end while
+end factor_ldl_unblocked
+
+--  The pivot search and interchange of one step of the blocked panel at
+--  column `k` of `a`, whose column `k` of the Schur complement, from
+--  row `k` down, is in `w`'s column `k`: forms the pointed row's column
+--  in `w`'s column `k + 1` when it is needed, and leaves in `w`'s
+--  columns `k` and, for a 2×2 step, `k + 1` the complement's columns of
+--  the step after the interchange.  `a`'s columns before `k` are the
+--  panel's factored columns of `L`, and `w`'s are `L·D`.
+panel_step: (item: type is math.floating, a: matrix(item), w: matrix(item),
+             k: usize) -> (c: choice, empty: bool) =
+    alpha := bunch_kaufman_alpha(item: item)
+    n := a.rows
+    wk := column(w, k)
+    absakk := math.abs(element(w, k, k))
+    below := find_largest(segment(wk, k + 1, n - k - 1))
+    colmax := below.value
+    pointed := k + 1 + below.index
+    c = (chosen: k, size: 1)
+    empty = not (math.max(absakk, colmax) > item(0)) or math.is_nan(absakk)
+    if empty or absakk >= alpha * colmax then
+        return
+    end if
+    --  The pointed row's column of the complement: row `pointed` of
+    --  `a` left of its diagonal, its column from the diagonal down, less
+    --  the panel's product so far.
+    next := column(w, k + 1)
+    for i in k..<pointed do
+        set(next, i, element(a, pointed, i))
+    end for
+    for i in pointed..<n do
+        set(next, i, element(a, i, pointed))
+    end for
+    multiply_vector(segment(next, k, n - k), item(-1), block(a, k, 0, n - k, k),
+                    segment(row(w, pointed), 0, k), item(1))
+    left_of := find_largest(segment(next, k, pointed - k))
+    under := find_largest(segment(next, pointed + 1, n - pointed - 1))
+    c = decide(absakk, colmax, math.max(left_of.value, under.value),
+               math.abs(get(next, pointed)), k, pointed)
+    if c.size == 1 and c.chosen == pointed then
+        copy(segment(wk, k, n - k), segment(next, k, n - k))
+    end if
+end panel_step
+
+--  Factor up to `width` columns of the lower triangle of `a` as a
+--  panel, `W = L·D` accumulating in `w`, `a.rows` by `width`, then
+--  subtract `L·Wᵀ` from the matrix right of the panel through
+--  `dense.multiply` with `scratch`.  Records the pivots as
+--  `factor_ldl_unblocked` does and reports how many columns it
+--  factored, `width - 1` or `width`, and whether one was zero.
+factor_ldl_panel: (item: type is math.floating, a: matrix(item),
+                   w: matrix(item), pivots: []mut ldl_pivot, offset: usize,
+                   scratch: []mut item)
+                  -> (factored: usize, zero: bool) =
+    n := a.rows
+    width := w.columns
+    zero = false
+    mut k: usize = 0
+    while k + 1 < width and k < n do
+        --  Column k of the Schur complement: a's, less L·W's row k.
+        wk := segment(column(w, k), k, n - k)
+        copy(wk, segment(column(a, k), k, n - k))
+        multiply_vector(wk, item(-1), block(a, k, 0, n - k, k),
+                        segment(row(w, k), 0, k), item(1))
+        (c: c, empty: empty) := panel_step(a, w, k)
+        if empty then
+            zero = true
+            copy(segment(column(a, k), k, n - k), wk)
+            pivots[k] = (swapped: offset + k, paired: false)
+            inc k
+        else
+            last := k + c.size - 1
+            p := c.chosen
+            if p <> last then
+                --  Move the unfactored column `last` of `a` to `p`'s
+                --  place; column `last` itself is written from `w`.
+                set_element(a, p, p, element(a, last, last))
+                for t in last + 1..<p do
+                    set_element(a, p, t, element(a, t, last))
+                end for
+                for t in p + 1..<n do
+                    set_element(a, t, p, element(a, t, last))
+                end for
+                swap_rows(a, last, p, k)
+                swap_rows(w, last, p, last + 1)
+            end if
+            if c.size == 1 then
+                copy(segment(column(a, k), k, n - k), segment(column(w, k), k, n - k))
+                if k + 1 < n then
+                    scale(segment(column(a, k), k + 1, n - k - 1),
+                          item(1) / element(a, k, k))
+                end if
+            else
+                d11 := element(w, k, k)
+                d21 := element(w, k + 1, k)
+                d22 := element(w, k + 1, k + 1)
+                set_element(a, k, k, d11)
+                set_element(a, k + 1, k, d21)
+                set_element(a, k + 1, k + 1, d22)
+                rest := n - k - 2
+                if rest > 0 then
+                    l1 := segment(column(a, k), k + 2, rest)
+                    l2 := segment(column(a, k + 1), k + 2, rest)
+                    copy(l1, segment(column(w, k), k + 2, rest))
+                    copy(l2, segment(column(w, k + 1), k + 2, rest))
+                    divide_by_block(l1, l2, invert_block(d11, d21, d22))
+                end if
+            end if
+            record_pivot(pivots, k, c, offset)
+            k += c.size
+        end if
+    end while
+    factored = k
+    rest := n - k
+    if rest > 0 and k > 0 then
+        subtract_lower_products(block(a, k, k, rest, rest), block(a, k, 0, rest, k),
+                                block(w, k, 0, rest, k), ldl_block, scratch)
+    end if
+    --  Back to product form: each step's interchange undone in the
+    --  panel's columns before it, from the last step to the first.
+    mut i := k
+    while i > 0 do
+        dec i
+        swapped := pivots[i].swapped - offset
+        if swapped <> i then
+            start := if pivots[i].paired then i - 1 else i end if
+            swap_rows(a, i, swapped, start)
+        end if
+    end while
+end factor_ldl_panel
+
+--- Factor the symmetric `into`, of which the triangle `part` is read,
+--- as `L·D·Lᵀ` when `part` is `lower` or `Uᵀ·D·U` when it is `upper`,
+--- with Bunch and Kaufman's pivoting, LAPACK's sytrf: `D` is block
+--- diagonal of 1×1 and 2×2 blocks, written over the diagonal and, for
+--- a 2×2 block, the element below it in the lower triangle, and the
+--- unit triangular factor's columns, in the product form the module's
+--- header describes, over the rest of the triangle; the other triangle
+--- is neither read nor written.  `pivots` receives a step per row.
+--- Unlike sytrf the upper triangle's steps go from the first column,
+--- the lower's on the transposed view.  `scratch` is
+--- `dense.ldl_scratch` long for the fastest factorization; a shorter
+--- one factors in narrower panels, and one shorter than two columns of
+--- the matrix unblocked.  Fails with `singular` when a step's column
+--- was exactly zero: the factorization is complete, that step's block
+--- of `D` is a zero, and a solve with it would divide by zero.  Stops
+--- the program when `into` is not square or `pivots` is shorter than
+--- its order.
+public factor_ldl: (item: type is math.floating, into: matrix(item),
+                    part: triangle, pivots: []mut ldl_pivot,
+                    scratch: []mut item, caller where: site) -> none ! singular =
+    n := into.rows
+    require(into.columns == n and lenof pivots >= n, where: where)
+    a := lower_view(into, part)
+    mut width := lesser(ldl_block, n)
+    if n > 0 and lenof scratch / n < width then
+        width = lenof scratch / n
+    end if
+    mut zero := false
+    mut k: usize = 0
+    while k < n do
+        rest := n - k
+        trailing := block(a, k, k, rest, rest)
+        if width >= 2 and width < rest then
+            w := columns_over(scratch[0..<rest * width], rest, width)
+            (factored: factored, zero: panel_zero) := factor_ldl_panel(trailing, w, pivots[k..<n], k,
+                                                                       scratch[rest * width..<lenof scratch])
+            zero = zero or panel_zero
+            k += factored
+        else
+            unblocked_zero := factor_ldl_unblocked(trailing, pivots[k..<n], k)
+            zero = zero or unblocked_zero
+            k = n
+        end if
+    end while
+    fail singular when zero
+end factor_ldl
+
+--  Solve the 2×2 block `[[a, b], [b, c]]` for the elements of rows `k`
+--  and `k + 1` of every column of `x`, through `a/b` and `c/b`.
+solve_block: (item: type is math.floating, x: matrix(item), k: usize,
+              a: item, b: item, c: item) -> none =
+    a_by_b := a / b
+    c_by_b := c / b
+    denominator := a_by_b * c_by_b - item(1)
+    for j in 0..<x.columns do
+        first := element(x, k, j) / b
+        second := element(x, k + 1, j) / b
+        set_element(x, k, j, (c_by_b * first - second) / denominator)
+        set_element(x, k + 1, j, (a_by_b * second - first) / denominator)
+    end for
+end solve_block
+
+--- `B ← A⁻¹·B`, solving `A·X = B` for the many right-hand sides that are
+--- `into`'s columns, given the factorization `dense.factor_ldl` left in
+--- the triangle `part` of `factors` and its `pivots`, LAPACK's sytrs.
+--- A zero block of `D` gives infinities or NaNs.  Stops the program
+--- when `factors` is not square of `into`'s rows or `pivots` is
+--- shorter.
+public solve_ldl: (item: type is math.floating, into: matrix(item),
+                   factors: matrix(item), part: triangle,
+                   pivots: []ldl_pivot, caller where: site) -> none =
+    n := factors.rows
+    require(factors.columns == n and into.rows == n and lenof pivots >= n,
+            where: where)
+    l := lower_view(factors, part)
+    columns := into.columns
+    --  `L·D·y = Pᵀ·b`: each step's interchange, then its elimination.
+    mut k: usize = 0
+    while k < n do
+        size: usize = if pivots[k].paired then 2 else 1 end if
+        for s in k..<k + size do
+            swap_rows(into, s, pivots[s].swapped, columns)
+        end for
+        rest := n - k - size
+        if rest > 0 then
+            for s in k..<k + size do
+                add_outer(block(into, k + size, 0, rest, columns), item(-1),
+                          segment(column(l, s), k + size, rest), row(into, s))
+            end for
+        end if
+        if size == 1 then
+            scale(row(into, k), item(1) / element(l, k, k))
+        else
+            solve_block(into, k, element(l, k, k), element(l, k + 1, k),
+                        element(l, k + 1, k + 1))
+        end if
+        k += size
+    end while
+    --  `Lᵀ·x = y`, from the last step, each interchange undone after.
+    k = n
+    while k > 0 do
+        size: usize = if pivots[k - 1].paired then 2 else 1 end if
+        first := k - size
+        rest := n - k
+        if rest > 0 then
+            for s in first..<k do
+                multiply_vector(row(into, s), item(-1),
+                                transposed(block(into, k, 0, rest, columns)),
+                                segment(column(l, s), k, rest), item(1))
+            end for
+        end if
+        mut s := k
+        while s > first do
+            dec s
+            swap_rows(into, s, pivots[s].swapped, columns)
+        end while
+        k = first
+    end while
+end solve_ldl
+
+--- `A ← A⁻¹` for the symmetric `A` whose factorization
+--- `dense.factor_ldl` left in the triangle `part` of `into` with
+--- `pivots`, the inverse's triangle written over it and the other
+--- neither read nor written, LAPACK's sytri.  `scratch` holds a vector
+--- of the order: stops the program when it is shorter, `into` is not
+--- square or `pivots` is shorter than its order.  Fails with
+--- `singular` when a 1×1 block of `D` is zero, leaving `into` as it
+--- was.
+public invert_ldl: (item: type is math.floating, into: matrix(item),
+                    part: triangle, pivots: []ldl_pivot,
+                    scratch: []mut item, caller where: site) -> none ! singular =
+    n := into.rows
+    require(into.columns == n and lenof pivots >= n and lenof scratch >= n,
+            where: where)
+    a := lower_view(into, part)
+    for i in 0..<n do
+        fail singular when not pivots[i].paired and element(a, i, i) == item(0)
+    end for
+    --  From the last step: the inverse of the trailing matrix grows by
+    --  the step's columns, `-A⁻¹·l` below the block and the block's
+    --  inverse less `lᵀ·A⁻¹·l`, then the step's interchange.
+    mut k := n
+    while k > 0 do
+        size: usize = if pivots[k - 1].paired then 2 else 1 end if
+        first := k - size
+        rest := n - k
+        inverse_below := block(a, k, k, rest, rest)
+        if size == 1 then
+            set_element(a, first, first, item(1) / element(a, first, first))
+        else
+            d := invert_block(element(a, first, first), element(a, k - 1, first),
+                              element(a, k - 1, k - 1))
+            set_element(a, first, first, d.p)
+            set_element(a, k - 1, first, d.q)
+            set_element(a, k - 1, k - 1, d.r)
+        end if
+        if rest > 0 then
+            kept := vector_over(scratch[0..<rest])
+            second := segment(column(a, k - 1), k, rest)
+            copy(kept, second)
+            multiply_symmetric_vector(second, item(-1), inverse_below, lower, kept,
+                                      item(0))
+            set_element(a, k - 1, k - 1, element(a, k - 1, k - 1) - dot(kept, second))
+            if size == 2 then
+                here := segment(column(a, first), k, rest)
+                set_element(a, k - 1, first, element(a, k - 1, first) - dot(second, here))
+                copy(kept, here)
+                multiply_symmetric_vector(here, item(-1), inverse_below, lower, kept,
+                                          item(0))
+                set_element(a, first, first, element(a, first, first) - dot(kept, here))
+            end if
+        end if
+        swapped := pivots[k - 1].swapped
+        if swapped <> k - 1 then
+            interchange_lower(a, first, k - 1, swapped)
+        end if
+        k = first
+    end while
+end invert_ldl
+
+--- An estimate of the reciprocal of the condition number
+--- `‖A‖₁·‖A⁻¹‖₁` of the symmetric `A`, given the factorization
+--- `dense.factor_ldl` left in the triangle `part` of `factors` with
+--- `pivots`, and `norm_of_a`, its 1-norm (which is its ∞-norm), LAPACK's
+--- sycon.  `‖A⁻¹‖₁` is Higham's estimate, `dense.estimate_norm_one`, a
+--- lower bound, so the reciprocal is at least the true one.  0 when
+--- `norm_of_a` is 0 or a 1×1 block of `D` is zero; 1 for an empty
+--- matrix.  `scratch` holds three vectors of the order: stops the
+--- program when it is shorter, `factors` is not square or `pivots` is
+--- shorter than its order.
+public condition_ldl: (item: type is math.floating, factors: matrix(item),
+                       part: triangle, pivots: []ldl_pivot, norm_of_a: item,
+                       scratch: []mut item, caller where: site)
+                      -> (reciprocal: item) =
+    n := factors.rows
+    require(factors.columns == n and lenof pivots >= n and lenof scratch >= 3 * n,
+            where: where)
+    reciprocal = item(0)
+    if n == 0 then
+        reciprocal = item(1)
+        return
+    end if
+    if not (norm_of_a > item(0)) then
+        return
+    end if
+    a := lower_view(factors, part)
+    for i in 0..<n do
+        return when not pivots[i].paired and element(a, i, i) == item(0)
+    end for
+    x := vector_over(scratch[2 * n..<3 * n])
+    mut estimate := start_norm_estimate(n, scratch[0..<2 * n])
+    while estimate_norm_one(estimate, x) do
+        --  A⁻¹ is symmetric: its transpose's product is the same.
+        solve_ldl(as_column(x), factors, part, pivots)
+    end while
+    if estimate.value <> item(0) then
+        reciprocal = (item(1) / estimate.value) / norm_of_a
+    end if
+end condition_ldl
+
+--- The determinant of the symmetric matrix whose factorization
+--- `dense.factor_ldl` left in the triangle `part` of `factors` with
+--- `pivots`: the product of the determinants of `D`'s blocks, for the
+--- interchanges are symmetric and `L` has a unit diagonal.  It
+--- overflows or underflows when the determinant is beyond the type's
+--- range.  Stops the program when `factors` is not square or `pivots`
+--- is shorter than its order.
+public determinant_ldl: (item: type is math.floating, factors: matrix(item),
+                         part: triangle, pivots: []ldl_pivot,
+                         caller where: site) -> (value: item) =
+    n := factors.rows
+    require(factors.columns == n and lenof pivots >= n, where: where)
+    a := lower_view(factors, part)
+    value = item(1)
+    mut k: usize = 0
+    while k < n do
+        if pivots[k].paired then
+            off := element(a, k + 1, k)
+            value = value * (element(a, k, k) * element(a, k + 1, k + 1) - off * off)
+            k += 2
+        else
+            value = value * element(a, k, k)
+            inc k
+        end if
+    end while
+end determinant_ldl
