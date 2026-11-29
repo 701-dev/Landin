@@ -47,6 +47,13 @@ notices when copying the corresponding material:
     LAPACK's modified BSD licence; notice in each fixture's NOTICE under
     compiler/tests/fixtures/runtime/. They are tests, linked into no
     program; core/dense ports nothing.
+  * The test programs of the dense-lapack-* runtime fixtures and the
+    test-support modules compiler/tests/lapack/generate and
+    compiler/tests/lapack/orthogonal, translated from TESTING/LIN and
+    TESTING/MATGEN of Reference-LAPACK 3.12.1: LAPACK's modified BSD
+    licence; notice in each fixture's NOTICE under
+    compiler/tests/fixtures/runtime/ and in each module's directory. They
+    are tests, linked into no program; core/dense ports nothing.
   * Tree-sitter support headers (alloc.h, array.h and parser.h): MIT;
     notice in highlight/tree-sitter/src/tree_sitter/LICENSE.
     highlight/tree-sitter/README.md records their pinned upstream sources.

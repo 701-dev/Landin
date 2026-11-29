@@ -6,8 +6,8 @@ test programs for the linear-equation and least-squares routines,
 `dense-lapack-*` runtime fixtures as `compiler/tests/dense/README.md`
 describes the BLAS's. Each fixture keeps its program's matrices, its
 parameters from `dtest.in`, its reference computations and its test
-ratios, which are held under LAPACK's threshold of 20 at `f64` and at
-`f32`, each with its own ε.
+ratios, which are held under 20 at `f64` and at `f32`, each with its
+own ε: the roadmap's threshold, stricter than `dtest.in`'s 30.
 
 ## The shared generator
 
@@ -69,3 +69,87 @@ place, and a chain of band rotations spreads that over the matrix. The
 cases take each of `dlatms`'s ways of making a matrix: the diagonal,
 `dlagge`, `dlagsy`, and the Givens rotations from the bottom up and,
 for increasing values, from the top down.
+
+## The fixtures
+
+| fixture | translates | checks |
+|---|---|---|
+| `runtime/dense-lapack-lu-f64`, `-f32` | `dchkge.f` | `factor_lu`, `invert_lu`, `solve_lu`, `solve_lu_transposed` and `condition_lu` by `dget01`, `dget03`, `dget02`, `dget04` and `dget06`, over the eleven DGE kinds, and at orders 65, 130, 130 by 70 and 70 by 130 past LU's block of 64 |
+| `runtime/dense-lapack-tridiagonal` | `dchkgt.f` | `factor_tridiagonal`, its solves and `condition_tridiagonal` by `dgtt01`, `dgtt02`, `dget04` and `dget06`, over the twelve DGT kinds |
+| `runtime/dense-lapack-tridiagonal-definite` | `dchkpt.f` | `factor_tridiagonal_definite`, its solve and condition number by `dptt01`, `dptt02`, `dget04` and `dget06`, over the twelve DPT kinds |
+| `runtime/dense-lapack-cholesky-f64`, `-f32` | `dchkpo.f` | `factor_cholesky`, `invert_cholesky`, `solve_cholesky` and `condition_cholesky` by `dpot01`, `dpot03`, `dpot02`, `dget04` and `dget06`, either triangle, over the nine DPO kinds |
+| `runtime/dense-lapack-ldl-f64`, `-f32` | `dchksy.f` | `factor_ldl`, `invert_ldl`, `solve_ldl` and `condition_ldl` by `dsyt01`, `dpot03`, `dpot02`, `dget04` and `dget06`, either triangle, over the ten DSY kinds |
+| `runtime/dense-lapack-qr-f64`, `-f32` | `dchkqr.f` | `factor_qr`, `form_q`, `multiply_q` and its transpose from either side, and the least-squares solve through them, by `dqrt01`, `dqrt02`, `dqrt03` and `dget02`, over the eight DQR kinds |
+| `runtime/dense-lapack-qr-pivoted-f64`, `-f32` | `dchkq3.f` | `factor_qr_pivoted` by `dqrt12`, `dqpt01` and `dqrt11`, over `dchkq3`'s six kinds |
+| `runtime/dense-lapack-orthogonal-f64`, `-f32` | `dchktz.f` | `factor_complete_orthogonal` and `multiply_z` by `dqrt12`, `drzt01` and `drzt02` |
+| `runtime/dense-lapack-least-squares-f64`, `-f32` | `ddrvls.f`'s DGELS runs | `solve_least_squares`, either orientation, by `dqrt16`, `dqrt17` and `dqrt14`, over `dqrt13`'s matrices at three scales |
+| `runtime/dense-lapack-least-squares-rank-f64`, `-f32` | `ddrvls.f`'s DGELSY runs | `solve_least_squares_rank` by `dqrt12`, `dqrt16`, `dqrt17` and `dqrt14`, over `dqrt15`'s rank-deficient matrices at three scales |
+
+Each draws every random number its program draws, in the same order, so
+a case's matrix is LAPACK's; the cases a fixture leaves out still draw.
+Every header lists its departures. Those every fixture shares: LAPACK's
+`NB` becomes a scratch length, no scratch for an `NB` of 1, the blocks
+of that width for 3 and 20, and the fastest length beside them (D3457);
+the refinement routines and their ratios, `dgerfs`, `dgtrfs`, `dptrfs`,
+`dporfs` and `dsyrfs`, are not translated, refinement being left out
+of `core/dense`; the error exits are not translated, a mistaken call stopping
+the program (D2698); and `INFO`, where `core/dense` fails instead
+(D3456), is recovered from the factors where it can be, the first zero
+of `U`'s diagonal, and otherwise checked as the failure itself. The
+QR checks and `ddrvls`'s generators, `dqrt13`, `dqrt15` and `dlaror`,
+are the test-support module `orthogonal/`, with its own NOTICE; its
+`dqrt12` finds singular values by a one-sided Jacobi iteration where
+LAPACK's reduces to bidiagonal form, `core/dense` having no singular
+value decomposition yet. `ddrvls`'s
+DGELSS, DGELSD, DGELST and DGETSLS runs draw their data and solve
+nothing.
+
+On firmware the fixtures run the orders up to 10 and a stride of the
+cases in a run's 20 seconds on the Cortex-M7 and Xtensa lanes, with
+every case's data drawn as on a hosted target; the images, 100 to 230
+KiB at `size/auto`, are past the 32 KiB of Cortex-M0 and the RV32 lanes,
+which record them as image limits.
+
+## The timing
+
+`scripts/lapack_timing.py` builds `timing.ldn` with refine at `--optimize
+speed` and `timing.c` against the pinned nixpkgs's OpenBLAS, whose
+LAPACK takes 64-bit integers, and runs them interleaved, each pinned to
+one core with OpenBLAS on one thread. Both factor the same 1000 by 1000
+`f64` matrices, laid out by columns and drawn by the same generator: a
+general one for LU, QR, pivoted QR and least squares, a symmetric one
+for LDLᵀ and the same raised by 1000 on its diagonal for Cholesky. Each
+prints the nanoseconds the factorization alone took and the scaled
+residual of a solve through it, `‖A·x - b‖₁ / (‖A‖₁·‖x‖₁·n·ε)`, which
+must be under 20 on both sides.
+
+```sh
+python3 scripts/lapack_timing.py \
+    --refine "compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine" \
+    --core 15 --output "$(mktemp -d)"
+```
+
+Run it inside `nix develop`, alone on its host.
+
+On 29 November 2026, on one core of an AMD EPYC 7302 (Zen 2) under
+NixOS, refine at the x86-64-v1 baseline and OpenBLAS 0.3.33, the
+median of five runs. The host was not alone: other builds kept its load
+average near 40 of its 32 threads, so these figures are noisier than
+`compiler/tests/dense/README.md`'s.
+
+| factorization | core/dense | LAPACK | multiple |
+|---|---|---|---|
+| LU, `getrf` | 0.345 s | 0.058 s | 6.0 |
+| Cholesky, `potrf` | 0.223 s | 0.017 s | 13.4 |
+| LDLᵀ, `sytrf` | 0.240 s | 0.024 s | 10.0 |
+| QR, `geqrf` | 0.764 s | 0.097 s | 7.8 |
+| pivoted QR, `geqp3` | 1.407 s | 0.184 s | 7.6 |
+| least squares, `gels` | 0.907 s | 0.097 s | 9.3 |
+
+The sweeps that chose the blocks, at a load near 10, measured LU at 8.4
+times `dgetrf`, Cholesky at 9.3 to 9.6 times `dpotrf`, LDLᵀ at 8.6 to
+8.7 times `dsytrf`, QR at 8.8 times `dgeqrf`, pivoted QR at 9.7 times
+`dgeqp3` and least squares at 8.2 times `dgels`: each about the matrix
+product's own 8.2, for most of each factorization's time is in
+`dense.multiply`'s kernel, 61 per cent for Cholesky and 70 for QR. An
+unloaded run of the script is the figure to keep.
