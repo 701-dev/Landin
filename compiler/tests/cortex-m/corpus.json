@@ -2852,16 +2852,24 @@
       "reason": "At every profile the image holding LAPACK's test-matrix generator at both widths, the expected values LAPACK computes for it and the checks, with libgcc's soft double, is past the 32 KiB profile: 194,304 bytes of flash at size/auto, over by 161,536. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-least-squares-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding ddrvls's generators, the full-rank least-squares solve and its checks at f32 is past the 32 KiB profile: 79,240 bytes of flash at size/auto, over by 46,472, and 14,740 bytes of RAM, over by 2,452. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every 11th solve; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-least-squares-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding ddrvls's generators, the full-rank least-squares solve and its checks at f64, with libgcc's soft double, is past the 32 KiB profile: 88,424 bytes of flash at size/auto, over by 55,656, and 29,464 bytes of RAM, over by 17,176. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every 11th solve; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-least-squares-rank-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding ddrvls's generators, the minimum-norm solve of any rank and its checks at f32 is past the 32 KiB profile: 98,656 bytes of flash at size/auto, over by 65,888, and 14,780 bytes of RAM, over by 2,492. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every 11th solve; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-least-squares-rank-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding ddrvls's generators, the minimum-norm solve of any rank and its checks at f64, with libgcc's soft double, is past the 32 KiB profile: 110,952 bytes of flash at size/auto, over by 78,184, and 29,504 bytes of RAM, over by 17,216. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every 11th solve; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-lu-f32": {
       "mode": "execute",
@@ -2874,22 +2882,34 @@
       "reason": "At every profile the image holding dchkge's checks of the LU factorization, its solves, inverse and condition estimate at f64, with the LAPACK test-matrix generator and libgcc's soft double, is past the 32 KiB profile: 131,216 bytes of flash at size/auto, over by 98,448, and 14,824 bytes of RAM, over the 12 KiB by 2,536. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-orthogonal-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchktz's generator, the complete orthogonal factorization and its checks at f32 is past the 32 KiB profile: 104,920 bytes of flash at size/auto, over by 72,152. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-orthogonal-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchktz's generator, the complete orthogonal factorization and its checks at f64, with libgcc's soft double, is past the 32 KiB profile: 119,776 bytes of flash at size/auto, over by 87,008. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-qr-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchkqr's generator, the QR factorization, the forming of Q, the products with Q, the least-squares solve and their checks at f32 is past the 32 KiB profile: 121,384 bytes of flash at size/auto, over by 88,616. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every case of the fixture's every 7th matrix; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-qr-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchkqr's generator, the QR factorization, the forming of Q, the products with Q, the least-squares solve and their checks at f64, with libgcc's soft double, is past the 32 KiB profile: 137,608 bytes of flash at size/auto, over by 104,840, and 18,904 bytes of RAM, over by 6,616. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every case of the fixture's every 7th matrix; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-qr-pivoted-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchkq3's generator, the pivoted QR factorization and its checks at f32 is past the 32 KiB profile: 113,480 bytes of flash at size/auto, over by 80,712. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every 5th case; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-qr-pivoted-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchkq3's generator, the pivoted QR factorization and its checks at f64, with libgcc's soft double, is past the 32 KiB profile: 128,976 bytes of flash at size/auto, over by 96,208, and 15,424 bytes of RAM, over by 3,136. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every 5th case; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-tridiagonal": {
       "mode": "execute",
