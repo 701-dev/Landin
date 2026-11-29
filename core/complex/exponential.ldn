@@ -1,15 +1,19 @@
 --  The exponential, the logarithm, powers and the square root.
 import core/math
 
---  ln 2 in two parts: `high` has so few bits that its product with any
---  exponent of the format is exact, and `high + low` is ln 2 to twice
---  the format's precision.
+--  ln 2 in two parts: `high` is ln 2 cut to 12 bits fewer than the
+--  format's precision, so that its product with any `k` `exp_times`
+--  takes, at most 12 bits, is exact, and `high + low` is ln 2 to about
+--  twice the format's precision, `low` being the rest of ln 2's f64 pair
+--  rounded once.
 ln_2_high: (item: type is math.floating) -> (value: item) =
-    value = pick(item: item, wide: 0x1.62e42fee00000p-1, narrow: 0x1.62ep-1)
+    cut := math.precision(item: item) - 12
+    value = math.scale(math.trunc(math.scale(math.from_f64(item: item, x: math.ln_2), cut)), -cut)
 end ln_2_high
 
 ln_2_low: (item: type is math.floating) -> (value: item) =
-    value = pick(item: item, wide: 0x1.a39ef35793c76p-33, narrow: 0x1.0bfbe8p-15)
+    rest := math.ln_2 - math.to_f64(ln_2_high(item: item))
+    value = math.from_f64(item: item, x: rest + 0x1.abc9e3b39803fp-56)
 end ln_2_low
 
 --  `e^x · factor · 2^shift` for a finite `x` and a `factor` of magnitude
@@ -26,15 +30,20 @@ exp_times: (item: type is math.floating, x: item, factor: item, shift: i32) -> (
     end if
     f := exponent(factor)
     scaled := math.scale(factor, -f)
-    edge := pick(item: item, wide: 708.0, narrow: 87.0)
+    --  Below this |x|, e^x and e^-x are normal: one less than the floor
+    --  of the greatest exponent times ln 2, 708 at f64 and 87 at f32.
+    edge := math.floor(math.from_f64(item: item, x: f64(math.greatest_exponent(item: item)) * math.ln_2)) - item(1)
     if math.abs(x) < edge then
         result = math.scale(math.exp(x) * scaled, f + shift)
         return
     end if
-    --  Past this, the product overflows or underflows whatever the factor.
-    limit := pick(item: item, wide: 1500.0, narrow: 200.0)
+    --  Past this, the product overflows or underflows whatever the factor:
+    --  the format's whole range of exponents, and its precision, times
+    --  ln 2 and more, so `k` below has at most 12 bits.
+    range := math.greatest_exponent(item: item) - math.least_exponent(item: item) + math.precision(item: item)
+    limit := math.from_f64(item: item, x: f64(range))
     clamped := math.max(math.min(x, limit), -limit)
-    k := math.floor(clamped * pick(item: item, wide: 0x1.71547652b82fep0, narrow: 0x1.715476p0))
+    k := math.floor(clamped * math.from_f64(item: item, x: math.log2_e))
     r := (clamped - k * ln_2_high(item: item)) - k * ln_2_low(item: item)
     result = math.scale(math.exp(r) * scaled, i32(k) + f + shift)
 end exp_times

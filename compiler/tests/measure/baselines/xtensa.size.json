@@ -29,6 +29,86 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32/none-all/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7164,
+    ".rodata": 40,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-all/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7624,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-all/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7516,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-all/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 10352,
+    ".rodata": 4,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32/none-all/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 14664,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32/none-all/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15264,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32/none-all/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5496,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-all/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5396,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
   "xtensa-esp32/none-all/mandelbrot": {
    "sections": {
     ".isr_vector": 1024,
@@ -78,6 +158,86 @@
     ".landin_entry": 4,
     ".text": 4356,
     ".rodata": 12,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-auto/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7164,
+    ".rodata": 40,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-auto/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7624,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-auto/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7516,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-auto/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 10352,
+    ".rodata": 4,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32/none-auto/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 14664,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32/none-auto/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15264,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32/none-auto/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5496,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-auto/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5396,
+    ".rodata": 52,
+    ".data": 96,
     ".bss": 440
    }
   },
@@ -133,6 +293,86 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32/none-off/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7172,
+    ".rodata": 40,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-off/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7624,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-off/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7512,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-off/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 10368,
+    ".rodata": 4,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32/none-off/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 14676,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32/none-off/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15276,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32/none-off/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5496,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-off/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5396,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
   "xtensa-esp32/none-off/mandelbrot": {
    "sections": {
     ".isr_vector": 1024,
@@ -181,6 +421,85 @@
     ".isr_vector": 1024,
     ".landin_entry": 4,
     ".text": 4196,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-all/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6972,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-all/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7372,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-all/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7296,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-all/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9788,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32/size-all/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 13544,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32/size-all/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 14168,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32/size-all/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5328,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-all/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5240,
+    ".rodata": 44,
+    ".data": 96,
     ".bss": 440
    }
   },
@@ -234,6 +553,85 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32/size-auto/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6972,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-auto/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7372,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-auto/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7296,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-auto/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9788,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32/size-auto/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 13544,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32/size-auto/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 14168,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32/size-auto/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5328,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-auto/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5240,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
   "xtensa-esp32/size-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 1024,
@@ -281,6 +679,85 @@
     ".isr_vector": 1024,
     ".landin_entry": 4,
     ".text": 4196,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-off/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6980,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-off/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7376,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-off/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7304,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-off/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9804,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32/size-off/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 13576,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32/size-off/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 14208,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32/size-off/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5328,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-off/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5244,
+    ".rodata": 44,
+    ".data": 96,
     ".bss": 440
    }
   },
@@ -334,6 +811,85 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32/speed-all/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6972,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-all/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7320,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-all/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7288,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-all/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9788,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32/speed-all/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 13340,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32/speed-all/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 14044,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32/speed-all/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5292,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-all/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5236,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
   "xtensa-esp32/speed-all/mandelbrot": {
    "sections": {
     ".isr_vector": 1024,
@@ -381,6 +937,85 @@
     ".isr_vector": 1024,
     ".landin_entry": 4,
     ".text": 4196,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-auto/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6972,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-auto/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7320,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-auto/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7288,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-auto/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9788,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32/speed-auto/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 13340,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32/speed-auto/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 14044,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32/speed-auto/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5292,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-auto/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5236,
+    ".rodata": 44,
+    ".data": 96,
     ".bss": 440
    }
   },
@@ -434,6 +1069,85 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32/speed-off/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6980,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-off/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7324,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-off/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7296,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-off/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9804,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32/speed-off/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 13372,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32/speed-off/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 14084,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32/speed-off/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5292,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-off/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 5240,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
   "xtensa-esp32/speed-off/mandelbrot": {
    "sections": {
     ".isr_vector": 1024,
@@ -482,6 +1196,86 @@
     ".landin_entry": 4,
     ".text": 6040,
     ".rodata": 12,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-all/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8848,
+    ".rodata": 40,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-all/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9300,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-all/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9192,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-all/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 12032,
+    ".rodata": 4,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32s3/none-all/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 16340,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32s3/none-all/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 16940,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32s3/none-all/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7180,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-all/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7080,
+    ".rodata": 52,
+    ".data": 96,
     ".bss": 440
    }
   },
@@ -537,6 +1331,86 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32s3/none-auto/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8848,
+    ".rodata": 40,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-auto/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9300,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-auto/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9192,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-auto/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 12032,
+    ".rodata": 4,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32s3/none-auto/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 16340,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32s3/none-auto/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 16940,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32s3/none-auto/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7180,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-auto/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7080,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
   "xtensa-esp32s3/none-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 1024,
@@ -586,6 +1460,86 @@
     ".landin_entry": 4,
     ".text": 6040,
     ".rodata": 12,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-off/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8856,
+    ".rodata": 40,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-off/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9300,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-off/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9188,
+    ".rodata": 64,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-off/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 12048,
+    ".rodata": 4,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32s3/none-off/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 16352,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32s3/none-off/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 16952,
+    ".rodata": 60,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32s3/none-off/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7180,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-off/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7080,
+    ".rodata": 52,
+    ".data": 96,
     ".bss": 440
    }
   },
@@ -640,6 +1594,85 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32s3/size-all/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8656,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-all/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9048,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-all/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8972,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-all/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11468,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32s3/size-all/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15220,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32s3/size-all/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15844,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32s3/size-all/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7012,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-all/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6924,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
   "xtensa-esp32s3/size-all/mandelbrot": {
    "sections": {
     ".isr_vector": 1024,
@@ -687,6 +1720,85 @@
     ".isr_vector": 1024,
     ".landin_entry": 4,
     ".text": 5880,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-auto/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8656,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-auto/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9048,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-auto/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8972,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-auto/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11468,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32s3/size-auto/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15220,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32s3/size-auto/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15844,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32s3/size-auto/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7012,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-auto/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6924,
+    ".rodata": 44,
+    ".data": 96,
     ".bss": 440
    }
   },
@@ -740,6 +1852,85 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32s3/size-off/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8664,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-off/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9052,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-off/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8980,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-off/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11484,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32s3/size-off/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15252,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32s3/size-off/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15884,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32s3/size-off/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 7012,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-off/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6928,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
   "xtensa-esp32s3/size-off/mandelbrot": {
    "sections": {
     ".isr_vector": 1024,
@@ -787,6 +1978,85 @@
     ".isr_vector": 1024,
     ".landin_entry": 4,
     ".text": 5880,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-all/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8656,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-all/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8996,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-all/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8964,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-all/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11468,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32s3/speed-all/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15016,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32s3/speed-all/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15720,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32s3/speed-all/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6976,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-all/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6920,
+    ".rodata": 44,
+    ".data": 96,
     ".bss": 440
    }
   },
@@ -840,6 +2110,85 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32s3/speed-auto/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8656,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-auto/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8996,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-auto/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8964,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-auto/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11468,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32s3/speed-auto/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15016,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32s3/speed-auto/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15720,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32s3/speed-auto/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6976,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-auto/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6920,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
   "xtensa-esp32s3/speed-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 1024,
@@ -887,6 +2236,85 @@
     ".isr_vector": 1024,
     ".landin_entry": 4,
     ".text": 5880,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-off/fractional-angle-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8664,
+    ".rodata": 36,
+    ".data": 204,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-off/fractional-angle-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9000,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-off/fractional-angle-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 8972,
+    ".rodata": 56,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-off/fractional-f32": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11484,
+    ".data": 204,
+    ".bss": 1016
+   }
+  },
+  "xtensa-esp32s3/speed-off/fractional-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15048,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 758
+   }
+  },
+  "xtensa-esp32s3/speed-off/fractional-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 15760,
+    ".rodata": 52,
+    ".data": 96,
+    ".bss": 1076
+   }
+  },
+  "xtensa-esp32s3/speed-off/fractional-sine-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6976,
+    ".rodata": 44,
+    ".data": 96,
+    ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-off/fractional-sine-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 6924,
+    ".rodata": 44,
+    ".data": 96,
     ".bss": 440
    }
   },

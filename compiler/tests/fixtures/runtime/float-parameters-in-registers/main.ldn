@@ -1,0 +1,55 @@
+--  Float parameters live across a loop, so each slot is held in a
+--  register, and the registers chosen may be other parameters' incoming
+--  ones: the entry moves them as one parallel copy, so every parameter
+--  keeps its own value, at either width and mixed.
+step: (a: f64, b: f64, target: f64, guess: f64, lower: f64, upper: f64, count: i32)
+      -> (result: f64) =
+    mut lo: f64 = lower
+    mut hi: f64 = upper
+    mut x: f64 = guess
+    for k in 0..<count do
+        if x * a + b < target then
+            lo = x
+        else
+            hi = x
+        end if
+        x = lo + (hi - lo) / 2.0
+    end for
+    result = lo * 1000.0 + hi
+end step
+
+mixed: (a: f32, b: f64, c: f32, d: f64, e: f32, f: f64, count: i32) -> (result: f64) =
+    mut sum: f64 = 0.0
+    for k in 0..<count do
+        sum = sum + f64(a) + b * 2.0 + f64(c) * 4.0 + d * 8.0 + f64(e) * 16.0 + f * 32.0
+    end for
+    result = sum
+end mixed
+
+--  Each parameter rotated one place, so that a simple order of moves
+--  meets a cycle.
+rotate: (a: f64, b: f64, c: f64, d: f64, count: i32) -> (result: f64) =
+    mut sum: f64 = 0.0
+    for k in 0..<count do
+        sum = sum + a + 10.0 * b + 100.0 * c + 1000.0 * d
+    end for
+    result = sum
+end rotate
+
+public main: () -> (code: i32) =
+    code = 42
+    --  x converges on 1/4 from below, so lo ends just under it and hi
+    --  stays 1 for no step of the bisection crosses it from above.
+    r := step(f64(4.0), 0.0, 1.0, 0.0625, 0.0, 1.0, 1)
+    if r <> 62.5 + 1.0 then
+        code = 1
+    end if
+    m := mixed(f32(1.0), 2.0, f32(3.0), 4.0, f32(5.0), 6.0, 2)
+    if m <> 2.0 * (1.0 + 4.0 + 12.0 + 32.0 + 80.0 + 192.0) then
+        code = 2
+    end if
+    t := rotate(f64(1.0), 2.0, 3.0, 4.0, 3)
+    if t <> 3.0 * 4321.0 then
+        code = 3
+    end if
+end main

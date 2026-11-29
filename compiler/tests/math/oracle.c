@@ -66,6 +66,8 @@
 #include <gmp.h>
 #include <mpfr.h>
 #include <mpc.h>
+#include <flint/arb.h>
+#include <flint/arb_hypgeom.h>
 
 enum { exact_precision = 320 };
 
@@ -144,7 +146,11 @@ typedef enum {
     C_ADD, C_SUBTRACT, C_MULTIPLY, C_DIVIDE, C_NEGATE, C_CONJUGATE,
     C_PROJECT, C_ABS, C_ARG, C_FROM_POLAR,
     C_EXP, C_LOG, C_POW, C_SQRT, C_SIN, C_COS, C_TAN, C_ASIN, C_ACOS,
-    C_ATAN, C_SINH, C_COSH, C_TANH, C_ASINH, C_ACOSH, C_ATANH
+    C_ATAN, C_SINH, C_COSH, C_TANH, C_ASINH, C_ACOSH, C_ATANH,
+    S_LOG_BETA, S_GAMMA_LOWER, S_GAMMA_UPPER, S_GAMMA_LOWER_INVERSE,
+    S_GAMMA_UPPER_INVERSE, S_BETA_LOWER, S_BETA_UPPER, S_BETA_LOWER_INVERSE,
+    S_BETA_UPPER_INVERSE, S_DIGAMMA, S_INVERSE_ERF, S_INVERSE_ERFC,
+    S_EXPONENTIAL_INTEGRAL, S_BESSEL_J, S_BESSEL_Y, S_BESSEL_I, S_BESSEL_K
 } fn_kind;
 
 /* A function's inputs and result, counted in floats. */
@@ -183,6 +189,18 @@ static const fn_t functions[] = {
     {"complex.sinh", C_SINH, 2, 2}, {"complex.cosh", C_COSH, 2, 2},
     {"complex.tanh", C_TANH, 2, 2}, {"complex.asinh", C_ASINH, 2, 2},
     {"complex.acosh", C_ACOSH, 2, 2}, {"complex.atanh", C_ATANH, 2, 2},
+    {"log_beta", S_LOG_BETA, 2, 1}, {"gamma_lower", S_GAMMA_LOWER, 2, 1},
+    {"gamma_upper", S_GAMMA_UPPER, 2, 1},
+    {"gamma_lower_inverse", S_GAMMA_LOWER_INVERSE, 2, 1},
+    {"gamma_upper_inverse", S_GAMMA_UPPER_INVERSE, 2, 1},
+    {"beta_lower", S_BETA_LOWER, 3, 1}, {"beta_upper", S_BETA_UPPER, 3, 1},
+    {"beta_lower_inverse", S_BETA_LOWER_INVERSE, 3, 1},
+    {"beta_upper_inverse", S_BETA_UPPER_INVERSE, 3, 1},
+    {"digamma", S_DIGAMMA, 1, 1}, {"inverse_erf", S_INVERSE_ERF, 1, 1},
+    {"inverse_erfc", S_INVERSE_ERFC, 1, 1},
+    {"exponential_integral", S_EXPONENTIAL_INTEGRAL, 1, 1},
+    {"bessel_j", S_BESSEL_J, 2, 1}, {"bessel_y", S_BESSEL_Y, 2, 1},
+    {"bessel_i", S_BESSEL_I, 2, 1}, {"bessel_k", S_BESSEL_K, 2, 1},
 };
 
 enum { max_inputs = 4, max_outputs = 2 };
@@ -193,6 +211,9 @@ static const fn_t *find_function(const char *name) {
     fprintf(stderr, "oracle: no function %s\n", name);
     exit(2);
 }
+
+/* Whether MPC gives the function. */
+static int is_mpc(fn_kind k) { return k >= C_ADD && k <= C_ATANH; }
 
 /* y = f(a[, b[, c]]) rounded to y's precision; returns MPFR's ternary. */
 static int evaluate_real(const fn_t *fn, mpfr_t y, mpfr_t *a) {
@@ -241,6 +262,14 @@ static int evaluate_real(const fn_t *fn, mpfr_t y, mpfr_t *a) {
         /* C's lgamma: the logarithm of |gamma|, +infinity at a
            nonpositive integer, where MPFR's lgamma gives +infinity too. */
         return mpfr_lgamma(y, &sign, a[0], r);
+    case S_DIGAMMA:
+        /* digamma(+0) is -infinity and digamma(-0) +infinity; NaN at a
+           negative integer and at -infinity. */
+        return mpfr_digamma(y, a[0], r);
+    case S_EXPONENTIAL_INTEGRAL:
+        /* Ei: -infinity at zero, and -E1(-x) below it, -0 at
+           -infinity. */
+        return mpfr_eint(y, a[0], r);
     default: break;
     }
     return 0;
@@ -258,7 +287,7 @@ static int mpc_times_real(mpc_t y, mpc_t x, mpfr_t u) {
 /* y[0..outputs) = f(a), each rounded to its own precision; the parts'
    ternary values go to t. */
 static void evaluate(const fn_t *fn, mpfr_t *y, mpfr_t *a, int *t) {
-    if (fn->kind < C_ADD) {
+    if (!is_mpc(fn->kind)) {
         t[0] = evaluate_real(fn, y[0], a);
         return;
     }
@@ -333,20 +362,611 @@ done:
     mpc_clear(z);
 }
 
+/* The special functions: digamma and the exponential
+   integral from MPFR, correctly rounded; the others from Arb, the ball
+   arithmetic FLINT holds, since MPFR has none of them for a real order
+   or two parameters.  Each input is exact, a ball of radius zero, and a
+   value is the ball Arb gives at a working precision doubled until it is
+   narrow enough: for the correctly rounded result, until both of its ends
+   round to one float of the format; for the exact value, until its
+   radius is below 2^-(exact_precision + 8) of it.  An inverse is found by
+   bisecting the format's floats on the forward function, which gives its
+   correctly rounded value, then Newton's method from there at a high
+   precision for the exact one.
+
+   Where the inputs lie outside the function's domain, or at a point the
+   function's definition fixes, `special_case` gives the value without
+   Arb: what core/math is to give there.  A parameter, `a`, `b` or an
+   order, that is not finite gives NaN, as does any NaN input.
+
+   Where a function has zeros that no rounding error relative to its
+   value can follow, `envelope` gives a scale its error is measured
+   against instead, when larger than the value: the modulus
+   sqrt(J^2 + Y^2) of J and Y beyond their turning point |x| > |order|,
+   below it for a negative order that is not an integer the larger term
+   of the reflection that gives J or Y of a negative order from J and Y
+   of |order|, I_|order| + K_|order| for I of a negative order that is
+   not an integer, and for digamma below zero the larger of the terms of its
+   reflection, |digamma(1 - x)| and |π cot(πx)|. */
+
+static int is_arb(fn_kind k) {
+    return k >= S_LOG_BETA && k != S_DIGAMMA && k != S_EXPONENTIAL_INTEGRAL;
+}
+
+static int is_inverse(fn_kind k) {
+    return k == S_GAMMA_LOWER_INVERSE || k == S_GAMMA_UPPER_INVERSE
+           || k == S_BETA_LOWER_INVERSE || k == S_BETA_UPPER_INVERSE;
+}
+
+enum { most_precision = 1 << 13 };
+
+static void set_nan(mpfr_t y) { mpfr_set_nan(y); }
+
+static void set_si_value(mpfr_t y, long v) { mpfr_set_si(y, v, MPFR_RNDN); }
+
+static void set_inf(mpfr_t y, int sign) { mpfr_set_inf(y, sign); }
+
+static int is_odd_integer(mpfr_t v) {
+    if (!mpfr_integer_p(v)) return 0;
+    mpfr_t h;
+    mpfr_init2(h, mpfr_get_prec(v) + 1);
+    mpfr_div_2ui(h, v, 1, MPFR_RNDN);
+    int odd = !mpfr_integer_p(h);
+    mpfr_clear(h);
+    return odd;
+}
+
+/* 1 and the value in y where the inputs are outside the domain or at a
+   point the definition fixes; 0 where Arb, or the solver, gives it. */
+static int special_case(const fn_t *fn, mpfr_t y, mpfr_t *a) {
+    for (int i = 0; i < fn->inputs; i++)
+        if (mpfr_nan_p(a[i])) {
+            set_nan(y);
+            return 1;
+        }
+    switch (fn->kind) {
+    case S_LOG_BETA:
+        if (!mpfr_number_p(a[0]) || !mpfr_number_p(a[1])
+            || mpfr_sgn(a[0]) < 0 || mpfr_sgn(a[1]) < 0) set_nan(y);
+        else if (mpfr_zero_p(a[0]) || mpfr_zero_p(a[1])) set_inf(y, 1);
+        else return 0;
+        return 1;
+    case S_GAMMA_LOWER: case S_GAMMA_UPPER: {
+        int lower = fn->kind == S_GAMMA_LOWER;
+        if (!mpfr_number_p(a[0]) || mpfr_sgn(a[0]) <= 0 || mpfr_sgn(a[1]) < 0) set_nan(y);
+        else if (mpfr_zero_p(a[1])) set_si_value(y, lower ? 0 : 1);
+        else if (mpfr_inf_p(a[1])) set_si_value(y, lower ? 1 : 0);
+        else return 0;
+        return 1;
+    }
+    case S_GAMMA_LOWER_INVERSE: case S_GAMMA_UPPER_INVERSE: {
+        int lower = fn->kind == S_GAMMA_LOWER_INVERSE;
+        if (!mpfr_number_p(a[0]) || mpfr_sgn(a[0]) <= 0 || mpfr_sgn(a[1]) < 0
+            || mpfr_cmp_si(a[1], 1) > 0) set_nan(y);
+        else if (mpfr_zero_p(a[1])) {
+            if (lower) set_si_value(y, 0); else set_inf(y, 1);
+        } else if (mpfr_cmp_si(a[1], 1) == 0) {
+            if (lower) set_inf(y, 1); else set_si_value(y, 0);
+        } else return 0;
+        return 1;
+    }
+    case S_BETA_LOWER: case S_BETA_UPPER: {
+        int lower = fn->kind == S_BETA_LOWER;
+        if (!mpfr_number_p(a[0]) || !mpfr_number_p(a[1]) || mpfr_sgn(a[0]) <= 0
+            || mpfr_sgn(a[1]) <= 0 || mpfr_sgn(a[2]) < 0 || mpfr_cmp_si(a[2], 1) > 0)
+            set_nan(y);
+        else if (mpfr_zero_p(a[2])) set_si_value(y, lower ? 0 : 1);
+        else if (mpfr_cmp_si(a[2], 1) == 0) set_si_value(y, lower ? 1 : 0);
+        else return 0;
+        return 1;
+    }
+    case S_BETA_LOWER_INVERSE: case S_BETA_UPPER_INVERSE: {
+        int lower = fn->kind == S_BETA_LOWER_INVERSE;
+        if (!mpfr_number_p(a[0]) || !mpfr_number_p(a[1]) || mpfr_sgn(a[0]) <= 0
+            || mpfr_sgn(a[1]) <= 0 || mpfr_sgn(a[2]) < 0 || mpfr_cmp_si(a[2], 1) > 0)
+            set_nan(y);
+        else if (mpfr_zero_p(a[2])) set_si_value(y, lower ? 0 : 1);
+        else if (mpfr_cmp_si(a[2], 1) == 0) set_si_value(y, lower ? 1 : 0);
+        else return 0;
+        return 1;
+    }
+    case S_INVERSE_ERF:
+        if (mpfr_cmpabs_ui(a[0], 1) > 0) set_nan(y);
+        else if (mpfr_cmpabs_ui(a[0], 1) == 0) set_inf(y, mpfr_sgn(a[0]));
+        else if (mpfr_zero_p(a[0])) mpfr_set(y, a[0], MPFR_RNDN);
+        else return 0;
+        return 1;
+    case S_INVERSE_ERFC:
+        if (mpfr_sgn(a[0]) < 0 || mpfr_cmp_si(a[0], 2) > 0) set_nan(y);
+        else if (mpfr_zero_p(a[0])) set_inf(y, 1);
+        else if (mpfr_cmp_si(a[0], 2) == 0) set_inf(y, -1);
+        else if (mpfr_cmp_si(a[0], 1) == 0) set_si_value(y, 0);
+        else return 0;
+        return 1;
+    case S_BESSEL_J: case S_BESSEL_Y: case S_BESSEL_I: case S_BESSEL_K: {
+        mpfr_ptr order = a[0], x = a[1];
+        int integer = mpfr_integer_p(order), odd = is_odd_integer(order);
+        if (!mpfr_number_p(order)) {
+            set_nan(y);
+            return 1;
+        }
+        if (fn->kind == S_BESSEL_K) {
+            if (mpfr_sgn(x) < 0) set_nan(y);
+            else if (mpfr_zero_p(x)) set_inf(y, 1);
+            else if (mpfr_inf_p(x)) set_si_value(y, 0);
+            else return 0;
+            return 1;
+        }
+        if (fn->kind == S_BESSEL_Y) {
+            if (mpfr_sgn(x) < 0 && !mpfr_zero_p(x)) set_nan(y);
+            else if (mpfr_inf_p(x)) set_si_value(y, 0);
+            else if (mpfr_zero_p(x)) {
+                if (mpfr_sgn(order) >= 0) set_inf(y, -1);
+                else if (integer) set_inf(y, odd ? 1 : -1);
+                else set_nan(y);
+            } else return 0;
+            return 1;
+        }
+        /* J and I: a negative x only for an integer order. */
+        if (mpfr_sgn(x) < 0 && !mpfr_zero_p(x) && !integer) {
+            set_nan(y);
+            return 1;
+        }
+        if (mpfr_inf_p(x)) {
+            if (fn->kind == S_BESSEL_J) set_si_value(y, 0);
+            else set_inf(y, mpfr_sgn(x) < 0 && odd ? -1 : 1);
+            return 1;
+        }
+        if (mpfr_zero_p(x)) {
+            if (mpfr_zero_p(order)) set_si_value(y, 1);
+            else if (mpfr_sgn(order) > 0 || integer) set_si_value(y, 0);
+            else set_nan(y);
+            return 1;
+        }
+        return 0;
+    }
+    default: break;
+    }
+    return 0;
+}
+
+static void arb_from_mpfr(arb_t r, mpfr_t v) { arf_set_mpfr(arb_midref(r), v); mag_zero(arb_radref(r)); }
+
+/* The forward function of an inverse, at x, its parameters p. */
+static void forward(fn_kind k, arb_t r, arb_t *p, arb_t x, slong prec) {
+    switch (k) {
+    case S_GAMMA_LOWER_INVERSE: arb_hypgeom_gamma_lower(r, p[0], x, 1, prec); break;
+    case S_GAMMA_UPPER_INVERSE: arb_hypgeom_gamma_upper(r, p[0], x, 1, prec); break;
+    case S_BETA_LOWER_INVERSE: arb_hypgeom_beta_lower(r, p[0], p[1], x, 1, prec); break;
+    case S_BETA_UPPER_INVERSE: {
+        arb_t w;
+        arb_init(w);
+        arb_sub_si(w, x, 1, 2 * 1100);
+        arb_neg(w, w);
+        arb_hypgeom_beta_lower(r, p[1], p[0], w, 1, prec);
+        arb_clear(w);
+        break;
+    }
+    default: break;
+    }
+}
+
+/* The function's value at the inputs x, at prec, for every function Arb
+   gives but the inverses. */
+static void arb_value(const fn_t *fn, arb_t r, arb_t *x, mpfr_t *a, slong prec) {
+    switch (fn->kind) {
+    case S_LOG_BETA: {
+        arb_t s, t;
+        arb_init(s);
+        arb_init(t);
+        arb_add(s, x[0], x[1], 2200);
+        arb_hypgeom_lgamma(r, x[0], prec);
+        arb_hypgeom_lgamma(t, x[1], prec);
+        arb_add(r, r, t, prec);
+        arb_hypgeom_lgamma(t, s, prec);
+        arb_sub(r, r, t, prec);
+        arb_clear(s);
+        arb_clear(t);
+        break;
+    }
+    case S_GAMMA_LOWER: arb_hypgeom_gamma_lower(r, x[0], x[1], 1, prec); break;
+    case S_GAMMA_UPPER: arb_hypgeom_gamma_upper(r, x[0], x[1], 1, prec); break;
+    case S_BETA_LOWER: arb_hypgeom_beta_lower(r, x[0], x[1], x[2], 1, prec); break;
+    case S_BETA_UPPER: {
+        arb_t w;
+        arb_init(w);
+        arb_sub_si(w, x[2], 1, 2 * 1100);
+        arb_neg(w, w);
+        arb_hypgeom_beta_lower(r, x[1], x[0], w, 1, prec);
+        arb_clear(w);
+        break;
+    }
+    case S_INVERSE_ERF: arb_hypgeom_erfinv(r, x[0], prec); break;
+    case S_INVERSE_ERFC: arb_hypgeom_erfcinv(r, x[0], prec); break;
+    case S_BESSEL_J: case S_BESSEL_Y: case S_BESSEL_I: case S_BESSEL_K: {
+        /* J_n(-x) = (-1)^n J_n(x) and I_n(-x) = (-1)^n I_n(x). */
+        arb_t z;
+        arb_init(z);
+        arb_abs(z, x[1]);
+        if (fn->kind == S_BESSEL_J) arb_hypgeom_bessel_j(r, x[0], z, prec);
+        else if (fn->kind == S_BESSEL_Y) arb_hypgeom_bessel_y(r, x[0], z, prec);
+        else if (fn->kind == S_BESSEL_I) arb_hypgeom_bessel_i(r, x[0], z, prec);
+        else arb_hypgeom_bessel_k(r, x[0], z, prec);
+        if (mpfr_sgn(a[1]) < 0 && is_odd_integer(a[0])) arb_neg(r, r);
+        arb_clear(z);
+        break;
+    }
+    default: break;
+    }
+}
+
+static double to_format(const format_t *f, mpfr_t v) {
+    mpfr_exp_t old_min = mpfr_get_emin(), old_max = mpfr_get_emax();
+    mpfr_t y;
+    mpfr_init2(y, f->precision);
+    mpfr_set_emin(f->emin);
+    mpfr_set_emax(f->emax);
+    int t = mpfr_set(y, v, MPFR_RNDN);
+    t = mpfr_check_range(y, t, MPFR_RNDN);
+    mpfr_subnormalize(y, t, MPFR_RNDN);
+    double d = mpfr_get_d(y, MPFR_RNDN);
+    mpfr_set_emin(old_min);
+    mpfr_set_emax(old_max);
+    mpfr_clear(y);
+    return d;
+}
+
+/* Whether both ends of the ball r round to one float of the format,
+   that float in out. */
+static int ball_rounds(const format_t *f, arb_t r, double *out) {
+    if (!arb_is_finite(r)) return 0;
+    arf_t end;
+    mpfr_t v;
+    arf_init(end);
+    mpfr_init2(v, 2 * exact_precision);
+    arb_get_lbound_arf(end, r, 2 * exact_precision);
+    arf_get_mpfr(v, end, MPFR_RNDD);
+    double lo = to_format(f, v);
+    arb_get_ubound_arf(end, r, 2 * exact_precision);
+    arf_get_mpfr(v, end, MPFR_RNDU);
+    double hi = to_format(f, v);
+    arf_clear(end);
+    mpfr_clear(v);
+    *out = lo;
+    return double_to_bits(f, lo) == double_to_bits(f, hi);
+}
+
+/* The sign of F(x) - target for an inverse, x given as a double. */
+static int inverse_side(fn_kind k, arb_t *p, double x, arb_t target) {
+    arb_t ax, r;
+    arb_init(ax);
+    arb_init(r);
+    arb_set_d(ax, x);
+    /* 2 where no precision decides. */
+    int side = 2;
+    for (slong prec = 128; prec <= most_precision; prec *= 2) {
+        forward(k, r, p, ax, prec);
+        arb_sub(r, r, target, prec);
+        if (arb_is_positive(r)) { side = 1; break; }
+        if (arb_is_negative(r)) { side = -1; break; }
+        if (arb_is_zero(r)) { side = 0; break; }
+    }
+    arb_clear(ax);
+    arb_clear(r);
+    return side;
+}
+
+static int inverse_increasing(fn_kind k) {
+    return k == S_GAMMA_LOWER_INVERSE || k == S_BETA_LOWER_INVERSE;
+}
+
+/* The correctly rounded inverse at the format, by bisecting its floats:
+   the forward function is monotone in x, from 0 up to infinity for the
+   gamma functions and to 1 for the beta functions.  Where no precision
+   decides a side the result is NaN, said on standard error, rather than
+   a point the bisection had not reached. */
+static double inverse_rounded(const format_t *f, fn_kind k, arb_t *p, arb_t target) {
+    int s = inverse_increasing(k) ? 1 : -1;
+    int beta = k == S_BETA_LOWER_INVERSE || k == S_BETA_UPPER_INVERSE;
+    uint64_t lo = 0, hi = double_to_bits(f, beta ? 1.0 : INFINITY);
+    while (hi - lo > 1) {
+        uint64_t mid = lo + (hi - lo) / 2;
+        int side = inverse_side(k, p, bits_to_double(f, mid), target);
+        if (side == 2) {
+            fprintf(stderr, "oracle: %a is out of Arb's reach for an inverse\n",
+                    bits_to_double(f, mid));
+            return NAN;
+        }
+        int g = s * side;
+        if (g == 0) return bits_to_double(f, mid);
+        if (g < 0) lo = mid; else hi = mid;
+    }
+    double xl = bits_to_double(f, lo), xh = bits_to_double(f, hi);
+    /* The point halfway between, past which the root rounds up. */
+    double half;
+    if (isinf(xh)) half = ldexp(1.0, (int)f->emax) * (1.0 - ldexp(1.0, -f->precision - 1));
+    else half = xl + (xh - xl) / 2;
+    if (half == xl || half == xh) {
+        /* Not a double: f32's halfway points are, f64's are bisected
+           at higher precision. */
+        mpfr_t m;
+        mpfr_init2(m, 128);
+        mpfr_set_d(m, xl, MPFR_RNDN);
+        mpfr_add_d(m, m, xh, MPFR_RNDN);
+        mpfr_div_2ui(m, m, 1, MPFR_RNDN);
+        arb_t am, r;
+        arb_init(am);
+        arb_init(r);
+        arb_from_mpfr(am, m);
+        int side = 0;
+        for (slong prec = 128; prec <= most_precision; prec *= 2) {
+            forward(k, r, p, am, prec);
+            arb_sub(r, r, target, prec);
+            if (arb_is_positive(r)) { side = 1; break; }
+            if (arb_is_negative(r)) { side = -1; break; }
+        }
+        arb_clear(am);
+        arb_clear(r);
+        mpfr_clear(m);
+        int g = s * side;
+        if (g == 0) return (double_to_bits(f, xl) & 1) ? xh : xl;
+        return g < 0 ? xh : xl;
+    }
+    int side = inverse_side(k, p, half, target);
+    if (side == 2) {
+        fprintf(stderr, "oracle: %a is out of Arb's reach for an inverse\n", half);
+        return NAN;
+    }
+    int g = s * side;
+    if (g == 0) return (double_to_bits(f, xl) & 1) ? xh : xl;
+    return g < 0 ? xh : xl;
+}
+
+/* The forward function's derivative in x. */
+static void forward_slope(fn_kind k, arb_t r, arb_t *p, arb_t x, slong prec) {
+    arb_t t, u;
+    arb_init(t);
+    arb_init(u);
+    if (k == S_GAMMA_LOWER_INVERSE || k == S_GAMMA_UPPER_INVERSE) {
+        /* x^(a-1) e^-x / Γ(a) */
+        arb_log(t, x, prec);
+        arb_sub_si(u, p[0], 1, prec);
+        arb_mul(t, t, u, prec);
+        arb_sub(t, t, x, prec);
+        arb_hypgeom_lgamma(u, p[0], prec);
+        arb_sub(t, t, u, prec);
+        arb_exp(r, t, prec);
+    } else {
+        /* x^(a-1) (1-x)^(b-1) / B(a, b) */
+        arb_t w, s;
+        arb_init(w);
+        arb_init(s);
+        arb_log(t, x, prec);
+        arb_sub_si(u, p[0], 1, prec);
+        arb_mul(t, t, u, prec);
+        arb_sub_si(w, x, 1, prec);
+        arb_neg(w, w);
+        arb_log(w, w, prec);
+        arb_sub_si(u, p[1], 1, prec);
+        arb_mul(w, w, u, prec);
+        arb_add(t, t, w, prec);
+        arb_hypgeom_lgamma(u, p[0], prec);
+        arb_sub(t, t, u, prec);
+        arb_hypgeom_lgamma(u, p[1], prec);
+        arb_sub(t, t, u, prec);
+        arb_add(s, p[0], p[1], 2200);
+        arb_hypgeom_lgamma(u, s, prec);
+        arb_add(t, t, u, prec);
+        arb_exp(r, t, prec);
+        arb_clear(w);
+        arb_clear(s);
+    }
+    if (!inverse_increasing(k)) arb_neg(r, r);
+    arb_clear(t);
+    arb_clear(u);
+}
+
+/* The exact inverse, near the correctly rounded `start`, by Newton's
+   method on the midpoints. */
+static void inverse_exact(fn_kind k, mpfr_t z, arb_t *p, arb_t target, double start) {
+    if (start == 0.0 || isinf(start)) {
+        mpfr_set_d(z, start, MPFR_RNDN);
+        return;
+    }
+    slong prec = 2 * exact_precision + 64;
+    arb_t x, r, d;
+    arb_init(x);
+    arb_init(r);
+    arb_init(d);
+    arb_set_d(x, start);
+    for (int step = 0; step < 40; step++) {
+        forward(k, r, p, x, prec);
+        arb_sub(r, r, target, prec);
+        forward_slope(k, d, p, x, prec);
+        arb_div(r, r, d, prec);
+        arb_get_mid_arb(r, r);
+        arb_sub(x, x, r, prec);
+        arb_get_mid_arb(x, x);
+        if (arf_is_zero(arb_midref(r))
+            || arf_cmpabs_2exp_si(arb_midref(r),
+                                  arf_abs_bound_lt_2exp_si(arb_midref(x)) - exact_precision - 16) < 0)
+            break;
+    }
+    arf_get_mpfr(z, arb_midref(x), MPFR_RNDN);
+    arb_clear(x);
+    arb_clear(r);
+    arb_clear(d);
+}
+
+/* The special function's correctly rounded result at the format, or its
+   value at z's precision when f is NULL. */
+static void special_value(const format_t *f, const fn_t *fn, mpfr_t *a, double *out, mpfr_t z) {
+    mpfr_t y;
+    mpfr_init2(y, exact_precision);
+    if (special_case(fn, y, a)) {
+        if (f) *out = to_format(f, y);
+        else mpfr_set(z, y, MPFR_RNDN);
+        mpfr_clear(y);
+        return;
+    }
+    mpfr_clear(y);
+    arb_t x[max_inputs], r;
+    for (int i = 0; i < fn->inputs; i++) {
+        arb_init(x[i]);
+        arb_from_mpfr(x[i], a[i]);
+    }
+    arb_init(r);
+    if (is_inverse(fn->kind)) {
+        arb_t *p = x;
+        arb_t target;
+        arb_init(target);
+        arb_set(target, x[fn->inputs - 1]);
+        double rounded = inverse_rounded(f ? f : &binary64, fn->kind, p, target);
+        if (f) *out = rounded;
+        else inverse_exact(fn->kind, z, p, target, rounded);
+        arb_clear(target);
+    } else if (f) {
+        double got = NAN;
+        int done = 0;
+        for (slong prec = 2 * f->precision + 64; prec <= most_precision; prec *= 2) {
+            arb_value(fn, r, x, a, prec);
+            if (ball_rounds(f, r, &got)) {
+                done = 1;
+                break;
+            }
+        }
+        if (!done) {
+            /* No precision separated the ball's ends: its midpoint. */
+            mpfr_t m;
+            mpfr_init2(m, 2 * exact_precision);
+            arf_get_mpfr(m, arb_midref(r), MPFR_RNDN);
+            got = arb_is_finite(r) ? to_format(f, m) : NAN;
+            mpfr_clear(m);
+            /* A probability stays in [0, 1] whatever the midpoint. */
+            if ((fn->kind == S_BETA_LOWER || fn->kind == S_BETA_UPPER
+                 || fn->kind == S_GAMMA_LOWER || fn->kind == S_GAMMA_UPPER) && !isnan(got))
+                got = got < 0 ? 0.0 : got > 1 ? 1.0 : got;
+        }
+        *out = got;
+    } else {
+        for (slong prec = exact_precision + 64; prec <= most_precision; prec *= 2) {
+            arb_value(fn, r, x, a, prec);
+            if (arb_is_exact(r) || arb_rel_accuracy_bits(r) >= exact_precision + 8) break;
+        }
+        if (arb_is_finite(r)) arf_get_mpfr(z, arb_midref(r), MPFR_RNDN);
+        else mpfr_set_nan(z);
+    }
+    arb_clear(r);
+    for (int i = 0; i < fn->inputs; i++) arb_clear(x[i]);
+}
+
+/* A scale the error is measured against, as the header of this part
+   says: 1 and its value in env where one applies. */
+static int envelope(const fn_t *fn, mpfr_t *a, mpfr_t env) {
+    for (int i = 0; i < fn->inputs; i++)
+        if (!mpfr_number_p(a[i])) return 0;
+    if (fn->kind == S_DIGAMMA) {
+        if (mpfr_sgn(a[0]) >= 0 || mpfr_integer_p(a[0])) return 0;
+        mpfr_t t, u;
+        mpfr_init2(t, exact_precision);
+        mpfr_init2(u, exact_precision);
+        mpfr_ui_sub(t, 1, a[0], MPFR_RNDN);
+        mpfr_digamma(t, t, MPFR_RNDN);
+        mpfr_abs(t, t, MPFR_RNDN);
+        mpfr_const_pi(u, MPFR_RNDN);
+        mpfr_mul(env, u, a[0], MPFR_RNDN);
+        mpfr_cot(env, env, MPFR_RNDN);
+        mpfr_mul(env, env, u, MPFR_RNDN);
+        mpfr_abs(env, env, MPFR_RNDN);
+        if (mpfr_cmp(t, env) > 0) mpfr_set(env, t, MPFR_RNDN);
+        mpfr_clear(t);
+        mpfr_clear(u);
+        return 1;
+    }
+    if (fn->kind != S_BESSEL_J && fn->kind != S_BESSEL_Y && fn->kind != S_BESSEL_I) return 0;
+    if (mpfr_zero_p(a[1])) return 0;
+    arb_t nu, x, j, y;
+    arb_init(nu);
+    arb_init(x);
+    arb_init(j);
+    arb_init(y);
+    arb_from_mpfr(nu, a[0]);
+    arb_from_mpfr(x, a[1]);
+    arb_abs(nu, nu);
+    arb_abs(x, x);
+    /* A precision that keeps the value's significant bits: Arb reduces
+       a large x itself, which takes as many more. */
+    int applies = 0;
+    for (slong prec = 128; prec <= most_precision; prec *= 2) {
+        applies = 0;
+        if (fn->kind == S_BESSEL_I) {
+            if (mpfr_sgn(a[0]) < 0 && !mpfr_integer_p(a[0])) {
+                arb_hypgeom_bessel_i(j, nu, x, prec);
+                arb_hypgeom_bessel_k(y, nu, x, prec);
+                arb_add(j, j, y, prec);
+                applies = 1;
+            }
+        } else if (mpfr_cmpabs(a[1], a[0]) > 0) {
+            arb_hypgeom_bessel_jy(j, y, nu, x, prec);
+            arb_mul(j, j, j, prec);
+            arb_mul(y, y, y, prec);
+            arb_add(j, j, y, prec);
+            arb_sqrt(j, j, prec);
+            applies = 1;
+        } else if (mpfr_sgn(a[0]) < 0 && !mpfr_integer_p(a[0])) {
+            /* Below the turning point, of a negative order that is not an
+               integer: the larger term of the reflection, J_-v = cos(vπ)J_v -
+               sin(vπ)Y_v and Y_-v = sin(vπ)J_v + cos(vπ)Y_v, v = |order|. */
+            arb_t c, s;
+            arb_init(c);
+            arb_init(s);
+            arb_hypgeom_bessel_jy(j, y, nu, x, prec);
+            arb_sin_cos_pi(s, c, nu, prec);
+            if (fn->kind == S_BESSEL_J) {
+                arb_mul(j, j, c, prec);
+                arb_mul(y, y, s, prec);
+            } else {
+                arb_mul(j, j, s, prec);
+                arb_mul(y, y, c, prec);
+            }
+            arb_abs(j, j);
+            arb_abs(y, y);
+            arb_max(j, j, y, prec);
+            arb_clear(c);
+            arb_clear(s);
+            applies = 1;
+        }
+        if (!applies || (arb_is_finite(j) && arb_rel_accuracy_bits(j) > 64)) break;
+    }
+    if (applies) {
+        if (arb_is_finite(j)) arf_get_mpfr(env, arb_midref(j), MPFR_RNDN);
+        else applies = 0;
+    }
+    arb_clear(nu);
+    arb_clear(x);
+    arb_clear(j);
+    arb_clear(y);
+    return applies;
+}
+
 /* The correctly rounded result at the format, as doubles.  MPFR's
    functions are evaluated within the format's exponent range, MPC's
    in MPFR's whole range, since MPC's intermediate values would
    underflow in the format's: the result then is brought into the
    format's range by its ternary value, rounding once. */
 static void correctly_rounded(const format_t *f, const fn_t *fn, mpfr_t *a, double *out) {
+    if (is_arb(fn->kind)) {
+        special_value(f, fn, a, out, NULL);
+        return;
+    }
     mpfr_exp_t old_min = mpfr_get_emin(), old_max = mpfr_get_emax();
     mpfr_t y[max_outputs];
     int t[max_outputs] = {0};
     for (int k = 0; k < fn->outputs; k++) mpfr_init2(y[k], f->precision);
-    if (fn->kind >= C_ADD) evaluate(fn, y, a, t);
+    if (is_mpc(fn->kind)) evaluate(fn, y, a, t);
     mpfr_set_emin(f->emin);
     mpfr_set_emax(f->emax);
-    if (fn->kind < C_ADD) evaluate(fn, y, a, t);
+    if (!is_mpc(fn->kind)) evaluate(fn, y, a, t);
     for (int k = 0; k < fn->outputs; k++) {
         t[k] = mpfr_check_range(y[k], t[k], MPFR_RNDN);
         mpfr_subnormalize(y[k], t[k], MPFR_RNDN);
@@ -360,6 +980,10 @@ static void correctly_rounded(const format_t *f, const fn_t *fn, mpfr_t *a, doub
 /* The exact result, at exact_precision. */
 static void exact(const fn_t *fn, mpfr_t *z, mpfr_t *a) {
     int t[max_outputs];
+    if (is_arb(fn->kind)) {
+        special_value(NULL, fn, a, NULL, z[0]);
+        return;
+    }
     evaluate(fn, z, a, t);
 }
 
@@ -422,7 +1046,7 @@ static double hardness(const format_t *f, mpfr_t z) {
 
 /* Domains. */
 typedef struct {
-    enum { D_BITS, D_UNIFORM, D_LOG } kind;
+    enum { D_BITS, D_UNIFORM, D_LOG, D_INTEGER } kind;
     double lo, hi;
     int sign; /* 1 +, -1 -, 0 either */
 } domain_t;
@@ -442,6 +1066,9 @@ static void parse_domain(domains_t *ds, const char *spec) {
         d->kind = D_BITS;
     } else if (strncmp(spec, "uniform:", 8) == 0) {
         d->kind = D_UNIFORM;
+        if (sscanf(spec + 8, "%lf:%lf", &d->lo, &d->hi) != 2) goto bad;
+    } else if (strncmp(spec, "integer:", 8) == 0) {
+        d->kind = D_INTEGER;
         if (sscanf(spec + 8, "%lf:%lf", &d->lo, &d->hi) != 2) goto bad;
     } else if (strncmp(spec, "log:", 4) == 0) {
         char sign[4] = "";
@@ -465,6 +1092,8 @@ static uint64_t draw(const format_t *f, domains_t *ds) {
         return f->width == 64 ? next_u64() : next_u64() >> 32;
     case D_UNIFORM:
         return double_to_bits(f, d->lo + (d->hi - d->lo) * next_unit());
+    case D_INTEGER:
+        return double_to_bits(f, d->lo + floor((d->hi - d->lo + 1) * next_unit()));
     case D_LOG: {
         double e = floor(d->lo + (d->hi - d->lo) * next_unit());
         double m = 1.0 + next_unit();
@@ -503,12 +1132,63 @@ static int parse_width(const char *s, const format_t **f) {
     return 1;
 }
 
-static void case_line(const format_t *f, const fn_t *fn, const uint64_t *in) {
+/* A float's place in the order of the format's floats, both zeros one
+   place, as the fixtures' checker counts them. */
+static uint64_t place(const format_t *f, double d) {
+    uint64_t b = double_to_bits(f, d), sign = (uint64_t)1 << (f->width - 1);
+    return (b & sign) ? sign - (b & (sign - 1)) : sign + b;
+}
+
+/* How many floats from the correctly rounded `rounded` an error of
+   `bound` units in the last place of the envelope reaches, where the
+   envelope applies and exceeds the exact value; `bound` otherwise. */
+static uint64_t case_bound(const format_t *f, const fn_t *fn, mpfr_t *a, double rounded,
+                           double bound) {
+    uint64_t plain = (uint64_t)bound;
+    if (!isfinite(rounded)) return plain;
+    mpfr_t z, env;
+    mpfr_init2(z, exact_precision);
+    mpfr_init2(env, exact_precision);
+    uint64_t result = plain;
+    exact(fn, &z, a);
+    if (envelope(fn, a, env) && mpfr_cmpabs(env, z) > 0) {
+        long e = mpfr_get_exp(env) - f->precision;
+        if (e < f->subnormal_ulp) e = f->subnormal_ulp;
+        double reach = ldexp(bound, (int)e);
+        mpfr_t end;
+        mpfr_init2(end, exact_precision);
+        mpfr_set_d(end, rounded, MPFR_RNDN);
+        mpfr_sub_d(end, end, reach, MPFR_RNDN);
+        double below = to_format(f, end);
+        mpfr_set_d(end, rounded, MPFR_RNDN);
+        mpfr_add_d(end, end, reach, MPFR_RNDN);
+        double above = to_format(f, end);
+        mpfr_clear(end);
+        uint64_t here = place(f, rounded);
+        uint64_t down = here - place(f, below), up = place(f, above) - here;
+        result = down > up ? down : up;
+        if (result < plain) result = plain;
+        uint64_t most = f->width == 64 ? UINT64_MAX : 0xffffffffULL;
+        if (result > most) result = most;
+    }
+    mpfr_clear(z);
+    mpfr_clear(env);
+    return result;
+}
+
+static void case_line(const format_t *f, const fn_t *fn, const uint64_t *in, double envelope_bound) {
     mpfr_t a[max_inputs];
     double out[max_outputs];
     set_inputs(f, fn->inputs, in, a);
     correctly_rounded(f, fn, a, out);
-    print_case(f, fn, in, out);
+    if (envelope_bound > 0) {
+        int digits = f->width / 4;
+        for (int i = 0; i < fn->inputs; i++) printf("%0*" PRIx64 " ", digits, in[i]);
+        printf("%0*" PRIx64 " %0*" PRIx64 "\n", digits, double_to_bits(f, out[0]), digits,
+               case_bound(f, fn, a, out[0], envelope_bound));
+    } else {
+        print_case(f, fn, in, out);
+    }
     clear_inputs(fn->inputs, a);
 }
 
@@ -521,7 +1201,7 @@ int main(int argc, char **argv) {
     const fn_t *fn = NULL;
     const format_t *f = NULL;
     uint64_t seed = 1, count = 0, random_count = 0, hard_count = 0, pool = 100000;
-    double bound = INFINITY;
+    double bound = INFINITY, envelope_bound = 0;
     long show = 0;
     int normwise = 0;
     domains_t domains[max_inputs] = {{0}};
@@ -549,6 +1229,7 @@ int main(int argc, char **argv) {
         else if (strcmp(o, "--bound") == 0) bound = strtod(v, NULL);
         else if (strcmp(o, "--show") == 0) show = strtol(v, NULL, 0);
         else if (strcmp(o, "--norm") == 0) normwise = strcmp(v, "yes") == 0;
+        else if (strcmp(o, "--envelope") == 0) envelope_bound = strtod(v, NULL);
         else if (strcmp(o, "--domain") == 0) parse_domain(&domains[0], v);
         else if (strcmp(o, "--domain2") == 0) parse_domain(&domains[1], v);
         else if (strcmp(o, "--domain3") == 0) parse_domain(&domains[2], v);
@@ -581,11 +1262,11 @@ int main(int argc, char **argv) {
     mpfr_t a[max_inputs];
 
     if (strcmp(mode, "cases") == 0) {
-        for (int s = 0; s < special_count; s++) case_line(f, fn, specials[s]);
+        for (int s = 0; s < special_count; s++) case_line(f, fn, specials[s], envelope_bound);
         for (uint64_t n = 0; n < random_count; n++) {
             uint64_t in[max_inputs];
             for (int k = 0; k < arity; k++) in[k] = draw(f, &domains[k]);
-            case_line(f, fn, in);
+            case_line(f, fn, in, envelope_bound);
         }
         if (hard_count > 0) {
             candidate_t *c = calloc(pool, sizeof *c);
@@ -605,7 +1286,7 @@ int main(int argc, char **argv) {
             qsort(c, pool, sizeof *c, by_hardness);
             for (uint64_t n = 0; n < hard_count && n < pool; n++) {
                 if (c[n].hard >= 1.0) break;
-                case_line(f, fn, c[n].in);
+                case_line(f, fn, c[n].in, envelope_bound);
             }
             for (int k = 0; k < outputs; k++) mpfr_clear(z[k]);
             free(c);
@@ -664,6 +1345,9 @@ int main(int argc, char **argv) {
                 if (mpfr_cmpabs(z[1], norm) > 0) mpfr_abs(norm, z[1], MPFR_RNDN);
             }
             int both_zero = outputs == 2 && rounded[0] == 0.0 && rounded[1] == 0.0;
+            int enveloped = 0;
+            if (outputs == 1 && envelope(fn, a, norm) && mpfr_cmpabs(norm, z[0]) > 0)
+                enveloped = 1;
             for (k = 0; k < outputs; k++) {
                 int whole = normwise && outputs == 2 && !mpfr_nan_p(norm) && !mpfr_inf_p(norm);
                 double c = bits_to_double(f, out[k]), r = rounded[k];
@@ -672,8 +1356,8 @@ int main(int argc, char **argv) {
                     r = fabs(r);
                     mpfr_abs(z[k], z[k], MPFR_RNDN);
                 }
-                double e = ulp_error(f, c, r, z[k], whole ? norm : z[k],
-                                     !normwise || both_zero);
+                double e = ulp_error(f, c, r, z[k], whole || enveloped ? norm : z[k],
+                                     enveloped ? 0 : !normwise || both_zero);
                 if (e > err) err = e;
             }
             mpfr_clear(norm);

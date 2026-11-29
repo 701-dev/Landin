@@ -1021,6 +1021,27 @@ class UntrackedNotes(unittest.TestCase):
         self.assertIn(".scratch/", checker.UNTRACKED_NOTE)
 
 
+class IgnoredFilesOnALoadedHost(unittest.TestCase):
+    """`git check-ignore` too slow to answer is the host's fault, said so,
+    with a timeout a loaded host keeps; it once refused a push as if the
+    tree were wrong after 30 seconds."""
+
+    def test_a_timeout_names_the_host_and_not_the_tree(self):
+        self.assertGreaterEqual(checker.GIT_IGNORED_SECONDS, 300)
+        seen = {}
+
+        def slow(command, **options):
+            seen.update(options)
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        with mock.patch("subprocess.run", slow):
+            ignored, why = checker.git_ignored(["README.md"])
+        self.assertIsNone(ignored)
+        self.assertEqual(seen["timeout"], checker.GIT_IGNORED_SECONDS)
+        self.assertIn("the host was too slow to answer", why)
+        self.assertIn("says nothing about the tree", why)
+        self.assertIn("run check.py again", why)
+
+
 class GuideCitations(unittest.TestCase):
     def test_prose_only_and_line_numbers(self):
         from check_controls import tree

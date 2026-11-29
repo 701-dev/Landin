@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/encoding's UTF-8, UTF-16LE, UTF-16BE, x-user-defined and replacement give every short input and every scalar the Encoding Standard's results, by digest, part 1 of 5: UTF-8's decoder; firmware walks every Nth
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64, cortex-m0
+constructs: 0600, 1140

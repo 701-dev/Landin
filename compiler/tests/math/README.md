@@ -1,7 +1,8 @@
-# core/math against MPFR, core/complex against MPC
+# core/math against MPFR and Arb, core/complex against MPC
 
 `core/math`'s routines are measured against MPFR's correctly rounded
-values, computed outside the program under test. Three kinds of evidence
+values, or Arb's for the special functions MPFR lacks, computed outside
+the program under test. Three kinds of evidence
 come from here:
 
 - **The `math-*` runtime fixtures**, which run on every target a runtime
@@ -89,8 +90,6 @@ the rest is the fixture's own tables and checks.
 | `math-hypot-f32` | 2506 | 4712 | 1548 | 8716 |
 | `math-hypot-f64` | 4564 | 9370 | 2676 | 16408 |
 | `math-log` | 4996 | 13498 | 3608 | 21584 |
-| `math-log-gamma` | 11554 | 8930 | 2352 | 22676 |
-| `math-log-gamma-f32` | 5950 | 8668 | 1388 | 16040 |
 | `math-log10` | 4168 | 13498 | 3680 | 20828 |
 | `math-log1p` | 5366 | 13498 | 3704 | 22052 |
 | `math-log2` | 4002 | 13498 | 3656 | 20636 |
@@ -112,6 +111,63 @@ its table, about 9 KiB at `none/off` and 5 at `size/auto`, which every
 the trigonometric, hyperbolic, error and gamma fixtures and `pow` at `f64`
 exceed the 32 KiB of flash, which `compiler/tests/cortex-m/corpus.json`
 records as their profile limits; the other profiles execute them.
+
+## The special functions against Arb
+
+`core/special`'s routines (D3295, D3304), and `log_gamma` since D3302, compute at `f64`
+for both widths, so an `f32` table's bound is one float. Their oracle is
+Arb, FLINT's ball arithmetic, for all but `digamma` and
+`exponential_integral`, which MPFR gives (D3296):
+
+- **A ball rounded once.** Each value is Arb's ball at a working
+  precision doubled until both of its ends round to the same float, for
+  the correctly rounded result, or until it is narrow to 2^-328 of the
+  value, for the exact one.
+- **An inverse by its floats.** `gamma_lower_inverse` and the other
+  inverses are found by bisecting the format's floats on the forward
+  function, which gives the correctly rounded root directly, then refined
+  by Newton's method at high precision for the exact one. Each costs some
+  64 forward evaluations, so the inverses' hard-case pools are small.
+- **The definition's own values.** `special_case` in `oracle.c` gives
+  each function's value outside its domain and at the points its
+  definition fixes; the routines' doc comments state the same.
+- **An envelope where there are zeros.** J's and Y's error is counted in
+  units of their modulus √(J² + Y²) beyond the turning point and of the
+  larger term of their reflection below it for a negative order, I's of a
+  negative order in units of I + K, and digamma's below zero in units of
+  the larger term of its reflection, wherever that exceeds the value. A
+  table marked `"envelope": true` carries each case's own bound in floats
+  after its result.
+- **Integer orders.** The domain `integer:LO:HI` draws an integer
+  uniformly from [LO, HI].
+
+Arb's lower incomplete gamma is slow for a large `a`, some 36 seconds a
+value at a = 1000, so `gamma_lower` and its inverse are measured to a =
+500 and 256, and `gamma_upper` and its inverse, which Arb gives quickly,
+to 10^4 and 8192.
+
+The special functions' fixtures on Cortex-M0's constrained reference, the
+whole image's flash in bytes at `size/auto`. Those past 32 KiB are
+recorded as profile limits and leave Cortex-M0 out of their targets; the
+Cortex-M7 lane executes them, and `compiler/tests/cortex-m/corpus.json`
+records the RV32 lanes' own limits:
+
+| fixture | flash at `size/auto` |
+|---|---:|
+| `library-shared-special`, the inverse error functions at `f32` | 21328 |
+| `special-inverse-erf` | 23472 |
+| `special-inverse-erfc` | 23128 |
+| `special-digamma` | 23896 |
+| `special-exponential-integral` | 27800 |
+| `math-log-gamma` | 29012 |
+| `math-log-gamma-f32` | 29292 |
+| `special-gamma`, the incomplete gamma functions and their inverses | 105688 |
+| `special-bessel`, J, Y, I and K | 119208 |
+| `special-beta`, `log_beta` and the incomplete beta functions and their inverses | 195360 |
+
+`special-exponential-integral`, `math-log-gamma` and `math-log-gamma-f32`
+exceed 32 KiB at `none/off` alone, and are left out of Cortex-M0's
+targets as `math-erf` is.
 
 ## A description
 
