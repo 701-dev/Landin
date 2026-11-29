@@ -29,45 +29,9 @@ public number: type (item: type is math.floating) = struct
     imaginary: item
 end number
 
---  Facts of the two formats, chosen by width.  A constant is converted
---  only at the width it is written for, so an f64 constant that no f32
---  holds is never converted to one.
-pick: (item: type is math.floating, wide: f64, narrow: f32) -> (value: item) =
-    if sizeof item == 8 then
-        value = item(wide)
-    else
-        value = item(narrow)
-    end if
-end pick
-
---  The largest finite value.
-largest: (item: type is math.floating) -> (value: item) =
-    value = pick(item: item, wide: 0x1.fffffffffffffp1023, narrow: 0x1.fffffep127)
-end largest
-
---  The distance from 1 to the next float up.
-epsilon: (item: type is math.floating) -> (value: item) =
-    value = pick(item: item, wide: 0x1.0p-52, narrow: 0x1.0p-23)
-end epsilon
-
---  The number of bits of a significand, the leading one included.
-precision: (item: type is math.floating) -> (bits: i32) =
-    bits = if sizeof item == 8 then 53 else 24 end if
-end precision
-
---  The least exponent of a normal value: 2 to this power is the least.
-least_exponent: (item: type is math.floating) -> (power: i32) =
-    power = if sizeof item == 8 then -1022 else -126 end if
-end least_exponent
-
---  The greatest exponent: 2 to this power is the greatest power of 2.
-greatest_exponent: (item: type is math.floating) -> (power: i32) =
-    power = if sizeof item == 8 then 1023 else 127 end if
-end greatest_exponent
-
 --  An infinity with `sign`'s sign.
 infinity: (item: type is math.floating, sign: item) -> (value: item) =
-    big := largest(item: item)
+    big := math.largest(item: item)
     value = math.copy_sign(big * big, sign)
 end infinity
 
@@ -132,7 +96,7 @@ end difference_of_products
 --  the exponent range, where a product of two such can overflow or lose
 --  bits to underflow.
 far_out: (item: type is math.floating, v: item) -> (yes: bool) =
-    limit := greatest_exponent(item: item) / 4
+    limit := math.greatest_exponent(item: item) / 4
     m := math.abs(v)
     yes = m <> item(0) and (m > math.scale(item(1), limit) or m < math.scale(item(1), -limit))
 end far_out

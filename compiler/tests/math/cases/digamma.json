@@ -1,0 +1,91 @@
+{
+ "fixtures": {
+  "special-digamma": {
+   "summary": "core/special's digamma is within five floats of MPFR's correctly rounded result at f64 and one at f32, measured below zero against the larger term of its reflection, for each table's specials, random inputs and hardest-to-round inputs",
+   "tables": [
+    {
+     "fn": "digamma",
+     "width": 64,
+     "bound": 5,
+     "envelope": true,
+     "random": 24,
+     "hard": 12,
+     "pool": 20000,
+     "domains": [
+      "uniform:0:12",
+      "log:-1074:1024:+",
+      "uniform:-12:0",
+      "log:-1074:53:-"
+     ],
+     "specials": [
+      "0",
+      "-0",
+      "inf",
+      "-inf",
+      "nan",
+      "1",
+      "2",
+      "0.5",
+      "-0.5",
+      "-1",
+      "-2",
+      "-1.5",
+      "1.4616321449683622",
+      "0x1p-1074",
+      "-0x1p-1074",
+      "0x1p-1022",
+      "0x1p-1024",
+      "10",
+      "0x1.fffffffffffffp9",
+      "0x1.fffffffffffffp1023",
+      "-0x1p52",
+      "-0x1.fffffffffffffp51",
+      "-0.25",
+      "-0.75"
+     ],
+     "seed": 1
+    },
+    {
+     "fn": "digamma",
+     "width": 32,
+     "bound": 1,
+     "envelope": true,
+     "random": 24,
+     "hard": 12,
+     "pool": 20000,
+     "domains": [
+      "uniform:0:12",
+      "log:-149:128:+",
+      "uniform:-12:0",
+      "log:-149:24:-"
+     ],
+     "specials": [
+      "0",
+      "-0",
+      "inf",
+      "-inf",
+      "nan",
+      "1",
+      "2",
+      "0.5",
+      "-0.5",
+      "-1",
+      "-2",
+      "-1.5",
+      "0x1.762d86p0",
+      "0x1p-149",
+      "-0x1p-149",
+      "0x1p-126",
+      "10",
+      "0x1.fffffep127",
+      "-0x1p23",
+      "-0x1.fffffep22",
+      "-0.25",
+      "-0.75"
+     ],
+     "seed": 2
+    }
+   ]
+  }
+ }
+}

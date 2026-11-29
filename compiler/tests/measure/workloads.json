@@ -130,6 +130,46 @@
    "name": "mandelbrot",
    "fixture": "runtime/firmware-mandelbrot",
    "checksum": "checksum"
+  },
+  {
+   "name": "fractional-q15",
+   "fixture": "runtime/firmware-fractional-q15",
+   "checksum": "checksum"
+  },
+  {
+   "name": "fractional-q31",
+   "fixture": "runtime/firmware-fractional-q31",
+   "checksum": "checksum"
+  },
+  {
+   "name": "fractional-f32",
+   "fixture": "runtime/firmware-fractional-f32",
+   "checksum": "checksum"
+  },
+  {
+   "name": "fractional-sine-q15",
+   "fixture": "runtime/firmware-fractional-sine-q15",
+   "checksum": "checksum"
+  },
+  {
+   "name": "fractional-sine-q31",
+   "fixture": "runtime/firmware-fractional-sine-q31",
+   "checksum": "checksum"
+  },
+  {
+   "name": "fractional-angle-q15",
+   "fixture": "runtime/firmware-fractional-angle-q15",
+   "checksum": "checksum"
+  },
+  {
+   "name": "fractional-angle-q31",
+   "fixture": "runtime/firmware-fractional-angle-q31",
+   "checksum": "checksum"
+  },
+  {
+   "name": "fractional-angle-f32",
+   "fixture": "runtime/firmware-fractional-angle-f32",
+   "checksum": "checksum"
   }
  ]
 }

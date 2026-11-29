@@ -428,6 +428,17 @@ class Promote(Clone):
                          shlex.join([sys.executable, "-c", "print('ran')",
                                      "--limit"]))
 
+    def test_a_run_that_cannot_start_is_refused_and_not_recorded(self):
+        script = self.worktree / "chain.sh"
+        script.write_text("#!/no/such/bash\necho never\n")
+        script.chmod(0o755)
+        status, out = self.item("run", FIRST, "chain", "--limit", "60", "--",
+                                "./chain.sh")
+        self.assertEqual(status, 2, out)
+        self.assertIn("/no/such/bash", out)
+        self.assertIn("the run chain was not started", out)
+        self.assertEqual(item.load(FIRST)["runs"], [])
+
     def test_a_rerun_of_the_same_commit_is_watched_afresh(self):
         #  The watch is named by the run and its attempt: a finished watch
         #  of attempt 1 does not answer for attempt 2 of the same commit.
@@ -1347,7 +1358,8 @@ class PrePush(Promote):
         checks = self.selected(base)
         self.assertEqual(checks[0], [
             "./scripts/dev-test.sh", "--case=" + item.FORMAT_CASE,
-            "--suite=lowering", "--case=" + item.CLOSURE_CASE])
+            "--suite=lowering", "--case=" + item.RECORDED_CASE,
+            "--case=" + item.CLOSURE_CASE])
         self.assertEqual(checks[1][1:], ["scripts/script_tests.py",
                                          "test_library_docs"])
         self.assertEqual(len(checks), 2)
@@ -1372,12 +1384,63 @@ class PrePush(Promote):
             "./scripts/dev-test.sh", "--case=" + item.FORMAT_CASE,
             "--case=" + item.CORPUS_CASE, "--suite=lowering"])
 
-    def test_a_changed_compiler_source_selects_lowering_alone(self):
+    def test_a_changed_fixture_source_selects_the_corpus_layout(self):
+        #  random-distributions' source was changed, not added, and seven
+        #  gate jobs failed on its layout.
+        self.change("compiler/tests/fixtures/runtime/old/main.ldn",
+                    message="first")
+        base = git(self.worktree, "rev-parse", "HEAD")
+        self.change("compiler/tests/fixtures/runtime/old/main.ldn", "y\n")
+        self.assertIn("--case=" + item.CORPUS_CASE, self.selected(base)[0])
+
+    def test_a_changed_compiler_source_selects_the_recorded_reports(self):
         self.change("compiler/ada/src/a.adb", message="first")
         base = git(self.worktree, "rev-parse", "HEAD")
         self.change("compiler/ada/src/a.adb", "y\n")
         self.assertEqual(self.selected(base),
-                         [["./scripts/dev-test.sh", "--suite=lowering"]])
+                         [["./scripts/dev-test.sh", "--suite=lowering",
+                           "--case=" + item.RECORDED_CASE]])
+
+    def test_a_changed_recording_selects_its_fixture_alone(self):
+        recorded = "compiler/tests/fixtures/negative/refusals/"
+        self.change(recorded + "fixture.meta",
+                    "class: negative\nexpect: expected.txt\n")
+        self.change("compiler/tests/fixtures/runtime/plain/fixture.meta",
+                    "class: runtime\n", message="unrecorded")
+        base = git(self.worktree, "rev-parse", "HEAD")
+        self.change(recorded + "expected.txt", "moved\n")
+        self.change("compiler/tests/fixtures/runtime/plain/notes.txt")
+        self.assertEqual(self.selected(base), [[
+            "./scripts/dev-test.sh", "--suite=lowering",
+            "--fixture=negative/refusals"]])
+
+    def test_a_document_selects_no_recorded_report(self):
+        base = git(self.worktree, "rev-parse", "HEAD")
+        self.change("compiler/ada/README.md")
+        self.change("core/README.md")
+        for command in self.selected(base):
+            self.assertNotIn("--case=" + item.RECORDED_CASE, command)
+
+    def test_a_failed_check_names_its_repair(self):
+        log = ("compiler/tests/fixtures/runtime/x/main.ldn is formatted; run"
+               " refine fmt on it, or say `layout: evidence`\n"
+               "          ./scripts/dev-test.sh --record=negative/a"
+               " --record=negative/b\n") + "padding\n" * 40
+        saved = item.prepush_checks
+        item.prepush_checks = lambda worktree, since, roadmap_checked=False: [
+            ("a failing check", [sys.executable, "-c",
+                                 "print(%r, end=''); raise SystemExit(1)"
+                                 % log])]
+        self.addCleanup(setattr, item, "prepush_checks", saved)
+        self.commit("work")
+        status, out = self.item("push", FIRST)
+        self.assertEqual(status, 2, out)
+        self.assertIn("the repair it names", out)
+        self.assertIn("  refine fmt compiler/tests/fixtures/runtime/x/main.ldn",
+                      out)
+        self.assertIn("  ./scripts/dev-test.sh --record=negative/a"
+                      " --record=negative/b", out)
+        self.assertIn("nothing was pushed", out)
 
     def test_a_document_selects_nothing_and_a_merge_the_whole_check(self):
         base = git(self.worktree, "rev-parse", "HEAD")

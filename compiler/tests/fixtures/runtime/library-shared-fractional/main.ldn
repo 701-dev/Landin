@@ -1,0 +1,30 @@
+import core/fractional
+
+--  A few of core/fractional's routines whose results are exact: a half
+--  times a half, a saturating sum, the square root of a quarter, the sine
+--  of a half-turn's half, the cosine of a whole half-turn, the arctangent
+--  of one, e to the zero, and a dot product.
+exercise: () -> (ok: bool) =
+    ok = false
+    half := fractional.q15(0x4000)
+    quarter := fractional.multiply(half, half)
+    return when i16(quarter) <> 0x2000
+    return when i16(fractional.add(half, half)) <> 0x7fff
+    return when i16(fractional.sqrt(quarter)) <> 0x4000
+    return when i16(fractional.sin(half)) <> 0x7fff
+    return when i16(fractional.cos(fractional.q15(-0x8000))) <> -0x8000
+    return when i32(fractional.atan(fractional.q31(0x7fffffff))) <> 0x20000000
+    one := fractional.exp(fractional.q31(0))
+    return when i32(one.fraction) <> 0x40000000 or one.power <> 1
+    values: [2]fractional.q15 = [half, quarter]
+    return when i16(fractional.dot(values, values)) <> 0x2800
+    ok = true
+end exercise
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := exercise()
+    if ok then
+        code = 42
+    end if
+end main

@@ -244,7 +244,8 @@ The library covers:
   deterministic generator;
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
-- the elementary mathematical functions of `f32` and `f64`, `core/math`;
+- the elementary mathematical functions of `f32` and `f64`, `core/math`,
+  and the special functions after them, `core/special`;
 - Unicode's properties, case mapping, normalization and the boundaries
   of characters, words and sentences, `core/unicode`;
 - text converted between UTF-8 and the encodings of the WHATWG Encoding
@@ -1435,7 +1436,7 @@ values for `encoding.decoder_new` and `encoding.encoder_new`.
 Their tables are generated from ICU's; a program links
 those of the values it names.
 
-[Executable example](../compiler/tests/fixtures/runtime/encoding-gb18030/main.ldn)
+[Executable example](../compiler/tests/fixtures/runtime/encoding-gb18030-1/main.ldn)
 
 ## core/encoding/japanese
 
@@ -3085,6 +3086,8 @@ result is, which is the target's own.
 | `math.classify`, `math.is_nan`, `math.is_infinite`, `math.is_finite`, `math.is_normal`, `math.is_negative` | What kind of value a float holds, and its sign bit. |
 | `math.abs`, `math.copy_sign`, `math.next_after`, `math.scale`, `math.split`, `math.whole_and_fraction`, `math.min`, `math.max` | The representation: magnitude, sign, the next float, a power of two, the fraction and exponent, the whole and fractional parts, and the lesser or greater, NaN ignored. |
 | `math.pi`, `math.tau`, `math.e`, `math.ln_2`, `math.ln_10`, `math.log2_e`, `math.log10_e`, `math.sqrt_2`, `math.sqrt_half` | The constants, as `f64`. |
+| `math.largest`, `math.least_normal`, `math.least_subnormal`, `math.epsilon`, `math.precision`, `math.least_exponent`, `math.greatest_exponent`, `math.infinity`, `math.nan` | The width's facts, for generic code: `math.epsilon(item: item)`; its positive infinity, and a positive quiet NaN with no payload. |
+| `math.to_f64`, `math.from_f64` | A value widened to `f64` exactly, and an `f64` rounded once to the width, an infinity where it overflows: a constant written once for both widths. |
 
 Every call takes either width: `math.sin(x)` is the `f32` sine when `x`
 is an `f32`. A float literal alone is an `f32` [0210], so `math.sqrt(2.0)`
@@ -3095,11 +3098,11 @@ real number.
 Each routine's error is stated in its doc comment in units in the last
 place of the exact result: zero for the exact routines, the square root
 and `fma`, which are correctly rounded; below one for most of the others;
-and up to 4.2 for the hyperbolic functions, `erfc`, `log_gamma`, `atan2`
-and `hypot` at `f32`, whose methods are msun's and carry its error.
-`log_gamma` loses its relative accuracy near the points below -2 where it
-is zero. The `math-*` fixtures check each bound on every target against
-MPFR's correctly rounded values, and
+and up to 4.2 for the hyperbolic functions, `erfc`, `atan2` and `hypot`
+at `f32`, whose methods are msun's and carry its error.
+`log_gamma` is the `f64` routine rounded once at `f32`. The `math-*`
+fixtures check each bound on every target against MPFR's correctly
+rounded values, and
 [the measurements](../compiler/tests/math/README.md) give each routine's
 largest error.
 
@@ -3118,6 +3121,41 @@ argument; [the measurements](../compiler/tests/math/README.md#size-on-cortex-m0)
 give each fixture's figures.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-math/main.ldn)
+
+## core/special
+
+The special functions statistics, physics and engineering reach for after
+`core/math`'s, over `f32` and `f64`, a module of their own so that a
+program of the elementary functions alone does not carry them, and the
+same bits on every target as `core/math`'s are.
+
+| Call | What it does |
+|---|---|
+| `special.inverse_erf`, `special.inverse_erfc`, `special.digamma`, `special.log_beta` | The inverses of `erf` and `erfc`, the derivative of `log_gamma`, and the logarithm of the beta function. |
+| `special.gamma_lower`, `special.gamma_upper`, `special.gamma_lower_inverse`, `special.gamma_upper_inverse` | The regularized incomplete gamma functions P(a, x) and Q(a, x) = 1 - P(a, x), and the `x` each reaches a given value at: the chi-squared and Poisson distributions' tails. |
+| `special.beta_lower`, `special.beta_upper`, `special.beta_lower_inverse`, `special.beta_upper_inverse` | The regularized incomplete beta function I_x(a, b) and its complement, and their inverses in `x`: the binomial, F and Student's t distributions' tails. |
+| `special.exponential_integral` | Ei(x), the principal value of the integral of e^t / t up to `x`; E1(x) is `-exponential_integral(-x)`. |
+| `special.bessel_j`, `special.bessel_y`, `special.bessel_i`, `special.bessel_k` | The Bessel functions of the first and second kind and their modified forms, of any real order. |
+
+Every call takes either width, as `core/math`'s do, and computes at
+`f64`, so each `f32` result is the `f64` one rounded once, correctly
+rounded but for the rare result within a sliver of a midpoint. The `f64`
+errors are a few ulp where the function is well conditioned and grow with
+a large parameter, `a` for the incomplete gamma and beta functions and
+the order for the Bessel functions, as each doc comment states with its
+domain. Near the zeros of J, Y and digamma the error is counted in units
+of the function's envelope rather than of its value. The `special-*`
+fixtures check each bound on every target against the correctly rounded
+values of Arb, or of MPFR for `digamma` and `exponential_integral`, and
+[the measurements](../compiler/tests/math/README.md#the-special-functions-against-arb)
+give each routine's largest error and its fixture's size. Most of them
+exceed Cortex-M0's 32 KiB of flash with the soft double they need; the
+inverse error functions, digamma and the exponential integral fit.
+
+The routines port Boost.Math, under its licence, which asks only that the
+notice stay with the source, in `core/special/LICENSE.boost`.
+
+[Executable example](../compiler/tests/fixtures/runtime/special-digamma/main.ldn)
 
 ## core/complex
 
@@ -3181,6 +3219,76 @@ libgcc's soft float. Those fixtures run on the Cortex-M7 emulator lane
 instead, and on the hosted targets.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-complex/main.ldn)
+
+## core/fractional
+
+Fixed-point fractions in the Q15 and Q31 formats that firmware signal
+processing uses on a core without a float unit: saturating arithmetic,
+conversion to and from floats, the elementary functions, dot products and
+FIR filters. Everything is integer arithmetic, so a result is the same
+bits on every target.
+
+| Call | What it does |
+|---|---|
+| `fractional.add`, `fractional.subtract`, `fractional.negate`, `fractional.abs` | The sum, difference, negation and magnitude, saturated: the negation and the magnitude of -1 are the largest value. |
+| `fractional.multiply`, `fractional.divide` | The product and the quotient, rounded and saturated. Division by zero gives the end of the range on the dividend's side, and zero for 0/0. |
+| `fractional.shift` | `x · 2^power`: saturated when `power` is positive, rounded when it is negative. |
+| `fractional.from_f32`, `fractional.from_f64` | The fraction nearest a float, saturated; NaN gives zero. `item:` names the format: `fractional.from_f64(item: fractional.q31, x: 0.25)`. |
+| `fractional.to_f32`, `fractional.to_f64` | A fraction as a float. Exact, except a q31 as an `f32`, which is rounded to nearest. |
+| `fractional.widen`, `fractional.narrow` | A q15 as a q31, exact, and a q31 as a q15, rounded and saturated. |
+| `fractional.sqrt` | The square root; that of a negative fraction is zero. |
+| `fractional.reciprocal`, `fractional.exp`, `fractional.log` | `1 / x`, e to the power `x`, and the natural logarithm, each as a `fractional.scaled`. |
+| `fractional.sin`, `fractional.cos`, `fractional.tan` | The trigonometric functions of an angle in half-turns. `tan` is saturated: past a quarter-turn either way it is at an end of the range. |
+| `fractional.atan`, `fractional.atan2` | The angle whose tangent is `x`, from -1/4 to 1/4, and the angle of the point (x, y), both in half-turns. |
+| `fractional.dot` | The sum of `x[i] · y[i]`, summed exactly, then rounded once and saturated. |
+| `fractional.fir` | One block of a finite impulse response filter: `output[n] = Σ taps[k] · input[n - k]`. |
+
+A `fractional.q15` is a `distinct i16` whose integer n stands for n / 2^15,
+and a `fractional.q31` a `distinct i32` standing for n / 2^31, so each
+holds the values from -1 up to just below 1. `fractional.q15(16384)` is
+one half, and `i16(x)` gives the integer back. Comparison works on both.
+`+` does not: write `fractional.add(x, y)`, which saturates where the
+integer sum would trap. Every routine takes either format, so
+`fractional.multiply(half, half)` is the q15 product when `half` is a
+q15. The module is named `fractional` because `fixed` is a keyword.
+
+No routine traps on its values. A result between two values rounds once
+to the nearer, a tie upward, toward +1. A result past the range is the
+nearest end of it. A call whose mathematics has no value still returns
+one, which its row above and its doc comment state.
+
+An angle is counted in half-turns: the fraction x is the angle x·π, so -1
+to 1 is one whole turn, and adding two angles' integers with `+%` wraps
+as the angles do. `fractional.sin(fractional.q15(16384))` is the sine of
+a quarter-turn, the largest value. `atan2` gives -1 for a half-turn
+either way, the one the format holds, and zero for the point (0, 0).
+
+A result that can leave -1 to 1 comes as a `fractional.scaled(item)`: a
+`fraction` whose magnitude is at least one half and a `power`, the value
+being fraction · 2^power. `fractional.shift(r.fraction, r.power)` brings
+it back into the format, saturated. The reciprocal of zero is the largest
+fraction at a power one past any other reciprocal's, and the logarithm of
+zero or of a negative fraction is -1 at a power one past any other
+logarithm's.
+
+`fir`'s `state` holds the inputs before the block: the last
+`lenof taps - 1` of them, oldest first, and zeros before the first block.
+The call leaves it holding this block's last inputs, ready for the next.
+`output` has `input`'s length and is other storage than `input`. A `dot`
+of two lengths, or a `fir` whose lengths disagree, stops the program at
+the call.
+
+The arithmetic, the conversions, `dot`, `fir`, the square root and the
+reciprocal are exact operations rounded once, so each is within half a
+unit of the last place. Every q15 result of `sin`, `cos`, `tan`, `atan`,
+`exp` and `log` is correctly rounded, checked for every input, and
+`atan2`'s is within 0.501 units. Their q31 results are within the units
+each doc comment states, from 0.9 for `log` to 3.4 for `tan` near a
+magnitude of one, which the `fractional-*` fixtures hold against MPFR's
+values on every target. Nothing is ported, nothing keeps state, and nothing
+allocates.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-fractional/main.ldn)
 
 ## core/big
 

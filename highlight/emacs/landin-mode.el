@@ -31,7 +31,7 @@
 
 (defgroup landin nil "Editing Landin source." :group 'languages)
 
-(defcustom landin-treesit-revision "a4a4b244c17cf182dc04b09e80f68ba6a2189c3e"
+(defcustom landin-treesit-revision "a502ec1082b4c58086121357c004280be6a7173e"
   "Git revision used by `landin-ts-install-grammar'."
   :type 'string
   :group 'landin)
