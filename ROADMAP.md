@@ -5431,8 +5431,8 @@ refusal, and `commands/every library module checks whole` checks every
 library body on each lane's target and on rv32 and both Xtensa levels.
 The emission manifests of the base and the item over every target agree
 but for `positive/from-c`, whose D1262 trap no longer compares calls in
-bodies nothing reaches; Q-562 asks whether that may stand, its default
-taken. `check.py` holds `hosted/system/failures.ldn`'s arms to
+bodies nothing reaches, which the maintainer accepted in answering
+Q-562. `check.py` holds `hosted/system/failures.ldn`'s arms to
 `failure.reason`, which `SR-2380` asked. The build-modes jobs' minutes
 against batch 6's are the gate's to report.
 

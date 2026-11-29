@@ -41118,7 +41118,9 @@ unreached body gives no warnings, as an uninstantiated generic body gives
 none (D251). D1262's trap compares `where` with the `caller` calls
 the checked bodies make, which are every call a running program can make,
 and no longer with those of bodies nothing reaches, so a program that
-traps through `compiler.unreachable(where)` emits fewer comparisons. The library is held to
+traps through `compiler.unreachable(where)` emits fewer comparisons;
+that is the maintainer's choice of 2026-11-29, over keeping the emitted
+bytes by noting the calls of the bodies left unchecked. The library is held to
 its own bodies by the harness case `commands/every library module checks
 whole`, which checks one compilation importing every library module its
 target admits, with no `main`, on every lane of every push, and for rv32
