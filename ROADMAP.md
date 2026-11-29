@@ -3612,7 +3612,7 @@ command.
 
 ### R22.14 — Fixed-point arithmetic
 
-Status: planned
+Status: active
 Depends on: R22.10
 
 For targets without a float unit, the Q15 and Q31 formats firmware signal
