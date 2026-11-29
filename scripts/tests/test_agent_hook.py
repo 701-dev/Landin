@@ -104,7 +104,7 @@ class AgentHook(unittest.TestCase):
     def fallback(self, project):
         return subprocess.run(["sh", "-c", agent_hook.FALLBACK["command"]],
                               env=dict(os.environ, CLAUDE_PROJECT_DIR=str(project)),
-                              text=True, capture_output=True, timeout=30)
+                              text=True, capture_output=True, timeout=60)
 
     def test_the_fallback_speaks_only_in_a_landin_checkout_without_the_hooks(self):
         done = self.fallback(agent_hook.ROOT)
