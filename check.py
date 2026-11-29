@@ -2881,6 +2881,12 @@ def check_register(full_run):
     return sorted(set(out))
 
 
+#  `git check-ignore` answers in under a second; on a host loaded with
+#  builds it once took more than the 30 seconds this was, and the check
+#  refused a push as if the tree were wrong.  A loaded host keeps this.
+GIT_IGNORED_SECONDS = 600
+
+
 def git_ignored(paths):
     """(the paths among `paths` Git ignores, or None and why it cannot say).
 
@@ -2895,8 +2901,15 @@ def git_ignored(paths):
         ignored = subprocess.run(
             ["git", "check-ignore", "-z", "--stdin"], cwd=ROOT,
             input=b"".join(os.fsencode(p) + b"\0" for p in paths),
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
-    except (OSError, subprocess.TimeoutExpired) as error:
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=GIT_IGNORED_SECONDS)
+    except subprocess.TimeoutExpired:
+        return None, (
+            "`git check-ignore` gave no answer in %d seconds: the host was"
+            " too slow to answer, which says nothing about the tree; run"
+            " check.py again once the host is less loaded"
+            % GIT_IGNORED_SECONDS)
+    except OSError as error:
         return None, str(error)
     if ignored.returncode not in (0, 1):
         return None, os.fsdecode(ignored.stderr).strip()
