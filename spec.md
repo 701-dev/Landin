@@ -29454,7 +29454,7 @@ reverse-complement's loop, so they need no such rule.
 **The tour said** nothing. arm64 aligned no loop. reverse-complement's
 byte loop is tested at its foot (D2096), its body first and its test
 after the cold path that writes a line, so code earlier in its routine
-moves both. On a Cortex-X925 core of kithinkstation02 one instruction
+moves both. On a Cortex-X925 core one instruction
 fewer before the loop took 1.57% more cycles (D2816, D2817), and D3175's
 shorter calls before it 16% more, 194 M to 224 M, with 1% fewer
 instructions.
@@ -31215,7 +31215,7 @@ on either; the software gate builds both layouts and reports record drift
 separately from compilation failure. A build never rewrites hardware
 evidence. Bundles retain compiler and source content identities, including
 dirty sources and toolchain pins, artifact checksums and the matching tool
-source. The remote wrapper builds on epycmicro, transfers inputs and runs
+source. The remote wrapper builds on the build host, transfers inputs and runs
 the oracle on rigpi, which revalidates them before hardware access; failed
 runs retain their evidence too.
 

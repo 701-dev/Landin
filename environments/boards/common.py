@@ -908,7 +908,7 @@ def helper_source_hash():
 def verify_ram_helper(args):
     """Describe the installed executable without opening a probe."""
     rebuild = ('rebuild from this source with `nix build .#board-ram-run`'
-        ' (or `nix build .#board-ram-run-rigpi` on epycmicro for rigpi),'
+        ' (or `nix build .#board-ram-run-rigpi` on the build host for rigpi),'
         ' then select the rebuilt bin/landin-ram-run with --ram-loader;'
         ' see environments/boards/README.md')
     try:

@@ -25,7 +25,7 @@ SESSION = "fac7a629-c25e-4c85-beb2-efe7f1161dc2"
 #  The input Claude Code 2.1.331 gave a SessionStart hook on a resume and a
 #  PreToolUse hook on a background Bash call, as captured from it.
 RESUMED = {"session_id": SESSION, "transcript_path": "/x/%s.jsonl" % SESSION,
-           "cwd": "/home/jan/roadmap3/reopen-hooks/exp1",
+           "cwd": "/home/dev/notes/exp1",
            "hook_event_name": "SessionStart", "source": "resume",
            "seconds_since_last_response": 146, "context_tokens": 29752,
            "prompt_cache_likely_expired": False, "estimated_cache_write_usd": 0.006}
