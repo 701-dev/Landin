@@ -1646,7 +1646,7 @@ figures the batch recorded.
 
 ### R16.48 — A slot gives up its register across a loop that does not use it
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Since R16.47, RV64 mandelbrot runs 34% more instructions at speed, the
