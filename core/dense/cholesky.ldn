@@ -187,28 +187,6 @@ public solve_cholesky: (item: type is math.floating, into: matrix(item),
     solve_triangular(into, left, item(1), transposed(l), upper, stored)
 end solve_cholesky
 
---  `L ← L⁻¹` for the lower triangular `l`, by columns from the last:
---  column j of the inverse is the inverse below it times column j,
---  scaled by minus its diagonal element's inverse.
-invert_lower_triangle: (item: type is math.floating, l: matrix(item))
-                       -> none ! singular =
-    n := l.rows
-    mut j := n
-    while j > 0 do
-        dec j
-        pivot := element(l, j, j)
-        fail singular when pivot == item(0)
-        inverse := item(1) / pivot
-        set_element(l, j, j, inverse)
-        if j + 1 < n then
-            below := segment(column(l, j), j + 1, n - j - 1)
-            multiply_triangular_vector(below, block(l, j + 1, j + 1, n - j - 1, n - j - 1),
-                                       lower, stored)
-            scale(below, -inverse)
-        end if
-    end while
-end invert_lower_triangle
-
 --  `L ← Lᵀ·L` on the lower triangle, in place, a row at a time from the
 --  first: row i of the product needs only rows i and below of `L`, and
 --  is written after every earlier row has read row i.
@@ -270,14 +248,14 @@ end multiply_lower_transposed
 --- product of it with its transpose.  `scratch` is
 --- `dense.cholesky_scratch` long for the fastest; a shorter
 --- one works in narrower blocks, or unblocked.  Fails with `singular` when the factor's diagonal holds a
---- zero, leaving the triangle partly inverted.  Stops the program when
+--- zero, leaving the triangle as it was.  Stops the program when
 --- `into` is not square.
 public invert_cholesky: (item: type is math.floating, into: matrix(item),
                          part: triangle, scratch: []mut item,
                          caller where: site) -> none ! singular =
     require(into.rows == into.columns, where: where)
     l := lower_view(into, part)
-    try invert_lower_triangle(l)
+    try invert_triangular(l, lower, stored)
     multiply_lower_transposed(l, scratch)
 end invert_cholesky
 

@@ -147,28 +147,10 @@ copy_triangle: (item: type is math.floating, into: dense.matrix(item),
     end for
 end copy_triangle
 
---  dlansy('1'): the 1-norm of the symmetric matrix `a`'s triangle
---  `part` holds, reading only that triangle: the greatest sum of a
---  column's magnitudes, its elements on and below the diagonal of the
---  lower view and those of its row left of the diagonal.  A NaN makes
---  it NaN.
+--  dlansy('1'): the 1-norm of the symmetric matrix `a`'s triangle holds.
 norm_one: (item: type is math.floating, a: dense.matrix(item), part: dense.triangle)
           -> (value: item) =
-    l := lower_of(a, part)
-    n := l.rows
-    value = item(0)
-    for j in 0..<n do
-        mut total := item(0)
-        for i in 0..<j do
-            total = total + math.abs(dense.element(l, j, i))
-        end for
-        for i in j..<n do
-            total = total + math.abs(dense.element(l, i, j))
-        end for
-        if value < total or math.is_nan(total) then
-            value = total
-        end if
-    end for
+    value = generate.symmetric_norm(a, part, generate.one_norm)
 end norm_one
 
 --  DPOT03: ‖I - A·A⁻¹‖₁·rcond / (n·eps), with rcond, the reciprocal of
