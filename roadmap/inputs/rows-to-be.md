@@ -6,7 +6,7 @@ script gave, in the first column; R18.30 closes the ones it names. It is
 not edited once R17.10 is complete.*
 
 Friction met while planning the third roadmap, on 2026-11-16 over
-`origin/main` 29d4f681f, in the register's short typed form. The exchange
+`origin/main` acf743491, in the register's short typed form. The exchange
 added the last four rows.
 
 | Row | Type | Family | What stands | Activation | Completion |

@@ -35,12 +35,12 @@
  "studies": [
   {
    "run": 44216106926,
-   "commit": "ecf684a113d1",
+   "commit": "098bc37ca224",
    "samples": 5
   },
   {
    "run": 44225333572,
-   "commit": "7f6cefdf6496",
+   "commit": "8b0f7a13cea5",
    "samples": 5,
    "ubuntu-24.04": {
     "pairs": 126,

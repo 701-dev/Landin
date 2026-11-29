@@ -12,7 +12,7 @@ feature-complete pre-v1 slice, last at commit `335b0814`. The second, R8 to
 R16, took it to an editor, more hosted targets, the microcontrollers people
 buy, a library split along the capability line, concurrency and the start
 of measured optimization; its text is in the history, last at commit
-`d27308107`. Its R16 continues here. Its R15,
+`96806bc3e`. Its R16 continues here. Its R15,
 Windows, was never started; its three items are retired and its content is
 rewritten as R21 for today's library, second Io and threads.
 
@@ -292,7 +292,7 @@ Every push holds each allocated section of 1,566 configurations' images,
 every target, level and profile, to committed baselines exactly, and the
 instructions of 468 under QEMU, RV64's and Cortex-M's; the schedule and
 any dispatch time the hosted workloads in pairs on one processor and the
-firmware set by each board's counter. The candidate `25159f4a8` passed its
+firmware set by each board's counter. The candidate `47ab0511b` passed its
 [gate](https://github.com/701-dev/Landin/actions/runs/44255590398) and
 [boards](https://github.com/701-dev/Landin/actions/runs/44259826354),
 timing included, and
@@ -306,7 +306,7 @@ the same and on wall time, 126 of 126 pairs on x86-64, 84 of 84 on arm64 and
 62 of 66 on Darwin. Its board legs never ran, since `board-bundles` refuses
 a changed image on record drift first; a named rig run timed it on the
 ESP32 and STM32H753, 108 of 108 configurations failing by 1.26 to 12.1
-times where `a9e880430` passed all 108. On the demonstration branches
+times where `658f60630` passed all 108. On the demonstration branches
 Darwin's host suite fails before its size step. `compiler/tests/measure/
 pilot.json` records the cost, three jobs a push and three a timed run, and
 the noise studies are under `compiler/tests/measure/noise/`: none in size
@@ -1505,7 +1505,7 @@ relro padding grows only as far as its text shrank. `SR-1918` and
 count's check now pin its absence. The candidate passed its
 [gate](https://github.com/701-dev/Landin/actions/runs/45953123499).
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R16.45 — A call's failure tested once
 
@@ -2228,7 +2228,7 @@ Every existing invocation works or is refused with its new form; every
 split command ships in the archive and the flake and keeps its controls;
 DAP sessions are scripted in the gate.
 
-Claimed after R18.71, on main `9dcc76831`: every item's completing commit
+Claimed after R18.71, on main `d9edfcf5c`: every item's completing commit
 passed its gate, its boards dispatch and main's gate. R18.40 refuses the
 bare-source form, naming the command to write. R18.70's old forms pass
 through the dispatcher with their controls, and R18.72 dispatches `refine
@@ -2569,9 +2569,9 @@ removed form is refused with its replacement named, and `refine fix`
 rewrites the mechanical ones. The corpus, the library and the examples are
 rewritten, and the prototypes reread.
 
-Claimed after R19.90, on `r19-integration` at `b437817bc`, the window's
+Claimed after R19.90, on `r19-integration` at `9e6d3eb8e`, the window's
 one promotion to main: every item's completing commit passed its gate on
-that branch, and the integrated tree, with main `cfc977b79` merged in,
+that branch, and the integrated tree, with main `3205f785f` merged in,
 passed the full
 [pass](https://github.com/701-dev/Landin/actions/runs/45022600141), a
 [boards dispatch](https://github.com/701-dev/Landin/actions/runs/45025032992)
@@ -2921,7 +2921,7 @@ R20's breaking window: the list reached main in one promotion, so main
 never carries half of it; every removed name refused with its replacement;
 prototypes 3 and 4 reread against the result.
 
-Claimed after R20.61, on `r20-integration` at `ada37f058`, the window's
+Claimed after R20.61, on `r20-integration` at `e436f8716`, the window's
 one promotion to main, with R16.28's and R16.29's work that landed on the
 branch: every item's work passed a complete gate on that branch, R20.11's
 and R20.20's on the later head that contained them, their own runs having
@@ -2929,8 +2929,8 @@ been cancelled by a sibling's landing. The window's first boards dispatch
 failed its wall-time jobs: `scripts/measure.py` built the base's images,
 main's, from the candidate's fixtures, which name what main's library
 lacks; R16.30's fix, each side building from its own checkout, was taken
-onto the branch as `ada37f058`. That integrated tree, of which main
-`b6a53edb7` is an ancestor, passed the full
+onto the branch as `e436f8716`. That integrated tree, of which main
+`3f5f2b835` is an ancestor, passed the full
 [pass](https://github.com/701-dev/Landin/actions/runs/45142838943) and a
 [boards dispatch](https://github.com/701-dev/Landin/actions/runs/45142854548). Every name the breaking list removes is
 refused as L0696 naming its successor, from the one table
@@ -3274,10 +3274,10 @@ guest under KVM on the maintainer's arm64 host, 20 processors in 8 GiB:
 `environments/freebsd/gnat.py --runner-ssh`, new, built the pinned GNAT
 16.1.0 and GPRbuild 26.0.0 there in ten minutes (archive key
 `b07aa20481369ea7`, 104 MB); `compiler/tests/freebsd/host.py` built
-`refine` at a535c1593 and ran the complete local native suite, 1,295 of
+`refine` at 82c1473a3 and ran the complete local native suite, 1,295 of
 1,295 cases in 17 minutes, fixture execution compiling, linking and
 running the hosted corpus with that `refine`; and its release leg at
-1bdd0677 packaged `landin-0.2.11-aarch64-freebsd.tar.gz` (sha256
+b03be6e7 packaged `landin-0.2.11-aarch64-freebsd.tar.gz` (sha256
 `81c05fff…f53177999`), whose `refine` loads only `libthr` and `libc` and
 ran with the GNAT moved away. No release publishes that archive until
 Q-279 is answered. Findings fixed: the test program's native FreeBSD
@@ -3355,7 +3355,7 @@ built and tested on FreeBSD x86-64 in the gate and on FreeBSD arm64 in
 R21.61's recorded run; and the Windows gaps R21.70 names closed by its
 exit evidence.
 
-Claimed after R21.70, on main `fac832822`. R21 declared no window, so
+Claimed after R21.70, on main `ab882b954`. R21 declared no window, so
 each item reached main by its own promotion after its candidate's complete
 pass and boards dispatch, and main's gate passed after each. That tree
 passed the full
@@ -3972,7 +3972,7 @@ D2551's assembly block, about 16% of n-body's instructions, the
 measurement D2551 left its builtin open for; and `SR-2093`, x86-64
 storing an `f64` through the frame and a general register, about 8%.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.22 — k-nucleotide ported
 
@@ -4005,7 +4005,7 @@ rather than inlined, 17, and the storage's length and view 9; the calls
 are `R551-12`'s evidence entries D339 never copies, where the
 measurement is added.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.23 — pidigits ported
 
@@ -4183,7 +4183,7 @@ module's to its end. `SR-1871` stays open with a `Kept:` line: switching
 the Pico 2's cores needs the rig and the port's boot image. Q-346 and
 Q-347 are answered.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.28 — What Windows still lacks after R21.70
 
@@ -4226,7 +4226,7 @@ session again, three attempts at most (D2970). The friction items the
 Windows VM's build met were already settled by R21.70; SR-2113 records
 a probe branch's delete failing at the sr.ht mirror.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.29 — Release archives that say where they run
 
@@ -4261,7 +4261,7 @@ held no Debian package since D2572, so `SR-1894` is retired by D2977 in
 its place. `SR-1820` and `SR-1516` are taken; SR-1850 keeps the
 formula's `depends_on macos: :tahoe`, which is the tap's.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.30 — Text and Unicode
 
@@ -4336,7 +4336,7 @@ number names its generator` and `an assembly operand links`, and
 beside the item, stays open: its notes need the inferred type each
 inference path decides, not a note's words.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.32 — Defects the library work met
 
@@ -4384,7 +4384,7 @@ profiles in one piece, six hung ten-minute accepts past the job's hour.
 Filed from findings handed to the item or met on the way: `SR-2143` to
 `SR-2146`.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.33 — Boards reused on identical images
 
@@ -4492,7 +4492,7 @@ it. Q-364 answered. Rows filed: SR-2062, the `link.exe` exit of gate
 45932328693, and SR-2063, `network-receive-timeout` on FreeBSD in gate
 45953203349 attempt 1.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.35 — Checks too long for a gate, by record
 
@@ -4545,7 +4545,7 @@ runs hashed. Filed: `SR-2072`, a detached run stopped when the host ended
 the agents' sessions. Activations read and not met: `SR-1118`, `SR-1859`,
 `SR-1917`, `SR-1919`, `SR-1991`, which match a changed file's path alone.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.36 — Failure causes recorded, and the selection in shadow
 
@@ -4849,7 +4849,7 @@ as long as a view `take` lent was used (L0315), which shaped D3035; and
 a parameter spelled as the module type it hides, `order: order`, was
 refused as naming no type, now as hiding it (D3039).
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.42 — Random draws programs use
 
@@ -4882,7 +4882,7 @@ records `refine run`'s refusal of a program argument given without `--`,
 and `SR-2164` `item.py gate --watch` declining to follow a run again
 after its watch reached its limit.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.43 — Sockets by name, with their options
 
@@ -4953,7 +4953,7 @@ none; the lowering now stores it through the result as it loads it,
 `scripts/static_check.py` compiles a `--link=libc` fixture whose program
 another fixture holds from its directory, as the harness does.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.44 — Command-line arguments parsed
 
@@ -5003,9 +5003,9 @@ plugin loader, directory listing and tree copy read their arguments
 through it, and the Benchmarks Game programs keep reading their number as
 the programs they are measured against do (D3098). A table cannot say
 that two arguments come together, which the tree copy checks by hand,
-`SR-2183`. Gate run 45993916766 and boards run 45993929218 passed on 1714f568b.
+`SR-2183`. Gate run 45993916766 and boards run 45993929218 passed on f4d94936a.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.45 — Text's everyday calls
 
@@ -5082,7 +5082,7 @@ way: `docs/library.md` named the scalar walk's `done` and `width`, renamed
 by D2030 and D2031, and a narrow integer had no append. `SR-1939`'s and
 `SR-2012`'s refusals were met again and recorded in their rows.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.46 — The complete gate belongs to a batch
 
@@ -5497,7 +5497,7 @@ under `loop` with its test first and last, `while`, a list declared
 outside and a deferred release; `negative/for-source-held-in-outer-loop`
 still refuses the release inside the body and one while a kept element
 views the list. Gate run 44525120865 (attempt 2; attempt 1's Darwin
-artifact upload failed on DNS) and boards run 44535495255 on f968ab7f3.
+artifact upload failed on DNS) and boards run 44535495255 on db3f1a3ef.
 
 ### R22.62 — regex-redux ported
 
@@ -5525,7 +5525,7 @@ the lazy DFA from where it stopped (D2834, pinned by
 s for Python's `re`; the rest is the DFA's own speed, which R22.80
 measures.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.63 — The ten programs measured
 
@@ -5845,14 +5845,14 @@ it, and assembles each into one two-platform index before the approval,
 then pushes and attests them after the release is public, tagged with the
 version alone (Q-65's default); a `rehearse` dispatch runs all of it on
 any ref and publishes nothing (D1669). Rehearsal run 44823357861 on
-bddf062e7 is the run whose push is withheld; its two predecessors found
+c0cf27628 is the run whose push is withheld; its two predecessors found
 that an untagged commit's compiler is `refine dev` and that podman could
 not push a list made from loaded archives, now assembled with skopeo. It
 also measured that GDB in the user image stops at `main` without
 `--cap-add=SYS_PTRACE`, which then only leaves the address-randomisation
 warning in place, so the README says that instead. `docs/process.md`
 writes the whole release recipe down in a section of its own, image step
-and published-image checks included. Gate run 44823246775 on bddf062e7.
+and published-image checks included. Gate run 44823246775 on c0cf27628.
 
 ### R23.20 — Nix installs the prebuilt compiler
 
@@ -5888,7 +5888,7 @@ and version, runs the first program through `nix run`, and refuses a
 packages, and `test_nix_route` holds its refusals. The release recipe's
 flake step runs it on the branch that moves the hashes and checks
 `nix run github:701-dev/Landin -- version` once that is on `main`. Gate
-run 44873069309 and boards run 44875115933 on the merged tree 9e62c8b88.
+run 44873069309 and boards run 44875115933 on the merged tree ee4d03e55.
 
 ### R23.30 — A one-line install script
 
@@ -5934,7 +5934,7 @@ release's assets, and the documented command. Met on the way and fixed:
 the links check would race the Pages deployment on the push that
 publishes the script, so `lychee.toml` leaves that one address to the
 render and the recipe. Q-65 is answered too: version tags only. Gate run
-44896732794 and boards run 44898787764 on the merged tree fcd9ada74.
+44896732794 and boards run 44898787764 on the merged tree 366a121d2.
 
 ### R23.40 — Whether a static Linux `refine` can be built
 
@@ -6031,7 +6031,7 @@ symbol, now in the README; `SR-1517`, `package.sh` refusing another
 architecture's executable first; and `SR-1515`, the static build being
 the release mode `test.sh` runs; and `package.sh` writing gzip under any
 suffix, now refused. Gate run 44944750687 and boards run 44947292024 on
-65efe1ccb, and release rehearsal 44944776550, which built and checked both
+8e552c427, and release rehearsal 44944776550, which built and checked both
 archives of each Linux architecture.
 
 ### R23 gate
@@ -6039,10 +6039,10 @@ Every route in the installing documentation and exercised by the gate or,
 where only a release can, by the release workflow; the release recipe
 written in `docs/process.md` with each route's step.
 
-Claimed after R23.50, on main `42fb0001f`, as Q-142 answered: every
+Claimed after R23.50, on main `77cedfc27`, as Q-142 answered: every
 item's completing commit passed its gate and boards dispatch. The full
 [pass](https://github.com/701-dev/Landin/actions/runs/44944750687) on
-`65efe1ccb`, which main's gate reused, exercised five of the README's six
+`8e552c427`, which main's gate reused, exercised five of the README's six
 routes: the install script through `install_check.py` in `release`,
 `arm64-release` and both `darwin-host-release` shards; the release archive
 as the packaged compiler, with `static_check.py` in `release` and

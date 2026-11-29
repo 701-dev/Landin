@@ -6,10 +6,10 @@ gathered facts the sections below cite as "appendix A" and "appendix B",
 stay in the planning record and are not kept here. It is not edited once the
 item that decides it is complete.*
 
-2026-11-16, over `origin/main` 29d4f681f. Read-only: I built nothing. The
+2026-11-16, over `origin/main` acf743491. Read-only: I built nothing. The
 sizes are the `.text` of the object files in two existing build trees,
-the debug tree at `59969d157` and the release tree at `a5838ccbc`. Both
-match `29d4f681f`'s compiler source within eight files. The facts were
+the debug tree at `783dcce83` and the release tree at `151263c8c`. Both
+match `acf743491`'s compiler source within eight files. The facts were
 gathered by two subagents as appendices A and B,
 with file and line evidence. The findings, classification and questions
 are mine, and the classification is a proposal, not a decision.

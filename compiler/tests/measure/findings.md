@@ -11,7 +11,7 @@ construct, against a hand-written equivalent, which the entry names.
 
 ## How it was measured
 
-- Compiler: `refine dev (b60b0170)`, the debug build of
+- Compiler: `refine dev (1fc5750a)`, the debug build of
   `./scripts/dev-build.sh`; emission does not depend on the build mode.
 - Host: AMD EPYC 7302 (Zen 2), NixOS, Linux 6.18, shared with other
   sessions (load average 11 to 35 during the runs). Wall times are the
@@ -23,7 +23,7 @@ construct, against a hand-written equivalent, which the entry names.
   --output DIR`, at every level `refine targets` gives, over
   `compiler/tests/measure/workloads.json`'s set for the target; the
   firmware targets also took the two firmware fixtures of branch
-  `r16-10-count` (68ae4b6d6), `runtime/firmware-fannkuch-redux` and
+  `r16-10-count` (3f55b32e8), `runtime/firmware-fannkuch-redux` and
   `runtime/firmware-mandelbrot`, through `--fixture`. "Report share" is the
   build report's `stack_loads + stack_stores` over its `instructions`.
 - Instruction classes: `python3 scripts/measure_costs.py classify IMAGE
@@ -469,7 +469,7 @@ critical sections pay nothing for the effect. Recommendation: settled as
 measurement; the allocator rule goes to the register allocation work.
 
 **x86-64's two-instruction reach of a thread instance.** Already one
-instruction: a3aafdd05 (2026-11-10) reaches an instance through one
+instruction: c7573ce05 (2026-11-10) reaches an instance through one
 `%fs`-relative operand. No x86-64 image of the set at any level or profile
 contains a `%fs:0x0` load (`objdump -d | grep -c "%fs:0x0,"`, all 84
 zero). A loop adding to a `link(thread)` `u64` 500 M times executes
