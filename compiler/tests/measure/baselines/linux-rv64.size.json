@@ -953,7 +953,7 @@
   },
   "rv64gc/speed-all/mandelbrot": {
    "sections": {
-    ".text": 60108,
+    ".text": 60060,
     ".rodata": 21839,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1101,7 +1101,7 @@
   },
   "rv64gc/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 60108,
+    ".text": 60060,
     ".rodata": 21839,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1249,7 +1249,7 @@
   },
   "rv64gc/speed-off/mandelbrot": {
    "sections": {
-    ".text": 57600,
+    ".text": 57552,
     ".rodata": 21839,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2285,7 +2285,7 @@
   },
   "rv64gc_xtheadba/speed-all/mandelbrot": {
    "sections": {
-    ".text": 60092,
+    ".text": 60044,
     ".rodata": 21839,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2433,7 +2433,7 @@
   },
   "rv64gc_xtheadba/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 60092,
+    ".text": 60044,
     ".rodata": 21839,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2581,7 +2581,7 @@
   },
   "rv64gc_xtheadba/speed-off/mandelbrot": {
    "sections": {
-    ".text": 57584,
+    ".text": 57536,
     ".rodata": 21839,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3617,7 +3617,7 @@
   },
   "rv64gc_zba/speed-all/mandelbrot": {
    "sections": {
-    ".text": 61780,
+    ".text": 61732,
     ".rodata": 22284,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3765,7 +3765,7 @@
   },
   "rv64gc_zba/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 61780,
+    ".text": 61732,
     ".rodata": 22284,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3913,7 +3913,7 @@
   },
   "rv64gc_zba/speed-off/mandelbrot": {
    "sections": {
-    ".text": 59272,
+    ".text": 59224,
     ".rodata": 22284,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4949,7 +4949,7 @@
   },
   "rv64gc_zba_xtheadba/speed-all/mandelbrot": {
    "sections": {
-    ".text": 61780,
+    ".text": 61732,
     ".rodata": 22293,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -5097,7 +5097,7 @@
   },
   "rv64gc_zba_xtheadba/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 61780,
+    ".text": 61732,
     ".rodata": 22293,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -5245,7 +5245,7 @@
   },
   "rv64gc_zba_xtheadba/speed-off/mandelbrot": {
    "sections": {
-    ".text": 59272,
+    ".text": 59224,
     ".rodata": 22293,
     ".tbss": 4,
     ".data.rel.ro": 240,

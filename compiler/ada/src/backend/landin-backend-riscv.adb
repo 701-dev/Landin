@@ -26,6 +26,7 @@ with Landin.Backend.Trap_Reports;
 with Landin.Backend.Work_Arrays;
 with Landin.Backend.Placement;
 with Landin.IR.Liveness;
+with Landin.IR.Control_Flow;
 with Landin.Types;
 
 package body Landin.Backend.RiscV is
@@ -477,6 +478,8 @@ package body Landin.Backend.RiscV is
       --  use stores it into, so its own operation's write there, at
       --  Live_From, is the slot's new contents.
       Replaces : Boolean := False;
+      --  A scalar value that sought a register and was given a home.
+      Wanted : Boolean := False;
    end record;
    package Location_Vectors is new Ada.Containers.Vectors
      (Positive, Value_Location);
@@ -490,6 +493,13 @@ package body Landin.Backend.RiscV is
       High : Natural := 0;
       From, Through : Landin.IR.Value_Id := Landin.IR.No_Value;
       Live_From, Live_Through : Natural := 0;
+      --  D3535: a slot placed over its interval that gives its register
+      --  up from position Gap_From through Gap_Through, a loop and the
+      --  block before it that use no part of it.  The block Save_In
+      --  begins by storing the register to the slot's frame cell, and
+      --  Restore_In, the loop's one way out, by loading it back.  Zero
+      --  for a slot with no gap.
+      Gap_From, Gap_Through, Save_In, Restore_In : Natural := 0;
    end record;
    package Slot_Vectors is new Ada.Containers.Vectors
      (Positive, Slot_Location);
@@ -660,9 +670,15 @@ package body Landin.Backend.RiscV is
    end Allocate;
 
    --  The slots placed in one register for their whole interval, by the
-   --  position each interval opens at.
+   --  position each interval opens at, with the last position it holds
+   --  the register through: a slot with a gap (D3535) holds it in two
+   --  pieces, before the gap and after it.
+   type Reservation is record
+      Slot : Positive;
+      Last : Natural;
+   end record;
    package Reservations is new Ada.Containers.Ordered_Maps
-     (Key_Type => Natural, Element_Type => Positive);
+     (Key_Type => Natural, Element_Type => Reservation);
 
    --  D1503: size and speed hold slots and values in the registers
    --  Offered names wherever the routine's text, emitted with every value
@@ -677,17 +693,23 @@ package body Landin.Backend.RiscV is
    --  through the last, both included.  At XLEN 32 an eight-byte value or
    --  slot keeps its home, and x9, x18, x19 and x22 are offered only to a
    --  routine whose scalar traffic pays for their saves.
-   function Allocate_Registers
+   --  One placement over Use_Of, with the gaps Gaps gives its slots
+   --  (D3535); an empty Gaps gives none.
+   function Place_Registers
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
       Facts : Landin.Targets.Target_Facts;
       Options : Landin.Optimization.Options;
-      Writes : Write_Masks) return Allocation_Plan;
+      Writes : Write_Masks;
+      Use_Of : Landin.Backend.Placement.Usage;
+      Gaps : Slot_Vectors.Vector) return Allocation_Plan;
 
-   function Allocate_Registers
+   function Place_Registers
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
       Facts : Landin.Targets.Target_Facts;
       Options : Landin.Optimization.Options;
-      Writes : Write_Masks) return Allocation_Plan
+      Writes : Write_Masks;
+      Use_Of : Landin.Backend.Placement.Usage;
+      Gaps : Slot_Vectors.Vector) return Allocation_Plan
    is
       Value_Count : constant Natural := Landin.IR.Value_Count (Of_Unit, Item);
       Slot_Count : constant Natural := Landin.IR.Slot_Count (Of_Unit, Item);
@@ -696,16 +718,8 @@ package body Landin.Backend.RiscV is
       Pairs : constant Boolean := XLEN (Facts) = 32;
       Speed : constant Boolean :=
         Options.Optimize = Landin.Optimization.Speed;
-      Use_Of : Landin.Backend.Placement.Usage
-        (Value_Count, Slot_Count, Value_Count + 1);
       Result : Allocation_Plan;
    begin
-      Landin.Backend.Placement.Measure (Of_Unit, Item, Speed, Use_Of);
-      if Use_Of.Has_Assembly or else Writes'First /= 0
-        or else Writes'Last /= Value_Count
-      then
-         return Allocate (Of_Unit, Item, Facts, Options);
-      end if;
       Result.Values := Location_Vectors.To_Vector
         (Value_Location'(others => <>),
          Ada.Containers.Count_Type (Value_Count));
@@ -853,17 +867,79 @@ package body Landin.Backend.RiscV is
                Slot : Slot_Location renames Result.Slots (Index);
                Pair : constant Boolean := Slot_Wide (Index);
 
-               --  Whether no interval placed in Number meets Span.
-               function Open_In (Number : Natural) return Boolean;
-               function Open_In (Number : Natural) return Boolean is
+               --  D3535: the gap Gaps gives this slot, if any, in the
+               --  register Gaps names, which the slot otherwise holds over
+               --  its whole interval if it can.
+               Given : constant Slot_Location :=
+                 (if Pair or else Natural (Gaps.Length) < Index
+                  then (others => <>) else Gaps (Index));
+               Gap : Slot_Location;
+
+               --  Whether no interval placed in Number meets First
+               --  through Last.
+               function Open_Over (Number, First, Last : Natural)
+                 return Boolean;
+               function Open_Over (Number, First, Last : Natural)
+                 return Boolean
+               is
                   Below : constant Reservations.Cursor :=
-                    Placed (Number).Floor (Span.Last);
+                    Placed (Number).Floor (Last);
                begin
                   return not Reservations.Has_Element (Below)
-                    or else Spans (Reservations.Element (Below)).Last
-                      < Span.First;
-               end Open_In;
+                    or else Reservations.Element (Below).Last < First;
+               end Open_Over;
+
+               --  Whether no interval placed in Number meets the pieces
+               --  of Span the slot holds a register over.
+               function Open_In (Number : Natural) return Boolean is
+                 (if Gap.Gap_From = 0
+                  then Open_Over (Number, Span.First, Span.Last)
+                  else Open_Over (Number, Span.First, Gap.Gap_From - 1)
+                    and then Open_Over
+                      (Number, Gap.Gap_Through + 1, Span.Last));
+
+               procedure Reserve (Number : Natural);
+               procedure Reserve (Number : Natural) is
+               begin
+                  if Gap.Gap_From = 0 then
+                     Placed (Number).Insert (Span.First, (Index, Span.Last));
+                  else
+                     Placed (Number).Insert
+                       (Span.First, (Index, Gap.Gap_From - 1));
+                     Placed (Number).Insert
+                       (Gap.Gap_Through + 1, (Index, Span.Last));
+                  end if;
+               end Reserve;
+
+               procedure Take (Number : Natural);
+               procedure Take (Number : Natural) is
+               begin
+                  Reserve (Number);
+                  Slot.Register := Number;
+                  Result.Held := Result.Held or Bit (Number);
+                  if Pair then
+                     Reserve (Partner (Number));
+                     Slot.High := Partner (Number);
+                     Result.Held := Result.Held or Bit (Slot.High);
+                  end if;
+                  Slot.Live_From := Span.First;
+                  Slot.Live_Through := Span.Last;
+                  Slot.Gap_From := Gap.Gap_From;
+                  Slot.Gap_Through := Gap.Gap_Through;
+                  Slot.Save_In := Gap.Save_In;
+                  Slot.Restore_In := Gap.Restore_In;
+               end Take;
             begin
+               if Given.Gap_From /= 0 then
+                  Gap := Given;
+                  if Fits (Given.Register, Span.First, Span.Last)
+                    and then Arrives (Index, Given.Register)
+                    and then Open_In (Given.Register)
+                  then
+                     Take (Given.Register);
+                  end if;
+                  Gap := (others => <>);
+               end if;
                for Number of Offered loop
                   exit when Slot.Register /= 0;
                   if Fits (Number, Span.First, Span.Last, Pair)
@@ -871,16 +947,7 @@ package body Landin.Backend.RiscV is
                     and then Open_In (Number)
                     and then (not Pair or else Open_In (Partner (Number)))
                   then
-                     Placed (Number).Insert (Span.First, Index);
-                     Slot.Register := Number;
-                     Result.Held := Result.Held or Bit (Number);
-                     if Pair then
-                        Placed (Partner (Number)).Insert (Span.First, Index);
-                        Slot.High := Partner (Number);
-                        Result.Held := Result.Held or Bit (Slot.High);
-                     end if;
-                     Slot.Live_From := Span.First;
-                     Slot.Live_Through := Span.Last;
+                     Take (Number);
                   end if;
                end loop;
                if Slot.Register /= 0
@@ -908,7 +975,7 @@ package body Landin.Backend.RiscV is
             Interval_Slots := [others => 0];
             for Number of Offered loop
                for Cursor in Placed (Number).Iterate loop
-                  Interval_Slots (Reservations.Element (Cursor)) := 1;
+                  Interval_Slots (Reservations.Element (Cursor).Slot) := 1;
                end loop;
                Upcoming (Number) := Placed (Number).First;
             end loop;
@@ -922,8 +989,8 @@ package body Landin.Backend.RiscV is
                if Reservations.Has_Element (Upcoming (Number))
                  and then Reservations.Key (Upcoming (Number)) = Position
                then
-                  Busy_Until (Number) := Spans
-                    (Reservations.Element (Upcoming (Number))).Last;
+                  Busy_Until (Number) :=
+                    Reservations.Element (Upcoming (Number)).Last;
                   Reservations.Next (Upcoming (Number));
                end if;
             end loop;
@@ -1036,7 +1103,7 @@ package body Landin.Backend.RiscV is
                          and then Reservations.Has_Element (Upcoming (Held))
                          and then Reservations.Key (Upcoming (Held))
                            = Lasts (Value)
-                         and then Reservations.Element (Upcoming (Held))
+                         and then Reservations.Element (Upcoming (Held)).Slot
                            = Slot))
                then
                   return Number;
@@ -1293,6 +1360,8 @@ package body Landin.Backend.RiscV is
                         end loop;
                      end if;
                      if Place.Register = 0 then
+                        Place.Wanted := not Place.Address_Required
+                          and then Last > Position;
                         if Free_Homes (Place.Size) /= 0 then
                            Place.Home := Free_Homes (Place.Size);
                            Free_Homes (Place.Size) := Next_Free (Place.Home);
@@ -1309,6 +1378,360 @@ package body Landin.Backend.RiscV is
          end loop;
       end;
       return Result;
+   end Place_Registers;
+
+   --  D3535: what a plan's frame traffic costs at speed, each value that
+   --  sought a register and went to the frame two instructions and each
+   --  gap's save and restore two, weighted eight times for each loop
+   --  around them, up to four, as Placement weighs a slot's uses.  A
+   --  gap's pair is weighed as if it ran in the loop it encloses, every
+   --  round: how many rounds a loop runs is not known, and a gap that
+   --  frees no more values there than it costs slots does not pay when
+   --  the loop runs few.
+   function Gap_Cost
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Plan : Allocation_Plan) return Natural;
+
+   function Gap_Cost
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Plan : Allocation_Plan) return Natural
+   is
+      Depth : constant Landin.IR.Liveness.Count_Vectors.Vector :=
+        Landin.IR.Liveness.Loop_Depths
+          (Landin.IR.Control_Flow.Make (Of_Unit, Item));
+      Total : Natural := 0;
+
+      function Weight (Block : Positive) return Natural is
+        (8 ** Natural'Min (Depth (Block), 4));
+   begin
+      for Block in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
+         for Position in 1 .. Landin.IR.Length
+           (Of_Unit, Item, Landin.IR.Block_Id (Block))
+         loop
+            if Plan.Values (Positive (Landin.IR.Nth_Value
+                 (Of_Unit, Item, Landin.IR.Block_Id (Block), Position)))
+              .Wanted
+            then
+               Total := Total + 2 * Weight (Block);
+            end if;
+         end loop;
+      end loop;
+      for Place of Plan.Slots loop
+         if Place.Register /= 0 and then Place.Gap_From /= 0 then
+            Total := Total + 2 * Weight (Place.Save_In + 1);
+         end if;
+      end loop;
+      return Total;
+   end Gap_Cost;
+
+   --  D3535: the gaps that would let the values of a loop that went to
+   --  the frame under Plan take registers that slots placed over their
+   --  intervals hold across that loop without using it there.  A gap
+   --  covers a loop's blocks, from its head through the last block that
+   --  branches back to it, and the block laid out before the head, which
+   --  stores the register to the slot's cell first: control enters these
+   --  blocks only at that block, and leaves them, besides through traps,
+   --  only for the block laid out after them, which only they reach and
+   --  which loads the register back.  A gap covers no exit of the
+   --  routine.  The loops are taken outermost first, and each needs as
+   --  many registers as the most of its values that went to the frame
+   --  are live at once, less those the gaps around it already give; the
+   --  least weighed slots give theirs.  Each slot has at most one gap.
+   --  Empty when no gap would help.
+   function Choose_Gaps
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Use_Of : Landin.Backend.Placement.Usage;
+      Plan : Allocation_Plan) return Slot_Vectors.Vector;
+
+   function Choose_Gaps
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Use_Of : Landin.Backend.Placement.Usage;
+      Plan : Allocation_Plan) return Slot_Vectors.Vector
+   is
+      use type Landin.IR.Block_Id;
+      package Control_Flow renames Landin.IR.Control_Flow;
+      Blocks : constant Natural := Landin.IR.Block_Count (Of_Unit, Item);
+      Slot_Count : constant Natural := Landin.IR.Slot_Count (Of_Unit, Item);
+      Graph : constant Control_Flow.Graph :=
+        Control_Flow.Make (Of_Unit, Item);
+      Heads : Home_Mask (1 .. Blocks);
+      First_At, Last_At : array (1 .. Blocks) of Natural :=
+        [others => 0];
+      Sequence : Landin.Backend.Placement.Counts renames
+        Use_Of.Sequence.Data.all;
+      Starts : Landin.Backend.Placement.Counts renames
+        Use_Of.Starts.Data.all;
+      Lasts : Landin.Backend.Placement.Counts renames
+        Use_Of.Lasts.Data.all;
+      Weights : Landin.Backend.Placement.Counts renames
+        Use_Of.Weights.Data.all;
+      Spans : Landin.IR.Liveness.Interval_Vectors.Vector
+        renames Use_Of.Spans;
+      Result : Slot_Vectors.Vector := Slot_Vectors.To_Vector
+        (Slot_Location'(others => <>), Ada.Containers.Count_Type (Slot_Count));
+      Chosen : Boolean := False;
+      --  How many values that went to the frame open and close at each
+      --  position, and which slots a loop loads or stores.
+      Open_Data, Close_Data : Landin.Backend.Placement.Count_Buffers.Buffer
+        (Landin.IR.Value_Count (Of_Unit, Item) + 1);
+      Opens : Landin.Backend.Placement.Counts renames Open_Data.Data.all;
+      Closes : Landin.Backend.Placement.Counts renames Close_Data.Data.all;
+      Used_Data : Landin.Backend.Placement.Mask_Buffers.Buffer (Slot_Count);
+      Used : Home_Mask renames Used_Data.Data.all;
+
+      type Region is record
+         Before, Head, Last : Positive;
+      end record;
+      package Region_Vectors is new Ada.Containers.Vectors
+        (Positive, Region);
+      function Larger (Left, Right : Region) return Boolean is
+        (Left.Last - Left.Before > Right.Last - Right.Before
+         or else (Left.Last - Left.Before = Right.Last - Right.Before
+                  and then Left.Before < Right.Before));
+      package Region_Sorting is new Region_Vectors.Generic_Sorting (Larger);
+      Regions : Region_Vectors.Vector;
+
+      function Inside (Block : Landin.IR.Block_Id; From, Through : Positive)
+        return Boolean
+        is (Block /= Landin.IR.No_Block
+            and then Positive (Block) in From .. Through);
+
+      --  Whether control enters From .. Through only at From and leaves
+      --  only for Through + 1, which only they reach, and no block there
+      --  leaves the routine.
+      function Enclosed (From, Through : Positive) return Boolean;
+      function Enclosed (From, Through : Positive) return Boolean is
+         Edge : Natural;
+      begin
+         if Through >= Blocks then
+            return False;
+         end if;
+         for Block in From .. Through + 1 loop
+            Edge := Control_Flow.First_Predecessor
+              (Graph, Landin.IR.Block_Id (Block));
+            while Edge /= 0 loop
+               if Inside (Control_Flow.Predecessor (Graph, Edge),
+                          From, Through) = (Block = From)
+               then
+                  return False;
+               end if;
+               Edge := Control_Flow.Next_Predecessor (Graph, Edge);
+            end loop;
+            if Block <= Through then
+               if Landin.IR.Op_Of
+                   (Of_Unit, Item, Landin.IR.Nth_Value
+                      (Of_Unit, Item, Landin.IR.Block_Id (Block),
+                       Landin.IR.Length
+                         (Of_Unit, Item, Landin.IR.Block_Id (Block))))
+                 in Landin.IR.Leave | Landin.IR.Fail
+               then
+                  return False;
+               end if;
+               for Which in 1 .. 2 loop
+                  declare
+                     Next : constant Landin.IR.Block_Id :=
+                       Control_Flow.Successor
+                         (Graph, Landin.IR.Block_Id (Block), Which);
+                  begin
+                     if Next /= Landin.IR.No_Block
+                       and then not Inside (Next, From, Through + 1)
+                     then
+                        return False;
+                     end if;
+                  end;
+               end loop;
+            end if;
+         end loop;
+         return True;
+      end Enclosed;
+
+      procedure Fill (Loop_Of : Region);
+      procedure Fill (Loop_Of : Region) is
+         From : constant Positive := First_At (Loop_Of.Before);
+         Through : constant Positive := Last_At (Loop_Of.Last);
+         Body_From : constant Positive := First_At (Loop_Of.Head);
+         Needed, Running : Integer := 0;
+      begin
+         Opens (Body_From .. Through + 1) := [others => 0];
+         Closes (Body_From .. Through + 1) := [others => 0];
+         Used := [others => False];
+         for Position in Body_From .. Through loop
+            declare
+               Value : constant Positive := Sequence (Position);
+            begin
+               if Plan.Values (Value).Wanted then
+                  Opens (Starts (Value)) := Opens (Starts (Value)) + 1;
+                  Closes (Lasts (Value) + 1) :=
+                    Closes (Lasts (Value) + 1) + 1;
+               end if;
+            end;
+         end loop;
+         for Position in Body_From .. Through + 1 loop
+            Running := Running + Opens (Position) - Closes (Position);
+            Needed := Integer'Max (Needed, Running);
+         end loop;
+         for Place of Result loop
+            if Place.Gap_From /= 0 and then Place.Gap_From <= From
+              and then Place.Gap_Through >= Through
+            then
+               Needed := Needed - 1;
+            end if;
+         end loop;
+         if Needed <= 0 then
+            return;
+         end if;
+         for Position in From .. Through loop
+            declare
+               Value : constant Landin.IR.Value_Id :=
+                 Landin.IR.Value_Id (Sequence (Position));
+            begin
+               if Landin.IR.Op_Of (Of_Unit, Item, Value)
+                 in Landin.IR.Load | Landin.IR.Store
+               then
+                  Used (Positive (Landin.IR.Slot_Of (Of_Unit, Item, Value)))
+                    := True;
+               end if;
+            end;
+         end loop;
+         for Count in 1 .. Needed loop
+            declare
+               Best : Natural := 0;
+            begin
+               for Slot in 1 .. Slot_Count loop
+                  declare
+                     Place : Slot_Location renames Plan.Slots (Slot);
+                  begin
+                     if Place.Register /= 0 and then Place.High = 0
+                       and then not Used (Slot)
+                       and then Result (Slot).Gap_From = 0
+                       and then Place.Live_From = Spans (Slot).First
+                       and then Place.Live_Through = Spans (Slot).Last
+                       and then Place.Live_From < From
+                       and then Place.Live_Through > Through
+                       and then not Landin.IR.Is_Address
+                         (Of_Unit, Item, Landin.IR.Slot_Id (Slot))
+                       and then (Best = 0 or else Weights (Slot)
+                                   < Weights (Best))
+                     then
+                        Best := Slot;
+                     end if;
+                  end;
+               end loop;
+               exit when Best = 0;
+               Result (Best).Register := Plan.Slots (Best).Register;
+               Result (Best).Gap_From := From;
+               Result (Best).Gap_Through := Through;
+               Result (Best).Save_In := Loop_Of.Before;
+               Result (Best).Restore_In := Loop_Of.Last + 1;
+               Chosen := True;
+            end;
+         end loop;
+      end Fill;
+   begin
+      if Blocks < 2 then
+         return Slot_Vectors.Empty_Vector;
+      end if;
+      declare
+         Tick : Natural := 0;
+      begin
+         for Block in 1 .. Blocks loop
+            First_At (Block) := Tick + 1;
+            Tick := Tick + Landin.IR.Length
+              (Of_Unit, Item, Landin.IR.Block_Id (Block));
+            Last_At (Block) := Tick;
+         end loop;
+      end;
+      Landin.Backend.Placement.Find_Loop_Heads (Of_Unit, Item, Heads);
+      for Head in 2 .. Blocks loop
+         if Heads (Head) then
+            declare
+               Last : Natural := 0;
+            begin
+               for Block in Head .. Blocks loop
+                  for Which in 1 .. 2 loop
+                     if Control_Flow.Successor
+                         (Graph, Landin.IR.Block_Id (Block), Which)
+                       = Landin.IR.Block_Id (Head)
+                     then
+                        Last := Block;
+                     end if;
+                  end loop;
+               end loop;
+               if Last /= 0 and then Enclosed (Head - 1, Last) then
+                  Regions.Append (Region'(Head - 1, Head, Last));
+               end if;
+            end;
+         end if;
+      end loop;
+      Region_Sorting.Sort (Regions);
+      for Loop_Of of Regions loop
+         Fill (Loop_Of);
+      end loop;
+      if not Chosen then
+         return Slot_Vectors.Empty_Vector;
+      end if;
+      return Result;
+   end Choose_Gaps;
+
+   --  D1503: size and speed hold slots and values in registers (see
+   --  Place_Registers).  D3535: at speed, where values of a loop went to
+   --  the frame, slots placed over intervals crossing that loop without
+   --  using it give their registers up there (Choose_Gaps), and the
+   --  routine is placed again; the second placement is kept when its
+   --  frame traffic (Gap_Cost) is less.
+   function Allocate_Registers
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Facts : Landin.Targets.Target_Facts;
+      Options : Landin.Optimization.Options;
+      Writes : Write_Masks) return Allocation_Plan;
+
+   function Allocate_Registers
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Facts : Landin.Targets.Target_Facts;
+      Options : Landin.Optimization.Options;
+      Writes : Write_Masks) return Allocation_Plan
+   is
+      Value_Count : constant Natural := Landin.IR.Value_Count (Of_Unit, Item);
+      Slot_Count : constant Natural := Landin.IR.Slot_Count (Of_Unit, Item);
+      Speed : constant Boolean :=
+        Options.Optimize = Landin.Optimization.Speed;
+      Use_Of : Landin.Backend.Placement.Usage
+        (Value_Count, Slot_Count, Value_Count + 1);
+   begin
+      Landin.Backend.Placement.Measure (Of_Unit, Item, Speed, Use_Of);
+      if Use_Of.Has_Assembly or else Writes'First /= 0
+        or else Writes'Last /= Value_Count
+      then
+         return Allocate (Of_Unit, Item, Facts, Options);
+      end if;
+      declare
+         First : constant Allocation_Plan := Place_Registers
+           (Of_Unit, Item, Facts, Options, Writes, Use_Of,
+            Slot_Vectors.Empty_Vector);
+      begin
+         if not Speed then
+            return First;
+         end if;
+         declare
+            Gaps : constant Slot_Vectors.Vector :=
+              Choose_Gaps (Of_Unit, Item, Use_Of, First);
+         begin
+            if Gaps.Is_Empty then
+               return First;
+            end if;
+            declare
+               Second : constant Allocation_Plan := Place_Registers
+                 (Of_Unit, Item, Facts, Options, Writes, Use_Of, Gaps);
+            begin
+               if Gap_Cost (Of_Unit, Item, Second)
+                 < Gap_Cost (Of_Unit, Item, First)
+               then
+                  return Second;
+               end if;
+               return First;
+            end;
+         end;
+      end;
    end Allocate_Registers;
 
    --  What Writes records less, at each position a value that Replaces
@@ -1398,10 +1821,17 @@ package body Landin.Backend.RiscV is
                 and then Value_Clear (Place.High, Place.Live_From,
                                       Place.Live_Through))
         and then (for all Place of Plan.Slots =>
-                    Slot_Clear (Place.Register, Place.Live_From,
-                                Place.Live_Through)
-                    and then Slot_Clear (Place.High, Place.Live_From,
-                                         Place.Live_Through));
+                    (if Place.Gap_From = 0 then
+                       Slot_Clear (Place.Register, Place.Live_From,
+                                   Place.Live_Through)
+                       and then Slot_Clear (Place.High, Place.Live_From,
+                                            Place.Live_Through)
+                     else
+                       Slot_Clear (Place.Register, Place.Live_From,
+                                   Place.Gap_From - 1)
+                       and then Slot_Clear (Place.Register,
+                                            Place.Gap_Through + 1,
+                                            Place.Live_Through)));
    end Holds;
 
    --  D2108: the register and the position of the first write that
@@ -1449,8 +1879,14 @@ package body Landin.Backend.RiscV is
          end if;
       end loop;
       for Place of Plan.Slots loop
-         Scan (Place.Register, Place.Live_From, Place.Live_Through, True);
-         Scan (Place.High, Place.Live_From, Place.Live_Through, True);
+         if Place.Gap_From = 0 then
+            Scan (Place.Register, Place.Live_From, Place.Live_Through, True);
+            Scan (Place.High, Place.Live_From, Place.Live_Through, True);
+         else
+            Scan (Place.Register, Place.Live_From, Place.Gap_From - 1, True);
+            Scan (Place.Register, Place.Gap_Through + 1, Place.Live_Through,
+                  True);
+         end if;
       end loop;
       Free_Masks (Into_Slots);
       Into.Kept_Homes := True;
@@ -1510,9 +1946,11 @@ package body Landin.Backend.RiscV is
            (1 .. Saves) := [others => (Word, Landin.Targets.Byte_Alignment
                                                 (Word))];
       begin
-         --  A slot held in a register has no frame cell.
+         --  A slot held in a register has no frame cell, unless it gives
+         --  the register up across a loop (D3535).
          for Index in 1 .. Natural (Plan.Slots.Length) loop
-            Slots_Data.Data (Index) := Plan.Slots (Index).Register = 0;
+            Slots_Data.Data (Index) := Plan.Slots (Index).Register = 0
+              or else Plan.Slots (Index).Gap_From /= 0;
          end loop;
          for Index in Values'Range loop
             declare
@@ -1645,10 +2083,34 @@ package body Landin.Backend.RiscV is
                        (Of_Unit, Item, Value))).Register)
                      or else Meets (Plan.Slots (Positive (Landin.IR.Slot_Of
                        (Of_Unit, Item, Value))).High))));
+
+      --  D3535: over its gap the register holds other locations, and
+      --  the slot is described nowhere.
+      procedure Clear_Gap;
+      procedure Clear_Gap is
+         Position : Natural := 0;
+      begin
+         if Place.Gap_From = 0 then
+            return;
+         end if;
+         for Block in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
+            for Index in 1 .. Landin.IR.Length
+              (Of_Unit, Item, Landin.IR.Block_Id (Block))
+            loop
+               Position := Position + 1;
+               if Position in Place.Gap_From .. Place.Gap_Through then
+                  Live (Positive (Landin.IR.Nth_Value
+                    (Of_Unit, Item, Landin.IR.Block_Id (Block), Index))) :=
+                    False;
+               end if;
+            end loop;
+         end loop;
+      end Clear_Gap;
    begin
       if Place.From = Landin.IR.No_Value
         and then Place.Through = Landin.IR.No_Value
       then
+         Clear_Gap;
          return;
       end if;
       for Block in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
@@ -1681,6 +2143,7 @@ package body Landin.Backend.RiscV is
             end;
          end loop;
       end loop;
+      Clear_Gap;
    end Narrow;
 
    type Debug_Plan_Access is access all Allocation_Plan;
@@ -7701,6 +8164,63 @@ package body Landin.Backend.RiscV is
          for Block in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
             Put (Label (Item, Landin.IR.Block_Id (Block)) & ":");
             Current_Block := Block;
+            --  D3535: a slot whose gap this block leaves for loads its
+            --  register back, a write of its own register that the record
+            --  leaves out, and one whose gap this block opens stores it.
+            for Index in 1 .. Natural (Plan.Slots.Length) loop
+               declare
+                  Place : Slot_Location renames Plan.Slots (Index);
+                  Slot : constant Landin.IR.Slot_Id :=
+                    Landin.IR.Slot_Id (Index);
+               begin
+                  if Place.Register /= 0 and then Place.Restore_In = Block then
+                     declare
+                        Offset : constant Landin.Targets.Byte_Count :=
+                          Slot_Offset (Layout, Slot);
+                        Size : constant Held_Size := Size_Of
+                          (Landin.IR.Type_Of (Of_Unit, Item, Slot), Facts);
+                     begin
+                        Intended := True;
+                        if Offset <= 2032 then
+                           Frame_Memory
+                             (False, Size, "x" & Image (Place.Register),
+                              Offset);
+                        else
+                           Frame_Address (Offset, "x5");
+                           Memory (False, Size, "x" & Image (Place.Register),
+                                   "x5");
+                        end if;
+                        Intended := False;
+                     end;
+                  end if;
+               end;
+            end loop;
+            for Index in 1 .. Natural (Plan.Slots.Length) loop
+               declare
+                  Place : Slot_Location renames Plan.Slots (Index);
+                  Slot : constant Landin.IR.Slot_Id :=
+                    Landin.IR.Slot_Id (Index);
+               begin
+                  if Place.Register /= 0 and then Place.Save_In = Block then
+                     declare
+                        Offset : constant Landin.Targets.Byte_Count :=
+                          Slot_Offset (Layout, Slot);
+                        Size : constant Held_Size := Size_Of
+                          (Landin.IR.Type_Of (Of_Unit, Item, Slot), Facts);
+                     begin
+                        if Offset <= 2032 then
+                           Frame_Memory (True, Size,
+                                         "x" & Image (Place.Register),
+                                         Offset);
+                        else
+                           Frame_Address (Offset, "x5");
+                           Memory (True, Size, "x" & Image (Place.Register),
+                                   "x5");
+                        end if;
+                     end;
+                  end if;
+               end;
+            end loop;
             for Position in 1 .. Landin.IR.Length (Of_Unit, Item,
               Landin.IR.Block_Id (Block)) loop
                Current_Value := Landin.IR.Nth_Value (Of_Unit, Item,

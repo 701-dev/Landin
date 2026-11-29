@@ -29839,6 +29839,52 @@ one register.
 ABI/stored values are made in slot registers` and
 `compiler/tests/measure/baselines/`.
 
+### D3535 — A RISC-V slot gives its register up across a loop that does not use it
+
+**The tour said** nothing. D1503 places each eligible slot in a register
+over its whole interval before values take what is left. Since D3216
+copies `in_set`'s loop into mandelbrot's `pack_row`, the outer loops'
+slots held x19 to x25 across the copied loop, which reads none of them,
+and the copy's temporaries went to the frame: each round ran 61
+instructions where `in_set`'s own loop ran 43, and RV64 mandelbrot at
+`speed` 34% more instructions than before.
+
+**Chosen:** at `speed`, when values in a loop went to the frame, a slot
+held over its interval may give its register up across that loop: from
+the block laid out before the loop's head, which begins by storing the
+register to the slot's frame cell, through the last block that branches
+back to the head, after which the next block begins by loading it back.
+Control must enter those blocks only at the first and leave them only for
+the next block, which only they reach (a trap may leave them too), no
+block there may leave the routine, and nothing there may load or store
+the slot. Loops are taken outermost first, and each takes as many gaps
+as the most of its frame values live at once, less those of the gaps
+around it, from the least weighed slots, at most one gap a slot. The
+routine is then placed again, the slot keeping the register it gave up
+and holding it in two pieces around the gap, and the second placement
+is kept only when its frame traffic is less: two instructions for each
+value that went to the frame, and two for each gap as if both ran every
+round of the loop it encloses, each weighted eight times for each loop
+around it, up to four, as D1503's weights are. The reload is a write of
+the slot's own register, which D1503's record leaves out; over the gap
+the debugging information describes the slot nowhere. Against D3216's
+compiler, RV64 mandelbrot at `speed` runs 45,621,561 instructions at
+rv64gc with specialization off, down from 63,078,093 and below the
+46,972,891 of before D3216, in all twelve RV64 `speed` configurations
+alike, and its `.text` is 48 bytes smaller; every other RV64 instruction
+count and size, and every RV32 size, is unchanged.
+
+**The alternatives:** weighing a gap's save and reload at the blocks they
+run in, which let n-body's `energy` give up its loop bound across a
+`for j in i + 1..<body_count` loop that runs ten rounds in all, and so
+ran 16 more instructions; holding `f64` in the float registers rv64gc
+has, larger work that would also take the integer file's pressure away,
+not needed once the gap freed them; and a gap at every slot a loop does
+not use, which pays the saves where no value needed the register.
+
+**Pinned by** `backend/RISC-V slots give registers up across loops`, the
+RV64 lane and `compiler/tests/measure/baselines/`.
+
 ### D2308 — Thumb-2 and RV32 start a loop's head on a word where nothing falls into it
 
 **The tour said** nothing. The RP2350's Cortex-M33 and Hazard3 fetch from

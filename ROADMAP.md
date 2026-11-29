@@ -1646,7 +1646,7 @@ figures the batch recorded.
 
 ### R16.48 — A slot gives up its register across a loop that does not use it
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 Since R16.47, RV64 mandelbrot runs 34% more instructions at speed, the
@@ -1664,6 +1664,18 @@ can have it. This is the first of the continuous items taken next.
 Exit evidence: RV64 mandelbrot at speed at or below 47.0M instructions
 with D3216's copy kept; no other recorded instruction count, size or
 cycle figure above its base's.
+
+Done: at `speed` a RISC-V slot held over its interval gives its register
+up across a loop whose values went to the frame and which uses no part of
+it, stored at the block before the loop and loaded back at the one way
+out, when placing the routine again that way costs less frame traffic
+(D3535). RV64 mandelbrot at `speed` runs 45,621,561 instructions at
+rv64gc speed-off, from 63,078,093, in all twelve `speed`
+configurations, its `.text` 48 bytes smaller; D3216's copy is kept, and
+no other RV64 instruction count or size, nor any RV32 size, moved. A
+first cost model, which weighed a gap's save and reload where they run,
+cost n-body 16 instructions through `energy`'s short inner loop; a gap
+is now weighed as if it ran every round of its loop.
 
 ### R16.49 — `f64` values in rv64gc's float registers
 
