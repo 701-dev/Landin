@@ -3055,10 +3055,25 @@
       "profile_limit": "selected-image",
       "reason": "It reads EUC-KR's decoding index and its encoder's order: the image is 91,892 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 59,124, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
-    "runtime/encoding-gb18030": {
+    "runtime/encoding-gb18030-1": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "It reads gb18030's decoding index and its encoder's order: the image is 112,608 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 79,840, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "It reads gb18030's decoding index and its encoder's order: the image is 109,364 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 76,596, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/encoding-gb18030-2": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It reads gb18030's decoding index and its encoder's order: the image is 106,816 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 74,048, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/encoding-gb18030-3": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It reads gb18030's decoding index and its encoder's order: the image is 107,792 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 75,024, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/encoding-gb18030-4": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "It reads gb18030's decoding index and its encoder's order: the image is 107,788 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 75,020, and larger at none/off, so no profile executes it there (D3236). The M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/encoding-iso-2022-jp": {
       "mode": "execute",

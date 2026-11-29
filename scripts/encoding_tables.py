@@ -891,22 +891,33 @@ def scalar_part(scheme, firmware=4099):
                 make, loop)
 
 
-def quad_part():
+def quad_part(half=None):
+    """Every four-byte gb18030 sequence, or with HALF 1 or 2 those whose
+    first byte is in that half of 0x81 to 0xFE."""
+    total = 126 * 10 * 126 * 10
+    count = total if half is None else total // 2
+    base = 0 if half in (None, 1) else total // 2
+
     def make(at):
+        at += base
         fourth, at = at % 10, at // 10
         third, at = at % 126, at // 126
         second, first = at % 10, at // 10
         return bytes((first + 0x81, second + 0x30, third + 0x81,
                       fourth + 0x30))
-    loop = [
-        "        input: [4]u8 = [u8(at / 12600 + 0x81),"
-        " u8(at / 1260 % 10 + 0x30),",
-        "                        u8(at / 10 % 126 + 0x81),"
-        " u8(at % 10 + 0x30)]",
+    sequence = "at" if base == 0 else "q"
+    loop = [] if base == 0 else ["        q: u32 = at + %d" % base]
+    loop += [
+        "        input: [4]u8 = [u8(%s / 12600 + 0x81),"
+        " u8(%s / 1260 %% 10 + 0x30)," % (sequence, sequence),
+        "                        u8(%s / 10 %% 126 + 0x81),"
+        " u8(%s %% 10 + 0x30)]" % (sequence, sequence),
         "        decoded(chinese.gb18030, input[0..<4], state)",
     ]
-    return Part("every four-byte sequence", "decode", "gb18030",
-                126 * 10 * 126 * 10, 1, 2003, make, loop)
+    title = {None: "every four-byte sequence",
+             1: "every four-byte sequence from 0x81 to 0xBF",
+             2: "every four-byte sequence from 0xC0 to 0xFE"}[half]
+    return Part(title, "decode", "gb18030", count, 1, 2003, make, loop)
 
 
 def javascript_string(text):
@@ -1108,7 +1119,9 @@ ALL_TARGETS = HOSTED_TARGETS + ", cortex-m0"
 #  The fixtures whose images Cortex-M0's 32 KiB cannot hold; the corpus
 #  records their limit and the lanes with room run them (D3236).
 OUTSIZED = ("encoding-big5", "encoding-euc-jp", "encoding-euc-kr",
-            "encoding-gb18030", "encoding-iso-2022-jp", "encoding-shift-jis")
+            "encoding-gb18030-1", "encoding-gb18030-2", "encoding-gb18030-3",
+            "encoding-gb18030-4", "encoding-iso-2022-jp",
+            "encoding-shift-jis")
 
 
 def fixture_specs(standard):
@@ -1149,23 +1162,35 @@ def fixture_specs(standard):
          " u8(at / 256 % 10 + 0x30),",
          "                        u8(at % 256)]",
          "        decoded(chinese.gb18030, input[0..<3], state)"])
-    specs.append(dict(
-        name="encoding-gb18030",
-        summary="core/encoding's gb18030 and GBK give every two-byte input, every"
-        " four-byte sequence and every scalar the Encoding Standard's"
-        " results, by digest, and the web-platform-tests' gb18030 decoder"
-        " cases their text; firmware walks every Nth",
-        description=[
-         "Every two-byte input and every four-byte sequence decodes alone,",
-         "every scalar encodes alone in gb18030 and in GBK, as",
-         "scripts/encoding_oracle.py computes the standard's algorithms to",
-         "give them, and each case of the web-platform-tests'",
-         "gb18030-decoder.any.js decodes to its text."],
-        imports=["core/encoding", "core/encoding/chinese", "core/text"],
-        parts=[pair_part("gb18030"), gb_triples, quad_part(),
-               scalar_part("gb18030"), scalar_part("GBK")],
-        vectors=wpt_vectors(standard, "wpt-gb18030-decoder.any.js"),
-        vector_scheme="gb18030"))
+    gb_parts = ([pair_part("gb18030"), gb_triples, quad_part(1)],
+                [quad_part(2)], [scalar_part("gb18030")], [scalar_part("GBK")])
+    for number, parts in enumerate(gb_parts, 1):
+        first = number == 1
+        specs.append(dict(
+            name="encoding-gb18030-%d" % number,
+            summary="core/encoding's gb18030 and GBK give every two-byte input,"
+            " every four-byte sequence and every scalar the Encoding"
+            " Standard's results, by digest, and the web-platform-tests'"
+            " gb18030 decoder cases their text, part %d of %d: %s%s;"
+            " firmware walks every Nth"
+            % (number, len(gb_parts),
+               ", ".join(part.title for part in parts)
+               .replace("every scalar", "every scalar in "
+                        + parts[0].scheme),
+               ", and the decoder cases" if first else ""),
+            description=[
+             "Every two-byte input and every four-byte sequence decodes alone,",
+             "every scalar encodes alone in gb18030 and in GBK, as",
+             "scripts/encoding_oracle.py computes the standard's algorithms to",
+             "give them, and each case of the web-platform-tests'",
+             "gb18030-decoder.any.js decodes to its text.  This is part %d of"
+             % number,
+             "%d of them." % len(gb_parts)],
+            imports=["core/encoding", "core/encoding/chinese", "core/text"],
+            parts=parts,
+            vectors=(wpt_vectors(standard, "wpt-gb18030-decoder.any.js")
+                     if first else ()),
+            vector_scheme="gb18030"))
     states = (("", "ASCII"), (b"\x1b(J", "Roman"), (b"\x1b(I", "katakana"),
               (b"\x1b$B", "JIS X 0208"), (b"\x1b$@", "JIS X 0208 by $@"))
     iso_parts = []

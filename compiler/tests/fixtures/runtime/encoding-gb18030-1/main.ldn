@@ -5,7 +5,8 @@
 --  every scalar encodes alone in gb18030 and in GBK, as
 --  scripts/encoding_oracle.py computes the standard's algorithms to
 --  give them, and each case of the web-platform-tests'
---  gb18030-decoder.any.js decodes to its text.
+--  gb18030-decoder.any.js decodes to its text.  This is part 1 of
+--  4 of them.
 
 import core/encoding
 import core/encoding/chinese
@@ -19,22 +20,14 @@ fixed if compiler.os == freestanding then
     stride_2: u32 = 401
     expected_2: u32 = 0xb6e654ed
     stride_3: u32 = 2003
-    expected_3: u32 = 0xa07eaa1a
-    stride_4: u32 = 4099
-    expected_4: u32 = 0x7347f8df
-    stride_5: u32 = 4099
-    expected_5: u32 = 0x3db1d691
+    expected_3: u32 = 0xcda33126
 else
     stride_1: u32 = 1
     expected_1: u32 = 0x55c0b082
     stride_2: u32 = 1
     expected_2: u32 = 0x81abd475
     stride_3: u32 = 1
-    expected_3: u32 = 0x9268c0ca
-    stride_4: u32 = 1
-    expected_4: u32 = 0x6a25583e
-    stride_5: u32 = 1
-    expected_5: u32 = 0xb973cc3c
+    expected_3: u32 = 0xd206946a
 end if
 
 --  The web-platform-tests' cases: each input and the text it
@@ -137,10 +130,10 @@ public main: () -> (code: i32) =
     end while
     return when state <> expected_2
     code = 3
-    --  Every four-byte sequence.
+    --  Every four-byte sequence from 0x81 to 0xBF.
     state = 0x811c9dc5
     at = 0
-    while at < 1587600 do
+    while at < 793800 do
         input: [4]u8 = [u8(at / 12600 + 0x81), u8(at / 1260 % 10 + 0x30),
                         u8(at / 10 % 126 + 0x81), u8(at % 10 + 0x30)]
         decoded(chinese.gb18030, input[0..<4], state)
@@ -148,28 +141,6 @@ public main: () -> (code: i32) =
     end while
     return when state <> expected_3
     code = 4
-    --  Every scalar.
-    state = 0x811c9dc5
-    at = 0
-    while at < 1114112 do
-        if at < 0xd800 or at > 0xdfff then
-            encoded(chinese.gb18030, at, state)
-        end if
-        at += stride_4
-    end while
-    return when state <> expected_4
-    code = 5
-    --  Every scalar.
-    state = 0x811c9dc5
-    at = 0
-    while at < 1114112 do
-        if at < 0xd800 or at > 0xdfff then
-            encoded(chinese.gbk, at, state)
-        end if
-        at += stride_5
-    end while
-    return when state <> expected_5
-    code = 6
     --  The web-platform-tests' cases.
     mut case: usize = 0
     while case < lenof vector_inputs do
