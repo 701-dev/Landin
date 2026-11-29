@@ -1,8 +1,8 @@
 {
  "fixtures": {
-  "math-bessel-j-f64": {
+  "special-bessel": {
    "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
-   "summary": "core/math's bessel_j is within 48 floats of the correctly rounded value at f64, or within 48 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
+   "summary": "core/special's bessel_j, bessel_y, bessel_i and bessel_k are within 48, 56, 24 and 48 floats of the correctly rounded value at f64 and one at f32, or within that many units in the last place of their envelope where the error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "bessel_j",
@@ -155,14 +155,9 @@
        "8"
       ]
      ],
-     "envelope": true
-    }
-   ]
-  },
-  "math-bessel-j-f32": {
-   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
-   "summary": "core/math's bessel_j is within 1 floats of the correctly rounded value at f32, or within 1 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "envelope": true,
+     "seed": 1
+    },
     {
      "fn": "bessel_j",
      "width": 32,
@@ -318,14 +313,9 @@
        "1e-3"
       ]
      ],
-     "envelope": true
-    }
-   ]
-  },
-  "math-bessel-y-f64": {
-   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
-   "summary": "core/math's bessel_y is within 56 floats of the correctly rounded value at f64, or within 56 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "envelope": true,
+     "seed": 1
+    },
     {
      "fn": "bessel_y",
      "width": 64,
@@ -473,14 +463,9 @@
        "0x1p-1074"
       ]
      ],
-     "envelope": true
-    }
-   ]
-  },
-  "math-bessel-y-f32": {
-   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
-   "summary": "core/math's bessel_y is within 1 floats of the correctly rounded value at f32, or within 1 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "envelope": true,
+     "seed": 1
+    },
     {
      "fn": "bessel_y",
      "width": 32,
@@ -628,14 +613,9 @@
        "1e-3"
       ]
      ],
-     "envelope": true
-    }
-   ]
-  },
-  "math-bessel-i-f64": {
-   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
-   "summary": "core/math's bessel_i is within 24 floats of the correctly rounded value at f64, or within 24 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "envelope": true,
+     "seed": 1
+    },
     {
      "fn": "bessel_i",
      "width": 64,
@@ -783,14 +763,9 @@
        "8"
       ]
      ],
-     "envelope": true
-    }
-   ]
-  },
-  "math-bessel-i-f32": {
-   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
-   "summary": "core/math's bessel_i is within 1 floats of the correctly rounded value at f32, or within 1 units in the last place of its envelope where its error is measured against one, for each table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "envelope": true,
+     "seed": 1
+    },
     {
      "fn": "bessel_i",
      "width": 32,
@@ -946,14 +921,9 @@
        "1e-3"
       ]
      ],
-     "envelope": true
-    }
-   ]
-  },
-  "math-bessel-k-f64": {
-   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
-   "summary": "core/math's bessel_k is within 48 floats of the correctly rounded value at f64, for the table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     "envelope": true,
+     "seed": 1
+    },
     {
      "fn": "bessel_k",
      "width": 64,
@@ -1092,14 +1062,9 @@
        "0.5",
        "0x1p-1074"
       ]
-     ]
-    }
-   ]
-  },
-  "math-bessel-k-f32": {
-   "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
-   "summary": "core/math's bessel_k is within 1 floats of the correctly rounded value at f32, for the table's specials, random inputs and hardest-to-round inputs",
-   "tables": [
+     ],
+     "seed": 1
+    },
     {
      "fn": "bessel_k",
      "width": 32,
@@ -1242,7 +1207,8 @@
        "20",
        "1e-3"
       ]
-     ]
+     ],
+     "seed": 1
     }
    ]
   }

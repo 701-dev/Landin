@@ -1,7 +1,7 @@
 {
  "fixtures": {
-  "math-digamma": {
-   "summary": "core/math's digamma is within five floats of MPFR's correctly rounded result at f64 and one at f32, measured below zero against the larger term of its reflection, for each table's specials, random inputs and hardest-to-round inputs",
+  "special-digamma": {
+   "summary": "core/special's digamma is within five floats of MPFR's correctly rounded result at f64 and one at f32, measured below zero against the larger term of its reflection, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "digamma",
@@ -42,7 +42,8 @@
       "-0x1.fffffffffffffp51",
       "-0.25",
       "-0.75"
-     ]
+     ],
+     "seed": 1
     },
     {
      "fn": "digamma",
@@ -81,7 +82,8 @@
       "-0x1.fffffep22",
       "-0.25",
       "-0.75"
-     ]
+     ],
+     "seed": 2
     }
    ]
   }

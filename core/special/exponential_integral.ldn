@@ -1,0 +1,182 @@
+--  The exponential integral Ei: Boost.Math's expint_i_imp for 53 bits and,
+--  below zero, its expint_1_rational for E1, Ei(x) = -E1(-x), from
+--  boost/math/special_functions/expint.hpp, under the Boost Software
+--  License in core/special/LICENSE.boost:
+--
+--      Copyright John Maddock 2007.
+--      Copyright Matt Borland 2024.
+--      Use, modification and distribution are subject to the
+--      Boost Software License, Version 1.0. (See accompanying file
+--      LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
+--
+--  On (0, 6], Ei(x) = (x - r) R(x/3 - 1) + log(x/r), r Ei's zero in two
+--  parts, so that the difference is exact near it, and R's polynomials
+--  re-expanded about 3/4 above x = 3.75, where Boost's form cancels to a
+--  condition of 11 at x = 6 and this one's stays below 3, with log1p(t/r) for
+--  t = x - r within 0.1 of it and log(x) - log(r) where x/r would be
+--  subnormal; on (6, 10], (10, 20] and (20, 40], (Y + R(t)) e^x/x + x
+--  for t a linear map of x onto about [-1, 1], formed as an exact
+--  difference divided once; beyond, (Y + R(1/x)) e^x/x
+--  + x with e^x as e^(x-40) e^40 so that it overflows only with the
+--  result.  E1(x) is R(x) + x - log(x) - Y up to 1, x - Y first, and (1 + R(1/x))
+--  e^-x/x beyond, 0 where that underflows.
+import core/math
+
+ei_root1: f64 = 0x1.7d72952b4b5fcp-2
+ei_root2: f64 = 0x1.e4c986021c6f2p-57
+ei_root: f64 = 0x1.7d72952b4b5fcp-2
+ei_log_root: f64 = -0x1.f999621f6441dp-1
+ei_exp40: f64 = 0x1.a220d397972ebp57
+ei_y1: f64 = 0x1.28b34p0
+ei_y2: f64 = 0x1.1643ep0
+ei_y3: f64 = 0x1.0a148p0
+ei_y4: f64 = 0x1.03584p0
+e1_y0: f64 = 0x1.53d52p-1
+
+e1_p0: [6]f64 = [
+    0x1.626281c824f39p-4, 0x1.06e479376b21ep-5, -0x1.f5f0cf98d268ap-3, -0x1.2d7dd96393d67p-5,
+    -0x1.059920a99e69cp-8, -0x1.d3b294b9e340ap-14]
+
+e1_q0: [6]f64 = [
+    0x1.0p0, 0x1.7bd0d8e66a2b8p-2, 0x1.d110bd31195f9p-5, 0x1.181107a935b0ap-8,
+    0x1.12d4e137e58abp-13, -0x1.1bcbbf2724724p-21]
+
+e1_p1: [11]f64 = [
+    -0x1.1dbbfc3fe6645p-63, -0x1.ffffffffffff5p-1, -0x1.5a7269ea7d0d5p5, -0x1.6a4a6e0732425p9,
+    -0x1.79ed333f04c39p12, -0x1.a8ba807517be8p14, -0x1.042643e669331p16, -0x1.5101282227b27p16,
+    -0x1.ac78eaddb1a34p15, -0x1.ccfbeaa83117fp13, -0x1.285d42d10260dp10]
+
+e1_q1: [12]f64 = [
+    0x1.0p0, 0x1.6a7269ea7cfedp5, 0x1.9498bb4483722p9, 0x1.cf96051900837p12,
+    0x1.29e31e70080abp15, 0x1.b9a10f066996cp16, 0x1.7734061dfd7d2p17, 0x1.6034bfcaeeaa2p17,
+    0x1.52c25720f6a99p16, 0x1.205da65f86485p14, 0x1.334d4d47cb3cfp10, -0x1.8d904407d54efp-1]
+
+ei_p0: [10]f64 = [
+    0x1.7e4e8d89143cfp1, 0x1.6ce5577302d59p-2, 0x1.8fc9bf0659e64p-1, 0x1.d5b12e6606aafp-4,
+    0x1.9923103cc9c47p-5, 0x1.dbf044c78e474p-8, 0x1.2eb822177b5a6p-10, 0x1.e84c82fa2e5b6p-14,
+    0x1.0bdd22bac166dp-17, 0x1.2a2f241d01352p-22]
+
+ei_q0: [8]f64 = [
+    0x1.0p0, -0x1.2bc05f65d897ep0, 0x1.3e8a96ba1d216p-1, -0x1.8f9856bfa31f8p-3,
+    0x1.40bc6a2b0aa51p-5, -0x1.4ad369b98a053p-8, 0x1.97ee856c6b83dp-12, -0x1.d2508ba450f34p-17]
+
+--  ei_p0 and ei_q0 re-expanded about t = 3/4, where they are better
+--  conditioned for t above 1/4.
+ei_p0_shifted: [10]f64 = [
+    0x1.e13330e9f9aafp1, 0x1.d194776506c97p0, 0x1.3e8040bcedcb4p0, 0x1.44171fc058557p-2,
+    0x1.6bd33c3e5c394p-4, 0x1.cbdab6c3358cap-7, 0x1.f27b6140899a3p-10, 0x1.64644bd0c5607p-13,
+    0x1.4ac31458dfa8p-17, 0x1.2a2f241d01352p-22]
+
+ei_q0_shifted: [8]f64 = [
+    0x1.9a57c0343a426p-2, -0x1.0441ad98f31b7p-1, 0x1.2edc76a7b7e04p-2, -0x1.a593d57401677p-4,
+    0x1.7dbda5a5724a8p-6, -0x1.c5b4ffd79c8c7p-9, 0x1.4b6d4e83763bep-12, -0x1.d2508ba450f34p-17]
+
+ei_p1: [8]f64 = [
+    0x1.6d3acfc03869dp-10, -0x1.1ea7cc8c830adp-5, -0x1.b0b1b09dd1778p-6, -0x1.f2e031fa77969p-8,
+    -0x1.4465f2858a7c4p-9, -0x1.8918ac1dde7d3p-12, -0x1.d0cd1ef1b1e46p-15, -0x1.0a140f35e30adp-18]
+
+ei_q1: [8]f64 = [
+    0x1.0p0, 0x1.7d3f8ff28af71p-1, 0x1.50f56445d8906p-2, 0x1.9a20791abc76ep-4,
+    0x1.6ec1f4bf8e46ep-6, 0x1.ded9d006e7ffbp-9, 0x1.a600c3a4c2c6dp-12, 0x1.ba54a776acfadp-16]
+
+ei_p2: [9]f64 = [
+    -0x1.24e905150debap-7, -0x1.8cfd9b674fbc9p-5, -0x1.0b6422ed798b6p-4, -0x1.87f1ba7796247p-5,
+    -0x1.72601bce50fb3p-6, -0x1.d8413a8a159f7p-8, -0x1.98cade80f6955p-10, -0x1.b7e0af9aeade2p-13,
+    -0x1.d13d554cd55ebp-17]
+
+ei_q2: [9]f64 = [
+    0x1.0p0, 0x1.f85d338e77cedp0, 0x1.dcc14eec2276cp0, 0x1.189465d6f9dbdp0,
+    0x1.c167ffa5ef151p-2, 0x1.f5ea1ff60f6c1p-4, 0x1.7e7f953aad6f1p-6, 0x1.6c9a9f200c86p-9,
+    0x1.4dc328169731bp-13]
+
+ei_p3: [9]f64 = [
+    -0x1.d2d53154ccd45p-9, -0x1.78b7c4284beb3p-6, -0x1.707ce80eb279bp-5, -0x1.73b83d616ca6p-5,
+    -0x1.bdba6437729f6p-6, -0x1.45d8931b305b3p-7, -0x1.10186805eb8aap-9, -0x1.9306cd80c35bfp-13,
+    -0x1.f1b0d7c593a09p-34]
+
+ei_q3: [8]f64 = [
+    0x1.0p0, 0x1.6bf940b03591ep1, 0x1.d4799a33291eep1, 0x1.601cfced53f82p1,
+    0x1.4c6c1876d7105p0, 0x1.88690a6bff678p-2, 0x1.0ab7a59906bf3p-4, 0x1.3fdcbd2922b1cp-8]
+
+ei_p4: [6]f64 = [
+    -0x1.ac2p-7, 0x1.85ba7d286d60bp-3, 0x1.7af22f88c3af2p6, -0x1.3a8b4db74221cp11,
+    0x1.27d0570aa19b5p14, -0x1.2e5e494926147p15]
+
+ei_q4: [7]f64 = [
+    0x1.0p0, 0x1.efc97097c0bd3p5, -0x1.2651fcd4e4b18p11, 0x1.5ce49573a6dfep14,
+    -0x1.11ee3ec185623p16, 0x1.aba4910ea2702p15, 0x1.03494dbfd7774p13]
+
+ei_ratio: (p: []f64, q: []f64, t: f64) -> (result: f64) =
+    result = polynomial_ascending_f64(p, t) / polynomial_ascending_f64(q, t)
+end ei_ratio
+
+--  E1(z) for z > 0.
+exponential_integral_e1: (z: f64) -> (result: f64) =
+    if z <= 1.0 then
+        --  z - Y is exact from 1/3 up, where it cancels most.
+        result = ((z - e1_y0) - math.log(z)) + ei_ratio(e1_p0, e1_q0, z)
+        return
+    end if
+    if z > 745.2 then
+        result = 0.0
+        return
+    end if
+    recip := 1.0 / z
+    result = (1.0 + ei_ratio(e1_p1, e1_q1, recip)) * (math.exp(-z) * recip)
+end exponential_integral_e1
+
+--  -infinity at zero, NaN at NaN, +infinity at +infinity and -0 at
+--  -infinity.
+exponential_integral_f64: (x: f64) -> (result: f64) =
+    if x == 0.0 then
+        result = -f64.infinity
+        return
+    end if
+    if x < 0.0 then
+        result = -exponential_integral_e1(-x)
+        return
+    end if
+    if not (x < f64.infinity) then
+        result = x + x
+        return
+    end if
+    if x <= 6.0 then
+        t := x - ei_root1 - ei_root2
+        --  Each argument is a difference exact where it is large, divided
+        --  once, as Boost's x/3 - 1 is not.
+        mut r: f64 = 0.0
+        if x < 3.75 then
+            r = ei_ratio(ei_p0, ei_q0, (x - 3.0) / 3.0)
+        else
+            r = ei_ratio(ei_p0_shifted, ei_q0_shifted, (x - 5.25) / 3.0)
+        end if
+        mut l: f64 = 0.0
+        if math.abs(t) < 0.1 then
+            l = math.log1p(t / ei_root)
+        elsif x < 0x1.0p-1000 then
+            l = math.log(x) - ei_log_root
+        else
+            l = math.log(x / ei_root)
+        end if
+        result = r * t + l
+        return
+    end if
+    if x <= 10.0 then
+        result = (ei_y1 + ei_ratio(ei_p1, ei_q1, x / 2.0 - 4.0)) * (math.exp(x) / x) + x
+        return
+    end if
+    if x <= 20.0 then
+        result = (ei_y2 + ei_ratio(ei_p2, ei_q2, (x - 15.0) / 5.0)) * (math.exp(x) / x) + x
+        return
+    end if
+    if x <= 40.0 then
+        result = (ei_y3 + ei_ratio(ei_p3, ei_q3, (x - 30.0) / 10.0)) * (math.exp(x) / x) + x
+        return
+    end if
+    s := ei_y4 + ei_ratio(ei_p4, ei_q4, 1.0 / x)
+    if x < 41.0 then
+        result = s * (math.exp(x) / x) + x
+        return
+    end if
+    result = s * (math.exp(x - 40.0) / x) * ei_exp40 + x
+end exponential_integral_f64

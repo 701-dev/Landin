@@ -1,7 +1,7 @@
 {
  "fixtures": {
-  "math-inverse-erf": {
-   "summary": "core/math's inverse_erf is within three floats of MPFR's correctly rounded result at f64 and one at f32, for each table's specials, random inputs and hardest-to-round inputs",
+  "special-inverse-erf": {
+   "summary": "core/special's inverse_erf is within three floats of Arb's correctly rounded result at f64 and one at f32, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "inverse_erf",
@@ -35,7 +35,8 @@
       "-2",
       "0.75",
       "0x1.7ffffffffffffp-1"
-     ]
+     ],
+     "seed": 1
     },
     {
      "fn": "inverse_erf",
@@ -68,12 +69,13 @@
       "0x1.000002p0",
       "-2",
       "0.75"
-     ]
+     ],
+     "seed": 2
     }
    ]
   },
-  "math-inverse-erfc": {
-   "summary": "core/math's inverse_erfc is within three floats of MPFR's correctly rounded result at f64 and one at f32, for each table's specials, random inputs and hardest-to-round inputs",
+  "special-inverse-erfc": {
+   "summary": "core/special's inverse_erfc is within three floats of Arb's correctly rounded result at f64 and one at f32, for each table's specials, random inputs and hardest-to-round inputs",
    "tables": [
     {
      "fn": "inverse_erfc",
@@ -107,7 +109,8 @@
       "0x1.0000000000001p0",
       "0x1.fffffffffffffp-1",
       "1e-300"
-     ]
+     ],
+     "seed": 1
     },
     {
      "fn": "inverse_erfc",
@@ -141,7 +144,8 @@
       "0x1.000002p0",
       "0x1.fffffep-1",
       "1e-30"
-     ]
+     ],
+     "seed": 2
     }
    ]
   }

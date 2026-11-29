@@ -244,7 +244,8 @@ The library covers:
   deterministic generator;
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
-- the elementary mathematical functions of `f32` and `f64`, `core/math`;
+- the elementary mathematical functions of `f32` and `f64`, `core/math`,
+  and the special functions after them, `core/special`;
 - Unicode's properties, case mapping, normalization and the boundaries
   of characters, words and sentences, `core/unicode`;
 - text converted between UTF-8 and the encodings of the WHATWG Encoding
@@ -3064,8 +3065,7 @@ so an image read from a device with a reserved bit set is not empty.
 
 ## core/math
 
-The functions of C's `<math.h>` that most programs use, and the special
-functions statistics and physics reach for after them, over `f32` and
+The functions of C's `<math.h>` that most programs use, over `f32` and
 `f64`, written in Landin so that a result is the same on every target,
 Cortex-M0's soft float included: the same bits, save which NaN a NaN
 result is, which is the target's own.
@@ -3081,11 +3081,6 @@ result is, which is the target's own.
 | `math.asin`, `math.acos`, `math.atan`, `math.atan2` | Their inverses; `atan2(y, x)` is the angle of the point (x, y). |
 | `math.sinh`, `math.cosh`, `math.tanh`, `math.asinh`, `math.acosh`, `math.atanh` | The hyperbolic functions and their inverses. |
 | `math.erf`, `math.erfc`, `math.gamma`, `math.log_gamma` | The error function and its complement, the gamma function, and the logarithm of its magnitude. |
-| `math.inverse_erf`, `math.inverse_erfc`, `math.digamma`, `math.log_beta` | The inverses of `erf` and `erfc`, the derivative of `log_gamma`, and the logarithm of the beta function. |
-| `math.gamma_lower`, `math.gamma_upper`, `math.gamma_lower_inverse`, `math.gamma_upper_inverse` | The regularized incomplete gamma functions P(a, x) and Q(a, x) = 1 - P(a, x), and the `x` each reaches a given value at: the chi-squared and Poisson distributions' tails. |
-| `math.beta_lower`, `math.beta_upper`, `math.beta_lower_inverse`, `math.beta_upper_inverse` | The regularized incomplete beta function I_x(a, b) and its complement, and their inverses in `x`: the binomial, F and Student's t distributions' tails. |
-| `math.exponential_integral` | Ei(x), the principal value of the integral of e^t / t up to `x`; E1(x) is `-exponential_integral(-x)`. |
-| `math.bessel_j`, `math.bessel_y`, `math.bessel_i`, `math.bessel_k` | The Bessel functions of the first and second kind and their modified forms, of any real order. |
 | `math.floor`, `math.ceil`, `math.trunc`, `math.round`, `math.round_even` | Rounding to an integer; `round` takes a half away from zero, `round_even` to the even neighbour. |
 | `math.remainder`, `math.remainder_nearest` | `x - n * y` for `n` the quotient truncated, as integer `%` does, or rounded to nearest, IEEE's remainder. |
 | `math.classify`, `math.is_nan`, `math.is_infinite`, `math.is_finite`, `math.is_normal`, `math.is_negative` | What kind of value a float holds, and its sign bit. |
@@ -3105,16 +3100,9 @@ place of the exact result: zero for the exact routines, the square root
 and `fma`, which are correctly rounded; below one for most of the others;
 and up to 4.2 for the hyperbolic functions, `erfc`, `atan2` and `hypot`
 at `f32`, whose methods are msun's and carry its error.
-The special functions after `log_gamma` compute at `f64` for both widths,
-so each `f32` result is the `f64` one rounded once, correctly rounded but
-for the rare result within a sliver of a midpoint; their `f64` errors are
-a few ulp where the function is well conditioned and grow with a large
-parameter, `a` for the incomplete gamma and beta functions and the order
-for the Bessel functions, as each doc comment states with its domain. Near
-the zeros of J, Y and digamma the error is counted in units of the
-function's envelope rather than of its value. The `math-*` fixtures check
-each bound on every target against the correctly rounded values of MPFR,
-or of Arb for the functions MPFR lacks, and
+`log_gamma` is the `f64` routine rounded once at `f32`. The `math-*`
+fixtures check each bound on every target against MPFR's correctly
+rounded values, and
 [the measurements](../compiler/tests/math/README.md) give each routine's
 largest error.
 
@@ -3133,6 +3121,41 @@ argument; [the measurements](../compiler/tests/math/README.md#size-on-cortex-m0)
 give each fixture's figures.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-math/main.ldn)
+
+## core/special
+
+The special functions statistics, physics and engineering reach for after
+`core/math`'s, over `f32` and `f64`, a module of their own so that a
+program of the elementary functions alone does not carry them, and the
+same bits on every target as `core/math`'s are.
+
+| Call | What it does |
+|---|---|
+| `special.inverse_erf`, `special.inverse_erfc`, `special.digamma`, `special.log_beta` | The inverses of `erf` and `erfc`, the derivative of `log_gamma`, and the logarithm of the beta function. |
+| `special.gamma_lower`, `special.gamma_upper`, `special.gamma_lower_inverse`, `special.gamma_upper_inverse` | The regularized incomplete gamma functions P(a, x) and Q(a, x) = 1 - P(a, x), and the `x` each reaches a given value at: the chi-squared and Poisson distributions' tails. |
+| `special.beta_lower`, `special.beta_upper`, `special.beta_lower_inverse`, `special.beta_upper_inverse` | The regularized incomplete beta function I_x(a, b) and its complement, and their inverses in `x`: the binomial, F and Student's t distributions' tails. |
+| `special.exponential_integral` | Ei(x), the principal value of the integral of e^t / t up to `x`; E1(x) is `-exponential_integral(-x)`. |
+| `special.bessel_j`, `special.bessel_y`, `special.bessel_i`, `special.bessel_k` | The Bessel functions of the first and second kind and their modified forms, of any real order. |
+
+Every call takes either width, as `core/math`'s do, and computes at
+`f64`, so each `f32` result is the `f64` one rounded once, correctly
+rounded but for the rare result within a sliver of a midpoint. The `f64`
+errors are a few ulp where the function is well conditioned and grow with
+a large parameter, `a` for the incomplete gamma and beta functions and
+the order for the Bessel functions, as each doc comment states with its
+domain. Near the zeros of J, Y and digamma the error is counted in units
+of the function's envelope rather than of its value. The `special-*`
+fixtures check each bound on every target against the correctly rounded
+values of Arb, or of MPFR for `digamma` and `exponential_integral`, and
+[the measurements](../compiler/tests/math/README.md#the-special-functions-against-arb)
+give each routine's largest error and its fixture's size. Most of them
+exceed Cortex-M0's 32 KiB of flash with the soft double they need; the
+inverse error functions, digamma and the exponential integral fit.
+
+The routines port Boost.Math, under its licence, which asks only that the
+notice stay with the source, in `core/special/LICENSE.boost`.
+
+[Executable example](../compiler/tests/fixtures/runtime/special-digamma/main.ldn)
 
 ## core/complex
 
