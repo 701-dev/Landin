@@ -3528,7 +3528,7 @@ Filed: `SR-1948`, generic float code naming no width's facts, and
 
 ### R22.12 — Special functions
 
-Status: planned
+Status: complete
 Depends on: R22.10
 
 The functions statistics, physics and engineering reach for after the
@@ -3536,21 +3536,76 @@ elementary ones: the incomplete gamma and beta functions and their
 inverses, the logarithm of the beta function, the digamma function, the
 inverse error function, the exponential integral, and the Bessel
 functions of the first and second kind and their modified forms for real
-order and argument. R22.74's distributions stand on them. SR-1897's
+order and argument. R22.74's distributions stand on them. `SR-1897`'s
 `math.log_gamma` below -2, on which the incomplete gamma and beta
-stand, and SR-1948's facts of a width, which generic code over
+stand, and `SR-1948`'s facts of a width, which generic code over
 `math.floating` cannot name, are scheduled here by the register sweep of
 2026-11-26. Since it adds to `core/math`'s public names, it also names a
-positive infinity and a quiet NaN for each floating type, SR-2144
+positive infinity and a quiet NaN for each floating type, `SR-2144`
 (the register sweep of 2026-11-28b), documented with sign and payload.
+[Q-497](roadmap/questions/Q-497.md) asked whether `core/math` may port
+Boost.Math's routines under the Boost Software License; the maintainer
+agreed. [Q-498](roadmap/questions/Q-498.md)
+asked whether the special functions stay a module of their own,
+`core/special`; the maintainer chose it.
 
 Leaves out: elliptic integrals and functions, hypergeometric and Airy
 functions, the zeta function, spherical harmonics, and complex arguments.
 
 Exit evidence: each function within its stated error of MPFR's or
 another higher-precision reference's values over its stated domain, on
-every target; SR-2144's constants round-tripped through `is_nan` and
+every target; `SR-2144`'s constants round-tripped through `is_nan` and
 comparison by a fixture.
+
+Done: `core/special`, a module of its own beside `core/math` (D3304,
+Q-498's answer), holds `log_beta`, `gamma_lower`, `gamma_upper` and
+their inverses, `beta_lower`, `beta_upper` and their inverses, `digamma`,
+`inverse_erf`, `inverse_erfc`, `exponential_integral` and `bessel_j`,
+`bessel_y`, `bessel_i` and `bessel_k` of any real order, each computed at
+`f64` for both widths, so every `f32` result is the `f64` one rounded
+once (D3295). They port Boost.Math, whose licence asks only a notice kept
+with the source (D3298, as Q-497's answer allows), and depart from it wherever
+`f64` lost what Boost's promotion to `long double` kept: pairs through the
+incomplete functions' prefixes and sums, exact phases and scales through
+the Bessel functions (D3299-D3301, D3303). The oracle gained Arb beside
+MPFR, an inverse found by bisecting the format's floats, and an envelope
+where a function has zeros (D3296). At `f64` the measured errors are 2.8
+to 4.5 ulp for digamma, the inverse error functions and Ei, a few ulp for
+the incomplete functions near their peaks, growing with |a - x| to 30, 21
+where min(a, b) < 1, and 23 to 51 ulp for the Bessel functions over
+|order| <= 100 (`SR-2289`); every `f32` result measured is correctly
+rounded. `log_gamma` below -1 shifts to (1, 2) by an exact product and
+expands about each zero, within 3.3 ulp for every finite `x` where it was
+10^5 near the zeros, and its `f32` routine is the `f64` one rounded once,
+correctly rounded on all but two of the 2^32 inputs (D3302, settling
+`SR-1897`). `core/math` names each width's facts and `from_f64`
+writes a constant once for both, which `core/complex` now reads in place
+of its `pick`, with an infinity and a quiet NaN of each width (D3297,
+settling `SR-1948` and `SR-2144`). Seven `special-*` fixtures, one per
+family with both widths' tables, `math-width-facts`, and
+`log_gamma`'s two redrawn pin it; past Cortex-M0's 32 KiB they are image
+limits that the Cortex-M7 lane executes, and RV32's lanes no longer hold
+`log_gamma` (`SR-2291`). Batch 6's gate found the Cortex-M backend moving
+banked float parameters into their registers one at a time, so that a
+slot held in a later parameter's incoming register overwrote it, which
+`beta_lower_inverse` met on the Cortex-M7 at `size` and `speed`; the
+moves are now one parallel copy (D3305, `float-parameters-in-registers`).
+It found too that checking the special functions in every program of
+`core/math` took `build-modes` past its limit, which their own module
+ends (`SR-2292`). Filed: `SR-2288`, the exhaustive
+record stale for nine routines before this item and for `log_gamma` by
+it, and `SR-2290`, the oracle's limits that measurement met.
+Landed in batch-6 on gate 46282370497 and boards 46282380994. The
+batch's gates found the complex and width-facts fixtures past
+Cortex-M0's and RV32's flash at `none/off`, `complex-divide-f32` 244
+bytes past it once core/math's width facts linked soft double into f32
+images, the beta inverses' register moves on the M7, and its 26
+fixtures' compiling taking `build-modes` past its 45 minutes. Each was
+fixed on the batch's branch, the fixtures folding to seven under
+`core/special`. Its `core/math` adds 24 bytes of `.data.rel.ro` to
+n-body and spectral-norm on every hosted target. On FreeBSD that takes
+`speed-off/spectral-norm`'s `.relro_padding` across a page, 3.5% that is
+alignment and not code.
 
 ### R22.13 — Big integers and rationals
 
@@ -3612,7 +3667,7 @@ command.
 
 ### R22.14 — Fixed-point arithmetic
 
-Status: planned
+Status: complete
 Depends on: R22.10
 
 For targets without a float unit, the Q15 and Q31 formats firmware signal
@@ -3626,6 +3681,47 @@ Leaves out: other Qm.n formats and fixed-point matrix factorizations.
 Exit evidence: each operation within its stated error of an exact or
 MPFR reference on every target; its cycles against the same routine in
 soft float recorded on Cortex-M0 on the rig.
+
+Done: `core/fractional` holds Q15 and Q31 as `distinct i16` and
+`distinct i32`, every routine generic over `fractional.format`, named so
+because `fixed` is a keyword (D3375). Every result is rounded once, a tie
+upward, and saturated, and nothing traps (D3376); angles are half-turns,
+a half-turn written -1 (D3377); `exp`, `log` and the reciprocal give a
+fraction and a power of two, the logarithm keeping its relative precision
+near zero (D3378); `dot` and `fir` sum exactly and round once, the
+filter's state the caller's slice (D3379). The elementary functions sum
+their series in 32-bit fractions from 16-bit products (D3380): every q15
+result of a one-argument function is correctly rounded, checked by
+`scripts/fractional_oracle.py measure` against MPFR for every q15 input,
+`atan2`'s within 0.501 units, and q31 results within 1.6 units for `sin`
+and `cos`, 3.4 for `tan`, 1.1 for `atan` and `atan2`, 1 for `exp` and 0.9
+for `log` over a million random inputs; the
+arithmetic, conversions, square root, reciprocal, dot product and filter
+gave the exact result for every input tried. A first version in 60-bit
+fractions was correctly rounded at q31 too but cost 26,000 instructions a
+sine on Cortex-M0 against soft float's 3,200, each 64-bit product there a
+call with a 64-bit division to check it; the 32-bit one costs 832 at
+q15. The seven `fractional-*` fixtures and `library-shared-fractional`
+pin the routines on every target, firmware lanes included, and the
+timing workloads (D3381) time the same work on every board, the RP2040's
+Cortex-M0+ among them, split so that each fits 32 KiB at every level on
+every firmware target, as Jan asked when one holding everything did not
+fit RV32 at `none`. On the Cortex-M0 reference at `speed/auto` the block
+of filter, dot product, square root, `exp` and `log` takes 0.56 M
+instructions at q15 and 0.83 M at q31 against 0.86 M in soft float, and
+64 `atan2`s 0.15 M at either width against 0.29 M; 64 sines take 0.08 M at
+either width, with no soft-float workload, since `math.sin` alone passes
+RV32's 32 KiB at `none`, so its cost is the emulator's, 3,157
+instructions a call against 832 at q15.
+Their size, instruction and cycle baselines are new keys, recorded from
+the batch's gate and boards. Filed: `SR-2340`, a distinct scalar crossing
+every call as an aggregate under D213, most of a q15 multiply's 229
+instructions; and `SR-1979` met again, an `if` expression inside a
+conversion typed by its literal arm and refused at its typed one.
+Landed in batch-6 on gate 46282370497 and boards 46282380994, whose
+figures and cycles for its eight workloads the batch recorded. In the
+batch its oracle took `--refine` from `lane_refine`, and its timing
+workloads were split so that the angle and the sine are measured again.
 
 ### R22.15 — Dense vectors and matrices
 
@@ -5215,7 +5311,13 @@ gate 45932328693 lost one, "the link exited 1" with nothing from the
 linker, and passed on its rerun, SR-2062; the lane keeps a failed link's
 whole output and status, retries the one link, and the record names
 its cause or an outside signature with the evidence that it is the
-runner's. A retry runs on branch and batch pushes
+runner's. The timed pair's retry takes SR-2339 (the register sweep of
+2026-11-29): `speed-off/k-nucleotide` failed `measure-time-linux-x86-64`
+twice when the base's own image moved against its earlier figure, so a
+pair over the tolerance whose base side moved against its own earlier
+figure or the run's median is timed again on a fresh interleave, or
+reported as the runner's noise, with a test fed batch 5's figures.
+A retry runs on branch and batch pushes
 only, the maintainer's answer to `Q-513`: on `main`'s gate and the
 scheduled complete gate the first failure fails the job, as today.
 `SR-2217` stays open: its completion is LLDB's cause found and its retry
@@ -5227,7 +5329,8 @@ passes on its retry and is named, that a part failing on every retry
 fails the job, and that the count past its noise rate is reported as a
 regression; the measured noise rate each lane keeps; every emulated
 program's wall time in its lane's evidence; the firmware limits in
-`compiler/tests/README.md`; a failed Microsoft link's output kept; the re-run job minutes over
+`compiler/tests/README.md`; a failed Microsoft link's output kept;
+SR-2339's completion; the re-run job minutes over
 the first week, named runs; process.md's gate reference saying the
 retries.
 
@@ -5283,7 +5386,7 @@ consumer is outsized at `none/off` in the freestanding lane, and
 
 ### R22.51 — The two defects a host shows, checked before a push
 
-Status: planned
+Status: complete
 Depends on: none
 
 Two defects a developer's host shows in minutes failed 15 jobs over the
@@ -5302,11 +5405,11 @@ recorded files; the item measures what each costs on a developer's host
 and says it. A batch's push runs the step on the merged tree, so the
 same checks run there before its gate. A failure names the repair,
 `refine fmt` or `dev-test.sh --record=` with the fixture. Two rows the
-step meets are taken with it (the register sweep of 2026-11-28b): SR-2333,
+step meets are taken with it (the register sweep of 2026-11-28b): `SR-2333`,
 since its checks wait for a heavy-job slot, where batch 4's pre-push run
 waited an hour behind long jobs, so a waiter takes a freed slot in the
 order it began to wait or the step's short checks run without one, and a
-command that cannot start is refused before it waits; and SR-2235,
+command that cannot start is refused before it waits; and `SR-2235`,
 `check.py`'s 30-second `git check-ignore` timeout, which refuses a push on
 a loaded host as if the tree were wrong, so the timeout is one a loaded
 host keeps or the refusal says the host was too slow. Placed here so
@@ -5317,7 +5420,33 @@ the layout case, that a change to the compiler or to a fixture's
 recorded files selects the recorded-output check and one to a document
 does not, and that a failure refuses the push with its repair; both
 checks' measured local cost; process.md's loop saying what the step
-runs; SR-2333's and SR-2235's completions, each with a `test_*.py` case.
+runs; `SR-2333`'s and `SR-2235`'s completions, each with a `test_*.py` case.
+
+Done: `item.py push`'s pre-push step selects `formatting/the corpus is
+formatted` for a changed fixture source as well as an added one, and
+`fixture execution/recorded expectations hold` for a change to
+`compiler/ada/` or the library other than a Markdown file; a change only
+to fixtures selects `--fixture=` for each changed one whose
+`fixture.meta` names an `expect` file, the whole case past twenty. On
+this host, loaded about 20, the layout case took 11 s and the recorded
+case 265 s on one worker, two fixtures alone 16 s, the test program's
+build aside. A failed check's refusal repeats the repairs its log names,
+`refine fmt FILE` for each unformatted source and the one `dev-test.sh
+--record=` command, which the last fifteen lines it quoted could miss. A
+batch's push runs the step on its merged tree's changes against its
+target. `host_slots.py`'s waiters take freed slots in the order they
+began to wait, each holding a locked ticket a dead waiter's leaves
+unheld, and say how many wait before them, which settles `SR-2333`;
+`run_logged.py` refuses a command that cannot start before it waits,
+naming a missing program or `#!` interpreter and the way to run it, and
+`item.py run` says that refusal rather than raising a traceback.
+`check.py` gives `git check-ignore` 600 seconds and, past them, says the
+host was too slow to answer and nothing about the tree, which settles
+`SR-2235`. `test_item.py`, `test_host_slots.py`, `test_run_logged.py`
+and `test_check_controls.py` hold each. `SR-1871`, which this item aged
+past the register's limit without touching `timing.py`, is kept.
+Landed in batch-6 on gate 46282370497 and boards 46282380994, whose
+figures the batch recorded.
 
 ### R22.60 — Regular expressions
 

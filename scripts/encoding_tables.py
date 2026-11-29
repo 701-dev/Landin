@@ -891,22 +891,33 @@ def scalar_part(scheme, firmware=4099):
                 make, loop)
 
 
-def quad_part():
+def quad_part(half=None):
+    """Every four-byte gb18030 sequence, or with HALF 1 or 2 those whose
+    first byte is in that half of 0x81 to 0xFE."""
+    total = 126 * 10 * 126 * 10
+    count = total if half is None else total // 2
+    base = 0 if half in (None, 1) else total // 2
+
     def make(at):
+        at += base
         fourth, at = at % 10, at // 10
         third, at = at % 126, at // 126
         second, first = at % 10, at // 10
         return bytes((first + 0x81, second + 0x30, third + 0x81,
                       fourth + 0x30))
-    loop = [
-        "        input: [4]u8 = [u8(at / 12600 + 0x81),"
-        " u8(at / 1260 % 10 + 0x30),",
-        "                        u8(at / 10 % 126 + 0x81),"
-        " u8(at % 10 + 0x30)]",
+    sequence = "at" if base == 0 else "q"
+    loop = [] if base == 0 else ["        q: u32 = at + %d" % base]
+    loop += [
+        "        input: [4]u8 = [u8(%s / 12600 + 0x81),"
+        " u8(%s / 1260 %% 10 + 0x30)," % (sequence, sequence),
+        "                        u8(%s / 10 %% 126 + 0x81),"
+        " u8(%s %% 10 + 0x30)]" % (sequence, sequence),
         "        decoded(chinese.gb18030, input[0..<4], state)",
     ]
-    return Part("every four-byte sequence", "decode", "gb18030",
-                126 * 10 * 126 * 10, 1, 2003, make, loop)
+    title = {None: "every four-byte sequence",
+             1: "every four-byte sequence from 0x81 to 0xBF",
+             2: "every four-byte sequence from 0xC0 to 0xFE"}[half]
+    return Part(title, "decode", "gb18030", count, 1, 2003, make, loop)
 
 
 def javascript_string(text):
@@ -1108,7 +1119,9 @@ ALL_TARGETS = HOSTED_TARGETS + ", cortex-m0"
 #  The fixtures whose images Cortex-M0's 32 KiB cannot hold; the corpus
 #  records their limit and the lanes with room run them (D3236).
 OUTSIZED = ("encoding-big5", "encoding-euc-jp", "encoding-euc-kr",
-            "encoding-gb18030", "encoding-iso-2022-jp", "encoding-shift-jis")
+            "encoding-gb18030-1", "encoding-gb18030-2", "encoding-gb18030-3",
+            "encoding-gb18030-4", "encoding-iso-2022-jp",
+            "encoding-shift-jis")
 
 
 def fixture_specs(standard):
@@ -1149,23 +1162,35 @@ def fixture_specs(standard):
          " u8(at / 256 % 10 + 0x30),",
          "                        u8(at % 256)]",
          "        decoded(chinese.gb18030, input[0..<3], state)"])
-    specs.append(dict(
-        name="encoding-gb18030",
-        summary="core/encoding's gb18030 and GBK give every two-byte input, every"
-        " four-byte sequence and every scalar the Encoding Standard's"
-        " results, by digest, and the web-platform-tests' gb18030 decoder"
-        " cases their text; firmware walks every Nth",
-        description=[
-         "Every two-byte input and every four-byte sequence decodes alone,",
-         "every scalar encodes alone in gb18030 and in GBK, as",
-         "scripts/encoding_oracle.py computes the standard's algorithms to",
-         "give them, and each case of the web-platform-tests'",
-         "gb18030-decoder.any.js decodes to its text."],
-        imports=["core/encoding", "core/encoding/chinese", "core/text"],
-        parts=[pair_part("gb18030"), gb_triples, quad_part(),
-               scalar_part("gb18030"), scalar_part("GBK")],
-        vectors=wpt_vectors(standard, "wpt-gb18030-decoder.any.js"),
-        vector_scheme="gb18030"))
+    gb_parts = ([pair_part("gb18030"), gb_triples, quad_part(1)],
+                [quad_part(2)], [scalar_part("gb18030")], [scalar_part("GBK")])
+    for number, parts in enumerate(gb_parts, 1):
+        first = number == 1
+        specs.append(dict(
+            name="encoding-gb18030-%d" % number,
+            summary="core/encoding's gb18030 and GBK give every two-byte input,"
+            " every four-byte sequence and every scalar the Encoding"
+            " Standard's results, by digest, and the web-platform-tests'"
+            " gb18030 decoder cases their text, part %d of %d: %s%s;"
+            " firmware walks every Nth"
+            % (number, len(gb_parts),
+               ", ".join(part.title for part in parts)
+               .replace("every scalar", "every scalar in "
+                        + parts[0].scheme),
+               ", and the decoder cases" if first else ""),
+            description=[
+             "Every two-byte input and every four-byte sequence decodes alone,",
+             "every scalar encodes alone in gb18030 and in GBK, as",
+             "scripts/encoding_oracle.py computes the standard's algorithms to",
+             "give them, and each case of the web-platform-tests'",
+             "gb18030-decoder.any.js decodes to its text.  This is part %d of"
+             % number,
+             "%d of them." % len(gb_parts)],
+            imports=["core/encoding", "core/encoding/chinese", "core/text"],
+            parts=parts,
+            vectors=(wpt_vectors(standard, "wpt-gb18030-decoder.any.js")
+                     if first else ()),
+            vector_scheme="gb18030"))
     states = (("", "ASCII"), (b"\x1b(J", "Roman"), (b"\x1b(I", "katakana"),
               (b"\x1b$B", "JIS X 0208"), (b"\x1b$@", "JIS X 0208 by $@"))
     iso_parts = []
@@ -1193,13 +1218,30 @@ def fixture_specs(standard):
         parts=iso_parts,
         vectors=wpt_vectors(standard, "wpt-iso-2022-jp-decoder.any.js"),
         vector_scheme="ISO-2022-JP"))
-    specs += [single_byte_spec(standard), utf_spec(standard)]
+    specs += [single_byte_spec(standard, part, SINGLE_BYTE_PARTS)
+              for part in range(1, SINGLE_BYTE_PARTS + 1)]
+    specs += utf_specs(standard)
     return specs
 
 
-def single_byte_spec(standard):
-    names = oracle.SINGLE_BYTE
+#  How many fixtures share the single-byte encodings, each a run of
+#  consecutive encodings as long as the others'.  At none/off one fixture
+#  of all 28 took 10.8 seconds natively on x86-64, 55 under user emulation
+#  of RV64 and 61 under user emulation of arm64, and timed out on the
+#  gate's RV64 and FreeBSD arm64 lanes, whose limits are 120 and 60
+#  seconds a program; nearly all of it is the walk of the scalars, which
+#  costs the same in each encoding, so a quarter of the encodings holds
+#  each lane to well under half its limit.
+SINGLE_BYTE_PARTS = 4
+
+
+def single_byte_spec(standard, part, parts):
+    every = oracle.SINGLE_BYTE
+    size = len(every) // parts
+    assert size * parts == len(every)
+    names = every[(part - 1) * size:part * size]
     count = len(names)
+    which = "%s to %s" % (names[0], names[-1])
 
     def byte(at):
         return (names[at // 256], bytes((at % 256,)))
@@ -1208,12 +1250,12 @@ def single_byte_spec(standard):
         point = at % 0x10000
         return (names[at // 0x10000],
                 None if 0xD800 <= point <= 0xDFFF else point)
-    parts = [
-        Part("every byte in every single-byte encoding", "decode", None,
+    parts_of = [
+        Part("every byte in each of these encodings", "decode", None,
              count * 256, 1, 7, byte,
              ["        input: [1]u8 = [u8(at % 256)]",
               "        decoded(schemes[usize(at / 256)], input[0..<1], state)"]),
-        Part("every scalar below U+10000 in every single-byte encoding",
+        Part("every scalar below U+10000 in each of these encodings",
              "encode", None, count * 0x10000, 1, 997, scalar,
              ["        point: u32 = at % 0x10000",
               "        if point < 0xd800 or point > 0xdfff then",
@@ -1221,22 +1263,24 @@ def single_byte_spec(standard):
               "        end if"]),
     ]
     return dict(
-        name="encoding-single-byte",
-        summary="core/encoding's 28 single-byte encodings give every byte"
-        " and every scalar below U+10000 the Encoding Standard's results,"
-        " by digest; firmware walks every Nth",
+        name="encoding-single-byte-%d" % part,
+        summary="core/encoding's single-byte encodings %s, part %d of %d of"
+        " the 28, give every byte and every scalar below U+10000 the"
+        " Encoding Standard's results, by digest; firmware walks every Nth"
+        % (which, part, parts),
         description=[
             "Every byte decodes alone and every scalar below U+10000",
-            "encodes alone in each of the 28 single-byte encodings, as",
+            "encodes alone in each single-byte encoding from %s" % names[0],
+            "to %s, part %d of %d of the 28, as" % (names[-1], part, parts),
             "scripts/encoding_oracle.py computes the standard's algorithms",
             "over its indexes to give them."],
         imports=["core/encoding", "core/text"],
         declarations=array("schemes", "encoding.scheme",
                            [expression(name) for name in names]) + [""],
-        parts=parts)
+        parts=parts_of)
 
 
-def utf_spec(standard):
+def utf_specs(standard):
     parts = [
         pair_part("UTF-8", title="every two-byte input in UTF-8"),
         Part("every three-byte input in UTF-8 that starts 0xE0 to 0xF4",
@@ -1266,19 +1310,46 @@ def utf_spec(standard):
                   " replacement"),
         scalar_part("replacement"),
     ]
-    return dict(
-        name="encoding-utf",
-        summary="core/encoding's UTF-8, UTF-16LE, UTF-16BE, x-user-defined"
-        " and replacement give every short input and every scalar the"
-        " Encoding Standard's results, by digest; firmware walks every Nth",
-        description=[
-            "Short inputs decode alone and every scalar encodes alone in",
-            "UTF-8, UTF-16LE, UTF-16BE, x-user-defined and replacement, as",
-            "scripts/encoding_oracle.py computes the standard's algorithms",
-            "to give them; a leading byte order mark is dropped, as",
-            "TextDecoder drops it."],
-        imports=["core/encoding", "core/text"],
-        parts=parts)
+    groups = list(zip((0,) + UTF_GROUPS, UTF_GROUPS + (len(parts),)))
+    specs = []
+    for number, (first, last) in enumerate(groups, 1):
+        specs.append(dict(
+            name="encoding-utf-%d" % number,
+            summary="core/encoding's UTF-8, UTF-16LE, UTF-16BE, x-user-defined"
+            " and replacement give every short input and every scalar the"
+            " Encoding Standard's results, by digest, part %d of %d: %s;"
+            " firmware walks every Nth"
+            % (number, len(groups), sides(parts[first:last])),
+            description=[
+                "Short inputs decode alone and every scalar encodes alone in",
+                "UTF-8, UTF-16LE, UTF-16BE, x-user-defined and replacement, as",
+                "scripts/encoding_oracle.py computes the standard's algorithms",
+                "to give them; a leading byte order mark is dropped, as",
+                "TextDecoder drops it.  This is part %d of %d of the walks."
+                % (number, len(groups))],
+            imports=["core/encoding", "core/text"],
+            parts=parts[first:last]))
+    return specs
+
+
+def sides(parts):
+    """Which encodings' decoders and encoders PARTS walk, in their order."""
+    named = []
+    for part in parts:
+        side = "%s's %s" % (part.scheme, part.kind + "r")
+        if side not in named:
+            named.append(side)
+    return ", ".join(named)
+
+
+#  Where encoding-utf's walks are cut into fixtures: each number is the
+#  first walk of a fixture after the first.  At none/off the walks of one
+#  fixture took 44 seconds under user emulation of arm64 on the build
+#  host, and timed out in the gate's FreeBSD arm64 guest, whose limit is
+#  60 seconds a program; UTF-8's three-byte inputs took 10 of them and
+#  each walk of the scalars 4 to 8, so five runs of consecutive walks
+#  hold each to under a fifth of that limit.
+UTF_GROUPS = (2, 6, 9, 11)
 
 
 def render_all(standard):

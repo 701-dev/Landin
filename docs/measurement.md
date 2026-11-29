@@ -24,7 +24,7 @@ failed measurement, never a figure.
 | set | workloads | runs on |
 |---|---|---|
 | hosted | the five Benchmarks Game ports of [`docs/benchmarks.md`](benchmarks.md) and the pidigits, regex-redux, k-nucleotide, n-body and spectral-norm ports of [`examples.md`](../examples.md); `measure-fibre-switches` and `measure-thread-switches`, two fibres taking turns through a chain of calls, on the main stack and on a started thread's, which pay the prologue's stack check on every call | every hosted target |
-| firmware | `sieve-of-eratosthenes`, `merge-sort`, `binary-search` and `cmp-siphash-vectors`, which the firmware lanes already execute; and firmware forms of fannkuch-redux and mandelbrot, new fixtures, each fitting the constrained 32 KiB reference | every firmware target and level |
+| firmware | `sieve-of-eratosthenes`, `merge-sort`, `binary-search` and `cmp-siphash-vectors`, which the firmware lanes already execute; firmware forms of fannkuch-redux and mandelbrot, new fixtures; and `fractional-q15`, `fractional-q31` and `fractional-f32`, one block of signal work in fixed point at each width and in soft float, with `fractional-angle-q15`, `-q31` and `-f32` and `fractional-sine-q15` and `-q31`, the trigonometry apart, which compare their costs (D3381); each fitting the constrained 32 KiB reference | every firmware target and level |
 | counterpart | prototype 5's firmware counterpart, which fits the constrained reference's 32 KiB at `size` and `speed` since D1567 | `cortex-m0`, on the 256 KiB description its lane uses (D1036) |
 
 `compiler/tests/measure/workloads.json` names each workload, its fixture and

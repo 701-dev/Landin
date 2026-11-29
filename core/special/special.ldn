@@ -1,0 +1,320 @@
+--  The special functions statistics, physics and engineering reach for
+--  after the elementary ones of `core/math`: the incomplete gamma and
+--  beta functions and their inverses, the logarithm of the beta function,
+--  digamma, the inverse error functions, the exponential integral and the
+--  Bessel functions of real order.  They are a module of their own, so
+--  that a program of `core/math` alone does not carry them (D3304).  Each
+--  routine is generic over `math.floating` and computes at f64 for both
+--  widths, so an f32 result is the f64 one rounded once (D3295), and each
+--  states its error, measured against Arb or MPFR, as
+--  compiler/tests/math/README.md describes.
+--
+--  The routines port Boost.Math under the Boost Software License, whose
+--  notice is in core/special/LICENSE.boost, each file naming the Boost
+--  sources it ports.  The sine and cosine kernels below are msun's
+--  k_sin.c and k_cos.c, which carry Sun's notice:
+--
+--      Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+--
+--      Developed at SunPro, a Sun Microsystems, Inc. business.
+--      Permission to use, copy, modify, and distribute this
+--      software is freely granted, provided that this notice
+--      is preserved.
+import core/math
+
+--- The natural logarithm of the beta function, log(Γ(a)Γ(b)/Γ(a + b)),
+--- for positive `a` and `b`: +infinity where either is zero, NaN where
+--- either is negative, infinite or NaN.  Within 2.9 ulp at f64 where the
+--- result is at least 1 in magnitude, and within 2.9 x 2^-52 of the
+--- exact value where it is smaller: near the curve on which B(a, b) is 1,
+--- where the result passes through zero, no relative bound holds.
+--- Correctly rounded at f32 in every case measured: 200,000 inputs each
+--- width, `a` and `b` drawn across every exponent of the width, from
+--- [2^-20, 2^20] and from [0, 10].  Boost.Math's beta_imp in its Lanczos
+--- form, its bases, exponents and Lanczos sums kept as pairs; for a tiny
+--- argument log Γ(b) plus the logarithm of a ratio of gammas.
+public log_beta: (item: type is math.floating, a: item, b: item) -> (result: item) =
+    result = item.from_f64(log_beta_f64(item.to_f64(a), item.to_f64(b)))
+end log_beta
+
+--- The regularized lower incomplete gamma function P(a, x), the integral
+--- of t^(a-1) e^-t from 0 to `x` over Γ(a), for positive finite `a` and
+--- `x` not below zero: 0 at `x` = 0 and 1 at `x` = infinity, NaN for any
+--- other `a` or `x`.  Its error grows with |a - x|, as the function's
+--- sensitivity to `x` does: measured against Arb on 9,300 inputs, `a`
+--- from 2^-30 to 500 and `x` from 2^-40 to 600, within 5.9 ulp at f64
+--- where |a - x| < 1, 8.7 where it is below 100 and 16 below 1000, and
+--- within 1.7 ulp where `a` and `x` both lie in [100, 120] or [400,
+--- 440]; correctly rounded at f32 on 4,000.  Boost.Math's method, ported:
+--- a series, a continued fraction, finite sums and Temme's uniform
+--- expansion, chosen by `a` and `x`, on its Lanczos approximation.
+public gamma_lower: (item: type is math.floating, a: item, x: item) -> (result: item) =
+    result = item.from_f64(gamma_lower_f64(item.to_f64(a), item.to_f64(x)))
+end gamma_lower
+
+--- The regularized upper incomplete gamma function Q(a, x) = 1 - P(a, x),
+--- accurate where it is small: 1 at `x` = 0 and 0 at `x` = infinity, NaN
+--- where `gamma_lower` is.  Its error grows with |a - x|: measured against
+--- Arb on 10,000 inputs, `a` from 2^-30 to 10^4 and `x` from 2^-40 to
+--- 11,000, within 9.3 ulp at f64 where |a - x| < 1, 7.8 where it is below
+--- 100 and 30 below 10^4, and within 2.8 ulp where `a` and `x` both lie
+--- in [1000, 1100] or [10^4, 10300]; correctly rounded at f32 on 4,000.
+--- The method is `gamma_lower`'s.
+public gamma_upper: (item: type is math.floating, a: item, x: item) -> (result: item) =
+    result = item.from_f64(gamma_upper_f64(item.to_f64(a), item.to_f64(x)))
+end gamma_upper
+
+--- The `x` at which `gamma_lower(a, x)` is `p`, for positive finite `a`
+--- and `p` in [0, 1]: 0 at `p` = 0 and infinity at 1, NaN for any other
+--- `a` or `p`.  Its error grows as `a` falls below 1, the root moving as
+--- p^(1/a): measured against Arb on 720 inputs, `a` from 2^-20 to 256
+--- and `p` over (0, 1), within 1.9 ulp at f64 for `a` from 10, 5.9 from
+--- 1, 18 from 0.1 and 760 below; correctly rounded at f32 on 360.
+--- DiDonato and Morris's first guess refined by Halley's method on
+--- `gamma_lower`, as Boost.Math does.
+public gamma_lower_inverse: (item: type is math.floating, a: item, p: item) -> (result: item) =
+    result = item.from_f64(gamma_lower_inverse_f64(item.to_f64(a), item.to_f64(p)))
+end gamma_lower_inverse
+
+--- The `x` at which `gamma_upper(a, x)` is `q`: infinity at `q` = 0 and
+--- 0 at 1, NaN where `gamma_lower_inverse` is.  Measured against Arb on
+--- 720 inputs, `a` from 2^-20 to 8192 and `q` over (0, 1), within 2.3
+--- ulp at f64 for `a` from 10, 6.4 from 1, 27 from 0.1 and 980 below;
+--- correctly rounded at f32 on 360.  The method is
+--- `gamma_lower_inverse`'s.
+public gamma_upper_inverse: (item: type is math.floating, a: item, q: item) -> (result: item) =
+    result = item.from_f64(gamma_upper_inverse_f64(item.to_f64(a), item.to_f64(q)))
+end gamma_upper_inverse
+
+--- The regularized incomplete beta function I_x(a, b), for positive
+--- finite `a` and `b` and `x` in [0, 1]: 0 at `x` = 0 and 1 at `x` = 1,
+--- NaN elsewhere.  At f64 within 21 ulp in 20,000 inputs with `a` and
+--- `b` in [2^-10, 2^7], the largest where min(a, b) < 1 and the result
+--- is 1 less the other tail, all but 41 within 4; within 5.0 ulp in
+--- 1,000 with `a` and `b` in [2^-10, 2^14], its error not growing with
+--- them.  Correctly rounded at f32 in 5,000 inputs with `a` and `b` in
+--- [2^-10, 2^12].  `x` drawn from [0, 1] and from [2^-40, 1].
+--- Boost.Math's ibeta_imp: its series, continued fraction, DiDonato
+--- and Morris's BGRAT, the binomial sum and the error function
+--- asymptotic, with the power terms' bases, exponents and Lanczos sums
+--- and the series' and steps' terms kept as pairs, and where min(a, b)
+--- <= 1 the smaller tail summed directly.
+public beta_lower: (item: type is math.floating, a: item, b: item, x: item) -> (result: item) =
+    result = item.from_f64(beta_lower_f64(item.to_f64(a), item.to_f64(b), item.to_f64(x)))
+end beta_lower
+
+--- 1 - I_x(a, b), accurate where it is small: 1 at `x` = 0, 0 at `x` =
+--- 1, NaN where `beta_lower` is.  At f64 within 21 ulp in 20,000 inputs
+--- with `a` and `b` in [2^-10, 2^7], all but 168 within 4, as for
+--- `beta_lower` where min(a, b) < 1, and 8.9 in 2,000 with `a` and `b`
+--- in [2^-10, 2^14].  Correctly rounded at f32 in 10,000 inputs with `a`
+--- and `b` in [2^-10, 2^14].  The same method.
+public beta_upper: (item: type is math.floating, a: item, b: item, x: item) -> (result: item) =
+    result = item.from_f64(beta_upper_f64(item.to_f64(a), item.to_f64(b), item.to_f64(x)))
+end beta_upper
+
+--- The `x` at which `beta_lower(a, b, x)` is `p`, for positive finite
+--- `a` and `b` and `p` in [0, 1]: 0 at `p` = 0 and 1 at `p` = 1, NaN
+--- elsewhere.  At f64 within 7.6 ulp in 3,000 inputs with `a` and `b` in
+--- [1/2, 2^7] and 5.3 in 1,000 in [1/2, 2^14]; where `a` is small the
+--- result moves as p^(1/a) does, and the error grows to 3.0/a ulp in
+--- 1,000 inputs with `a` in [2^-20, 1/2].
+--- Correctly rounded at f32 in 3,000 inputs with `a` and `b` in [2^-10,
+--- 2^14].  `p` drawn from [0, 1] and from [2^-40, 1].  Boost.Math's
+--- starting estimates (Temme's three methods, DiDonato and Morris's),
+--- then Halley's iteration on `beta_lower` to full precision within a
+--- bracket of the root.
+public beta_lower_inverse: (item: type is math.floating, a: item, b: item, p: item)
+                           -> (result: item) =
+    result = item.from_f64(beta_lower_inverse_f64(item.to_f64(a), item.to_f64(b),
+                                                  item.to_f64(p)))
+end beta_lower_inverse
+
+--- The `x` at which `beta_upper(a, b, x)` is `q`: 1 at `q` = 0 and 0 at
+--- `q` = 1, NaN where `beta_lower_inverse` is.  At f64 within 5.2 ulp in
+--- 3,000 inputs with `a` and `b` in [1/2, 2^7] and 5.9 ulp in 300 in
+--- [1/2, 2^12], growing to 4.4/a ulp in 1,000 with `a` in [2^-20, 1/2].
+--- Correctly rounded at f32 in 2,000 inputs with `a` and `b` in [2^-10,
+--- 2^10].  The same method.
+public beta_upper_inverse: (item: type is math.floating, a: item, b: item, q: item)
+                           -> (result: item) =
+    result = item.from_f64(beta_upper_inverse_f64(item.to_f64(a), item.to_f64(b),
+                                                  item.to_f64(q)))
+end beta_upper_inverse
+
+--- The digamma function ψ(x), the derivative of `log_gamma`: -infinity
+--- at +0 and +infinity at -0, NaN at a negative integer, at -infinity and
+--- at NaN.  At f64 within 2.83 ulp above zero, of 100,000 random inputs
+--- in each of (0, 1), (1, 2), (2, 10) and the binades up to 2^1024, and
+--- within 4.47 ulp below it, of a million over the fixture's domains,
+--- measured there against the larger term of its reflection, |ψ(1 - x)|
+--- or |π cot(πx)|, since ψ has a zero between each pair of negative
+--- integers; at f32 a million random inputs correctly rounded.
+--- Boost.Math's rational approximation on [1, 2] and asymptotic series,
+--- with the reflection ψ(x) = ψ(1 - x) - π cot(πx) taken exactly below
+--- zero.
+public digamma: (item: type is math.floating, x: item) -> (result: item) =
+    result = item.from_f64(digamma_f64(item.to_f64(x)))
+end digamma
+
+--- The `y` at which `erf(y)` is `x`, for `x` in [-1, 1]: an infinity of
+--- `x`'s sign at ±1, `x` at zero and NaN outside [-1, 1].  Within 2.80 ulp
+--- at f64 and correctly rounded at f32, of a million random inputs at
+--- each width.  Boost.Math's rational approximations in `x` and, near ±1,
+--- in sqrt(-log(1 - |x|)).
+public inverse_erf: (item: type is math.floating, x: item) -> (result: item) =
+    result = item.from_f64(inverse_erf_f64(item.to_f64(x)))
+end inverse_erf
+
+--- The `y` at which `erfc(y)` is `x`, for `x` in [0, 2]: +infinity at 0,
+--- -infinity at 2, 0 at 1 and NaN outside [0, 2].  Within 2.79 ulp at f64
+--- and correctly rounded at f32, of a million random inputs at each
+--- width, the least subnormal included.  Boost.Math's rational
+--- approximations, as `inverse_erf`'s.
+public inverse_erfc: (item: type is math.floating, x: item) -> (result: item) =
+    result = item.from_f64(inverse_erfc_f64(item.to_f64(x)))
+end inverse_erfc
+
+--- The exponential integral Ei(x), the principal value of the integral
+--- of e^t / t from -infinity to `x`, and -E1(-x) below zero: -infinity at
+--- zero, +infinity past about 716, -0 at -infinity and below about -745,
+--- where it underflows.  Within 4.34 ulp at f64, relative throughout, its
+--- zero near 0.3725 included, of 200,000 random inputs over the fixture's
+--- domains and 20,000 in each of eleven ranges from -746 to 720; at f32
+--- 200,000 random inputs correctly rounded.  Boost.Math's rational
+--- approximations, with exact arguments and, near x = 6, re-expanded
+--- polynomials where Boost's cancel.
+public exponential_integral: (item: type is math.floating, x: item) -> (result: item) =
+    result = item.from_f64(exponential_integral_f64(item.to_f64(x)))
+end exponential_integral
+
+--- The Bessel function of the first kind J of real `order` at `x`: 1 at
+--- a zero `x` of order 0, 0 there of a positive or an integer order and
+--- NaN of any other; 0 at an infinite `x`, and for a negative `x`, of an
+--- integer order only, J_n(-x) = (-1)^n J_n(x); NaN of a negative `x`
+--- and any other order, and of an order that is not finite.  Measured
+--- against Arb over 400,000 random inputs with |order| <= 100 and every
+--- `x`: within 45.3 ulp at f64, and correctly rounded at f32 in each of
+--- 200,000.  Where J has zeros its error is measured in units of the
+--- last place of an envelope: beyond the turning point |x| > |order|
+--- the modulus sqrt(J² + Y²), and below it, of a negative order that is
+--- not an integer, the larger term of the reflection J_-v = cos(vπ)J_v -
+--- sin(vπ)Y_v.  The error grows with the order: 17.5 ulp for |order| <=
+--- 10, 31.4 up to 100 and 90 up to 1000.  Boost.Math's Steed and Temme
+--- methods, with Hankel's expansion and forward recurrence beyond the
+--- turning point (core/math/bessel.ldn).
+public bessel_j: (item: type is math.floating, order: item, x: item) -> (result: item) =
+    result = item.from_f64(bessel_j_f64(item.to_f64(order), item.to_f64(x)))
+end bessel_j
+
+--- The Bessel function of the second kind Y of real `order` at `x`:
+--- -infinity at a zero `x` of an order not below zero, ±infinity there
+--- of a negative integer order n as (-1)^(n+1), NaN of any other; 0 at
+--- an infinite `x`; NaN of a negative `x` and of an order that is not
+--- finite.  Measured against Arb over 400,000 random inputs with
+--- |order| <= 100 and every `x`: within 51.1 ulp at f64, and correctly
+--- rounded at f32 in each of 200,000, measured against the envelope
+--- `bessel_j` describes where Y has zeros, with Y_-v = sin(vπ)J_v +
+--- cos(vπ)Y_v's terms below the turning point.  The error grows with
+--- the order: 16.3 ulp for |order| <= 10, 48.0 up to 100 and 110 up
+--- to 1000.  Computed with J, as `bessel_j` says.
+public bessel_y: (item: type is math.floating, order: item, x: item) -> (result: item) =
+    result = item.from_f64(bessel_y_f64(item.to_f64(order), item.to_f64(x)))
+end bessel_y
+
+--- The modified Bessel function of the first kind I of real `order` at
+--- `x`: 1 at a zero `x` of order 0, 0 there of a positive or an integer
+--- order and NaN of any other; +infinity at an infinite `x`, and for a
+--- negative `x`, of an integer order only, I_n(-x) = (-1)^n I_n(x);
+--- NaN of a negative `x` and any other order, and of an order that is
+--- not finite.  Measured against Arb over 400,000 random inputs with
+--- |order| <= 100 and `x` up to 2^14: within 23.2 ulp at f64, and
+--- correctly rounded at f32 in each of 200,000, an order below zero that
+--- is not an integer measured against I_|order| + K_|order|, since I_-v
+--- = I_v + (2/π) sin(vπ) K_v can be zero.  The error grows with the
+--- order: 12.3 ulp for |order| <= 10, 15.5 up to 100 and 51 up to 1000.
+--- Boost.Math's power series and Temme's method (core/math/bessel.ldn).
+public bessel_i: (item: type is math.floating, order: item, x: item) -> (result: item) =
+    result = item.from_f64(bessel_i_f64(item.to_f64(order), item.to_f64(x)))
+end bessel_i
+
+--- The modified Bessel function of the second kind K of real `order` at
+--- `x`, K_-v = K_v: +infinity at a zero `x`, 0 at an infinite one, NaN
+--- of a negative `x` and of an order that is not finite.  Measured
+--- against Arb over 400,000 random inputs with |order| <= 100 and `x`
+--- up to 2^14: within 42.3 ulp at f64, and correctly rounded at f32 in
+--- each of 200,000.  The error grows with the order: 9.0 ulp for
+--- |order| <= 10, 30.6 up to 100 and 76 up to 1000.  Temme's series
+--- for x <= 1/2 and the trapezoidal rule on K's integral above, then
+--- forward recurrence (core/math/bessel.ldn).
+public bessel_k: (item: type is math.floating, order: item, x: item) -> (result: item) =
+    result = item.from_f64(bessel_k_f64(item.to_f64(order), item.to_f64(x)))
+end bessel_k
+
+--  A value hi + lo, |lo| <= half an ulp of hi.
+pair: type = struct
+    high: f64
+    low: f64
+end pair
+
+--  a + b exactly, as a pair (Knuth's two-sum).
+two_sum_f64: (a: f64, b: f64) -> (sum: pair) =
+    s := a + b
+    v := s - a
+    e := (a - (s - v)) + (b - v)
+    sum = (high: s, low: e)
+end two_sum_f64
+
+--  a * b exactly, as a pair (Dekker's product, splitting each operand
+--  into halves of 26 bits), for |a|, |b| below 2^995.
+two_product_f64: (a: f64, b: f64) -> (product: pair) =
+    split: f64 = 0x1.0p27 + 1.0
+    ca := split * a
+    ah := ca - (ca - a)
+    al := a - ah
+    cb := split * b
+    bh := cb - (cb - b)
+    bl := b - bh
+    p := a * b
+    e := ((ah * bh - p) + ah * bl + al * bh) + al * bl
+    product = (high: p, low: e)
+end two_product_f64
+
+pair_multiply: (a: pair, b: pair) -> (product: pair) =
+    p := two_product_f64(a.high, b.high)
+    low := p.low + (a.high * b.low + a.low * b.high)
+    s := p.high + low
+    product = (high: s, low: low - (s - p.high))
+end pair_multiply
+
+sin_pi_s1: f64 = -0x1.5555555555549p-3
+sin_pi_s2: f64 = 0x1.111111110f8a6p-7
+sin_pi_s3: f64 = -0x1.a01a019c161d5p-13
+sin_pi_s4: f64 = 0x1.71de357b1fe7dp-19
+sin_pi_s5: f64 = -0x1.ae5e68a2b9cebp-26
+sin_pi_s6: f64 = 0x1.5d93a5acfd57cp-33
+cos_pi_c1: f64 = 0x1.555555555554cp-5
+cos_pi_c2: f64 = -0x1.6c16c16c15177p-10
+cos_pi_c3: f64 = 0x1.a01a019cb159p-16
+cos_pi_c4: f64 = -0x1.27e4f809c52adp-22
+cos_pi_c5: f64 = 0x1.1ee9ebdb4b1c4p-29
+cos_pi_c6: f64 = -0x1.8fae9be8838d4p-37
+
+--  msun's k_sin.c and k_cos.c for an exact argument |x| <= π/4.
+sin_pi_kernel_sin_f64: (x: f64) -> (result: f64) =
+    z := x * x
+    w := z * z
+    r := sin_pi_s2 + z * (sin_pi_s3 + z * sin_pi_s4) + z * w * (sin_pi_s5 + z * sin_pi_s6)
+    v := z * x
+    result = x + v * (sin_pi_s1 + z * r)
+end sin_pi_kernel_sin_f64
+
+sin_pi_kernel_cos_f64: (x: f64) -> (result: f64) =
+    z := x * x
+    mut w: f64 = z * z
+    r := z * (cos_pi_c1 + z * (cos_pi_c2 + z * cos_pi_c3))
+         + w * w * (cos_pi_c4 + z * (cos_pi_c5 + z * cos_pi_c6))
+    hz := 0.5 * z
+    w = 1.0 - hz
+    result = w + (((1.0 - w) - hz) + z * r)
+end sin_pi_kernel_cos_f64

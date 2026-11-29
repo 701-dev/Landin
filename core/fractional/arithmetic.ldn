@@ -1,0 +1,247 @@
+--  Each width's arithmetic and conversions.  A result is computed exactly
+--  in a wider integer, rounded once where it has bits past the format's,
+--  and then saturated.  A q15's work fits an i32, so a core without a
+--  long multiply needs none; a q31's product is an i64, made with `*%`,
+--  exact since it is at most 2^62, where the checked `*` would test for
+--  an overflow that cannot happen.
+
+--  The q15 and q31 nearest `v` units: `v` itself, or an end of the range.
+saturate_q15: (v: i32) -> (result: q15) =
+    held: i32 = if v > 0x7fff then 0x7fff elsif v < -0x8000 then -0x8000 else v end if
+    result = q15(i16(held))
+end saturate_q15
+
+saturate_q31: (v: i64) -> (result: q31) =
+    held: i64 = if v > 0x7fffffff then 0x7fffffff elsif v < -0x80000000 then -0x80000000
+                else v end if
+    result = q31(i32(held))
+end saturate_q31
+
+--  The magnitude of `v` as a u64, -2^63 included.
+magnitude: (v: i64) -> (result: u64) =
+    result = if v < 0 then u64(-(v + 1)) + 1 else u64(v) end if
+end magnitude
+
+--  `n / d` rounded to the nearest integer, a tie upward, for a quotient
+--  that is negative when `negative` says so: the magnitude of that
+--  rounding, so that a tie of a negative quotient rounds toward zero.
+--  `d` is not zero.
+rounded_quotient: (n: u64, d: u64, negative: bool) -> (result: u64) =
+    whole := n / d
+    rest := n - whole *% d
+    up := if negative then rest > d - rest else rest >= d - rest end if
+    result = if up then whole + 1 else whole end if
+end rounded_quotient
+
+rounded_quotient_u32: (n: u32, d: u32, negative: bool) -> (result: u32) =
+    whole := n / d
+    rest := n - whole *% d
+    up := if negative then rest > d - rest else rest >= d - rest end if
+    result = if up then whole + 1 else whole end if
+end rounded_quotient_u32
+
+add_q15: (x: q15, y: q15) -> (result: q15) =
+    result = saturate_q15(i32(i16(x)) + i32(i16(y)))
+end add_q15
+
+--  A sum past the range wraps to the other sign, which saturation undoes.
+add_q31: (x: q31, y: q31) -> (result: q31) =
+    a := i32(x)
+    b := i32(y)
+    sum := a +% b
+    if a >= 0 and b >= 0 and sum < 0 then
+        result = q31(0x7fffffff)
+    elsif a < 0 and b < 0 and sum >= 0 then
+        result = q31(-0x80000000)
+    else
+        result = q31(sum)
+    end if
+end add_q31
+
+subtract_q15: (x: q15, y: q15) -> (result: q15) =
+    result = saturate_q15(i32(i16(x)) - i32(i16(y)))
+end subtract_q15
+
+subtract_q31: (x: q31, y: q31) -> (result: q31) =
+    a := i32(x)
+    b := i32(y)
+    difference := a -% b
+    if a >= 0 and b < 0 and difference < 0 then
+        result = q31(0x7fffffff)
+    elsif a < 0 and b >= 0 and difference >= 0 then
+        result = q31(-0x80000000)
+    else
+        result = q31(difference)
+    end if
+end subtract_q31
+
+negate_q15: (x: q15) -> (result: q15) =
+    result = saturate_q15(-i32(i16(x)))
+end negate_q15
+
+negate_q31: (x: q31) -> (result: q31) =
+    a := i32(x)
+    result = q31(if a == -0x80000000 then 0x7fffffff else -a end if)
+end negate_q31
+
+abs_q15: (x: q15) -> (result: q15) =
+    a := i32(i16(x))
+    result = saturate_q15(if a < 0 then -a else a end if)
+end abs_q15
+
+abs_q31: (x: q31) -> (result: q31) =
+    a := i32(x)
+    result = q31(if a == -0x80000000 then 0x7fffffff elsif a < 0 then -a else a end if)
+end abs_q31
+
+--  Adding half a unit and shifting floors, which rounds a tie upward.
+multiply_q15: (x: q15, y: q15) -> (result: q15) =
+    product := i32(i16(x)) *% i32(i16(y))
+    result = saturate_q15((product + 0x4000) >> 15)
+end multiply_q15
+
+multiply_q31: (x: q31, y: q31) -> (result: q31) =
+    product := i64(i32(x)) *% i64(i32(y))
+    result = saturate_q31((product + 0x40000000) >> 31)
+end multiply_q31
+
+divide_q15: (x: q15, y: q15) -> (result: q15) =
+    n := i32(i16(x))
+    d := i32(i16(y))
+    negative := (n < 0) <> (d < 0)
+    if d == 0 then
+        result = q15(if n > 0 then 0x7fff elsif n < 0 then -0x8000 else 0 end if)
+    else
+        m := rounded_quotient_u32(u32(if n < 0 then -n else n end if) << 15,
+                                  u32(if d < 0 then -d else d end if), negative)
+        bounded: u32 = if m > 0x8000 then 0x8000 else m end if
+        result = saturate_q15(if negative then -i32(bounded) else i32(bounded) end if)
+    end if
+end divide_q15
+
+divide_q31: (x: q31, y: q31) -> (result: q31) =
+    n := i64(i32(x))
+    d := i64(i32(y))
+    negative := (n < 0) <> (d < 0)
+    if d == 0 then
+        result = q31(if n > 0 then 0x7fffffff elsif n < 0 then -0x80000000 else 0 end if)
+    else
+        m := rounded_quotient(magnitude(n) << 31, magnitude(d), negative)
+        capped: u64 = if m > 0x80000000 then 0x80000000 else m end if
+        bounded := i64(capped)
+        result = saturate_q31(if negative then -bounded else bounded end if)
+    end if
+end divide_q31
+
+--  `v · 2^power` in units of the last place, rounded where `power` is
+--  negative and saturated by `bits`, the format's fraction bits: past
+--  bits + 1 either way the result is an end of the range or zero.
+shifted: (v: i64, power: i32, bits: i64) -> (result: i64) =
+    if v == 0 or power == 0 then
+        result = v
+    elsif power > 0 then
+        if i64(power) > bits then
+            result = if v > 0 then 0x7fffffffffffffff else -0x7fffffffffffffff end if
+        else
+            result = v << i64(power)
+        end if
+    elsif i64(-power) > bits + 1 then
+        result = 0
+    else
+        amount := i64(-power)
+        result = (v + (i64(1) << (amount - 1))) >> amount
+    end if
+end shifted
+
+shift_q15: (x: q15, power: i32) -> (result: q15) =
+    v := shifted(i64(i16(x)), power, 15)
+    held: i64 = if v > 0x8000 then 0x8000 elsif v < -0x8001 then -0x8001 else v end if
+    result = saturate_q15(i32(held))
+end shift_q15
+
+shift_q31: (x: q31, power: i32) -> (result: q31) =
+    result = saturate_q31(shifted(i64(i32(x)), power, 31))
+end shift_q31
+
+--  The units of a float already scaled by 2^bits, |y| < 2^bits, rounded
+--  to nearest with a tie upward: truncation toward zero, then the exact
+--  remainder decides.
+nearest_f64: (y: f64) -> (result: i64) =
+    whole := i64(y)
+    rest := y - f64(whole)
+    result = if rest >= 0.5 then whole + 1 elsif rest < -0.5 then whole - 1 else whole end if
+end nearest_f64
+
+nearest_f32: (y: f32) -> (result: i32) =
+    whole := i32(y)
+    rest := y - f32(whole)
+    result = if rest >= 0.5 then whole + 1 elsif rest < -0.5 then whole - 1 else whole end if
+end nearest_f32
+
+--  A float at or past 1 either way saturates before it is scaled, so
+--  the scaling by a power of two is exact.
+from_f64_q15: (x: f64) -> (result: q15) =
+    if x <> x then
+        result = q15(0)
+    elsif x >= 1.0 then
+        result = q15(0x7fff)
+    elsif x <= -1.0 then
+        result = q15(-0x8000)
+    else
+        result = saturate_q15(i32(nearest_f64(x * 32768.0)))
+    end if
+end from_f64_q15
+
+from_f64_q31: (x: f64) -> (result: q31) =
+    if x <> x then
+        result = q31(0)
+    elsif x >= 1.0 then
+        result = q31(0x7fffffff)
+    elsif x <= -1.0 then
+        result = q31(-0x80000000)
+    else
+        result = saturate_q31(nearest_f64(x * 2147483648.0))
+    end if
+end from_f64_q31
+
+from_f32_q15: (x: f32) -> (result: q15) =
+    if x <> x then
+        result = q15(0)
+    elsif x >= 1.0 then
+        result = q15(0x7fff)
+    elsif x <= -1.0 then
+        result = q15(-0x8000)
+    else
+        result = saturate_q15(nearest_f32(x * 32768.0))
+    end if
+end from_f32_q15
+
+from_f32_q31: (x: f32) -> (result: q31) =
+    if x <> x then
+        result = q31(0)
+    elsif x >= 1.0 then
+        result = q31(0x7fffffff)
+    elsif x <= -1.0 then
+        result = q31(-0x80000000)
+    else
+        result = saturate_q31(i64(nearest_f32(x * 2147483648.0)))
+    end if
+end from_f32_q31
+
+to_f64_q15: (x: q15) -> (result: f64) =
+    result = f64(i16(x)) * 0x1.0p-15
+end to_f64_q15
+
+to_f64_q31: (x: q31) -> (result: f64) =
+    result = f64(i32(x)) * 0x1.0p-31
+end to_f64_q31
+
+to_f32_q15: (x: q15) -> (result: f32) =
+    result = f32(i16(x)) * 0x1.0p-15
+end to_f32_q15
+
+--  The i32's conversion rounds once, and the scaling by a power of two
+--  is exact.
+to_f32_q31: (x: q31) -> (result: f32) =
+    result = f32(i32(x)) * 0x1.0p-31
+end to_f32_q31
