@@ -1,0 +1,107 @@
+--  dlatb4: the parameters of each matrix kind a linear-equation test
+--  path draws, which a fixture passes to `generate.test_matrix`.
+import core/math
+
+--- A test path of LAPACK's TESTING/LIN, as dlatb4 reads its PATH:
+--- `ge` DGE, general; `gt` DGT, general tridiagonal; `po` DPO,
+--- symmetric positive definite; `pt` DPT, symmetric positive definite
+--- tridiagonal; `sy` DSY, symmetric indefinite; `qr` DQR, the QR
+--- factorization and least squares.
+public path: type = ge | gt | po | pt | sy | qr
+--- DGE, general matrices.
+public ge: atom
+--- DGT, general tridiagonal matrices.
+public gt: atom
+--- DPO, symmetric positive definite matrices.
+public po: atom
+--- DPT, symmetric positive definite tridiagonal matrices.
+public pt: atom
+--- DSY, symmetric indefinite matrices.
+public sy: atom
+--- DQR, the QR factorization's matrices.
+public qr: atom
+
+--- What dlatb4 returns for one matrix kind: dlatms's SYM (`sym`, its
+--- TYPE), the band `kl` and `ku`, the largest magnitude (ANORM), the
+--- mode and condition number of the values (MODE, CNDNUM) and their
+--- distribution (DIST).
+public kind: type (item: type is math.floating) = struct
+    sym: symmetry
+    kl: usize
+    ku: usize
+    largest: item
+    mode: i32
+    cond: item
+    which: distribution
+end kind
+
+--- dlamch('Epsilon'): the relative machine precision, the unit
+--- roundoff with rounding: 2^-53 at f64, 2^-24 at f32.  The `eps` of
+--- every test ratio.
+public epsilon: (item: type is math.floating) -> (value: item) =
+    value = if sizeof item == 8 then math.scale(item(1), -53) else math.scale(item(1), -24) end if
+end epsilon
+
+--- dlamch('Precision'): epsilon times the base, 2^-52 or 2^-23, which
+--- dlatb4 takes as its EPS.
+public precision: (item: type is math.floating) -> (value: item) =
+    value = item(2) * epsilon(item: item)
+end precision
+
+--- dlamch('Safe minimum'): the least normal number, whose reciprocal
+--- does not overflow: 2^-1022 or 2^-126.
+public safe_minimum: (item: type is math.floating) -> (value: item) =
+    value = if sizeof item == 8 then math.scale(item(1), -1022) else math.scale(item(1), -126) end if
+end safe_minimum
+
+--- dlatb4: the parameters of matrix kind `imat`, from 1, of the path
+--- `p` for an `m` by `n` matrix: the band (KL, KU), the condition
+--- number (2, √(0.1/eps) or 0.1/eps, eps dlamch('Precision')) and the
+--- scale (1, near underflow or near overflow), with mode 3 and the
+--- symmetric uniform distribution throughout, as dlatb4's tables give
+--- them; a matrix of order 1 or less gets condition 1.
+public matrix_kind: (item: type is math.floating, p: path, imat: i32,
+                     m: usize, n: usize) -> (k: kind(item)) =
+    eps := precision(item: item)
+    badc2 := item(0.1) / eps
+    badc1 := math.sqrt(badc2)
+    small := item(0.25) * (safe_minimum(item: item) / eps)
+    large := item(1) / small
+    one := item(1)
+    two := item(2)
+    full_m: usize = if m > 0 then m - 1 else 0 end if
+    full_n: usize = if n > 0 then n - 1 else 0 end if
+    k = (sym: nonsymmetric, kl: 0, ku: 0, largest: one, mode: 3, cond: two,
+         which: symmetric_uniform)
+    if p == ge or p == qr then
+        --  DGE's kinds 1 to 11 and DQR's 1 to 8: diagonal, upper and
+        --  lower triangular, then full, with QR's conditions and scales
+        --  three kinds earlier.
+        k.kl = if imat == 1 or imat == 2 then 0 else full_m end if
+        k.ku = if imat == 1 or imat == 3 then 0 else full_n end if
+        shift: i32 = if p == qr then 3 else 0 end if
+        k.cond = if imat == 8 - shift then badc1 elsif imat == 9 - shift then badc2 else two end if
+        k.largest = if imat == 10 - shift then small elsif imat == 11 - shift then large else one end if
+    elsif p == gt or p == pt then
+        --  DGT's and DPT's kinds 1 to 12: diagonal, then tridiagonal;
+        --  kinds 7 to 12 are not dlatms's but each path's own.
+        k.sym = if p == pt then positive else nonsymmetric end if
+        k.kl = if imat == 1 then 0 else 1 end if
+        k.ku = k.kl
+        k.cond = if imat == 3 then badc1 elsif imat == 4 then badc2 else two end if
+        k.largest = if imat == 5 or imat == 11 then small
+                    elsif imat == 6 or imat == 12 then large else one end if
+    else
+        --  DPO's kinds 1 to 9 and DSY's 1 to 10: diagonal, then full;
+        --  their conditions and scales a kind apart.
+        k.sym = if p == po then positive else symmetric end if
+        k.kl = if imat == 1 then 0 else full_n end if
+        k.ku = k.kl
+        shift: i32 = if p == sy then 1 else 0 end if
+        k.cond = if imat == 6 + shift then badc1 elsif imat == 7 + shift then badc2 else two end if
+        k.largest = if imat == 8 + shift then small elsif imat == 9 + shift then large else one end if
+    end if
+    if n <= 1 then
+        k.cond = one
+    end if
+end matrix_kind
