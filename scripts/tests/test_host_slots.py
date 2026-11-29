@@ -159,6 +159,64 @@ read -r Finish
         off = self.start(two, LANDIN_HEAVY_JOBS="0")
         self.read_until(off, off.stdout, "ready")
 
+    def test_waiters_take_freed_slots_in_the_order_they_began_to_wait(self):
+        one, two = self.trees
+        first = self.start(one)
+        self.read_until(first, first.stdout, "ready")
+        second = self.start(two)
+        self.read_until(second, second.stderr, "waiting for")
+        third = self.start(one)
+        waiting = self.read_until(third, third.stderr, "waiting for")
+        self.assertIn("1 waiting before this one", waiting)
+        #  The slot freed goes to the second, which began to wait first,
+        #  however often the third looks.
+        first.stdin.write("done\n")
+        first.stdin.flush()
+        self.assertEqual(first.wait(timeout=HANG), 0)
+        self.read_until(second, second.stdout, "ready")
+        time.sleep(2)
+        self.assertIsNone(third.poll())
+        second.stdin.write("done\n")
+        second.stdin.flush()
+        self.assertEqual(second.wait(timeout=HANG), 0)
+        self.read_until(third, third.stdout, "ready")
+        third.stdin.write("done\n")
+        third.stdin.flush()
+        self.assertEqual(third.wait(timeout=HANG), 0)
+        self.assertEqual(sorted(p.name for p in self.slots.glob("waiter-*")), [])
+
+    def test_a_dead_waiters_ticket_holds_no_one_back(self):
+        self.slots.mkdir()
+        stale = self.slots / ("waiter-%020d-1" % 0)
+        stale.write_text("")
+        job = self.start(self.trees[0])
+        self.read_until(job, job.stdout, "ready")
+        self.assertFalse(stale.exists())
+
+    def test_a_command_that_cannot_start_waits_for_no_slot(self):
+        one, two = self.trees
+        first = self.start(one)
+        self.read_until(first, first.stdout, "ready")
+        script = two / "chain.sh"
+        script.write_text("#!/no/such/bash\necho never\n")
+        script.chmod(0o755)
+        for name, command, said in (
+                ("script", ["./chain.sh"],
+                 "names the interpreter /no/such/bash, which does not exist on"
+                 " this host: run it as `bash ./chain.sh`"),
+                ("program", ["no-such-program-here"], "not a program on PATH")):
+            refused = subprocess.run(
+                [sys.executable, str(two / "scripts/run_logged.py"), "--output",
+                 str(self.base / name), "--detach", "--limit", "60", "--",
+                 *command], cwd=two, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, env=self.environment(),
+                timeout=60)
+            self.assertEqual(refused.returncode, 2, refused.stdout)
+            self.assertIn("waited for no slot", refused.stdout)
+            self.assertIn(said, refused.stdout)
+            self.assertNotIn("waiting for", refused.stdout)
+            self.assertFalse((self.base / name).exists())
+
     def test_the_host_setting_is_the_number_in_the_slots_file(self):
         script = str(ROOT / "scripts/host_slots.py")
         environment = self.environment()

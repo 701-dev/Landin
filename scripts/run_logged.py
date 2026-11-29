@@ -64,7 +64,9 @@ host's heavy-job slots, which every worktree of the host shares, and
 while every slot is taken its log says which jobs hold them
 (`host_slots.py`).  The command runs in that slot, so the build or suite
 it starts takes none of its own.  `--light` takes none, for a command
-that only waits, such as a gate watch.
+that only waits, such as a gate watch.  A command that cannot be started,
+a program that is not there or a script whose `#!` interpreter is not,
+is refused before the run waits for a slot, with what is missing.
 
 Where the user's systemd runs, a detached run starts in a transient scope
 unit of its own, `landin-run-...`, with a memory cap: it then outlives a
@@ -363,6 +365,49 @@ def index_detached(output, command):
               " session will not name it" % (where, error), file=sys.stderr)
 
 
+class CannotStart(Exception):
+    """A command launch_problem refused, recorded without waiting."""
+
+
+def launch_problem(command):
+    """(the exit status, why) COMMAND cannot be started from this directory,
+    127 for a program not found and 126 for one that cannot run, or None.
+
+    Asked before the run waits for a slot: a script whose interpreter is
+    missing, `#!/bin/bash` on NixOS, otherwise waited for a slot, took it,
+    and then said only that the script, which exists, was not found.
+    """
+    program = command[0]
+    if os.sep in program:
+        path = program
+        if not os.path.exists(path):
+            return 127, "%s does not exist" % program
+    else:
+        path = shutil.which(program)
+        if path is None:
+            return 127, "%s is not a program on PATH" % program
+    if os.path.isdir(path):
+        return 126, "%s is a directory, not a program" % program
+    if not os.access(path, os.X_OK):
+        return 126, ("%s is not executable: `chmod +x` it, or name its"
+                     " interpreter before it" % program)
+    try:
+        with open(path, "rb") as stream:
+            first = stream.readline(512)
+    except OSError as error:
+        return 126, "%s cannot be read: %s" % (program, error)
+    if first.startswith(b"#!"):
+        interpreter = first[2:].strip().split(b" ", 1)[0]
+        named = os.fsdecode(interpreter)
+        if named and not os.path.exists(named):
+            return 127, ("%s names the interpreter %s, which does not exist"
+                         " on this host: run it as `%s %s`, or start it with"
+                         " `#!/usr/bin/env %s`" % (
+                             program, named, os.path.basename(named), program,
+                             os.path.basename(named)))
+    return None
+
+
 def detach(argv, output, command):
     """Start this wrapper again in a session of its own, in a scope unit of
     its own where systemd allows, and return at once."""
@@ -479,6 +524,12 @@ def main(argv=None):
     if not command:
         parser.error("name the command after --")
     output = args.output.absolute()
+    #  Asked before any slot is waited for: a detached run is not started,
+    #  and a run in the foreground records the problem as its launch error.
+    problem = launch_problem(command)
+    if problem is not None and args.detach and DETACHED not in os.environ:
+        parser.error("cannot start the command, so it was not run and waited"
+                     " for no slot: %s" % problem[1])
     if args.detach and DETACHED not in os.environ:
         if output.exists():
             parser.error("cannot create a new output directory %s: it exists" % output)
@@ -564,6 +615,8 @@ def main(argv=None):
                 if DETACHED not in os.environ and not args.detach:
                     print(text, file=sys.stderr, flush=True)
             try:
+                if problem is not None:
+                    raise CannotStart(problem[1])
                 if not args.light:
                     result["heavy_job_slot"] = host_slots.hold(
                         " ".join(command), say=say,
@@ -594,8 +647,10 @@ def main(argv=None):
                             time.sleep(0.05)
             except InterruptedError:
                 returncode = -interrupted
-            except OSError as error:
-                returncode = 127 if isinstance(error, FileNotFoundError) else 126
+            except (CannotStart, OSError) as error:
+                returncode = (problem[0] if problem is not None else
+                              127 if isinstance(error, FileNotFoundError)
+                              else 126)
                 result["launch_error"] = str(error)
                 stream.write(("cannot launch command: %s\n" % error).encode())
     finally:
