@@ -1,6 +1,6 @@
 --  LAPACK's test of the Cholesky factorization of symmetric positive
 --  definite matrices, TESTING/LIN/dchkpo.f of Reference-LAPACK v3.12.1,
---  translated for core/dense, with the parameters of its dtest.in: N in
+--  translated for core/dense at f64, with the parameters of its dtest.in: N in
 --  0 1 2 3 5 10 50, NRHS in 1 2 15, NB in 1 3 3 3 20, the nine matrix
 --  kinds of the path DPO, and the threshold 20.  The NOTICE beside
 --  this file carries LAPACK's licence.
@@ -20,11 +20,13 @@
 --      DPOTRS  dense.solve_cholesky
 --      DPOCON  dense.condition_cholesky
 --  and the reference products to dense.multiply_symmetric and
---  dense.add_symmetric_outer.  Every case is checked at f64 with
---  dlamch('E') of 2^-53 and at f32 with slamch's 2^-24, each with its
---  own draw from the seed, and runs twice: on the matrix laid out by
---  columns, as dchkpo lays it out, and on the same matrix laid out by
---  rows, the right-hand sides drawn once for both.
+--  dense.add_symmetric_outer.  This program checks every case at f64
+--  with dlamch('E'), 2^-53; runtime/dense-lapack-cholesky-f32 is the
+--  same text at f32 with slamch('E'), 2^-24, two programs so that
+--  each image fits the firmware lanes.  Every case runs twice: on
+--  the matrix laid out by columns, as dchkpo lays it out, and on the
+--  same matrix laid out by rows, the right-hand sides drawn once for
+--  both.
 --
 --  Where this departs from dchkpo:
 --  1. NB sets the scratch: NB 1 gives none, so the factorization and
@@ -41,57 +43,28 @@
 --  4. Tests 5 to 7 (DPORFS and DPOT05) are left out: core/dense has no
 --     iterative refinement.  No error exits (DERRPO): a misused routine
 --     stops the program.
+--  5. Firmware runs the orders to 10, with arrays for them: N 50's
+--     arrays and time are past its lanes.
 --
---  The exit code is 42 when every check holds.  Otherwise it is 10 + t
---  at f64, or 50 + t at f32, where t is the test whose ratio was not
+--  The exit code is 42 when every check holds.  Otherwise it is 10 + t,
+--  where t is the test whose ratio was not
 --  under 20, or 9 for an INFO other than dchkpo expects.
 import compiler/tests/lapack/generate
 import core/dense
 import core/math
 
-nmax: usize = 50
 orders: [7]usize = [0, 1, 2, 3, 5, 10, 50]
 right_hand_sides: [3]usize = [1, 2, 15]
 --  NB: dtest.in's five, and 0 for the scratch core/dense asks for.
 block_sizes: [6]usize = [1, 3, 3, 3, 20, 0]
+--  Firmware runs the orders to 10, as the header's last departure says.
+fixed if compiler.os == freestanding then
+    order_count: usize = 6
+else
+    order_count: usize = 7
+end if
 kinds: i32 = 9
 threshold: f64 = 20.0
-
---  Firmware runs every `stride`-th case of order, kind and triangle,
---  its first and last among them; the corpora give a run 20 seconds of
---  an emulator.
-fixed if compiler.os == freestanding then
-    stride: usize = 6
-else
-    stride: usize = 1
-end if
-
---  How many cases of order, kind and triangle there are.
-case_total: () -> (total: usize) =
-    total = 0
-    for order_index in 0..<usize(7) do
-        n := orders[order_index]
-        last: i32 = if n == 0 then 1 else kinds end if
-        for imat in 1..last do
-            if not (imat >= 3 and imat <= 5 and i32(n) < imat - 2) then
-                total += 2
-            end if
-        end for
-    end for
-end case_total
-
---  Draw what a skipped case's solutions would have drawn, so the seed
---  runs on as dchkpo's.
-skip_draws: (item: type is math.floating, inout s: generate.seed, n: usize,
-             into: []mut item) -> none =
-    for r in 0..<usize(3) do
-        for draw in 0..<usize(1) do
-            for j in 0..<right_hand_sides[r] do
-                generate.random_vector(generate.symmetric_uniform, s, into[0..<n])
-            end for
-        end for
-    end for
-end skip_draws
 
 --  The arrays dchkpo's driver passes, at one width.
 buffers: type (item: type is math.floating) = struct
@@ -107,26 +80,30 @@ buffers: type (item: type is math.floating) = struct
     scratch: []mut item
 end buffers
 
-mut wide_a: [2500]f64 = zeroed
-mut wide_factored: [2500]f64 = zeroed
-mut wide_inverse: [2500]f64 = zeroed
-mut wide_generated: [2500]f64 = zeroed
-mut wide_b: [750]f64 = zeroed
-mut wide_x: [750]f64 = zeroed
-mut wide_exact: [750]f64 = zeroed
-mut wide_work: [2500]f64 = zeroed
-mut wide_values: [150]f64 = zeroed
-mut wide_scratch: [7200]f64 = zeroed
-mut narrow_a: [2500]f32 = zeroed
-mut narrow_factored: [2500]f32 = zeroed
-mut narrow_inverse: [2500]f32 = zeroed
-mut narrow_generated: [2500]f32 = zeroed
-mut narrow_b: [750]f32 = zeroed
-mut narrow_x: [750]f32 = zeroed
-mut narrow_exact: [750]f32 = zeroed
-mut narrow_work: [2500]f32 = zeroed
-mut narrow_values: [150]f32 = zeroed
-mut narrow_scratch: [7200]f32 = zeroed
+--  The arrays, for N to 50 on hosted targets and to 10 on firmware.
+fixed if compiler.os == freestanding then
+    mut storage_a: [100]f64 = zeroed
+    mut storage_factored: [100]f64 = zeroed
+    mut storage_inverse: [100]f64 = zeroed
+    mut storage_generated: [100]f64 = zeroed
+    mut storage_b: [150]f64 = zeroed
+    mut storage_x: [150]f64 = zeroed
+    mut storage_exact: [150]f64 = zeroed
+    mut storage_work: [100]f64 = zeroed
+    mut storage_values: [30]f64 = zeroed
+    mut storage_scratch: [320]f64 = zeroed
+else
+    mut storage_a: [2500]f64 = zeroed
+    mut storage_factored: [2500]f64 = zeroed
+    mut storage_inverse: [2500]f64 = zeroed
+    mut storage_generated: [2500]f64 = zeroed
+    mut storage_b: [750]f64 = zeroed
+    mut storage_x: [750]f64 = zeroed
+    mut storage_exact: [750]f64 = zeroed
+    mut storage_work: [2500]f64 = zeroed
+    mut storage_values: [150]f64 = zeroed
+    mut storage_scratch: [7200]f64 = zeroed
+end if
 
 --  An n by m view of `values`, laid out by columns or by rows.
 view: (item: type is math.floating, values: []mut item, rows: usize,
@@ -327,8 +304,9 @@ run_layout: (item: type is math.floating, w: buffers(item), n: usize,
     factored := view(w.factored, n, n, by_rows)
     mut rcondc := item(0)
     for nb_index in 0..<usize(6) do
-        nb := block_sizes[nb_index]
-        room: usize = if nb == 0 then dense.cholesky_scratch(n)
+        --  An NB of N or more is one block, unblocked, as LAPACK's.
+        nb := if block_sizes[nb_index] < n then block_sizes[nb_index] else n end if
+        room: usize = if block_sizes[nb_index] == 0 then dense.cholesky_scratch(n)
                       elsif nb == 1 then 0
                       else nb * nb + dense.product_scratch(n, nb, nb) end if
         dense.fill_matrix(factored, item(0))
@@ -396,9 +374,7 @@ end run_layout
 check: (item: type is math.floating, w: buffers(item)) -> (failed: i32) =
     failed = 0
     mut s := generate.seed_of(1988, 1989, 1990, 1991)
-    total := case_total()
-    mut count: usize = 0
-    for order_index in 0..<usize(7) do
+    for order_index in 0..<order_count do
         n := orders[order_index]
         lda: usize = if n > 0 then n else 1 end if
         last: i32 = if n == 0 then 1 else kinds end if
@@ -419,13 +395,6 @@ check: (item: type is math.floating, w: buffers(item)) -> (failed: i32) =
                     zero = if imat == 3 then 1 elsif imat == 4 then n else n / 2 + 1 end if
                     zero_row_and_column(w.generated, n, zero - 1, part)
                 end if
-                inc count
-                if (count - 1) % stride <> 0 and count <> total then
-                    if not zeroed_kind then
-                        skip_draws(s, n, w.exact)
-                    end if
-                    continue
-                end if
                 --  Both layouts draw the same solutions, and leave the
                 --  seed as dchkpo's one does.
                 start := s
@@ -442,20 +411,8 @@ check: (item: type is math.floating, w: buffers(item)) -> (failed: i32) =
 end check
 
 public main: () -> (code: i32) =
-    wide: buffers(f64) = (a: wide_a[0..<2500], factored: wide_factored[0..<2500],
-                          inverse: wide_inverse[0..<2500], generated: wide_generated[0..<2500],
-                          b: wide_b[0..<750], x: wide_x[0..<750], exact: wide_exact[0..<750],
-                          work: wide_work[0..<2500], values: wide_values[0..<150],
-                          scratch: wide_scratch[0..<7200])
-    code = 10 + check(wide)
+    w: buffers(f64) = (a: storage_a[0..<lenof storage_a], factored: storage_factored[0..<lenof storage_factored], inverse: storage_inverse[0..<lenof storage_inverse], generated: storage_generated[0..<lenof storage_generated], b: storage_b[0..<lenof storage_b], x: storage_x[0..<lenof storage_x], exact: storage_exact[0..<lenof storage_exact], work: storage_work[0..<lenof storage_work], values: storage_values[0..<lenof storage_values], scratch: storage_scratch[0..<lenof storage_scratch])
+    code = 10 + check(w)
     return when code <> 10
-    narrow: buffers(f32) = (a: narrow_a[0..<2500], factored: narrow_factored[0..<2500],
-                            inverse: narrow_inverse[0..<2500],
-                            generated: narrow_generated[0..<2500], b: narrow_b[0..<750],
-                            x: narrow_x[0..<750], exact: narrow_exact[0..<750],
-                            work: narrow_work[0..<2500], values: narrow_values[0..<150],
-                            scratch: narrow_scratch[0..<7200])
-    code = 50 + check(narrow)
-    return when code <> 50
     code = 42
 end main

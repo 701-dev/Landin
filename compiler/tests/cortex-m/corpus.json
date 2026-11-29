@@ -2846,14 +2846,28 @@
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding dblat3's generator, reference computation and checks of six routines at f64, with libgcc's soft double, is past the 32 KiB profile: 48,492 bytes of flash at size/auto, over by 15,724. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every sixth case; this image limit is not runtime evidence."
     },
-    "runtime/dense-lapack-cholesky": {
-      "mode": "execute"
+    "runtime/dense-lapack-cholesky-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchkpo's generator, reference computations and checks of core/dense's Cholesky routines at f32, is past the 32 KiB profile: 114,664 bytes of flash at size/auto, over by 81,896. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture, N to 10; this image limit is not runtime evidence."
+    },
+    "runtime/dense-lapack-cholesky-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchkpo's generator, reference computations and checks of core/dense's Cholesky routines at f64, with libgcc's soft double, is past the 32 KiB profile: 129,824 bytes of flash at size/auto, over by 97,056. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture, N to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-generator": {
       "mode": "execute"
     },
-    "runtime/dense-lapack-ldl": {
-      "mode": "execute"
+    "runtime/dense-lapack-ldl-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchksy's generator, reference computations and checks of core/dense's symmetric indefinite routines at f32, is past the 32 KiB profile: 131,104 bytes of flash at size/auto, over by 98,336. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture, N to 10; this image limit is not runtime evidence."
+    },
+    "runtime/dense-lapack-ldl-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchksy's generator, reference computations and checks of core/dense's symmetric indefinite routines at f64, with libgcc's soft double, is past the 32 KiB profile: 147,704 bytes of flash at size/auto, over by 114,936. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture, N to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-views-and-norms": {
       "mode": "execute",

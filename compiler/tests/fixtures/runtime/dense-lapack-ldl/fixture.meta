@@ -1,8 +1,0 @@
-class: runtime
-profiles: standard
-summary: the cases of LAPACK's test of the symmetric indefinite factorization, dchksy, for core/dense's factor_ldl with Bunch-Kaufman pivoting, solve_ldl, invert_ldl and condition_ldl over dlatms's symmetric matrices at f64 and f32, both triangles, laid out by columns and by rows, every dsyt01, dpot02, dpot03, dget04 and dget06 ratio below 20 and the singular kinds refused
-program: main.ldn
-root: ../../../../..
-status: 42
-targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
-constructs: 0170, 0290
