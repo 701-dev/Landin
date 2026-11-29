@@ -3748,7 +3748,7 @@ times at n=1000 recorded against LAPACK over OpenBLAS on one core.
 
 ### R22.18 — Small vectors, rotations and transforms
 
-Status: planned
+Status: active
 Depends on: R22.10
 
 Vectors and matrices of two, three and four elements as plain values,
