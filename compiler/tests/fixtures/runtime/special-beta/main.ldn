@@ -660,6 +660,84 @@ call_10: (x: f32, y: f32, z: f32) -> (result: f32) =
     result = special.beta_upper_inverse(x, y, z)
 end call_10
 
+--  beta_lower_inverse at f64: the specials, 16 random inputs and the 4 hardest to round of 40
+
+cases_11: [92]u64 = [
+    0x3f30000000000000, 0x4000000000000000, 0x3fe0000000000000,
+    0x0000000000000000, 0x3f50624dd2f1a9fc, 0x4089000000000000,
+    0x3f847ae147ae147b, 0x0000000000000000, 0x3f847ae147ae147b,
+    0x3fe0000000000000, 0x3feccccccccccccd, 0x3f1b66fe5e02de5b,
+    0x3ebc93c8ec8fff46, 0x3fddfb06248f87b6, 0x3fd4c12303a1530a,
+    0x0000000000000000, 0x3fecb190927001be, 0x404d81986d16d5b0,
+    0x3f53addab098c018, 0x3ee2d3df1fc5dee2, 0x3f2e441de9b01dfc,
+    0x3fd79434d78f4396, 0x3fe0cfc85a433816, 0x0000000000000000,
+    0x3f5038780d6f2726, 0x3ff31691b9ed5d2c, 0x3f489b04ac4b2368,
+    0x0000000000000000, 0x3f627dcde1423438, 0x3fc0d96e15032d82,
+    0x3f88c66cf2531fc0, 0x0000000000000000, 0x3fe7680e82ce53b8,
+    0x401c0d314c9f24c8, 0x3d209edd9676cf56, 0x3be82da058fe5b91,
+    0x3f34f450cb300138, 0x3fc13e362a1c4278, 0x3fde2bb29547e05c,
+    0x0000000000000000, 0x3f99500befe786c0, 0x406300144c43231c,
+    0x3dd285a0ffa0c62a, 0x0000000000000000, 0x3fb6f7a829098a25,
+    0x3fc8436e482ba288, 0x3fe80caeac4aa5b2, 0x3fe9cd1c25518891,
+    0x3fada4ebf37d6628, 0x40191351ad991457, 0x3d741241026e075c,
+    0x14e6689e2d1765ce, 0x3eb5efccfeee7bc1, 0x3feea6776b6bc28c,
+    0x3fe95c3a854006e8, 0x0000000000000000, 0x3fb1d09b2ebd0e54,
+    0x4037a93875831406, 0x3d5cbd2c0bed7663, 0x1aa3dd7b0fb06f0f,
+    0x3f31da5e1a37dd3d, 0x3fe1bb47d56438e4, 0x3fd4f4f79a56fef4,
+    0x0000000000000000, 0x3f6fda0750cfbb3a, 0x400bbe9a2f16446c,
+    0x3c7a2defa3c15f1f, 0x0000000000000000, 0x3f95dd54e0cd7111,
+    0x3fd4f949c332d202, 0x3fe80059b9448da1, 0x3ef273df795644ac,
+    0x3ed042e869ee1ea4, 0x4080b67610d493b0, 0x3e1c560556c05fb0,
+    0x0000000000000000, 0x3f96a151840539b8, 0x3ff5eb8672c1a98c,
+    0x3fab0edee784a116, 0x33e48f2a49332982, 0x3fa8edfbb134c2a8,
+    0x3ff498b6b64cc53e, 0x3e5d2ea2989c08ec, 0x1fa35341c7724ed7,
+    0x3fe228e2b7d3319c, 0x401660f37a803ad8, 0x3efe10dd55ba9c0c,
+    0x3e19ba7868f5d88c, 0x3fcbaf9574fad0d4, 0x4039d26436258168,
+    0x3c99f506f30957d4, 0x3033b66804c72f81]
+
+call_11: (x: f64, y: f64, z: f64) -> (result: f64) =
+    result = special.beta_lower_inverse(x, y, z)
+end call_11
+
+--  beta_upper_inverse at f64: the specials, 16 random inputs and the 4 hardest to round of 40
+
+cases_12: [92]u64 = [
+    0x3f30000000000000, 0x4000000000000000, 0x3fe0000000000000,
+    0x0000000000000000, 0x3f50624dd2f1a9fc, 0x4089000000000000,
+    0x3f847ae147ae147b, 0x3e604a577204d96d, 0x3f847ae147ae147b,
+    0x3fe0000000000000, 0x3feccccccccccccd, 0x2b4b8bebc5135a50,
+    0x3f8d068c69a001ae, 0x3fe397729d24e2de, 0x3fdfdd57a3cc74b2,
+    0x3ba21dd97d327a10, 0x3f3a42abaa73c376, 0x4031d6169c388620,
+    0x3e9b5d9aad30630a, 0x3fd04f3cded7dfb9, 0x3f85dc773839d54f,
+    0x3fec744ed8c5edd0, 0x3fdb503e51f43d16, 0x3b40d8c4e94c804e,
+    0x3f96fa1f92897f68, 0x4086431a8df7cf84, 0x3d1b2969d7502b34,
+    0x3fa14213b15ab777, 0x3ef55377466933c8, 0x3fd5ead1857c5ca3,
+    0x3fe517c588105885, 0x0000000000000000, 0x3fe27a5db51fad72,
+    0x408fa3a6807aa140, 0x3fe6bc1a8c7ed387, 0x3f1a6e5b02e8600d,
+    0x3fa03cff9362e1c8, 0x3fdc78848dd52f08, 0x3fd8257c26316ef8,
+    0x3ebbb21f5df88742, 0x3f44658adcd8b8fa, 0x40566f7ea811a04f,
+    0x3eea3f1a149a623c, 0x3f9e1f5a95f7ba1c, 0x3f35b87e0b0ec920,
+    0x3fe4adc25f18305a, 0x3fc600bb8248d33c, 0x0cb1656076a89007,
+    0x3f9bd014a683cde1, 0x40504610fba07303, 0x3ec9b705df0b372c,
+    0x3fba94f0de336e70, 0x3fb3e4b853db6606, 0x3fc81b455cfbf7aa,
+    0x3fea1ff5e44534e3, 0x3e57beb73f6e1854, 0x3ec475d090c682de,
+    0x40775efcbb95b302, 0x3d08e8e8be1635aa, 0x3fa5f23db9587c02,
+    0x3f9d3b461ab0815f, 0x3fea5e9251bcfbd1, 0x3fe2097565713d9e,
+    0x3d578d32fe9f481b, 0x3f729bbab4f980f8, 0x400a2c4d26157c9c,
+    0x3fc5b6be727129ea, 0x3c1947e1d2ceca60, 0x3f8027fd29141f2d,
+    0x3fd1b13718aaa31e, 0x3fd19176b6444e58, 0x3c8e209ae86b76cf,
+    0x3efc1b310a7cad6b, 0x400d7bcbb06dbf68, 0x3f480fc462bd83ea,
+    0x3d4ef810df67bce3, 0x3ee499ffd8e7d1bc, 0x4055cf25b7d09e90,
+    0x3e29cda7bfe32a42, 0x3fb1808bbe778c89, 0x3f76e8e7225ec6f6,
+    0x3fd21d1d2208f72a, 0x3fd68c7b1c786f9e, 0x3935dbf39296f8e4,
+    0x3f8fb9230f02430a, 0x3fcd8506a1912f98, 0x3fe60e5498a3121a,
+    0x397a929cc2ddfc74, 0x3f9981f0bcc4af2c, 0x3fc855a3ab233a88,
+    0x3fed4e661b713246, 0x3765376705db5747]
+
+call_12: (x: f64, y: f64, z: f64) -> (result: f64) =
+    result = special.beta_upper_inverse(x, y, z)
+end call_12
+
 run_32_2: (cases: []u32, routine: (x: f32, y: f32) -> (result: f32),
            bound: u32) -> (failures: u32) =
     failures = 0
@@ -749,5 +827,11 @@ public main: () -> (code: i32) =
     end if
     if run_32_3(cases_10, call_10, 1) <> 0 and code == 42 then
         code = 10
+    end if
+    if run_64_3(cases_11, call_11, 24) <> 0 and code == 42 then
+        code = 11
+    end if
+    if run_64_3(cases_12, call_12, 24) <> 0 and code == 42 then
+        code = 12
     end if
 end main

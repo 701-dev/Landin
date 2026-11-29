@@ -47836,6 +47836,16 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/float-parameters-in-registers`, whose routines hold f64, f32 and mixed parameters across a loop, one set rotated into a cycle, on the Cortex-M7 lane at `size` and `speed`, and `runtime/special-beta`.
 
+### D3575 — Below a = 1 the incomplete gamma and beta inverses refine the root in log x, carried in pairs
+
+**The tour said** nothing; D3300 and D3303 ported Boost's inverses, whose Halley iteration on P or I leaves the forward function's rounding over a in the root where it moves as p^(1/a), some 1,000 ulp near a = 10^-3.
+
+**Chosen:** below a = 1, where the root is small enough for the series, the inverse ends with Newton's method on log P(a, e^u) - log P*, or log I_x(a, b) - log I*, in u = log x carried as a pair. log P* is a pair, p or 1 - q, held exactly; a u is an exact product; the rest of the logarithm, log Gamma(1 + a), and for the beta functions log(a B(a, b)), whose log Gamma(b + a) - log Gamma(b) is found by Gauss-Legendre quadrature of digamma, and the series' departure from e^x or (1 - x)^-b, summed as terms of the order of a, are each of the order of a, so their rounding no longer grows by 1/a. Each inverse takes the refinement where its estimated error, some 3 e^x ulp for the gamma functions and 3 (|digamma(b)| + 1) for the beta functions, is below the iteration's.
+
+**The alternatives:** Halley's iteration as it stood, whose error grows as 1/a; and evaluating P and I themselves in pairs everywhere, which would double the forward functions' cost for the inverses' sake.
+
+**Pinned by** `runtime/special-gamma`'s and `runtime/special-beta`'s inverse tables at small a, bound to 16 and 24 floats at `f64`.
+
 ### D2594 — `core/big` keeps a number in 32-bit limbs on every target, in two layers
 
 **The tour said** nothing about numbers wider than `u64`, and D237 left `u128` out of the language. The roadmap asks for arbitrary precision in two layers: one over the caller's limbs with no allocator, as GMP's `mpn` is, for firmware and a parser that may not allocate, and one that grows through the caller's allocator.

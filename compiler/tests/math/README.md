@@ -161,9 +161,9 @@ records the RV32 lanes' own limits:
 | `special-exponential-integral` | 27800 |
 | `math-log-gamma` | 29012 |
 | `math-log-gamma-f32` | 29292 |
-| `special-gamma`, the incomplete gamma functions and their inverses | 105688 |
+| `special-gamma`, the incomplete gamma functions and their inverses | 116264 |
 | `special-bessel`, J, Y, I and K | 119208 |
-| `special-beta`, `log_beta` and the incomplete beta functions and their inverses | 195360 |
+| `special-beta`, `log_beta` and the incomplete beta functions and their inverses | 215984 |
 
 `special-exponential-integral`, `math-log-gamma` and `math-log-gamma-f32`
 exceed 32 KiB at `none/off` alone, and are left out of Cortex-M0's

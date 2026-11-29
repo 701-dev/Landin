@@ -6367,7 +6367,7 @@
     "runtime/special-beta": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding log_beta and the incomplete beta functions and their inverses, with their series, continued fraction, BGRAT, binomial sum, pair arithmetic and the incomplete gamma functions they call, computed at f64 for both widths, and libgcc's soft float, is past the 32 KiB profile: 195,360 bytes of flash at size/auto, over by 162,592. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding log_beta and the incomplete beta functions and their inverses, with their series, continued fraction, BGRAT, binomial sum, pair arithmetic and the incomplete gamma functions they call, computed at f64 for both widths, and libgcc's soft float, is past the 32 KiB profile: 215,984 bytes of flash at size/auto, over by 183,216. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/special-digamma": {
       "mode": "execute",
@@ -6400,7 +6400,7 @@
     "runtime/special-gamma": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding the incomplete gamma functions and their inverses, with their series, continued fractions, Temme's expansion and Lanczos sums, computed at f64 for both widths, and libgcc's soft float, is past the 32 KiB profile: 105,688 bytes of flash at size/auto, over by 72,920. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding the incomplete gamma functions and their inverses, with their series, continued fractions, Temme's expansion and Lanczos sums, computed at f64 for both widths, and libgcc's soft float, is past the 32 KiB profile: 116,264 bytes of flash at size/auto, over by 83,496. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/special-inverse-erf": {
       "mode": "execute",
