@@ -1,0 +1,208 @@
+import core/geometry
+import core/math
+
+--  The identities of core/geometry's rigid and affine transforms
+--  at f32, over random transforms: rotations random quaternions
+--  normalized, linear parts random matrices made strictly diagonally
+--  dominant by adding four times the identity, and translations and
+--  points with elements in [-1, 1).  A transform composed with its
+--  inverse leaves a point where it was; a composition moves a point as
+--  the two transforms in turn; a transform's 4×4 matrix moves a point as
+--  the transform does, exactly so through `project` for an affine one,
+--  and the matrix's inverse is the inverse's matrix; a rigid transform's
+--  affine form moves a point as it does; the identities leave a point
+--  exactly where it is; and an affine transform whose linear part is
+--  singular has no inverse.
+
+fixed if compiler.os == freestanding then
+    count: usize = 200
+else
+    count: usize = 20000
+end if
+
+--  The identities, by number.
+rigid_inverse: usize = 0
+rigid_composes: usize = 1
+rigid_matrix: usize = 2
+rigid_affine: usize = 3
+affine_inverse: usize = 4
+affine_composes: usize = 5
+affine_matrix_inverse: usize = 6
+identities: usize = 7
+
+--  The bound of each, in its unit: the worst of a million cases on
+--  the host, from scripts/geometry_measure.py, and a quarter more.
+bounds: [7]f64 = [7.5, 4.5, 5.0, 5.0, 3.5, 13.5, 1.5]
+
+--  The worst residual of each identity so far, in its unit; a NaN
+--  residual is counted as infinitely bad.
+mut worst: [7]f64 = zeroed
+mut exact_failures: usize = 0
+
+note: (item: type is math.floating, which: usize, residual: item, unit: item) -> none =
+    ratio := residual / unit
+    mut wide := f64(ratio)
+    if math.is_nan(ratio) then
+        wide = 1.0e300
+    end if
+    if wide > worst[which] then
+        worst[which] = wide
+    end if
+end note
+
+--  An exact identity that failed.
+miss: () -> none =
+    exact_failures = exact_failures + 1
+end miss
+
+mut state: u32 = 0x9e3779b9
+
+--  A uniform value in [-1, 1) from a 32-bit xorshift generator, the
+--  top 24 bits of its state as a fraction, which either width holds
+--  exactly.
+uniform: (item: type is math.floating) -> (value: item) =
+    mut s := state
+    s = s ^ (s << 13)
+    s = s ^ (s >> 17)
+    s = s ^ (s << 5)
+    state = s
+    value = item(i32(s >> 8)) / item(8388608) - item(1)
+end uniform
+
+--  Whether every identity stayed within its bound.
+within: () -> (yes: bool) =
+    yes = exact_failures == 0
+    for k in 0..<identities do
+        yes = yes and worst[k] <= bounds[k]
+    end for
+end within
+
+public main: () -> (code: i32) =
+    code = 1
+    run(item: f32, eps: 0x1.0p-23)
+    if within() then
+        code = 42
+    end if
+end main
+
+vector: (item: type is math.floating) -> (v: geometry.vector3(item)) =
+    v = (x: uniform(item: item), y: uniform(item: item), z: uniform(item: item))
+end vector
+
+rotation: (item: type is math.floating) -> (q: geometry.quaternion(item)) =
+    loop do
+        raw: geometry.quaternion(item) = (w: uniform(item: item), x: uniform(item: item),
+                                          y: uniform(item: item), z: uniform(item: item))
+        if geometry.quaternion_length(raw) >= item(0.1) then
+            q = (geometry.normalize_quaternion(raw) else raw)
+            return
+        end if
+    end loop
+end rotation
+
+rigid: (item: type is math.floating) -> (t: geometry.rigid(item)) =
+    t = (rotation: rotation(item: item), translation: vector(item: item))
+end rigid
+
+affine: (item: type is math.floating) -> (t: geometry.affine(item)) =
+    two: item = item(4)
+    mut a := vector(item: item)
+    mut b := vector(item: item)
+    mut c := vector(item: item)
+    a.x = a.x + two
+    b.y = b.y + two
+    c.z = c.z + two
+    t = (linear: (x_axis: a, y_axis: b, z_axis: c), translation: vector(item: item))
+end affine
+
+apart: (item: type is math.floating, a: geometry.vector3(item), b: geometry.vector3(item))
+       -> (result: item) =
+    result = math.max(math.abs(a.x - b.x), math.max(math.abs(a.y - b.y), math.abs(a.z - b.z)))
+end apart
+
+apart_columns: (item: type is math.floating, a: geometry.vector4(item), b: geometry.vector4(item))
+               -> (result: item) =
+    result = math.max(math.max(math.abs(a.x - b.x), math.abs(a.y - b.y)),
+                      math.max(math.abs(a.z - b.z), math.abs(a.w - b.w)))
+end apart_columns
+
+apart4: (item: type is math.floating, a: geometry.matrix4(item), b: geometry.matrix4(item))
+        -> (result: item) =
+    result = math.max(math.max(apart_columns(a.x_axis, b.x_axis), apart_columns(a.y_axis, b.y_axis)),
+                      math.max(apart_columns(a.z_axis, b.z_axis), apart_columns(a.w_axis, b.w_axis)))
+end apart4
+
+rigids: (item: type is math.floating, eps: item) -> none =
+    t := rigid(item: item)
+    other := rigid(item: item)
+    p := vector(item: item)
+    moved := geometry.apply_rigid(t, p)
+    own := geometry.length3(p) + geometry.length3(t.translation)
+    scale := own + geometry.length3(other.translation)
+    if apart(geometry.apply_rigid(geometry.identity_rigid(item: item), p), p) <> item(0)
+      or apart(geometry.apply_affine(geometry.identity_affine(item: item), p), p) <> item(0) then
+        miss()
+    end if
+    back := geometry.apply_rigid(geometry.compose_rigid(geometry.invert_rigid(t), t), p)
+    there := geometry.apply_rigid(geometry.compose_rigid(t, geometry.invert_rigid(t)), p)
+    note(rigid_inverse, math.max(apart(back, p), apart(there, p)), eps * own)
+    note(rigid_composes, apart(geometry.apply_rigid(geometry.compose_rigid(other, t), p),
+                               geometry.apply_rigid(other, moved)), eps * scale)
+    note(rigid_matrix, apart(geometry.project(geometry.rigid_matrix(t), p), moved), eps * own)
+    note(rigid_affine, apart(geometry.apply_affine(geometry.affine_from_rigid(t), p), moved), eps * own)
+end rigids
+
+affines: (item: type is math.floating, eps: item) -> none =
+    t := affine(item: item)
+    other := affine(item: item)
+    p := vector(item: item)
+    moved := geometry.apply_affine(t, p)
+    scale := geometry.length3(p) + geometry.length3(t.translation) + geometry.length3(other.translation)
+    inverse := geometry.invert_affine(t) else begin
+        miss()
+        return
+    end
+    note(affine_inverse, apart(geometry.apply_affine(inverse, moved), p),
+         eps * (geometry.length3(p) + geometry.length3(t.translation)))
+    composed := geometry.apply_affine(geometry.compose_affine(other, t), p)
+    twice := geometry.apply_affine(other, moved)
+    note(affine_composes, apart(composed, twice), eps * (scale + geometry.length3(moved)))
+    --  Through the matrix the fourth element is exactly 1, so `project`
+    --  divides by nothing and gives what `apply_affine` does, bit for bit.
+    projected := geometry.project(geometry.affine_matrix(t), p)
+    if apart(projected, moved) <> item(0) then
+        miss()
+    end if
+    matrix := geometry.affine_matrix(t)
+    matrix_inverse := geometry.inverse4(matrix) else begin
+        miss()
+        return
+    end
+    note(affine_matrix_inverse, apart4(matrix_inverse, geometry.affine_matrix(inverse)),
+         eps * (item(1) + geometry.length3(t.translation)))
+end affines
+
+singular_refused: (item: type is math.floating) -> (yes: bool) =
+    zero: item = item(0)
+    yes = false
+    a: geometry.vector3(item) = (x: item(1), y: item(2), z: item(3))
+    b: geometry.vector3(item) = (x: item(2), y: item(4), z: item(6))
+    c: geometry.vector3(item) = (x: zero, y: zero, z: item(1))
+    t: geometry.affine(item) = (linear: (x_axis: a, y_axis: b, z_axis: c), translation: c)
+    inverse := geometry.invert_affine(t) else (problem)
+        yes = problem == geometry.singular
+        return
+    end
+    _ = inverse
+end singular_refused
+
+run: (item: type is math.floating, eps: item) -> none =
+    for k in 0..<count do
+        _ = k
+        rigids(item: item, eps: eps)
+        affines(item: item, eps: eps)
+    end for
+    if not singular_refused(item: item) then
+        miss()
+    end if
+end run

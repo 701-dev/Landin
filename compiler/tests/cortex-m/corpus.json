@@ -3902,6 +3902,92 @@
     "runtime/generic-zero-nominal-array-signatures": {
       "mode": "execute"
     },
+    "runtime/geometry-angles-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the angle identities' checks, with core/math's sine, cosine, tangent and arctangent at f32 is past the 32 KiB profile: 44,372 bytes of flash at size/auto, over by 11,604. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture; this image limit is not runtime evidence."
+    },
+    "runtime/geometry-angles-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the angle identities' checks, with core/math's sine, cosine, tangent and arctangent at f64 is past the 32 KiB profile: 53,164 bytes of flash at size/auto, over by 20,396. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture; this image limit is not runtime evidence."
+    },
+    "runtime/geometry-matrices-f32": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48656 of this lane's 32 KiB, over by 15888; at size/off RV32's needs FLASH 33232 of this lane's 32 KiB, over by 464; at size/auto RV32's needs FLASH 32984 of this lane's 32 KiB, over by 216."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 46584 of this lane's 32 KiB, over by 13816."
+        }
+      }
+    },
+    "runtime/geometry-matrices-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image holding the matrix identities' checks at f64 is past the 32 KiB profile: 42,020 bytes of flash at none/off, over by 9,252; at size/off, size/auto, speed/auto it fits and executes. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture; this image limit is not runtime evidence."
+    },
+    "runtime/geometry-quaternions-f32": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 44696 of this lane's 32 KiB, over by 11928."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 42592 of this lane's 32 KiB, over by 9824."
+        }
+      }
+    },
+    "runtime/geometry-quaternions-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image holding the rotation identities' checks at f64 is past the 32 KiB profile: 38,612 bytes of flash at none/off, over by 5,844; at size/off, size/auto, speed/auto it fits and executes. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture; this image limit is not runtime evidence."
+    },
+    "runtime/geometry-transforms-f32": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 50632 of this lane's 32 KiB, over by 17864; at size/off RV32's needs FLASH 34744 of this lane's 32 KiB, over by 1976; at size/auto RV32's needs FLASH 34576 of this lane's 32 KiB, over by 1808; at speed/auto RV32's needs FLASH 32904 of this lane's 32 KiB, over by 136."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48560 of this lane's 32 KiB, over by 15792."
+        }
+      }
+    },
+    "runtime/geometry-transforms-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image holding the transform identities' checks at f64 is past the 32 KiB profile: 43,180 bytes of flash at none/off, over by 10,412; at size/off, size/auto, speed/auto it fits and executes. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture; this image limit is not runtime evidence."
+    },
+    "runtime/geometry-vectors-f32": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34600 of this lane's 32 KiB, over by 1832."
+        }
+      }
+    },
+    "runtime/geometry-vectors-f64": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 49800 of this lane's 32 KiB, over by 17032; at size/off RV32's needs FLASH 34576 of this lane's 32 KiB, over by 1808; at size/auto RV32's needs FLASH 34640 of this lane's 32 KiB, over by 1872; at speed/auto RV32's needs FLASH 33464 of this lane's 32 KiB, over by 696."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 47088 of this lane's 32 KiB, over by 14320."
+        }
+      }
+    },
     "runtime/greatest-common-divisor": {
       "mode": "execute"
     },
@@ -4270,6 +4356,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-fractional": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-geometry": {
       "mode": "execute"
     },
     "runtime/library-shared-io": {

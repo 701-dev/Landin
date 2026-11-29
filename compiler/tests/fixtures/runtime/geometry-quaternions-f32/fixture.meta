@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/geometry's rotations at f32 over random quaternions: the matrix orthonormal with determinant 1 and its inverse its transpose, the matrix's quaternion the rotation's, rotation by the quaternion that by the matrix and keeping lengths, products composing, the conjugate undoing, the rotation between two directions arriving, opposite ones included, each within its bound in units of epsilon
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64, cortex-m0
+constructs: 0170, 0290

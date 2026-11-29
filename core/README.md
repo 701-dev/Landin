@@ -25,7 +25,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/diag`, `core/encoding` with its submodules `core/encoding/chinese`,
 `core/encoding/japanese` and `core/encoding/korean`,
 `core/failure`, `core/fault`, `core/fibre` with its submodule
-`core/fibre/stacks`, `core/fractional`, `core/io` with its submodules `core/io/fake` and
+`core/fibre/stacks`, `core/fractional`, `core/geometry`, `core/io` with its submodules `core/io/fake` and
 `core/io/signal`, `core/iter`, `core/line`, `core/locale`,
 `core/map`, `core/math`, `core/mem`,
 `core/net`, `core/panic`, `core/pool`, `core/random`, `core/region`,

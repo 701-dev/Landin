@@ -1,0 +1,246 @@
+import core/geometry
+import core/math
+
+--  The identities of core/geometry's routines that take or give an
+--  angle, at f32, over random axes, angles, rotations and
+--  points: an axis and angle's quaternion gives the axis and angle back,
+--  and a quaternion's axis and angle the quaternion; an axis and angle's
+--  matrix leaves the axis where it is and turns a vector as Rodrigues'
+--  formula does; plane rotations add their angles; spherical
+--  interpolation starts and ends exactly at its end points, keeps length
+--  1 and turns at a constant rate, between rotations far apart and close
+--  together; and the perspective projection takes the corners of the
+--  view's near and far planes to the corners of clip space, with a far
+--  plane at infinity too.
+
+fixed if compiler.os == freestanding then
+    count: usize = 100
+else
+    count: usize = 20000
+end if
+
+--  The identities, by number.
+angle_round_trip: usize = 0
+axis_round_trip: usize = 1
+quaternion_round_trip: usize = 2
+axis_fixed: usize = 3
+rodrigues: usize = 4
+plane_angles_add: usize = 5
+slerp_length: usize = 6
+slerp_rate: usize = 7
+slerp_close_rate: usize = 8
+perspective_corners: usize = 9
+perspective_infinite: usize = 10
+matrix_angle_round_trip: usize = 11
+identities: usize = 12
+
+--  The bound of each, in its unit: the worst of a million cases on
+--  the host, from scripts/geometry_measure.py, and a quarter more.
+bounds: [12]f64 = [4.0, 2.0, 2.0, 2.5, 6.0, 1.5, 4.0, 2.5, 3.0, 2.5, 2.5, 2.5]
+
+--  The worst residual of each identity so far, in its unit; a NaN
+--  residual is counted as infinitely bad.
+mut worst: [12]f64 = zeroed
+mut exact_failures: usize = 0
+
+note: (item: type is math.floating, which: usize, residual: item, unit: item) -> none =
+    ratio := residual / unit
+    mut wide := f64(ratio)
+    if math.is_nan(ratio) then
+        wide = 1.0e300
+    end if
+    if wide > worst[which] then
+        worst[which] = wide
+    end if
+end note
+
+--  An exact identity that failed.
+miss: () -> none =
+    exact_failures = exact_failures + 1
+end miss
+
+mut state: u32 = 0x9e3779b9
+
+--  A uniform value in [-1, 1) from a 32-bit xorshift generator, the
+--  top 24 bits of its state as a fraction, which either width holds
+--  exactly.
+uniform: (item: type is math.floating) -> (value: item) =
+    mut s := state
+    s = s ^ (s << 13)
+    s = s ^ (s >> 17)
+    s = s ^ (s << 5)
+    state = s
+    value = item(i32(s >> 8)) / item(8388608) - item(1)
+end uniform
+
+--  Whether every identity stayed within its bound.
+within: () -> (yes: bool) =
+    yes = exact_failures == 0
+    for k in 0..<identities do
+        yes = yes and worst[k] <= bounds[k]
+    end for
+end within
+
+public main: () -> (code: i32) =
+    code = 1
+    run(item: f32, eps: 0x1.0p-23)
+    if within() then
+        code = 42
+    end if
+end main
+
+vector: (item: type is math.floating) -> (v: geometry.vector3(item)) =
+    v = (x: uniform(item: item), y: uniform(item: item), z: uniform(item: item))
+end vector
+
+--  A random direction, of length 1.
+direction: (item: type is math.floating) -> (v: geometry.vector3(item)) =
+    loop do
+        raw := vector(item: item)
+        if geometry.length3(raw) >= item(0.1) then
+            v = (geometry.normalize3(raw) else raw)
+            return
+        end if
+    end loop
+end direction
+
+rotation: (item: type is math.floating) -> (q: geometry.quaternion(item)) =
+    loop do
+        raw: geometry.quaternion(item) = (w: uniform(item: item), x: uniform(item: item),
+                                          y: uniform(item: item), z: uniform(item: item))
+        if geometry.quaternion_length(raw) >= item(0.1) then
+            q = (geometry.normalize_quaternion(raw) else raw)
+            return
+        end if
+    end loop
+end rotation
+
+apart: (item: type is math.floating, a: geometry.vector3(item), b: geometry.vector3(item))
+       -> (result: item) =
+    result = math.max(math.abs(a.x - b.x), math.max(math.abs(a.y - b.y), math.abs(a.z - b.z)))
+end apart
+
+quaternion_apart: (item: type is math.floating, a: geometry.quaternion(item), b: geometry.quaternion(item))
+                  -> (result: item) =
+    result = math.max(math.max(math.abs(a.w - b.w), math.abs(a.x - b.x)),
+                      math.max(math.abs(a.y - b.y), math.abs(a.z - b.z)))
+end quaternion_apart
+
+--  The angle of the rotation from `a` to `b`, in [0, π].
+angle_between: (item: type is math.floating, a: geometry.quaternion(item), b: geometry.quaternion(item))
+               -> (angle: item) =
+    step := geometry.multiply_quaternions(geometry.conjugate(a), b)
+    found := geometry.axis_angle_from_quaternion(step)
+    angle = found.angle
+end angle_between
+
+axes: (item: type is math.floating, eps: item) -> none =
+    pi: item = item(3.14159265358979323846)
+    axis := direction(item: item)
+    --  An angle in [0.01, π).
+    angle := (uniform(item: item) + item(1)) / item(2) * (pi - item(0.01)) + item(0.01)
+    given: geometry.axis_angle(item) = (axis: axis, angle: angle)
+    q := geometry.quaternion_from_axis_angle(given)
+    back := geometry.axis_angle_from_quaternion(q)
+    note(angle_round_trip, math.abs(back.angle - angle), eps * angle)
+    note(axis_round_trip, apart(back.axis, axis) * math.sin(angle / item(2)), eps)
+    again := geometry.quaternion_from_axis_angle(back)
+    note(quaternion_round_trip, quaternion_apart(again, q), eps)
+    m := geometry.matrix_from_axis_angle(given)
+    found := geometry.axis_angle_from_matrix(m)
+    note(matrix_angle_round_trip, math.abs(found.angle - angle), eps * (item(1) + angle))
+    note(axis_fixed, apart(geometry.multiply_vector3(m, axis), axis), eps)
+    --  Rodrigues: v cos θ + (k × v) sin θ + k (k · v)(1 - cos θ).
+    v := vector(item: item)
+    c := math.cos(angle)
+    s := math.sin(angle)
+    expected := geometry.add3(geometry.add3(geometry.scale3(v, c), geometry.scale3(geometry.cross(axis, v), s)),
+                              geometry.scale3(axis, geometry.dot3(axis, v) * (item(1) - c)))
+    turned := geometry.multiply_vector3(m, v)
+    note(rodrigues, apart(turned, expected), eps * geometry.length3(v))
+end axes
+
+planes: (item: type is math.floating, eps: item) -> none =
+    a := uniform(item: item) * item(4)
+    b := uniform(item: item) * item(4)
+    sum := geometry.multiply_matrices2(geometry.rotation2(a), geometry.rotation2(b))
+    whole := geometry.rotation2(a + b)
+    difference := math.max(math.max(math.abs(sum.x_axis.x - whole.x_axis.x),
+                                    math.abs(sum.x_axis.y - whole.x_axis.y)),
+                           math.max(math.abs(sum.y_axis.x - whole.y_axis.x),
+                                    math.abs(sum.y_axis.y - whole.y_axis.y)))
+    note(plane_angles_add, difference, eps * (item(1) + math.abs(a) + math.abs(b)))
+end planes
+
+interpolations: (item: type is math.floating, eps: item, close: bool) -> none =
+    a := rotation(item: item)
+    mut b := rotation(item: item)
+    which := if close then slerp_close_rate else slerp_rate end if
+    if close then
+        --  A rotation about a thousandth of a radian from `a`.
+        nudge: geometry.quaternion(item) = (w: item(1), x: uniform(item: item) * item(0.0005),
+                                            y: uniform(item: item) * item(0.0005),
+                                            z: uniform(item: item) * item(0.0005))
+        small := (geometry.normalize_quaternion(nudge) else nudge)
+        b = geometry.multiply_quaternions(a, small)
+    end if
+    t := (uniform(item: item) + item(1)) / item(2)
+    first := geometry.slerp(a, b, item(0))
+    last := geometry.slerp(a, b, item(1))
+    sign := if a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z < item(0) then item(-1) else item(1) end if
+    ends := first.w == a.w and first.x == a.x and first.y == a.y and first.z == a.z
+            and last.w == sign * b.w and last.x == sign * b.x and last.y == sign * b.y
+            and last.z == sign * b.z
+    if not ends then
+        miss()
+    end if
+    between := geometry.slerp(a, b, t)
+    note(slerp_length, math.abs(geometry.quaternion_length(between) - item(1)), eps)
+    whole := angle_between(a, b)
+    note(which, math.abs(angle_between(a, between) - t * whole), eps * (item(1) + whole))
+end interpolations
+
+--  The view's corners at depth `distance`, through `m`, against the
+--  clip-space corners at depth `depth`.
+corners: (item: type is math.floating, eps: item, which: usize, m: geometry.matrix4(item),
+          height: item, width: item, distance: item, depth: item) -> none =
+    for corner in 0..<4 do
+        across := if corner % 2 == 0 then item(1) else item(-1) end if
+        up := if corner < 2 then item(1) else item(-1) end if
+        point: geometry.vector3(item) = (x: across * width * distance, y: up * height * distance,
+                                         z: -distance)
+        p := geometry.project(m, point)
+        note(which, math.max(math.max(math.abs(p.x - across), math.abs(p.y - up)),
+                             math.abs(p.z - depth)), eps)
+    end for
+end corners
+
+projections: (item: type is math.floating, eps: item) -> none =
+    field := (uniform(item: item) + item(1.5)) * item(0.8)
+    aspect := uniform(item: item) + item(1.5)
+    near := (uniform(item: item) + item(1.1)) * item(0.1)
+    far := near * (uniform(item: item) + item(2)) * item(100)
+    m := geometry.perspective(field, aspect, near, far)
+    height := math.tan(field / item(2))
+    width := height * aspect
+    corners(eps, perspective_corners, m, height, width, near, item(0))
+    corners(eps, perspective_corners, m, height, width, far, item(1))
+    infinite := geometry.perspective(field, aspect, near, item(1) / item(0))
+    corners(eps, perspective_infinite, infinite, height, width, near, item(0))
+    --  Toward the horizon the depth tends to 1: at `distance` it is
+    --  1 - near / distance.
+    distance := near * item(1000)
+    corners(eps, perspective_infinite, infinite, height, width, distance,
+            item(1) - near / distance)
+end projections
+
+run: (item: type is math.floating, eps: item) -> none =
+    for k in 0..<count do
+        _ = k
+        axes(item: item, eps: eps)
+        planes(item: item, eps: eps)
+        interpolations(item: item, eps: eps, close: false)
+        interpolations(item: item, eps: eps, close: true)
+        projections(item: item, eps: eps)
+    end for
+end run

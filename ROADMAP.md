@@ -3969,7 +3969,7 @@ times at n=1000 recorded against LAPACK over OpenBLAS on one core.
 
 ### R22.18 — Small vectors, rotations and transforms
 
-Status: planned
+Status: complete
 Depends on: R22.10
 
 Vectors and matrices of two, three and four elements as plain values,
@@ -3985,6 +3985,33 @@ dual quaternions and camera models beyond the perspective projection.
 Exit evidence: the identities pinned within stated error on every
 target, a rotation's inverse its transpose and a quaternion's round trip
 among them; image size on Cortex-M0 measured.
+
+Done: `core/geometry` holds `vector2` to `vector4` and `matrix2` to
+`matrix4`, plain structs over `math.floating`, each routine named for
+its size (D3475); a matrix is its columns, multiplying a vector on the
+right (D3476). Quaternions, an axis and angle and plane rotations
+convert to and from matrices with one canonical answer each, Shepperd's
+method from a matrix and an arctangent for the angle, and
+`rotation_between` turns opposite directions by a half turn first
+(D3477); `slerp` takes the shorter arc and finds its angle by an
+arctangent, `nlerp` beside it (D3478); rigid and affine transforms
+compose, invert and give their 4×4 matrices; `perspective` maps to
+depth [0, 1], its far plane at infinity if wanted (D3479). Nothing
+allocates or rescales against overflow, and only an exact zero length
+or determinant is refused (D3480). Each routine states its error in
+units of epsilon, and ten `geometry-*` fixtures, one per family and width,
+hold 43 identities within those bounds, a rotation's inverse its
+transpose and a quaternion's round trips through a matrix and an axis
+and angle among them, with `runtime/library-shared-geometry`'s exact
+results; `scripts/geometry_measure.py` runs a fixture's checks over a
+million inputs on the host, from which the bounds were set (D3481).
+Cortex-M0's images were measured: every `f32` family but the angles'
+fits at every profile, 16.1 to 21.6 KB at `size/auto`, the `f64`
+vectors' too, the other `f64` families at the size and speed profiles,
+and the angles', whose `f32` sine and cosine reduce in `f64`
+(`SR-1950`, restated), at none, 44.4 KB at `f32`; the Cortex-M7 lane
+executes them (D3482). Filed: `SR-2390`, RV32's images of float code
+1.5 to 1.8 times Cortex-M0's.
 
 ### R22.19 — Sparse matrices and iterative solvers
 
