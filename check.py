@@ -11124,8 +11124,9 @@ PROCESS_SECTION_BUDGETS = {
     #  schedule did; and again when figures were recorded from the run
     #  that measured them (D2854), and when the records of checks too
     #  long for a gate did; and again when the batch, its failure routing
-    #  and what gates alone replaced the train.
-    "The mechanical gate": 61500,
+    #  and what gates alone replaced the train; and by a hundred bytes
+    #  when the documents job took the check of commit identities.
+    "The mechanical gate": 61600,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and
