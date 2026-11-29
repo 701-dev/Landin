@@ -24,8 +24,11 @@
 --  power of two.
 --
 --  Nothing here is ported: each routine is written from the mathematics.
---  The elementary functions evaluate their series in integers of 60
---  fraction bits, with errors below 2^-50, and round once to the format.
+--  The elementary functions sum their series in 32-bit fractions made of
+--  16-bit products, which a core without a long multiply has, and round
+--  once to the format: a q15 result is correctly rounded, but for
+--  `atan2`'s within 0.501 units, and a q31 one is within the units its
+--  comment states.
 
 --- A Q15 fraction: the i16 `n` stands for n / 2^15.  `q15(16384)` is one
 --- half, and `i16(x)` gives the integer back.
@@ -189,35 +192,41 @@ public reciprocal: (item: type is format, x: item) -> (result: scaled(item)) =
     result = (fraction: fraction, power: power)
 end reciprocal
 
---- The sine of the angle `x` half-turns, that is of x·π.
+--- The sine of the angle `x` half-turns, that is of x·π.  Correctly
+--- rounded at q15, within 1.6 units at q31.
 public sin: (item: type is format, x: item) -> (result: item) =
     result = item.sin(x)
 end sin
 
---- The cosine of the angle `x` half-turns.
+--- The cosine of the angle `x` half-turns.  Correctly rounded at q15,
+--- within 1.6 units at q31.
 public cos: (item: type is format, x: item) -> (result: item) =
     result = item.cos(x)
 end cos
 
 --- The tangent of the angle `x` half-turns, saturated: past a quarter
---- turn either way it is at an end of the range.
+--- turn either way it is at an end of the range.  Correctly rounded at
+--- q15, within 3.4 units at q31, the most near a magnitude of one.
 public tan: (item: type is format, x: item) -> (result: item) =
     result = item.tan(x)
 end tan
 
 --- The angle whose tangent is `x`, in half-turns: from -1/4 to 1/4.
+--- Correctly rounded at q15, within 1.1 units at q31.
 public atan: (item: type is format, x: item) -> (result: item) =
     result = item.atan(x)
 end atan
 
 --- The angle of the point (`x`, `y`) from the positive `x` axis, in
 --- half-turns.  An angle of a half-turn either way is -1, the one the
---- format holds; that of (0, 0) is zero.
+--- format holds; that of (0, 0) is zero.  Within 0.501 units at q15 and
+--- 1.1 at q31.
 public atan2: (item: type is format, y: item, x: item) -> (result: item) =
     result = item.atan2(y, x)
 end atan2
 
---- e to the power `x`, from about 0.37 to 2.72.
+--- e to the power `x`, from about 0.37 to 2.72.  Correctly rounded at
+--- q15, within one unit of the fraction at q31.
 public exp: (item: type is format, x: item) -> (result: scaled(item)) =
     (fraction: fraction, power: power) := item.exp(x)
     result = (fraction: fraction, power: power)
@@ -225,7 +234,8 @@ end exp
 
 --- The natural logarithm of `x`, which is negative.  That of zero or a
 --- negative `x` is -1 at a power one past any other logarithm's: -2^5 at
---- q15, -2^6 at q31.
+--- q15, -2^6 at q31.  Correctly rounded at q15, within 0.9 units of the
+--- fraction at q31.
 public log: (item: type is format, x: item) -> (result: scaled(item)) =
     (fraction: fraction, power: power) := item.log(x)
     result = (fraction: fraction, power: power)

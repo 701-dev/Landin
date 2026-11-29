@@ -1121,6 +1121,21 @@ injector as arguments, as providers.
   runs (D2636). On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
   at `f32`; the larger functions pass 32 KiB and run on the Cortex-M7
   emulator lane instead.
+- **Fixed point.** `core/fractional` has the Q15 and Q31 fractions
+  firmware signal processing uses on a core without a float unit,
+  `fractional.q15` and `fractional.q31`, distinct integers whose routines
+  are generic over both (D3375): saturating arithmetic, rounded once with a
+  tie upward and never trapping (D3376), conversion to and from `f32` and
+  `f64`, the square root, the reciprocal, `exp` and `log`, the last three
+  as a fraction and a power of two (D3378), `sin`, `cos`, `tan`, `atan`
+  and `atan2` in half-turns (D3377), and dot products and FIR filters that
+  sum exactly (D3379). A q15 result of a one-argument function is
+  correctly rounded, checked against MPFR for every input, `atan2`'s is
+  within 0.501 units, and a q31 one is within the units its doc comment
+  states, from 0.9 to 3.4, all of them in 32-bit integers (D3380). On
+  Cortex-M0 a q15 sine takes about a quarter of soft float's
+  instructions; three firmware workloads, q15, q31 and soft-float f32,
+  time the same block of signal work on every board (D3381).
 - **Dense vectors and matrices.** `core/dense` has `dense.vector` and
   `dense.matrix`, views over the caller's storage generic over `f32` and
   `f64`, with a step for rows and one for columns, so either layout, a

@@ -515,16 +515,18 @@ RANDOM_ROWS = 8
 HARD_ROWS = 5
 HARD_POOL = 4000
 #  The error each elementary function's doc comment states, in units of
-#  the last place: every q15 one is correctly rounded, and a q31 one is
-#  within these.  A fixture holds a result within its bound of MPFR's
+#  the last place: every q15 one but atan2, which takes two arguments and
+#  is within 0.501, is correctly rounded, and a q31 one is within these.  A fixture holds a result within its bound of MPFR's
 #  value, counted in 1/256 of a unit, and one more for the rounding of the
 #  reference.
 EIGHTHS = 8
-STATED_Q31 = dict(sin=2, cos=2, tan=4, atan=1.5, atan2=1.5, exp=1.25, log=1.25)
+STATED_Q31 = dict(sin=1.6, cos=1.6, tan=3.4, atan=1.1, atan2=1.1, exp=1, log=0.9)
 
 
 def stated(name, bits):
-    return Fraction(1, 2) if bits == 15 else Fraction(STATED_Q31[name]).limit_denominator(64)
+    if bits == 15:
+        return Fraction(501, 1000) if name == 'atan2' else Fraction(1, 2)
+    return Fraction(str(STATED_Q31[name]))
 
 
 def bound(name, bits):

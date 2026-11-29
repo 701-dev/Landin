@@ -3182,6 +3182,76 @@ instead, and on the hosted targets.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-complex/main.ldn)
 
+## core/fractional
+
+Fixed-point fractions in the Q15 and Q31 formats that firmware signal
+processing uses on a core without a float unit: saturating arithmetic,
+conversion to and from floats, the elementary functions, dot products and
+FIR filters. Everything is integer arithmetic, so a result is the same
+bits on every target.
+
+| Call | What it does |
+|---|---|
+| `fractional.add`, `fractional.subtract`, `fractional.negate`, `fractional.abs` | The sum, difference, negation and magnitude, saturated: the negation and the magnitude of -1 are the largest value. |
+| `fractional.multiply`, `fractional.divide` | The product and the quotient, rounded and saturated. Division by zero gives the end of the range on the dividend's side, and zero for 0/0. |
+| `fractional.shift` | `x · 2^power`: saturated when `power` is positive, rounded when it is negative. |
+| `fractional.from_f32`, `fractional.from_f64` | The fraction nearest a float, saturated; NaN gives zero. `item:` names the format: `fractional.from_f64(item: fractional.q31, x: 0.25)`. |
+| `fractional.to_f32`, `fractional.to_f64` | A fraction as a float. Exact, except a q31 as an `f32`, which is rounded to nearest. |
+| `fractional.widen`, `fractional.narrow` | A q15 as a q31, exact, and a q31 as a q15, rounded and saturated. |
+| `fractional.sqrt` | The square root; that of a negative fraction is zero. |
+| `fractional.reciprocal`, `fractional.exp`, `fractional.log` | `1 / x`, e to the power `x`, and the natural logarithm, each as a `fractional.scaled`. |
+| `fractional.sin`, `fractional.cos`, `fractional.tan` | The trigonometric functions of an angle in half-turns. `tan` is saturated: past a quarter-turn either way it is at an end of the range. |
+| `fractional.atan`, `fractional.atan2` | The angle whose tangent is `x`, from -1/4 to 1/4, and the angle of the point (x, y), both in half-turns. |
+| `fractional.dot` | The sum of `x[i] · y[i]`, summed exactly, then rounded once and saturated. |
+| `fractional.fir` | One block of a finite impulse response filter: `output[n] = Σ taps[k] · input[n - k]`. |
+
+A `fractional.q15` is a `distinct i16` whose integer n stands for n / 2^15,
+and a `fractional.q31` a `distinct i32` standing for n / 2^31, so each
+holds the values from -1 up to just below 1. `fractional.q15(16384)` is
+one half, and `i16(x)` gives the integer back. Comparison works on both.
+`+` does not: write `fractional.add(x, y)`, which saturates where the
+integer sum would trap. Every routine takes either format, so
+`fractional.multiply(half, half)` is the q15 product when `half` is a
+q15. The module is named `fractional` because `fixed` is a keyword.
+
+No routine traps on its values. A result between two values rounds once
+to the nearer, a tie upward, toward +1. A result past the range is the
+nearest end of it. A call whose mathematics has no value still returns
+one, which its row above and its doc comment state.
+
+An angle is counted in half-turns: the fraction x is the angle x·π, so -1
+to 1 is one whole turn, and adding two angles' integers with `+%` wraps
+as the angles do. `fractional.sin(fractional.q15(16384))` is the sine of
+a quarter-turn, the largest value. `atan2` gives -1 for a half-turn
+either way, the one the format holds, and zero for the point (0, 0).
+
+A result that can leave -1 to 1 comes as a `fractional.scaled(item)`: a
+`fraction` whose magnitude is at least one half and a `power`, the value
+being fraction · 2^power. `fractional.shift(r.fraction, r.power)` brings
+it back into the format, saturated. The reciprocal of zero is the largest
+fraction at a power one past any other reciprocal's, and the logarithm of
+zero or of a negative fraction is -1 at a power one past any other
+logarithm's.
+
+`fir`'s `state` holds the inputs before the block: the last
+`lenof taps - 1` of them, oldest first, and zeros before the first block.
+The call leaves it holding this block's last inputs, ready for the next.
+`output` has `input`'s length and is other storage than `input`. A `dot`
+of two lengths, or a `fir` whose lengths disagree, stops the program at
+the call.
+
+The arithmetic, the conversions, `dot`, `fir`, the square root and the
+reciprocal are exact operations rounded once, so each is within half a
+unit of the last place. Every q15 result of `sin`, `cos`, `tan`, `atan`,
+`exp` and `log` is correctly rounded, checked for every input, and
+`atan2`'s is within 0.501 units. Their q31 results are within the units
+each doc comment states, from 0.9 for `log` to 3.4 for `tan` near a
+magnitude of one, which the `fractional-*` fixtures hold against MPFR's
+values on every target. Nothing is ported, nothing keeps state, and nothing
+allocates.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-fractional/main.ldn)
+
 ## core/big
 
 Integers and rationals of any size, for a number no machine integer

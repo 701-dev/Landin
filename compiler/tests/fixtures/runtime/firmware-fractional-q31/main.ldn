@@ -1,4 +1,4 @@
---  R22.14's timing workload at q31, which the boards time against
+--  The fixed-point timing workload at q31, which the boards time against
 --  its q15 and f32 counterparts: a 16-tap FIR filter over 64 samples, the
 --  dot product of the samples with the output, and for each sample its
 --  square root, e to it, its logarithm and the angle of the point it makes

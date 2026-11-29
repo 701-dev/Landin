@@ -391,8 +391,8 @@ cases: [1690]i64 = [
 
 --  Each table's bound, in 1/256 of a unit.
 bounds: [10]i64 = [
-    129, 129, 129, 129, 129, 513, 513, 1025,
-    385, 385]
+    129, 129, 129, 129, 129, 410, 410, 871,
+    282, 282]
 
 apply: (table: i64, a: i64, b: i64) -> (first: i64, second: i64) =
     first = 0
