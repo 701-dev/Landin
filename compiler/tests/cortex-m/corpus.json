@@ -4332,6 +4332,86 @@
         }
       }
     },
+    "runtime/math-bessel-i-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_i at f32, computed at f64, with Temme's method, the trapezoidal rule for K, the gamma function, exponentials, logarithms, powers and hyperbolic functions it calls, and libgcc's soft float, is past the 32 KiB profile: 61,948 bytes of flash at size/auto, over by 29,180. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-bessel-i-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_i at f64, computed at f64, with Temme's method, the trapezoidal rule for K, the gamma function, exponentials, logarithms, powers and hyperbolic functions it calls, and libgcc's soft float, is past the 32 KiB profile: 62,476 bytes of flash at size/auto, over by 29,708. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-bessel-j-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_j at f32, computed at f64, with Steed's and Temme's methods, Hankel's expansion, the trigonometric argument reduction, the gamma function, exponentials, logarithms and powers it calls, and libgcc's soft float, is past the 32 KiB profile: 86,716 bytes of flash at size/auto, over by 53,948. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-bessel-j-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_j at f64, computed at f64, with Steed's and Temme's methods, Hankel's expansion, the trigonometric argument reduction, the gamma function, exponentials, logarithms and powers it calls, and libgcc's soft float, is past the 32 KiB profile: 87,276 bytes of flash at size/auto, over by 54,508. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-bessel-k-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_k at f32, computed at f64, with Temme's method, the trapezoidal rule, the gamma function, exponentials, logarithms, powers and hyperbolic functions it calls, and libgcc's soft float, is past the 32 KiB profile: 60,676 bytes of flash at size/auto, over by 27,908. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-bessel-k-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_k at f64, computed at f64, with Temme's method, the trapezoidal rule, the gamma function, exponentials, logarithms, powers and hyperbolic functions it calls, and libgcc's soft float, is past the 32 KiB profile: 60,844 bytes of flash at size/auto, over by 28,076. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-bessel-y-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_y at f32, computed at f64, with Steed's and Temme's methods, Hankel's expansion, the trigonometric argument reduction, the gamma function, exponentials, logarithms and powers it calls, and libgcc's soft float, is past the 32 KiB profile: 86,564 bytes of flash at size/auto, over by 53,796. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-bessel-y-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding bessel_y at f64, computed at f64, with Steed's and Temme's methods, Hankel's expansion, the trigonometric argument reduction, the gamma function, exponentials, logarithms and powers it calls, and libgcc's soft float, is past the 32 KiB profile: 87,124 bytes of flash at size/auto, over by 54,356. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-lower-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_lower, computed at f64 for f32, with its series, continued fraction, BGRAT and binomial sum, pair arithmetic and incomplete gamma, and libgcc's soft float, is past the 32 KiB profile: 108,300 bytes of flash at size/auto, over by 75,532. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-lower-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_lower at f64, whose series, continued fraction, BGRAT and binomial sum, pair arithmetic and incomplete gamma it calls, and libgcc's soft float, is past the 32 KiB profile: 108,652 bytes of flash at size/auto, over by 75,884. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-lower-inverse-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_lower_inverse, computed at f64 for f32, with the forward function, Temme's estimates and the inverse error and incomplete gamma functions, and libgcc's soft float, is past the 32 KiB profile: 164,564 bytes of flash at size/auto, over by 131,796. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-lower-inverse-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_lower_inverse at f64, with the forward function, Temme's estimates and the inverse error and incomplete gamma functions they take, and libgcc's soft float, is past the 32 KiB profile: 164,852 bytes of flash at size/auto, over by 132,084. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-upper-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_upper, computed at f64 for f32, the same code as beta_lower, and libgcc's soft float, is past the 32 KiB profile: 108,300 bytes of flash at size/auto, over by 75,532. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-upper-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_upper at f64, the same code as beta_lower, and libgcc's soft float, is past the 32 KiB profile: 108,652 bytes of flash at size/auto, over by 75,884. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-upper-inverse-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_upper_inverse, computed at f64 for f32, the same code as beta_lower_inverse, and libgcc's soft float, is past the 32 KiB profile: 164,564 bytes of flash at size/auto, over by 131,796. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-beta-upper-inverse-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding beta_upper_inverse at f64, the same code as beta_lower_inverse, and libgcc's soft float, is past the 32 KiB profile: 164,852 bytes of flash at size/auto, over by 132,084. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
     "runtime/math-cbrt": {
       "mode": "execute"
     },
@@ -4344,6 +4424,19 @@
       "mode": "execute",
       "profile_limit": "selected-image",
       "reason": "At none/off the argument reduction's Payne-Hanek routine, 9 KiB of it, and the f64 and f32 kernels take the image to 41,512 bytes of flash, over the 32 KiB profile by 8,744: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-digamma": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 45976 of this lane's 32 KiB, over by 13208."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48912 of this lane's 32 KiB, over by 16144; at size/off RV32's needs FLASH 32960 of this lane's 32 KiB, over by 192; at size/auto RV32's needs FLASH 32960 of this lane's 32 KiB, over by 192."
+        }
+      }
     },
     "runtime/math-erf": {
       "mode": "execute",
@@ -4394,6 +4487,21 @@
         }
       }
     },
+    "runtime/math-exponential-integral": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the exponential integral's f64 rational approximations with the exponential, log and log1p they call take the image to 37,040 bytes of flash, over the 32 KiB profile by 4,272: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence.",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 55056 of this lane's 32 KiB, over by 22288; at size/off RV32's needs FLASH 34808 of this lane's 32 KiB, over by 2040; at size/auto RV32's needs FLASH 34808 of this lane's 32 KiB, over by 2040."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 57992 of this lane's 32 KiB, over by 25224; at size/off RV32's needs FLASH 37744 of this lane's 32 KiB, over by 4976; at size/auto RV32's needs FLASH 37744 of this lane's 32 KiB, over by 4976; at speed/auto RV32's needs FLASH 35624 of this lane's 32 KiB, over by 2856."
+        }
+      }
+    },
     "runtime/math-floor": {
       "mode": "execute"
     },
@@ -4418,11 +4526,77 @@
       "profile_limit": "selected-image",
       "reason": "At none/off gamma's f64 and f32 routines, the f64 one with its double-f64 product take the image to 35,976 bytes of flash, over the 32 KiB profile by 3,208: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
+    "runtime/math-gamma-lower-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 73,540 bytes of flash at size/auto and 115,516 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-lower-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 73,540 bytes of flash at size/auto and 115,516 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-lower-inverse-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines and the inverse's Halley iteration, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 85,820 bytes of flash at size/auto and 136,252 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-lower-inverse-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines and the inverse's Halley iteration, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 85,820 bytes of flash at size/auto and 136,252 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-upper-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 73,540 bytes of flash at size/auto and 115,516 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-upper-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 73,540 bytes of flash at size/auto and 115,516 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-upper-inverse-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines and the inverse's Halley iteration, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 85,820 bytes of flash at size/auto and 136,252 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/math-gamma-upper-inverse-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "No profile fits: the incomplete gamma routines and the inverse's Halley iteration, computed at f64 for either width, with the gamma, log-gamma, erfc, pow, exp and log routines they call and libgcc's soft double, take the image to about 85,820 bytes of flash at size/auto and 136,252 at none/off, over the 32 KiB profile. Each profile still attempts execution, and the Cortex-M7 corpus lane executes the fixture, its results checked; this image limit is not runtime evidence."
+    },
     "runtime/math-hypot-f32": {
       "mode": "execute"
     },
     "runtime/math-hypot-f64": {
       "mode": "execute"
+    },
+    "runtime/math-inverse-erf": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 43440 of this lane's 32 KiB, over by 10672."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 46376 of this lane's 32 KiB, over by 13608."
+        }
+      }
+    },
+    "runtime/math-inverse-erfc": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 43184 of this lane's 32 KiB, over by 10416."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 46120 of this lane's 32 KiB, over by 13352."
+        }
+      }
     },
     "runtime/math-log": {
       "mode": "execute",
@@ -4437,21 +4611,45 @@
         }
       }
     },
+    "runtime/math-log-beta-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding log_beta, computed at f64 for f32, with the gamma and logarithm routines it calls, and libgcc's soft float, is past the 32 KiB profile: 49,380 bytes of flash at size/auto, over by 16,612. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/math-log-beta-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding log_beta at f64, with the gamma and logarithm routines it calls, and libgcc's soft float, is past the 32 KiB profile: 49,556 bytes of flash at size/auto, over by 16,788. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
     "runtime/math-log-gamma": {
       "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off log_gamma's f64 routine, msun's on the positive half with the exact product and the tables of the windows about its zeros below -1, take the image to 41292 bytes of flash, over the 32 KiB profile by 8524: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence.",
       "lanes": {
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48664 of this lane's 32 KiB, over by 15896."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at size/off, size/auto and speed/auto; at none/off RV32's needs FLASH 63292 of this lane's 32 KiB, over by 30524; at size/off RV32's needs FLASH 38708 of this lane's 32 KiB, over by 5940; at size/auto RV32's needs FLASH 38700 of this lane's 32 KiB, over by 5932; at speed/auto RV32's needs FLASH 36044 of this lane's 32 KiB, over by 3276: log_gamma's f64 routine, msun's on the positive half and the exact product and the windows about the zeros below -1, does not fit it at any profile."
         },
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 51376 of this lane's 32 KiB, over by 18608; at size/auto RV32's needs FLASH 32880 of this lane's 32 KiB, over by 112; at size/off RV32's needs FLASH 32896 of this lane's 32 KiB, over by 128."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at size/off, size/auto and speed/auto; at none/off RV32's needs FLASH 66060 of this lane's 32 KiB, over by 33292; at size/off RV32's needs FLASH 41476 of this lane's 32 KiB, over by 8708; at size/auto RV32's needs FLASH 41468 of this lane's 32 KiB, over by 8700; at speed/auto RV32's needs FLASH 38812 of this lane's 32 KiB, over by 6044: log_gamma's f64 routine, msun's on the positive half and the exact product and the windows about the zeros below -1, does not fit it at any profile."
         }
       }
     },
     "runtime/math-log-gamma-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off log_gamma's f64 routine, which the f32 one rounds, msun's on the positive half with the exact product and the tables of the windows about its zeros below -1, take the image to 41380 bytes of flash, over the 32 KiB profile by 8612: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence.",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at size/off, size/auto and speed/auto; at none/off RV32's needs FLASH 62132 of this lane's 32 KiB, over by 29364; at size/off RV32's needs FLASH 38108 of this lane's 32 KiB, over by 5340; at size/auto RV32's needs FLASH 38092 of this lane's 32 KiB, over by 5324; at speed/auto RV32's needs FLASH 35564 of this lane's 32 KiB, over by 2796: log_gamma's f64 routine, msun's on the positive half and the exact product and the windows about the zeros below -1, does not fit it at any profile."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at size/off, size/auto and speed/auto; at none/off RV32's needs FLASH 65124 of this lane's 32 KiB, over by 32356; at size/off RV32's needs FLASH 41100 of this lane's 32 KiB, over by 8332; at size/auto RV32's needs FLASH 41084 of this lane's 32 KiB, over by 8316; at speed/auto RV32's needs FLASH 38556 of this lane's 32 KiB, over by 5788: log_gamma's f64 routine, msun's on the positive half and the exact product and the windows about the zeros below -1, does not fit it at any profile."
+        }
+      }
     },
     "runtime/math-log10": {
       "mode": "execute",
@@ -4562,6 +4760,9 @@
           "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 45816 of this lane's 32 KiB, over by 13048; at size/auto RV32's needs FLASH 33952 of this lane's 32 KiB, over by 1184; at size/off RV32's needs FLASH 33952 of this lane's 32 KiB, over by 1184."
         }
       }
+    },
+    "runtime/math-width-facts": {
+      "mode": "execute"
     },
     "runtime/measure-fibre-switches": {
       "codes": [
