@@ -48,10 +48,14 @@ bunch_kaufman_alpha: (item: type is math.floating) -> (alpha: item) =
 end bunch_kaufman_alpha
 
 --- How many elements of scratch `dense.factor_ldl` is fastest with for
---- a matrix of `order` rows and columns.
+--- a matrix of `order` rows and columns: panels of 48 columns.
+--- Panels of `w` columns need `order·w + w·w +
+--- dense.product_scratch(order, w, w)` elements; a shorter scratch
+--- gives panels of as many columns as it holds columns of the matrix,
+--- their updates the slower for the rest.
 public ldl_scratch: (order: usize) -> (length: usize) =
-    width := lesser(ldl_block, order)
-    length = order * width + width * width + product_scratch(order, width, width)
+    w := lesser(ldl_block, order)
+    length = order * w + block_scratch(order, w)
 end ldl_scratch
 
 --  The inverse of a 2×2 block of `D`, `[[p, q], [q, r]]`.
@@ -365,7 +369,7 @@ factor_ldl_panel: (item: type is math.floating, a: matrix(item),
     rest := n - k
     if rest > 0 and k > 0 then
         subtract_lower_products(block(a, k, k, rest, rest), block(a, k, 0, rest, k),
-                                block(w, k, 0, rest, k), ldl_block, scratch)
+                                block(w, k, 0, rest, k), width, scratch)
     end if
     --  Back to product form: each step's interchange undone in the
     --  panel's columns before it, from the last step to the first.
@@ -390,9 +394,9 @@ end factor_ldl_panel
 --- is neither read nor written.  `pivots` receives a step per row.
 --- Unlike sytrf the upper triangle's steps go from the first column,
 --- the lower's on the transposed view.  `scratch` is
---- `dense.ldl_scratch` long for the fastest factorization; a shorter
---- one factors in narrower panels, and one shorter than two columns of
---- the matrix unblocked.  Fails with `singular` when a step's column
+--- `dense.ldl_scratch` long for the fastest factorization;
+--- a shorter one factors in narrower panels, and one shorter than two
+--- columns of the matrix unblocked.  Fails with `singular` when a step's column
 --- was exactly zero: the factorization is complete, that step's block
 --- of `D` is a zero, and a solve with it would divide by zero.  Stops
 --- the program when `into` is not square or `pivots` is shorter than

@@ -28,11 +28,32 @@ end lower_view
 
 --- How many elements of scratch `dense.factor_cholesky` and
 --- `dense.invert_cholesky` are fastest with for a matrix of `order`
---- rows and columns.
+--- rows and columns: blocks of 48 columns, or the whole matrix when it
+--- is narrower.  Blocks of `w` columns need `w·w +
+--- dense.product_scratch(order, w, w)` elements, and a shorter scratch
+--- gives the widest blocks it holds.
 public cholesky_scratch: (order: usize) -> (length: usize) =
-    width := lesser(cholesky_block, order)
-    length = width * width + product_scratch(order, width, width)
+    length = block_scratch(order, lesser(cholesky_block, order))
 end cholesky_scratch
+
+--  The scratch blocks of `width` take: the diagonal block and the
+--  product's.
+block_scratch: (order: usize, width: usize) -> (length: usize) =
+    length = width * width + product_scratch(order, width, width)
+end block_scratch
+
+--  The widest block, at most `cholesky_block`, whose diagonal block and
+--  product the scratch holds, for a matrix of `order`: 0, unblocked,
+--  when that is less than 2 or not less than the order.
+cholesky_width: (order: usize, room: usize) -> (width: usize) =
+    width = cholesky_block
+    while width >= 2 and room < block_scratch(order, width) do
+        dec width
+    end while
+    if width < 2 or width >= order then
+        width = 0
+    end if
+end cholesky_width
 
 --  Factor the columns of `a`, a panel whose top square is the diagonal
 --  block, by the column method: each column less the product of the
@@ -113,8 +134,8 @@ end subtract_lower_products
 factor_lower_cholesky: (item: type is math.floating, a: matrix(item),
                         scratch: []mut item) -> none ! not_positive_definite =
     n := a.rows
-    width := cholesky_block
-    if n <= width or lenof scratch < width * width then
+    width := cholesky_width(n, lenof scratch)
+    if width == 0 then
         try factor_panel_cholesky(a)
         return
     end if
@@ -136,8 +157,9 @@ end factor_lower_cholesky
 --- `part` is read, as `L·Lᵀ` when `part` is `lower` or `Uᵀ·U` when it
 --- is `upper`, the factor written over that triangle and the other
 --- neither read nor written, LAPACK's potrf.  `scratch` is
---- `dense.cholesky_scratch` long for the fastest factorization; a
---- shorter one factors unblocked.  Fails with `not_positive_definite`
+--- `dense.cholesky_scratch` long for the fastest
+--- factorization; a shorter one factors in narrower blocks, and one
+--- too short for blocks of two unblocked.  Fails with `not_positive_definite`
 --- at the first column whose pivot is not positive, or not a number,
 --- and stops there: the columns before it hold the factor's, its
 --- diagonal element the pivot that failed, so its index is the first
@@ -212,8 +234,8 @@ end multiply_lower_transposed_unblocked
 multiply_lower_transposed: (item: type is math.floating, l: matrix(item),
                             scratch: []mut item) -> none =
     n := l.rows
-    width := cholesky_block
-    if n <= width or lenof scratch < width * width then
+    width := cholesky_width(n, lenof scratch)
+    if width == 0 then
         multiply_lower_transposed_unblocked(l)
         return
     end if
@@ -246,8 +268,8 @@ end multiply_lower_transposed
 --- `into`, the inverse's triangle written over it and the other neither
 --- read nor written, LAPACK's potri: the factor's inverse, then the
 --- product of it with its transpose.  `scratch` is
---- `dense.cholesky_scratch` long for the fastest; a shorter one works
---- unblocked.  Fails with `singular` when the factor's diagonal holds a
+--- `dense.cholesky_scratch` long for the fastest; a shorter
+--- one works in narrower blocks, or unblocked.  Fails with `singular` when the factor's diagonal holds a
 --- zero, leaving the triangle partly inverted.  Stops the program when
 --- `into` is not square.
 public invert_cholesky: (item: type is math.floating, into: matrix(item),
