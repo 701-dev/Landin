@@ -8,6 +8,7 @@ import core/bits
 import core/cache
 import core/encoding
 import core/failure
+import core/geometry
 import core/io
 import core/line
 import core/mem
@@ -62,6 +63,8 @@ fixed if compiler.os <> windows then
             text.invalid_bool: failure.words(text.invalid_bool)
             cache.misaligned: failure.words(cache.misaligned)
             cache.bad_line: failure.words(cache.bad_line)
+            geometry.zero_length: failure.words(geometry.zero_length)
+            geometry.singular: failure.words(geometry.singular)
             line.unsupported_rate: failure.words(line.unsupported_rate)
             line.unsupported_format: failure.words(line.unsupported_format)
             big.not_invertible: failure.words(big.not_invertible)

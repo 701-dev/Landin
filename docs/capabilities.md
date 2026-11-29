@@ -1136,6 +1136,29 @@ injector as arguments, as providers.
   limits on Cortex-M0 and RV32. The `f64` product at n=1000 takes 8.2
   times OpenBLAS's time on one core, without vector instructions (D2703).
   Banded and packed storage and complex elements are not covered.
+- **Small vectors, rotations and transforms.** `core/geometry` has
+  vectors and matrices of two, three and four elements as plain structs
+  over `f32` and `f64`, each routine named for its size, `add3`,
+  `inverse4` (D3475); a matrix is its columns and multiplies a vector on
+  the right (D3476). On them are the element-wise arithmetic, dot and
+  cross products, lengths and normalization, interpolation, the
+  transpose, products, determinants and inverses; rotations of the plane,
+  and of space as matrices, quaternions and an axis and angle, with the
+  conversions between them, each giving one canonical answer, and the
+  rotation between two directions (D3477); spherical and normalized
+  linear interpolation (D3478); rigid and affine transforms with their
+  composition, inverses and 4×4 matrices; and a perspective projection to
+  depth [0, 1], its far plane at infinity if wanted (D3479). Nothing
+  allocates, nothing is rescaled against overflow, and only an exact zero
+  length or determinant is refused (D3480). Each routine states its error
+  in units of epsilon, and the `geometry-*` fixtures hold the identities those
+  bounds imply, a rotation's inverse its transpose and a quaternion's
+  round trips among them, on every target the gate runs (D3481).
+  On Cortex-M0 a program using every routine but those that take or
+  give an angle fits at `f32` at every profile, and at `f64` at the size and speed
+  profiles; the angles' sine and cosine take a program past 32 KiB
+  (D3482). Computational geometry, dual quaternions, Euler angles and
+  camera models beyond the perspective projection are not covered.
 - **Big numbers.** `core/big` has integers and rationals of any size over
   the caller's allocator, and `core/big/limbs` the natural numbers in
   caller-supplied slices of `u32` limbs beneath them, which allocates
