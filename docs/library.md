@@ -3395,77 +3395,88 @@ accumulation and arrays of more than two dimensions are not here.
 
 ## core/geometry
 
-Vectors and matrices of two, three and four elements as plain values,
-rotations and transforms of space, and a perspective projection, over
-`f32` and `f64`: what graphics, robotics and a firmware program fusing an
-inertial sensor's readings reach for. Every value is a struct the caller
+Vectors and matrices of two, three and four elements, rotations and
+transforms of space, and a perspective projection, over `f32` and `f64`.
+It is what graphics, robotics and a firmware program fusing an inertial
+sensor's readings reach for. Every value is a plain struct the caller
 holds, so nothing allocates. Landin has no overloading, so a routine's
 name ends in the size it works on: `add3` adds two `vector3`s.
 
 | Call | What it does |
 |---|---|
 | `geometry.add2`, `subtract2`, `negate2`, `scale2`, and the same for 3 and 4 | Element-wise arithmetic, each element rounded once. |
-| `geometry.dot2`, `length2`, `distance2`, `normalize2`, and the same for 3 and 4 | The dot product, the Euclidean length, the distance between two points, and the vector of length 1 in a direction, which fails with `geometry.zero_length` for a zero vector. |
-| `geometry.lerp2`, `lerp3`, `lerp4` | The point a fraction `t` of the way between two, exactly at either end. |
-| `geometry.cross`, `geometry.cross2` | The cross product of two `vector3`s, right-handed, and the plane's, a scalar. |
+| `geometry.dot2`, `length2`, `distance2`, `normalize2`, and the same for 3 and 4 | The dot product; the Euclidean length; the distance between two points; and the vector of length 1 in a direction, which fails with `geometry.zero_length` for a zero vector. |
+| `geometry.lerp2`, `lerp3`, `lerp4` | The point a fraction `t` of the way between two, exact at either end. |
+| `geometry.cross`, `geometry.cross2` | The right-handed cross product of two `vector3`s, and the plane's cross product, a scalar. |
 | `geometry.identity2`, `transpose2`, `multiply_vector2`, `multiply_matrices2`, `determinant2`, `inverse2`, and the same for 3 and 4 | Matrices: the identity, the transpose, m·v, a·b, the determinant, and the inverse, which fails with `geometry.singular` when the determinant is zero. |
 | `geometry.rotation2` | The rotation of the plane by an angle. |
-| `geometry.identity_quaternion`, `multiply_quaternions`, `conjugate`, `quaternion_length`, `normalize_quaternion` | Quaternions: a rotation of space is one of length 1, a product is the two rotations in turn, and the conjugate undoes one. |
+| `geometry.identity_quaternion`, `multiply_quaternions`, `conjugate`, `quaternion_length`, `normalize_quaternion` | Quaternions. A rotation of space is a quaternion of length 1. A product is the two rotations in turn, and the conjugate undoes a rotation. |
 | `geometry.rotate` | A vector rotated by a quaternion. |
 | `geometry.matrix_from_quaternion`, `quaternion_from_matrix`, `quaternion_from_axis_angle`, `axis_angle_from_quaternion`, `matrix_from_axis_angle`, `axis_angle_from_matrix` | The conversions between the three forms of a rotation. |
-| `geometry.rotation_between` | The shortest rotation taking one direction to another, opposite ones included. |
-| `geometry.slerp`, `geometry.nlerp` | Interpolation between two rotations along the shorter arc: at a constant rate, or normalized linearly, which is cheaper. |
-| `geometry.identity_rigid`, `apply_rigid`, `compose_rigid`, `invert_rigid`, `rigid_matrix` | Rigid transforms, a rotation and a translation: a pose, a robot's link or a camera's placement. |
-| `geometry.identity_affine`, `apply_affine`, `compose_affine`, `invert_affine`, `affine_matrix`, `affine_from_rigid` | Affine transforms, any linear map and a translation. |
-| `geometry.perspective`, `geometry.project` | The perspective projection's 4×4 matrix, and a point through a 4×4 matrix with the division by its fourth element. |
+| `geometry.rotation_between` | The shortest rotation taking one direction to another, opposite directions included. |
+| `geometry.slerp`, `geometry.nlerp` | Interpolation between two rotations along the shorter arc. `slerp` moves at a constant rate. `nlerp` interpolates linearly and normalizes, which is cheaper. |
+| `geometry.identity_rigid`, `apply_rigid`, `compose_rigid`, `invert_rigid`, `rigid_matrix` | Rigid transforms, each a rotation and a translation: a pose, a robot's link or a camera's placement. |
+| `geometry.identity_affine`, `apply_affine`, `compose_affine`, `invert_affine`, `affine_matrix`, `affine_from_rigid` | Affine transforms, each any linear map and a translation. |
+| `geometry.perspective`, `geometry.project` | The perspective projection's 4×4 matrix, and a point taken through a 4×4 matrix and divided by its fourth element. |
 
-A vector is a struct of `x`, `y`, `z` and `w`, made with a struct
-literal: `v: geometry.vector3(f32) = (x: 1.0, y: 2.0, z: 3.0)`. A matrix
-is a struct of its columns, `x_axis`, `y_axis`, `z_axis` and `w_axis`,
-each the image of that axis, so a rotation's columns are the rotated axes
-and `m.y_axis.x` is the entry in the first row and second column. Vectors
-are columns, multiplied on the right, and `multiply_matrices3(a, b)`
-applies `b` first, as `compose_rigid(a, b)` and `multiply_quaternions(a,
-b)` do. A quaternion is `(w, x, y, z)`, `w` its real part. An
+A vector is a struct of `x` and `y`, with `z` in a `vector3` and `w` as
+well in a `vector4`, made with a struct literal:
+`v: geometry.vector3(f32) = (x: 1.0, y: 2.0, z: 3.0)`. A matrix is a
+struct of its columns, `x_axis` and `y_axis`, with `z_axis` in a
+`matrix3` and `w_axis` as well in a `matrix4`.
+Each column is the image of that axis, so a rotation's columns are the
+rotated axes, and `m.y_axis.x` is the entry in the first row and second
+column. Vectors are columns, multiplied on the right.
+`multiply_matrices3(a, b)` applies `b` first, and so do
+`compose_rigid(a, b)` and `multiply_quaternions(a, b)`.
+
+A quaternion is `(w, x, y, z)`, where `w` is its real part. An
 `axis_angle` is an `axis` of length 1 and an `angle` in radians. A
 positive angle turns anticlockwise looking down the axis toward the
 origin: the right-hand rule.
 
-Each conversion has one answer: `quaternion_from_matrix` gives `w` at
-least zero, and `axis_angle_from_quaternion` an angle in [0, π], with the
-x axis for the identity. `matrix_from_quaternion` accepts a quaternion
-that has drifted from length 1 and gives its rotation. `perspective(field,
-aspect, near, far)` takes a camera at the origin looking down -z with y
-up, a vertical field of view in radians and the width over the height. It
-maps the near plane to depth 0 and the far plane to 1, the depth range of
-Vulkan, Direct3D, Metal and WebGPU; Vulkan's y points down, so a Vulkan
+Each conversion has one answer. `quaternion_from_matrix` gives `w` at
+least zero. `axis_angle_from_quaternion` gives an angle in [0, π], and
+the x axis for the identity. `matrix_from_quaternion` accepts a
+quaternion that has drifted from length 1 and gives its rotation.
+
+`perspective(field, aspect, near, far)` takes a camera at the origin
+looking down -z with y up. `field` is the vertical field of view in
+radians, and `aspect` is the width over the height. The matrix maps the
+near plane to depth 0 and the far plane to depth 1, the depth range of
+Vulkan, Direct3D, Metal and WebGPU. Vulkan's y points down, so a Vulkan
 program negates the matrix's `y_axis.y`. A `far` of +infinity gives the
 limit as the far plane recedes.
 
-Nothing is scaled against overflow: a length overflows where its sum of
+Nothing is scaled against overflow. A length overflows where its sum of
 squares does, past about 1.3e154 at `f64` and 1.8e19 at `f32`. Only an
-exact zero is refused. A matrix close to a singular one has an inverse,
-whose error grows with its condition number. Each routine states its
-error in its doc comment as a multiple of ε, the width's distance from 1
-to the next float, times the magnitude it is relative to. The
-`geometry-*` fixtures check, on every target the gate runs, that the
-identities those bounds imply hold: a rotation's inverse is its
-transpose, its quaternion survives the round trips, and a transform
-composed with its inverse is the identity, among others.
+exact zero length or determinant is refused. A matrix close to a singular
+one has an inverse, and that inverse's error grows with the matrix's
+condition number.
 
-Cortex-M0 has 32 KiB of flash and soft float. A program that rotates,
-transforms and inverts at `f32`, with the checks of a fixture beside it,
-needs 12 to 21 KB at `size/auto` and fits at every profile; at `f64` the
-same work needs 18 to 32 KB and fits at the size and speed profiles. An
-axis and angle, `slerp`, `rotation2` and `perspective` call `core/math`'s
-sine, cosine, tangent and arctangent, and with them a program is past
-32 KiB at either width: the `f32` routines reduce their argument in
-`f64`, so they bring the double soft float too. Those checks run on the
-Cortex-M7 emulator lane and the hosted targets instead.
+Each routine states its error in its doc comment as a multiple of ε
+times the magnitude the error is relative to. ε is the distance from 1
+to the next float at that width. The `geometry-*` fixtures check, on
+every target the gate runs, that the identities those bounds imply hold.
+Among them: a rotation's inverse is its transpose, its quaternion
+survives the round trips, and a transform composed with its inverse is
+the identity.
 
-Euler angles, a look-at view and transforms of the plane are left out;
-each is a few lines over these. So are computational geometry, dual
-quaternions and camera models beyond the perspective projection.
+Cortex-M0 has 32 KiB of flash and soft float. Take a program that rotates,
+transforms and inverts, with the checks of a fixture beside it. At `f32`
+it needs 16 to 22 KB at `size/auto` and fits at every profile. At `f64`
+the same work needs 24 to 32 KB and fits at the size and speed profiles,
+but not at `none/off`. An axis and angle, `slerp`, `rotation2` and
+`perspective` call `core/math`'s sine, cosine, tangent and arctangent.
+With them a program is past 32 KiB at either width, because the `f32`
+routines reduce their argument in `f64` and so bring the double soft float
+too. The fixtures that check them run on the Cortex-M7 emulator lane and
+the hosted targets instead.
+
+Euler angles, a look-at view and affine transforms of the plane are left
+out; each is a few lines over these. Computational geometry, dual
+quaternions and camera models beyond the perspective projection are left
+out too.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-geometry/main.ldn)
 

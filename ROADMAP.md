@@ -3785,10 +3785,10 @@ and angle among them, with `runtime/library-shared-geometry`'s exact
 results; `scripts/geometry_measure.py` runs a fixture's checks over a
 million inputs on the host, from which the bounds were set (D3481).
 Cortex-M0's images were measured: every `f32` family but the angles'
-fits at every profile, 12.0 to 21.0 KB at `size/auto`, the `f64`
+fits at every profile, 16.0 to 21.5 KB at `size/auto`, the `f64`
 vectors' too, the other `f64` families at the size and speed profiles,
 and the angles', whose `f32` sine and cosine reduce in `f64`
-(`SR-1950`, restated), at none, 42.8 KB at `f32`; the Cortex-M7 lane
+(`SR-1950`, restated), at none, 44.4 KB at `f32`; the Cortex-M7 lane
 executes them (D3482). Filed: `SR-2390`, RV32's images of float code
 1.5 to 1.8 times Cortex-M0's.
 
