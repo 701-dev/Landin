@@ -35,6 +35,8 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 
+import lane_refine  # noqa: E402
+
 HERE = ROOT / 'compiler/tests/fractional'
 FIXTURES = ROOT / 'compiler/tests/fixtures/runtime'
 
@@ -1065,10 +1067,10 @@ def main():
     measured = commands.add_parser('measure')
     measured.add_argument('--count', type=int, default=20000)
     measured.add_argument('--seed', type=int, default=0x5eedf0)
-    measured.add_argument('--refine')
+    lane_refine.argument(measured, required=False, environment=True)
     measured.add_argument('--output')
     written = commands.add_parser('fixtures')
-    written.add_argument('--refine')
+    lane_refine.argument(written, required=False, environment=True)
     written.add_argument('names', nargs='*')
     args = parser.parse_args()
     try:
