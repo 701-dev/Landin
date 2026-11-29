@@ -1140,8 +1140,8 @@ injector as arguments, as providers.
   within 0.501 units, and a q31 one is within the units its doc comment
   states, from 0.9 to 3.4, all of them in 32-bit integers (D3380). On
   Cortex-M0 a q15 sine takes about a quarter of soft float's
-  instructions; three firmware workloads, q15, q31 and soft-float f32,
-  time the same block of signal work on every board (D3381).
+  instructions; firmware workloads at q15, q31 and soft-float f32 time
+  the same signal work and trigonometry on every board (D3381).
 - **Dense vectors and matrices.** `core/dense` has `dense.vector` and
   `dense.matrix`, views over the caller's storage generic over `f32` and
   `f64`, with a step for rows and one for columns, so either layout, a

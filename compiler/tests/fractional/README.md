@@ -30,7 +30,10 @@ Three kinds of evidence come from here:
   million random operands, with the ends of the range, otherwise, run on
   the host and checked against the references.
 - **The timing workloads** `runtime/firmware-fractional-q15`, `-q31` and
-  `-f32`, which docs/measurement.md's firmware set times on every board.
+  `-f32`, `runtime/firmware-fractional-angle-q15`, `-q31` and `-f32`, and
+  `runtime/firmware-fractional-sine-q15` and `-q31`, which
+  docs/measurement.md's firmware set times on every board; sine has no f32
+  workload, since `math.sin` alone passes RV32's 32 KiB at `none`.
 
 ## Files
 
@@ -95,4 +98,7 @@ inputs, against the same function in soft float through `core/math`:
 A fraction crosses every call as an aggregate, as D213 passes a distinct
 type, which is most of a multiply's cost; `log` divides 64-bit integers,
 which Cortex-M0 does in software. The timing workloads give the boards'
-cycles for a block of signal work at each width.
+cycles for the same work; on this reference at `speed/auto` the signal
+block takes 0.56 M instructions at q15, 0.83 M at q31 and 0.86 M in soft
+float, 64 `atan2`s 0.15 M at either width and 0.29 M in soft float, and
+64 sines 0.08 M at either width.

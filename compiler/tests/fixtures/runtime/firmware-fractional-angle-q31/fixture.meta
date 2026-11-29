@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: The fixed-point q31 angle timing workload as firmware computes the angle in half-turns of 64 points of two samples each with core/fractional, folds every result into an FNV-1a hash left in a module-level word, and returns 42 when it is the host's
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0150, 0290, 0300, 0320, 0650, 1140
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
