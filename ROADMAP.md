@@ -1660,6 +1660,7 @@ instructions where `in_set`'s own loop ran 43. A slot placed in a
 register then gives it up across a loop that does not use the slot,
 saved before the loop and restored after it, so the values in that loop
 can have it. This is the first of the continuous items taken next.
+It takes SR-2360's first route, as Q-527's answer has it.
 
 Exit evidence: RV64 mandelbrot at speed at or below 47.0M instructions
 with D3216's copy kept; no other recorded instruction count, size or
@@ -1678,7 +1679,8 @@ values compete with integers for the integer file. Where the target has
 the D extension, `f64` and `f32` values are allocated in its float
 registers, which touches selection, allocation, the calling
 convention's float arguments and results, and the debug descriptions of
-a value held there. Taken after R16.48.
+a value held there: SR-2360's second route, which Q-527's answer makes
+an item of its own. Taken after R16.48.
 
 Exit evidence: rv64gc's float workloads, mandelbrot, n-body and
 spectral-norm among them, measured in instructions against the item's
@@ -5497,8 +5499,9 @@ and `hosted/system/failures.ldn` imports them again, so a program that
 asks for any atom's words checks every such module whole: R22.16's
 `core/dense` took a twelve-line program calling `failure.words` from
 3.71 s and 86 MB to 5.49 s and 114 MB with the debug refine
-(`SR-2380`), and R22.12's growth of `core/math` took a program importing
-it from 1.5 s to 2.8 s. The build-modes comparison, which compiles the
+(`SR-2380`), and R22.12's growth of `core/math` took `runtime/math-sqrt`
+from 1.5 s to 2.8 s, by R22.12's own measurement with the debug refine.
+The build-modes comparison, which compiles the
 corpora with the debug refine, then ran out its 45-minute limit in two
 of its four shards in batch 6's first gate, run 46224901491, the other
 two taking 42 and 27 minutes. Each library item adds to it.
