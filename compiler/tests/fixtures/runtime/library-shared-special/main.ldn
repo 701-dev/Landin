@@ -1,0 +1,25 @@
+import core/math
+import core/special
+
+--  The inverse error functions' exact values at f32, whose image fits
+--  Cortex-M0's flash: the zeros of each, the infinities at the ends of
+--  their domains, and NaN outside them.
+exercise: () -> (ok: bool) =
+    ok = false
+    return when special.inverse_erf(f32(0.0)) <> 0.0
+    return when not math.is_negative(special.inverse_erf(f32(-0.0)))
+    return when special.inverse_erf(f32(1.0)) <> f32.infinity
+    return when special.inverse_erf(f32(-1.0)) <> -f32.infinity
+    return when not math.is_nan(special.inverse_erf(f32(2.0)))
+    return when special.inverse_erfc(f32(1.0)) <> 0.0
+    return when special.inverse_erfc(f32(0.0)) <> f32.infinity
+    ok = special.inverse_erfc(f32(2.0)) == -f32.infinity
+end exercise
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := exercise()
+    if ok then
+        code = 42
+    end if
+end main

@@ -1,0 +1,100 @@
+--  Dot products and FIR filters.  Each sum of products is exact: a q15
+--  product is at most 2^30 and sums in an i64, and a q31 product, at most
+--  2^62, is split at bit 31 into a high part and a low part that sum in an
+--  i64 and a u64.  Either holds 2^31 products and more, past any slice a
+--  32-bit target can hold.  The sum is then rounded once and saturated.
+
+dot_q15: (x: []q15, y: []q15) -> (result: q15) =
+    mut sum: i64 = 0
+    for i in 0..<lenof x do
+        sum = sum + i64(i32(i16(x[i])) *% i32(i16(y[i])))
+    end for
+    result = saturate_q15_sum((sum + 0x4000) >> 15)
+end dot_q15
+
+--  A sum of q15 products, in units, saturated.
+saturate_q15_sum: (v: i64) -> (result: q15) =
+    held: i64 = if v > 0x7fff then 0x7fff elsif v < -0x8000 then -0x8000 else v end if
+    result = q15(i16(held))
+end saturate_q15_sum
+
+--  A q31 sum held as high · 2^31 + low.
+dot_q31: (x: []q31, y: []q31) -> (result: q31) =
+    mut high: i64 = 0
+    mut low: u64 = 0
+    for i in 0..<lenof x do
+        product := i64(i32(x[i])) *% i64(i32(y[i]))
+        high = high + (product >> 31)
+        low = low + u64(product & 0x7fffffff)
+    end for
+    result = saturate_q31(high + i64((low + 0x40000000) >> 31))
+end dot_q31
+
+--  Input n - k of the block is `input[n - k]`, and before the block,
+--  input -j is `state[lenof state - j]`.
+fir_q15: (taps: []q15, state: []mut q15, input: []q15, output: []mut q15) -> none =
+    count := lenof taps
+    kept := lenof state
+    for n in 0..<lenof input do
+        mut sum: i64 = 0
+        for k in 0..<count do
+            sample := if k <= n then input[n - k] else state[kept + n - k] end if
+            sum = sum + i64(i32(i16(taps[k])) *% i32(i16(sample)))
+        end for
+        output[n] = saturate_q15_sum((sum + 0x4000) >> 15)
+    end for
+    keep_q15(state, input)
+end fir_q15
+
+fir_q31: (taps: []q31, state: []mut q31, input: []q31, output: []mut q31) -> none =
+    count := lenof taps
+    kept := lenof state
+    for n in 0..<lenof input do
+        mut high: i64 = 0
+        mut low: u64 = 0
+        for k in 0..<count do
+            sample := if k <= n then input[n - k] else state[kept + n - k] end if
+            product := i64(i32(taps[k])) *% i64(i32(sample))
+            high = high + (product >> 31)
+            low = low + u64(product & 0x7fffffff)
+        end for
+        output[n] = saturate_q31(high + i64((low + 0x40000000) >> 31))
+    end for
+    keep_q31(state, input)
+end fir_q31
+
+--  Leave `state` holding the last of its inputs and the block's, oldest
+--  first.
+keep_q15: (state: []mut q15, input: []q15) -> none =
+    kept := lenof state
+    count := lenof input
+    if count >= kept then
+        for j in 0..<kept do
+            state[j] = input[count - kept + j]
+        end for
+    else
+        for j in 0..<kept - count do
+            state[j] = state[j + count]
+        end for
+        for j in 0..<count do
+            state[kept - count + j] = input[j]
+        end for
+    end if
+end keep_q15
+
+keep_q31: (state: []mut q31, input: []q31) -> none =
+    kept := lenof state
+    count := lenof input
+    if count >= kept then
+        for j in 0..<kept do
+            state[j] = input[count - kept + j]
+        end for
+    else
+        for j in 0..<kept - count do
+            state[j] = state[j + count]
+        end for
+        for j in 0..<count do
+            state[kept - count + j] = input[j]
+        end for
+    end if
+end keep_q31

@@ -4,9 +4,10 @@
 import core/math
 
 --  Past this |x|, cosh x and |sinh x| are e^|x|/2 to the format's
---  precision, and tanh x is ±1.
+--  precision, and tanh x is ±1: e^-2|x| is below 2^-p for a format of p
+--  bits once |x| exceeds p ln 2 / 2, and p / 2 is past that.
 far: (item: type is math.floating) -> (value: item) =
-    value = pick(item: item, wide: 22.0, narrow: 12.0)
+    value = math.from_f64(item: item, x: f64(math.precision(item: item) / 2))
 end far
 
 --  cosh x · factor and sinh x · factor, for a finite x and a factor of

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: The soft-float counterpart of the fixed-point timing workloads does the same filter, dot product, square root, exponential and logarithm in f32 with core/math, folds every result's bits into an FNV-1a hash left in a module-level word, and returns 42 when it is the host's
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0170, 0290, 0300, 0320, 1140
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

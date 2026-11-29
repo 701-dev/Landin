@@ -11,6 +11,30 @@
   "armv6-m/none-all/fannkuch-redux": {
    "instructions": 8314855
   },
+  "armv6-m/none-all/fractional-angle-f32": {
+   "instructions": 322784
+  },
+  "armv6-m/none-all/fractional-angle-q15": {
+   "instructions": 335393
+  },
+  "armv6-m/none-all/fractional-angle-q31": {
+   "instructions": 332159
+  },
+  "armv6-m/none-all/fractional-f32": {
+   "instructions": 1378640
+  },
+  "armv6-m/none-all/fractional-q15": {
+   "instructions": 1314582
+  },
+  "armv6-m/none-all/fractional-q31": {
+   "instructions": 1807368
+  },
+  "armv6-m/none-all/fractional-sine-q15": {
+   "instructions": 230411
+  },
+  "armv6-m/none-all/fractional-sine-q31": {
+   "instructions": 227404
+  },
   "armv6-m/none-all/mandelbrot": {
    "instructions": 48701530
   },
@@ -28,6 +52,30 @@
   },
   "armv6-m/none-auto/fannkuch-redux": {
    "instructions": 8314855
+  },
+  "armv6-m/none-auto/fractional-angle-f32": {
+   "instructions": 322784
+  },
+  "armv6-m/none-auto/fractional-angle-q15": {
+   "instructions": 335393
+  },
+  "armv6-m/none-auto/fractional-angle-q31": {
+   "instructions": 332159
+  },
+  "armv6-m/none-auto/fractional-f32": {
+   "instructions": 1378640
+  },
+  "armv6-m/none-auto/fractional-q15": {
+   "instructions": 1314582
+  },
+  "armv6-m/none-auto/fractional-q31": {
+   "instructions": 1807368
+  },
+  "armv6-m/none-auto/fractional-sine-q15": {
+   "instructions": 230411
+  },
+  "armv6-m/none-auto/fractional-sine-q31": {
+   "instructions": 227404
   },
   "armv6-m/none-auto/mandelbrot": {
    "instructions": 48701530
@@ -47,6 +95,30 @@
   "armv6-m/none-off/fannkuch-redux": {
    "instructions": 8314855
   },
+  "armv6-m/none-off/fractional-angle-f32": {
+   "instructions": 322976
+  },
+  "armv6-m/none-off/fractional-angle-q15": {
+   "instructions": 335585
+  },
+  "armv6-m/none-off/fractional-angle-q31": {
+   "instructions": 332351
+  },
+  "armv6-m/none-off/fractional-f32": {
+   "instructions": 1379600
+  },
+  "armv6-m/none-off/fractional-q15": {
+   "instructions": 1315548
+  },
+  "armv6-m/none-off/fractional-q31": {
+   "instructions": 1808334
+  },
+  "armv6-m/none-off/fractional-sine-q15": {
+   "instructions": 230603
+  },
+  "armv6-m/none-off/fractional-sine-q31": {
+   "instructions": 227596
+  },
   "armv6-m/none-off/mandelbrot": {
    "instructions": 48701530
   },
@@ -64,6 +136,30 @@
   },
   "armv6-m/size-all/fannkuch-redux": {
    "instructions": 3038919
+  },
+  "armv6-m/size-all/fractional-angle-f32": {
+   "instructions": 294453
+  },
+  "armv6-m/size-all/fractional-angle-q15": {
+   "instructions": 150779
+  },
+  "armv6-m/size-all/fractional-angle-q31": {
+   "instructions": 146329
+  },
+  "armv6-m/size-all/fractional-f32": {
+   "instructions": 864491
+  },
+  "armv6-m/size-all/fractional-q15": {
+   "instructions": 577718
+  },
+  "armv6-m/size-all/fractional-q31": {
+   "instructions": 843993
+  },
+  "armv6-m/size-all/fractional-sine-q15": {
+   "instructions": 81294
+  },
+  "armv6-m/size-all/fractional-sine-q31": {
+   "instructions": 78413
   },
   "armv6-m/size-all/mandelbrot": {
    "instructions": 45784944
@@ -83,6 +179,30 @@
   "armv6-m/size-auto/fannkuch-redux": {
    "instructions": 3038919
   },
+  "armv6-m/size-auto/fractional-angle-f32": {
+   "instructions": 294453
+  },
+  "armv6-m/size-auto/fractional-angle-q15": {
+   "instructions": 150779
+  },
+  "armv6-m/size-auto/fractional-angle-q31": {
+   "instructions": 146329
+  },
+  "armv6-m/size-auto/fractional-f32": {
+   "instructions": 864491
+  },
+  "armv6-m/size-auto/fractional-q15": {
+   "instructions": 577718
+  },
+  "armv6-m/size-auto/fractional-q31": {
+   "instructions": 843993
+  },
+  "armv6-m/size-auto/fractional-sine-q15": {
+   "instructions": 81294
+  },
+  "armv6-m/size-auto/fractional-sine-q31": {
+   "instructions": 78413
+  },
   "armv6-m/size-auto/mandelbrot": {
    "instructions": 45784944
   },
@@ -100,6 +220,30 @@
   },
   "armv6-m/size-off/fannkuch-redux": {
    "instructions": 3038919
+  },
+  "armv6-m/size-off/fractional-angle-f32": {
+   "instructions": 294581
+  },
+  "armv6-m/size-off/fractional-angle-q15": {
+   "instructions": 150843
+  },
+  "armv6-m/size-off/fractional-angle-q31": {
+   "instructions": 146457
+  },
+  "armv6-m/size-off/fractional-f32": {
+   "instructions": 865131
+  },
+  "armv6-m/size-off/fractional-q15": {
+   "instructions": 578686
+  },
+  "armv6-m/size-off/fractional-q31": {
+   "instructions": 845281
+  },
+  "armv6-m/size-off/fractional-sine-q15": {
+   "instructions": 81486
+  },
+  "armv6-m/size-off/fractional-sine-q31": {
+   "instructions": 78669
   },
   "armv6-m/size-off/mandelbrot": {
    "instructions": 45784944
@@ -119,6 +263,30 @@
   "armv6-m/speed-all/fannkuch-redux": {
    "instructions": 2967692
   },
+  "armv6-m/speed-all/fractional-angle-f32": {
+   "instructions": 294015
+  },
+  "armv6-m/speed-all/fractional-angle-q15": {
+   "instructions": 147579
+  },
+  "armv6-m/speed-all/fractional-angle-q31": {
+   "instructions": 145562
+  },
+  "armv6-m/speed-all/fractional-f32": {
+   "instructions": 861070
+  },
+  "armv6-m/speed-all/fractional-q15": {
+   "instructions": 560118
+  },
+  "armv6-m/speed-all/fractional-q31": {
+   "instructions": 831782
+  },
+  "armv6-m/speed-all/fractional-sine-q15": {
+   "instructions": 78361
+  },
+  "armv6-m/speed-all/fractional-sine-q31": {
+   "instructions": 77016
+  },
   "armv6-m/speed-all/mandelbrot": {
    "instructions": 45756908
   },
@@ -136,6 +304,30 @@
   },
   "armv6-m/speed-auto/fannkuch-redux": {
    "instructions": 2967692
+  },
+  "armv6-m/speed-auto/fractional-angle-f32": {
+   "instructions": 294015
+  },
+  "armv6-m/speed-auto/fractional-angle-q15": {
+   "instructions": 147579
+  },
+  "armv6-m/speed-auto/fractional-angle-q31": {
+   "instructions": 145562
+  },
+  "armv6-m/speed-auto/fractional-f32": {
+   "instructions": 861070
+  },
+  "armv6-m/speed-auto/fractional-q15": {
+   "instructions": 560118
+  },
+  "armv6-m/speed-auto/fractional-q31": {
+   "instructions": 831782
+  },
+  "armv6-m/speed-auto/fractional-sine-q15": {
+   "instructions": 78361
+  },
+  "armv6-m/speed-auto/fractional-sine-q31": {
+   "instructions": 77016
   },
   "armv6-m/speed-auto/mandelbrot": {
    "instructions": 45756908
@@ -155,6 +347,30 @@
   "armv6-m/speed-off/fannkuch-redux": {
    "instructions": 2967692
   },
+  "armv6-m/speed-off/fractional-angle-f32": {
+   "instructions": 294143
+  },
+  "armv6-m/speed-off/fractional-angle-q15": {
+   "instructions": 147643
+  },
+  "armv6-m/speed-off/fractional-angle-q31": {
+   "instructions": 145690
+  },
+  "armv6-m/speed-off/fractional-f32": {
+   "instructions": 861710
+  },
+  "armv6-m/speed-off/fractional-q15": {
+   "instructions": 561086
+  },
+  "armv6-m/speed-off/fractional-q31": {
+   "instructions": 833070
+  },
+  "armv6-m/speed-off/fractional-sine-q15": {
+   "instructions": 78553
+  },
+  "armv6-m/speed-off/fractional-sine-q31": {
+   "instructions": 77272
+  },
   "armv6-m/speed-off/mandelbrot": {
    "instructions": 45756908
   },
@@ -172,6 +388,30 @@
   },
   "armv7-m/none-all/fannkuch-redux": {
    "instructions": 7889175
+  },
+  "armv7-m/none-all/fractional-angle-f32": {
+   "instructions": 203696
+  },
+  "armv7-m/none-all/fractional-angle-q15": {
+   "instructions": 292360
+  },
+  "armv7-m/none-all/fractional-angle-q31": {
+   "instructions": 290349
+  },
+  "armv7-m/none-all/fractional-f32": {
+   "instructions": 1050394
+  },
+  "armv7-m/none-all/fractional-q15": {
+   "instructions": 1200996
+  },
+  "armv7-m/none-all/fractional-q31": {
+   "instructions": 1636660
+  },
+  "armv7-m/none-all/fractional-sine-q15": {
+   "instructions": 218110
+  },
+  "armv7-m/none-all/fractional-sine-q31": {
+   "instructions": 215486
   },
   "armv7-m/none-all/mandelbrot": {
    "instructions": 18267788
@@ -191,6 +431,30 @@
   "armv7-m/none-auto/fannkuch-redux": {
    "instructions": 7889175
   },
+  "armv7-m/none-auto/fractional-angle-f32": {
+   "instructions": 203696
+  },
+  "armv7-m/none-auto/fractional-angle-q15": {
+   "instructions": 292360
+  },
+  "armv7-m/none-auto/fractional-angle-q31": {
+   "instructions": 290349
+  },
+  "armv7-m/none-auto/fractional-f32": {
+   "instructions": 1050394
+  },
+  "armv7-m/none-auto/fractional-q15": {
+   "instructions": 1200996
+  },
+  "armv7-m/none-auto/fractional-q31": {
+   "instructions": 1636660
+  },
+  "armv7-m/none-auto/fractional-sine-q15": {
+   "instructions": 218110
+  },
+  "armv7-m/none-auto/fractional-sine-q31": {
+   "instructions": 215486
+  },
   "armv7-m/none-auto/mandelbrot": {
    "instructions": 18267788
   },
@@ -208,6 +472,30 @@
   },
   "armv7-m/none-off/fannkuch-redux": {
    "instructions": 7889175
+  },
+  "armv7-m/none-off/fractional-angle-f32": {
+   "instructions": 203888
+  },
+  "armv7-m/none-off/fractional-angle-q15": {
+   "instructions": 292552
+  },
+  "armv7-m/none-off/fractional-angle-q31": {
+   "instructions": 290541
+  },
+  "armv7-m/none-off/fractional-f32": {
+   "instructions": 1051354
+  },
+  "armv7-m/none-off/fractional-q15": {
+   "instructions": 1201962
+  },
+  "armv7-m/none-off/fractional-q31": {
+   "instructions": 1637626
+  },
+  "armv7-m/none-off/fractional-sine-q15": {
+   "instructions": 218302
+  },
+  "armv7-m/none-off/fractional-sine-q31": {
+   "instructions": 215678
   },
   "armv7-m/none-off/mandelbrot": {
    "instructions": 18267788
@@ -227,6 +515,30 @@
   "armv7-m/size-all/fannkuch-redux": {
    "instructions": 2711567
   },
+  "armv7-m/size-all/fractional-angle-f32": {
+   "instructions": 156176
+  },
+  "armv7-m/size-all/fractional-angle-q15": {
+   "instructions": 107517
+  },
+  "armv7-m/size-all/fractional-angle-q31": {
+   "instructions": 104418
+  },
+  "armv7-m/size-all/fractional-f32": {
+   "instructions": 529758
+  },
+  "armv7-m/size-all/fractional-q15": {
+   "instructions": 447609
+  },
+  "armv7-m/size-all/fractional-q31": {
+   "instructions": 659604
+  },
+  "armv7-m/size-all/fractional-sine-q15": {
+   "instructions": 67298
+  },
+  "armv7-m/size-all/fractional-sine-q31": {
+   "instructions": 64930
+  },
   "armv7-m/size-all/mandelbrot": {
    "instructions": 15362993
   },
@@ -244,6 +556,30 @@
   },
   "armv7-m/size-auto/fannkuch-redux": {
    "instructions": 2711567
+  },
+  "armv7-m/size-auto/fractional-angle-f32": {
+   "instructions": 156176
+  },
+  "armv7-m/size-auto/fractional-angle-q15": {
+   "instructions": 107517
+  },
+  "armv7-m/size-auto/fractional-angle-q31": {
+   "instructions": 104418
+  },
+  "armv7-m/size-auto/fractional-f32": {
+   "instructions": 529758
+  },
+  "armv7-m/size-auto/fractional-q15": {
+   "instructions": 447609
+  },
+  "armv7-m/size-auto/fractional-q31": {
+   "instructions": 659604
+  },
+  "armv7-m/size-auto/fractional-sine-q15": {
+   "instructions": 67298
+  },
+  "armv7-m/size-auto/fractional-sine-q31": {
+   "instructions": 64930
   },
   "armv7-m/size-auto/mandelbrot": {
    "instructions": 15362993
@@ -263,6 +599,30 @@
   "armv7-m/size-off/fannkuch-redux": {
    "instructions": 2711567
   },
+  "armv7-m/size-off/fractional-angle-f32": {
+   "instructions": 156304
+  },
+  "armv7-m/size-off/fractional-angle-q15": {
+   "instructions": 107581
+  },
+  "armv7-m/size-off/fractional-angle-q31": {
+   "instructions": 104546
+  },
+  "armv7-m/size-off/fractional-f32": {
+   "instructions": 530398
+  },
+  "armv7-m/size-off/fractional-q15": {
+   "instructions": 448577
+  },
+  "armv7-m/size-off/fractional-q31": {
+   "instructions": 660892
+  },
+  "armv7-m/size-off/fractional-sine-q15": {
+   "instructions": 67490
+  },
+  "armv7-m/size-off/fractional-sine-q31": {
+   "instructions": 65186
+  },
   "armv7-m/size-off/mandelbrot": {
    "instructions": 15362993
   },
@@ -280,6 +640,30 @@
   },
   "armv7-m/speed-all/fannkuch-redux": {
    "instructions": 2579463
+  },
+  "armv7-m/speed-all/fractional-angle-f32": {
+   "instructions": 154858
+  },
+  "armv7-m/speed-all/fractional-angle-q15": {
+   "instructions": 104676
+  },
+  "armv7-m/speed-all/fractional-angle-q31": {
+   "instructions": 104265
+  },
+  "armv7-m/speed-all/fractional-f32": {
+   "instructions": 523632
+  },
+  "armv7-m/speed-all/fractional-q15": {
+   "instructions": 426644
+  },
+  "armv7-m/speed-all/fractional-q31": {
+   "instructions": 648043
+  },
+  "armv7-m/speed-all/fractional-sine-q15": {
+   "instructions": 64766
+  },
+  "armv7-m/speed-all/fractional-sine-q31": {
+   "instructions": 63934
   },
   "armv7-m/speed-all/mandelbrot": {
    "instructions": 15330419
@@ -299,6 +683,30 @@
   "armv7-m/speed-auto/fannkuch-redux": {
    "instructions": 2579463
   },
+  "armv7-m/speed-auto/fractional-angle-f32": {
+   "instructions": 154858
+  },
+  "armv7-m/speed-auto/fractional-angle-q15": {
+   "instructions": 104676
+  },
+  "armv7-m/speed-auto/fractional-angle-q31": {
+   "instructions": 104265
+  },
+  "armv7-m/speed-auto/fractional-f32": {
+   "instructions": 523632
+  },
+  "armv7-m/speed-auto/fractional-q15": {
+   "instructions": 426644
+  },
+  "armv7-m/speed-auto/fractional-q31": {
+   "instructions": 648043
+  },
+  "armv7-m/speed-auto/fractional-sine-q15": {
+   "instructions": 64766
+  },
+  "armv7-m/speed-auto/fractional-sine-q31": {
+   "instructions": 63934
+  },
   "armv7-m/speed-auto/mandelbrot": {
    "instructions": 15330419
   },
@@ -316,6 +724,30 @@
   },
   "armv7-m/speed-off/fannkuch-redux": {
    "instructions": 2579463
+  },
+  "armv7-m/speed-off/fractional-angle-f32": {
+   "instructions": 154986
+  },
+  "armv7-m/speed-off/fractional-angle-q15": {
+   "instructions": 105252
+  },
+  "armv7-m/speed-off/fractional-angle-q31": {
+   "instructions": 104905
+  },
+  "armv7-m/speed-off/fractional-f32": {
+   "instructions": 524272
+  },
+  "armv7-m/speed-off/fractional-q15": {
+   "instructions": 427613
+  },
+  "armv7-m/speed-off/fractional-q31": {
+   "instructions": 649332
+  },
+  "armv7-m/speed-off/fractional-sine-q15": {
+   "instructions": 64958
+  },
+  "armv7-m/speed-off/fractional-sine-q31": {
+   "instructions": 64190
   },
   "armv7-m/speed-off/mandelbrot": {
    "instructions": 15330419
@@ -335,6 +767,30 @@
   "armv7e-m+fpv5-d16/none-all/fannkuch-redux": {
    "instructions": 7889227
   },
+  "armv7e-m+fpv5-d16/none-all/fractional-angle-f32": {
+   "instructions": 130600
+  },
+  "armv7e-m+fpv5-d16/none-all/fractional-angle-q15": {
+   "instructions": 292476
+  },
+  "armv7e-m+fpv5-d16/none-all/fractional-angle-q31": {
+   "instructions": 290585
+  },
+  "armv7e-m+fpv5-d16/none-all/fractional-f32": {
+   "instructions": 337745
+  },
+  "armv7e-m+fpv5-d16/none-all/fractional-q15": {
+   "instructions": 1201176
+  },
+  "armv7e-m+fpv5-d16/none-all/fractional-q31": {
+   "instructions": 1636968
+  },
+  "armv7e-m+fpv5-d16/none-all/fractional-sine-q15": {
+   "instructions": 218162
+  },
+  "armv7e-m+fpv5-d16/none-all/fractional-sine-q31": {
+   "instructions": 215538
+  },
   "armv7e-m+fpv5-d16/none-all/mandelbrot": {
    "instructions": 6616058
   },
@@ -352,6 +808,30 @@
   },
   "armv7e-m+fpv5-d16/none-auto/fannkuch-redux": {
    "instructions": 7889227
+  },
+  "armv7e-m+fpv5-d16/none-auto/fractional-angle-f32": {
+   "instructions": 130600
+  },
+  "armv7e-m+fpv5-d16/none-auto/fractional-angle-q15": {
+   "instructions": 292476
+  },
+  "armv7e-m+fpv5-d16/none-auto/fractional-angle-q31": {
+   "instructions": 290585
+  },
+  "armv7e-m+fpv5-d16/none-auto/fractional-f32": {
+   "instructions": 337745
+  },
+  "armv7e-m+fpv5-d16/none-auto/fractional-q15": {
+   "instructions": 1201176
+  },
+  "armv7e-m+fpv5-d16/none-auto/fractional-q31": {
+   "instructions": 1636968
+  },
+  "armv7e-m+fpv5-d16/none-auto/fractional-sine-q15": {
+   "instructions": 218162
+  },
+  "armv7e-m+fpv5-d16/none-auto/fractional-sine-q31": {
+   "instructions": 215538
   },
   "armv7e-m+fpv5-d16/none-auto/mandelbrot": {
    "instructions": 6616058
@@ -371,6 +851,30 @@
   "armv7e-m+fpv5-d16/none-off/fannkuch-redux": {
    "instructions": 7889227
   },
+  "armv7e-m+fpv5-d16/none-off/fractional-angle-f32": {
+   "instructions": 130792
+  },
+  "armv7e-m+fpv5-d16/none-off/fractional-angle-q15": {
+   "instructions": 292668
+  },
+  "armv7e-m+fpv5-d16/none-off/fractional-angle-q31": {
+   "instructions": 290777
+  },
+  "armv7e-m+fpv5-d16/none-off/fractional-f32": {
+   "instructions": 338705
+  },
+  "armv7e-m+fpv5-d16/none-off/fractional-q15": {
+   "instructions": 1202142
+  },
+  "armv7e-m+fpv5-d16/none-off/fractional-q31": {
+   "instructions": 1637934
+  },
+  "armv7e-m+fpv5-d16/none-off/fractional-sine-q15": {
+   "instructions": 218354
+  },
+  "armv7e-m+fpv5-d16/none-off/fractional-sine-q31": {
+   "instructions": 215730
+  },
   "armv7e-m+fpv5-d16/none-off/mandelbrot": {
    "instructions": 6616058
   },
@@ -388,6 +892,30 @@
   },
   "armv7e-m+fpv5-d16/size-all/fannkuch-redux": {
    "instructions": 2711619
+  },
+  "armv7e-m+fpv5-d16/size-all/fractional-angle-f32": {
+   "instructions": 53802
+  },
+  "armv7e-m+fpv5-d16/size-all/fractional-angle-q15": {
+   "instructions": 107633
+  },
+  "armv7e-m+fpv5-d16/size-all/fractional-angle-q31": {
+   "instructions": 104654
+  },
+  "armv7e-m+fpv5-d16/size-all/fractional-f32": {
+   "instructions": 115387
+  },
+  "armv7e-m+fpv5-d16/size-all/fractional-q15": {
+   "instructions": 447789
+  },
+  "armv7e-m+fpv5-d16/size-all/fractional-q31": {
+   "instructions": 659912
+  },
+  "armv7e-m+fpv5-d16/size-all/fractional-sine-q15": {
+   "instructions": 67350
+  },
+  "armv7e-m+fpv5-d16/size-all/fractional-sine-q31": {
+   "instructions": 64982
   },
   "armv7e-m+fpv5-d16/size-all/mandelbrot": {
    "instructions": 622605
@@ -407,6 +935,30 @@
   "armv7e-m+fpv5-d16/size-auto/fannkuch-redux": {
    "instructions": 2711619
   },
+  "armv7e-m+fpv5-d16/size-auto/fractional-angle-f32": {
+   "instructions": 53802
+  },
+  "armv7e-m+fpv5-d16/size-auto/fractional-angle-q15": {
+   "instructions": 107633
+  },
+  "armv7e-m+fpv5-d16/size-auto/fractional-angle-q31": {
+   "instructions": 104654
+  },
+  "armv7e-m+fpv5-d16/size-auto/fractional-f32": {
+   "instructions": 115387
+  },
+  "armv7e-m+fpv5-d16/size-auto/fractional-q15": {
+   "instructions": 447789
+  },
+  "armv7e-m+fpv5-d16/size-auto/fractional-q31": {
+   "instructions": 659912
+  },
+  "armv7e-m+fpv5-d16/size-auto/fractional-sine-q15": {
+   "instructions": 67350
+  },
+  "armv7e-m+fpv5-d16/size-auto/fractional-sine-q31": {
+   "instructions": 64982
+  },
   "armv7e-m+fpv5-d16/size-auto/mandelbrot": {
    "instructions": 622605
   },
@@ -424,6 +976,30 @@
   },
   "armv7e-m+fpv5-d16/size-off/fannkuch-redux": {
    "instructions": 2711619
+  },
+  "armv7e-m+fpv5-d16/size-off/fractional-angle-f32": {
+   "instructions": 54058
+  },
+  "armv7e-m+fpv5-d16/size-off/fractional-angle-q15": {
+   "instructions": 107697
+  },
+  "armv7e-m+fpv5-d16/size-off/fractional-angle-q31": {
+   "instructions": 104782
+  },
+  "armv7e-m+fpv5-d16/size-off/fractional-f32": {
+   "instructions": 116667
+  },
+  "armv7e-m+fpv5-d16/size-off/fractional-q15": {
+   "instructions": 448757
+  },
+  "armv7e-m+fpv5-d16/size-off/fractional-q31": {
+   "instructions": 661200
+  },
+  "armv7e-m+fpv5-d16/size-off/fractional-sine-q15": {
+   "instructions": 67542
+  },
+  "armv7e-m+fpv5-d16/size-off/fractional-sine-q31": {
+   "instructions": 65238
   },
   "armv7e-m+fpv5-d16/size-off/mandelbrot": {
    "instructions": 622605
@@ -443,6 +1019,30 @@
   "armv7e-m+fpv5-d16/speed-all/fannkuch-redux": {
    "instructions": 2579515
   },
+  "armv7e-m+fpv5-d16/speed-all/fractional-angle-f32": {
+   "instructions": 53313
+  },
+  "armv7e-m+fpv5-d16/speed-all/fractional-angle-q15": {
+   "instructions": 104792
+  },
+  "armv7e-m+fpv5-d16/speed-all/fractional-angle-q31": {
+   "instructions": 104501
+  },
+  "armv7e-m+fpv5-d16/speed-all/fractional-f32": {
+   "instructions": 110965
+  },
+  "armv7e-m+fpv5-d16/speed-all/fractional-q15": {
+   "instructions": 426824
+  },
+  "armv7e-m+fpv5-d16/speed-all/fractional-q31": {
+   "instructions": 648351
+  },
+  "armv7e-m+fpv5-d16/speed-all/fractional-sine-q15": {
+   "instructions": 64818
+  },
+  "armv7e-m+fpv5-d16/speed-all/fractional-sine-q31": {
+   "instructions": 63986
+  },
   "armv7e-m+fpv5-d16/speed-all/mandelbrot": {
    "instructions": 541893
   },
@@ -460,6 +1060,30 @@
   },
   "armv7e-m+fpv5-d16/speed-auto/fannkuch-redux": {
    "instructions": 2579515
+  },
+  "armv7e-m+fpv5-d16/speed-auto/fractional-angle-f32": {
+   "instructions": 53313
+  },
+  "armv7e-m+fpv5-d16/speed-auto/fractional-angle-q15": {
+   "instructions": 104792
+  },
+  "armv7e-m+fpv5-d16/speed-auto/fractional-angle-q31": {
+   "instructions": 104501
+  },
+  "armv7e-m+fpv5-d16/speed-auto/fractional-f32": {
+   "instructions": 110965
+  },
+  "armv7e-m+fpv5-d16/speed-auto/fractional-q15": {
+   "instructions": 426824
+  },
+  "armv7e-m+fpv5-d16/speed-auto/fractional-q31": {
+   "instructions": 648351
+  },
+  "armv7e-m+fpv5-d16/speed-auto/fractional-sine-q15": {
+   "instructions": 64818
+  },
+  "armv7e-m+fpv5-d16/speed-auto/fractional-sine-q31": {
+   "instructions": 63986
   },
   "armv7e-m+fpv5-d16/speed-auto/mandelbrot": {
    "instructions": 541893
@@ -479,6 +1103,30 @@
   "armv7e-m+fpv5-d16/speed-off/fannkuch-redux": {
    "instructions": 2579515
   },
+  "armv7e-m+fpv5-d16/speed-off/fractional-angle-f32": {
+   "instructions": 53569
+  },
+  "armv7e-m+fpv5-d16/speed-off/fractional-angle-q15": {
+   "instructions": 105368
+  },
+  "armv7e-m+fpv5-d16/speed-off/fractional-angle-q31": {
+   "instructions": 105141
+  },
+  "armv7e-m+fpv5-d16/speed-off/fractional-f32": {
+   "instructions": 112245
+  },
+  "armv7e-m+fpv5-d16/speed-off/fractional-q15": {
+   "instructions": 427793
+  },
+  "armv7e-m+fpv5-d16/speed-off/fractional-q31": {
+   "instructions": 649640
+  },
+  "armv7e-m+fpv5-d16/speed-off/fractional-sine-q15": {
+   "instructions": 65010
+  },
+  "armv7e-m+fpv5-d16/speed-off/fractional-sine-q31": {
+   "instructions": 64242
+  },
   "armv7e-m+fpv5-d16/speed-off/mandelbrot": {
    "instructions": 541893
   },
@@ -496,6 +1144,30 @@
   },
   "armv8-m.main/none-all/fannkuch-redux": {
    "instructions": 7889175
+  },
+  "armv8-m.main/none-all/fractional-angle-f32": {
+   "instructions": 203696
+  },
+  "armv8-m.main/none-all/fractional-angle-q15": {
+   "instructions": 292428
+  },
+  "armv8-m.main/none-all/fractional-angle-q31": {
+   "instructions": 290417
+  },
+  "armv8-m.main/none-all/fractional-f32": {
+   "instructions": 1050394
+  },
+  "armv8-m.main/none-all/fractional-q15": {
+   "instructions": 1201060
+  },
+  "armv8-m.main/none-all/fractional-q31": {
+   "instructions": 1636788
+  },
+  "armv8-m.main/none-all/fractional-sine-q15": {
+   "instructions": 218110
+  },
+  "armv8-m.main/none-all/fractional-sine-q31": {
+   "instructions": 215486
   },
   "armv8-m.main/none-all/mandelbrot": {
    "instructions": 18267788
@@ -515,6 +1187,30 @@
   "armv8-m.main/none-auto/fannkuch-redux": {
    "instructions": 7889175
   },
+  "armv8-m.main/none-auto/fractional-angle-f32": {
+   "instructions": 203696
+  },
+  "armv8-m.main/none-auto/fractional-angle-q15": {
+   "instructions": 292428
+  },
+  "armv8-m.main/none-auto/fractional-angle-q31": {
+   "instructions": 290417
+  },
+  "armv8-m.main/none-auto/fractional-f32": {
+   "instructions": 1050394
+  },
+  "armv8-m.main/none-auto/fractional-q15": {
+   "instructions": 1201060
+  },
+  "armv8-m.main/none-auto/fractional-q31": {
+   "instructions": 1636788
+  },
+  "armv8-m.main/none-auto/fractional-sine-q15": {
+   "instructions": 218110
+  },
+  "armv8-m.main/none-auto/fractional-sine-q31": {
+   "instructions": 215486
+  },
   "armv8-m.main/none-auto/mandelbrot": {
    "instructions": 18267788
   },
@@ -532,6 +1228,30 @@
   },
   "armv8-m.main/none-off/fannkuch-redux": {
    "instructions": 7889175
+  },
+  "armv8-m.main/none-off/fractional-angle-f32": {
+   "instructions": 203888
+  },
+  "armv8-m.main/none-off/fractional-angle-q15": {
+   "instructions": 292620
+  },
+  "armv8-m.main/none-off/fractional-angle-q31": {
+   "instructions": 290609
+  },
+  "armv8-m.main/none-off/fractional-f32": {
+   "instructions": 1051354
+  },
+  "armv8-m.main/none-off/fractional-q15": {
+   "instructions": 1202026
+  },
+  "armv8-m.main/none-off/fractional-q31": {
+   "instructions": 1637754
+  },
+  "armv8-m.main/none-off/fractional-sine-q15": {
+   "instructions": 218302
+  },
+  "armv8-m.main/none-off/fractional-sine-q31": {
+   "instructions": 215678
   },
   "armv8-m.main/none-off/mandelbrot": {
    "instructions": 18267788
@@ -551,6 +1271,30 @@
   "armv8-m.main/size-all/fannkuch-redux": {
    "instructions": 2711567
   },
+  "armv8-m.main/size-all/fractional-angle-f32": {
+   "instructions": 156176
+  },
+  "armv8-m.main/size-all/fractional-angle-q15": {
+   "instructions": 107585
+  },
+  "armv8-m.main/size-all/fractional-angle-q31": {
+   "instructions": 104486
+  },
+  "armv8-m.main/size-all/fractional-f32": {
+   "instructions": 529758
+  },
+  "armv8-m.main/size-all/fractional-q15": {
+   "instructions": 447673
+  },
+  "armv8-m.main/size-all/fractional-q31": {
+   "instructions": 659732
+  },
+  "armv8-m.main/size-all/fractional-sine-q15": {
+   "instructions": 67298
+  },
+  "armv8-m.main/size-all/fractional-sine-q31": {
+   "instructions": 64930
+  },
   "armv8-m.main/size-all/mandelbrot": {
    "instructions": 15362993
   },
@@ -568,6 +1312,30 @@
   },
   "armv8-m.main/size-auto/fannkuch-redux": {
    "instructions": 2711567
+  },
+  "armv8-m.main/size-auto/fractional-angle-f32": {
+   "instructions": 156176
+  },
+  "armv8-m.main/size-auto/fractional-angle-q15": {
+   "instructions": 107585
+  },
+  "armv8-m.main/size-auto/fractional-angle-q31": {
+   "instructions": 104486
+  },
+  "armv8-m.main/size-auto/fractional-f32": {
+   "instructions": 529758
+  },
+  "armv8-m.main/size-auto/fractional-q15": {
+   "instructions": 447673
+  },
+  "armv8-m.main/size-auto/fractional-q31": {
+   "instructions": 659732
+  },
+  "armv8-m.main/size-auto/fractional-sine-q15": {
+   "instructions": 67298
+  },
+  "armv8-m.main/size-auto/fractional-sine-q31": {
+   "instructions": 64930
   },
   "armv8-m.main/size-auto/mandelbrot": {
    "instructions": 15362993
@@ -587,6 +1355,30 @@
   "armv8-m.main/size-off/fannkuch-redux": {
    "instructions": 2711567
   },
+  "armv8-m.main/size-off/fractional-angle-f32": {
+   "instructions": 156304
+  },
+  "armv8-m.main/size-off/fractional-angle-q15": {
+   "instructions": 107649
+  },
+  "armv8-m.main/size-off/fractional-angle-q31": {
+   "instructions": 104614
+  },
+  "armv8-m.main/size-off/fractional-f32": {
+   "instructions": 530398
+  },
+  "armv8-m.main/size-off/fractional-q15": {
+   "instructions": 448641
+  },
+  "armv8-m.main/size-off/fractional-q31": {
+   "instructions": 661020
+  },
+  "armv8-m.main/size-off/fractional-sine-q15": {
+   "instructions": 67490
+  },
+  "armv8-m.main/size-off/fractional-sine-q31": {
+   "instructions": 65186
+  },
   "armv8-m.main/size-off/mandelbrot": {
    "instructions": 15362993
   },
@@ -604,6 +1396,30 @@
   },
   "armv8-m.main/speed-all/fannkuch-redux": {
    "instructions": 2579463
+  },
+  "armv8-m.main/speed-all/fractional-angle-f32": {
+   "instructions": 154858
+  },
+  "armv8-m.main/speed-all/fractional-angle-q15": {
+   "instructions": 104744
+  },
+  "armv8-m.main/speed-all/fractional-angle-q31": {
+   "instructions": 104333
+  },
+  "armv8-m.main/speed-all/fractional-f32": {
+   "instructions": 523632
+  },
+  "armv8-m.main/speed-all/fractional-q15": {
+   "instructions": 426708
+  },
+  "armv8-m.main/speed-all/fractional-q31": {
+   "instructions": 648171
+  },
+  "armv8-m.main/speed-all/fractional-sine-q15": {
+   "instructions": 64766
+  },
+  "armv8-m.main/speed-all/fractional-sine-q31": {
+   "instructions": 63934
   },
   "armv8-m.main/speed-all/mandelbrot": {
    "instructions": 15330419
@@ -623,6 +1439,30 @@
   "armv8-m.main/speed-auto/fannkuch-redux": {
    "instructions": 2579463
   },
+  "armv8-m.main/speed-auto/fractional-angle-f32": {
+   "instructions": 154858
+  },
+  "armv8-m.main/speed-auto/fractional-angle-q15": {
+   "instructions": 104744
+  },
+  "armv8-m.main/speed-auto/fractional-angle-q31": {
+   "instructions": 104333
+  },
+  "armv8-m.main/speed-auto/fractional-f32": {
+   "instructions": 523632
+  },
+  "armv8-m.main/speed-auto/fractional-q15": {
+   "instructions": 426708
+  },
+  "armv8-m.main/speed-auto/fractional-q31": {
+   "instructions": 648171
+  },
+  "armv8-m.main/speed-auto/fractional-sine-q15": {
+   "instructions": 64766
+  },
+  "armv8-m.main/speed-auto/fractional-sine-q31": {
+   "instructions": 63934
+  },
   "armv8-m.main/speed-auto/mandelbrot": {
    "instructions": 15330419
   },
@@ -640,6 +1480,30 @@
   },
   "armv8-m.main/speed-off/fannkuch-redux": {
    "instructions": 2579463
+  },
+  "armv8-m.main/speed-off/fractional-angle-f32": {
+   "instructions": 154986
+  },
+  "armv8-m.main/speed-off/fractional-angle-q15": {
+   "instructions": 105320
+  },
+  "armv8-m.main/speed-off/fractional-angle-q31": {
+   "instructions": 104973
+  },
+  "armv8-m.main/speed-off/fractional-f32": {
+   "instructions": 524272
+  },
+  "armv8-m.main/speed-off/fractional-q15": {
+   "instructions": 427677
+  },
+  "armv8-m.main/speed-off/fractional-q31": {
+   "instructions": 649460
+  },
+  "armv8-m.main/speed-off/fractional-sine-q15": {
+   "instructions": 64958
+  },
+  "armv8-m.main/speed-off/fractional-sine-q31": {
+   "instructions": 64190
   },
   "armv8-m.main/speed-off/mandelbrot": {
    "instructions": 15330419
