@@ -1,0 +1,310 @@
+--  The Cholesky factorization of a symmetric positive definite matrix,
+--  `A = L·Lᵀ` with `L` lower triangular, or `A = Uᵀ·U` with `U` upper,
+--  and what is computed from it: solutions for many right-hand sides,
+--  the inverse, a condition estimate and the determinant.
+--
+--  The factorization is the blocked right-looking form Golub and Van
+--  Loan give, "Matrix Computations", 4th ed. (2013), §4.2.9: a block of
+--  columns is factored by the column method (their Algorithm 4.2.2, the
+--  gaxpy form), and the matrix to its right and below is updated through
+--  `dense.multiply`, where the arithmetic is fast.  Its rounding errors
+--  are bounded as Higham's "Accuracy and Stability of Numerical
+--  Algorithms", 2nd ed. (2002), Theorem 10.3, says.  The upper triangle's
+--  factorization is the lower's on the transposed view: `Uᵀ` is the `L`
+--  of `Aᵀ`, which is `A`.
+import core/math
+
+--  The columns one step of the blocked factorization factors, and the
+--  width of the blocks of the update to their right: chosen by timing
+--  n = 1000 at f64.
+cholesky_block: usize = 48
+
+--  The triangle of a view `part` names, seen as the lower triangle of
+--  the view `lower_view` answers.
+lower_view: (item: type is math.floating, m: matrix(item), part: triangle)
+            -> (l: matrix(item) from m) =
+    l = if part == lower then m else transposed(m) end if
+end lower_view
+
+--- How many elements of scratch `dense.factor_cholesky` and
+--- `dense.invert_cholesky` are fastest with for a matrix of `order`
+--- rows and columns: blocks of 48 columns, or the whole matrix when it
+--- is narrower.  Blocks of `w` columns need `w·w +
+--- dense.product_scratch(order, w, w)` elements, and a shorter scratch
+--- gives the widest blocks it holds.
+public cholesky_scratch: (order: usize) -> (length: usize) =
+    length = block_scratch(order, lesser(cholesky_block, order))
+end cholesky_scratch
+
+--  The scratch blocks of `width` take: the diagonal block and the
+--  product's.
+block_scratch: (order: usize, width: usize) -> (length: usize) =
+    length = width * width + product_scratch(order, width, width)
+end block_scratch
+
+--  The widest block, at most `cholesky_block`, whose diagonal block and
+--  product the scratch holds, for a matrix of `order`: 0, unblocked,
+--  when that is less than 2 or not less than the order.
+cholesky_width: (order: usize, room: usize) -> (width: usize) =
+    width = cholesky_block
+    while width >= 2 and room < block_scratch(order, width) do
+        dec width
+    end while
+    if width < 2 or width >= order then
+        width = 0
+    end if
+end cholesky_width
+
+--  Factor the columns of `a`, a panel whose top square is the diagonal
+--  block, by the column method: each column less the product of the
+--  rows to its left, scaled by the square root of its diagonal element.
+--  `a`'s columns to the left of the panel are already subtracted.
+factor_panel_cholesky: (item: type is math.floating, a: matrix(item))
+                       -> none ! not_positive_definite =
+    width := a.columns
+    rows := a.rows
+    for j in 0..<width do
+        left := block(a, j, 0, 1, j)
+        here := row(left, 0)
+        mut pivot := element(a, j, j) - dot(here, here)
+        if not (pivot > item(0)) then
+            --  Not positive, or a NaN: the failing pivot stays in place.
+            set_element(a, j, j, pivot)
+            fail not_positive_definite
+        end if
+        pivot = math.sqrt(pivot)
+        set_element(a, j, j, pivot)
+        if j + 1 < rows then
+            below := segment(column(a, j), j + 1, rows - j - 1)
+            multiply_vector(below, item(-1), block(a, j + 1, 0, rows - j - 1, j),
+                            here, item(1))
+            scale(below, item(1) / pivot)
+        end if
+    end for
+end factor_panel_cholesky
+
+--  `C ← C - X·Yᵀ` on the lower triangle of the square `c`, the upper
+--  neither read nor written, for an `X·Yᵀ` that is symmetric where the
+--  caller needs it: the blocks below the diagonal through
+--  `dense.multiply`, and each diagonal block formed whole in the scratch
+--  and its lower triangle subtracted.  `width` is the blocks'; a scratch
+--  too short for one diagonal block subtracts by dot products.
+subtract_lower_products: (item: type is math.floating, c: matrix(item),
+                          x: matrix(item), y: matrix(item), width: usize,
+                          scratch: []mut item) -> none =
+    n := c.rows
+    depth := x.columns
+    square := width * width
+    if width == 0 or lenof scratch < square then
+        for j in 0..<n do
+            for i in j..<n do
+                total := dot(row(x, i), row(y, j))
+                set_element(c, i, j, element(c, i, j) - total)
+            end for
+        end for
+        return
+    end if
+    product := scratch[square..<lenof scratch]
+    mut first: usize = 0
+    while first < n do
+        size := lesser(width, n - first)
+        mine_t := transposed(block(y, first, 0, size, depth))
+        whole := columns_over(scratch[0..<size * size], size, size)
+        multiply(whole, item(1), block(x, first, 0, size, depth), mine_t,
+                 item(0), product)
+        diagonal_block := block(c, first, first, size, size)
+        for j in 0..<size do
+            for i in j..<size do
+                set_element(diagonal_block, i, j,
+                            element(diagonal_block, i, j) - element(whole, i, j))
+            end for
+        end for
+        rest := n - first - size
+        if rest > 0 then
+            multiply(block(c, first + size, first, rest, size), item(-1),
+                     block(x, first + size, 0, rest, depth), mine_t,
+                     item(1), product)
+        end if
+        first += size
+    end while
+end subtract_lower_products
+
+--  The factorization of the lower triangle, blocked when the scratch
+--  holds a diagonal block and the matrix is larger than one.
+factor_lower_cholesky: (item: type is math.floating, a: matrix(item),
+                        scratch: []mut item) -> none ! not_positive_definite =
+    n := a.rows
+    width := cholesky_width(n, lenof scratch)
+    if width == 0 then
+        try factor_panel_cholesky(a)
+        return
+    end if
+    mut first: usize = 0
+    while first < n do
+        size := lesser(width, n - first)
+        try factor_panel_cholesky(block(a, first, first, n - first, size))
+        rest := n - first - size
+        if rest > 0 then
+            panel := block(a, first + size, first, rest, size)
+            subtract_lower_products(block(a, first + size, first + size, rest, rest),
+                                    panel, panel, width, scratch)
+        end if
+        first += size
+    end while
+end factor_lower_cholesky
+
+--- Factor the symmetric positive definite `into`, of which the triangle
+--- `part` is read, as `L·Lᵀ` when `part` is `lower` or `Uᵀ·U` when it
+--- is `upper`, the factor written over that triangle and the other
+--- neither read nor written, LAPACK's potrf.  `scratch` is
+--- `dense.cholesky_scratch` long for the fastest
+--- factorization; a shorter one factors in narrower blocks, and one
+--- too short for blocks of two unblocked.  Fails with `not_positive_definite`
+--- at the first column whose pivot is not positive, or not a number,
+--- and stops there: the columns before it hold the factor's, its
+--- diagonal element the pivot that failed, so its index is the first
+--- on the diagonal that is not positive, and the rest of the triangle
+--- holds partly updated values.  Stops the program when `into` is not
+--- square.
+public factor_cholesky: (item: type is math.floating, into: matrix(item),
+                         part: triangle, scratch: []mut item,
+                         caller where: site) -> none ! not_positive_definite =
+    require(into.rows == into.columns, where: where)
+    try factor_lower_cholesky(lower_view(into, part), scratch)
+end factor_cholesky
+
+--- `B ← A⁻¹·B`, solving `A·X = B` for the many right-hand sides that are
+--- `into`'s columns, given the Cholesky factor of `A` in the triangle
+--- `part` of `factor`, LAPACK's potrs.  Stops the program when `factor`
+--- is not square of `into`'s rows.
+public solve_cholesky: (item: type is math.floating, into: matrix(item),
+                        factor: matrix(item), part: triangle,
+                        caller where: site) -> none =
+    require(factor.rows == factor.columns and factor.rows == into.rows,
+            where: where)
+    l := lower_view(factor, part)
+    solve_triangular(into, left, item(1), l, lower, stored)
+    solve_triangular(into, left, item(1), transposed(l), upper, stored)
+end solve_cholesky
+
+--  `L ← Lᵀ·L` on the lower triangle, in place, a row at a time from the
+--  first: row i of the product needs only rows i and below of `L`, and
+--  is written after every earlier row has read row i.
+multiply_lower_transposed_unblocked: (item: type is math.floating,
+                                      l: matrix(item)) -> none =
+    n := l.rows
+    for i in 0..<n do
+        pivot := element(l, i, i)
+        down := segment(column(l, i), i, n - i)
+        set_element(l, i, i, dot(down, down))
+        if i > 0 then
+            here := segment(row(l, i), 0, i)
+            multiply_vector(here, item(1),
+                            transposed(block(l, i + 1, 0, n - i - 1, i)),
+                            segment(column(l, i), i + 1, n - i - 1), pivot)
+        end if
+    end for
+end multiply_lower_transposed_unblocked
+
+--  `L ← Lᵀ·L` on the lower triangle, by blocks of rows from the first:
+--  a block row of the product is the diagonal block's transpose times
+--  the block row, plus the product of the rows below it.
+multiply_lower_transposed: (item: type is math.floating, l: matrix(item),
+                            scratch: []mut item) -> none =
+    n := l.rows
+    width := cholesky_width(n, lenof scratch)
+    if width == 0 then
+        multiply_lower_transposed_unblocked(l)
+        return
+    end if
+    mut first: usize = 0
+    while first < n do
+        size := lesser(width, n - first)
+        rest := n - first - size
+        diagonal_block := block(l, first, first, size, size)
+        left_part := block(l, first, 0, size, first)
+        below := block(l, first + size, first, rest, size)
+        if first > 0 then
+            multiply_triangular(left_part, left, item(1), transposed(diagonal_block),
+                                upper, stored)
+            if rest > 0 then
+                multiply(left_part, item(1), transposed(below),
+                         block(l, first + size, 0, rest, first), item(1), scratch)
+            end if
+        end if
+        multiply_lower_transposed_unblocked(diagonal_block)
+        if rest > 0 then
+            add_symmetric_product(diagonal_block, lower, item(1), transposed(below),
+                                  item(1))
+        end if
+        first += size
+    end while
+end multiply_lower_transposed
+
+--- `A ← A⁻¹` for the symmetric positive definite `A` whose Cholesky
+--- factor `dense.factor_cholesky` left in the triangle `part` of
+--- `into`, the inverse's triangle written over it and the other neither
+--- read nor written, LAPACK's potri: the factor's inverse, then the
+--- product of it with its transpose.  `scratch` is
+--- `dense.cholesky_scratch` long for the fastest; a shorter one works in
+--- narrower blocks, or unblocked.  Fails with `singular` when the
+--- factor's diagonal holds a zero, leaving the triangle as it was.
+--- Stops the program when `into` is not square.
+public invert_cholesky: (item: type is math.floating, into: matrix(item),
+                         part: triangle, scratch: []mut item,
+                         caller where: site) -> none ! singular =
+    require(into.rows == into.columns, where: where)
+    l := lower_view(into, part)
+    try invert_triangular(l, lower, stored)
+    multiply_lower_transposed(l, scratch)
+end invert_cholesky
+
+--- An estimate of the reciprocal of the condition number
+--- `‖A‖₁·‖A⁻¹‖₁` of the symmetric positive definite `A`, given its
+--- Cholesky factor in the triangle `part` of `factor` and `norm_of_a`,
+--- its 1-norm (which is its ∞-norm), LAPACK's pocon.  `‖A⁻¹‖₁` is
+--- Higham's estimate, `dense.estimate_norm_one`, a lower bound, so the
+--- reciprocal is at least the true one.  0 when `norm_of_a` is 0; 1 for
+--- an empty matrix.  `scratch` holds three vectors of the order: stops
+--- the program when it is shorter, or `factor` is not square.
+public condition_cholesky: (item: type is math.floating, factor: matrix(item),
+                            part: triangle, norm_of_a: item,
+                            scratch: []mut item, caller where: site)
+                           -> (reciprocal: item) =
+    n := factor.rows
+    require(factor.columns == n and lenof scratch >= n + norm_estimate_scratch(n),
+            where: where)
+    reciprocal = item(0)
+    if n == 0 then
+        reciprocal = item(1)
+        return
+    end if
+    if not (norm_of_a > item(0)) then
+        return
+    end if
+    l := lower_view(factor, part)
+    x := vector_over(scratch[0..<n])
+    mut estimate := start_norm_estimate(n, scratch[n..<n + norm_estimate_scratch(n)])
+    while estimate_norm_one(estimate, x) do
+        --  A⁻¹ is symmetric: its transpose's product is the same.
+        solve_triangular_vector(x, l, lower, stored)
+        solve_triangular_vector(x, transposed(l), upper, stored)
+    end while
+    if estimate.value <> item(0) then
+        reciprocal = (item(1) / estimate.value) / norm_of_a
+    end if
+end condition_cholesky
+
+--- The determinant of the matrix whose Cholesky factor is `factor`,
+--- either triangle: the square of its diagonal's product.  It overflows
+--- or underflows when the determinant is beyond the type's range.
+--- Stops the program when `factor` is not square.
+public determinant_cholesky: (item: type is math.floating, factor: matrix(item),
+                              caller where: site) -> (value: item) =
+    require(factor.rows == factor.columns, where: where)
+    value = item(1)
+    for i in 0..<factor.rows do
+        here := factor.values[i * factor.row_step + i * factor.column_step]
+        value = value * here * here
+    end for
+end determinant_cholesky

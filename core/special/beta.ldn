@@ -1233,10 +1233,83 @@ beta_halley: (a: f64, b: f64, target: f64, invert: bool, guess: f64, lower: f64,
     result = x
 end beta_halley
 
+--  The eight-point Gauss-Legendre rule's positive nodes and their weights.
+beta_gauss_node: [4]f64 = [0x1.77ac94f3c7345p-3, 0x1.0d129583284b4p-1, 0x1.97e4ab249f41ep-1, 0x1.ebab1cb0acc67p-1]
+beta_gauss_weight: [4]f64 = [0x1.736360b199343p-2, 0x1.413c50a255615p-2, 0x1.c76fb531d2b96p-3, 0x1.9ea1d04ca0374p-4]
+
+--  log Gamma(b + a) - log Gamma(b) for a in (0, 1], without the
+--  cancellation of a difference: below b = 1 by Gamma(z + 1) = z Gamma(z),
+--  and above it as the integral of digamma from b to b + a, by eight-point
+--  Gauss-Legendre rules over pieces at most 1/8 long, each far from
+--  digamma's poles.
+beta_log_gamma_ratio: (a: f64, b0: f64) -> (result: f64) =
+    mut b: f64 = b0
+    mut shift: f64 = 0.0
+    while b < 1.0 do
+        shift = shift - math.log1p(a / b)
+        b = b + 1.0
+    end while
+    pieces := math.ceil(8.0 * a)
+    width := a / pieces
+    mut sum: f64 = 0.0
+    for piece in 0..<i32(pieces) do
+        middle := b + width * (f64(piece) + 0.5)
+        h := 0.5 * width
+        for k in 0..<usize(4) do
+            sum = sum + beta_gauss_weight[k] * h * (digamma_f64(middle - h * beta_gauss_node[k])
+                                                    + digamma_f64(middle + h * beta_gauss_node[k]))
+        end for
+    end for
+    result = sum + shift
+end beta_log_gamma_ratio
+
+--  (1 - x)^b times the sum over n of (a+b)_n / (a+1)_n x^n, less 1: the
+--  amount by which I_x(a, b)'s series departs from (1 - x)^-b, scaled,
+--  each term's departure found as expm1 of a sum of log1p, so that the
+--  result, of the order of a, carries no cancellation.  Its terms weight
+--  the negative binomial law of mean b x / (1 - x).
+beta_series_departure: (a: f64, b: f64, x: f64) -> (result: f64) =
+    mut weight: f64 = math.exp(b * math.log1p(-x))
+    mut log_ratio: f64 = 0.0
+    mut sum: f64 = 0.0
+    mean := b * x / (1.0 - x)
+    for n in 1..<i32(2000) do
+        k := f64(n - 1)
+        weight = weight * x * (b + k) / f64(n)
+        log_ratio = log_ratio + (math.log1p(a / (b + k)) - math.log1p(a / (1.0 + k)))
+        add := weight * math.expm1(log_ratio)
+        sum = sum + add
+        break when f64(n) > mean and math.abs(add) <= 0x1.0p-62 * math.abs(sum)
+    end for
+    result = sum
+end beta_series_departure
+
+--  The root of I_x(a, b) = I* for a below 1, where x moves as I*^(1/a):
+--  Newton's method on log I_x(a, b) - log I* in u = log x, a pair, with
+--  log I = a u - log(a B(a, b)) + log1p(T), T being
+--  beta_series_departure, log(a B(a, b)) = log Gamma(1 + a) -
+--  (log Gamma(b + a) - log Gamma(b)), and the slope a / ((1 - x)(1 + T)).
+beta_inverse_refine: (a: f64, b: f64, start: f64, target: pair) -> (result: f64) =
+    mut u: pair = (high: start, low: 0.0)
+    log_ab := igamma_log_gamma_1p(a) - beta_log_gamma_ratio(a, b)
+    for step in 0..<i32(4) do
+        x := math.exp(u.high) * (1.0 + u.low)
+        t := beta_series_departure(a, b, x)
+        au := two_product_f64(a, u.high)
+        g := ((au.high - target.high) + (au.low + a * u.low - target.low)) - log_ab + math.log1p(t)
+        slope := a / ((1.0 - x) * (1.0 + t))
+        du := g / slope
+        moved := two_sum_f64(u.high, -du)
+        u = two_sum_f64(moved.high, moved.low + u.low)
+        break when math.abs(du) <= 0x1.0p-62 * math.abs(u.high) + 0x1.0p-1074
+    end for
+    result = math.exp(u.high) * (1.0 + u.low)
+end beta_inverse_refine
+
 --  The x at which I_x(a, b) is p and 1 - I_x(a, b) is q, for p in (0, 1)
 --  (ibeta_inv_imp, less its Student's t estimate for b = 1/2, which the
 --  general estimates and the iteration cover).
-beta_inverse: (a0: f64, b0: f64, p0: f64, q0: f64) -> (result: f64) =
+beta_inverse: (a0: f64, b0: f64, p0: f64, q0: f64, p_exact: bool) -> (result: f64) =
     mut a: f64 = a0
     mut b: f64 = b0
     mut p: f64 = p0
@@ -1464,6 +1537,23 @@ beta_inverse: (a0: f64, b0: f64, p0: f64, q0: f64) -> (result: f64) =
         x = 0.5
     end if
     x = beta_halley(a, b, math.min(p, q), not (p < q), x, lower, upper)
+    --  Below a = 1 Halley's iteration leaves P's rounding over a in x; the
+    --  refinement removes it where its series is short and its error,
+    --  some 3 (|digamma(b)| + 1) ulp, is the smaller.  Each swap above
+    --  exchanged p and q, so p is the exact one where invert says the
+    --  sides are as given.
+    if a < 1.0 and x > 0.0 and x < 0.5 and b * x / (1.0 - x) < 200.0
+      and (p < q or q > a) then
+        mut target: pair = (high: 0.0, low: 0.0)
+        if p_exact <> invert then
+            target = igamma_log_pair(p)
+        else
+            rest := two_sum_f64(1.0, -q)
+            head := igamma_log_pair(rest.high)
+            target = two_sum_f64(head.high, head.low + rest.low / rest.high)
+        end if
+        x = beta_inverse_refine(a, b, math.log(x), target)
+    end if
     result = if invert then 1.0 - x else x end if
 end beta_inverse
 
@@ -1475,7 +1565,7 @@ beta_lower_inverse_f64: (a: f64, b: f64, p: f64) -> (result: f64) =
     elsif p == 1.0 then
         result = 1.0
     else
-        result = beta_inverse(a, b, p, 1.0 - p)
+        result = beta_inverse(a, b, p, 1.0 - p, true)
     end if
 end beta_lower_inverse_f64
 
@@ -1487,6 +1577,6 @@ beta_upper_inverse_f64: (a: f64, b: f64, q: f64) -> (result: f64) =
     elsif q == 1.0 then
         result = 0.0
     else
-        result = beta_inverse(a, b, 1.0 - q, q)
+        result = beta_inverse(a, b, 1.0 - q, q, false)
     end if
 end beta_upper_inverse_f64

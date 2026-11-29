@@ -193,6 +193,12 @@ jobs:
       - name: check.py
         run: python3 check.py
 
+      #  Every commit and tag of the history just checked out is the
+      #  maintainer's, and names no assistant: a hook holds that on one
+      #  host only (scripts/commit_identity.py).
+      - name: Commit identities
+        run: python3 scripts/commit_identity.py
+
   #  The Python suites no other job runs: every scripts/tests module,
   #  check.py's controls among them, and the determinism, quality and
   #  debugging controls.  Each check.py control breaks one input and

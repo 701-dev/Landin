@@ -1,0 +1,112 @@
+--  core/dense's linear systems as a program uses them: a 3 by 3 system
+--  solved through its LU factorization, with its determinant and
+--  condition estimate, a symmetric positive definite one through
+--  Cholesky and an indefinite one through LDLᵀ, with their
+--  determinants, a singular one refused, and a straight line fitted to
+--  four points by least squares.  The answers are known; the program exits 42
+--  when each is within a few roundings of it.
+import core/dense
+import core/math
+
+close: (x: f64, want: f64) -> (yes: bool) =
+    yes = math.abs(x - want) <= 1.0e-12 * math.max(1.0, math.abs(want))
+end close
+
+public main: () -> (code: i32) =
+    code = 1
+    --  A·x = b, A laid out by rows: x is (1, 2, 3).
+    mut a_values: [9]f64 = [2.0, 1.0, 1.0, 4.0, -6.0, 0.0, -2.0, 7.0, 2.0]
+    mut b_values: [3]f64 = [7.0, -8.0, 18.0]
+    mut pivots: [3]usize = zeroed
+    mut scratch: [64]f64 = zeroed
+    a := dense.rows_over(a_values[0..<9], 3, 3)
+    norm := dense.matrix_norm_one(a)
+    b := dense.columns_over(b_values[0..<3], 3, 1)
+    dense.factor_lu(a, pivots[0..<3], scratch[0..<64]) else begin
+        return
+    end
+    dense.solve_lu(b, a, pivots[0..<3])
+    if not (close(b_values[0], 1.0) and close(b_values[1], 2.0)
+            and close(b_values[2], 3.0)) then
+        return
+    end if
+    code = 2
+    if not close(dense.determinant_lu(a, pivots[0..<3]), -16.0) then
+        return
+    end if
+    code = 3
+    reciprocal := dense.condition_lu(a, norm, dense.one_norm, scratch[0..<64])
+    if not (reciprocal > 0.0 and reciprocal <= 1.0) then
+        return
+    end if
+
+    --  A symmetric positive definite system by Cholesky, only the lower
+    --  triangle read: x is (1, 1, 1).
+    code = 4
+    mut s_values: [9]f64 = [4.0, 0.0, 0.0, 2.0, 5.0, 0.0, 0.0, 1.0, 3.0]
+    mut c_values: [3]f64 = [6.0, 8.0, 4.0]
+    s := dense.rows_over(s_values[0..<9], 3, 3)
+    c := dense.columns_over(c_values[0..<3], 3, 1)
+    dense.factor_cholesky(s, dense.lower, scratch[0..<64]) else begin
+        return
+    end
+    dense.solve_cholesky(c, s, dense.lower)
+    if not (close(c_values[0], 1.0) and close(c_values[1], 1.0)
+            and close(c_values[2], 1.0)) then
+        return
+    end if
+    code = 7
+    if not close(dense.determinant_cholesky(s), 44.0) then
+        return
+    end if
+
+    --  A symmetric indefinite system by LDLᵀ, its lower triangle read:
+    --  its first diagonal element is zero, so it pivots, and x is (1, 2, 3).
+    code = 8
+    mut d_values: [9]f64 = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 1.0, 1.0]
+    mut e_values: [3]f64 = [8.0, 4.0, 7.0]
+    mut ldl_pivots: [3]dense.ldl_pivot = zeroed
+    d := dense.rows_over(d_values[0..<9], 3, 3)
+    e := dense.columns_over(e_values[0..<3], 3, 1)
+    dense.factor_ldl(d, dense.lower, ldl_pivots[0..<3], scratch[0..<64]) else begin
+        return
+    end
+    dense.solve_ldl(e, d, dense.lower, ldl_pivots[0..<3])
+    if not (close(e_values[0], 1.0) and close(e_values[1], 2.0)
+            and close(e_values[2], 3.0)) then
+        return
+    end if
+    code = 9
+    if not close(dense.determinant_ldl(d, dense.lower, ldl_pivots[0..<3]), 3.0) then
+        return
+    end if
+
+    --  A matrix whose rows repeat is singular.
+    code = 5
+    mut r_values: [4]f64 = [1.0, 2.0, 1.0, 2.0]
+    r := dense.rows_over(r_values[0..<4], 2, 2)
+    mut singular := false
+    dense.factor_lu(r, pivots[0..<2], scratch[0..<64]) else begin
+        singular = true
+    end
+    if not singular then
+        return
+    end if
+
+    --  The line y = p + q·t through four points, in the least-squares
+    --  sense: the points lie on y = 1 + 2·t, so p is 1 and q is 2.
+    code = 6
+    mut m_values: [8]f64 = [1.0, 0.0, 1.0, 1.0, 1.0, 2.0, 1.0, 3.0]
+    mut y_values: [4]f64 = [1.0, 3.0, 5.0, 7.0]
+    mut scale_values: [2]f64 = zeroed
+    m := dense.rows_over(m_values[0..<8], 4, 2)
+    y := dense.columns_over(y_values[0..<4], 4, 1)
+    scales := dense.vector_over(scale_values[0..<2])
+    dense.solve_least_squares(y, m, scales, scratch[0..<64]) else begin
+        return
+    end
+    if not (close(y_values[0], 1.0) and close(y_values[1], 2.0)) then
+        return
+    end if
+    code = 42
+end main

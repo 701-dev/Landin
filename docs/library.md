@@ -2786,7 +2786,7 @@ checked for both.
 
 Words for a person for every failure atom a `core` module raises: a short English phrase each.
 
-`failure.words(problem)` gives the phrase for any of the 39 atoms in
+`failure.words(problem)` gives the phrase for any of the 41 atoms in
 `failure.reason`, every atom a `core` module fails with. So a call's
 `else (problem)` passes its failure straight on, whatever subset it
 declares.
@@ -3416,8 +3416,9 @@ how they are written.
 Dense vectors and matrices over `f32` and `f64`, as linear algebra sees
 them: a vector or a matrix is a view over the caller's storage, and every
 routine computes on views without allocating. On the views are the
-element-wise operations, reductions and norms, and the products of the
-BLAS's three levels.
+element-wise operations, reductions and norms, the products of the
+BLAS's three levels, and on those the factorizations LAPACK solves
+linear systems and least-squares problems with.
 
 | Call | What it does |
 |---|---|
@@ -3500,6 +3501,74 @@ Banded and packed storage, complex elements, extended-precision
 accumulation and arrays of more than two dimensions are not here.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-dense/main.ldn)
+
+### Linear systems and least squares
+
+| Call | What it does |
+|---|---|
+| `dense.factor_lu`, `dense.lu_scratch` | `A = P·L·U` with partial pivoting, in place, `getrf`; `pivots[i]` is the row exchanged with row `i`. |
+| `dense.solve_lu`, `dense.solve_lu_transposed` | `X ← A⁻¹·B` or `A⁻ᵀ·B` through the factors, `getrs`. |
+| `dense.determinant_lu`, `dense.condition_lu` | The determinant, and the reciprocal of the condition number in the 1- or ∞-norm, estimated, `gecon`. |
+| `dense.invert_lu`, `dense.lu_inverse_scratch`, `dense.invert_triangular` | `A⁻¹` from its factors, `getri`, and a triangular matrix's inverse, `trtri`. |
+| `dense.factor_cholesky`, `dense.cholesky_scratch`, `dense.solve_cholesky` | `A = L·Lᵀ`, or `Uᵀ·U`, of a symmetric positive definite `A` from one triangle, `potrf` and `potrs`. |
+| `dense.invert_cholesky`, `dense.condition_cholesky`, `dense.determinant_cholesky` | Its inverse, `potri`, condition estimate, `pocon`, and determinant. |
+| `dense.factor_ldl`, `dense.ldl_scratch`, `dense.ldl_pivot`, `dense.solve_ldl` | `A = L·D·Lᵀ` of a symmetric indefinite `A` with Bunch and Kaufman's pivoting, `D` of 1 by 1 and 2 by 2 blocks, `sytrf` and `sytrs`. |
+| `dense.invert_ldl`, `dense.condition_ldl`, `dense.determinant_ldl` | Its inverse, `sytri`, condition estimate, `sycon`, and determinant. |
+| `dense.factor_qr`, `dense.qr_scratch`, `dense.multiply_q`, `dense.multiply_q_transposed`, `dense.multiply_q_scratch`, `dense.form_q`, `dense.form_q_scratch` | `A = Q·R` by Householder reflections, `geqrf`; `Q` or `Qᵀ` applied to a matrix, `ormqr`; `Q`'s leading columns formed, `orgqr`. |
+| `dense.make_reflector`, `dense.apply_reflector` | One Householder reflection, made and applied: `larfg` and `larf`. |
+| `dense.factor_qr_pivoted`, `dense.qr_pivoted_scratch` | `A·P = Q·R` with column pivoting, `geqp3`. |
+| `dense.factor_complete_orthogonal`, `dense.multiply_z`, `dense.multiply_z_transposed` | `[R₁₁ R₁₂] = [T 0]·Z` for the leading rows of a pivoted `R`, `tzrzf`, and `Z` applied, `ormrz`. |
+| `dense.solve_least_squares`, `dense.least_squares_scratch` | The least-squares solution of an overdetermined system of full rank, or the minimum-norm one of an underdetermined system, `gels`. |
+| `dense.solve_least_squares_rank`, `dense.least_squares_rank_scratch` | The minimum-norm least-squares solution of any system, its rank found against a threshold, `gelsy`. |
+| `dense.tridiagonal`, `dense.factor_tridiagonal`, `dense.solve_tridiagonal_lu`, `dense.solve_tridiagonal_lu_transposed`, `dense.condition_tridiagonal`, `dense.solve_tridiagonal` | A tridiagonal matrix of three vectors, its LU factorization with partial pivoting, solves and condition estimate, and the one-call solve: `gttrf`, `gttrs`, `gtcon` and `gtsv`. |
+| `dense.symmetric_tridiagonal`, `dense.factor_tridiagonal_definite`, `dense.solve_tridiagonal_definite`, `dense.condition_tridiagonal_definite` | A symmetric positive definite tridiagonal matrix's `L·D·Lᵀ`, solve and condition number: `pttrf`, `pttrs` and `ptcon`. |
+| `dense.norm_estimate`, `dense.start_norm_estimate`, `dense.estimate_norm_one`, `dense.norm_estimate_scratch` | Higham's estimate of a matrix's 1-norm from its products alone, which every condition estimate uses. |
+| `dense.singular`, `dense.not_positive_definite`, `dense.norm_kind` | The two failures, and the norm a condition estimate is of, `dense.one_norm` or `dense.infinity_norm`. |
+
+A factorization works in place: `factor_lu(a, pivots, scratch)` leaves
+`L` and `U` in `a`, the pivots in caller storage, and the solves read
+them. A matrix that is singular, a zero pivot, fails with
+`dense.singular` after the factorization is complete, as LAPACK's
+`INFO` reports it, and one that is not positive definite fails
+`factor_cholesky` with `dense.not_positive_definite` at the column where
+it stops.
+
+Each routine that needs work space takes `scratch`, and the function
+beside it, `lu_scratch(rows, columns)` and the rest, gives the length it
+is fastest with. A shorter scratch factors in narrower blocks, and the
+routines whose blocks are all the work they need factor without one, a
+column or a reflector at a time; the condition estimates and the
+pivoted QR need a few vectors and stop the program without them. The
+blocked routines factor a panel and update the rest of the matrix with
+`dense.multiply`, as LAPACK does with the BLAS: LU in blocks of 64
+columns with a recursive panel, Cholesky and LDLᵀ in blocks of 48, the
+QR forms in blocks of 32 with the compact WY representation. At n=1000
+each takes eight to ten times the time LAPACK over OpenBLAS takes on one
+core, about the product's own ratio, since most of the time is in it;
+[the timing](../compiler/tests/lapack/README.md) says how it is measured.
+
+A triangle is the view's own, as in the products: the upper triangle of
+a symmetric matrix factors as `Uᵀ·U` and `Uᵀ·D·U`, the lower one's
+algorithm on the transposed view. A transposed least-squares problem is
+`solve_least_squares` on `dense.transposed(a)`; `factors` is left
+holding the QR factorization of `A`, or of `Aᵀ` when `A` has more
+columns than rows, and `scales` its reflectors' factors.
+`solve_least_squares_rank` takes the rank to be the largest leading
+block of the pivoted `R` whose estimated condition number is under
+`1 / threshold`, returns it, and gives the solution of least norm.
+Banded and packed forms beyond tridiagonal, constrained and generalized
+least squares, equilibration, iterative refinement, updating a
+factorization and complex matrices are not here, nor the singular value
+decomposition.
+
+The `dense-lapack-*` fixtures translate LAPACK's own test programs for
+these routines, `TESTING/LIN`'s `dchkge`, `dchkpo`, `dchksy`, `dchkqr`,
+`dchkq3`, `dchktz`, `dchkgt`, `dchkpt` and `ddrvls`, over its matrix
+generator, and hold every scaled residual and test ratio under 20 at
+both widths, on every hosted target and on the Cortex-M7 and Xtensa
+emulators; Cortex-M0 and the RV32 lanes record them as image limits.
+
+[Executable example](../compiler/tests/fixtures/runtime/dense-linear-systems/main.ldn)
 
 ## core/geometry
 

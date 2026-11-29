@@ -1,0 +1,454 @@
+--  Householder reflections and the QR factorization they make: the
+--  reflector that zeros all but the first element of a vector, its
+--  application to a matrix, the compact WY form that gathers a block of
+--  reflectors into `I - V·T·Vᵀ` so that applying them is matrix
+--  products, the blocked QR factorization, and the products with `Q`
+--  and `Qᵀ` and the forming of `Q`'s leading columns from it.
+--
+--  The reflectors and the factorization follow Golub and Van Loan,
+--  "Matrix Computations", 4th edition (2013), sections 5.1 and 5.2.  The
+--  block form is Schreiber and Van Loan's, "A storage-efficient WY
+--  representation for products of Householder transformations", SIAM J.
+--  Sci. Stat. Comput. 10 (1989): the factorization reduces a panel of
+--  `qr_block` columns a reflector at a time and applies the panel's
+--  block to the columns after it through `dense.multiply`, where nearly
+--  all of its arithmetic is done, as LAPACK's blocked QR does.
+--
+--  A reflector is stored as LAPACK stores it: `H = I - τ·v·vᵀ` with
+--  `v`'s first element 1 and not stored, its other elements, the tail,
+--  where the reflected vector's zeros would be, and `τ` among the
+--  factorization's scales.  `τ = 0` is the identity.
+import core/math
+
+--  The panel width of the blocked factorization and of the blocked
+--  products with Q, chosen by measuring n = 1000 at f64.
+qr_block: usize = 32
+
+--  The relative precision of `item`, the distance from 1 to the next
+--  number below 1 halved: 2⁻⁵³ for f64 and 2⁻²⁴ for f32, LAPACK's
+--  dlamch('E').
+roundoff_of: (item: type is math.floating) -> (value: item) =
+    value = if sizeof item == 8 then math.scale(item(1), -53)
+            else math.scale(item(1), -24) end if
+end roundoff_of
+
+--  The least normal number of `item`, whose reciprocal does not
+--  overflow, LAPACK's dlamch('S').
+least_normal_of: (item: type is math.floating) -> (value: item) =
+    value = if sizeof item == 8 then math.scale(item(1), -1022)
+            else math.scale(item(1), -126) end if
+end least_normal_of
+
+least_of: (x: usize, y: usize) -> (result: usize) =
+    result = if x < y then x else y end if
+end least_of
+
+greatest_of: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greatest_of
+
+--- The reflector `H = I - τ·v·vᵀ`, `v = (1, tail')`, that takes the
+--- vector `(head, tail)` to `(β, 0, ..., 0)`, LAPACK's larfg: `head`
+--- becomes `β`, `tail` the tail of `v`, and the result is `τ`.  `β`
+--- has the opposite sign of `head`, so that `v` is made without
+--- cancellation, and `|β|` is the vector's Euclidean norm; when the
+--- tail is already zero, `τ` is 0 and nothing changes.  A norm so small
+--- that `1/β` would overflow is computed with the vector scaled up, so
+--- the reflector is accurate whatever the magnitudes.
+public make_reflector: (item: type is math.floating, inout head: item,
+                        tail: vector(item)) -> (scale_factor: item) =
+    zero: item = item(0)
+    one: item = item(1)
+    scale_factor = zero
+    if tail.length == 0 then
+        return
+    end if
+    mut tail_norm := norm_two(tail)
+    if tail_norm == zero then
+        return
+    end if
+    mut beta := -math.copy_sign(math.hypot(head, tail_norm), head)
+    small := least_normal_of(item: item) / roundoff_of(item: item)
+    mut scalings: usize = 0
+    if math.abs(beta) < small then
+        --  Scale up until β is representable with its reciprocal; at most
+        --  a few steps, since β is at least the least subnormal.
+        up := one / small
+        while math.abs(beta) < small and scalings < 20 do
+            inc scalings
+            scale(tail, up)
+            beta = beta * up
+            head = head * up
+        end while
+        tail_norm = norm_two(tail)
+        beta = -math.copy_sign(math.hypot(head, tail_norm), head)
+    end if
+    scale_factor = (beta - head) / beta
+    scale(tail, one / (head - beta))
+    for s in 0..<scalings do
+        beta = beta * small
+    end for
+    head = beta
+end make_reflector
+
+--  `C ← H·C` for the reflector `I - τ·v·vᵀ`, `v = (1, tail)`, a dot
+--  product and a scaled sum for each column, with no work space.
+reflect_left: (item: type is math.floating, c: matrix(item),
+               tail: vector(item), scale_factor: item) -> none =
+    if scale_factor == item(0) then
+        return
+    end if
+    for j in 0..<c.columns do
+        x := column(c, j)
+        rest := segment(x, 1, tail.length)
+        head_at := j * c.column_step
+        s := scale_factor * (c.values[head_at] + dot(tail, rest))
+        c.values[head_at] = c.values[head_at] - s
+        add_scaled(rest, -s, tail)
+    end for
+end reflect_left
+
+--- `C ← H·C` when `on` is `left`, or `C ← C·H` when it is `right`, for
+--- the reflector `H = I - τ·v·vᵀ`, `v = (1, tail)`, as
+--- `dense.make_reflector` makes it, LAPACK's larf.  Nothing is read
+--- when `scale_factor` is 0.  Stops the program when `into` has not
+--- `tail.length + 1` rows on the left, or columns on the right.
+public apply_reflector: (item: type is math.floating, into: matrix(item),
+                         on: side, tail: vector(item), scale_factor: item,
+                         caller where: site) -> none =
+    order := if on == left then into.rows else into.columns end if
+    require(order == tail.length + 1, where: where)
+    if on == left then
+        reflect_left(into, tail, scale_factor)
+    else
+        reflect_left(transposed(into), tail, scale_factor)
+    end if
+end apply_reflector
+
+--  The QR factorization of `a` a reflector at a time, LAPACK's geqr2:
+--  reflector `j` zeros column `j` below the diagonal and is applied to
+--  the columns after it.
+factor_qr_unblocked: (item: type is math.floating, a: matrix(item),
+                      scales: vector(item)) -> none =
+    count := scales.length
+    for j in 0..<count do
+        tail := segment(column(a, j), j + 1, a.rows - j - 1)
+        diagonal_at := j * a.row_step + j * a.column_step
+        mut head := a.values[diagonal_at]
+        tau := make_reflector(head, tail)
+        a.values[diagonal_at] = head
+        scales.values[j * scales.step] = tau
+        if j + 1 < a.columns then
+            reflect_left(block(a, j, j + 1, a.rows - j, a.columns - j - 1),
+                         tail, tau)
+        end if
+    end for
+end factor_qr_unblocked
+
+--  The triangular factor `T` of the compact WY form `H₀·H₁·…·Hₖ₋₁ =
+--  I - V·T·Vᵀ` of the `k` reflectors stored in the columns of `v`, unit
+--  diagonal and tails below it, LAPACK's larft forward by columns:
+--  column `i` of `T` is `-τᵢ·T·Vᵀ·vᵢ` over the columns before it, and
+--  its diagonal `τᵢ`.  Only `t`'s upper triangle is written.
+form_block_factor: (item: type is math.floating, t: matrix(item),
+                    v: matrix(item), scales: vector(item)) -> none =
+    count := scales.length
+    for i in 0..<count do
+        tau := scales.values[i * scales.step]
+        column_t := segment(column(t, i), 0, i)
+        if tau == item(0) then
+            fill(column_t, item(0))
+        elsif i > 0 then
+            --  vᵢ is 1 in row i and its tail below; the earlier columns'
+            --  elements in row i meet the 1.
+            copy(column_t, segment(row(v, i), 0, i))
+            below := v.rows - i - 1
+            if below > 0 then
+                multiply_vector(column_t, item(1),
+                                transposed(block(v, i + 1, 0, below, i)),
+                                segment(column(v, i), i + 1, below), item(1))
+            end if
+            scale(column_t, -tau)
+            multiply_triangular_vector(column_t, block(t, 0, 0, i, i),
+                                       upper, stored)
+        end if
+        t.values[i * t.row_step + i * t.column_step] = tau
+    end for
+end form_block_factor
+
+--  `C ← (I - V·T·Vᵀ)·C`, or with `Tᵀ` when `transpose`, the block of
+--  reflectors in the columns of `v` applied from the left, LAPACK's
+--  larfb: `W = Cᵀ·V`, then `C ← C - V·(W·Tᵀ)ᵀ`, the work in the two
+--  products with `V`'s rows below its unit triangle.  `w` holds
+--  `C.columns · k` elements, and `rest` is `dense.multiply`'s scratch.
+apply_block: (item: type is math.floating, c: matrix(item), v: matrix(item),
+              t: matrix(item), transpose: bool, w: []mut item,
+              rest: []mut item) -> none =
+    k := v.columns
+    n := c.columns
+    if n == 0 or k == 0 then
+        return
+    end if
+    below := c.rows - k
+    c1 := block(c, 0, 0, k, n)
+    v1 := block(v, 0, 0, k, k)
+    work := rows_over(w[0..<n * k], n, k)
+    one: item = item(1)
+    copy_matrix(work, transposed(c1))
+    multiply_triangular(work, right, one, v1, lower, unit)
+    if below > 0 then
+        multiply(work, one, transposed(block(c, k, 0, below, n)),
+                 block(v, k, 0, below, k), one, rest)
+    end if
+    if transpose then
+        multiply_triangular(work, right, one, t, upper, stored)
+    else
+        multiply_triangular(work, right, one, transposed(t), lower, stored)
+    end if
+    if below > 0 then
+        multiply(block(c, k, 0, below, n), -one, block(v, k, 0, below, k),
+                 transposed(work), one, rest)
+    end if
+    multiply_triangular(work, right, one, transposed(v1), upper, unit)
+    add_matrices(c1, one, c1, -one, transposed(work))
+end apply_block
+
+--  The widest block, at most `wanted`, whose `T` and `W` for `columns`
+--  columns fit `room` elements of scratch; below 2 the routine works
+--  unblocked.
+block_width: (room: usize, columns: usize, wanted: usize) -> (width: usize) =
+    width = wanted
+    while width > 1 and width * (width + columns) > room do
+        dec width
+    end while
+end block_width
+
+--  The scratch a blocked routine of panel `width` is fastest with: `T`,
+--  `W` for `columns` columns, and the larger of the two products'
+--  packing over `rows` rows.
+blocked_scratch: (rows: usize, columns: usize, width: usize) -> (length: usize) =
+    length = 0
+    if width > 1 then
+        length = width * (width + columns)
+                 + greatest_of(product_scratch(columns, width, rows),
+                               product_scratch(rows, columns, width))
+    end if
+end blocked_scratch
+
+--- How many elements of scratch `dense.factor_qr` is fastest with for a
+--- matrix of `rows` by `columns`.
+public qr_scratch: (rows: usize, columns: usize) -> (length: usize) =
+    length = blocked_scratch(rows, columns,
+                             least_of(qr_block, least_of(rows, columns)))
+end qr_scratch
+
+--- Factor `into`, `m` by `n`, as `Q·R`, LAPACK's geqrf: `R`, upper
+--- triangular or trapezoidal, overwrites `into` on and above the
+--- diagonal, and `Q`, of order `m`, is the product `H₀·H₁·…·Hₖ₋₁` of
+--- `k = min(m, n)` reflectors, reflector `j`'s tail stored in column
+--- `j` below the diagonal and its `τ` in `scales[j]`.  `Q`'s columns
+--- are not formed: `dense.multiply_q` applies it and `dense.form_q`
+--- forms them.  Blocked in panels of `qr_block` columns, each applied
+--- to the columns after it in the compact WY form through
+--- `dense.multiply`, with `scratch` holding the block's factors and the
+--- product's packing; `dense.qr_scratch` gives the fastest length, a
+--- shorter one cuts narrower panels, and one too short for a panel of
+--- two, an empty one included, factors a reflector at a time.  Any
+--- view's steps are factored alike, so the factorization of
+--- `dense.transposed(a)` is the LQ factorization of `a`.  Stops the
+--- program when `scales` is not `k` long.
+public factor_qr: (item: type is math.floating, into: matrix(item),
+                   scales: vector(item), scratch: []mut item,
+                   caller where: site) -> none =
+    m := into.rows
+    n := into.columns
+    k := least_of(m, n)
+    require(scales.length == k, where: where)
+    width := block_width(lenof scratch, n, least_of(qr_block, k))
+    mut i: usize = 0
+    if width > 1 then
+        t_length := width * width
+        while k - i > width do
+            panel := block(into, i, i, m - i, width)
+            factor_qr_unblocked(panel, segment(scales, i, width))
+            t := columns_over(scratch[0..<t_length], width, width)
+            form_block_factor(t, panel, segment(scales, i, width))
+            apply_block(block(into, i, i + width, m - i, n - i - width), panel, t,
+                        true, scratch[t_length..<lenof scratch],
+                        scratch[t_length + (n - i - width) * width..<lenof scratch])
+            i += width
+        end while
+    end if
+    factor_qr_unblocked(block(into, i, i, m - i, n - i), segment(scales, i, k - i))
+end factor_qr
+
+--  `C ← Q·C`, or `Qᵀ·C` when `transpose`, from the left, for `Q` the
+--  product of the reflectors stored in `qr`'s first `scales.length`
+--  columns, LAPACK's ormqr: `Qᵀ` applies the reflectors first to last,
+--  `Q` last to first, in blocks of `qr_block` when `scratch` holds one.
+apply_q: (item: type is math.floating, c: matrix(item), transpose: bool,
+          qr: matrix(item), scales: vector(item), scratch: []mut item) -> none =
+    m := c.rows
+    n := c.columns
+    k := scales.length
+    if n == 0 or k == 0 then
+        return
+    end if
+    width := block_width(lenof scratch, n, least_of(qr_block, k))
+    if width < 2 then
+        for step in 0..<k do
+            j := if transpose then step else k - 1 - step end if
+            tail := segment(column(qr, j), j + 1, m - j - 1)
+            reflect_left(block(c, j, 0, m - j, n), tail,
+                         scales.values[j * scales.step])
+        end for
+        return
+    end if
+    t_length := width * width
+    t := columns_over(scratch[0..<t_length], width, width)
+    w := scratch[t_length..<lenof scratch]
+    rest := scratch[t_length + n * width..<lenof scratch]
+    blocks := (k + width - 1) / width
+    for step in 0..<blocks do
+        b := if transpose then step else blocks - 1 - step end if
+        i := b * width
+        count := least_of(width, k - i)
+        v := block(qr, i, i, m - i, count)
+        taus := segment(scales, i, count)
+        form_block_factor(block(t, 0, 0, count, count), v, taus)
+        apply_block(block(c, i, 0, m - i, n), v, block(t, 0, 0, count, count),
+                    transpose, w, rest)
+    end for
+end apply_q
+
+--- How many elements of scratch `dense.multiply_q` and
+--- `dense.multiply_q_transposed` are fastest with, for `Q` of order
+--- `order` applied to a matrix of `others` columns from the left, or
+--- `others` rows from the right.
+public multiply_q_scratch: (order: usize, others: usize) -> (length: usize) =
+    length = blocked_scratch(order, others, least_of(qr_block, order))
+end multiply_q_scratch
+
+--  The checks the products with Q share: `qr`'s rows are Q's order,
+--  `scales` no longer than its columns or rows, and `into` has Q's
+--  order of rows on the left, or columns on the right.
+q_fits: (item: type is math.floating, into: matrix(item), on: side,
+         qr: matrix(item), scales: vector(item)) -> (yes: bool) =
+    order := if on == left then into.rows else into.columns end if
+    yes = order == qr.rows and scales.length <= qr.columns
+          and scales.length <= qr.rows
+end q_fits
+
+--- `C ← Q·C` when `on` is `left`, or `C ← C·Q` when it is `right`, for
+--- the `Q` of `dense.factor_qr`, given its `qr` and `scales`, LAPACK's
+--- ormqr: `Q` is the product of as many reflectors as `scales` holds,
+--- stored in `qr`'s leading columns.  `Q` is never formed: the
+--- reflectors are applied in blocks of `qr_block` through
+--- `dense.multiply`, with `scratch` as `dense.factor_qr` uses it,
+--- `dense.multiply_q_scratch` long for the fastest product.  Stops the
+--- program when `into` has not `qr.rows` rows on the left, or columns
+--- on the right, or `scales` is longer than `qr` has columns or rows.
+public multiply_q: (item: type is math.floating, into: matrix(item), on: side,
+                    qr: matrix(item), scales: vector(item),
+                    scratch: []mut item, caller where: site) -> none =
+    require(q_fits(into, on, qr, scales), where: where)
+    if on == left then
+        apply_q(into, false, qr, scales, scratch)
+    else
+        --  C·Q is (Qᵀ·Cᵀ)ᵀ.
+        apply_q(transposed(into), true, qr, scales, scratch)
+    end if
+end multiply_q
+
+--- `C ← Qᵀ·C` when `on` is `left`, or `C ← C·Qᵀ` when it is `right`,
+--- otherwise as `dense.multiply_q`, LAPACK's ormqr with `TRANS = 'T'`.
+public multiply_q_transposed: (item: type is math.floating, into: matrix(item),
+                               on: side, qr: matrix(item), scales: vector(item),
+                               scratch: []mut item, caller where: site) -> none =
+    require(q_fits(into, on, qr, scales), where: where)
+    if on == left then
+        apply_q(into, true, qr, scales, scratch)
+    else
+        apply_q(transposed(into), false, qr, scales, scratch)
+    end if
+end multiply_q_transposed
+
+--  The leading `a.columns` columns of the product of the reflectors in
+--  `a`'s first `scales.length` columns, a reflector at a time from the
+--  last, LAPACK's org2r: the columns past the reflectors start as the
+--  identity's, and each reflector, applied to the columns after its
+--  own, makes its own column `H·e`.
+form_q_unblocked: (item: type is math.floating, a: matrix(item),
+                   scales: vector(item)) -> none =
+    m := a.rows
+    n := a.columns
+    k := scales.length
+    zero: item = item(0)
+    one: item = item(1)
+    if k < n then
+        trailing := block(a, 0, k, m, n - k)
+        fill_matrix(trailing, zero)
+        fill(diagonal(block(a, k, k, m - k, n - k)), one)
+    end if
+    for step in 0..<k do
+        i := k - 1 - step
+        tau := scales.values[i * scales.step]
+        tail := segment(column(a, i), i + 1, m - i - 1)
+        if i + 1 < n then
+            reflect_left(block(a, i, i + 1, m - i, n - i - 1), tail, tau)
+        end if
+        scale(tail, -tau)
+        a.values[i * a.row_step + i * a.column_step] = one - tau
+        fill(segment(column(a, i), 0, i), zero)
+    end for
+end form_q_unblocked
+
+--- How many elements of scratch `dense.form_q` is fastest with for a
+--- matrix of `rows` by `columns`.
+public form_q_scratch: (rows: usize, columns: usize) -> (length: usize) =
+    length = blocked_scratch(rows, columns, least_of(qr_block, columns))
+end form_q_scratch
+
+--- Overwrite `into`, `m` by `n` with `n ≤ m`, holding the reflectors of
+--- `dense.factor_qr` in its first `scales.length` columns, with the
+--- first `n` columns of their product `Q`, LAPACK's orgqr: orthonormal
+--- columns, `Q·R` reproducing the factored matrix's first `n` columns.
+--- Blocked as `dense.factor_qr` is, last block first, with `scratch` as
+--- it uses it; `dense.form_q_scratch` gives the fastest length.  Stops
+--- the program when `n` passes `m` or `scales` is longer than `n`.
+public form_q: (item: type is math.floating, into: matrix(item),
+                scales: vector(item), scratch: []mut item,
+                caller where: site) -> none =
+    m := into.rows
+    n := into.columns
+    k := scales.length
+    require(n <= m and k <= n, where: where)
+    if n == 0 then
+        return
+    end if
+    width := block_width(lenof scratch, n, least_of(qr_block, k))
+    if width < 2 or k <= width then
+        form_q_unblocked(into, scales)
+        return
+    end if
+    --  The last block, from `last` on, and the columns after it are
+    --  formed a reflector at a time; their rows above `last` are zero.
+    last := (k - 1) / width * width
+    form_q_unblocked(block(into, last, last, m - last, n - last),
+                     segment(scales, last, k - last))
+    fill_matrix(block(into, 0, last, last, n - last), item(0))
+    t_length := width * width
+    t := columns_over(scratch[0..<t_length], width, width)
+    mut i := last
+    while i > 0 do
+        i -= width
+        v := block(into, i, i, m - i, width)
+        taus := segment(scales, i, width)
+        form_block_factor(t, v, taus)
+        apply_block(block(into, i, i + width, m - i, n - i - width), v, t, false,
+                    scratch[t_length..<lenof scratch],
+                    scratch[t_length + (n - i - width) * width..<lenof scratch])
+        form_q_unblocked(block(into, i, i, m - i, width), taus)
+        fill_matrix(block(into, 0, i, i, width), item(0))
+    end while
+end form_q

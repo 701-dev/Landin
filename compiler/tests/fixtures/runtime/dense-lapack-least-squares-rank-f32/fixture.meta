@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the rank-deficient cases of LAPACK's least-squares driver test program, ddrvls, for core/dense's minimum-norm solve of any rank, DGELSY, at f32 over dqrt15's matrices at three scales, laid out by columns and by rows, every dqrt12, dqrt14, dqrt16 and dqrt17 ratio below 20
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

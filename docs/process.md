@@ -370,18 +370,12 @@ flake's shell exports `LANDIN_ENV_KEY`, the key the helper computes; when
 the toolchain on `PATH` is another checkout's shell, whose flake or pins
 differ, the helper says so on standard error and prints this checkout's
 file, whose tools then come first on `PATH`. Claude Code takes the file
-through a SessionStart hook in its settings, which then
-reaches every Bash command of the session and of its subagents:
-
-```json
-{"hooks": {"SessionStart": [{"matcher": "", "hooks": [{"type": "command",
-  "timeout": 180,
-  "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\"; e=\"$CLAUDE_ENV_FILE\"; [ -x \"$s\" ] && [ -n \"$e\" ] && f=$(\"$s\") && [ -n \"$f\" ] || exit 0; m=\"# landin agent_env\"; for o in \"${e%/*}\"/*-hook-[0-9]*.sh; do [ \"$o\" = \"$e\" ] || ! grep -q -e \"^$m\" -e \"^export LANDIN_ENV_KEY=\" \"$o\" 2>/dev/null || : > \"$o\"; done; : > \"$e\"; n=$(cat \"${e%/*}\"/*-hook-[0-9]*.sh \"$f\" 2>/dev/null | wc -c); if [ \"$n\" -lt 65536 ]; then { echo \"$m $(cksum < \"$f\")\"; cat \"$f\"; } > \"$e\"; else echo \"landin: the pinned environment is not loaded: with it this session's hook scripts would hold $n bytes, past the 64 KiB that leaves a command room in Linux's 128 KiB for one argument; start a fresh session\" >&2; fi; exit 0"}]},
- {"matcher": "resume|fork", "hooks": [{"type": "command", "timeout": 180,
-  "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/session_hook.py\"; [ -f \"$s\" ] && f=$(\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\" 2> /dev/null) && . \"$f\" && command -v python3 > /dev/null || exit 0; exec python3 -I \"$s\" reopened"}]}],
- "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "timeout": 60,
-  "command": "i=$(cat); case $i in *'\"run_in_background\":true'*) ;; *) exit 0 ;; esac; s=\"$CLAUDE_PROJECT_DIR/scripts/session_hook.py\"; [ -f \"$s\" ] && f=$(\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\" 2> /dev/null) && . \"$f\" && command -v python3 > /dev/null || exit 0; printf '%s' \"$i\" | python3 -I \"$s\" background"}]}]}}
-```
+through a SessionStart hook in the repository's own
+`.claude/settings.json`, which then reaches every Bash command of the
+session and of its subagents. Claude Code reads that file from the
+checkout a session starts in, a worktree or the main checkout, and each
+command finds its script through `$CLAUDE_PROJECT_DIR`, so a clone or a
+worktree cut from main is the whole installation, for a Paseo agent too.
 
 Claude Code keeps the file a hook writes, one per hook position in the
 session's directory under `~/.claude/session-env/`, across a resume, which
@@ -395,19 +389,24 @@ that holds a Landin environment, and writes nothing when the session's
 files with it would pass 64 KiB, saying so: an environment is about 23 KB,
 and the rest of the argument is Claude Code's own preamble, under 1 KB, and
 the command. A session's files therefore hold one environment, whatever the
-number of resumes. `scripts/tests/test_agent_env.py` runs the command above
-as written here, and `python3 scripts/agent_hook.py --install` writes it,
-with the two hooks after it, which the paragraphs on a reopened session
-below describe, into `~/.claude/settings.json`, where one copy serves every
-checkout and worktree and does nothing in a project without the scripts
-they name; `--check` names a copy older than this one, which can break
-every command of a session or lack a hook, so run it after these commands
-change.
-The file is the environment of the checkout the session started in; in a
-worktree whose flake or pins differ, `. "$(./scripts/agent_env.sh)"` run
-there adds that worktree's. The hook is
-local to Claude Code and is not installed by cloning the repository. In
-Codex, whose commands may each start a fresh shell, source the helper's
+number of resumes. `scripts/tests/test_agent_env.py` runs the command as
+the file gives it.
+
+Claude Code runs a command once however many settings files name it, but
+a copy that differs from the checkout's runs beside it, and an old one
+appended the environment on every resume. `python3 scripts/agent_hook.py
+--check` names every copy in `~/.claude/settings.json` or a worktree's
+`.claude/settings.local.json`, and a worktree whose checked-in hooks are
+not this checkout's, which takes them by merging main. For the user file
+it gives the one command, `python3 scripts/agent_hook.py --install`, that
+replaces a copy there with a fallback: a SessionStart hook that says
+nothing in a checkout with the hooks or outside Landin, and in a Landin
+checkout cut before them says what the session lacks and how the checkout
+takes them; `--remove` takes every Landin hook out of the file.
+
+The environment the hook loads is the one of the checkout the session
+started in; in a worktree whose flake or pins differ,
+`. "$(./scripts/agent_env.sh)"` run there adds that worktree's. In Codex, whose commands may each start a fresh shell, source the helper's
 cached exports before commands that need the pinned tools:
 
 ```sh
@@ -498,6 +497,25 @@ other refuses a `run_in_background` command that is neither detached
 nor short, with the detached form. Short is a `timeout` of at most ten
 minutes, which the harness enforces, so a reopen costs at most that and a
 build, a focused case or a probe stays in the background as it was.
+
+An item's agent works in the item's worktree, on the branch `item.py
+start` recorded, from a checkout that has main's hooks; a session in the
+clone's main checkout, the roadmap manager's, works on no item. In Claude
+Code the checked-in `rooted` hook says when that does not hold, and says
+nothing otherwise: at a session's start or resume in an item's worktree,
+a branch other than the recorded one (`git switch BRANCH`, then
+`item.py resume ITEM`) or hooks main changed after the branch left it
+(merge main, then a fresh session); at the first prompt, a brief naming
+`landin-items/ITEM` whose worktree is not the session's checkout. That
+last is how `paseo run --cwd` has failed: run from inside a Paseo agent it
+takes the caller's `PASEO_AGENT_CWD` and `PASEO_WORKSPACE_ID` over
+`--cwd`, so `env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run --cwd
+WORKTREE` starts the agent where it was meant to be, as `item.py start`
+says. An agent without the hook checks the same at its start: `pwd` and
+`git branch --show-current` against its brief, and `item.py resume ITEM`.
+Claude Code's WorktreeCreate hook is no place for this: it replaces the
+creation of `claude --worktree`'s worktrees, gets only a name, and never
+sees those `item.py start` cuts from a freshly fetched main.
 
 Independent work beside a running build may edit and commit any tracked
 file the compiler is not built from: a document, a fixture, a library
@@ -1088,7 +1106,7 @@ program corpus; it is not a FreeBSD-hosted Ada compiler claim.
 | job | runner | runs |
 |---|---|---|
 | `inputs` | `ubuntu-24.04-arm` | verify a recent full pass for an identical candidate, or a full push pass of main or a branch for a declared explanatory edit; on a push to `main`, a passed board run of the same tree or an explanatory base whose boards the push takes (D1647); on a dispatch, a timed dispatch of the same key on the branch whose timing it takes (D1649); on the schedule, a passed schedule run of the same commit whose boards and timing it takes (D2775) |
-| `documents` | `ubuntu-24.04` | under the image's own Python 3.12, `check.py` over a checkout with the whole history, which the register's age rule reads, about ninety seconds, needing neither the toolchain nor a built compiler |
+| `documents` | `ubuntu-24.04` | under the image's own Python 3.12, `check.py` over a checkout with the whole history, which the register's age rule reads, about ninety seconds, needing neither the toolchain nor a built compiler; then `scripts/commit_identity.py`: every commit and tag is the maintainer's |
 | `scripts` | `ubuntu-24.04` | under the image's own Python 3.12, every `scripts/tests` module at once through `scripts/script_tests.py`, `check.py`'s controls among them in shards, every workflow through the pinned actionlint and its `run:` scripts through the pinned shellcheck, which `scripts/actionlint.py --install` fetches and verifies, and the determinism, quality and debugging controls |
 | `linux-debug-build` | `ubuntu-24.04` | build the debug executables once for the `compiler` shards, `compiler-checks`, `build-modes` and the Linux x86-64 determinism manifest |
 | `compiler` matrix | `ubuntu-24.04` | the debug compiler's complete suite in four `--shard` jobs, `compiler-1` to `compiler-4`, at `LANDIN_TEST_JOBS=8` |

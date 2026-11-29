@@ -7,7 +7,7 @@ addition would live, is kept, since R22 cites it; the rest stay in the
 planning record. It is not edited once the item that decides it is
 complete.*
 
-2026-11-16, over `origin/main` 29d4f681f. Read-only. Observations, not a
+2026-11-16, over `origin/main` acf743491. Read-only. Observations, not a
 redesign: R20 designs. The facts were gathered by two subagents as
 appendices A and B, with file and line evidence. The
 findings and the questions above them are mine. The library is 107 `.ldn`

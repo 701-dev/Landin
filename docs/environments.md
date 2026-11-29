@@ -66,7 +66,7 @@ expose none. A probe on 2026-10-16 (run 38921327105) found `/dev/kvm` on
 kernels log `kvm: HYP mode not available`.
 
 From 2026-10-07 to 2026-10-16 these jobs ran on registered runners, which
-measured slower; their setup is in this document as of da765093.
+measured slower; their setup is in this document as of 75d17422.
 
 Each job installs what it needs on a fresh image. The pinned-toolchain
 action fetches the Ada archives checksummed in `environments/pins.sh`, in

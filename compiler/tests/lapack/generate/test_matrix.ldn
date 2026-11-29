@@ -1,0 +1,693 @@
+--  dlatms, the test matrix generator, with the plane rotations it uses
+--  to keep a band: dlarot, and SRC's dlartg.  The translation keeps
+--  dlatms's own indexing, Fortran's from 1, in i64, so its band storage
+--  arithmetic, where a row index is shifted by its column, reads as
+--  dlatms's does.
+import core/dense
+import core/math
+
+--  dlatms's view of the storage: element A(r, c), both from 1, at
+--  values[r - 1 + (c - 1)·lda].
+fortran: type (item: type is math.floating) = struct
+    values: []mut item
+    lda: i64
+end fortran
+
+--  Where dlatms's A(r, c) lies in the storage, counted from 0.
+place_of: (item: type is math.floating, f: fortran(item), r: i64, c: i64)
+          -> (at: i64) =
+    at = r - 1 + (c - 1) * f.lda
+end place_of
+
+fetch: (item: type is math.floating, f: fortran(item), r: i64, c: i64)
+       -> (value: item) =
+    value = f.values[usize(place_of(f, r, c))]
+end fetch
+
+store: (item: type is math.floating, f: fortran(item), r: i64, c: i64,
+        value: item) -> none =
+    f.values[usize(place_of(f, r, c))] = value
+end store
+
+least: (a: i64, b: i64) -> (r: i64) =
+    r = if a < b then a else b end if
+end least
+
+most: (a: i64, b: i64) -> (r: i64) =
+    r = if a > b then a else b end if
+end most
+
+--  A plane rotation's cosine and sine, dlartg's c and s.
+plane: type (item: type is math.floating) = struct
+    c: item
+    s: item
+end plane
+
+--  The smallest and largest scales dlartg works within: LAPACK's
+--  la_constants safmin, 2^-1022 or 2^-126, and its reciprocal.
+safe_least: (item: type is math.floating) -> (value: item) =
+    value = if sizeof item == 8 then math.scale(item(1), -1022) else math.scale(item(1), -126) end if
+end safe_least
+
+--  dlartg, SRC/dlartg.f90 (Anderson's safe scaling): the rotation
+--  taking (f, g) to (r, 0), r with f's sign; r is not needed here.
+rotation_of: (item: type is math.floating, f: item, g: item) -> (p: plane(item)) =
+    zero := item(0)
+    one := item(1)
+    safmin := safe_least(item: item)
+    safmax := one / safmin
+    rtmin := math.sqrt(safmin)
+    rtmax := math.sqrt(safmax / item(2))
+    f1 := math.abs(f)
+    g1 := math.abs(g)
+    if g == zero then
+        p = (c: one, s: zero)
+    elsif f == zero then
+        p = (c: zero, s: if g >= zero then one else -one end if)
+    elsif f1 > rtmin and f1 < rtmax and g1 > rtmin and g1 < rtmax then
+        d := math.sqrt(f * f + g * g)
+        r := if f >= zero then d else -d end if
+        p = (c: f1 / d, s: g / r)
+    else
+        u := math.min(safmax, math.max(safmin, math.max(f1, g1)))
+        fs := f / u
+        gs := g / u
+        d := math.sqrt(fs * fs + gs * gs)
+        r := if f >= zero then d else -d end if
+        p = (c: math.abs(fs) / d, s: gs / r)
+    end if
+end rotation_of
+
+--  drot over the storage: n pairs from x at `x_at` and y at `y_at`,
+--  both `step` apart.
+rotate_storage: (item: type is math.floating, values: []mut item, n: i64,
+                 x_at: i64, y_at: i64, step: i64, c: item, s: item) -> none =
+    mut i: i64 = 0
+    while i < n do
+        x := usize(x_at + i * step)
+        y := usize(y_at + i * step)
+        temp := c * values[x] + s * values[y]
+        values[y] = c * values[y] - s * values[x]
+        values[x] = temp
+        i += 1
+    end while
+end rotate_storage
+
+--  dlarot: the rotation (c, s) of two adjacent rows (`rows`) or columns
+--  of `nl` elements from values[start], whose rows are `lda` apart;
+--  with `left` the first pair is (A(1), xleft), with `right` the last
+--  is (xright, the last of the second line), the elements a band's
+--  storage does not hold.
+rotate_lines: (item: type is math.floating, rows: bool, left: bool,
+               right: bool, nl: i64, c: item, s: item, values: []mut item,
+               start: i64, lda: i64, inout xleft: item, inout xright: item,
+               caller where: site) -> none =
+    iinc: i64 = if rows then lda else 1 end if
+    inext: i64 = if rows then 1 else lda end if
+    mut nt: i64 = 0
+    mut ix: i64 = 1
+    mut iy: i64 = 1 + inext
+    mut x0 := item(0)
+    mut x1 := item(0)
+    mut y0 := item(0)
+    mut y1 := item(0)
+    if left then
+        nt = 1
+        ix = 1 + iinc
+        iy = 2 + lda
+        x0 = values[usize(start)]
+        y0 = xleft
+    end if
+    mut iyt: i64 = 0
+    if right then
+        iyt = 1 + inext + (nl - 1) * iinc
+        nt += 1
+        if nt == 1 then
+            x0 = xright
+            y0 = values[usize(start + iyt - 1)]
+        else
+            x1 = xright
+            y1 = values[usize(start + iyt - 1)]
+        end if
+    end if
+    require(nl >= nt and lda > 0, where: where)
+    rotate_storage(values, nl - nt, start + ix - 1, start + iy - 1, iinc, c, s)
+    if nt >= 1 then
+        temp := c * x0 + s * y0
+        y0 = c * y0 - s * x0
+        x0 = temp
+    end if
+    if nt == 2 then
+        temp := c * x1 + s * y1
+        y1 = c * y1 - s * x1
+        x1 = temp
+    end if
+    if left then
+        values[usize(start)] = x0
+        xleft = y0
+    end if
+    if right then
+        if nt == 1 then
+            xright = x0
+            values[usize(start + iyt - 1)] = y0
+        else
+            xright = x1
+            values[usize(start + iyt - 1)] = y1
+        end if
+    end if
+end rotate_lines
+
+--  dlatms's state for the rotations: the storage, the leading
+--  dimension the rotations step by (ILDA) and the shift of a band's
+--  rows (ISKEW, IOFFST or IOFFG).
+banded: type (item: type is math.floating) = struct
+    f: fortran(item)
+    ilda: i64
+    iskew: i64
+    offset: i64
+end banded
+
+--  Where dlatms's A(r - iskew·c + offset, c) lies, from 0.
+at_band: (item: type is math.floating, b: banded(item), r: i64, c: i64)
+         -> (at: i64) =
+    at = place_of(b.f, r - b.iskew * c + b.offset, c)
+end at_band
+
+fetch_band: (item: type is math.floating, b: banded(item), r: i64, c: i64)
+            -> (value: item) =
+    value = b.f.values[usize(at_band(b, r, c))]
+end fetch_band
+
+--  dlarot on the band from A(r - iskew·c + offset, c).
+rotate_at: (item: type is math.floating, b: banded(item), rows: bool,
+            left: bool, right: bool, nl: i64, c: item, s: item, r: i64,
+            col: i64, inout xleft: item, inout xright: item) -> none =
+    rotate_lines(rows, left, right, nl, c, s, b.f.values, at_band(b, r, col),
+                 b.ilda, xleft, xright)
+end rotate_at
+
+--  dlatms's random angle: c and s of 2π·u, u uniform on (0, 1).
+random_angle: (item: type is math.floating, inout s: seed) -> (p: plane(item)) =
+    angle := two_pi(item: item) * random_number(uniform, s, item: item)
+    p = (c: math.cos(angle), s: math.sin(angle))
+end random_angle
+
+--  dcopy of the m values d into the diagonal from A(1 - iskew + offset, 1),
+--  ilda + 1 apart.
+place_diagonal: (item: type is math.floating, b: banded(item), d: []mut item,
+                 count: i64) -> none =
+    start := at_band(b, 1, 1)
+    for i in 0..<usize(count) do
+        b.f.values[usize(start + i64(i) * (b.ilda + 1))] = d[i]
+    end for
+end place_diagonal
+
+--  dlatms's rotations of a nonsymmetric band, from the top down (as
+--  TOPDWN): first the superdiagonals one at a time, then the
+--  subdiagonals, chasing the element each rotation pushes out of the
+--  band back up and off the matrix.
+rotate_general_down: (item: type is math.floating, b: banded(item), m: i64,
+                      n: i64, llb: i64, uub: i64, inout s: seed) -> none =
+    mut dummy := item(0)
+    mut jkl: i64 = 0
+    mut jku: i64 = 1
+    while jku <= uub do
+        mut jr: i64 = 1
+        while jr <= least(m + jku, n) + jkl - 1 do
+            mut extra := item(0)
+            mut p := random_angle(s, item: item)
+            mut icol := most(1, jr - jkl)
+            if jr < m then
+                il := least(n, jr + jku) + 1 - icol
+                rotate_at(b, true, jr > jkl, false, il, p.c, p.s, jr, icol, extra, dummy)
+            end if
+            mut ir := jr
+            mut ic := icol
+            mut jch := jr - jkl
+            while jch >= 1 do
+                if ir < m then
+                    p = rotation_of(fetch_band(b, ir + 1, ic + 1), extra)
+                end if
+                irow := most(1, jch - jku)
+                il := ir + 2 - irow
+                mut temp := item(0)
+                iltemp := jch > jku
+                rotate_at(b, false, iltemp, true, il, p.c, -p.s, irow, ic, temp, extra)
+                if iltemp then
+                    p = rotation_of(fetch_band(b, irow + 1, ic + 1), temp)
+                    icol = most(1, jch - jku - jkl)
+                    il2 := ic + 2 - icol
+                    extra = item(0)
+                    rotate_at(b, true, jch > jku + jkl, true, il2, p.c, -p.s, irow, icol,
+                              extra, temp)
+                    ic = icol
+                    ir = irow
+                end if
+                jch -= jkl + jku
+            end while
+            jr += 1
+        end while
+        jku += 1
+    end while
+    jku = uub
+    jkl = 1
+    while jkl <= llb do
+        mut jc: i64 = 1
+        while jc <= least(n + jkl, m) + jku - 1 do
+            mut extra := item(0)
+            mut p := random_angle(s, item: item)
+            mut irow := most(1, jc - jku)
+            if jc < n then
+                il := least(m, jc + jkl) + 1 - irow
+                rotate_at(b, false, jc > jku, false, il, p.c, p.s, irow, jc, extra, dummy)
+            end if
+            mut ic := jc
+            mut ir := irow
+            mut jch := jc - jku
+            while jch >= 1 do
+                if ic < n then
+                    p = rotation_of(fetch_band(b, ir + 1, ic + 1), extra)
+                end if
+                icol := most(1, jch - jkl)
+                il := ic + 2 - icol
+                mut temp := item(0)
+                iltemp := jch > jkl
+                rotate_at(b, true, iltemp, true, il, p.c, -p.s, ir, icol, temp, extra)
+                if iltemp then
+                    p = rotation_of(fetch_band(b, ir + 1, icol + 1), temp)
+                    irow = most(1, jch - jkl - jku)
+                    il2 := ir + 2 - irow
+                    extra = item(0)
+                    rotate_at(b, false, jch > jkl + jku, true, il2, p.c, -p.s, irow, icol,
+                              extra, temp)
+                    ic = icol
+                    ir = irow
+                end if
+                jch -= jkl + jku
+            end while
+            jc += 1
+        end while
+        jkl += 1
+    end while
+end rotate_general_down
+
+--  The same from the bottom up, chasing down and off the matrix.
+rotate_general_up: (item: type is math.floating, b: banded(item), m: i64,
+                    n: i64, llb: i64, uub: i64, inout s: seed) -> none =
+    mut dummy := item(0)
+    mut jkl: i64 = 0
+    mut jku: i64 = 1
+    while jku <= uub do
+        iendch := least(m, n + jkl) - 1
+        mut jc := least(m + jku, n) - 1
+        while jc >= 1 - jkl do
+            mut extra := item(0)
+            mut p := random_angle(s, item: item)
+            irow := most(1, jc - jku + 1)
+            if jc > 0 then
+                il := least(m, jc + jkl + 1) + 1 - irow
+                rotate_at(b, false, false, jc + jkl < m, il, p.c, p.s, irow, jc, dummy,
+                          extra)
+            end if
+            mut ic := jc
+            mut jch := jc + jkl
+            while jch <= iendch do
+                ilextr := ic > 0
+                if ilextr then
+                    p = rotation_of(fetch_band(b, jch, ic), extra)
+                end if
+                ic = most(1, ic)
+                icol := least(n - 1, jch + jku)
+                iltemp := jch + jku < n
+                mut temp := item(0)
+                rotate_at(b, true, ilextr, iltemp, icol + 2 - ic, p.c, p.s, jch, ic, extra,
+                          temp)
+                if iltemp then
+                    p = rotation_of(fetch_band(b, jch, icol), temp)
+                    il := least(iendch, jch + jkl + jku) + 2 - jch
+                    extra = item(0)
+                    rotate_at(b, false, true, jch + jkl + jku <= iendch, il, p.c, p.s, jch,
+                              icol, temp, extra)
+                    ic = icol
+                end if
+                jch += jkl + jku
+            end while
+            jc -= 1
+        end while
+        jku += 1
+    end while
+    jku = uub
+    jkl = 1
+    while jkl <= llb do
+        iendch := least(n, m + jku) - 1
+        mut jr := least(n + jkl, m) - 1
+        while jr >= 1 - jku do
+            mut extra := item(0)
+            mut p := random_angle(s, item: item)
+            icol := most(1, jr - jkl + 1)
+            if jr > 0 then
+                il := least(n, jr + jku + 1) + 1 - icol
+                rotate_at(b, true, false, jr + jku < n, il, p.c, p.s, jr, icol, dummy,
+                          extra)
+            end if
+            mut ir := jr
+            mut jch := jr + jku
+            while jch <= iendch do
+                ilextr := ir > 0
+                if ilextr then
+                    p = rotation_of(fetch_band(b, ir, jch), extra)
+                end if
+                ir = most(1, ir)
+                irow := least(m - 1, jch + jkl)
+                iltemp := jch + jkl < m
+                mut temp := item(0)
+                rotate_at(b, false, ilextr, iltemp, irow + 2 - ir, p.c, p.s, ir, jch, extra,
+                          temp)
+                if iltemp then
+                    p = rotation_of(fetch_band(b, irow, jch), temp)
+                    il := least(iendch, jch + jkl + jku) + 2 - jch
+                    extra = item(0)
+                    rotate_at(b, true, true, jch + jkl + jku <= iendch, il, p.c, p.s, irow,
+                              jch, temp, extra)
+                    ir = irow
+                end if
+                jch += jkl + jku
+            end while
+            jr -= 1
+        end while
+        jkl += 1
+    end while
+end rotate_general_up
+
+--  dlatms's rotations of a symmetric band held in its upper triangle,
+--  from the top down; then, when the packing asks for more than the
+--  upper triangle, the copy of it to the lower one.  The result is
+--  the packing dlatms's IPACKG names, which the caller is told.
+rotate_symmetric_down: (item: type is math.floating, b: banded(item), n: i64,
+                        uub: i64, inout s: seed) -> none =
+    mut dummy := item(0)
+    mut k: i64 = 1
+    while k <= uub do
+        mut jc: i64 = 1
+        while jc <= n - 1 do
+            irow := most(1, jc - k)
+            il := least(jc + 1, k + 2)
+            mut extra := item(0)
+            mut temp := fetch_band(b, jc, jc + 1)
+            mut p := random_angle(s, item: item)
+            rotate_at(b, false, jc > k, true, il, p.c, p.s, irow, jc, extra, temp)
+            --  A((1 - iskew)·jc + offset, jc) is the band's diagonal
+            --  element of column jc: row jc in at_band's terms.
+            rotate_at(b, true, true, false, least(k, n - jc) + 1, p.c, p.s, jc, jc, temp,
+                      dummy)
+            mut icol := jc
+            mut jch := jc - k
+            while jch >= 1 do
+                p = rotation_of(fetch_band(b, jch + 1, icol + 1), extra)
+                temp = fetch_band(b, jch, jch + 1)
+                rotate_at(b, true, true, true, k + 2, p.c, -p.s, jch, jch, temp, extra)
+                irow2 := most(1, jch - k)
+                il2 := least(jch + 1, k + 2)
+                extra = item(0)
+                rotate_at(b, false, jch > k, true, il2, p.c, -p.s, irow2, jch, extra, temp)
+                icol = jch
+                jch -= k
+            end while
+            jc += 1
+        end while
+        k += 1
+    end while
+end rotate_symmetric_down
+
+--  The same held in the lower triangle, from the bottom up.
+rotate_symmetric_up: (item: type is math.floating, b: banded(item), n: i64,
+                      uub: i64, inout s: seed) -> none =
+    mut dummy := item(0)
+    mut k: i64 = 1
+    while k <= uub do
+        mut jc := n - 1
+        while jc >= 1 do
+            il := least(n + 1 - jc, k + 2)
+            mut extra := item(0)
+            --  A(1 + (1 - iskew)·jc + offset, jc): row jc + 1 of
+            --  column jc.
+            mut temp := fetch_band(b, jc + 1, jc)
+            angle := random_angle(s, item: item)
+            mut p: plane(item) = (c: angle.c, s: -angle.s)
+            rotate_at(b, false, true, n - jc > k, il, p.c, p.s, jc, jc, temp, extra)
+            icol0 := most(1, jc - k + 1)
+            rotate_at(b, true, false, true, jc + 2 - icol0, p.c, p.s, jc, icol0, dummy,
+                      temp)
+            mut icol := jc
+            mut jch := jc + k
+            while jch <= n - 1 do
+                p = rotation_of(fetch_band(b, jch, icol), extra)
+                temp = fetch_band(b, jch + 1, jch)
+                rotate_at(b, true, true, true, k + 2, p.c, p.s, jch, icol, extra, temp)
+                il2 := least(n + 1 - jch, k + 2)
+                extra = item(0)
+                rotate_at(b, false, true, n - jch > k, il2, p.c, p.s, jch, jch, temp, extra)
+                icol = jch
+                jch += k
+            end while
+            jc -= 1
+        end while
+        k += 1
+    end while
+end rotate_symmetric_up
+
+--  dlatms's IPACK codes, for the translation of its packing logic.
+pack_code: (p: packing) -> (code: i64) =
+    code = if p == full then 0 elsif p == upper_triangle then 1
+           elsif p == lower_triangle then 2 elsif p == lower_band then 5 else 7 end if
+end pack_code
+
+--- dlatms: an `m` by `n` test matrix into `a`, leading dimension `lda`,
+--- whose singular values (`nonsymmetric`) or eigenvalues are the
+--- `min(m, n)` values `d` that dlatm1 makes by `mode` and `cond` from
+--- `s` with distribution `which`, scaled so the largest magnitude is
+--- `largest` (dlatms's DMAX) unless `mode` is 0 or ±6, with `kl`
+--- subdiagonals and `ku` superdiagonals (a symmetric matrix's equal),
+--- stored as `pack` says.  `d` holds min(m, n); `work` holds 3·max(m, n).
+--- A narrow band is made by Givens rotations that keep it, a wide one
+--- by dlagge or dlagsy and then cut to the band, as dlatms chooses.
+--- `s` is first brought into dlatms's range, each word modulo 4096 and
+--- the last odd.  An argument dlatms refuses stops the program.
+public test_matrix: (item: type is math.floating, m: usize, n: usize,
+                     which: distribution, inout s: seed, sym: symmetry,
+                     d: []mut item, mode: i32, cond: item, largest: item,
+                     kl: usize, ku: usize, pack: packing, a: []mut item,
+                     lda: usize, work: []mut item, caller where: site) -> none =
+    if m == 0 or n == 0 then
+        return
+    end if
+    isym: i64 = if sym == nonsymmetric then 1 else 2 end if
+    irsign := sym == symmetric
+    ipack := pack_code(pack)
+    m1 := i64(m)
+    n1 := i64(n)
+    mnmin := least(m1, n1)
+    llb := least(i64(kl), m1 - 1)
+    mut uub := least(i64(ku), n1 - 1)
+    mr := least(m1, n1 + llb)
+    nc := least(n1, m1 + uub)
+    minlda: i64 = if ipack == 5 then uub + 1 elsif ipack == 7 then llb + uub + 1 else m1 end if
+    mut givens := false
+    if isym == 1 then
+        if item(llb + uub) < item(0.3) * item(most(1, mr + nc)) then
+            givens = true
+        end if
+    elsif 2 * llb < m1 then
+        givens = true
+    end if
+    if i64(lda) < m1 and i64(lda) >= minlda then
+        givens = true
+    end if
+    nonrandom := mode <> 0 and mode <> 6 and mode <> -6
+    require(isym == 1 or m == n, where: where)
+    require(mode >= -6 and mode <= 6 and (not nonrandom or cond >= item(1)), where: where)
+    require(isym == 1 or kl == ku, where: where)
+    require(not (isym == 1 and (ipack == 1 or ipack == 2)), where: where)
+    require(not (ipack == 5 and isym == 1 and ku > 0), where: where)
+    require(i64(lda) >= most(1, minlda) and lenof a >= lda * n, where: where)
+    require(lenof d >= usize(mnmin) and lenof work >= 3 * (if m > n then m else n end if),
+            where: where)
+    --  dlatms's ISEED: each word modulo 4096, the last odd.
+    s.first = (if s.first < 0 then -s.first else s.first end if) % 4096
+    s.second = (if s.second < 0 then -s.second else s.second end if) % 4096
+    s.third = (if s.third < 0 then -s.third else s.third end if) % 4096
+    s.fourth = (if s.fourth < 0 then -s.fourth else s.fourth end if) % 4096
+    if s.fourth % 2 <> 1 then
+        s.fourth += 1
+    end if
+    diagonal_values(mode, cond, irsign, which, s, d, usize(mnmin))
+    count := usize(mnmin)
+    topdwn := math.abs(d[0]) <= math.abs(d[count - 1])
+    if nonrandom then
+        mut temp := math.abs(d[0])
+        for i in 1..<count do
+            temp = math.max(temp, math.abs(d[i]))
+        end for
+        require(temp > item(0), where: where)
+        alpha := largest / temp
+        if alpha <> item(1) then
+            for i in 0..<count do
+                d[i] = alpha * d[i]
+            end for
+        end if
+    end if
+    mut ilda := i64(lda)
+    mut iskew: i64 = 0
+    mut ioffst: i64 = 0
+    if ipack > 4 then
+        ilda = i64(lda) - 1
+        iskew = 1
+        ioffst = if ipack > 5 then uub + 1 else 1 end if
+    end if
+    f: fortran(item) = (values: a, lda: i64(lda))
+    mut ipackg: i64 = 0
+    for i in 0..<lda * n do
+        a[i] = item(0)
+    end for
+    if llb == 0 and uub == 0 then
+        b: banded(item) = (f: f, ilda: ilda, iskew: iskew, offset: ioffst)
+        place_diagonal(b, d, mnmin)
+        if ipack <= 2 or ipack >= 5 then
+            ipackg = ipack
+        end if
+    elsif givens then
+        if isym == 1 then
+            ipackg = if ipack > 4 then ipack else 0 end if
+            b: banded(item) = (f: f, ilda: ilda, iskew: iskew, offset: ioffst)
+            place_diagonal(b, d, mnmin)
+            if topdwn then
+                rotate_general_down(b, m1, n1, llb, uub, s)
+            else
+                rotate_general_up(b, m1, n1, llb, uub, s)
+            end if
+        else
+            ipackg = ipack
+            mut ioffg := ioffst
+            if topdwn then
+                if ipack >= 5 then
+                    ipackg = 6
+                    ioffg = uub + 1
+                else
+                    ipackg = 1
+                end if
+                b: banded(item) = (f: f, ilda: ilda, iskew: iskew, offset: ioffg)
+                place_diagonal(b, d, mnmin)
+                rotate_symmetric_down(b, n1, uub, s)
+                if ipack <> ipackg and ipack <> 3 then
+                    --  The upper band into the lower: A(jr + irow, jc)
+                    --  of plain storage from A(jc - iskew·jr + ioffg, jr).
+                    for jc0 in 0..<n do
+                        jc := i64(jc0) + 1
+                        irow := ioffst - iskew * jc
+                        mut jr := jc
+                        while jr <= least(n1, jc + uub) do
+                            store(f, jr + irow, jc, fetch_band(b, jc, jr))
+                            jr += 1
+                        end while
+                    end for
+                    if ipack == 5 then
+                        mut jc := n1 - uub + 1
+                        while jc <= n1 do
+                            mut jr := n1 + 2 - jc
+                            while jr <= uub + 1 do
+                                store(f, jr, jc, item(0))
+                                jr += 1
+                            end while
+                            jc += 1
+                        end while
+                    end if
+                    ipackg = if ipackg == 6 then ipack else 0 end if
+                end if
+            else
+                if ipack >= 5 then
+                    ipackg = 5
+                else
+                    ipackg = 2
+                end if
+                b: banded(item) = (f: f, ilda: ilda, iskew: iskew, offset: ioffg)
+                place_diagonal(b, d, mnmin)
+                rotate_symmetric_up(b, n1, uub, s)
+                if ipack <> ipackg and ipack <> 4 then
+                    mut jc := n1
+                    while jc >= 1 do
+                        irow := ioffst - iskew * jc
+                        mut jr := jc
+                        while jr >= most(1, jc - uub) do
+                            store(f, jr + irow, jc, fetch_band(b, jc, jr))
+                            jr -= 1
+                        end while
+                        jc -= 1
+                    end while
+                    ipackg = if ipackg == 5 then ipack else 0 end if
+                end if
+            end if
+        end if
+    elsif isym == 1 then
+        general_matrix(usize(mr), usize(nc), usize(llb), usize(uub), d, a, lda, s, work)
+    else
+        symmetric_matrix(m, usize(llb), d, a, lda, s, work)
+    end if
+    if ipack == ipackg then
+        return
+    end if
+    --  Pack the full matrix as `pack` asks.
+    if ipack == 1 then
+        for j in 1..<m1 + 1 do
+            mut i := j + 1
+            while i <= m1 do
+                store(f, i, j, item(0))
+                i += 1
+            end while
+        end for
+    elsif ipack == 2 then
+        mut j: i64 = 2
+        while j <= m1 do
+            for i in 1..<j do
+                store(f, i, j, item(0))
+            end for
+            j += 1
+        end while
+    elsif ipack >= 5 then
+        if ipack == 5 then
+            uub = 0
+        end if
+        mut j: i64 = 1
+        while j <= uub do
+            mut i := least(j + llb, m1)
+            while i >= 1 do
+                store(f, i - j + uub + 1, j, fetch(f, i, j))
+                i -= 1
+            end while
+            j += 1
+        end while
+        j = uub + 2
+        while j <= n1 do
+            mut i := j - uub
+            while i <= least(j + llb, m1) do
+                store(f, i - j + uub + 1, j, fetch(f, i, j))
+                i += 1
+            end while
+            j += 1
+        end while
+        ir1 := uub + llb + 2
+        ir2 := uub + m1 + 2
+        for jc0 in 0..<n do
+            jc := i64(jc0) + 1
+            mut jr: i64 = 1
+            while jr <= uub + 1 - jc do
+                store(f, jr, jc, item(0))
+                jr += 1
+            end while
+            jr = most(1, least(ir1, ir2 - jc))
+            while jr <= i64(lda) do
+                store(f, jr, jc, item(0))
+                jr += 1
+            end while
+        end for
+    end if
+end test_matrix

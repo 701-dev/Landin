@@ -30,6 +30,10 @@ rather than against an untouched output (D2699), the error exits and the
 routines `core/dense` leaves out are not translated, and every matrix is
 also run laid out by rows.
 
+The factorizations and solvers are checked the same way by LAPACK's own
+test programs, which [the LAPACK translations](../lapack/README.md)
+describe, with the test-matrix generator they share.
+
 ## The timing
 
 `scripts/dense_timing.py` builds `timing.ldn` with refine at `--optimize

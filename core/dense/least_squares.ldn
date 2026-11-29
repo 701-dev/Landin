@@ -1,0 +1,323 @@
+--  Linear least squares by orthogonal factorizations: the full-rank
+--  problem by QR, overdetermined in the least-squares sense and
+--  underdetermined by its minimum-norm solution, and the
+--  rank-deficient problem's minimum-norm solution by QR with column
+--  pivoting, the rank found by incremental condition estimation, and
+--  the complete orthogonal factorization.
+--
+--  The full-rank solutions are Golub and Van Loan's, "Matrix
+--  Computations", 4th edition (2013), sections 5.3.3 and 5.6.2; the
+--  rank-deficient one is section 5.5, with the rank estimated as
+--  Bischof, "Incremental condition estimation", SIAM J. Matrix Anal.
+--  Appl. 11 (1990), estimates it, as LAPACK's gelsy does.  A problem
+--  with the transposed matrix is solved with `dense.transposed(a)`; no
+--  routine takes a flag for it.
+import core/math
+
+--  The range a matrix's largest magnitude is scaled into before it is
+--  factored, LAPACK's: from the least normal over the precision to its
+--  reciprocal, so that no step overflows or loses all its digits.
+least_scaled: (item: type is math.floating) -> (value: item) =
+    value = least_normal_of(item: item) / (roundoff_of(item: item) * item(2))
+end least_scaled
+
+--  How a matrix was scaled into range: `by` multiplied it, 1 when it
+--  was left as it was.
+scaling: type (item: type is math.floating) = struct
+    by: item
+end scaling
+
+--  Scale `m` so that its largest magnitude lies in the range above,
+--  returning the factor; a zero matrix is left as it is.
+scale_into_range: (item: type is math.floating, m: matrix(item))
+                  -> (s: scaling(item)) =
+    s = (by: item(1))
+    largest := matrix_norm_max(m)
+    small := least_scaled(item: item)
+    big := item(1) / small
+    if largest > item(0) and largest < small then
+        s.by = small / largest
+    elsif largest > big then
+        s.by = big / largest
+    end if
+    if s.by <> item(1) then
+        scale_matrix(m, s.by)
+    end if
+end scale_into_range
+
+--- How many elements of scratch `dense.solve_least_squares` is fastest
+--- with for a matrix of `rows` by `columns` and `right_sides` right-hand
+--- sides.
+public least_squares_scratch: (rows: usize, columns: usize, right_sides: usize)
+                              -> (length: usize) =
+    order := greatest_of(rows, columns)
+    length = greatest_of(qr_scratch(order, least_of(rows, columns)),
+                         multiply_q_scratch(order, right_sides))
+end least_squares_scratch
+
+--- Solve `A·X = B` in the least-squares sense for `A`, `factors`, of
+--- `m` by `n` and full rank, LAPACK's gels.  When `m ≥ n`, `X`
+--- minimizes `‖A·X - B‖` column by column; when `m < n`, `X` is the
+--- solution of least norm.  `into` has `max(m, n)` rows: `B` in its
+--- first `m` on entry, `X` in its first `n` on return, and for `m > n`
+--- its rows from `n` on hold `Qᵀ·B`'s, whose column norms are the
+--- residuals' norms.  `factors` is overwritten with the QR
+--- factorization of `A`, as `dense.factor_qr` stores it, when `m ≥ n`,
+--- and of `Aᵀ`, `A`'s LQ factorization, when `m < n`, with their `τ` in
+--- `scales`, `min(m, n)` long.  `A` is scaled first when its largest
+--- magnitude is near overflow or underflow, and `B` likewise, and then
+--- the factors are those of the scaled `A`.  The problem with `Aᵀ` is
+--- this with `dense.transposed(a)`.  `scratch` is as `dense.factor_qr`
+--- uses it, `dense.least_squares_scratch` long for the fastest solve.
+--- Fails with `dense.singular` when `R` has an exact zero on its
+--- diagonal, `into` then holding `Qᵀ·B` or `B`, scaled as they were,
+--- and `factors` the factorization: `A` is not of full rank, and
+--- `dense.solve_least_squares_rank` solves it.  Stops the program when
+--- `into` has not `max(m, n)` rows or `scales` is not `min(m, n)` long.
+public solve_least_squares: (item: type is math.floating, into: matrix(item),
+                             factors: matrix(item), scales: vector(item),
+                             scratch: []mut item, caller where: site)
+                            -> none ! singular =
+    m := factors.rows
+    n := factors.columns
+    k := least_of(m, n)
+    require(into.rows == greatest_of(m, n) and scales.length == k, where: where)
+    zero: item = item(0)
+    nrhs := into.columns
+    if k == 0 then
+        fill_matrix(into, zero)
+        return
+    end if
+    a_scaling := scale_into_range(factors)
+    if matrix_norm_max(factors) == zero then
+        fill_matrix(into, zero)
+        fill(scales, zero)
+        return
+    end if
+    b := block(into, 0, 0, m, nrhs)
+    b_scaling := scale_into_range(b)
+    if m >= n then
+        factor_qr(factors, scales, scratch)
+        multiply_q_transposed(b, left, factors, scales, scratch)
+        r := block(factors, 0, 0, n, n)
+        for i in 0..<n do
+            fail singular when r.values[i * r.row_step + i * r.column_step] == zero
+        end for
+        solve_triangular(block(into, 0, 0, n, nrhs), left, item(1), r, upper, stored)
+    else
+        --  Aᵀ = Q·R, so A·x = Rᵀ·(Qᵀ·x): the least-norm x is Q·(R⁻ᵀ·b; 0).
+        t := transposed(factors)
+        factor_qr(t, scales, scratch)
+        r := block(t, 0, 0, m, m)
+        for i in 0..<m do
+            fail singular when r.values[i * r.row_step + i * r.column_step] == zero
+        end for
+        solve_triangular(block(into, 0, 0, m, nrhs), left, item(1),
+                         transposed(r), lower, stored)
+        fill_matrix(block(into, m, 0, n - m, nrhs), zero)
+        multiply_q(into, left, t, scales, scratch)
+    end if
+    --  Undo the scalings: X scales as B over A, the residuals as B.
+    restore := a_scaling.by / b_scaling.by
+    if restore <> item(1) then
+        scale_matrix(block(into, 0, 0, n, nrhs), restore)
+    end if
+    if m > n and b_scaling.by <> item(1) then
+        scale_matrix(block(into, n, 0, m - n, nrhs), item(1) / b_scaling.by)
+    end if
+end solve_least_squares
+
+--  One step of incremental condition estimation: given an estimate
+--  `estimate` of an extreme singular value of the upper triangular `R`,
+--  with `x` of unit norm such that `‖xᵀ·R‖ = estimate`, and the column
+--  `(w, γ)` that extends `R` by one, the new estimate and the `(s, c)`
+--  of unit norm that extend `x` to `(s·x, c)`.  With `α = xᵀ·w`,
+--  `‖(s·x, c)ᵀ·R'‖²` is the quadratic form of
+--  `[estimate² + α², α·γ; α·γ, γ²]`, so the new estimates are the
+--  square roots of its eigenvalues and `(s, c)` their eigenvectors:
+--  Bischof's method, computed here from the 2-by-2 symmetric
+--  eigenproblem scaled to its largest entry, the smaller eigenvalue as
+--  the determinant `estimate²·γ²` over the larger so that it suffers no
+--  cancellation, and its eigenvector orthogonal to the larger's.
+extreme_estimate: type (item: type is math.floating) = struct
+    value: item
+    s: item
+    c: item
+end extreme_estimate
+
+estimate_extreme: (item: type is math.floating, largest: bool, estimate: item,
+                   alpha: item, gamma: item) -> (e: extreme_estimate(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    half: item = item(0.5)
+    scale_by := math.max(math.abs(estimate), math.max(math.abs(alpha), math.abs(gamma)))
+    if scale_by == zero then
+        e = (value: zero, s: one, c: zero)
+        return
+    end if
+    se := estimate / scale_by
+    sa := alpha / scale_by
+    sg := gamma / scale_by
+    p := se * se + sa * sa
+    q := sg * sg
+    off := sa * sg
+    h := half * (p - q)
+    radius := math.hypot(h, off)
+    larger := half * (p + q) + radius
+    --  The larger eigenvalue's eigenvector, from whichever row of
+    --  `M - λ·I` loses nothing to cancellation.
+    mut u := one
+    mut w := zero
+    if h >= zero then
+        u = h + radius
+        w = off
+    else
+        u = off
+        w = radius - h
+    end if
+    length := math.hypot(u, w)
+    if length == zero then
+        u = one
+        w = zero
+    else
+        u = u / length
+        w = w / length
+    end if
+    if largest then
+        e = (value: math.sqrt(larger) * scale_by, s: u, c: w)
+    else
+        mut smaller := zero
+        if larger > zero then
+            smaller = math.abs(se * sg) / math.sqrt(larger)
+        end if
+        e = (value: smaller * scale_by, s: -w, c: u)
+    end if
+end estimate_extreme
+
+--- How many elements of scratch `dense.solve_least_squares_rank` is
+--- fastest with for a matrix of `rows` by `columns` and `right_sides`
+--- right-hand sides; it needs at least `min(rows, columns) +
+--- 2·columns`.
+public least_squares_rank_scratch: (rows: usize, columns: usize,
+                                    right_sides: usize) -> (length: usize) =
+    k := least_of(rows, columns)
+    length = k + greatest_of(qr_pivoted_scratch(rows, columns),
+                             multiply_q_scratch(rows, right_sides))
+end least_squares_rank_scratch
+
+--- The minimum-norm solution of `min ‖A·X - B‖` for `A`, `factors`, of
+--- `m` by `n` and any rank, LAPACK's gelsy, returning the rank it
+--- found.  `A·P = Q·R` is factored with column pivoting; the rank `r` is
+--- the largest for which the leading `r` by `r` block of `R` has an
+--- estimated condition number, by incremental condition estimation,
+--- below `1/threshold`; `R`'s first `r` rows are reduced from the right
+--- to `[T 0]·Z`; and `X = P·Zᵀ·(T⁻¹·(Qᵀ·B)₁; 0)`.  `into` has `max(m,
+--- n)` rows: `B` in its first `m` on entry, `X` in its first `n` on
+--- return.  `factors` holds on return `T` in its leading `r` by `r`
+--- block, `Z`'s reflectors in its first `r` rows after column `r`, and
+--- `Q`'s below the diagonal; `scales`, `min(m, n)` long, holds `Q`'s
+--- `τ`, and `permutation`, `n` long, `P`, as `dense.factor_qr_pivoted`
+--- writes it.  `A` and `B` are scaled first when their largest
+--- magnitudes are near overflow or underflow.  `scratch` needs at least
+--- `min(m, n) + 2·n` elements, where `Z`'s `τ` and the columns' norms
+--- go; `dense.least_squares_rank_scratch` gives the fastest length.  A
+--- zero `A` has rank 0 and `X` zero.  Stops the program when `into` has
+--- not `max(m, n)` rows, `scales` or `permutation` has not its length,
+--- or `scratch` is too short.
+public solve_least_squares_rank: (item: type is math.floating, into: matrix(item),
+                                  factors: matrix(item), threshold: item,
+                                  permutation: []mut usize, scales: vector(item),
+                                  scratch: []mut item, caller where: site)
+                                 -> (rank: usize) =
+    m := factors.rows
+    n := factors.columns
+    k := least_of(m, n)
+    require(into.rows == greatest_of(m, n) and scales.length == k
+            and lenof permutation == n and lenof scratch >= k + 2 * n,
+            where: where)
+    zero: item = item(0)
+    one: item = item(1)
+    nrhs := into.columns
+    rank = 0
+    for j in 0..<n do
+        permutation[j] = j
+    end for
+    a_scaling := scale_into_range(factors)
+    if k == 0 or matrix_norm_max(factors) == zero then
+        fill_matrix(into, zero)
+        fill(scales, zero)
+        return
+    end if
+    b := block(into, 0, 0, m, nrhs)
+    b_scaling := scale_into_range(b)
+    z_scales := vector_over(scratch[0..<k])
+    work := scratch[k..<lenof scratch]
+    factor_qr_pivoted(factors, scales, permutation, work)
+    first := math.abs(factors.values[0])
+    if first == zero then
+        fill_matrix(into, zero)
+        return
+    end if
+    --  The rank, a column at a time while the estimated condition of
+    --  R's leading block stays below 1/threshold.
+    x_min := vector_over(work[0..<k])
+    x_max := vector_over(work[k..<2 * k])
+    x_min.values[0] = one
+    x_max.values[0] = one
+    mut smallest := first
+    mut largest := first
+    rank = 1
+    mut growing := true
+    while growing and rank < k do
+        w := segment(column(factors, rank), 0, rank)
+        gamma := factors.values[rank * factors.row_step + rank * factors.column_step]
+        low := estimate_extreme(false, smallest,
+                                dot(segment(x_min, 0, rank), w), gamma)
+        high := estimate_extreme(true, largest,
+                                 dot(segment(x_max, 0, rank), w), gamma)
+        if high.value * threshold <= low.value then
+            scale(segment(x_min, 0, rank), low.s)
+            scale(segment(x_max, 0, rank), high.s)
+            x_min.values[rank] = low.c
+            x_max.values[rank] = high.c
+            smallest = low.value
+            largest = high.value
+            inc rank
+        else
+            growing = false
+        end if
+    end while
+    multiply_q_transposed(b, left, factors, scales, work)
+    leading := block(factors, 0, 0, rank, n)
+    rank_scales := segment(z_scales, 0, rank)
+    if rank < n then
+        factor_complete_orthogonal(leading, rank_scales)
+    end if
+    solve_triangular(block(into, 0, 0, rank, nrhs), left, one,
+                     block(factors, 0, 0, rank, rank), upper, stored)
+    fill_matrix(block(into, rank, 0, into.rows - rank, nrhs), zero)
+    x := block(into, 0, 0, n, nrhs)
+    if rank < n then
+        multiply_z_transposed(x, left, leading, rank_scales)
+    end if
+    --  X = P·Y: row i of Y is row permutation[i] of X.
+    moved := vector_over(work[0..<n])
+    for j in 0..<nrhs do
+        c := column(x, j)
+        for i in 0..<n do
+            moved.values[permutation[i]] = c.values[i * c.step]
+        end for
+        copy(c, moved)
+    end for
+    restore := a_scaling.by / b_scaling.by
+    if restore <> one then
+        scale_matrix(x, restore)
+    end if
+    if a_scaling.by <> one then
+        --  T back to A's own scale.
+        t := block(factors, 0, 0, rank, rank)
+        for j in 0..<rank do
+            scale(segment(column(t, j), 0, j + 1), one / a_scaling.by)
+        end for
+    end if
+end solve_least_squares_rank

@@ -1,0 +1,7 @@
+# Who may be named in a commit; scripts/commit_identity.py reads this and
+# the gate's documents job runs it over the whole history.
+#   maintainer ADDRESS   the only committer and tagger, and the usual author
+#   outside ADDRESS      a contributor whose commit the maintainer applied:
+#                        allowed as author and in a Co-Authored-By
+maintainer jan@sinnfrei.xyz
+outside github@daniilmira.com

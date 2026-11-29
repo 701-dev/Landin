@@ -1,6 +1,6 @@
 # R19.20's reading: how far the checker folds
 
-*Read by R19.20 on 2026-11-21 over `0649b1fc6`, read-only, for R19.90, the
+*Read by R19.20 on 2026-11-21 over `71cf5dc57`, read-only, for R19.90, the
 fold D1664 records. It confirms R19.10's sampled reading,
 [`value-model-reading.md`](value-model-reading.md), against every citation
 of D24 to D109 in `compiler/ada/src` and against the text of all 86
