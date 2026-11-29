@@ -4748,11 +4748,16 @@ their time. Since a push's gate changes, SR-2236 is taken too (the
 register sweep of 2026-11-28b): a new measured workload's figures,
 unrecorded off `main` and refused by `main`'s gate, cost a second push
 and complete gate; the item records them from the run it promotes on,
-or `docs/measurement.md` states the cost and its route.
+or `docs/measurement.md` states the cost and its route. Recording from
+a run takes SR-2361 too (the register sweep of 2026-11-29b, batch 6
+having recorded its gate's figures): the comparison and the record step
+name each moved key's direction, percent and the member whose change
+moved it, and a rise past a stated bound is recorded only with its key
+and reason in the commit.
 Placed here so that no phase gate waits for it; it depends on R22.36
 alone.
 
-Exit evidence: SR-2032 settled either way; SR-2236's completion; controls that a selected
+Exit evidence: SR-2032 settled either way; SR-2236's and SR-2361's completions; controls that a selected
 pass is enough for a branch and for main's push, and that a phase-gate claim refuses a commit no
 complete gate covered; the search command's tests; the first
 scheduled complete gate; a week of landings on the selected gate with
