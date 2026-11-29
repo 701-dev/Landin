@@ -3702,7 +3702,7 @@ cancellation race and `SR-1940`'s stack-switch step, and boards run
 
 ### R22.16 — Linear systems and least squares
 
-Status: planned
+Status: active
 Depends on: R22.15
 
 The factorizations and what they solve: LU with partial pivoting,
