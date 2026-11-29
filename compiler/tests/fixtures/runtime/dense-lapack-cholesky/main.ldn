@@ -1,0 +1,416 @@
+--  LAPACK's test of the Cholesky factorization of symmetric positive
+--  definite matrices, TESTING/LIN/dchkpo.f of Reference-LAPACK v3.12.1,
+--  translated for core/dense, with the parameters of its dtest.in: N in
+--  0 1 2 3 5 10 50, NRHS in 1 2 15, NB in 1 3 3 3 20, the nine matrix
+--  kinds of the path DPO, and the threshold 20.  The NOTICE beside
+--  this file carries LAPACK's licence.
+--
+--  For each order, kind and triangle, compiler/tests/lapack/generate
+--  draws dlatms's matrix from the seed (1988, 1989, 1990, 1991) as
+--  dchkpo does; kinds 3 to 5 then have a row and column zeroed, which
+--  the factorization must report.  The tests, as dchkpo numbers them:
+--      1  DPOT01, the factors' product against A
+--      2  DPOT03, A times the inverse against the identity
+--      3  DPOT02, the residual of the solutions
+--      4  DGET04, the solutions against the exact ones
+--      8  DGET06, the condition estimate against the inverse's
+--  The routines map to core/dense as
+--      DPOTRF  dense.factor_cholesky
+--      DPOTRI  dense.invert_cholesky
+--      DPOTRS  dense.solve_cholesky
+--      DPOCON  dense.condition_cholesky
+--  and the reference products to dense.multiply_symmetric and
+--  dense.add_symmetric_outer.  Every case is checked at f64 with
+--  dlamch('E') of 2^-53 and at f32 with slamch's 2^-24, each with its
+--  own draw from the seed, and runs twice: on the matrix laid out by
+--  columns, as dchkpo lays it out, and on the same matrix laid out by
+--  rows, the right-hand sides drawn once for both.
+--
+--  Where this departs from dchkpo:
+--  1. NB sets the scratch: NB 1 gives none, so the factorization and
+--     the inverse are unblocked, and NB 3 or 20 the scratch of blocks
+--     of that width.  A sixth value, the scratch dense.cholesky_scratch
+--     asks for, runs core/dense's own blocks of 48, which N 50 crosses.
+--  2. DPOTRF's INFO: core/dense fails with `not_positive_definite` and
+--     leaves the pivot that was not positive on the diagonal, so the
+--     INFO checked is the first diagonal element of the factor that is
+--     not positive.  Kinds 3 to 5 must fail there, the rest not fail.
+--  3. DPOT01 reconstructs both triangles by its lower branch, on the
+--     lower view: the upper triangle's factor `U` is the transposed
+--     view's `L`.
+--  4. Tests 5 to 7 (DPORFS and DPOT05) are left out: core/dense has no
+--     iterative refinement.  No error exits (DERRPO): a misused routine
+--     stops the program.
+--
+--  The exit code is 42 when every check holds.  Otherwise it is 10 + t
+--  at f64, or 50 + t at f32, where t is the test whose ratio was not
+--  under 20, or 9 for an INFO other than dchkpo expects.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+nmax: usize = 50
+orders: [7]usize = [0, 1, 2, 3, 5, 10, 50]
+right_hand_sides: [3]usize = [1, 2, 15]
+--  NB: dtest.in's five, and 0 for the scratch core/dense asks for.
+block_sizes: [6]usize = [1, 3, 3, 3, 20, 0]
+kinds: i32 = 9
+threshold: f64 = 20.0
+
+--  The arrays dchkpo's driver passes, at one width.
+buffers: type (item: type is math.floating) = struct
+    a: []mut item
+    factored: []mut item
+    inverse: []mut item
+    generated: []mut item
+    b: []mut item
+    x: []mut item
+    exact: []mut item
+    work: []mut item
+    values: []mut item
+    scratch: []mut item
+end buffers
+
+mut wide_a: [2500]f64 = zeroed
+mut wide_factored: [2500]f64 = zeroed
+mut wide_inverse: [2500]f64 = zeroed
+mut wide_generated: [2500]f64 = zeroed
+mut wide_b: [750]f64 = zeroed
+mut wide_x: [750]f64 = zeroed
+mut wide_exact: [750]f64 = zeroed
+mut wide_work: [2500]f64 = zeroed
+mut wide_values: [150]f64 = zeroed
+mut wide_scratch: [7200]f64 = zeroed
+mut narrow_a: [2500]f32 = zeroed
+mut narrow_factored: [2500]f32 = zeroed
+mut narrow_inverse: [2500]f32 = zeroed
+mut narrow_generated: [2500]f32 = zeroed
+mut narrow_b: [750]f32 = zeroed
+mut narrow_x: [750]f32 = zeroed
+mut narrow_exact: [750]f32 = zeroed
+mut narrow_work: [2500]f32 = zeroed
+mut narrow_values: [150]f32 = zeroed
+mut narrow_scratch: [7200]f32 = zeroed
+
+--  An n by m view of `values`, laid out by columns or by rows.
+view: (item: type is math.floating, values: []mut item, rows: usize,
+       columns: usize, by_rows: bool) -> (m: dense.matrix(item) from values) =
+    if by_rows then
+        m = dense.rows_over(values[0..<rows * columns], rows, columns)
+    else
+        m = dense.columns_over(values[0..<rows * columns], rows, columns)
+    end if
+end view
+
+--  The triangle `part` of `m` as the lower triangle of a view.
+lower_of: (item: type is math.floating, m: dense.matrix(item), part: dense.triangle)
+          -> (l: dense.matrix(item) from m) =
+    l = if part == dense.lower then m else dense.transposed(m) end if
+end lower_of
+
+--  dlacpy UPLO: the triangle `part` of `source_matrix` into `into`.
+copy_triangle: (item: type is math.floating, into: dense.matrix(item),
+                source_matrix: dense.matrix(item), part: dense.triangle) -> none =
+    to := lower_of(into, part)
+    source := lower_of(source_matrix, part)
+    for j in 0..<to.columns do
+        for i in j..<to.rows do
+            dense.set_element(to, i, j, dense.element(source, i, j))
+        end for
+    end for
+end copy_triangle
+
+--  dlansy('1'): the 1-norm of the symmetric matrix `a`'s triangle
+--  `part` holds, reading only that triangle: the greatest sum of a
+--  column's magnitudes, its elements on and below the diagonal of the
+--  lower view and those of its row left of the diagonal.  A NaN makes
+--  it NaN.
+norm_one: (item: type is math.floating, a: dense.matrix(item), part: dense.triangle)
+          -> (value: item) =
+    l := lower_of(a, part)
+    n := l.rows
+    value = item(0)
+    for j in 0..<n do
+        mut total := item(0)
+        for i in 0..<j do
+            total = total + math.abs(dense.element(l, j, i))
+        end for
+        for i in j..<n do
+            total = total + math.abs(dense.element(l, i, j))
+        end for
+        if value < total or math.is_nan(total) then
+            value = total
+        end if
+    end for
+end norm_one
+
+--  DPOT01: ‖L·Lᵀ - A‖₁ / (n·‖A‖₁·eps), with L in `factored`'s triangle
+--  `part`, which it overwrites.
+residual_of_factors: (item: type is math.floating, a: dense.matrix(item),
+                      factored: dense.matrix(item), part: dense.triangle)
+                     -> (resid: item) =
+    n := a.rows
+    eps := generate.epsilon(item: item)
+    resid = item(0)
+    if n == 0 then
+        return
+    end if
+    anorm := norm_one(a, part)
+    if anorm <= item(0) then
+        resid = item(1) / eps
+        return
+    end if
+    l := lower_of(factored, part)
+    mut k := n
+    while k > 0 do
+        k -= 1
+        rest := n - k - 1
+        if rest > 0 then
+            dense.add_symmetric_outer(dense.block(l, k + 1, k + 1, rest, rest), dense.lower,
+                                      item(1), dense.segment(dense.column(l, k), k + 1, rest))
+        end if
+        t := dense.element(l, k, k)
+        dense.scale(dense.segment(dense.column(l, k), k, n - k), t)
+    end while
+    al := lower_of(a, part)
+    for j in 0..<n do
+        for i in j..<n do
+            dense.set_element(l, i, j, dense.element(l, i, j) - dense.element(al, i, j))
+        end for
+    end for
+    resid = norm_one(factored, part)
+    resid = ((resid / item(n)) / anorm) / eps
+end residual_of_factors
+
+--  DPOT03: ‖I - A·A⁻¹‖₁·rcond / (n·eps), with rcond, the reciprocal of
+--  the condition number, from the two norms; A⁻¹ in `inverse`'s
+--  triangle `part`, which it fills out to the whole matrix.
+residual_of_inverse: (item: type is math.floating, a: dense.matrix(item),
+                      inverse: dense.matrix(item), part: dense.triangle,
+                      work: dense.matrix(item))
+                     -> (resid: item, rcond: item) =
+    n := a.rows
+    eps := generate.epsilon(item: item)
+    resid = item(0)
+    rcond = item(1)
+    if n == 0 then
+        return
+    end if
+    anorm := norm_one(a, part)
+    ainvnm := norm_one(inverse, part)
+    if anorm <= item(0) or ainvnm <= item(0) then
+        rcond = item(0)
+        resid = item(1) / eps
+        return
+    end if
+    rcond = (item(1) / anorm) / ainvnm
+    l := lower_of(inverse, part)
+    for j in 0..<n do
+        for i in j + 1..<n do
+            dense.set_element(l, j, i, dense.element(l, i, j))
+        end for
+    end for
+    dense.multiply_symmetric(work, dense.left, item(-1), a, part, inverse, item(0))
+    for i in 0..<n do
+        dense.set_element(work, i, i, dense.element(work, i, i) + item(1))
+    end for
+    resid = generate.general_norm(work, generate.one_norm)
+    resid = ((resid * rcond) / eps) / item(n)
+end residual_of_inverse
+
+--  DPOT02: the largest over the columns of ‖B - A·X‖₁ / (‖A‖₁·‖X‖₁·eps),
+--  `b` overwritten by the residual.
+residual_of_solutions: (item: type is math.floating, a: dense.matrix(item),
+                        part: dense.triangle, x: dense.matrix(item),
+                        b: dense.matrix(item)) -> (resid: item) =
+    n := a.rows
+    eps := generate.epsilon(item: item)
+    resid = item(0)
+    if n == 0 or x.columns == 0 then
+        return
+    end if
+    anorm := norm_one(a, part)
+    if anorm <= item(0) then
+        resid = item(1) / eps
+        return
+    end if
+    dense.multiply_symmetric(b, dense.left, item(-1), a, part, x, item(1))
+    for j in 0..<x.columns do
+        bnorm := dense.sum_magnitudes(dense.column(b, j))
+        xnorm := dense.sum_magnitudes(dense.column(x, j))
+        if xnorm <= item(0) then
+            resid = item(1) / eps
+        else
+            resid = math.max(resid, ((bnorm / anorm) / xnorm) / eps)
+        end if
+    end for
+end residual_of_solutions
+
+--  dlarhs for the path DPO: `nrhs` exact solutions drawn by dlarnv's
+--  uniform on (-1, 1), a column at a time, into `exact`, laid out by
+--  columns, and B = A·X.
+draw_solutions: (item: type is math.floating, inout s: generate.seed,
+                 a: dense.matrix(item), part: dense.triangle,
+                 exact_values: []mut item, b: dense.matrix(item))
+                -> (exact: dense.matrix(item) from exact_values) =
+    n := a.rows
+    nrhs := b.columns
+    exact = dense.columns_over(exact_values[0..<n * nrhs], n, nrhs)
+    for j in 0..<nrhs do
+        generate.random_vector(generate.symmetric_uniform, s, exact_values[j * n..<j * n + n])
+    end for
+    dense.multiply_symmetric(b, dense.left, item(1), a, part, exact, item(0))
+end draw_solutions
+
+--  Zero row and column `zero` of the triangle `part` of the matrix by
+--  columns in `values`, as dchkpo does for kinds 3 to 5.
+zero_row_and_column: (item: type is math.floating, values: []mut item,
+                      n: usize, zero: usize, part: dense.triangle) -> none =
+    a := dense.columns_over(values[0..<n * n], n, n)
+    l := lower_of(a, part)
+    for j in 0..<n do
+        if j <= zero then
+            dense.set_element(l, zero, j, item(0))
+        else
+            dense.set_element(l, j, zero, item(0))
+        end if
+    end for
+end zero_row_and_column
+
+--  The tests of one matrix, laid out by rows or by columns: the
+--  generated matrix in `w.generated` by columns.  Returns the first
+--  failing test, or 0.
+run_layout: (item: type is math.floating, w: buffers(item), n: usize,
+             part: dense.triangle, zero: usize, by_rows: bool,
+             inout s: generate.seed) -> (failed: i32) =
+    failed = 0
+    limit := item(threshold)
+    generated := dense.columns_over(w.generated[0..<n * n], n, n)
+    a := view(w.a, n, n, by_rows)
+    dense.copy_matrix(a, generated)
+    factored := view(w.factored, n, n, by_rows)
+    mut rcondc := item(0)
+    for nb_index in 0..<usize(6) do
+        nb := block_sizes[nb_index]
+        room: usize = if nb == 0 then dense.cholesky_scratch(n)
+                      elsif nb == 1 then 0
+                      else nb * nb + dense.product_scratch(n, nb, nb) end if
+        dense.fill_matrix(factored, item(0))
+        copy_triangle(factored, a, part)
+        mut refused := false
+        dense.factor_cholesky(factored, part, w.scratch[0..<room]) else (problem)
+            _ = problem
+            refused = true
+        end
+        --  The INFO dchkpo expects: the zeroed column, or 0.
+        mut info: usize = 0
+        if refused then
+            info = n + 1
+            for i in 0..<n do
+                if info > n and not (dense.element(factored, i, i) > item(0)) then
+                    info = i + 1
+                end if
+            end for
+        end if
+        failed = 9
+        return when info <> zero
+        failed = 0
+        if refused then
+            continue
+        end if
+        inverse := view(w.inverse, n, n, by_rows)
+        dense.copy_matrix(inverse, factored)
+        failed = 1
+        return when not (residual_of_factors(a, inverse, part) < limit)
+        dense.copy_matrix(inverse, factored)
+        dense.invert_cholesky(inverse, part, w.scratch[0..<room]) else (problem)
+            _ = problem
+            failed = 9
+            return
+        end
+        work := view(w.work, n, n, by_rows)
+        (resid: inverse_resid, rcond: rcond_of_inverse) := residual_of_inverse(a, inverse, part, work)
+        rcondc = rcond_of_inverse
+        failed = 2
+        return when not (inverse_resid < limit)
+        failed = 0
+        if nb_index == 0 then
+            for r in 0..<usize(3) do
+                nrhs := right_hand_sides[r]
+                b := view(w.b, n, nrhs, by_rows)
+                exact := draw_solutions(s, a, part, w.exact, b)
+                x := view(w.x, n, nrhs, by_rows)
+                dense.copy_matrix(x, b)
+                dense.solve_cholesky(x, factored, part)
+                failed = 3
+                return when not (residual_of_solutions(a, part, x, b) < limit)
+                failed = 4
+                return when not (generate.solution_error(x, exact, rcondc) < limit)
+            end for
+            anorm := norm_one(a, part)
+            rcond := dense.condition_cholesky(factored, part, anorm, w.scratch[0..<3 * n])
+            failed = 8
+            return when not (generate.condition_ratio(rcond, rcondc) < limit)
+            failed = 0
+        end if
+    end for
+end run_layout
+
+--  dchkpo at one width: every order, kind and triangle.
+check: (item: type is math.floating, w: buffers(item)) -> (failed: i32) =
+    failed = 0
+    mut s := generate.seed_of(1988, 1989, 1990, 1991)
+    for order_index in 0..<usize(7) do
+        n := orders[order_index]
+        lda: usize = if n > 0 then n else 1 end if
+        last: i32 = if n == 0 then 1 else kinds end if
+        for imat in 1..last do
+            zeroed_kind := imat >= 3 and imat <= 5
+            if zeroed_kind and i32(n) < imat - 2 then
+                continue
+            end if
+            for p in 0..<2 do
+                part: dense.triangle = if p == 0 then dense.upper else dense.lower end if
+                k := generate.matrix_kind(item: item, p: generate.po, imat: imat, m: n, n: n)
+                pack: generate.packing = if part == dense.upper then generate.upper_triangle
+                                         else generate.lower_triangle end if
+                generate.test_matrix(n, n, k.which, s, k.sym, w.values, k.mode, k.cond,
+                                     k.largest, k.kl, k.ku, pack, w.generated, lda, w.work)
+                mut zero: usize = 0
+                if zeroed_kind then
+                    zero = if imat == 3 then 1 elsif imat == 4 then n else n / 2 + 1 end if
+                    zero_row_and_column(w.generated, n, zero - 1, part)
+                end if
+                --  Both layouts draw the same solutions, and leave the
+                --  seed as dchkpo's one does.
+                start := s
+                failed = run_layout(w, n, part, zero, false, s)
+                return when failed <> 0
+                after := s
+                s = start
+                failed = run_layout(w, n, part, zero, true, s)
+                return when failed <> 0
+                s = after
+            end for
+        end for
+    end for
+end check
+
+public main: () -> (code: i32) =
+    wide: buffers(f64) = (a: wide_a[0..<2500], factored: wide_factored[0..<2500],
+                          inverse: wide_inverse[0..<2500], generated: wide_generated[0..<2500],
+                          b: wide_b[0..<750], x: wide_x[0..<750], exact: wide_exact[0..<750],
+                          work: wide_work[0..<2500], values: wide_values[0..<150],
+                          scratch: wide_scratch[0..<7200])
+    code = 10 + check(wide)
+    return when code <> 10
+    narrow: buffers(f32) = (a: narrow_a[0..<2500], factored: narrow_factored[0..<2500],
+                            inverse: narrow_inverse[0..<2500],
+                            generated: narrow_generated[0..<2500], b: narrow_b[0..<750],
+                            x: narrow_x[0..<750], exact: narrow_exact[0..<750],
+                            work: narrow_work[0..<2500], values: narrow_values[0..<150],
+                            scratch: narrow_scratch[0..<7200])
+    code = 50 + check(narrow)
+    return when code <> 50
+    code = 42
+end main
