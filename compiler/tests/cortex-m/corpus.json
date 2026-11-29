@@ -2847,7 +2847,9 @@
       "reason": "At every profile the image holding dblat3's generator, reference computation and checks of six routines at f64, with libgcc's soft double, is past the 32 KiB profile: 48,492 bytes of flash at size/auto, over by 15,724. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every sixth case; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-generator": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding LAPACK's test-matrix generator at both widths, the expected values LAPACK computes for it and the checks, with libgcc's soft double, is past the 32 KiB profile: 171,064 bytes of flash at size/auto, over by 138,296. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/dense-views-and-norms": {
       "mode": "execute",
