@@ -130,6 +130,21 @@
    "name": "mandelbrot",
    "fixture": "runtime/firmware-mandelbrot",
    "checksum": "checksum"
+  },
+  {
+   "name": "fractional-q15",
+   "fixture": "runtime/firmware-fractional-q15",
+   "checksum": "checksum"
+  },
+  {
+   "name": "fractional-q31",
+   "fixture": "runtime/firmware-fractional-q31",
+   "checksum": "checksum"
+  },
+  {
+   "name": "fractional-f32",
+   "fixture": "runtime/firmware-fractional-f32",
+   "checksum": "checksum"
   }
  ]
 }

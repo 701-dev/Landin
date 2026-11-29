@@ -3395,6 +3395,15 @@
     "runtime/firmware-fannkuch-redux": {
       "mode": "execute"
     },
+    "runtime/firmware-fractional-f32": {
+      "mode": "execute"
+    },
+    "runtime/firmware-fractional-q15": {
+      "mode": "execute"
+    },
+    "runtime/firmware-fractional-q31": {
+      "mode": "execute"
+    },
     "runtime/firmware-mandelbrot": {
       "mode": "execute"
     },
@@ -3550,6 +3559,67 @@
     },
     "runtime/for-value-block-statements": {
       "mode": "execute"
+    },
+    "runtime/fractional-arithmetic": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34800 of this lane's 32 KiB, over by 2032."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34272 of this lane's 32 KiB, over by 1504."
+        }
+      }
+    },
+    "runtime/fractional-conversions": {
+      "mode": "execute"
+    },
+    "runtime/fractional-exponential": {
+      "mode": "execute"
+    },
+    "runtime/fractional-roots": {
+      "mode": "execute"
+    },
+    "runtime/fractional-signal-q15": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 36784 of this lane's 32 KiB, over by 4016."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 36528 of this lane's 32 KiB, over by 3760."
+        }
+      }
+    },
+    "runtime/fractional-signal-q31": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 37952 of this lane's 32 KiB, over by 5184."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 37696 of this lane's 32 KiB, over by 4928."
+        }
+      }
+    },
+    "runtime/fractional-trigonometric": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 45032 of this lane's 32 KiB, over by 12264; at size/auto RV32's needs FLASH 33704 of this lane's 32 KiB, over by 936; at size/off RV32's needs FLASH 33704 of this lane's 32 KiB, over by 936."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 44232 of this lane's 32 KiB, over by 11464; at size/auto RV32's needs FLASH 32904 of this lane's 32 KiB, over by 136; at size/off RV32's needs FLASH 32904 of this lane's 32 KiB, over by 136."
+        }
+      }
     },
     "runtime/function-typed-module-binding-names-a-function": {
       "mode": "execute"
@@ -4025,6 +4095,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-fibre": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-fractional": {
       "mode": "execute"
     },
     "runtime/library-shared-io": {

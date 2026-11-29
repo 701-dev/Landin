@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
 MODULES = tuple('core/'+name for name in
                 ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'cmp', 'complex', 'dense', 'diag', 'encoding', 'failure', 'fault',
-                 'fibre',
+                 'fibre', 'fractional',
                  'io', 'iter', 'line', 'locale', 'map', 'math', 'mem', 'net', 'panic', 'pool', 'random',
                  'regex', 'region', 'sort', 'spill', 'text', 'time', 'tree', 'unicode',
                  'vec', 'zone')) + ('platform/cortex_m',)

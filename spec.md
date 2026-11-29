@@ -48205,6 +48205,76 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `core/complex/complex.ldn`'s opening comment, which says nothing is ported.
 
+### D3375 — `core/fractional` holds Q15 and Q31 as distinct integers, one routine per function over `fractional.format`
+
+**The tour said** nothing about fixed point; the roadmap asks for the Q15 and Q31 formats firmware signal processing uses on targets without a float unit, beside soft float.
+
+**Chosen:** `core/fractional` declares `q15: type = distinct i16` and `q31: type = distinct i32`, the integer n standing for n / 2^15 and n / 2^31, so a value is made with `fractional.q15(16384)` and read with `i16(x)`, comparison comes with the type [0650] and `+` does not. The concept `fractional.format` has each width's routines as entries, and the public routines are generic over it, as D2552 has it for `core/math`: `fractional.multiply(x, y)` serves both widths. The module is `fractional`, Arm's word for these formats, because `fixed` is a keyword [1760]. A conversion from a float names the format, `fractional.from_f64(item: fractional.q31, x: 0.25)`; `widen` and `narrow` move between the two.
+
+**The alternatives:** plain `i16` and `i32`, as CMSIS-DSP's `q15_t` is a typedef, which lets `x + y` trap or compile where a saturating sum was meant and a product of two fractions read as one of integers; a struct of one field, which the distinct type already is in representation without a field name to write; other Qm.n formats, which the item leaves out; and the module named `fixed` or `q`, the first a keyword and the second no word.
+
+**Pinned by** the `fractional-*` runtime fixtures, which call every routine at both widths, and `runtime/library-shared-fractional`.
+
+### D3376 — Every `core/fractional` result is rounded once, a tie upward, and saturated, and no routine traps
+
+**The tour said** that overflow traps [0300]; a fraction whose result leaves -1 to 1 has no trap in the signal processing it serves.
+
+**Chosen:** each routine computes its exact result in a wider integer, rounds it once to the nearest unit, a tie toward +1, and gives the nearest end of the range for a result past it: `multiply` of -1 and -1 is the largest value, `negate` and `abs` of -1 too. A routine whose mathematics has no value still gives one: `divide` by zero gives the end of the range on the dividend's side, and zero for 0/0; the square root of a negative fraction is zero; a conversion from NaN is zero and from an infinity the end of its side. A result past -1 to 1 comes as a `scaled` (D3378), whose undefined cases are written past every defined one: the reciprocal of zero is the largest fraction at 2^17 for q15 and 2^33 for q31, the logarithm of zero or a negative fraction -1 at 2^5 and 2^6. Conversions to floats are exact but for q31's to f32, which IEEE's conversion rounds to nearest, a tie to even.
+
+**The alternatives:** trapping on overflow as the integers do, which would make a filter stop where its output saturates; ties to even, which Arm's rounding multiplies and ITU-T's basic operators do not use and which costs a comparison more; truncation, which CMSIS-DSP's `arm_mult_q15` uses and which biases every product downward; and declared failures for division by zero and the logarithm of a negative fraction, which every call in a filter's inner loop would then have to answer.
+
+**Pinned by** `runtime/fractional-arithmetic`, `runtime/fractional-conversions` and `runtime/fractional-roots`, whose tables hold the ends of each range and are written by `scripts/fractional_oracle.py` from Python's exact rationals.
+
+### D3377 — An angle is a fraction of a half-turn, and a half-turn is written -1
+
+**The tour said** nothing; `core/math`'s trigonometric functions take radians, which no fraction from -1 to 1 can hold a turn of.
+
+**Chosen:** `sin`, `cos` and `tan` take an angle in half-turns, x standing for x times pi, so -1 to 1 is one whole turn and adding two angles' integers with `+%` wraps as the angles do; `atan` and `atan2` give their angle the same way, `atan`'s from -1/4 to 1/4 and `atan2`'s from -1 to 1, where a half-turn either way is -1, the value the format holds, and the angle of (0, 0) is zero. `tan` is saturated: from a quarter-turn on, either way, it is an end of the range, the largest at a quarter-turn and -1 at minus one, where the cosine is zero and the sine's sign says which.
+
+**The alternatives:** CMSIS-DSP's turns, x standing for 2 pi x, whose range from 0 holds a turn but whose signed fractions hold two; radians scaled by 1/pi inside each routine, which is the same unit with a rounding more; and `atan2` giving +1 for a half-turn, which no q15 or q31 holds.
+
+**Pinned by** `runtime/fractional-trigonometric`, against MPFR's `sinpi`, `cospi`, `tanpi`, `atanpi` and `atan2pi`, which compute in half-turns exactly.
+
+### D3378 — A result past -1 to 1 is a fraction and a power of two
+
+**The tour said** nothing; e^x for a fraction x lies between 0.37 and 2.72, the reciprocal of a fraction past 1, and its logarithm down to -21.5.
+
+**Chosen:** `exp`, `log` and `reciprocal` give a `fractional.scaled(item)`: a `fraction` of the format whose magnitude is at least one half, so it keeps the format's whole precision, and a `power`, the value being fraction · 2^power. `shift(fraction, power)` brings it back into the format, saturated. The logarithm's precision is relative: the quotient its series is summed in is divided out to its full width whatever its size, so the logarithm of 1 - 2^-31 keeps 31 bits.
+
+**The alternatives:** CMSIS-DSP's fixed output formats, Q4.11 and Q5.26 for its logarithms, which are other Qm.n formats the item leaves out and lose every bit of a logarithm near zero; a result saturated into -1 to 1, which would make `exp` of every positive fraction past 0.69 the same; and a declared failure past the range, which `exp` would give for half its inputs.
+
+**Pinned by** `runtime/fractional-exponential` and `runtime/fractional-roots`, which hold each result's power and its fraction's bound.
+
+### D3379 — A dot product or a filter sums its products exactly and rounds once, and a filter's state is the caller's
+
+**The tour said** nothing; CMSIS-DSP's `arm_dot_prod_q31` shifts each product by 14 bits before it sums, and its filters keep their state in an instance struct.
+
+**Chosen:** `dot(x, y)` sums every product exactly, a q15 product in an i64 and a q31 product split at bit 31 into an i64 and a u64, which hold 2^31 products and more, and rounds and saturates the sum once. `fir(taps, state, input, output)` gives `output[n]` the sum of `taps[k] · input[n - k]`, each sum exact and rounded once, the inputs before the block read from `state`, the last `lenof taps - 1` of them oldest first, which the call leaves holding the block's last ones; `state` starts as zeros, and `output` has `input`'s length and is other storage. Mismatched lengths stop the program at the caller's call, as `core/dense`'s do.
+
+**The alternatives:** CMSIS's shifted accumulation, which loses bits a 64-bit sum keeps; an instance struct holding the taps and state, which would store a view in a container the caller already owns; the taps reversed in storage, as CMSIS-DSP keeps them, which every caller then reverses; and saturating each partial sum, which makes the result depend on the order of the products.
+
+**Pinned by** `runtime/fractional-signal-q15` and `runtime/fractional-signal-q31`, whose dot products saturate both ways and round a tie, and whose filters run blocks longer and shorter than their state, against Python's exact sums.
+
+### D3380 — The elementary functions sum their series in fractions of 2^32 from 16-bit products; q15 is correctly rounded and q31 within its stated units
+
+**The tour said** nothing; D2553 states `core/math`'s errors and pins them against MPFR.
+
+**Chosen:** `sin`, `cos`, `tan`, `atan`, `atan2`, `exp` and `log` reduce their argument exactly in integers, sum a Taylor or atanh series in unsigned fractions of 2^32 whose products are four 16-bit multiplications each rounded to nearest, and round once to the format; q15 and q31 share the code, a q15 argument widened exactly. Every q15 result of a one-argument function is correctly rounded, which `scripts/fractional_oracle.py measure` checks for every q15 input against MPFR, and `atan2`'s is within 0.501 units over a million random pairs. A q31 result is within the units its doc comment states, the largest of a million random inputs and the ends of the range, rounded up. The square root and the reciprocal are exact integer operations, rounded once. Each routine's error is stated in its doc comment, and the fixtures hold q15 results to their bound and q31 results to the stated bound of MPFR's value, on every target, and q15's to the digest of the host's checked results for every 16th input on firmware and every input elsewhere.
+
+**The alternatives:** series in fractions of 2^60, which made every q31 result correctly rounded but cost 26,000 instructions a sine on Cortex-M0 against soft float's 3,200, since each 64-bit product there is a call; tables with interpolation, as CMSIS-DSP's are, which cost a kilobyte or more of flash each and leave errors near 2^-16; and a separate q15 series in 16-bit fractions, which would not be correctly rounded and would double the code.
+
+**Pinned by** `runtime/fractional-trigonometric` and `runtime/fractional-exponential`, and compiler/tests/fractional/README.md's measurements.
+
+### D3381 — Fixed point's cost is three firmware workloads, q15, q31 and soft-float f32, timed on every board
+
+**The tour said** nothing; the item's exit evidence asks for its cycles against the same routines in soft float on Cortex-M0 on the rig.
+
+**Chosen:** `runtime/firmware-fractional-q15`, `-q31` and `-f32` are firmware workloads of docs/measurement.md's set: each filters 64 samples through a 16-tap FIR, takes their dot product with the output and each sample's square root, exponential and logarithm, the f32 one through `core/math` in software where there is no float unit, and leaves a checksum. The gate's board steps time them on every board as the other workloads, the RP2040's Cortex-M0+ among them, and their figures are baselines like the others'. The trigonometric functions are not in them, since each workload fits 32 KiB at every profile on every firmware target, as the set's others do: the f32 counterpart's `math.sin` links its Payne-Hanek reduction, past the reference's 32 KiB at `none/off`, and `atan2`'s 64-bit integer code takes the RV32 images past it there too, so their cost on Cortex-M0 is the emulator's, in compiler/tests/fractional/README.md.
+
+**The alternatives:** a one-off measurement on the rig recorded in the item, which no later change would be held to; a workload per routine, which would multiply the boards' time by the routines; and the f32 workload without its `none/off` profile, which docs/measurement.md's firmware set does not allow.
+
+**Pinned by** `compiler/tests/measure/workloads.json` and the boards' baselines under compiler/tests/measure/baselines.
+
 ### D2674 — `core/regex` reads Rust's `regex` syntax, less what loses linear time, and fails with four atoms
 
 **The tour said** nothing about regular expressions; the roadmap asks for a freestanding library of linear-time automata compiled when the program runs, and R20 left the allocator and capability shape and how a match position is named to its item.

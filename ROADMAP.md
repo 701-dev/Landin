@@ -3644,7 +3644,7 @@ command.
 
 ### R22.14 — Fixed-point arithmetic
 
-Status: planned
+Status: complete
 Depends on: R22.10
 
 For targets without a float unit, the Q15 and Q31 formats firmware signal
@@ -3658,6 +3658,41 @@ Leaves out: other Qm.n formats and fixed-point matrix factorizations.
 Exit evidence: each operation within its stated error of an exact or
 MPFR reference on every target; its cycles against the same routine in
 soft float recorded on Cortex-M0 on the rig.
+
+Done: `core/fractional` holds Q15 and Q31 as `distinct i16` and
+`distinct i32`, every routine generic over `fractional.format`, named so
+because `fixed` is a keyword (D3375). Every result is rounded once, a tie
+upward, and saturated, and nothing traps (D3376); angles are half-turns,
+a half-turn written -1 (D3377); `exp`, `log` and the reciprocal give a
+fraction and a power of two, the logarithm keeping its relative precision
+near zero (D3378); `dot` and `fir` sum exactly and round once, the
+filter's state the caller's slice (D3379). The elementary functions sum
+their series in 32-bit fractions from 16-bit products (D3380): every q15
+result of a one-argument function is correctly rounded, checked by
+`scripts/fractional_oracle.py measure` against MPFR for every q15 input,
+`atan2`'s within 0.501 units, and q31 results within 1.6 units for `sin`
+and `cos`, 3.4 for `tan`, 1.1 for `atan` and `atan2`, 1 for `exp` and 0.9
+for `log` over a million random inputs; the
+arithmetic, conversions, square root, reciprocal, dot product and filter
+gave the exact result for every input tried. A first version in 60-bit
+fractions was correctly rounded at q31 too but cost 26,000 instructions a
+sine on Cortex-M0 against soft float's 3,200, each 64-bit product there a
+call with a 64-bit division to check it; the 32-bit one costs 832 at
+q15. The seven `fractional-*` fixtures and `library-shared-fractional`
+pin the routines on every target, firmware lanes included, and the
+timing workloads `fractional-q15`, `fractional-q31` and `fractional-f32`
+(D3381) time one block of signal work on every board, the RP2040's
+Cortex-M0+ among them: 0.56 M instructions at q15 and 0.83 M at q31
+against 0.86 M in soft float on the Cortex-M0 reference at `speed/auto`.
+They hold no trigonometric function, so that each fits 32 KiB at every
+profile on every firmware target: `math.sin` and `atan2`'s 64-bit
+integer code took the f32 and the RV32 fixed-point images past it at
+`none`, which the batch's integrator found before the push.
+Their size, instruction and cycle baselines are new keys, recorded from
+the batch's gate and boards. Filed: `SR-2340`, a distinct scalar crossing
+every call as an aggregate under D213, most of a q15 multiply's 229
+instructions; and `SR-1979` met again, an `if` expression inside a
+conversion typed by its literal arm and refused at its typed one.
 
 ### R22.15 — Dense vectors and matrices
 
