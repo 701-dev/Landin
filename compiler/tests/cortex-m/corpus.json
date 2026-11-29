@@ -2849,6 +2849,18 @@
     "runtime/dense-lapack-generator": {
       "mode": "execute"
     },
+    "runtime/dense-lapack-least-squares": {
+      "mode": "execute"
+    },
+    "runtime/dense-lapack-orthogonal": {
+      "mode": "execute"
+    },
+    "runtime/dense-lapack-qr": {
+      "mode": "execute"
+    },
+    "runtime/dense-lapack-qr-pivoted": {
+      "mode": "execute"
+    },
     "runtime/dense-views-and-norms": {
       "mode": "execute",
       "profile_limit": "selected-image",
