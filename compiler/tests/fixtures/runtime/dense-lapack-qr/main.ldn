@@ -89,14 +89,18 @@ end work
 
 size: usize = nmax * (nmax + 1)
 
+greater: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greater
+
 --  The scratch every routine here is fastest with at NMAX, within the
 --  `room` the arrays hold.
 fastest: () -> (length: usize) =
     length = dense.qr_scratch(nmax, nmax)
-    length = math.max(length, dense.form_q_scratch(nmax, nmax))
-    length = math.max(length, dense.multiply_q_scratch(nmax, nmax))
-    length = math.max(length, dense.least_squares_scratch(nmax, nmax, nrhs))
-    length = math.max(length, dense.product_scratch(nmax, nmax, nmax))
+    length = greater(length, dense.form_q_scratch(nmax, nmax))
+    length = greater(length, dense.multiply_q_scratch(nmax, nmax))
+    length = greater(length, dense.least_squares_scratch(nmax, nmax, nrhs))
+    length = greater(length, dense.product_scratch(nmax, nmax, nmax))
 end fastest
 
 mut a_64: [size]f64 = zeroed
@@ -215,7 +219,7 @@ one_case: (item: type is math.floating, w: work(item), inout o: outcome,
     if m >= k then
         mut results: [4]item = zeroed
         orthogonal.product_ratios(m, n, k, af, tau, l, s, w.c, r, results[0..<4])
-        for t in 0..<4 do
+        for t in usize(0)..<4 do
             judge(o, results[t], 3 + i32(t), by_rows)
         end for
         if solve then
@@ -227,7 +231,8 @@ one_case: (item: type is math.floating, w: work(item), inout o: outcome,
             solved := orthogonal.view(w.third, l, m, n)
             dense.copy_matrix(solved, a)
             dense.solve_least_squares(x, solved, dense.vector_over(w.gen[0..<n]),
-                                      r.scratch) else begin
+                                      r.scratch) else (problem)
+                _ = problem
                 o.failure = 7 + (if by_rows then 20 else 0 end if)
                 return
             end

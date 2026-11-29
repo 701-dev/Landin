@@ -67,6 +67,24 @@ public copy_upper: (item: type is math.floating, into: dense.matrix(item),
     end for
 end copy_upper
 
+--  dlansy('1', 'Upper'): the 1-norm of the symmetric matrix whose
+--  upper triangle `a` holds, reading only that triangle.
+upper_symmetric_norm: (item: type is math.floating, a: dense.matrix(item))
+                      -> (value: item) =
+    n := a.rows
+    value = item(0)
+    for i in 0..<n do
+        mut total := item(0)
+        for j in 0..<n do
+            total = total + math.abs(if i <= j then dense.element(a, i, j)
+                                     else dense.element(a, j, i) end if)
+        end for
+        if value < total or math.is_nan(total) then
+            value = total
+        end if
+    end for
+end upper_symmetric_norm
+
 greater: (x: usize, y: usize) -> (result: usize) =
     result = if x > y then x else y end if
 end greater
@@ -125,7 +143,7 @@ public qr_ratios: (item: type is math.floating, a: dense.matrix(item),
     identity := view(r.second, l, m, m)
     generate.set_matrix(identity, zero, one)
     dense.add_symmetric_product(identity, dense.upper, -one, dense.transposed(q), one)
-    p.orthogonal = generate.symmetric_norm(identity, dense.upper, generate.one_norm)
+    p.orthogonal = upper_symmetric_norm(identity)
                    / item(greater(1, m)) / eps
 end qr_ratios
 
@@ -160,7 +178,7 @@ public qr_leading_ratios: (item: type is math.floating, k: usize,
     identity := view(r.second, l, n, n)
     generate.set_matrix(identity, zero, one)
     dense.add_symmetric_product(identity, dense.upper, -one, dense.transposed(q), one)
-    p.orthogonal = generate.symmetric_norm(identity, dense.upper, generate.one_norm)
+    p.orthogonal = upper_symmetric_norm(identity)
                    / item(greater(1, m)) / eps
 end qr_leading_ratios
 

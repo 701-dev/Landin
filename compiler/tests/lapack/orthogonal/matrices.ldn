@@ -151,7 +151,7 @@ public deficient_matrix: (item: type is math.floating, scale: i32, rank_kind: i3
     zero: item = item(0)
     one: item = item(1)
     small := generate.safe_minimum(item: item) / generate.epsilon(item: item)
-                                                / generate.epsilon(item: item)
+             / generate.epsilon(item: item)
     big := one / small
     d = (rank: mn, norm: zero, norm_b: zero)
     if rank_kind == 2 then
