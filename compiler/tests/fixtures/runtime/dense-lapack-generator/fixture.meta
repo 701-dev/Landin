@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the LAPACK test-matrix generator the dense-lapack fixtures share, compiler/tests/lapack/generate, against Reference-LAPACK 3.12.1 itself at f64 and f32: dlaruv's, dlarnv's, dlaran's and dlarnd's numbers and seeds exactly, and dlatms's values and matrices for dlatb4's kinds of DGE, DGT, DPO, DPT, DSY and DQR within 8 units of dlamch('P') of their largest element
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

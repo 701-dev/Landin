@@ -1,0 +1,121 @@
+--  The complete orthogonal factorization's second half: an upper
+--  trapezoidal `[R₁ R₂]`, `m` by `n` with `m ≤ n`, reduced from the
+--  right to `[T 0]·Z` with `T` upper triangular and `Z` orthogonal,
+--  and the products with `Z` and `Zᵀ`.  With a pivoted QR's leading
+--  rows it makes `A·P = Q·[T 0; 0 0]·Z`, from which a rank-deficient
+--  least-squares problem's minimum-norm solution follows, as Golub and
+--  Van Loan's "Matrix Computations", 4th edition (2013), section 5.5.2
+--  and Hanson and Lawson, "Extensions and applications of the
+--  Householder algorithm for solving linear least squares problems",
+--  Math. Comp. 23 (1969), describe it.
+--
+--  Row `i`, from the last up, is reduced by a reflector on its diagonal
+--  element and its last `n - m` elements, the ones `T` must lose, so
+--  the reflector's vector is 1 at position `i`, zero between, and its
+--  tail in those last columns, where it is stored.  Each reflector is
+--  applied to the rows above it a dot product and a scaled sum at a
+--  time; LAPACK blocks the same reduction (larzt, larzb), which a
+--  least-squares solve, applying it to `rank` rows, has little need of.
+import core/math
+
+--  `C ← C·H` for the reflector `I - τ·z·zᵀ`, `z` 1 at the position of
+--  `heads`' column and `tail` at `rest`'s columns, zero elsewhere: for
+--  each row `r`, `s = τ·(heads[r] + rest[r]·tail)`, then
+--  `heads[r] -= s` and `rest[r] -= s·tail`.
+reflect_split: (item: type is math.floating, heads: vector(item),
+                rest: matrix(item), tail: vector(item), scale_factor: item)
+               -> none =
+    if scale_factor == item(0) then
+        return
+    end if
+    for r in 0..<rest.rows do
+        x := row(rest, r)
+        at := r * heads.step
+        s := scale_factor * (heads.values[at] + dot(x, tail))
+        heads.values[at] = heads.values[at] - s
+        add_scaled(x, -s, tail)
+    end for
+end reflect_split
+
+--- Reduce the upper trapezoidal `into`, `m` by `n` with `m ≤ n`, to
+--- `[T 0]·Z` from the right, LAPACK's tzrzf: `T`, upper triangular,
+--- overwrites `into`'s first `m` columns on and above the diagonal, and
+--- `Z = Z₀·Z₁·…·Zₘ₋₁`, reflector `i` acting on column `i` and the last
+--- `n - m`, has its tail in row `i` of those last columns and its `τ`
+--- in `scales[i]`.  `into`'s elements below the diagonal are neither
+--- read nor written.  When `m` is `n` there is nothing to reduce and
+--- every `τ` is 0.  Stops the program when `m` passes `n` or `scales`
+--- is not `m` long.
+public factor_complete_orthogonal: (item: type is math.floating,
+                                    into: matrix(item), scales: vector(item),
+                                    caller where: site) -> none =
+    m := into.rows
+    n := into.columns
+    require(m <= n and scales.length == m, where: where)
+    extra := n - m
+    for step in 0..<m do
+        i := m - 1 - step
+        tail := segment(row(into, i), m, extra)
+        diagonal_at := i * into.row_step + i * into.column_step
+        mut head := into.values[diagonal_at]
+        tau := make_reflector(head, tail)
+        into.values[diagonal_at] = head
+        scales.values[i * scales.step] = tau
+        if i > 0 then
+            reflect_split(segment(column(into, i), 0, i),
+                          block(into, 0, m, i, extra), tail, tau)
+        end if
+    end for
+end factor_complete_orthogonal
+
+--  `C ← Z·C`, or `Zᵀ·C` when `transpose`, from the left, `C` of
+--  `factors.columns` rows: `Zᵀ` applies the reflectors first to last,
+--  `Z` last to first.
+apply_z: (item: type is math.floating, c: matrix(item), transpose: bool,
+          factors: matrix(item), scales: vector(item)) -> none =
+    m := scales.length
+    extra := factors.columns - m
+    rest := transposed(block(c, m, 0, extra, c.columns))
+    for step in 0..<m do
+        i := if transpose then step else m - 1 - step end if
+        reflect_split(row(c, i), rest, segment(row(factors, i), m, extra),
+                      scales.values[i * scales.step])
+    end for
+end apply_z
+
+--  The checks the products with Z share.
+z_fits: (item: type is math.floating, into: matrix(item), on: side,
+         factors: matrix(item), scales: vector(item)) -> (yes: bool) =
+    order := if on == left then into.rows else into.columns end if
+    yes = order == factors.columns and scales.length == factors.rows
+          and factors.rows <= factors.columns
+end z_fits
+
+--- `C ← Z·C` when `on` is `left`, or `C ← C·Z` when it is `right`, for
+--- the `Z` of `dense.factor_complete_orthogonal`, given its `factors`
+--- and `scales`, LAPACK's ormrz.  Stops the program when `into` has not
+--- `factors.columns` rows on the left, or columns on the right, or
+--- `scales` is not `factors.rows` long.
+public multiply_z: (item: type is math.floating, into: matrix(item), on: side,
+                    factors: matrix(item), scales: vector(item),
+                    caller where: site) -> none =
+    require(z_fits(into, on, factors, scales), where: where)
+    if on == left then
+        apply_z(into, false, factors, scales)
+    else
+        apply_z(transposed(into), true, factors, scales)
+    end if
+end multiply_z
+
+--- `C ← Zᵀ·C` when `on` is `left`, or `C ← C·Zᵀ` when it is `right`,
+--- otherwise as `dense.multiply_z`, LAPACK's ormrz with `TRANS = 'T'`.
+public multiply_z_transposed: (item: type is math.floating, into: matrix(item),
+                               on: side, factors: matrix(item),
+                               scales: vector(item), caller where: site) -> none =
+    require(z_fits(into, on, factors, scales), where: where)
+    if on == left then
+        apply_z(into, true, factors, scales)
+    else
+        apply_z(transposed(into), false, factors, scales)
+    end if
+end multiply_z_transposed

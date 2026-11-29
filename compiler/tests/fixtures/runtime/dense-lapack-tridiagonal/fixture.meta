@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the cases of LAPACK's test of the general tridiagonal factorization, dchkgt, for core/dense's factor_tridiagonal, its solves and condition_tridiagonal over LAPACK's own test matrices at f64 and f32, right-hand sides laid out by columns and by rows: every dgtt01, dgtt02, dget04 and dget06 ratio below 20 and every singular matrix failing at its zero pivot
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

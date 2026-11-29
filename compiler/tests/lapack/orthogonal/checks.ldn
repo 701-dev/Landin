@@ -1,0 +1,624 @@
+--  The test ratios of LAPACK's QR, pivoted QR, complete orthogonal and
+--  least-squares tests, TESTING/LIN's dqrt01, dqrt02, dqrt03, dqpt01,
+--  dqrt11, dqrt12, drzt01, drzt02, dqrt14, dqrt16, dqrt17 and dget02,
+--  translated for core/dense's views.  The ones that call the routines
+--  they test, dqrt01's dgeqrf and dorgqr and the rest, call core/dense's.
+--  The NOTICE beside this file carries LAPACK's licence.
+--
+--  A matrix the routine under test works on is laid out as `layout`
+--  says, by columns or by rows with its own leading dimension, so a
+--  fixture runs each case both ways; the reference matrices, the
+--  generator's, are by columns.  A transposed problem is the
+--  transposed view, so dqrt14, dqrt16 and dqrt17 take the operator
+--  `op`, `A` or `Aᵀ`, rather than LAPACK's TRANS.
+--
+--  Where this departs from LAPACK: dqrt12 compares the singular values
+--  of `R` that it computes by one-sided Jacobi rotations, Hestenes's
+--  method, rather than by dgebd2 and dbdsqr, which core/dense does not
+--  have; both compute every singular value to within a few units of
+--  eps of the largest, which is all the ratio measures.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+--- How the matrices a routine under test receives are laid out: by
+--- rows or by columns, `lead` elements between rows or columns.
+public layout: type = struct
+    by_rows: bool
+    lead: usize
+end layout
+
+--- A `rows` by `columns` view over `storage` laid out as `l` says.
+public view: (item: type is math.floating, storage: []mut item, l: layout,
+              rows: usize, columns: usize) -> (m: dense.matrix(item) from storage) =
+    if l.by_rows then
+        m = dense.matrix_over(storage, rows, columns, l.lead, 1)
+    else
+        m = dense.matrix_over(storage, rows, columns, 1, l.lead)
+    end if
+end view
+
+--- dqrt01's and its kin's ROGUE: what Q holds before dorgqr forms it.
+public rogue: (item: type is math.floating) -> (value: item) =
+    value = item(-1.0e10)
+end rogue
+
+--- dlacpy 'Lower' from the second row: the elements of `source`
+--- strictly below the diagonal of its first `count` columns into
+--- `into`'s.
+public copy_below: (item: type is math.floating, into: dense.matrix(item),
+                    source: dense.matrix(item), count: usize) -> none =
+    for j in 0..<count do
+        for i in j + 1..<source.rows do
+            dense.set_element(into, i, j, dense.element(source, i, j))
+        end for
+    end for
+end copy_below
+
+--- dlacpy 'Upper': the elements of `source` on and above the diagonal
+--- into `into`'s, both `into`'s shape.
+public copy_upper: (item: type is math.floating, into: dense.matrix(item),
+                    source: dense.matrix(item)) -> none =
+    for j in 0..<into.columns do
+        last := if j + 1 < into.rows then j + 1 else into.rows end if
+        for i in 0..<last do
+            dense.set_element(into, i, j, dense.element(source, i, j))
+        end for
+    end for
+end copy_upper
+
+greater: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greater
+
+lesser: (x: usize, y: usize) -> (result: usize) =
+    result = if x < y then x else y end if
+end lesser
+
+--- The storage a check uses: three matrices' worth of room beside the
+--- routine's `scratch`, and `dense.multiply`'s own for the reference
+--- products.
+public room: type (item: type is math.floating) = struct
+    first: []mut item
+    second: []mut item
+    third: []mut item
+    scratch: []mut item
+    products: []mut item
+end room
+
+--- Two ratios, as dqrt01 and dqrt02 return them.
+public pair: type (item: type is math.floating) = struct
+    factor: item
+    orthogonal: item
+end pair
+
+--- dqrt01: factor `a`, `m` by `n`, into `af` with dense.factor_qr, form
+--- the whole `Q` with dense.form_q, and return `‖R - Qᵀ·A‖₁ / (m·‖A‖₁·eps)`
+--- and `‖I - Qᵀ·Q‖₁ / (m·eps)`.  `af` is left holding the
+--- factorization and `tau` its scales, for dqrt02 and dqrt03.
+public qr_ratios: (item: type is math.floating, a: dense.matrix(item),
+                   af: dense.matrix(item), tau: []mut item, l: layout,
+                   r: room(item)) -> (p: pair(item)) =
+    m := a.rows
+    n := a.columns
+    k := lesser(m, n)
+    eps := generate.epsilon(item: item)
+    zero: item = item(0)
+    one: item = item(1)
+    dense.copy_matrix(af, a)
+    scales := dense.vector_over(tau[0..<k])
+    dense.factor_qr(af, scales, r.scratch)
+    q := view(r.first, l, m, m)
+    dense.fill_matrix(q, rogue(item: item))
+    copy_below(q, af, n)
+    dense.form_q(q, scales, r.scratch)
+    rr := view(r.second, l, m, n)
+    dense.fill_matrix(rr, zero)
+    copy_upper(rr, af)
+    dense.multiply(rr, -one, dense.transposed(q), a, one, r.products)
+    norm := dense.matrix_norm_one(a)
+    resid := dense.matrix_norm_one(rr)
+    p = (factor: zero, orthogonal: zero)
+    if norm > zero then
+        p.factor = resid / item(greater(1, m)) / norm / eps
+    end if
+    identity := view(r.second, l, m, m)
+    generate.set_matrix(identity, zero, one)
+    dense.add_symmetric_product(identity, dense.upper, -one, dense.transposed(q), one)
+    p.orthogonal = generate.symmetric_norm(identity, dense.upper, generate.one_norm)
+                   / item(greater(1, m)) / eps
+end qr_ratios
+
+--- dqrt02: from the factorization of `a` in `af` and `tau`, form `Q`'s
+--- first `n` columns from its first `k` reflectors, and return
+--- `‖R - Qᵀ·A‖₁` over `A`'s first `k` columns and `‖I - Qᵀ·Q‖₁`, scaled
+--- as dqrt01's.
+public qr_leading_ratios: (item: type is math.floating, k: usize,
+                           a: dense.matrix(item), af: dense.matrix(item),
+                           tau: []mut item, l: layout, r: room(item))
+                          -> (p: pair(item)) =
+    m := a.rows
+    n := a.columns
+    eps := generate.epsilon(item: item)
+    zero: item = item(0)
+    one: item = item(1)
+    q := view(r.first, l, m, n)
+    dense.fill_matrix(q, rogue(item: item))
+    copy_below(q, af, k)
+    dense.form_q(q, dense.vector_over(tau[0..<k]), r.scratch)
+    rr := view(r.second, l, n, k)
+    dense.fill_matrix(rr, zero)
+    copy_upper(rr, af)
+    leading := dense.block(a, 0, 0, m, k)
+    dense.multiply(rr, -one, dense.transposed(q), leading, one, r.products)
+    norm := dense.matrix_norm_one(leading)
+    resid := dense.matrix_norm_one(rr)
+    p = (factor: zero, orthogonal: zero)
+    if norm > zero then
+        p.factor = resid / item(greater(1, m)) / norm / eps
+    end if
+    identity := view(r.second, l, n, n)
+    generate.set_matrix(identity, zero, one)
+    dense.add_symmetric_product(identity, dense.upper, -one, dense.transposed(q), one)
+    p.orthogonal = generate.symmetric_norm(identity, dense.upper, generate.one_norm)
+                   / item(greater(1, m)) / eps
+end qr_leading_ratios
+
+--- dqrt03: the products with `Q` of the factorization in `af` and
+--- `tau`, from its first `k` reflectors, by dense.multiply_q and
+--- dense.multiply_q_transposed, against the formed `Q`, for `C` drawn
+--- `m` by `n` on the left and `n` by `m` on the right: `results`
+--- receives `‖Q·C - Q·C‖₁ / (m·‖C‖₁·eps)` for left 'N', left 'T',
+--- right 'N' and right 'T' in that order.  `c` holds the drawn `C`, by
+--- columns, `m·n` elements.
+public product_ratios: (item: type is math.floating, m: usize, n: usize,
+                        k: usize, af: dense.matrix(item), tau: []mut item,
+                        l: layout, inout s: generate.seed, c: []mut item,
+                        r: room(item), results: []mut item) -> none =
+    eps := generate.epsilon(item: item)
+    zero: item = item(0)
+    one: item = item(1)
+    q := view(r.first, l, m, m)
+    dense.fill_matrix(q, rogue(item: item))
+    copy_below(q, af, k)
+    scales := dense.vector_over(tau[0..<k])
+    dense.form_q(q, scales, r.scratch)
+    for side in usize(0)..<2 do
+        on_left := side == 0
+        mc := if on_left then m else n end if
+        nc := if on_left then n else m end if
+        drawn := dense.columns_over(c[0..<mc * nc], mc, nc)
+        for j in 0..<nc do
+            generate.random_vector(generate.symmetric_uniform, s, c[j * mc..<j * mc + mc])
+        end for
+        mut c_norm := dense.matrix_norm_one(drawn)
+        if c_norm == zero then
+            c_norm = one
+        end if
+        for t in usize(0)..<2 do
+            transpose := t == 1
+            cc := view(r.second, l, mc, nc)
+            dense.copy_matrix(cc, drawn)
+            on: dense.side = if on_left then dense.left else dense.right end if
+            if transpose then
+                dense.multiply_q_transposed(cc, on, af, scales, r.scratch)
+            else
+                dense.multiply_q(cc, on, af, scales, r.scratch)
+            end if
+            op := if transpose then dense.transposed(q) else q end if
+            if on_left then
+                dense.multiply(cc, -one, op, drawn, one, r.products)
+            else
+                dense.multiply(cc, -one, drawn, op, one, r.products)
+            end if
+            results[side * 2 + t] = dense.matrix_norm_one(cc)
+                                    / (item(greater(1, m)) * c_norm * eps)
+        end for
+    end for
+end product_ratios
+
+--- dget02 with TRANS 'N': `max ‖B - A·X‖₁ / (‖A‖₁·‖X‖₁·eps)` over the
+--- columns, `b` overwritten with the residuals; 1/eps when `A` is zero
+--- or a solution column is, and 0 when there is nothing to check.
+public solve_ratio: (item: type is math.floating, a: dense.matrix(item),
+                     x: dense.matrix(item), b: dense.matrix(item),
+                     products: []mut item) -> (ratio: item) =
+    eps := generate.epsilon(item: item)
+    zero: item = item(0)
+    one: item = item(1)
+    ratio = zero
+    if a.rows == 0 or a.columns == 0 or b.columns == 0 then
+        return
+    end if
+    norm := dense.matrix_norm_one(a)
+    if norm <= zero then
+        ratio = one / eps
+        return
+    end if
+    dense.multiply(b, -one, a, x, one, products)
+    for j in 0..<b.columns do
+        b_norm := dense.sum_magnitudes(dense.column(b, j))
+        x_norm := dense.sum_magnitudes(dense.column(x, j))
+        if x_norm <= zero then
+            ratio = one / eps
+        else
+            ratio = math.max(ratio, b_norm / norm / x_norm / eps)
+        end if
+    end for
+end solve_ratio
+
+--- dqpt01: `‖A·P - Q·R‖₁ / (max(m, n)·‖A‖₁·eps)` for the pivoted
+--- factorization in `af`, `tau` and `permutation` of `a`, `Q` the
+--- product of its first `k` reflectors.
+public pivoted_ratio: (item: type is math.floating, k: usize, a: dense.matrix(item),
+                       af: dense.matrix(item), tau: []mut item,
+                       permutation: []mut usize, l: layout, r: room(item))
+                      -> (ratio: item) =
+    m := a.rows
+    n := a.columns
+    zero: item = item(0)
+    ratio = zero
+    if m == 0 or n == 0 then
+        return
+    end if
+    norm := dense.matrix_norm_one(a)
+    w := view(r.first, l, m, n)
+    for j in 0..<n do
+        for i in 0..<m do
+            keep := j >= k or i <= j
+            dense.set_element(w, i, j, if keep then dense.element(af, i, j) else zero end if)
+        end for
+    end for
+    dense.multiply_q(w, dense.left, af, dense.vector_over(tau[0..<k]), r.scratch)
+    for j in 0..<n do
+        dense.add_scaled(dense.column(w, j), -item(1), dense.column(a, permutation[j]))
+    end for
+    ratio = dense.matrix_norm_one(w) / (item(greater(m, n)) * generate.epsilon(item: item))
+    if norm <> zero then
+        ratio = ratio / norm
+    end if
+end pivoted_ratio
+
+--- dqrt11: `‖I - Qᵀ·Q‖₁ / (m·eps)` for the `Q` of order `m` of the
+--- first `k` reflectors in `af` and `tau`, applied to the identity and
+--- back a reflector at a time, as dorm2r applies them: with no scratch.
+public reflector_ratio: (item: type is math.floating, m: usize, k: usize,
+                         af: dense.matrix(item), tau: []mut item, l: layout,
+                         r: room(item)) -> (ratio: item) =
+    ratio = item(0)
+    if m == 0 then
+        return
+    end if
+    w := view(r.first, l, m, m)
+    generate.set_matrix(w, item(0), item(1))
+    scales := dense.vector_over(tau[0..<k])
+    dense.multiply_q(w, dense.left, af, scales, r.scratch[0..<0])
+    dense.multiply_q_transposed(w, dense.left, af, scales, r.scratch[0..<0])
+    d := dense.diagonal(w)
+    for i in 0..<m do
+        dense.set(d, i, dense.get(d, i) - item(1))
+    end for
+    ratio = dense.matrix_norm_one(w) / (item(m) * generate.epsilon(item: item))
+end reflector_ratio
+
+--- drzt01: `‖A - R·Z‖₁ / (max(m, n)·‖A‖₁·eps)` for the reduction in
+--- `af` and `tau` of the upper trapezoidal `a`, `m` by `n`.
+public reduction_ratio: (item: type is math.floating, a: dense.matrix(item),
+                         af: dense.matrix(item), tau: []mut item, l: layout,
+                         r: room(item)) -> (ratio: item) =
+    m := a.rows
+    n := a.columns
+    zero: item = item(0)
+    ratio = zero
+    if m == 0 or n == 0 then
+        return
+    end if
+    norm := dense.matrix_norm_one(a)
+    w := view(r.first, l, m, n)
+    dense.fill_matrix(w, zero)
+    copy_upper(dense.block(w, 0, 0, m, m), af)
+    dense.multiply_z(w, dense.right, af, dense.vector_over(tau[0..<m]))
+    dense.add_matrices(w, item(1), w, -item(1), a)
+    ratio = dense.matrix_norm_one(w) / (generate.epsilon(item: item) * item(greater(m, n)))
+    if norm <> zero then
+        ratio = ratio / norm
+    end if
+end reduction_ratio
+
+--- drzt02: `‖I - Zᵀ·Z‖₁ / (max(m, n)·eps)` for the `Z` of order `n` of
+--- the reduction in `af`, `m` by `n`, and `tau`.
+public reduction_orthogonal_ratio: (item: type is math.floating, af: dense.matrix(item),
+                                    tau: []mut item, l: layout, r: room(item))
+                                   -> (ratio: item) =
+    m := af.rows
+    n := af.columns
+    ratio = item(0)
+    if m == 0 or n == 0 then
+        return
+    end if
+    w := view(r.first, l, n, n)
+    generate.set_matrix(w, item(0), item(1))
+    scales := dense.vector_over(tau[0..<m])
+    dense.multiply_z(w, dense.left, af, scales)
+    dense.multiply_z_transposed(w, dense.left, af, scales)
+    d := dense.diagonal(w)
+    for i in 0..<n do
+        dense.set(d, i, dense.get(d, i) - item(1))
+    end for
+    ratio = dense.matrix_norm_one(w) / (generate.epsilon(item: item) * item(greater(m, n)))
+end reduction_orthogonal_ratio
+
+--  The singular values of the `rows` by `count` matrix whose columns
+--  lie one after another in `w`, `rows ≥ count`, which is overwritten,
+--  into `values`, decreasing, by one-sided Jacobi rotations: pairs of
+--  columns are rotated until every pair is orthogonal to working
+--  precision, and the columns' norms are then the singular values.  A
+--  pair's norms are computed afresh each time it is met: updating them
+--  by the rotation loses the small ones to cancellation.
+--  `w` is first scaled by a power of 2 to a largest magnitude below 1,
+--  so no square overflows and the scaling is exact.
+singular_values: (item: type is math.floating, w: []mut item, rows: usize,
+                  count: usize, values: []mut item) -> none =
+    zero: item = item(0)
+    one: item = item(1)
+    total := rows * count
+    mut largest := zero
+    for i in 0..<total do
+        largest = math.max(largest, math.abs(w[i]))
+    end for
+    if largest == zero then
+        for j in 0..<count do
+            values[j] = zero
+        end for
+        return
+    end if
+    (fraction: fraction, power: power) := math.split(largest)
+    _ = fraction
+    factor := math.scale(one, -power)
+    for i in 0..<total do
+        w[i] = w[i] * factor
+    end for
+    tolerance := generate.epsilon(item: item) * item(rows)
+    mut sweeps: usize = 0
+    mut rotated := true
+    while rotated and sweeps < 100 do
+        rotated = false
+        inc sweeps
+        for p in 0..<count do
+            for q in p + 1..<count do
+                at_p := p * rows
+                at_q := q * rows
+                mut gamma := zero
+                mut alpha := zero
+                mut beta := zero
+                for i in 0..<rows do
+                    x := w[at_p + i]
+                    y := w[at_q + i]
+                    gamma = gamma + x * y
+                    alpha = alpha + x * x
+                    beta = beta + y * y
+                end for
+                if gamma <> zero and math.abs(gamma) > tolerance * math.sqrt(alpha * beta) then
+                    rotated = true
+                    zeta := (beta - alpha) / (item(2) * gamma)
+                    t := math.copy_sign(one, zeta) / (math.abs(zeta) + math.hypot(one, zeta))
+                    c := one / math.hypot(one, t)
+                    sn := c * t
+                    for i in 0..<rows do
+                        x := w[at_p + i]
+                        y := w[at_q + i]
+                        w[at_p + i] = c * x - sn * y
+                        w[at_q + i] = sn * x + c * y
+                    end for
+                end if
+            end for
+        end for
+    end while
+    for j in 0..<count do
+        values[j] = math.scale(dense.norm_two(dense.vector_over(w[j * rows..<j * rows + rows])),
+                               power)
+    end for
+    sort_decreasing(values[0..<count])
+end singular_values
+
+--- dqrt12: `‖σ(R) - s‖₁ / (max(m, n)·eps·‖s‖₂)` for the singular values
+--- `σ(R)` of the upper trapezoid of `a`, `m` by `n`, against the
+--- decreasing `s`; without the last division when `s` is zero.  `work`
+--- holds `m·n + min(m, n)` elements.
+public singular_value_ratio: (item: type is math.floating, a: dense.matrix(item),
+                              s: []mut item, work: []mut item) -> (ratio: item) =
+    m := a.rows
+    n := a.columns
+    mn := lesser(m, n)
+    zero: item = item(0)
+    ratio = zero
+    if mn == 0 then
+        return
+    end if
+    norm_s := dense.norm_two(dense.vector_over(s[0..<mn]))
+    --  The upper trapezoid, or its transpose when it is wide, by
+    --  columns: the taller way round, whose columns are the fewer.
+    tall := m >= n
+    rows := if tall then m else n end if
+    count := if tall then n else m end if
+    w := dense.columns_over(work[0..<m * n], rows, count)
+    dense.fill_matrix(w, zero)
+    copy_upper(if tall then w else dense.transposed(w) end if, a)
+    computed := work[m * n..<m * n + mn]
+    singular_values(work[0..<m * n], rows, count, computed)
+    for i in 0..<mn do
+        computed[i] = computed[i] - s[i]
+    end for
+    ratio = dense.sum_magnitudes(dense.vector_over(computed))
+            / (generate.epsilon(item: item) * item(greater(m, n)))
+    if norm_s <> zero then
+        ratio = ratio / norm_s
+    end if
+end singular_value_ratio
+
+--- dqrt16: `max ‖B - op·X‖₁ / (‖op‖₁·‖X‖₁·max(m, n)·eps)` over the
+--- columns for the solution `x` of `op·X = B`, `op` being `A` or `Aᵀ`;
+--- `b` is overwritten with the residuals.
+public residual_ratio: (item: type is math.floating, op: dense.matrix(item),
+                        x: dense.matrix(item), b: dense.matrix(item),
+                        products: []mut item) -> (ratio: item) =
+    eps := generate.epsilon(item: item)
+    zero: item = item(0)
+    one: item = item(1)
+    ratio = zero
+    if op.rows == 0 or op.columns == 0 or b.columns == 0 then
+        return
+    end if
+    norm := dense.matrix_norm_one(op)
+    dense.multiply(b, -one, op, x, one, products)
+    scale_by := item(greater(op.rows, op.columns)) * eps
+    for j in 0..<b.columns do
+        b_norm := dense.sum_magnitudes(dense.column(b, j))
+        x_norm := dense.sum_magnitudes(dense.column(x, j))
+        if norm == zero and b_norm == zero then
+            ratio = zero
+        elsif norm <= zero or x_norm <= zero then
+            ratio = one / eps
+        else
+            ratio = math.max(ratio, b_norm / norm / x_norm / scale_by)
+        end if
+    end for
+end residual_ratio
+
+--- dqrt17 with IRESID 1: `‖Rᵀ·op‖₁ / (‖A‖₁·‖B‖₁·max(m, n, nrhs)·eps)`
+--- for the residual `R = B - op·X` of the least-squares solution `x`,
+--- which is zero when `R` is orthogonal to `op`'s range, `R` scaled to
+--- a largest magnitude of 1 first.  `c` receives `R`, `op.rows` by
+--- `nrhs`, and `w` `Rᵀ·op`, `nrhs` by `op.columns`.
+public orthogonal_residual_ratio: (item: type is math.floating,
+                                   op: dense.matrix(item), norm_a: item,
+                                   x: dense.matrix(item), b: dense.matrix(item),
+                                   c: dense.matrix(item), w: dense.matrix(item),
+                                   products: []mut item) -> (ratio: item) =
+    zero: item = item(0)
+    one: item = item(1)
+    nrhs := b.columns
+    ratio = zero
+    if op.rows == 0 or op.columns == 0 or nrhs == 0 then
+        return
+    end if
+    small := generate.safe_minimum(item: item) / generate.precision(item: item)
+    dense.copy_matrix(c, b)
+    dense.multiply(c, -one, op, x, one, products)
+    norm_r := dense.matrix_norm_max(c)
+    scaled := norm_r > small
+    if scaled then
+        dense.scale_matrix(c, one / norm_r)
+    end if
+    dense.multiply(w, one, dense.transposed(c), op, zero, products)
+    mut err := dense.matrix_norm_one(w)
+    if norm_a <> zero then
+        err = err / norm_a
+    end if
+    if scaled then
+        err = err * norm_r
+    end if
+    norm_b := dense.matrix_norm_one(b)
+    if norm_b <> zero then
+        err = err / norm_b
+    end if
+    ratio = err / (generate.epsilon(item: item)
+                   * item(greater(greater(op.rows, op.columns), nrhs)))
+end orthogonal_residual_ratio
+
+--- dqrt14: whether the solution `x`, `op.columns` by `nrhs`, lies in
+--- the row space of `op`: the rows of `Xᵀ` appended to `op`, each part
+--- scaled to a largest magnitude of 1, are factored as `L·Q` by
+--- dense.factor_qr of the transposed view with no scratch, as dgelq2
+--- (or dgeqr2 of the transpose for TRANS 'T') factors them, and the
+--- ratio is the largest magnitude of `L` past `op`'s rows and columns
+--- over `max(m, n, nrhs)·eps`.  `work` holds `(rows + nrhs)·columns`
+--- elements and `tau` `min(rows + nrhs, columns)`.
+public row_space_ratio: (item: type is math.floating, op: dense.matrix(item),
+                         x: dense.matrix(item), work: []mut item, tau: []mut item)
+                        -> (ratio: item) =
+    rows := op.rows
+    columns := op.columns
+    nrhs := x.columns
+    zero: item = item(0)
+    one: item = item(1)
+    ratio = zero
+    if columns == 0 or nrhs == 0 then
+        return
+    end if
+    total := rows + nrhs
+    w := dense.columns_over(work[0..<total * columns], total, columns)
+    top := dense.block(w, 0, 0, rows, columns)
+    dense.copy_matrix(top, op)
+    norm_a := dense.matrix_norm_max(top)
+    if norm_a <> zero then
+        dense.scale_matrix(top, one / norm_a)
+    end if
+    bottom := dense.block(w, rows, 0, nrhs, columns)
+    dense.copy_matrix(bottom, dense.transposed(x))
+    norm_x := dense.matrix_norm_max(bottom)
+    if norm_x <> zero then
+        dense.scale_matrix(bottom, one / norm_x)
+    end if
+    k := lesser(total, columns)
+    dense.factor_qr(dense.transposed(w), dense.vector_over(tau[0..<k]), work[0..<0])
+    mut err := zero
+    for j in rows..<columns do
+        for i in j..<total do
+            err = math.max(err, math.abs(dense.element(w, i, j)))
+        end for
+    end for
+    ratio = err / (item(greater(greater(rows, columns), nrhs)) * generate.epsilon(item: item))
+end row_space_ratio
+
+--- Not LAPACK's: the reflectors themselves.  For each column `x` of
+--- `a`, dense.make_reflector's `H` is applied with dense.apply_reflector
+--- to `x` and the next column, `y`, from the left, and to them as rows
+--- from the right; `H·x` must be `(β, 0, …, 0)` with `|β| = ‖x‖`, and
+--- `H·y` must keep `y`'s norm.  The ratio is the worst error over
+--- `m·‖x‖·eps`.
+public reflector_ratio_of: (item: type is math.floating, a: dense.matrix(item),
+                            l: layout, r: room(item)) -> (ratio: item) =
+    m := a.rows
+    n := a.columns
+    zero: item = item(0)
+    ratio = zero
+    if m == 0 or n == 0 then
+        return
+    end if
+    eps := generate.epsilon(item: item)
+    scale_by := item(m) * eps
+    for j in 0..<n do
+        x := dense.column(a, j)
+        size := dense.norm_two(x)
+        next := (j + 1) % n
+        tail := dense.vector_over(r.third[0..<m - 1])
+        dense.copy(tail, dense.segment(x, 1, m - 1))
+        mut head := dense.get(x, 0)
+        tau := dense.make_reflector(head, tail)
+        if size > zero then
+            ratio = math.max(ratio, math.abs(math.abs(head) - size) / (size * scale_by))
+        end if
+        for side in usize(0)..<2 do
+            on_left := side == 0
+            h := if on_left then view(r.first, l, m, 2) else view(r.second, l, 2, m) end if
+            image := if on_left then h else dense.transposed(h) end if
+            dense.copy(dense.column(image, 0), x)
+            dense.copy(dense.column(image, 1), dense.column(a, next))
+            on: dense.side = if on_left then dense.left else dense.right end if
+            dense.apply_reflector(h, on, tail, tau)
+            mut err := math.abs(dense.element(image, 0, 0) - head)
+            for i in 1..<m do
+                err = err + math.abs(dense.element(image, i, 0))
+            end for
+            if size > zero then
+                ratio = math.max(ratio, err / (size * scale_by))
+            end if
+            before := dense.norm_two(dense.column(a, next))
+            after := dense.norm_two(dense.column(image, 1))
+            if before > zero then
+                ratio = math.max(ratio, math.abs(after - before) / (before * scale_by))
+            end if
+        end for
+    end for
+end reflector_ratio_of

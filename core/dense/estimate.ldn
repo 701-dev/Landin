@@ -1,0 +1,203 @@
+--  The 1-norm of a matrix known only by its products, the estimator every
+--  condition estimate stands on.
+--
+--  Hager's method, "Condition estimates", SIAM J. Sci. Stat. Comput. 5
+--  (1984), as Higham refines it in "FORTRAN codes for estimating the
+--  one-norm of a real or complex matrix, with applications to condition
+--  estimation", ACM TOMS 14 (1988), Algorithm 4.1: a gradient ascent of
+--  ‖B·x‖₁ over the unit ball's vertices, at most five products with B
+--  and four with Bᵀ, then one product with a vector of alternating signs
+--  that catches the matrices the ascent underestimates.  The estimate is
+--  a lower bound on ‖B‖₁, and in practice within a factor of three of it.
+--
+--  The caller forms the products, so B is never stored: it is `A⁻¹` for a
+--  condition estimate, applied through a factorization.  The estimator
+--  is a loop the caller drives, reverse communication as LAPACK's lacn2
+--  is: each step leaves in `x` a vector the caller replaces by `B·x`, or
+--  `Bᵀ·x` when the estimate says `transpose`, until a step says it is
+--  done.
+import core/math
+
+--- The state of a 1-norm estimate between the products the caller
+--- forms.  `value` is the estimate once `dense.estimate_norm_one` has
+--- returned false; `transpose` says which product the caller forms next,
+--- `Bᵀ·x` when true and `B·x` otherwise.  The other fields are the
+--- estimator's own.
+public norm_estimate: type (item: type is math.floating) = struct
+    value: item
+    transpose: bool
+    order: usize
+    stage: usize
+    iteration: usize
+    index: usize
+    --  The best `B·x` met, and the signs of the last.
+    best: []mut item
+    signs: []mut item
+end norm_estimate
+
+--- How many elements of scratch a 1-norm estimate of an `order` by
+--- `order` matrix needs: two vectors of `order`.
+public norm_estimate_scratch: (order: usize) -> (length: usize) =
+    length = 2 * order
+end norm_estimate_scratch
+
+--- A 1-norm estimate of an `order` by `order` matrix, ready for its first
+--- step, keeping its vectors in `scratch`.  Stops the program when
+--- `scratch` holds fewer than `dense.norm_estimate_scratch(order)`
+--- elements.
+public start_norm_estimate: (item: type is math.floating, order: usize,
+                             scratch: []mut item, caller where: site)
+                            -> (estimate: norm_estimate(item) from scratch) =
+    require(lenof scratch >= 2 * order, where: where)
+    estimate = (value: item(0), transpose: false, order: order, stage: 0,
+                iteration: 0, index: 0, best: scratch[0..<order],
+                signs: scratch[order..<2 * order])
+end start_norm_estimate
+
+--  The sign the estimator gives an element: 1 for a zero, as LAPACK's
+--  SIGN(1, x) does for +0.
+sign_of: (item: type is math.floating, value: item) -> (sign: item) =
+    sign = if value < item(0) then item(-1) else item(1) end if
+end sign_of
+
+--  The index of the first element of greatest magnitude.
+largest_at: (item: type is math.floating, x: vector(item)) -> (index: usize) =
+    index = 0
+    mut largest := item(-1)
+    for i in 0..<x.length do
+        magnitude := math.abs(x.values[i * x.step])
+        if magnitude > largest then
+            largest = magnitude
+            index = i
+        end if
+    end for
+end largest_at
+
+--  Set `x` to the unit vector along `index`.
+set_unit: (item: type is math.floating, x: vector(item), index: usize) -> none =
+    fill(x, item(0))
+    x.values[index * x.step] = item(1)
+end set_unit
+
+--  Set `x` to the vector of alternating signs Higham's last test uses,
+--  (-1)^i·(1 + i/(n - 1)).
+set_alternating: (item: type is math.floating, x: vector(item)) -> none =
+    n := x.length
+    for i in 0..<n do
+        mut value := item(1)
+        if n > 1 then
+            value = item(1) + item(i) / item(n - 1)
+        end if
+        x.values[i * x.step] = if i % 2 == 0 then value else -value end if
+    end for
+end set_alternating
+
+--  Replace `x` by its signs, keeping them, and report whether they are
+--  the signs kept before.
+take_signs: (item: type is math.floating, inout estimate: norm_estimate(item),
+             x: vector(item)) -> (repeated: bool) =
+    repeated = true
+    for i in 0..<x.length do
+        sign := sign_of(x.values[i * x.step])
+        if sign <> estimate.signs[i] then
+            repeated = false
+        end if
+        estimate.signs[i] = sign
+        x.values[i * x.step] = sign
+    end for
+end take_signs
+
+--  Keep `x` as the best product met.
+keep_best: (item: type is math.floating, inout estimate: norm_estimate(item),
+            x: vector(item)) -> none =
+    for i in 0..<x.length do
+        estimate.best[i] = x.values[i * x.step]
+    end for
+end keep_best
+
+--- One step of a 1-norm estimate of `B`, Higham's Algorithm 4.1 and
+--- LAPACK's lacn2.  Call it first with any `x` of the estimate's order:
+--- each call that returns true has left in `x` a vector the caller
+--- replaces by `B·x`, or by `Bᵀ·x` when `estimate.transpose`, before the
+--- next call.  When a call returns false, `estimate.value` is the
+--- estimate of ‖B‖₁, a lower bound, and `x` is left as it was.  A
+--- condition estimate takes `B` to be `A⁻¹`, and the ∞-norm's is the
+--- 1-norm of its transpose.  Stops the program when `x` is not of the
+--- estimate's order.
+public estimate_norm_one: (item: type is math.floating,
+                           inout estimate: norm_estimate(item),
+                           x: vector(item), caller where: site)
+                          -> (more: bool) =
+    n := estimate.order
+    require(x.length == n, where: where)
+    more = true
+    estimate.transpose = false
+    if n == 0 then
+        estimate.value = item(0)
+        more = false
+        return
+    end if
+    stage := estimate.stage
+    if stage == 0 then
+        --  Begin at x = (1/n, ..., 1/n).
+        fill(x, item(1) / item(n))
+        estimate.stage = 1
+    elsif stage == 1 then
+        --  x is B·x for the uniform x.
+        if n == 1 then
+            estimate.best[0] = x.values[0]
+            estimate.value = math.abs(x.values[0])
+            more = false
+            return
+        end if
+        estimate.value = sum_magnitudes(x)
+        for i in 0..<n do
+            sign := sign_of(x.values[i * x.step])
+            estimate.signs[i] = sign
+            x.values[i * x.step] = sign
+        end for
+        estimate.transpose = true
+        estimate.stage = 2
+    elsif stage == 2 then
+        --  x is Bᵀ·signs: step to the vertex of its largest element.
+        estimate.index = largest_at(x)
+        estimate.iteration = 2
+        set_unit(x, estimate.index)
+        estimate.stage = 3
+    elsif stage == 3 then
+        --  x is B·e_j.
+        keep_best(estimate, x)
+        previous := estimate.value
+        estimate.value = sum_magnitudes(x)
+        if take_signs(estimate, x) or estimate.value <= previous then
+            --  The ascent has stopped: try the alternating vector.
+            set_alternating(x)
+            estimate.stage = 5
+        else
+            estimate.transpose = true
+            estimate.stage = 4
+        end if
+    elsif stage == 4 then
+        --  x is Bᵀ·signs: move to its largest element unless that is
+        --  where the ascent stands.
+        last := estimate.index
+        estimate.index = largest_at(x)
+        if x.values[last * x.step] <> math.abs(x.values[estimate.index * x.step])
+          and estimate.iteration < 5 then
+            inc estimate.iteration
+            set_unit(x, estimate.index)
+            estimate.stage = 3
+        else
+            set_alternating(x)
+            estimate.stage = 5
+        end if
+    else
+        --  x is B times the alternating vector.
+        alternative := item(2) * sum_magnitudes(x) / item(3 * n)
+        if alternative > estimate.value then
+            keep_best(estimate, x)
+            estimate.value = alternative
+        end if
+        more = false
+    end if
+end estimate_norm_one

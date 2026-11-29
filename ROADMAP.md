@@ -3863,7 +3863,7 @@ cancellation race and `SR-1940`'s stack-switch step, and boards run
 
 ### R22.16 — Linear systems and least squares
 
-Status: planned
+Status: complete
 Depends on: R22.15
 
 The factorizations and what they solve: LU with partial pivoting,
@@ -3884,6 +3884,52 @@ Exit evidence: LAPACK's scaled residual tests for these families, such as
 `norm(A - LU) / (n norm(A) eps)`, under its threshold of 20 over its generator's matrix
 kinds, on every target; n=1000 timed against LAPACK over OpenBLAS on one
 core.
+
+Done: `core/dense` holds the factorizations beside the products, in
+place over the caller's views and written from the published methods
+(D3455): LU with partial pivoting, its solves, determinant, inverse,
+triangular inverse and condition estimate; Cholesky and the symmetric
+indefinite LDLᵀ with Bunch and Kaufman's pivoting, each with its solve,
+inverse, condition estimate and determinant, the upper triangle factored
+as the lower one's transpose, `Uᵀ·U` and `Uᵀ·D·U` (D3460), the 2 by 2
+blocks recorded by `ldl_pivot` (D3461); QR by Householder reflections,
+`Q` applied and formed, QR with column pivoting, every column free
+(D3464), and the complete orthogonal factorization; least squares of
+full rank, overdetermined or of least norm, and of any rank by
+incremental condition estimation, a transposed problem being a
+transposed view (D3463); general and positive definite tridiagonal
+systems as three vectors (D3462). A singular or indefinite matrix fails
+with `dense.singular` or `dense.not_positive_definite`, LU, LDLᵀ and
+the tridiagonal factorization complete, Cholesky stopped where it fails
+(D3456); work space is the caller's scratch, a shorter one cutting
+narrower blocks (D3457); every condition estimate stands on Higham's
+1-norm estimator by reverse communication (D3459). LU is blocked in 64
+columns over a recursive panel, Cholesky and LDLᵀ in 48, the QR forms
+in 32 by the compact WY representation, each by a sweep at n=1000, the
+trailing update through `dense.multiply`; the complete orthogonal
+factorization is unblocked (D3458). LAPACK 3.12.1's `dchkge`,
+`dchkpo`, `dchksy`, `dchkqr`, `dchkq3`, `dchktz`, `dchkgt`, `dchkpt`
+and `ddrvls` are translated into eighteen `dense-lapack-*` fixtures over
+one translation of its matrix generator, `compiler/tests/lapack/generate`,
+which `runtime/dense-lapack-generator` holds to LAPACK's own numbers;
+every ratio is under 20 at both widths, where `dtest.in`'s threshold is
+30, laid out by columns and by rows, on every hosted target and in a
+stride on the Cortex-M7 and Xtensa emulators, Cortex-M0 and the RV32
+lanes recording image limits (D3465); refinement and the SVD drivers are
+not translated, and each header names its departures. LAPACK's licence
+is in each fixture's and module's NOTICE and named in `LICENSE`.
+`runtime/dense-linear-systems` is the library page's example.
+`scripts/lapack_timing.py` times the factorizations at n=1000 against
+LAPACK over OpenBLAS on one core: each takes about eight to ten
+times LAPACK's time, the product's own ratio, by the sweeps that chose
+the blocks, and 6.0 to 13.4 times in the integrated tree's one run on a
+loaded host (D3466). Found and
+fixed: `hosted/system`'s `system.words` named every library atom but
+none of `core/dense`'s once they were added, which `check.py` does not
+hold and which only a program reaching it refused. Filed: SR-2380, every
+program asking for an atom's words now checks `core/dense` too; SR-2381,
+Xtensa images past 256 KiB of code do not link; SR-2382, a two-line
+call's bare `else` divides an `if` arm without L0110.
 
 ### R22.17 — Eigenvalues and singular values
 

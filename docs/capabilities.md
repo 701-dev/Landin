@@ -1156,7 +1156,24 @@ injector as arguments, as providers.
   and on the Cortex-M7 and Xtensa emulators; past 32 KiB, they are image
   limits on Cortex-M0 and RV32. The `f64` product at n=1000 takes 8.2
   times OpenBLAS's time on one core, without vector instructions (D2703).
-  Banded and packed storage and complex elements are not covered.
+  On the products stand LAPACK's linear equations and least squares,
+  blocked over the matrix product (D3455, D3458): LU with partial
+  pivoting, Cholesky, the symmetric indefinite LDLᵀ with Bunch and
+  Kaufman's pivoting, QR by Householder reflections with and without
+  column pivoting and the complete orthogonal factorization, with their
+  solves for many right-hand sides, determinants, inverses and condition
+  estimates by Higham's 1-norm estimator (D3459); least squares of full
+  rank and minimum-norm solutions of any rank (D3463); and general and
+  positive definite tridiagonal systems (D3462). A singular or indefinite
+  matrix fails with `dense.singular` or `dense.not_positive_definite`
+  (D3456), and work space is the caller's scratch (D3457). LAPACK's own
+  test programs for these families, translated over its matrix generator,
+  hold every ratio under 20 at both widths on every hosted target and on
+  the Cortex-M7 and Xtensa emulators (D3465); at n=1000 each factorization
+  takes eight to ten times LAPACK's time over OpenBLAS on one core, about
+  the product's own ratio (D3466). Banded and packed storage beyond
+  tridiagonal, equilibration, refinement, factorization updates, the
+  singular value decomposition and complex elements are not covered.
 - **Big numbers.** `core/big` has integers and rationals of any size over
   the caller's allocator, and `core/big/limbs` the natural numbers in
   caller-supplied slices of `u32` limbs beneath them, which allocates
