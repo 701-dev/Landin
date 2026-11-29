@@ -1436,7 +1436,7 @@ values for `encoding.decoder_new` and `encoding.encoder_new`.
 Their tables are generated from ICU's; a program links
 those of the values it names.
 
-[Executable example](../compiler/tests/fixtures/runtime/encoding-gb18030/main.ldn)
+[Executable example](../compiler/tests/fixtures/runtime/encoding-gb18030-1/main.ldn)
 
 ## core/encoding/japanese
 
