@@ -1641,6 +1641,8 @@ example's `evidence_less`, which its sessions stop in, asks its ordering
 both ways. The batch's gate records the baselines. `SR-1654` is
 completed and deleted, and `SR-1739` deleted with its remainder in
 `SR-2248`.
+Landed in batch-5 on gate 46204219065 and boards 46204223768, whose
+figures the batch recorded.
 
 ### The continuous items
 
@@ -4686,6 +4688,12 @@ the Chinese, Japanese and Korean images, too large for 32 KiB, run whole
 on the M7 lane and on Xtensa's emulator memory, as the corpus records.
 `SR-2258` and `SR-2259` record two refusals met writing the module and
 `SR-2260` a run that waited for a slot to find it could not start.
+Landed in batch-5 on gate 46204219065 and boards 46204223768. Merged
+with R22.50 by its own merge of the batch; the batch's checks then found
+`positive/from-c`'s recorded lowering and the parser and hosted debugger
+workloads' closures taking `core/encoding` and
+`hosted/system/preferred`, and a library-page link to a heading that
+renders under another anchor, both fixed.
 
 ### R22.41 — Bits and byte order
 
@@ -5236,6 +5244,15 @@ alone, is 31,100 bytes on Cortex-M0 at `size/auto`, holding no other
 locale's data; the CLDR fixtures, carrying every locale they test, do not
 fit. Settled: `SR-98`. Filed: `SR-2268`, the formats left out, and
 `SR-2269`, the empty array literal met on the way.
+Landed in batch-5, with R22.40's encodings, on gate 46204219065 and
+boards 46204223768. The batch's first gate found the default case
+routines reaching the tailored mappings, which linked the language
+tables into every case-changing program and put
+`runtime/unicode-case-scalars` past Cortex-M0's flash at `none/off`: the
+mapping is now a function value, and only the `_in` routines reach the
+tailoring (30,600 bytes there, from 38,036). `core/locale`'s shared
+consumer is outsized at `none/off` in the freestanding lane, and
+`unicode-caseless-scalars-1` to `-4` give their measured sizes.
 
 ### R22.51 — The two defects a host shows, checked before a push
 
@@ -5426,6 +5443,9 @@ A host with no GNU `time` in the usual places, the arm64 container, got
 no peak memory; the script now takes nixpkgs' `time` there.
 `benchmarks.json`'s per-program `c` key became `sources`, keyed by
 language.
+Landed in batch-5 on gate 46204219065 and boards 46204223768; the
+batch's checks found two links to the renamed headings, in
+`docs/library.md` and in `examples.md` itself, both fixed.
 
 ### R22.70 — Functions of one variable
 
