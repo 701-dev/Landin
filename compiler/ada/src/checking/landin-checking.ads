@@ -998,6 +998,19 @@ package Landin.Checking is
      (Of_Table : Table; Id : Declaration_Id)
       return Landin.Source.Names.Name_Id;
 
+   --  D3555: a module routine whose body a program's check left alone,
+   --  since nothing the program can reach names it.  Lowering never reaches
+   --  such a routine; one it reached would be lowered from a body nobody
+   --  checked, which is a compiler defect.
+   procedure Note_Body_Unchecked
+     (Into : in out Table; Id : Declaration_Id)
+     with Pre => Is_Prepared (Into)
+                 and then Id /= No_Declaration
+                 and then Natural (Id) <= Declaration_Limit (Into);
+
+   function Body_Unchecked
+     (Of_Table : Table; Id : Declaration_Id) return Boolean;
+
    function Signature_Of
      (Of_Table : Table;
       Of_Tree  : Landin.Syntax.Tree;
@@ -2547,6 +2560,9 @@ private
       Element_Type => Landin.Source.Names.Name_Id,
       "=" => Landin.Source.Names."=");
 
+   package Unchecked_Body_Vectors is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Boolean);
+
    type Settlement is record
       State  : Progress               := Untouched;
       Answer : Landin.Types.Type_Kind := Landin.Types.Undecided;
@@ -2972,6 +2988,7 @@ private
       Tree_Serials : Tree_Serial_Vectors.Vector;
       Declarations : Settlement_Vectors.Vector;
       Link_Names   : Link_Name_Vectors.Vector;
+      Unchecked_Bodies : Unchecked_Body_Vectors.Vector;
       Declaration_Nominals : Nominal_Id_Vectors.Vector;
       Empty_Nominals : Nominal_Id_Vectors.Vector;
       Nominal_Templates : Nominal_Template_Vectors.Vector;

@@ -1778,6 +1778,7 @@ package body Landin.Checking is
       for Unused in 1 .. Landin.Resolution.Declaration_Count (Meanings) loop
          Into.Declarations.Append (Settlement'(others => <>));
          Into.Link_Names.Append (Landin.Source.Names.No_Name);
+         Into.Unchecked_Bodies.Append (False);
          Into.Declaration_Nominals.Append (No_Nominal_Type);
          Into.Empty_Nominals.Append (No_Nominal_Type);
          Into.Shapes.Append (Array_Shape'(others => <>));
@@ -3712,6 +3713,23 @@ package body Landin.Checking is
       end if;
       Into.Link_Names (Positive (Id)) := Symbol;
    end Note_Link_Symbol;
+
+   procedure Note_Body_Unchecked
+     (Into : in out Table; Id : Declaration_Id) is
+   begin
+      if not Is_Prepared (Into) or else Id = No_Declaration
+        or else Natural (Id) > Declaration_Limit (Into)
+      then
+         raise Landin.Compiler_Defect with "invalid unchecked body";
+      end if;
+      Into.Unchecked_Bodies.Replace_Element (Positive (Id), True);
+   end Note_Body_Unchecked;
+
+   function Body_Unchecked
+     (Of_Table : Table; Id : Declaration_Id) return Boolean
+     is (Is_Prepared (Of_Table) and then Id /= No_Declaration
+         and then Natural (Id) <= Declaration_Limit (Of_Table)
+         and then Of_Table.Unchecked_Bodies.Element (Positive (Id)));
 
    function Link_Symbol
      (Of_Table : Table; Id : Declaration_Id)

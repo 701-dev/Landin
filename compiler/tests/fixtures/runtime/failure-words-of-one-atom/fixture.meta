@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: a program asking for one library atom's words prints the phrase core/failure gives it, and is one of D3555's measured small programs, which import every module that declares a library atom
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+stream: output
+status: 0
+constructs: 1150, 1410, 1650
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
