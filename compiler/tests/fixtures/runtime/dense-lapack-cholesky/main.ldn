@@ -57,6 +57,42 @@ block_sizes: [6]usize = [1, 3, 3, 3, 20, 0]
 kinds: i32 = 9
 threshold: f64 = 20.0
 
+--  Firmware runs every `stride`-th case of order, kind and triangle,
+--  its first and last among them; the corpora give a run 20 seconds of
+--  an emulator.
+fixed if compiler.os == freestanding then
+    stride: usize = 6
+else
+    stride: usize = 1
+end if
+
+--  How many cases of order, kind and triangle there are.
+case_total: () -> (total: usize) =
+    total = 0
+    for order_index in 0..<usize(7) do
+        n := orders[order_index]
+        last: i32 = if n == 0 then 1 else kinds end if
+        for imat in 1..last do
+            if not (imat >= 3 and imat <= 5 and i32(n) < imat - 2) then
+                total += 2
+            end if
+        end for
+    end for
+end case_total
+
+--  Draw what a skipped case's solutions would have drawn, so the seed
+--  runs on as dchkpo's.
+skip_draws: (item: type is math.floating, inout s: generate.seed, n: usize,
+             into: []mut item) -> none =
+    for r in 0..<usize(3) do
+        for draw in 0..<usize(1) do
+            for j in 0..<right_hand_sides[r] do
+                generate.random_vector(generate.symmetric_uniform, s, into[0..<n])
+            end for
+        end for
+    end for
+end skip_draws
+
 --  The arrays dchkpo's driver passes, at one width.
 buffers: type (item: type is math.floating) = struct
     a: []mut item
@@ -360,6 +396,8 @@ end run_layout
 check: (item: type is math.floating, w: buffers(item)) -> (failed: i32) =
     failed = 0
     mut s := generate.seed_of(1988, 1989, 1990, 1991)
+    total := case_total()
+    mut count: usize = 0
     for order_index in 0..<usize(7) do
         n := orders[order_index]
         lda: usize = if n > 0 then n else 1 end if
@@ -380,6 +418,13 @@ check: (item: type is math.floating, w: buffers(item)) -> (failed: i32) =
                 if zeroed_kind then
                     zero = if imat == 3 then 1 elsif imat == 4 then n else n / 2 + 1 end if
                     zero_row_and_column(w.generated, n, zero - 1, part)
+                end if
+                inc count
+                if (count - 1) % stride <> 0 and count <> total then
+                    if not zeroed_kind then
+                        skip_draws(s, n, w.exact)
+                    end if
+                    continue
                 end if
                 --  Both layouts draw the same solutions, and leave the
                 --  seed as dchkpo's one does.
