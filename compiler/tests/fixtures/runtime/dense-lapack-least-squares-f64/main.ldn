@@ -375,7 +375,7 @@ public main: () -> (code: i32) =
                       w: w_64[0..<side_size], check: check_64[0..<check_size],
                       tau: tau_64[0..<2 * nmax], scratch: scratch_64[0..<room],
                       products: products_64[0..<room])
-    mut failed := check_all(w64)
+    failed := check_all(w64)
     if failed <> 0 then
         code = 10 + failed
         return

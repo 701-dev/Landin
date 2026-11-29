@@ -158,7 +158,7 @@ public main: () -> (code: i32) =
                       tau: tau_32[0..<nmax], first: first_32[0..<size],
                       second: second_32[0..<size], third: third_32[0..<size],
                       values: values_32[0..<size + nmax], gen: gen_32[0..<3 * nmax])
-    mut failed := check_all(w32)
+    failed := check_all(w32)
     if failed <> 0 then
         code = 50 + failed
         return

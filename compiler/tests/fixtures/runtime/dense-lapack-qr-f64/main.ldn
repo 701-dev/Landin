@@ -311,7 +311,7 @@ public main: () -> (code: i32) =
                       scratch: scratch_64[0..<room], products: products_64[0..<room],
                       xact: xact_64[0..<size], b: b_64[0..<size], x: x_64[0..<size],
                       d: d_64[0..<nmax], gen: gen_64[0..<3 * nmax])
-    mut failed := check_all(w64)
+    failed := check_all(w64)
     if failed <> 0 then
         code = 10 + failed
         return

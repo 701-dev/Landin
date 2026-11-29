@@ -217,7 +217,7 @@ public main: () -> (code: i32) =
                       third: third_64[0..<size], values: values_64[0..<size + nmax],
                       scratch: scratch_64[0..<room], products: products_64[0..<room],
                       gen: gen_64[0..<3 * nmax])
-    mut failed := check_all(w64)
+    failed := check_all(w64)
     if failed <> 0 then
         code = 10 + failed
         return
