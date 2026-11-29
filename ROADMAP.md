@@ -5357,7 +5357,7 @@ runs; SR-2333's and SR-2235's completions, each with a `test_*.py` case.
 
 ### R22.52 — Checking only what a program reaches
 
-Status: planned
+Status: active
 Depends on: none
 
 Checking a small program costs what its imports declare, whether it
