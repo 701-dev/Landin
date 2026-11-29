@@ -407,7 +407,7 @@ public condition_lu: (item: type is math.floating, lu: matrix(item),
                       norm_of_a: item, kind: norm_kind, scratch: []mut item,
                       caller where: site) -> (reciprocal: item) =
     n := lu.rows
-    require(lu.columns == n and lenof scratch >= 3 * n, where: where)
+    require(lu.columns == n and lenof scratch >= n + norm_estimate_scratch(n), where: where)
     reciprocal = item(0)
     if n == 0 then
         reciprocal = item(1)
@@ -421,7 +421,7 @@ public condition_lu: (item: type is math.floating, lu: matrix(item),
         return
     end if
     x := vector_over(scratch[0..<n])
-    mut estimate := start_norm_estimate(n, scratch[n..<3 * n], item: item)
+    mut estimate := start_norm_estimate(n, scratch[n..<n + norm_estimate_scratch(n)], item: item)
     t := transposed(lu)
     --  The ∞-norm of A⁻¹ is the 1-norm of A⁻ᵀ: the products swap.
     while estimate_norm_one(estimate, x) do

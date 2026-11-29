@@ -258,7 +258,7 @@ public condition_tridiagonal: (item: type is math.floating,
                                scratch: []mut item, caller where: site)
                               -> (reciprocal: item) =
     n := require_factors(factors, second_upper, pivots, where: where)
-    require(lenof scratch >= 3 * n, where: where)
+    require(lenof scratch >= n + norm_estimate_scratch(n), where: where)
     reciprocal = item(0)
     if n == 0 then
         reciprocal = item(1)
@@ -278,7 +278,7 @@ public condition_tridiagonal: (item: type is math.floating,
         end if
     end for
     x := vector_over(scratch[0..<n])
-    mut estimate := start_norm_estimate(n, scratch[n..<3 * n], item: item)
+    mut estimate := start_norm_estimate(n, scratch[n..<n + norm_estimate_scratch(n)], item: item)
     while estimate_norm_one(estimate, x) do
         if estimate.transpose == (kind == one_norm) then
             solve_factored_transposed_vector(x, factors, second_upper, pivots)
