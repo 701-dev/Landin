@@ -144,7 +144,7 @@ end factor_panel
 --- a matrix of `rows` by `columns`: what its largest matrix product
 --- packs.
 public lu_scratch: (rows: usize, columns: usize) -> (length: usize) =
-    length = product_scratch(rows, columns, lu_block)
+    length = product_scratch(rows, columns, lesser(lu_block, lesser(rows, columns)))
 end lu_scratch
 
 --- Factor `into`, `rows` by `columns`, as `P·A = L·U` by Gaussian
@@ -328,7 +328,8 @@ end invert_triangular
 --- an `order` by `order` matrix: a block of columns of `L` and the
 --- packing of its product.
 public lu_inverse_scratch: (order: usize) -> (length: usize) =
-    length = order * lu_block + product_scratch(order, lu_block, order)
+    width := lesser(lu_block, order)
+    length = order * width + product_scratch(order, width, order)
 end lu_inverse_scratch
 
 --- Replace `into`, holding `dense.factor_lu`'s factors of a square `A`

@@ -1,0 +1,532 @@
+--  LAPACK's test of the LU factorization of general matrices,
+--  TESTING/LIN/dchkge.f of Reference-LAPACK v3.12.1 with its test ratios
+--  dget01, dget02, dget03, dget04 and dget06, translated for core/dense,
+--  with the parameters of TESTING/dtest.in: M and N in 0 1 2 3 5 10 50,
+--  NRHS in 1 2 15, the eleven matrix kinds of the DGE path and the seed
+--  1988 1989 1990 1991.  The NOTICE beside this file carries LAPACK's
+--  licence.  The matrices come from compiler/tests/lapack/generate, the
+--  translation of LAPACK's own generator, so each case is the matrix
+--  dchkge draws.
+--
+--  The routines map to core/dense as
+--      DGETRF  dense.factor_lu
+--      DGETRS  dense.solve_lu, TRANS 'T' and 'C' dense.solve_lu_transposed
+--      DGETRI  dense.invert_lu
+--      DGECON  dense.condition_lu
+--  dget01 checks `‖P·L·U - A‖ / (n·‖A‖·eps)`, dget02 the residual of a
+--  solve, dget03 `‖I - A⁻¹·A‖ / (n·‖A‖·‖A⁻¹‖·eps)`, dget04 the error of
+--  the solution against the exact one scaled by the condition number, and
+--  dget06 the estimated reciprocal condition number against the one the
+--  inverse gives.  Every case is checked at f64 with dlamch's epsilon,
+--  2^-53, and at f32 with slamch's, 2^-24, each drawing its own sequence
+--  from the seed as dchkge and schkge do, and each runs twice: on the
+--  matrix laid out by columns, as LAPACK lays it out, with the scratch
+--  `dense.lu_scratch` and `dense.lu_inverse_scratch` give, and on the same
+--  matrix, its right-hand sides and solutions laid out by rows, with the
+--  least scratch each routine takes.
+--
+--  Where this departs from dchkge:
+--  1. The threshold is 20, not dtest.in's 30.
+--  2. NB and NX: core/dense's block is a module constant, 64 columns, so
+--     dchkge's loop over NB, which draws nothing, runs once.  Its cases
+--     stop at 50, inside one block, so on hosted targets four more run
+--     after them that cross it, 65 by 65, 130 by 130, 130 by 70 and 70
+--     by 130, of the same kinds.
+--  3. INFO: a zero pivot fails with `dense.singular` once the
+--     factorization is complete, and DGETRF's INFO is recovered as the
+--     first zero on U's diagonal; the check is that the call fails just
+--     when dchkge expects INFO > 0, with that index.  DGETRI, DGETRS and
+--     DGECON return no INFO.
+--  4. Iterative refinement, DGERFS with its test ratios 5 to 7 (dget04
+--     after it and dget07), is not in core/dense and is not translated;
+--     it draws nothing.  Nor are the error exits (DERRGE).
+--  5. TRANS 'C' is 'T' for a real matrix and runs as it.
+--  6. Firmware runs M and N to 10, every 4th matrix of each width, and
+--     the cases' matrices are drawn as dchkge would draw them had its
+--     lists stopped at 10: the firmware corpora give a run 20 seconds of
+--     an emulator and its RAM holds no more.
+--
+--  The exit code is 42 when every check passes.  Otherwise it is 10 + k
+--  at f64 by columns, 30 + k by rows, and 50 + k and 70 + k at f32, for
+--  dchkge's test k not under the threshold: 1 dget01, 2 dget03, 3
+--  dget02, 4 dget04, 8 dget06, and 9 for a factorization that failed
+--  when it should not have, or did not when it should, or at another
+--  pivot.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+--  The largest order, and the lists of M and N.
+fixed if compiler.os == freestanding then
+    nmax: usize = 10
+    stride: usize = 4
+    dimensions: [6]usize = [0, 1, 2, 3, 5, 10]
+    extra_count: usize = 0
+    scratch_length: usize = 400
+else
+    nmax: usize = 130
+    stride: usize = 1
+    dimensions: [7]usize = [0, 1, 2, 3, 5, 10, 50]
+    extra_count: usize = 4
+    --  The most the product of two 130 by 130 matrices packs.
+    scratch_length: usize = 33540
+end if
+
+--  The hosted cases that cross a block, M and N.
+extra_rows: [4]usize = [65, 130, 130, 70]
+extra_columns: [4]usize = [65, 130, 70, 130]
+
+--  NSVAL, the numbers of right-hand sides, and the threshold.
+right_hand_sides: [3]usize = [1, 2, 15]
+nrhs_max: usize = 15
+threshold: f64 = 20.0
+kinds: i32 = 11
+
+--  The storage of one width: the matrix, its factors laid out by
+--  columns and by rows, the inverse, a work matrix, the exact
+--  solutions, the right-hand sides, the solutions, and the
+--  generator's and the routines' scratch.
+work: type (item: type is math.floating) = struct
+    a: []mut item
+    factors: []mut item
+    factors_by_rows: []mut item
+    inverse: []mut item
+    product: []mut item
+    exact: []mut item
+    b: []mut item
+    x: []mut item
+    values: []mut item
+    generator: []mut item
+    scratch: []mut item
+end work
+
+mut a_64: [nmax * nmax]f64 = zeroed
+mut factors_64: [nmax * nmax]f64 = zeroed
+mut factors_by_rows_64: [nmax * nmax]f64 = zeroed
+mut inverse_64: [nmax * nmax]f64 = zeroed
+mut product_64: [nmax * (nmax + nrhs_max)]f64 = zeroed
+mut exact_64: [2 * nmax * nrhs_max]f64 = zeroed
+mut b_64: [2 * nmax * nrhs_max]f64 = zeroed
+mut x_64: [nmax * nrhs_max]f64 = zeroed
+mut values_64: [nmax]f64 = zeroed
+mut generator_64: [3 * nmax]f64 = zeroed
+mut scratch_64: [scratch_length]f64 = zeroed
+
+mut a_32: [nmax * nmax]f32 = zeroed
+mut factors_32: [nmax * nmax]f32 = zeroed
+mut factors_by_rows_32: [nmax * nmax]f32 = zeroed
+mut inverse_32: [nmax * nmax]f32 = zeroed
+mut product_32: [nmax * (nmax + nrhs_max)]f32 = zeroed
+mut exact_32: [2 * nmax * nrhs_max]f32 = zeroed
+mut b_32: [2 * nmax * nrhs_max]f32 = zeroed
+mut x_32: [nmax * nrhs_max]f32 = zeroed
+mut values_32: [nmax]f32 = zeroed
+mut generator_32: [3 * nmax]f32 = zeroed
+mut scratch_32: [scratch_length]f32 = zeroed
+
+mut pivots: [nmax]usize = zeroed
+mut pivots_by_rows: [nmax]usize = zeroed
+
+--  An m by n matrix over `values`, by columns with leading dimension m,
+--  or by rows with leading dimension n.
+over: (item: type is math.floating, values: []mut item, m: usize, n: usize,
+       by_rows: bool) -> (v: dense.matrix(item) from values) =
+    if by_rows then
+        v = dense.rows_over(values[0..<m * n], m, n)
+    else
+        v = dense.columns_over(values[0..<m * n], m, n)
+    end if
+end over
+
+--  dget01: `‖P·L·U - A‖₁ / (n·‖A‖₁·eps)`, re-forming the product in
+--  place in `afac` as dget01 does, from the last column, then undoing
+--  the interchanges.
+reconstruction: (item: type is math.floating, a: dense.matrix(item),
+                 afac: dense.matrix(item), piv: []mut usize) -> (resid: item) =
+    m := a.rows
+    n := a.columns
+    resid = item(0)
+    if m == 0 or n == 0 then
+        return
+    end if
+    eps := generate.epsilon(item: item)
+    anorm := generate.general_norm(a, generate.one_norm)
+    mut k := n
+    while k > 0 do
+        dec k
+        c := dense.column(afac, k)
+        if k >= m then
+            dense.multiply_triangular_vector(c, dense.block(afac, 0, 0, m, m),
+                                             dense.lower, dense.unit)
+        else
+            t := dense.element(afac, k, k)
+            if k + 1 < m then
+                below := dense.segment(c, k + 1, m - k - 1)
+                dense.scale(below, t)
+                dense.multiply_vector(below, item(1), dense.block(afac, k + 1, 0, m - k - 1, k),
+                                      dense.segment(c, 0, k), item(1))
+            end if
+            dense.set_element(afac, k, k,
+                              t + dense.dot(dense.segment(dense.row(afac, k), 0, k),
+                                            dense.segment(c, 0, k)))
+            dense.multiply_triangular_vector(dense.segment(c, 0, k),
+                                             dense.block(afac, 0, 0, k, k),
+                                             dense.lower, dense.unit)
+        end if
+    end while
+    count := if m < n then m else n end if
+    mut i := count
+    while i > 0 do
+        dec i
+        if piv[i] <> i then
+            dense.swap(dense.row(afac, i), dense.row(afac, piv[i]))
+        end if
+    end while
+    for j in 0..<n do
+        for r in 0..<m do
+            dense.set_element(afac, r, j, dense.element(afac, r, j) - dense.element(a, r, j))
+        end for
+    end for
+    resid = generate.general_norm(afac, generate.one_norm)
+    if anorm <= item(0) then
+        if resid <> item(0) then
+            resid = item(1) / eps
+        end if
+    else
+        resid = ((resid / item(n)) / anorm) / eps
+    end if
+end reconstruction
+
+--  dget02: `‖B - op(A)·X‖₁ / (‖op(A)‖₁·‖X‖₁·eps)` at its worst over the
+--  columns, `b` overwritten by the residual.
+residual: (item: type is math.floating, a: dense.matrix(item),
+           x: dense.matrix(item), b: dense.matrix(item), scratch: []mut item)
+          -> (resid: item) =
+    resid = item(0)
+    if a.rows == 0 or a.columns == 0 or x.columns == 0 then
+        return
+    end if
+    eps := generate.epsilon(item: item)
+    anorm := generate.general_norm(a, generate.one_norm)
+    if anorm <= item(0) then
+        resid = item(1) / eps
+        return
+    end if
+    dense.multiply(b, item(-1), a, x, item(1), scratch)
+    for j in 0..<x.columns do
+        bnorm := dense.sum_magnitudes(dense.column(b, j))
+        xnorm := dense.sum_magnitudes(dense.column(x, j))
+        if xnorm <= item(0) then
+            resid = item(1) / eps
+        else
+            resid = math.max(resid, ((bnorm / anorm) / xnorm) / eps)
+        end if
+    end for
+end residual
+
+--  dget03: `‖I - A⁻¹·A‖₁ / (n·‖A‖₁·‖A⁻¹‖₁·eps)`, and the reciprocal
+--  condition number in the 1-norm the inverse gives.
+inverse_error: (item: type is math.floating, a: dense.matrix(item),
+                ainv: dense.matrix(item), product: dense.matrix(item),
+                scratch: []mut item, inout rcond: item) -> (resid: item) =
+    n := a.rows
+    rcond = item(1)
+    resid = item(0)
+    if n == 0 then
+        return
+    end if
+    eps := generate.epsilon(item: item)
+    anorm := generate.general_norm(a, generate.one_norm)
+    ainvnm := generate.general_norm(ainv, generate.one_norm)
+    if anorm <= item(0) or ainvnm <= item(0) then
+        rcond = item(0)
+        resid = item(1) / eps
+        return
+    end if
+    rcond = (item(1) / anorm) / ainvnm
+    dense.multiply(product, item(-1), ainv, a, item(0), scratch)
+    d := dense.diagonal(product)
+    for i in 0..<n do
+        dense.set(d, i, item(1) + dense.get(d, i))
+    end for
+    resid = generate.general_norm(product, generate.one_norm)
+    resid = ((resid * rcond) / eps) / item(n)
+end inverse_error
+
+--  The index of the first zero on the diagonal of `f`, or its length
+--  when there is none.
+first_zero: (item: type is math.floating, f: dense.matrix(item)) -> (index: usize) =
+    d := dense.diagonal(f)
+    index = d.length
+    mut i := d.length
+    while i > 0 do
+        dec i
+        if dense.get(d, i) == item(0) then
+            index = i
+        end if
+    end while
+end first_zero
+
+--  What the checks of one layout found: the first failed test's number,
+--  0 for none, and the reciprocal condition numbers the inverse gave.
+outcome: type (item: type is math.floating) = struct
+    failed: i32
+    rcondo: item
+    rcondi: item
+    singular: bool
+end outcome
+
+--  Whether `ratio` is under the threshold.
+holds: (item: type is math.floating, ratio: item) -> (yes: bool) =
+    yes = f64(ratio) < threshold
+end holds
+
+--  dchkge's factorization, inverse and their tests for one layout: the
+--  matrix `a`, `f` its copy to factor, `izero` the column zeroed, from 1,
+--  or 0.
+factor_and_invert: (item: type is math.floating, w: work(item),
+                    a: dense.matrix(item), f: dense.matrix(item),
+                    piv: []mut usize, izero: usize, by_rows: bool)
+                   -> (o: outcome(item)) =
+    m := a.rows
+    n := a.columns
+    o = (failed: 0, rcondo: item(0), rcondi: item(0), singular: false)
+    dense.copy_matrix(f, a)
+    room := if by_rows then w.scratch[0..<0] else w.scratch[0..<dense.lu_scratch(m, n)] end if
+    dense.factor_lu(f, piv, room) else begin
+        o.singular = true
+    end
+    if o.singular <> (izero > 0) or (o.singular and first_zero(f) <> izero - 1) then
+        o.failed = 9
+        return
+    end if
+    copy := over(w.product, m, n, by_rows)
+    dense.copy_matrix(copy, f)
+    if not holds(reconstruction(a, copy, piv)) then
+        o.failed = 1
+        return
+    end if
+    if m <> n or o.singular then
+        return
+    end if
+    ainv := over(w.inverse, n, n, by_rows)
+    dense.copy_matrix(ainv, f)
+    room_inverse := if by_rows then w.scratch[0..<n] else w.scratch[0..<dense.lu_inverse_scratch(n)] end if
+    dense.invert_lu(ainv, piv, room_inverse) else begin
+        o.failed = 9
+        return
+    end
+    product := over(w.product, n, n, by_rows)
+    mut rcondo := item(0)
+    if not holds(inverse_error(a, ainv, product, w.scratch, rcondo)) then
+        o.failed = 2
+        return
+    end if
+    o.rcondo = rcondo
+    anormi := generate.general_norm(a, generate.infinity_norm)
+    ainvnm := generate.general_norm(ainv, generate.infinity_norm)
+    o.rcondi = if anormi <= item(0) or ainvnm <= item(0) then item(1)
+               else (item(1) / anormi) / ainvnm end if
+end factor_and_invert
+
+--  dchkge's solves for one layout and one TRANS and NRHS: `b` the
+--  right-hand sides by columns, `exact` the exact solutions.
+solve_case: (item: type is math.floating, w: work(item), a: dense.matrix(item),
+             f: dense.matrix(item), piv: []mut usize, transposed: bool,
+             b: dense.matrix(item), exact: dense.matrix(item), rcondc: item,
+             by_rows: bool) -> (failed: i32) =
+    failed = 0
+    n := a.rows
+    nrhs := b.columns
+    x := over(w.x, n, nrhs, by_rows)
+    dense.copy_matrix(x, b)
+    if transposed then
+        dense.solve_lu_transposed(x, f, piv)
+    else
+        dense.solve_lu(x, f, piv)
+    end if
+    r := over(w.product, n, nrhs, by_rows)
+    dense.copy_matrix(r, b)
+    op := if transposed then dense.transposed(a) else a end if
+    if not holds(residual(op, x, r, w.scratch)) then
+        failed = 3
+        return
+    end if
+    if not holds(generate.solution_error(x, exact, rcondc)) then
+        failed = 4
+    end if
+end solve_case
+
+--  DGECON's test for one layout: both norms against the inverse's.
+condition_case: (item: type is math.floating, w: work(item), a: dense.matrix(item),
+                 f: dense.matrix(item), o: outcome(item)) -> (failed: i32) =
+    failed = 0
+    n := a.rows
+    for norm in 0..<usize(2) do
+        kind: dense.norm_kind = if norm == 0 then dense.one_norm else dense.infinity_norm end if
+        anorm := if norm == 0 then generate.general_norm(a, generate.one_norm)
+                 else generate.general_norm(a, generate.infinity_norm) end if
+        rcondc := if norm == 0 then o.rcondo else o.rcondi end if
+        rcond := dense.condition_lu(f, anorm, kind, w.scratch[0..<3 * n])
+        if not holds(generate.condition_ratio(rcond, rcondc)) then
+            failed = 8
+            return
+        end if
+    end for
+end condition_case
+
+--  One matrix of dchkge: kind `imat` of order m by n, drawn from `s`;
+--  `run` says whether its tests run here or it is only drawn.  The first
+--  failed check's code, from `base`.
+matrix_case: (item: type is math.floating, w: work(item), m: usize, n: usize,
+              imat: i32, inout s: generate.seed, run: bool) -> (failed: i32) =
+    failed = 0
+    k := generate.matrix_kind(generate.ge, imat, m, n, item: item)
+    lda: usize = if m > 1 then m else 1 end if
+    generate.test_matrix(m, n, k.which, s, k.sym, w.values, k.mode, k.cond, k.largest,
+                         k.kl, k.ku, generate.full, w.a, lda, w.generator)
+    count := if m < n then m else n end if
+    --  Kinds 5 to 7 zero the first, the last or the middle column, and
+    --  for 7 every one after it.
+    mut izero: usize = 0
+    if imat >= 5 and imat <= 7 then
+        izero = if imat == 5 then 1 elsif imat == 6 then count else count / 2 + 1 end if
+        last := if imat < 7 then izero else n end if
+        for j in izero - 1..<last do
+            for i in 0..<m do
+                w.a[i + j * lda] = item(0)
+            end for
+        end for
+    end if
+    a := dense.matrix_over(w.a, m, n, 1, lda)
+    mut outcomes: [2]outcome(item) = zeroed
+    if run then
+        for layout in 0..<usize(2) do
+            by_rows := layout == 1
+            f := if by_rows then over(w.factors_by_rows, m, n, true)
+                 else over(w.factors, m, n, false) end if
+            piv := if by_rows then pivots_by_rows[0..<count] else pivots[0..<count] end if
+            outcomes[layout] = factor_and_invert(w, a, f, piv, izero, by_rows)
+            if outcomes[layout].failed <> 0 then
+                failed = outcomes[layout].failed + i32(layout) * 20
+                return
+            end if
+        end for
+    end if
+    if m <> n then
+        return
+    end if
+    if izero == 0 then
+        for r in 0..<lenof right_hand_sides do
+            nrhs := right_hand_sides[r]
+            exact := dense.columns_over(w.exact[0..<n * nrhs], n, nrhs)
+            b := dense.columns_over(w.b[0..<n * nrhs], n, nrhs)
+            --  DLARHS draws the exact solutions for TRANS 'N' and keeps
+            --  them for 'T' and 'C'.
+            for j in 0..<nrhs do
+                generate.random_vector(generate.symmetric_uniform, s,
+                                       w.exact[j * n..<(j + 1) * n])
+            end for
+            for itran in 0..<usize(3) do
+                transposed := itran > 0
+                op := if transposed then dense.transposed(a) else a end if
+                dense.multiply(b, item(1), op, exact, item(0), w.scratch)
+                if run then
+                    for layout in 0..<usize(2) do
+                        by_rows := layout == 1
+                        f := if by_rows then over(w.factors_by_rows, n, n, true)
+                             else over(w.factors, n, n, false) end if
+                        piv := if by_rows then pivots_by_rows[0..<n] else pivots[0..<n] end if
+                        rcondc := if transposed then outcomes[layout].rcondi
+                                  else outcomes[layout].rcondo end if
+                        laid_b := over(w.b[n * nrhs..<2 * n * nrhs], n, nrhs, by_rows)
+                        laid_exact := over(w.exact[n * nrhs..<2 * n * nrhs], n, nrhs, by_rows)
+                        dense.copy_matrix(laid_b, b)
+                        dense.copy_matrix(laid_exact, exact)
+                        solved := solve_case(w, a, f, piv, transposed, laid_b, laid_exact,
+                                             rcondc, by_rows)
+                        if solved <> 0 then
+                            failed = solved + i32(layout) * 20
+                            return
+                        end if
+                    end for
+                end if
+            end for
+        end for
+    end if
+    if run then
+        for layout in 0..<usize(2) do
+            by_rows := layout == 1
+            f := if by_rows then over(w.factors_by_rows, n, n, true)
+                 else over(w.factors, n, n, false) end if
+            conditioned := condition_case(w, a, f, outcomes[layout])
+            if conditioned <> 0 then
+                failed = conditioned + i32(layout) * 20
+                return
+            end if
+        end for
+    end if
+end matrix_case
+
+--  Every case of dchkge for one width, then the hosted cases that cross
+--  a block.
+check: (item: type is math.floating, w: work(item)) -> (failed: i32) =
+    failed = 0
+    mut s := generate.seed_of(1988, 1989, 1990, 1991)
+    mut drawn: usize = 0
+    for im in 0..<lenof dimensions do
+        m := dimensions[im]
+        for jn in 0..<lenof dimensions do
+            n := dimensions[jn]
+            count: i32 = if m == 0 or n == 0 then 1 else kinds end if
+            mut imat: i32 = 1
+            while imat <= count do
+                zeroed_kind := imat >= 5 and imat <= 7
+                if not zeroed_kind or i64(n) >= i64(imat - 4) then
+                    run := drawn % stride == 0
+                    inc drawn
+                    failed = matrix_case(w, m, n, imat, s, run)
+                    return when failed <> 0
+                end if
+                inc imat
+            end while
+        end for
+    end for
+    for e in 0..<extra_count do
+        mut imat: i32 = 1
+        while imat <= kinds do
+            failed = matrix_case(w, extra_rows[e], extra_columns[e], imat, s, true)
+            return when failed <> 0
+            inc imat
+        end while
+    end for
+end check
+
+public main: () -> (code: i32) =
+    code = 42
+    w64: work(f64) = (a: a_64[0..<lenof a_64], factors: factors_64[0..<lenof factors_64],
+                      factors_by_rows: factors_by_rows_64[0..<lenof factors_by_rows_64],
+                      inverse: inverse_64[0..<lenof inverse_64],
+                      product: product_64[0..<lenof product_64],
+                      exact: exact_64[0..<lenof exact_64], b: b_64[0..<lenof b_64],
+                      x: x_64[0..<lenof x_64], values: values_64[0..<lenof values_64],
+                      generator: generator_64[0..<lenof generator_64],
+                      scratch: scratch_64[0..<lenof scratch_64])
+    wide := check(w64)
+    if wide <> 0 then
+        code = 10 + wide
+        return
+    end if
+    w32: work(f32) = (a: a_32[0..<lenof a_32], factors: factors_32[0..<lenof factors_32],
+                      factors_by_rows: factors_by_rows_32[0..<lenof factors_by_rows_32],
+                      inverse: inverse_32[0..<lenof inverse_32],
+                      product: product_32[0..<lenof product_32],
+                      exact: exact_32[0..<lenof exact_32], b: b_32[0..<lenof b_32],
+                      x: x_32[0..<lenof x_32], values: values_32[0..<lenof values_32],
+                      generator: generator_32[0..<lenof generator_32],
+                      scratch: scratch_32[0..<lenof scratch_32])
+    narrow := check(w32)
+    if narrow <> 0 then
+        code = 50 + narrow
+    end if
+end main
