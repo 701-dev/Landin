@@ -5,7 +5,7 @@
   "x86-64-v1/none-all/binary-trees": {
    "sections": {
     ".text": 139024,
-    ".rodata": 29178,
+    ".rodata": 29189,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -16,7 +16,7 @@
   "x86-64-v1/none-all/fannkuch-redux": {
    "sections": {
     ".text": 110231,
-    ".rodata": 24697,
+    ".rodata": 24708,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -38,7 +38,7 @@
   "x86-64-v1/none-all/fibre": {
    "sections": {
     ".text": 133302,
-    ".rodata": 32889,
+    ".rodata": 32901,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -50,7 +50,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 328987,
-    ".rodata": 62636,
+    ".rodata": 62647,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -61,7 +61,7 @@
   "x86-64-v1/none-all/mandelbrot": {
    "sections": {
     ".text": 140701,
-    ".rodata": 29067,
+    ".rodata": 29078,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -73,7 +73,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 203387,
-    ".rodata": 44560,
+    ".rodata": 44571,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -85,7 +85,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 293605,
-    ".rodata": 56714,
+    ".rodata": 56725,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -96,7 +96,7 @@
   "x86-64-v1/none-all/regex-redux": {
    "sections": {
     ".text": 831165,
-    ".rodata": 144264,
+    ".rodata": 144275,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -119,7 +119,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 242507,
-    ".rodata": 52308,
+    ".rodata": 52319,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -130,7 +130,7 @@
   "x86-64-v1/none-all/thread": {
    "sections": {
     ".text": 164782,
-    ".rodata": 40934,
+    ".rodata": 40946,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -141,7 +141,7 @@
   "x86-64-v1/none-auto/binary-trees": {
    "sections": {
     ".text": 139024,
-    ".rodata": 29178,
+    ".rodata": 29189,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -152,7 +152,7 @@
   "x86-64-v1/none-auto/fannkuch-redux": {
    "sections": {
     ".text": 110231,
-    ".rodata": 24697,
+    ".rodata": 24708,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -174,7 +174,7 @@
   "x86-64-v1/none-auto/fibre": {
    "sections": {
     ".text": 133302,
-    ".rodata": 32889,
+    ".rodata": 32901,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -186,7 +186,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 329002,
-    ".rodata": 62636,
+    ".rodata": 62647,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -197,7 +197,7 @@
   "x86-64-v1/none-auto/mandelbrot": {
    "sections": {
     ".text": 140701,
-    ".rodata": 29067,
+    ".rodata": 29078,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -209,7 +209,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 203387,
-    ".rodata": 44560,
+    ".rodata": 44571,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -221,7 +221,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 293605,
-    ".rodata": 56714,
+    ".rodata": 56725,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -232,7 +232,7 @@
   "x86-64-v1/none-auto/regex-redux": {
    "sections": {
     ".text": 831345,
-    ".rodata": 144264,
+    ".rodata": 144275,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -255,7 +255,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 242507,
-    ".rodata": 52308,
+    ".rodata": 52319,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -266,7 +266,7 @@
   "x86-64-v1/none-auto/thread": {
    "sections": {
     ".text": 164782,
-    ".rodata": 40934,
+    ".rodata": 40946,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -277,7 +277,7 @@
   "x86-64-v1/none-off/binary-trees": {
    "sections": {
     ".text": 139030,
-    ".rodata": 29178,
+    ".rodata": 29189,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -288,7 +288,7 @@
   "x86-64-v1/none-off/fannkuch-redux": {
    "sections": {
     ".text": 110233,
-    ".rodata": 24697,
+    ".rodata": 24708,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -310,7 +310,7 @@
   "x86-64-v1/none-off/fibre": {
    "sections": {
     ".text": 133304,
-    ".rodata": 32889,
+    ".rodata": 32901,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -322,7 +322,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 329064,
-    ".rodata": 62636,
+    ".rodata": 62647,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -333,7 +333,7 @@
   "x86-64-v1/none-off/mandelbrot": {
    "sections": {
     ".text": 140729,
-    ".rodata": 29067,
+    ".rodata": 29078,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -345,7 +345,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 203396,
-    ".rodata": 44560,
+    ".rodata": 44571,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -357,7 +357,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 293632,
-    ".rodata": 56714,
+    ".rodata": 56725,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -368,7 +368,7 @@
   "x86-64-v1/none-off/regex-redux": {
    "sections": {
     ".text": 831367,
-    ".rodata": 144264,
+    ".rodata": 144275,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -391,7 +391,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 242542,
-    ".rodata": 52308,
+    ".rodata": 52319,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -402,7 +402,7 @@
   "x86-64-v1/none-off/thread": {
    "sections": {
     ".text": 164783,
-    ".rodata": 40934,
+    ".rodata": 40946,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -412,8 +412,8 @@
   },
   "x86-64-v1/size-all/binary-trees": {
    "sections": {
-    ".text": 44202,
-    ".rodata": 20317,
+    ".text": 43974,
+    ".rodata": 20322,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -424,7 +424,7 @@
   "x86-64-v1/size-all/fannkuch-redux": {
    "sections": {
     ".text": 33152,
-    ".rodata": 16579,
+    ".rodata": 16584,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -446,7 +446,7 @@
   "x86-64-v1/size-all/fibre": {
    "sections": {
     ".text": 43715,
-    ".rodata": 23271,
+    ".rodata": 23276,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -457,8 +457,8 @@
   "x86-64-v1/size-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 107790,
-    ".rodata": 44813,
+    ".text": 107562,
+    ".rodata": 44818,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -468,8 +468,8 @@
   },
   "x86-64-v1/size-all/mandelbrot": {
    "sections": {
-    ".text": 44147,
-    ".rodata": 20207,
+    ".text": 43919,
+    ".rodata": 20212,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -480,11 +480,11 @@
   "x86-64-v1/size-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 61600,
-    ".rodata": 30435,
+    ".text": 61502,
+    ".rodata": 30440,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 144,
     ".data": 128,
     ".bss": 152
    }
@@ -492,19 +492,19 @@
   "x86-64-v1/size-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 91170,
-    ".rodata": 40266,
+    ".text": 90865,
+    ".rodata": 40271,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 320,
+    ".data.rel.ro": 240,
     ".data": 144,
     ".bss": 240
    }
   },
   "x86-64-v1/size-all/regex-redux": {
    "sections": {
-    ".text": 258858,
-    ".rodata": 103624,
+    ".text": 258584,
+    ".rodata": 103629,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -514,7 +514,7 @@
   },
   "x86-64-v1/size-all/reverse-complement": {
    "sections": {
-    ".text": 38587,
+    ".text": 38359,
     ".rodata": 17287,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -526,19 +526,19 @@
   "x86-64-v1/size-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 76266,
-    ".rodata": 36919,
+    ".text": 75961,
+    ".rodata": 36924,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 240,
     ".data": 128,
     ".bss": 240
    }
   },
   "x86-64-v1/size-all/thread": {
    "sections": {
-    ".text": 55204,
-    ".rodata": 29152,
+    ".text": 55052,
+    ".rodata": 29051,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -548,8 +548,8 @@
   },
   "x86-64-v1/size-auto/binary-trees": {
    "sections": {
-    ".text": 44202,
-    ".rodata": 20317,
+    ".text": 43974,
+    ".rodata": 20322,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -560,7 +560,7 @@
   "x86-64-v1/size-auto/fannkuch-redux": {
    "sections": {
     ".text": 33152,
-    ".rodata": 16579,
+    ".rodata": 16584,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -582,7 +582,7 @@
   "x86-64-v1/size-auto/fibre": {
    "sections": {
     ".text": 43715,
-    ".rodata": 23271,
+    ".rodata": 23276,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -593,8 +593,8 @@
   "x86-64-v1/size-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 107808,
-    ".rodata": 44813,
+    ".text": 107580,
+    ".rodata": 44818,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -604,8 +604,8 @@
   },
   "x86-64-v1/size-auto/mandelbrot": {
    "sections": {
-    ".text": 44147,
-    ".rodata": 20207,
+    ".text": 43919,
+    ".rodata": 20212,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -616,11 +616,11 @@
   "x86-64-v1/size-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 61600,
-    ".rodata": 30435,
+    ".text": 61502,
+    ".rodata": 30440,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 144,
     ".data": 128,
     ".bss": 152
    }
@@ -628,19 +628,19 @@
   "x86-64-v1/size-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 91170,
-    ".rodata": 40266,
+    ".text": 90865,
+    ".rodata": 40271,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 320,
+    ".data.rel.ro": 240,
     ".data": 144,
     ".bss": 240
    }
   },
   "x86-64-v1/size-auto/regex-redux": {
    "sections": {
-    ".text": 259086,
-    ".rodata": 103624,
+    ".text": 258812,
+    ".rodata": 103629,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -650,7 +650,7 @@
   },
   "x86-64-v1/size-auto/reverse-complement": {
    "sections": {
-    ".text": 38587,
+    ".text": 38359,
     ".rodata": 17287,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -662,19 +662,19 @@
   "x86-64-v1/size-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 76266,
-    ".rodata": 36919,
+    ".text": 75961,
+    ".rodata": 36924,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 240,
     ".data": 128,
     ".bss": 240
    }
   },
   "x86-64-v1/size-auto/thread": {
    "sections": {
-    ".text": 55204,
-    ".rodata": 29152,
+    ".text": 55052,
+    ".rodata": 29051,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -684,8 +684,8 @@
   },
   "x86-64-v1/size-off/binary-trees": {
    "sections": {
-    ".text": 44243,
-    ".rodata": 20317,
+    ".text": 44015,
+    ".rodata": 20322,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -696,7 +696,7 @@
   "x86-64-v1/size-off/fannkuch-redux": {
    "sections": {
     ".text": 33154,
-    ".rodata": 16579,
+    ".rodata": 16584,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -718,7 +718,7 @@
   "x86-64-v1/size-off/fibre": {
    "sections": {
     ".text": 43717,
-    ".rodata": 23271,
+    ".rodata": 23276,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -729,8 +729,8 @@
   "x86-64-v1/size-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 108023,
-    ".rodata": 44813,
+    ".text": 107795,
+    ".rodata": 44818,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -740,8 +740,8 @@
   },
   "x86-64-v1/size-off/mandelbrot": {
    "sections": {
-    ".text": 44199,
-    ".rodata": 20207,
+    ".text": 43971,
+    ".rodata": 20212,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -753,7 +753,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 61615,
-    ".rodata": 30435,
+    ".rodata": 30440,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -764,8 +764,8 @@
   "x86-64-v1/size-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 91190,
-    ".rodata": 40266,
+    ".text": 90962,
+    ".rodata": 40271,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -775,8 +775,8 @@
   },
   "x86-64-v1/size-off/regex-redux": {
    "sections": {
-    ".text": 259151,
-    ".rodata": 103624,
+    ".text": 258877,
+    ".rodata": 103629,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -786,7 +786,7 @@
   },
   "x86-64-v1/size-off/reverse-complement": {
    "sections": {
-    ".text": 38652,
+    ".text": 38424,
     ".rodata": 17287,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -798,8 +798,8 @@
   "x86-64-v1/size-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 76345,
-    ".rodata": 36919,
+    ".text": 76117,
+    ".rodata": 36924,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -809,8 +809,8 @@
   },
   "x86-64-v1/size-off/thread": {
    "sections": {
-    ".text": 55248,
-    ".rodata": 29152,
+    ".text": 55096,
+    ".rodata": 29051,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -820,8 +820,8 @@
   },
   "x86-64-v1/speed-all/binary-trees": {
    "sections": {
-    ".text": 50339,
-    ".rodata": 20227,
+    ".text": 49827,
+    ".rodata": 20233,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -831,8 +831,8 @@
   },
   "x86-64-v1/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 36899,
-    ".rodata": 16579,
+    ".text": 35555,
+    ".rodata": 16585,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -842,7 +842,7 @@
   },
   "x86-64-v1/speed-all/fasta": {
    "sections": {
-    ".text": 23971,
+    ".text": 23907,
     ".rodata": 11095,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -853,8 +853,8 @@
   },
   "x86-64-v1/speed-all/fibre": {
    "sections": {
-    ".text": 47005,
-    ".rodata": 21837,
+    ".text": 45149,
+    ".rodata": 21794,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -865,8 +865,8 @@
   "x86-64-v1/speed-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 126655,
-    ".rodata": 44285,
+    ".text": 125887,
+    ".rodata": 44589,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -876,8 +876,8 @@
   },
   "x86-64-v1/speed-all/mandelbrot": {
    "sections": {
-    ".text": 49891,
-    ".rodata": 20117,
+    ".text": 48099,
+    ".rodata": 20123,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -889,7 +889,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 69411,
-    ".rodata": 30410,
+    ".rodata": 30812,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 144,
@@ -900,8 +900,8 @@
   "x86-64-v1/speed-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 115043,
-    ".rodata": 40092,
+    ".text": 113955,
+    ".rodata": 40511,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -911,8 +911,8 @@
   },
   "x86-64-v1/speed-all/regex-redux": {
    "sections": {
-    ".text": 330879,
-    ".rodata": 103064,
+    ".text": 334591,
+    ".rodata": 102928,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -922,8 +922,8 @@
   },
   "x86-64-v1/speed-all/reverse-complement": {
    "sections": {
-    ".text": 43263,
-    ".rodata": 17086,
+    ".text": 43071,
+    ".rodata": 16988,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -934,8 +934,8 @@
   "x86-64-v1/speed-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 88803,
-    ".rodata": 36452,
+    ".text": 89571,
+    ".rodata": 36854,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -945,8 +945,8 @@
   },
   "x86-64-v1/speed-all/thread": {
    "sections": {
-    ".text": 59869,
-    ".rodata": 26961,
+    ".text": 58013,
+    ".rodata": 26861,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -956,8 +956,8 @@
   },
   "x86-64-v1/speed-auto/binary-trees": {
    "sections": {
-    ".text": 50339,
-    ".rodata": 20227,
+    ".text": 49827,
+    ".rodata": 20233,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -967,8 +967,8 @@
   },
   "x86-64-v1/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 36899,
-    ".rodata": 16579,
+    ".text": 35555,
+    ".rodata": 16585,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -978,7 +978,7 @@
   },
   "x86-64-v1/speed-auto/fasta": {
    "sections": {
-    ".text": 23971,
+    ".text": 23907,
     ".rodata": 11095,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -989,8 +989,8 @@
   },
   "x86-64-v1/speed-auto/fibre": {
    "sections": {
-    ".text": 47005,
-    ".rodata": 21837,
+    ".text": 45149,
+    ".rodata": 21794,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -1001,8 +1001,8 @@
   "x86-64-v1/speed-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 126655,
-    ".rodata": 44285,
+    ".text": 125887,
+    ".rodata": 44589,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -1012,8 +1012,8 @@
   },
   "x86-64-v1/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 49891,
-    ".rodata": 20117,
+    ".text": 48099,
+    ".rodata": 20123,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1025,7 +1025,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 69411,
-    ".rodata": 30410,
+    ".rodata": 30812,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 144,
@@ -1036,8 +1036,8 @@
   "x86-64-v1/speed-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 115043,
-    ".rodata": 40092,
+    ".text": 113955,
+    ".rodata": 40511,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1047,8 +1047,8 @@
   },
   "x86-64-v1/speed-auto/regex-redux": {
    "sections": {
-    ".text": 330879,
-    ".rodata": 103064,
+    ".text": 334591,
+    ".rodata": 102928,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -1058,8 +1058,8 @@
   },
   "x86-64-v1/speed-auto/reverse-complement": {
    "sections": {
-    ".text": 43263,
-    ".rodata": 17086,
+    ".text": 43071,
+    ".rodata": 16988,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1070,8 +1070,8 @@
   "x86-64-v1/speed-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 88803,
-    ".rodata": 36452,
+    ".text": 89571,
+    ".rodata": 36854,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1081,8 +1081,8 @@
   },
   "x86-64-v1/speed-auto/thread": {
    "sections": {
-    ".text": 59869,
-    ".rodata": 26961,
+    ".text": 58013,
+    ".rodata": 26861,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -1092,8 +1092,8 @@
   },
   "x86-64-v1/speed-off/binary-trees": {
    "sections": {
-    ".text": 48291,
-    ".rodata": 20227,
+    ".text": 47779,
+    ".rodata": 20233,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -1103,8 +1103,8 @@
   },
   "x86-64-v1/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 35683,
-    ".rodata": 16579,
+    ".text": 34339,
+    ".rodata": 16585,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -1114,7 +1114,7 @@
   },
   "x86-64-v1/speed-off/fasta": {
    "sections": {
-    ".text": 22435,
+    ".text": 22307,
     ".rodata": 11095,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1125,8 +1125,8 @@
   },
   "x86-64-v1/speed-off/fibre": {
    "sections": {
-    ".text": 45597,
-    ".rodata": 21728,
+    ".text": 43805,
+    ".rodata": 21685,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -1137,8 +1137,8 @@
   "x86-64-v1/speed-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 126527,
-    ".rodata": 44285,
+    ".text": 125823,
+    ".rodata": 44589,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -1148,8 +1148,8 @@
   },
   "x86-64-v1/speed-off/mandelbrot": {
    "sections": {
-    ".text": 48035,
-    ".rodata": 20117,
+    ".text": 46243,
+    ".rodata": 20123,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1161,7 +1161,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 68387,
-    ".rodata": 30410,
+    ".rodata": 30812,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -1172,8 +1172,8 @@
   "x86-64-v1/speed-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 112611,
-    ".rodata": 40141,
+    ".text": 111587,
+    ".rodata": 40560,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -1183,8 +1183,8 @@
   },
   "x86-64-v1/speed-off/regex-redux": {
    "sections": {
-    ".text": 325887,
-    ".rodata": 103064,
+    ".text": 329663,
+    ".rodata": 102928,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -1194,8 +1194,8 @@
   },
   "x86-64-v1/speed-off/reverse-complement": {
    "sections": {
-    ".text": 43071,
-    ".rodata": 17086,
+    ".text": 43007,
+    ".rodata": 16988,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1206,8 +1206,8 @@
   "x86-64-v1/speed-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 86435,
-    ".rodata": 36452,
+    ".text": 87203,
+    ".rodata": 36854,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -1217,8 +1217,8 @@
   },
   "x86-64-v1/speed-off/thread": {
    "sections": {
-    ".text": 58525,
-    ".rodata": 26852,
+    ".text": 56605,
+    ".rodata": 26752,
     ".note.gnu.property": 48,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -1229,7 +1229,7 @@
   "x86-64-v2/none-all/binary-trees": {
    "sections": {
     ".text": 143416,
-    ".rodata": 29673,
+    ".rodata": 29684,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -1240,7 +1240,7 @@
   "x86-64-v2/none-all/fannkuch-redux": {
    "sections": {
     ".text": 114623,
-    ".rodata": 25192,
+    ".rodata": 25203,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -1262,7 +1262,7 @@
   "x86-64-v2/none-all/fibre": {
    "sections": {
     ".text": 138098,
-    ".rodata": 33835,
+    ".rodata": 33847,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -1274,7 +1274,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 333379,
-    ".rodata": 63129,
+    ".rodata": 63140,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -1285,7 +1285,7 @@
   "x86-64-v2/none-all/mandelbrot": {
    "sections": {
     ".text": 145093,
-    ".rodata": 29562,
+    ".rodata": 29573,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1297,7 +1297,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 207779,
-    ".rodata": 45055,
+    ".rodata": 45066,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -1309,7 +1309,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 297997,
-    ".rodata": 57209,
+    ".rodata": 57220,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -1320,7 +1320,7 @@
   "x86-64-v2/none-all/regex-redux": {
    "sections": {
     ".text": 835557,
-    ".rodata": 144759,
+    ".rodata": 144770,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -1343,7 +1343,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 246899,
-    ".rodata": 52803,
+    ".rodata": 52814,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -1354,7 +1354,7 @@
   "x86-64-v2/none-all/thread": {
    "sections": {
     ".text": 169578,
-    ".rodata": 41880,
+    ".rodata": 41892,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -1365,7 +1365,7 @@
   "x86-64-v2/none-auto/binary-trees": {
    "sections": {
     ".text": 143416,
-    ".rodata": 29673,
+    ".rodata": 29684,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -1376,7 +1376,7 @@
   "x86-64-v2/none-auto/fannkuch-redux": {
    "sections": {
     ".text": 114623,
-    ".rodata": 25192,
+    ".rodata": 25203,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -1398,7 +1398,7 @@
   "x86-64-v2/none-auto/fibre": {
    "sections": {
     ".text": 138098,
-    ".rodata": 33835,
+    ".rodata": 33847,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -1410,7 +1410,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 333394,
-    ".rodata": 63129,
+    ".rodata": 63140,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -1421,7 +1421,7 @@
   "x86-64-v2/none-auto/mandelbrot": {
    "sections": {
     ".text": 145093,
-    ".rodata": 29562,
+    ".rodata": 29573,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1433,7 +1433,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 207779,
-    ".rodata": 45055,
+    ".rodata": 45066,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -1445,7 +1445,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 297997,
-    ".rodata": 57209,
+    ".rodata": 57220,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -1456,7 +1456,7 @@
   "x86-64-v2/none-auto/regex-redux": {
    "sections": {
     ".text": 835737,
-    ".rodata": 144759,
+    ".rodata": 144770,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -1479,7 +1479,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 246899,
-    ".rodata": 52803,
+    ".rodata": 52814,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -1490,7 +1490,7 @@
   "x86-64-v2/none-auto/thread": {
    "sections": {
     ".text": 169578,
-    ".rodata": 41880,
+    ".rodata": 41892,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -1501,7 +1501,7 @@
   "x86-64-v2/none-off/binary-trees": {
    "sections": {
     ".text": 143422,
-    ".rodata": 29673,
+    ".rodata": 29684,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -1512,7 +1512,7 @@
   "x86-64-v2/none-off/fannkuch-redux": {
    "sections": {
     ".text": 114625,
-    ".rodata": 25192,
+    ".rodata": 25203,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -1534,7 +1534,7 @@
   "x86-64-v2/none-off/fibre": {
    "sections": {
     ".text": 138100,
-    ".rodata": 33835,
+    ".rodata": 33847,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -1546,7 +1546,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 333456,
-    ".rodata": 63129,
+    ".rodata": 63140,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -1557,7 +1557,7 @@
   "x86-64-v2/none-off/mandelbrot": {
    "sections": {
     ".text": 145121,
-    ".rodata": 29562,
+    ".rodata": 29573,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1569,7 +1569,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 207788,
-    ".rodata": 45055,
+    ".rodata": 45066,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -1581,7 +1581,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 298024,
-    ".rodata": 57209,
+    ".rodata": 57220,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -1592,7 +1592,7 @@
   "x86-64-v2/none-off/regex-redux": {
    "sections": {
     ".text": 835759,
-    ".rodata": 144759,
+    ".rodata": 144770,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -1615,7 +1615,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 246934,
-    ".rodata": 52803,
+    ".rodata": 52814,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -1626,7 +1626,7 @@
   "x86-64-v2/none-off/thread": {
    "sections": {
     ".text": 169579,
-    ".rodata": 41880,
+    ".rodata": 41892,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -1636,8 +1636,8 @@
   },
   "x86-64-v2/size-all/binary-trees": {
    "sections": {
-    ".text": 46006,
-    ".rodata": 20804,
+    ".text": 45778,
+    ".rodata": 20809,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -1648,7 +1648,7 @@
   "x86-64-v2/size-all/fannkuch-redux": {
    "sections": {
     ".text": 34956,
-    ".rodata": 17066,
+    ".rodata": 17071,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -1670,7 +1670,7 @@
   "x86-64-v2/size-all/fibre": {
    "sections": {
     ".text": 45917,
-    ".rodata": 24209,
+    ".rodata": 24214,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -1681,8 +1681,8 @@
   "x86-64-v2/size-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 109594,
-    ".rodata": 45298,
+    ".text": 109366,
+    ".rodata": 45303,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -1692,8 +1692,8 @@
   },
   "x86-64-v2/size-all/mandelbrot": {
    "sections": {
-    ".text": 45951,
-    ".rodata": 20694,
+    ".text": 45723,
+    ".rodata": 20699,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1704,11 +1704,11 @@
   "x86-64-v2/size-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 63404,
-    ".rodata": 30922,
+    ".text": 63306,
+    ".rodata": 30927,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 144,
     ".data": 128,
     ".bss": 152
    }
@@ -1716,19 +1716,19 @@
   "x86-64-v2/size-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 92974,
-    ".rodata": 40753,
+    ".text": 92669,
+    ".rodata": 40758,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 320,
+    ".data.rel.ro": 240,
     ".data": 144,
     ".bss": 240
    }
   },
   "x86-64-v2/size-all/regex-redux": {
    "sections": {
-    ".text": 260662,
-    ".rodata": 104111,
+    ".text": 260388,
+    ".rodata": 104116,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -1738,7 +1738,7 @@
   },
   "x86-64-v2/size-all/reverse-complement": {
    "sections": {
-    ".text": 40391,
+    ".text": 40163,
     ".rodata": 17772,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -1750,19 +1750,19 @@
   "x86-64-v2/size-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 78070,
-    ".rodata": 37406,
+    ".text": 77765,
+    ".rodata": 37411,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 240,
     ".data": 128,
     ".bss": 240
    }
   },
   "x86-64-v2/size-all/thread": {
    "sections": {
-    ".text": 57406,
-    ".rodata": 30090,
+    ".text": 57254,
+    ".rodata": 29989,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -1772,8 +1772,8 @@
   },
   "x86-64-v2/size-auto/binary-trees": {
    "sections": {
-    ".text": 46006,
-    ".rodata": 20804,
+    ".text": 45778,
+    ".rodata": 20809,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -1784,7 +1784,7 @@
   "x86-64-v2/size-auto/fannkuch-redux": {
    "sections": {
     ".text": 34956,
-    ".rodata": 17066,
+    ".rodata": 17071,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -1806,7 +1806,7 @@
   "x86-64-v2/size-auto/fibre": {
    "sections": {
     ".text": 45917,
-    ".rodata": 24209,
+    ".rodata": 24214,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -1817,8 +1817,8 @@
   "x86-64-v2/size-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 109612,
-    ".rodata": 45298,
+    ".text": 109384,
+    ".rodata": 45303,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -1828,8 +1828,8 @@
   },
   "x86-64-v2/size-auto/mandelbrot": {
    "sections": {
-    ".text": 45951,
-    ".rodata": 20694,
+    ".text": 45723,
+    ".rodata": 20699,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1840,11 +1840,11 @@
   "x86-64-v2/size-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 63404,
-    ".rodata": 30922,
+    ".text": 63306,
+    ".rodata": 30927,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 144,
     ".data": 128,
     ".bss": 152
    }
@@ -1852,19 +1852,19 @@
   "x86-64-v2/size-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 92974,
-    ".rodata": 40753,
+    ".text": 92669,
+    ".rodata": 40758,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 320,
+    ".data.rel.ro": 240,
     ".data": 144,
     ".bss": 240
    }
   },
   "x86-64-v2/size-auto/regex-redux": {
    "sections": {
-    ".text": 260890,
-    ".rodata": 104111,
+    ".text": 260616,
+    ".rodata": 104116,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -1874,7 +1874,7 @@
   },
   "x86-64-v2/size-auto/reverse-complement": {
    "sections": {
-    ".text": 40391,
+    ".text": 40163,
     ".rodata": 17772,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -1886,19 +1886,19 @@
   "x86-64-v2/size-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 78070,
-    ".rodata": 37406,
+    ".text": 77765,
+    ".rodata": 37411,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 240,
     ".data": 128,
     ".bss": 240
    }
   },
   "x86-64-v2/size-auto/thread": {
    "sections": {
-    ".text": 57406,
-    ".rodata": 30090,
+    ".text": 57254,
+    ".rodata": 29989,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -1908,8 +1908,8 @@
   },
   "x86-64-v2/size-off/binary-trees": {
    "sections": {
-    ".text": 46047,
-    ".rodata": 20804,
+    ".text": 45819,
+    ".rodata": 20809,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -1920,7 +1920,7 @@
   "x86-64-v2/size-off/fannkuch-redux": {
    "sections": {
     ".text": 34958,
-    ".rodata": 17066,
+    ".rodata": 17071,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -1942,7 +1942,7 @@
   "x86-64-v2/size-off/fibre": {
    "sections": {
     ".text": 45919,
-    ".rodata": 24209,
+    ".rodata": 24214,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -1953,8 +1953,8 @@
   "x86-64-v2/size-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 109827,
-    ".rodata": 45298,
+    ".text": 109599,
+    ".rodata": 45303,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -1964,8 +1964,8 @@
   },
   "x86-64-v2/size-off/mandelbrot": {
    "sections": {
-    ".text": 46003,
-    ".rodata": 20694,
+    ".text": 45775,
+    ".rodata": 20699,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -1977,7 +1977,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 63419,
-    ".rodata": 30922,
+    ".rodata": 30927,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -1988,8 +1988,8 @@
   "x86-64-v2/size-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 92994,
-    ".rodata": 40753,
+    ".text": 92766,
+    ".rodata": 40758,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -1999,8 +1999,8 @@
   },
   "x86-64-v2/size-off/regex-redux": {
    "sections": {
-    ".text": 260955,
-    ".rodata": 104111,
+    ".text": 260681,
+    ".rodata": 104116,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -2010,7 +2010,7 @@
   },
   "x86-64-v2/size-off/reverse-complement": {
    "sections": {
-    ".text": 40456,
+    ".text": 40228,
     ".rodata": 17772,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2022,8 +2022,8 @@
   "x86-64-v2/size-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 78149,
-    ".rodata": 37406,
+    ".text": 77921,
+    ".rodata": 37411,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -2033,8 +2033,8 @@
   },
   "x86-64-v2/size-off/thread": {
    "sections": {
-    ".text": 57450,
-    ".rodata": 30090,
+    ".text": 57298,
+    ".rodata": 29989,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2044,8 +2044,8 @@
   },
   "x86-64-v2/speed-all/binary-trees": {
    "sections": {
-    ".text": 52451,
-    ".rodata": 20658,
+    ".text": 52579,
+    ".rodata": 20666,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -2055,8 +2055,8 @@
   },
   "x86-64-v2/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 39011,
-    ".rodata": 17010,
+    ".text": 38307,
+    ".rodata": 17018,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -2066,8 +2066,8 @@
   },
   "x86-64-v2/speed-all/fasta": {
    "sections": {
-    ".text": 26083,
-    ".rodata": 11526,
+    ".text": 26659,
+    ".rodata": 11528,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -2077,8 +2077,8 @@
   },
   "x86-64-v2/speed-all/fibre": {
    "sections": {
-    ".text": 49373,
-    ".rodata": 22662,
+    ".text": 48093,
+    ".rodata": 22565,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -2089,8 +2089,8 @@
   "x86-64-v2/speed-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 128767,
-    ".rodata": 44714,
+    ".text": 128639,
+    ".rodata": 45020,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -2100,8 +2100,8 @@
   },
   "x86-64-v2/speed-all/mandelbrot": {
    "sections": {
-    ".text": 52003,
-    ".rodata": 20548,
+    ".text": 50851,
+    ".rodata": 20556,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2112,8 +2112,8 @@
   "x86-64-v2/speed-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 71523,
-    ".rodata": 30841,
+    ".text": 72163,
+    ".rodata": 31245,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 144,
@@ -2124,8 +2124,8 @@
   "x86-64-v2/speed-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 117155,
-    ".rodata": 40523,
+    ".text": 116707,
+    ".rodata": 40944,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2135,8 +2135,8 @@
   },
   "x86-64-v2/speed-all/regex-redux": {
    "sections": {
-    ".text": 332991,
-    ".rodata": 103495,
+    ".text": 337343,
+    ".rodata": 103361,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -2146,8 +2146,8 @@
   },
   "x86-64-v2/speed-all/reverse-complement": {
    "sections": {
-    ".text": 45375,
-    ".rodata": 17515,
+    ".text": 45823,
+    ".rodata": 17419,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2158,8 +2158,8 @@
   "x86-64-v2/speed-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 90915,
-    ".rodata": 36883,
+    ".text": 92323,
+    ".rodata": 37287,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2169,8 +2169,8 @@
   },
   "x86-64-v2/speed-all/thread": {
    "sections": {
-    ".text": 62237,
-    ".rodata": 27786,
+    ".text": 60957,
+    ".rodata": 27632,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2180,8 +2180,8 @@
   },
   "x86-64-v2/speed-auto/binary-trees": {
    "sections": {
-    ".text": 52451,
-    ".rodata": 20658,
+    ".text": 52579,
+    ".rodata": 20666,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -2191,8 +2191,8 @@
   },
   "x86-64-v2/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 39011,
-    ".rodata": 17010,
+    ".text": 38307,
+    ".rodata": 17018,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -2202,8 +2202,8 @@
   },
   "x86-64-v2/speed-auto/fasta": {
    "sections": {
-    ".text": 26083,
-    ".rodata": 11526,
+    ".text": 26659,
+    ".rodata": 11528,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -2213,8 +2213,8 @@
   },
   "x86-64-v2/speed-auto/fibre": {
    "sections": {
-    ".text": 49373,
-    ".rodata": 22662,
+    ".text": 48093,
+    ".rodata": 22565,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -2225,8 +2225,8 @@
   "x86-64-v2/speed-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 128767,
-    ".rodata": 44714,
+    ".text": 128639,
+    ".rodata": 45020,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -2236,8 +2236,8 @@
   },
   "x86-64-v2/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 52003,
-    ".rodata": 20548,
+    ".text": 50851,
+    ".rodata": 20556,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2248,8 +2248,8 @@
   "x86-64-v2/speed-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 71523,
-    ".rodata": 30841,
+    ".text": 72163,
+    ".rodata": 31245,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 144,
@@ -2260,8 +2260,8 @@
   "x86-64-v2/speed-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 117155,
-    ".rodata": 40523,
+    ".text": 116707,
+    ".rodata": 40944,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2271,8 +2271,8 @@
   },
   "x86-64-v2/speed-auto/regex-redux": {
    "sections": {
-    ".text": 332991,
-    ".rodata": 103495,
+    ".text": 337343,
+    ".rodata": 103361,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -2282,8 +2282,8 @@
   },
   "x86-64-v2/speed-auto/reverse-complement": {
    "sections": {
-    ".text": 45375,
-    ".rodata": 17515,
+    ".text": 45823,
+    ".rodata": 17419,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2294,8 +2294,8 @@
   "x86-64-v2/speed-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 90915,
-    ".rodata": 36883,
+    ".text": 92323,
+    ".rodata": 37287,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2305,8 +2305,8 @@
   },
   "x86-64-v2/speed-auto/thread": {
    "sections": {
-    ".text": 62237,
-    ".rodata": 27786,
+    ".text": 60957,
+    ".rodata": 27632,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2316,8 +2316,8 @@
   },
   "x86-64-v2/speed-off/binary-trees": {
    "sections": {
-    ".text": 50403,
-    ".rodata": 20658,
+    ".text": 50531,
+    ".rodata": 20666,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -2327,8 +2327,8 @@
   },
   "x86-64-v2/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 37795,
-    ".rodata": 17010,
+    ".text": 37091,
+    ".rodata": 17018,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -2338,8 +2338,8 @@
   },
   "x86-64-v2/speed-off/fasta": {
    "sections": {
-    ".text": 24547,
-    ".rodata": 11526,
+    ".text": 25059,
+    ".rodata": 11528,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -2349,8 +2349,8 @@
   },
   "x86-64-v2/speed-off/fibre": {
    "sections": {
-    ".text": 47965,
-    ".rodata": 22553,
+    ".text": 46749,
+    ".rodata": 22456,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -2361,8 +2361,8 @@
   "x86-64-v2/speed-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 128639,
-    ".rodata": 44714,
+    ".text": 128575,
+    ".rodata": 45020,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -2372,8 +2372,8 @@
   },
   "x86-64-v2/speed-off/mandelbrot": {
    "sections": {
-    ".text": 50147,
-    ".rodata": 20548,
+    ".text": 48995,
+    ".rodata": 20556,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2384,8 +2384,8 @@
   "x86-64-v2/speed-off/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 70499,
-    ".rodata": 30841,
+    ".text": 71139,
+    ".rodata": 31245,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -2396,8 +2396,8 @@
   "x86-64-v2/speed-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 114723,
-    ".rodata": 40572,
+    ".text": 114339,
+    ".rodata": 40993,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -2407,8 +2407,8 @@
   },
   "x86-64-v2/speed-off/regex-redux": {
    "sections": {
-    ".text": 327999,
-    ".rodata": 103495,
+    ".text": 332415,
+    ".rodata": 103361,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -2418,8 +2418,8 @@
   },
   "x86-64-v2/speed-off/reverse-complement": {
    "sections": {
-    ".text": 45183,
-    ".rodata": 17515,
+    ".text": 45759,
+    ".rodata": 17419,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2430,8 +2430,8 @@
   "x86-64-v2/speed-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 88547,
-    ".rodata": 36883,
+    ".text": 89955,
+    ".rodata": 37287,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -2441,8 +2441,8 @@
   },
   "x86-64-v2/speed-off/thread": {
    "sections": {
-    ".text": 60893,
-    ".rodata": 27677,
+    ".text": 59549,
+    ".rodata": 27523,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2453,7 +2453,7 @@
   "x86-64-v3/none-all/binary-trees": {
    "sections": {
     ".text": 145949,
-    ".rodata": 29733,
+    ".rodata": 29744,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -2464,7 +2464,7 @@
   "x86-64-v3/none-all/fannkuch-redux": {
    "sections": {
     ".text": 117140,
-    ".rodata": 25252,
+    ".rodata": 25263,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -2486,7 +2486,7 @@
   "x86-64-v3/none-all/fibre": {
    "sections": {
     ".text": 140752,
-    ".rodata": 34008,
+    ".rodata": 34020,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -2498,7 +2498,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 335638,
-    ".rodata": 63189,
+    ".rodata": 63200,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -2509,7 +2509,7 @@
   "x86-64-v3/none-all/mandelbrot": {
    "sections": {
     ".text": 147633,
-    ".rodata": 29622,
+    ".rodata": 29633,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2521,7 +2521,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 210117,
-    ".rodata": 45115,
+    ".rodata": 45126,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -2533,7 +2533,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 300344,
-    ".rodata": 57269,
+    ".rodata": 57280,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -2544,7 +2544,7 @@
   "x86-64-v3/none-all/regex-redux": {
    "sections": {
     ".text": 837649,
-    ".rodata": 144819,
+    ".rodata": 144830,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -2567,7 +2567,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 249237,
-    ".rodata": 52863,
+    ".rodata": 52874,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -2578,7 +2578,7 @@
   "x86-64-v3/none-all/thread": {
    "sections": {
     ".text": 172225,
-    ".rodata": 42053,
+    ".rodata": 42065,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2589,7 +2589,7 @@
   "x86-64-v3/none-auto/binary-trees": {
    "sections": {
     ".text": 145949,
-    ".rodata": 29733,
+    ".rodata": 29744,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -2600,7 +2600,7 @@
   "x86-64-v3/none-auto/fannkuch-redux": {
    "sections": {
     ".text": 117140,
-    ".rodata": 25252,
+    ".rodata": 25263,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -2622,7 +2622,7 @@
   "x86-64-v3/none-auto/fibre": {
    "sections": {
     ".text": 140752,
-    ".rodata": 34008,
+    ".rodata": 34020,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -2634,7 +2634,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 335653,
-    ".rodata": 63189,
+    ".rodata": 63200,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -2645,7 +2645,7 @@
   "x86-64-v3/none-auto/mandelbrot": {
    "sections": {
     ".text": 147633,
-    ".rodata": 29622,
+    ".rodata": 29633,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2657,7 +2657,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 210117,
-    ".rodata": 45115,
+    ".rodata": 45126,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -2669,7 +2669,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 300344,
-    ".rodata": 57269,
+    ".rodata": 57280,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -2680,7 +2680,7 @@
   "x86-64-v3/none-auto/regex-redux": {
    "sections": {
     ".text": 837829,
-    ".rodata": 144819,
+    ".rodata": 144830,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -2703,7 +2703,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 249237,
-    ".rodata": 52863,
+    ".rodata": 52874,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -2714,7 +2714,7 @@
   "x86-64-v3/none-auto/thread": {
    "sections": {
     ".text": 172225,
-    ".rodata": 42053,
+    ".rodata": 42065,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2725,7 +2725,7 @@
   "x86-64-v3/none-off/binary-trees": {
    "sections": {
     ".text": 145955,
-    ".rodata": 29733,
+    ".rodata": 29744,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -2736,7 +2736,7 @@
   "x86-64-v3/none-off/fannkuch-redux": {
    "sections": {
     ".text": 117142,
-    ".rodata": 25252,
+    ".rodata": 25263,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -2758,7 +2758,7 @@
   "x86-64-v3/none-off/fibre": {
    "sections": {
     ".text": 140754,
-    ".rodata": 34008,
+    ".rodata": 34020,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -2770,7 +2770,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 335715,
-    ".rodata": 63189,
+    ".rodata": 63200,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -2781,7 +2781,7 @@
   "x86-64-v3/none-off/mandelbrot": {
    "sections": {
     ".text": 147661,
-    ".rodata": 29622,
+    ".rodata": 29633,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2793,7 +2793,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 210126,
-    ".rodata": 45115,
+    ".rodata": 45126,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -2805,7 +2805,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 300371,
-    ".rodata": 57269,
+    ".rodata": 57280,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -2816,7 +2816,7 @@
   "x86-64-v3/none-off/regex-redux": {
    "sections": {
     ".text": 837851,
-    ".rodata": 144819,
+    ".rodata": 144830,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -2839,7 +2839,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 249272,
-    ".rodata": 52863,
+    ".rodata": 52874,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -2850,7 +2850,7 @@
   "x86-64-v3/none-off/thread": {
    "sections": {
     ".text": 172226,
-    ".rodata": 42053,
+    ".rodata": 42065,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2860,8 +2860,8 @@
   },
   "x86-64-v3/size-all/binary-trees": {
    "sections": {
-    ".text": 46700,
-    ".rodata": 20860,
+    ".text": 46472,
+    ".rodata": 20865,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -2872,7 +2872,7 @@
   "x86-64-v3/size-all/fannkuch-redux": {
    "sections": {
     ".text": 35646,
-    ".rodata": 17122,
+    ".rodata": 17127,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -2894,7 +2894,7 @@
   "x86-64-v3/size-all/fibre": {
    "sections": {
     ".text": 46722,
-    ".rodata": 24378,
+    ".rodata": 24383,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -2905,8 +2905,8 @@
   "x86-64-v3/size-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 110195,
-    ".rodata": 45354,
+    ".text": 109967,
+    ".rodata": 45359,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -2916,8 +2916,8 @@
   },
   "x86-64-v3/size-all/mandelbrot": {
    "sections": {
-    ".text": 46653,
-    ".rodata": 20750,
+    ".text": 46425,
+    ".rodata": 20755,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -2928,11 +2928,11 @@
   "x86-64-v3/size-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 64025,
-    ".rodata": 30978,
+    ".text": 63927,
+    ".rodata": 30983,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 144,
     ".data": 128,
     ".bss": 152
    }
@@ -2940,19 +2940,19 @@
   "x86-64-v3/size-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 93658,
-    ".rodata": 40809,
+    ".text": 93353,
+    ".rodata": 40814,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 320,
+    ".data.rel.ro": 240,
     ".data": 144,
     ".bss": 240
    }
   },
   "x86-64-v3/size-all/regex-redux": {
    "sections": {
-    ".text": 261329,
-    ".rodata": 104167,
+    ".text": 261055,
+    ".rodata": 104172,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -2962,7 +2962,7 @@
   },
   "x86-64-v3/size-all/reverse-complement": {
    "sections": {
-    ".text": 41113,
+    ".text": 40885,
     ".rodata": 17828,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2974,19 +2974,19 @@
   "x86-64-v3/size-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 78691,
-    ".rodata": 37462,
+    ".text": 78386,
+    ".rodata": 37467,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 240,
     ".data": 128,
     ".bss": 240
    }
   },
   "x86-64-v3/size-all/thread": {
    "sections": {
-    ".text": 58203,
-    ".rodata": 30259,
+    ".text": 58051,
+    ".rodata": 30158,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2996,8 +2996,8 @@
   },
   "x86-64-v3/size-auto/binary-trees": {
    "sections": {
-    ".text": 46700,
-    ".rodata": 20860,
+    ".text": 46472,
+    ".rodata": 20865,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -3008,7 +3008,7 @@
   "x86-64-v3/size-auto/fannkuch-redux": {
    "sections": {
     ".text": 35646,
-    ".rodata": 17122,
+    ".rodata": 17127,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -3030,7 +3030,7 @@
   "x86-64-v3/size-auto/fibre": {
    "sections": {
     ".text": 46722,
-    ".rodata": 24378,
+    ".rodata": 24383,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -3041,8 +3041,8 @@
   "x86-64-v3/size-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 110213,
-    ".rodata": 45354,
+    ".text": 109985,
+    ".rodata": 45359,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -3052,8 +3052,8 @@
   },
   "x86-64-v3/size-auto/mandelbrot": {
    "sections": {
-    ".text": 46653,
-    ".rodata": 20750,
+    ".text": 46425,
+    ".rodata": 20755,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3064,11 +3064,11 @@
   "x86-64-v3/size-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 64025,
-    ".rodata": 30978,
+    ".text": 63927,
+    ".rodata": 30983,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 144,
     ".data": 128,
     ".bss": 152
    }
@@ -3076,19 +3076,19 @@
   "x86-64-v3/size-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 93658,
-    ".rodata": 40809,
+    ".text": 93353,
+    ".rodata": 40814,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 320,
+    ".data.rel.ro": 240,
     ".data": 144,
     ".bss": 240
    }
   },
   "x86-64-v3/size-auto/regex-redux": {
    "sections": {
-    ".text": 261557,
-    ".rodata": 104167,
+    ".text": 261283,
+    ".rodata": 104172,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -3098,7 +3098,7 @@
   },
   "x86-64-v3/size-auto/reverse-complement": {
    "sections": {
-    ".text": 41113,
+    ".text": 40885,
     ".rodata": 17828,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3110,19 +3110,19 @@
   "x86-64-v3/size-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 78691,
-    ".rodata": 37462,
+    ".text": 78386,
+    ".rodata": 37467,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 240,
     ".data": 128,
     ".bss": 240
    }
   },
   "x86-64-v3/size-auto/thread": {
    "sections": {
-    ".text": 58203,
-    ".rodata": 30259,
+    ".text": 58051,
+    ".rodata": 30158,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -3132,8 +3132,8 @@
   },
   "x86-64-v3/size-off/binary-trees": {
    "sections": {
-    ".text": 46741,
-    ".rodata": 20860,
+    ".text": 46513,
+    ".rodata": 20865,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -3144,7 +3144,7 @@
   "x86-64-v3/size-off/fannkuch-redux": {
    "sections": {
     ".text": 35648,
-    ".rodata": 17122,
+    ".rodata": 17127,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -3166,7 +3166,7 @@
   "x86-64-v3/size-off/fibre": {
    "sections": {
     ".text": 46724,
-    ".rodata": 24378,
+    ".rodata": 24383,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -3177,8 +3177,8 @@
   "x86-64-v3/size-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 110428,
-    ".rodata": 45354,
+    ".text": 110200,
+    ".rodata": 45359,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -3188,8 +3188,8 @@
   },
   "x86-64-v3/size-off/mandelbrot": {
    "sections": {
-    ".text": 46705,
-    ".rodata": 20750,
+    ".text": 46477,
+    ".rodata": 20755,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3201,7 +3201,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 64040,
-    ".rodata": 30978,
+    ".rodata": 30983,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -3212,8 +3212,8 @@
   "x86-64-v3/size-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 93678,
-    ".rodata": 40809,
+    ".text": 93450,
+    ".rodata": 40814,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -3223,8 +3223,8 @@
   },
   "x86-64-v3/size-off/regex-redux": {
    "sections": {
-    ".text": 261622,
-    ".rodata": 104167,
+    ".text": 261348,
+    ".rodata": 104172,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -3234,7 +3234,7 @@
   },
   "x86-64-v3/size-off/reverse-complement": {
    "sections": {
-    ".text": 41178,
+    ".text": 40950,
     ".rodata": 17828,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3246,8 +3246,8 @@
   "x86-64-v3/size-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 78770,
-    ".rodata": 37462,
+    ".text": 78542,
+    ".rodata": 37467,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -3257,8 +3257,8 @@
   },
   "x86-64-v3/size-off/thread": {
    "sections": {
-    ".text": 58247,
-    ".rodata": 30259,
+    ".text": 58095,
+    ".rodata": 30158,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -3268,8 +3268,8 @@
   },
   "x86-64-v3/speed-all/binary-trees": {
    "sections": {
-    ".text": 53219,
-    ".rodata": 20714,
+    ".text": 53347,
+    ".rodata": 20722,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -3279,8 +3279,8 @@
   },
   "x86-64-v3/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 39779,
-    ".rodata": 17066,
+    ".text": 39075,
+    ".rodata": 17074,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -3290,8 +3290,8 @@
   },
   "x86-64-v3/speed-all/fasta": {
    "sections": {
-    ".text": 26851,
-    ".rodata": 11582,
+    ".text": 27427,
+    ".rodata": 11584,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -3301,8 +3301,8 @@
   },
   "x86-64-v3/speed-all/fibre": {
    "sections": {
-    ".text": 50205,
-    ".rodata": 22831,
+    ".text": 48989,
+    ".rodata": 22734,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -3313,8 +3313,8 @@
   "x86-64-v3/speed-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 129471,
-    ".rodata": 44770,
+    ".text": 129343,
+    ".rodata": 45076,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -3324,8 +3324,8 @@
   },
   "x86-64-v3/speed-all/mandelbrot": {
    "sections": {
-    ".text": 52771,
-    ".rodata": 20604,
+    ".text": 51619,
+    ".rodata": 20612,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3336,8 +3336,8 @@
   "x86-64-v3/speed-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 72227,
-    ".rodata": 30897,
+    ".text": 72867,
+    ".rodata": 31301,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 144,
@@ -3348,8 +3348,8 @@
   "x86-64-v3/speed-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 117923,
-    ".rodata": 40579,
+    ".text": 117475,
+    ".rodata": 41000,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3359,8 +3359,8 @@
   },
   "x86-64-v3/speed-all/regex-redux": {
    "sections": {
-    ".text": 333759,
-    ".rodata": 103551,
+    ".text": 338111,
+    ".rodata": 103417,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -3370,8 +3370,8 @@
   },
   "x86-64-v3/speed-all/reverse-complement": {
    "sections": {
-    ".text": 46143,
-    ".rodata": 17571,
+    ".text": 46591,
+    ".rodata": 17475,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3382,8 +3382,8 @@
   "x86-64-v3/speed-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 91619,
-    ".rodata": 36939,
+    ".text": 93027,
+    ".rodata": 37343,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3393,8 +3393,8 @@
   },
   "x86-64-v3/speed-all/thread": {
    "sections": {
-    ".text": 63069,
-    ".rodata": 27955,
+    ".text": 61853,
+    ".rodata": 27801,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -3404,8 +3404,8 @@
   },
   "x86-64-v3/speed-auto/binary-trees": {
    "sections": {
-    ".text": 53219,
-    ".rodata": 20714,
+    ".text": 53347,
+    ".rodata": 20722,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -3415,8 +3415,8 @@
   },
   "x86-64-v3/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 39779,
-    ".rodata": 17066,
+    ".text": 39075,
+    ".rodata": 17074,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -3426,8 +3426,8 @@
   },
   "x86-64-v3/speed-auto/fasta": {
    "sections": {
-    ".text": 26851,
-    ".rodata": 11582,
+    ".text": 27427,
+    ".rodata": 11584,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -3437,8 +3437,8 @@
   },
   "x86-64-v3/speed-auto/fibre": {
    "sections": {
-    ".text": 50205,
-    ".rodata": 22831,
+    ".text": 48989,
+    ".rodata": 22734,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -3449,8 +3449,8 @@
   "x86-64-v3/speed-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 129471,
-    ".rodata": 44770,
+    ".text": 129343,
+    ".rodata": 45076,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -3460,8 +3460,8 @@
   },
   "x86-64-v3/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 52771,
-    ".rodata": 20604,
+    ".text": 51619,
+    ".rodata": 20612,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3472,8 +3472,8 @@
   "x86-64-v3/speed-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 72227,
-    ".rodata": 30897,
+    ".text": 72867,
+    ".rodata": 31301,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 144,
@@ -3484,8 +3484,8 @@
   "x86-64-v3/speed-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 117923,
-    ".rodata": 40579,
+    ".text": 117475,
+    ".rodata": 41000,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3495,8 +3495,8 @@
   },
   "x86-64-v3/speed-auto/regex-redux": {
    "sections": {
-    ".text": 333759,
-    ".rodata": 103551,
+    ".text": 338111,
+    ".rodata": 103417,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -3506,8 +3506,8 @@
   },
   "x86-64-v3/speed-auto/reverse-complement": {
    "sections": {
-    ".text": 46143,
-    ".rodata": 17571,
+    ".text": 46591,
+    ".rodata": 17475,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3518,8 +3518,8 @@
   "x86-64-v3/speed-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 91619,
-    ".rodata": 36939,
+    ".text": 93027,
+    ".rodata": 37343,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3529,8 +3529,8 @@
   },
   "x86-64-v3/speed-auto/thread": {
    "sections": {
-    ".text": 63069,
-    ".rodata": 27955,
+    ".text": 61853,
+    ".rodata": 27801,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -3540,8 +3540,8 @@
   },
   "x86-64-v3/speed-off/binary-trees": {
    "sections": {
-    ".text": 51171,
-    ".rodata": 20714,
+    ".text": 51299,
+    ".rodata": 20722,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -3551,8 +3551,8 @@
   },
   "x86-64-v3/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 38563,
-    ".rodata": 17066,
+    ".text": 37859,
+    ".rodata": 17074,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -3562,8 +3562,8 @@
   },
   "x86-64-v3/speed-off/fasta": {
    "sections": {
-    ".text": 25315,
-    ".rodata": 11582,
+    ".text": 25827,
+    ".rodata": 11584,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -3573,8 +3573,8 @@
   },
   "x86-64-v3/speed-off/fibre": {
    "sections": {
-    ".text": 48797,
-    ".rodata": 22722,
+    ".text": 47645,
+    ".rodata": 22625,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -3585,8 +3585,8 @@
   "x86-64-v3/speed-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 129343,
-    ".rodata": 44770,
+    ".text": 129279,
+    ".rodata": 45076,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -3596,8 +3596,8 @@
   },
   "x86-64-v3/speed-off/mandelbrot": {
    "sections": {
-    ".text": 50915,
-    ".rodata": 20604,
+    ".text": 49763,
+    ".rodata": 20612,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3608,8 +3608,8 @@
   "x86-64-v3/speed-off/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 71203,
-    ".rodata": 30897,
+    ".text": 71843,
+    ".rodata": 31301,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -3620,8 +3620,8 @@
   "x86-64-v3/speed-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 115491,
-    ".rodata": 40628,
+    ".text": 115107,
+    ".rodata": 41049,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -3631,8 +3631,8 @@
   },
   "x86-64-v3/speed-off/regex-redux": {
    "sections": {
-    ".text": 328767,
-    ".rodata": 103551,
+    ".text": 333183,
+    ".rodata": 103417,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -3642,8 +3642,8 @@
   },
   "x86-64-v3/speed-off/reverse-complement": {
    "sections": {
-    ".text": 45951,
-    ".rodata": 17571,
+    ".text": 46527,
+    ".rodata": 17475,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3654,8 +3654,8 @@
   "x86-64-v3/speed-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 89251,
-    ".rodata": 36939,
+    ".text": 90659,
+    ".rodata": 37343,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -3665,8 +3665,8 @@
   },
   "x86-64-v3/speed-off/thread": {
    "sections": {
-    ".text": 61725,
-    ".rodata": 27846,
+    ".text": 60445,
+    ".rodata": 27692,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -3677,7 +3677,7 @@
   "x86-64-v4/none-all/binary-trees": {
    "sections": {
     ".text": 147357,
-    ".rodata": 29790,
+    ".rodata": 29801,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -3688,7 +3688,7 @@
   "x86-64-v4/none-all/fannkuch-redux": {
    "sections": {
     ".text": 118548,
-    ".rodata": 25309,
+    ".rodata": 25320,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -3710,7 +3710,7 @@
   "x86-64-v4/none-all/fibre": {
    "sections": {
     ".text": 142213,
-    ".rodata": 34122,
+    ".rodata": 34134,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -3722,7 +3722,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 337046,
-    ".rodata": 63246,
+    ".rodata": 63257,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -3733,7 +3733,7 @@
   "x86-64-v4/none-all/mandelbrot": {
    "sections": {
     ".text": 149041,
-    ".rodata": 29679,
+    ".rodata": 29690,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3745,7 +3745,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 211525,
-    ".rodata": 45172,
+    ".rodata": 45183,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -3757,7 +3757,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 301752,
-    ".rodata": 57326,
+    ".rodata": 57337,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -3768,7 +3768,7 @@
   "x86-64-v4/none-all/regex-redux": {
    "sections": {
     ".text": 839057,
-    ".rodata": 144876,
+    ".rodata": 144887,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -3791,7 +3791,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 250645,
-    ".rodata": 52920,
+    ".rodata": 52931,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -3802,7 +3802,7 @@
   "x86-64-v4/none-all/thread": {
    "sections": {
     ".text": 173686,
-    ".rodata": 42167,
+    ".rodata": 42179,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -3813,7 +3813,7 @@
   "x86-64-v4/none-auto/binary-trees": {
    "sections": {
     ".text": 147357,
-    ".rodata": 29790,
+    ".rodata": 29801,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -3824,7 +3824,7 @@
   "x86-64-v4/none-auto/fannkuch-redux": {
    "sections": {
     ".text": 118548,
-    ".rodata": 25309,
+    ".rodata": 25320,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -3846,7 +3846,7 @@
   "x86-64-v4/none-auto/fibre": {
    "sections": {
     ".text": 142213,
-    ".rodata": 34122,
+    ".rodata": 34134,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -3858,7 +3858,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 337061,
-    ".rodata": 63246,
+    ".rodata": 63257,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -3869,7 +3869,7 @@
   "x86-64-v4/none-auto/mandelbrot": {
    "sections": {
     ".text": 149041,
-    ".rodata": 29679,
+    ".rodata": 29690,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -3881,7 +3881,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 211525,
-    ".rodata": 45172,
+    ".rodata": 45183,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -3893,7 +3893,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 301752,
-    ".rodata": 57326,
+    ".rodata": 57337,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -3904,7 +3904,7 @@
   "x86-64-v4/none-auto/regex-redux": {
    "sections": {
     ".text": 839237,
-    ".rodata": 144876,
+    ".rodata": 144887,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -3927,7 +3927,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 250645,
-    ".rodata": 52920,
+    ".rodata": 52931,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -3938,7 +3938,7 @@
   "x86-64-v4/none-auto/thread": {
    "sections": {
     ".text": 173686,
-    ".rodata": 42167,
+    ".rodata": 42179,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -3949,7 +3949,7 @@
   "x86-64-v4/none-off/binary-trees": {
    "sections": {
     ".text": 147363,
-    ".rodata": 29790,
+    ".rodata": 29801,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -3960,7 +3960,7 @@
   "x86-64-v4/none-off/fannkuch-redux": {
    "sections": {
     ".text": 118550,
-    ".rodata": 25309,
+    ".rodata": 25320,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -3982,7 +3982,7 @@
   "x86-64-v4/none-off/fibre": {
    "sections": {
     ".text": 142215,
-    ".rodata": 34122,
+    ".rodata": 34134,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -3994,7 +3994,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 337123,
-    ".rodata": 63246,
+    ".rodata": 63257,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -4005,7 +4005,7 @@
   "x86-64-v4/none-off/mandelbrot": {
    "sections": {
     ".text": 149069,
-    ".rodata": 29679,
+    ".rodata": 29690,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4017,7 +4017,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 211534,
-    ".rodata": 45172,
+    ".rodata": 45183,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -4029,7 +4029,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 301779,
-    ".rodata": 57326,
+    ".rodata": 57337,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -4040,7 +4040,7 @@
   "x86-64-v4/none-off/regex-redux": {
    "sections": {
     ".text": 839259,
-    ".rodata": 144876,
+    ".rodata": 144887,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -4063,7 +4063,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 250680,
-    ".rodata": 52920,
+    ".rodata": 52931,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -4074,7 +4074,7 @@
   "x86-64-v4/none-off/thread": {
    "sections": {
     ".text": 173687,
-    ".rodata": 42167,
+    ".rodata": 42179,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -4084,8 +4084,8 @@
   },
   "x86-64-v4/size-all/binary-trees": {
    "sections": {
-    ".text": 47086,
-    ".rodata": 20917,
+    ".text": 46858,
+    ".rodata": 20922,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -4096,7 +4096,7 @@
   "x86-64-v4/size-all/fannkuch-redux": {
    "sections": {
     ".text": 36032,
-    ".rodata": 17179,
+    ".rodata": 17184,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -4118,7 +4118,7 @@
   "x86-64-v4/size-all/fibre": {
    "sections": {
     ".text": 47158,
-    ".rodata": 24492,
+    ".rodata": 24497,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -4129,8 +4129,8 @@
   "x86-64-v4/size-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 110581,
-    ".rodata": 45411,
+    ".text": 110353,
+    ".rodata": 45416,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -4140,8 +4140,8 @@
   },
   "x86-64-v4/size-all/mandelbrot": {
    "sections": {
-    ".text": 47039,
-    ".rodata": 20807,
+    ".text": 46811,
+    ".rodata": 20812,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4152,11 +4152,11 @@
   "x86-64-v4/size-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 64411,
-    ".rodata": 31035,
+    ".text": 64313,
+    ".rodata": 31040,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 144,
     ".data": 128,
     ".bss": 152
    }
@@ -4164,19 +4164,19 @@
   "x86-64-v4/size-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 94044,
-    ".rodata": 40866,
+    ".text": 93739,
+    ".rodata": 40871,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 320,
+    ".data.rel.ro": 240,
     ".data": 144,
     ".bss": 240
    }
   },
   "x86-64-v4/size-all/regex-redux": {
    "sections": {
-    ".text": 261715,
-    ".rodata": 104224,
+    ".text": 261441,
+    ".rodata": 104229,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -4186,7 +4186,7 @@
   },
   "x86-64-v4/size-all/reverse-complement": {
    "sections": {
-    ".text": 41499,
+    ".text": 41271,
     ".rodata": 17885,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4198,19 +4198,19 @@
   "x86-64-v4/size-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 79077,
-    ".rodata": 37519,
+    ".text": 78772,
+    ".rodata": 37524,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 240,
     ".data": 128,
     ".bss": 240
    }
   },
   "x86-64-v4/size-all/thread": {
    "sections": {
-    ".text": 58639,
-    ".rodata": 30373,
+    ".text": 58487,
+    ".rodata": 30272,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -4220,8 +4220,8 @@
   },
   "x86-64-v4/size-auto/binary-trees": {
    "sections": {
-    ".text": 47086,
-    ".rodata": 20917,
+    ".text": 46858,
+    ".rodata": 20922,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -4232,7 +4232,7 @@
   "x86-64-v4/size-auto/fannkuch-redux": {
    "sections": {
     ".text": 36032,
-    ".rodata": 17179,
+    ".rodata": 17184,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -4254,7 +4254,7 @@
   "x86-64-v4/size-auto/fibre": {
    "sections": {
     ".text": 47158,
-    ".rodata": 24492,
+    ".rodata": 24497,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -4265,8 +4265,8 @@
   "x86-64-v4/size-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 110599,
-    ".rodata": 45411,
+    ".text": 110371,
+    ".rodata": 45416,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -4276,8 +4276,8 @@
   },
   "x86-64-v4/size-auto/mandelbrot": {
    "sections": {
-    ".text": 47039,
-    ".rodata": 20807,
+    ".text": 46811,
+    ".rodata": 20812,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4288,11 +4288,11 @@
   "x86-64-v4/size-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 64411,
-    ".rodata": 31035,
+    ".text": 64313,
+    ".rodata": 31040,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 528,
+    ".data.rel.ro": 144,
     ".data": 128,
     ".bss": 152
    }
@@ -4300,19 +4300,19 @@
   "x86-64-v4/size-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 94044,
-    ".rodata": 40866,
+    ".text": 93739,
+    ".rodata": 40871,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 320,
+    ".data.rel.ro": 240,
     ".data": 144,
     ".bss": 240
    }
   },
   "x86-64-v4/size-auto/regex-redux": {
    "sections": {
-    ".text": 261943,
-    ".rodata": 104224,
+    ".text": 261669,
+    ".rodata": 104229,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -4322,7 +4322,7 @@
   },
   "x86-64-v4/size-auto/reverse-complement": {
    "sections": {
-    ".text": 41499,
+    ".text": 41271,
     ".rodata": 17885,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4334,19 +4334,19 @@
   "x86-64-v4/size-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 79077,
-    ".rodata": 37519,
+    ".text": 78772,
+    ".rodata": 37524,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 624,
+    ".data.rel.ro": 240,
     ".data": 128,
     ".bss": 240
    }
   },
   "x86-64-v4/size-auto/thread": {
    "sections": {
-    ".text": 58639,
-    ".rodata": 30373,
+    ".text": 58487,
+    ".rodata": 30272,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -4356,8 +4356,8 @@
   },
   "x86-64-v4/size-off/binary-trees": {
    "sections": {
-    ".text": 47127,
-    ".rodata": 20917,
+    ".text": 46899,
+    ".rodata": 20922,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -4368,7 +4368,7 @@
   "x86-64-v4/size-off/fannkuch-redux": {
    "sections": {
     ".text": 36034,
-    ".rodata": 17179,
+    ".rodata": 17184,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -4390,7 +4390,7 @@
   "x86-64-v4/size-off/fibre": {
    "sections": {
     ".text": 47160,
-    ".rodata": 24492,
+    ".rodata": 24497,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -4401,8 +4401,8 @@
   "x86-64-v4/size-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 110814,
-    ".rodata": 45411,
+    ".text": 110586,
+    ".rodata": 45416,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -4412,8 +4412,8 @@
   },
   "x86-64-v4/size-off/mandelbrot": {
    "sections": {
-    ".text": 47091,
-    ".rodata": 20807,
+    ".text": 46863,
+    ".rodata": 20812,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4425,7 +4425,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 64426,
-    ".rodata": 31035,
+    ".rodata": 31040,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -4436,8 +4436,8 @@
   "x86-64-v4/size-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 94064,
-    ".rodata": 40866,
+    ".text": 93836,
+    ".rodata": 40871,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -4447,8 +4447,8 @@
   },
   "x86-64-v4/size-off/regex-redux": {
    "sections": {
-    ".text": 262008,
-    ".rodata": 104224,
+    ".text": 261734,
+    ".rodata": 104229,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -4458,7 +4458,7 @@
   },
   "x86-64-v4/size-off/reverse-complement": {
    "sections": {
-    ".text": 41564,
+    ".text": 41336,
     ".rodata": 17885,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4470,8 +4470,8 @@
   "x86-64-v4/size-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 79156,
-    ".rodata": 37519,
+    ".text": 78928,
+    ".rodata": 37524,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -4481,8 +4481,8 @@
   },
   "x86-64-v4/size-off/thread": {
    "sections": {
-    ".text": 58683,
-    ".rodata": 30373,
+    ".text": 58531,
+    ".rodata": 30272,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -4492,8 +4492,8 @@
   },
   "x86-64-v4/speed-all/binary-trees": {
    "sections": {
-    ".text": 53667,
-    ".rodata": 20771,
+    ".text": 53795,
+    ".rodata": 20779,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -4503,8 +4503,8 @@
   },
   "x86-64-v4/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 40227,
-    ".rodata": 17123,
+    ".text": 39523,
+    ".rodata": 17131,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -4514,8 +4514,8 @@
   },
   "x86-64-v4/speed-all/fasta": {
    "sections": {
-    ".text": 27299,
-    ".rodata": 11639,
+    ".text": 27875,
+    ".rodata": 11641,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -4525,8 +4525,8 @@
   },
   "x86-64-v4/speed-all/fibre": {
    "sections": {
-    ".text": 50653,
-    ".rodata": 22945,
+    ".text": 49437,
+    ".rodata": 22848,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -4537,8 +4537,8 @@
   "x86-64-v4/speed-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 129919,
-    ".rodata": 44827,
+    ".text": 129791,
+    ".rodata": 45133,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -4548,8 +4548,8 @@
   },
   "x86-64-v4/speed-all/mandelbrot": {
    "sections": {
-    ".text": 53219,
-    ".rodata": 20661,
+    ".text": 52067,
+    ".rodata": 20669,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4560,8 +4560,8 @@
   "x86-64-v4/speed-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 72675,
-    ".rodata": 30954,
+    ".text": 73315,
+    ".rodata": 31358,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 144,
@@ -4572,8 +4572,8 @@
   "x86-64-v4/speed-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 118371,
-    ".rodata": 40636,
+    ".text": 117923,
+    ".rodata": 41057,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4583,8 +4583,8 @@
   },
   "x86-64-v4/speed-all/regex-redux": {
    "sections": {
-    ".text": 334207,
-    ".rodata": 103608,
+    ".text": 338559,
+    ".rodata": 103474,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -4594,8 +4594,8 @@
   },
   "x86-64-v4/speed-all/reverse-complement": {
    "sections": {
-    ".text": 46591,
-    ".rodata": 17628,
+    ".text": 47039,
+    ".rodata": 17532,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4606,8 +4606,8 @@
   "x86-64-v4/speed-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 92067,
-    ".rodata": 36996,
+    ".text": 93475,
+    ".rodata": 37400,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4617,8 +4617,8 @@
   },
   "x86-64-v4/speed-all/thread": {
    "sections": {
-    ".text": 63517,
-    ".rodata": 28069,
+    ".text": 62301,
+    ".rodata": 27915,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -4628,8 +4628,8 @@
   },
   "x86-64-v4/speed-auto/binary-trees": {
    "sections": {
-    ".text": 53667,
-    ".rodata": 20771,
+    ".text": 53795,
+    ".rodata": 20779,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -4639,8 +4639,8 @@
   },
   "x86-64-v4/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 40227,
-    ".rodata": 17123,
+    ".text": 39523,
+    ".rodata": 17131,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -4650,8 +4650,8 @@
   },
   "x86-64-v4/speed-auto/fasta": {
    "sections": {
-    ".text": 27299,
-    ".rodata": 11639,
+    ".text": 27875,
+    ".rodata": 11641,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -4661,8 +4661,8 @@
   },
   "x86-64-v4/speed-auto/fibre": {
    "sections": {
-    ".text": 50653,
-    ".rodata": 22945,
+    ".text": 49437,
+    ".rodata": 22848,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -4673,8 +4673,8 @@
   "x86-64-v4/speed-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 129919,
-    ".rodata": 44827,
+    ".text": 129791,
+    ".rodata": 45133,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -4684,8 +4684,8 @@
   },
   "x86-64-v4/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 53219,
-    ".rodata": 20661,
+    ".text": 52067,
+    ".rodata": 20669,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4696,8 +4696,8 @@
   "x86-64-v4/speed-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 72675,
-    ".rodata": 30954,
+    ".text": 73315,
+    ".rodata": 31358,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 144,
@@ -4708,8 +4708,8 @@
   "x86-64-v4/speed-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 118371,
-    ".rodata": 40636,
+    ".text": 117923,
+    ".rodata": 41057,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4719,8 +4719,8 @@
   },
   "x86-64-v4/speed-auto/regex-redux": {
    "sections": {
-    ".text": 334207,
-    ".rodata": 103608,
+    ".text": 338559,
+    ".rodata": 103474,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -4730,8 +4730,8 @@
   },
   "x86-64-v4/speed-auto/reverse-complement": {
    "sections": {
-    ".text": 46591,
-    ".rodata": 17628,
+    ".text": 47039,
+    ".rodata": 17532,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4742,8 +4742,8 @@
   "x86-64-v4/speed-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 92067,
-    ".rodata": 36996,
+    ".text": 93475,
+    ".rodata": 37400,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4753,8 +4753,8 @@
   },
   "x86-64-v4/speed-auto/thread": {
    "sections": {
-    ".text": 63517,
-    ".rodata": 28069,
+    ".text": 62301,
+    ".rodata": 27915,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -4764,8 +4764,8 @@
   },
   "x86-64-v4/speed-off/binary-trees": {
    "sections": {
-    ".text": 51619,
-    ".rodata": 20771,
+    ".text": 51747,
+    ".rodata": 20779,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 288,
@@ -4775,8 +4775,8 @@
   },
   "x86-64-v4/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 39011,
-    ".rodata": 17123,
+    ".text": 38307,
+    ".rodata": 17131,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -4786,8 +4786,8 @@
   },
   "x86-64-v4/speed-off/fasta": {
    "sections": {
-    ".text": 25763,
-    ".rodata": 11639,
+    ".text": 26275,
+    ".rodata": 11641,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -4797,8 +4797,8 @@
   },
   "x86-64-v4/speed-off/fibre": {
    "sections": {
-    ".text": 49245,
-    ".rodata": 22836,
+    ".text": 48093,
+    ".rodata": 22739,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 288,
@@ -4809,8 +4809,8 @@
   "x86-64-v4/speed-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 129791,
-    ".rodata": 44827,
+    ".text": 129727,
+    ".rodata": 45133,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 384,
@@ -4820,8 +4820,8 @@
   },
   "x86-64-v4/speed-off/mandelbrot": {
    "sections": {
-    ".text": 51363,
-    ".rodata": 20661,
+    ".text": 50211,
+    ".rodata": 20669,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4832,8 +4832,8 @@
   "x86-64-v4/speed-off/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 71651,
-    ".rodata": 30954,
+    ".text": 72291,
+    ".rodata": 31358,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 528,
@@ -4844,8 +4844,8 @@
   "x86-64-v4/speed-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 115939,
-    ".rodata": 40685,
+    ".text": 115555,
+    ".rodata": 41106,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 320,
@@ -4855,8 +4855,8 @@
   },
   "x86-64-v4/speed-off/regex-redux": {
    "sections": {
-    ".text": 329215,
-    ".rodata": 103608,
+    ".text": 333631,
+    ".rodata": 103474,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 360,
@@ -4866,8 +4866,8 @@
   },
   "x86-64-v4/speed-off/reverse-complement": {
    "sections": {
-    ".text": 46399,
-    ".rodata": 17628,
+    ".text": 46975,
+    ".rodata": 17532,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
@@ -4878,8 +4878,8 @@
   "x86-64-v4/speed-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 89699,
-    ".rodata": 36996,
+    ".text": 91107,
+    ".rodata": 37400,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 624,
@@ -4889,8 +4889,8 @@
   },
   "x86-64-v4/speed-off/thread": {
    "sections": {
-    ".text": 62173,
-    ".rodata": 27960,
+    ".text": 60893,
+    ".rodata": 27806,
     ".note.gnu.property": 64,
     ".tbss": 16,
     ".data.rel.ro": 416,
