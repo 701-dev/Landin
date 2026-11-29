@@ -17,7 +17,7 @@ import core/math
 --  The columns one step of the blocked factorization factors, and the
 --  width of the blocks of the update to their right: chosen by timing
 --  n = 1000 at f64.
-cholesky_block: usize = 64
+cholesky_block: usize = 48
 
 --  The triangle of a view `part` names, seen as the lower triangle of
 --  the view `lower_view` answers.

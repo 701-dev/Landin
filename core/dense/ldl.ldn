@@ -38,7 +38,7 @@ end ldl_pivot
 
 --  The columns a panel of the blocked factorization factors at most:
 --  chosen by timing n = 1000 at f64.
-ldl_block: usize = 64
+ldl_block: usize = 48
 
 --  Bunch and Kaufman's α, (1 + √17)/8, which bounds the growth of a
 --  step's elements by (1 + 1/α) for a 1×1 pivot and its square for a
