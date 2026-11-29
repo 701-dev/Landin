@@ -1,0 +1,67 @@
+--  R22.14's timing workload at q15, which the boards time against
+--  its q31 and f32 counterparts: a 16-tap FIR filter over 64 samples, the
+--  dot product of the samples with the output, and for each sample its
+--  square root, e to it, its logarithm and the angle of the point it makes
+--  with the output.
+--  The samples and taps are drawn from one linear congruential generator,
+--  the same in all three.  Every result is folded into a 32-bit FNV-1a
+--  hash left in `checksum` for a debugger to read after the run, and the
+--  status says whether it is the one the host computes.
+import core/fractional
+
+--- fractional.q15he hash of every result, which a debugger reads by its symbol.
+mut checksum: u32 = 0
+
+expected: u32 = 0x0ecc3f34
+
+mut samples: [64]fractional.q15 = zeroed
+mut taps: [16]fractional.q15 = zeroed
+mut state: [15]fractional.q15 = zeroed
+mut filtered: [64]fractional.q15 = zeroed
+
+--  The next sample in [-1, 1): the high 16 bits of a linear congruential
+--  generator, as a q15's integer.
+draw: (inout state: u32) -> (value: i32) =
+    state = state *% 1664525 +% 1013904223
+    value = i32(state >> 16) - 0x8000
+end draw
+
+--  FNV-1a, 32 bits: fold a word into the hash, low byte first.
+fold: (inout hash: u32, word: u32) -> none =
+    for k in 0..<u32(4) do
+        hash = (hash ^ ((word >> (8 * k)) & 0xff)) *% 16777619
+    end for
+end fold
+
+as_word: (x: fractional.q15) -> (word: u32) =
+    word = u32(u16(i32(i32(i16(x))) + 0x8000))
+end as_word
+
+public main: () -> (code: i32) =
+    mut source: u32 = 0x2214
+    for i in 0..<lenof samples do
+        samples[i] = fractional.q15(i16(draw(source)))
+    end for
+    for i in 0..<lenof taps do
+        taps[i] = fractional.q15(i16((draw(source) / 8)))
+    end for
+    fractional.fir(taps, state, samples, filtered)
+    mut hash: u32 = 0x811c9dc5
+    for i in 0..<lenof filtered do
+        fold(hash, as_word(filtered[i]))
+    end for
+    fold(hash, as_word(fractional.dot(samples, filtered)))
+    for i in 0..<lenof samples do
+        x := samples[i]
+        fold(hash, as_word(fractional.atan2(x, filtered[i])))
+        fold(hash, as_word(fractional.sqrt(fractional.abs(x))))
+        grown := fractional.exp(x)
+        fold(hash, as_word(grown.fraction))
+        fold(hash, u32(grown.power + 8))
+        shrunk := fractional.log(fractional.abs(x))
+        fold(hash, as_word(shrunk.fraction))
+        fold(hash, u32(shrunk.power + 8))
+    end for
+    checksum = hash
+    code = if hash == expected then 42 else 1 end if
+end main

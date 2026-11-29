@@ -1,0 +1,78 @@
+--  R22.14's timing workload at f32 in software, which the boards time against
+--  its q15 and q31 counterparts: a 16-tap FIR filter over 64 samples, the
+--  dot product of the samples with the output, and for each sample its
+--  square root, e to it, its logarithm and the angle of the point it makes
+--  with the output.  Each is the same function of the same value as the
+--  fractions compute: the angle in half-turns, and the logarithm of |x|.
+--  The samples and taps are drawn from one linear congruential generator,
+--  the same in all three.  Every result is folded into a 32-bit FNV-1a
+--  hash left in `checksum` for a debugger to read after the run, and the
+--  status says whether it is the one the host computes.
+import core/math
+
+--- The hash of every result, which a debugger reads by its symbol.
+mut checksum: u32 = 0
+
+expected: u32 = 0x079a319b
+
+mut samples: [64]f32 = zeroed
+mut taps: [16]f32 = zeroed
+mut filtered: [64]f32 = zeroed
+
+--  The next sample in [-1, 1): the high 16 bits of a linear congruential
+--  generator, as a q15's integer.
+draw: (inout state: u32) -> (value: i32) =
+    state = state *% 1664525 +% 1013904223
+    value = i32(state >> 16) - 0x8000
+end draw
+
+--  FNV-1a, 32 bits: fold a word into the hash, low byte first.
+fold: (inout hash: u32, word: u32) -> none =
+    for k in 0..<u32(4) do
+        hash = (hash ^ ((word >> (8 * k)) & 0xff)) *% 16777619
+    end for
+end fold
+
+bits: (x: f32) -> (word: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    word = view.val
+end bits
+
+pi: f32 = 3.14159265
+
+public main: () -> (code: i32) =
+    mut source: u32 = 0x2214
+    for i in 0..<lenof samples do
+        samples[i] = f32(draw(source)) * 0x1.0p-15
+    end for
+    for i in 0..<lenof taps do
+        taps[i] = f32(draw(source) / 8) * 0x1.0p-15
+    end for
+    for n in 0..<lenof samples do
+        mut sum: f32 = 0.0
+        for k in 0..<lenof taps do
+            if k <= n then
+                sum = sum + taps[k] * samples[n - k]
+            end if
+        end for
+        filtered[n] = sum
+    end for
+    mut hash: u32 = 0x811c9dc5
+    for i in 0..<lenof filtered do
+        fold(hash, bits(filtered[i]))
+    end for
+    mut dot: f32 = 0.0
+    for i in 0..<lenof samples do
+        dot = dot + samples[i] * filtered[i]
+    end for
+    fold(hash, bits(dot))
+    for i in 0..<lenof samples do
+        x := samples[i]
+        fold(hash, bits(math.atan2(x, filtered[i]) / pi))
+        fold(hash, bits(math.sqrt(math.abs(x))))
+        fold(hash, bits(math.exp(x)))
+        fold(hash, bits(math.log(math.abs(x))))
+    end for
+    checksum = hash
+    code = if hash == expected then 42 else 1 end if
+end main

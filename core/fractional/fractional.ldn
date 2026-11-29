@@ -1,0 +1,254 @@
+--  Fixed-point fractions in the Q15 and Q31 formats firmware signal
+--  processing uses where a core has no float unit: saturating and rounding
+--  arithmetic, conversion to and from floats, the square root, the
+--  reciprocal, the trigonometric functions, `exp`, `log`, dot products and
+--  FIR filters.  A `q15` is an i16 read as a fraction of 2^15, so it holds
+--  the values from -1 to 1 - 2^-15 in steps of 2^-15, and a `q31` an i32
+--  read as a fraction of 2^31.  Every routine is generic over `format`,
+--  which both meet, so one name serves both widths.
+--
+--  Everything here is integer arithmetic, so a result is the same bits on
+--  every target.  No routine traps on its values: a result past the
+--  format's range is the nearest end of it, which is what saturating
+--  means, and a result between two values rounds to the nearer, a tie
+--  upward, toward +1.  Each routine's error is stated in units of the
+--  result's last place, against the exact value brought into the format's
+--  range; the `fractional-*` runtime fixtures pin it against exact and
+--  MPFR values on every target, as compiler/tests/fractional/README.md
+--  describes.
+--
+--  An angle is counted in half-turns: a fraction x is the angle x·π, so
+--  -1 to 1 is one whole turn, and adding two angles with `+%` on their
+--  integers wraps as the angles do.  A result outside -1 to 1, `exp`'s,
+--  `log`'s and the reciprocal's, comes as a `scaled`: a fraction and a
+--  power of two.
+--
+--  Nothing here is ported: each routine is written from the mathematics.
+--  The elementary functions evaluate their series in integers of 60
+--  fraction bits, with errors below 2^-50, and round once to the format.
+
+--- A Q15 fraction: the i16 `n` stands for n / 2^15.  `q15(16384)` is one
+--- half, and `i16(x)` gives the integer back.
+public q15: type = distinct i16
+
+--- A Q31 fraction: the i32 `n` stands for n / 2^31.  `q31(0x40000000)`
+--- is one half, and `i32(x)` gives the integer back.
+public q31: type = distinct i32
+
+--- The two formats, `q15` and `q31`.  The entries are each width's own
+--- routines; they back the generic routines below, which are what to call.
+public format: type = concept (item: type)
+    add: (x: item, y: item) -> (result: item)
+    subtract: (x: item, y: item) -> (result: item)
+    negate: (x: item) -> (result: item)
+    abs: (x: item) -> (result: item)
+    multiply: (x: item, y: item) -> (result: item)
+    divide: (x: item, y: item) -> (result: item)
+    shift: (x: item, power: i32) -> (result: item)
+    from_f32: (x: f32) -> (result: item)
+    from_f64: (x: f64) -> (result: item)
+    to_f32: (x: item) -> (result: f32)
+    to_f64: (x: item) -> (result: f64)
+    sqrt: (x: item) -> (result: item)
+    reciprocal: (x: item) -> (fraction: item, power: i32)
+    sin: (x: item) -> (result: item)
+    cos: (x: item) -> (result: item)
+    tan: (x: item) -> (result: item)
+    atan: (x: item) -> (result: item)
+    atan2: (y: item, x: item) -> (result: item)
+    exp: (x: item) -> (fraction: item, power: i32)
+    log: (x: item) -> (fraction: item, power: i32)
+    dot: (x: []item, y: []item) -> (result: item)
+    fir: (taps: []item, state: []mut item, input: []item, output: []mut item) -> none
+end format
+
+q15 is format (add: add_q15, subtract: subtract_q15, negate: negate_q15,
+               abs: abs_q15, multiply: multiply_q15, divide: divide_q15,
+               shift: shift_q15, from_f32: from_f32_q15,
+               from_f64: from_f64_q15, to_f32: to_f32_q15,
+               to_f64: to_f64_q15, sqrt: sqrt_q15,
+               reciprocal: reciprocal_q15, sin: sin_q15, cos: cos_q15,
+               tan: tan_q15, atan: atan_q15, atan2: atan2_q15,
+               exp: exp_q15, log: log_q15, dot: dot_q15, fir: fir_q15)
+
+q31 is format (add: add_q31, subtract: subtract_q31, negate: negate_q31,
+               abs: abs_q31, multiply: multiply_q31, divide: divide_q31,
+               shift: shift_q31, from_f32: from_f32_q31,
+               from_f64: from_f64_q31, to_f32: to_f32_q31,
+               to_f64: to_f64_q31, sqrt: sqrt_q31,
+               reciprocal: reciprocal_q31, sin: sin_q31, cos: cos_q31,
+               tan: tan_q31, atan: atan_q31, atan2: atan2_q31,
+               exp: exp_q31, log: log_q31, dot: dot_q31, fir: fir_q31)
+
+--- A value past -1 to 1, as `fraction` times 2 to `power`.  The fraction's
+--- magnitude is at least one half, so it keeps the format's whole
+--- precision; `shift(fraction, power)` brings the value back into the
+--- format, saturated.
+public scaled: type (item: type is format) = struct
+    fraction: item
+    power: i32
+end scaled
+
+--  Where a call was written, the struct a `caller` parameter takes
+--  ([1560]): a mistaken call stops the program and is reported there.
+site: type = struct
+    file_id: u32
+    line: u32
+    column: u32
+end site
+
+--  Stop the program at the caller's call when `holds` is false.
+require: (holds: bool, caller where: site) -> none =
+    if not holds then
+        compiler.unreachable(where)
+    end if
+end require
+
+--- `x + y`, saturated.  Exact where it is in range.
+public add: (item: type is format, x: item, y: item) -> (result: item) =
+    result = item.add(x, y)
+end add
+
+--- `x - y`, saturated.  Exact where it is in range.
+public subtract: (item: type is format, x: item, y: item) -> (result: item) =
+    result = item.subtract(x, y)
+end subtract
+
+--- `-x`, saturated: the negation of -1 is the largest value.
+public negate: (item: type is format, x: item) -> (result: item) =
+    result = item.negate(x)
+end negate
+
+--- The magnitude of `x`, saturated: that of -1 is the largest value.
+public abs: (item: type is format, x: item) -> (result: item) =
+    result = item.abs(x)
+end abs
+
+--- `x · y`, rounded and saturated: only -1 · -1 saturates.  Within half a
+--- unit.
+public multiply: (item: type is format, x: item, y: item) -> (result: item) =
+    result = item.multiply(x, y)
+end multiply
+
+--- `x / y`, rounded and saturated.  Within half a unit.  Division by zero
+--- gives the end of the range on `x`'s side, and zero when `x` is zero.
+public divide: (item: type is format, x: item, y: item) -> (result: item) =
+    result = item.divide(x, y)
+end divide
+
+--- `x · 2^power`: saturated when `power` is positive, rounded when it is
+--- negative, within half a unit.
+public shift: (item: type is format, x: item, power: i32) -> (result: item) =
+    result = item.shift(x, power)
+end shift
+
+--- The fraction nearest the f32 `x`, saturated; NaN gives zero.  Within
+--- half a unit.  `from_f32(item: fractional.q15, x: 0.25)`.
+public from_f32: (item: type is format, x: f32) -> (result: item) =
+    result = item.from_f32(x)
+end from_f32
+
+--- The fraction nearest the f64 `x`, saturated; NaN gives zero.  Within
+--- half a unit.
+public from_f64: (item: type is format, x: f64) -> (result: item) =
+    result = item.from_f64(x)
+end from_f64
+
+--- `x` as an f32: exact for a q15, rounded to nearest, a tie to even, for
+--- a q31.
+public to_f32: (item: type is format, x: item) -> (result: f32) =
+    result = item.to_f32(x)
+end to_f32
+
+--- `x` as an f64.  Exact.
+public to_f64: (item: type is format, x: item) -> (result: f64) =
+    result = item.to_f64(x)
+end to_f64
+
+--- `x` as a q31.  Exact.
+public widen: (x: q15) -> (result: q31) =
+    result = q31(i32(i16(x)) << 16)
+end widen
+
+--- `x` as a q15, rounded and saturated.  Within half a unit.
+public narrow: (x: q31) -> (result: q15) =
+    result = saturate_q15(i32((i64(i32(x)) + 0x8000) >> 16))
+end narrow
+
+--- The square root of `x`; that of a negative `x` is zero.  Within half a
+--- unit.
+public sqrt: (item: type is format, x: item) -> (result: item) =
+    result = item.sqrt(x)
+end sqrt
+
+--- `1 / x`, within half a unit of the fraction.  The reciprocal of zero
+--- is the largest fraction at a power one past any other reciprocal's:
+--- 2^17 at q15, 2^33 at q31.
+public reciprocal: (item: type is format, x: item) -> (result: scaled(item)) =
+    (fraction: fraction, power: power) := item.reciprocal(x)
+    result = (fraction: fraction, power: power)
+end reciprocal
+
+--- The sine of the angle `x` half-turns, that is of x·π.
+public sin: (item: type is format, x: item) -> (result: item) =
+    result = item.sin(x)
+end sin
+
+--- The cosine of the angle `x` half-turns.
+public cos: (item: type is format, x: item) -> (result: item) =
+    result = item.cos(x)
+end cos
+
+--- The tangent of the angle `x` half-turns, saturated: past a quarter
+--- turn either way it is at an end of the range.
+public tan: (item: type is format, x: item) -> (result: item) =
+    result = item.tan(x)
+end tan
+
+--- The angle whose tangent is `x`, in half-turns: from -1/4 to 1/4.
+public atan: (item: type is format, x: item) -> (result: item) =
+    result = item.atan(x)
+end atan
+
+--- The angle of the point (`x`, `y`) from the positive `x` axis, in
+--- half-turns.  An angle of a half-turn either way is -1, the one the
+--- format holds; that of (0, 0) is zero.
+public atan2: (item: type is format, y: item, x: item) -> (result: item) =
+    result = item.atan2(y, x)
+end atan2
+
+--- e to the power `x`, from about 0.37 to 2.72.
+public exp: (item: type is format, x: item) -> (result: scaled(item)) =
+    (fraction: fraction, power: power) := item.exp(x)
+    result = (fraction: fraction, power: power)
+end exp
+
+--- The natural logarithm of `x`, which is negative.  That of zero or a
+--- negative `x` is -1 at a power one past any other logarithm's: -2^5 at
+--- q15, -2^6 at q31.
+public log: (item: type is format, x: item) -> (result: scaled(item)) =
+    (fraction: fraction, power: power) := item.log(x)
+    result = (fraction: fraction, power: power)
+end log
+
+--- The sum of `x[i] · y[i]`, rounded once and saturated: the products are
+--- summed exactly.  Within half a unit.  `x` and `y` have one length.
+public dot: (item: type is format, x: []item, y: []item, caller where: site)
+            -> (result: item) =
+    require(lenof x == lenof y, where: where)
+    result = item.dot(x, y)
+end dot
+
+--- A block of a finite impulse response filter:
+--- `output[n] = Σ taps[k] · input[n - k]`, each sum exact and rounded once
+--- and saturated, within half a unit.  The inputs before the block are
+--- read from `state`, the last `lenof taps - 1` inputs, oldest first,
+--- which the call then leaves holding this block's last ones.  `state` is
+--- zeros before the first block; `output` has `input`'s length and is
+--- not `input`'s storage.
+public fir: (item: type is format, taps: []item, state: []mut item, input: []item,
+             output: []mut item, caller where: site) -> none =
+    require(lenof taps > 0 and lenof state == lenof taps - 1
+            and lenof output == lenof input, where: where)
+    item.fir(taps, state, input, output)
+end fir

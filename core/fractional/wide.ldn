@@ -1,0 +1,118 @@
+--  The integers the elementary functions compute in: a u32 read as a
+--  fraction of 2^32, from 0 to just below 1, with a sign kept apart, so
+--  that a product is four 16-bit multiplications, which a core without a
+--  long multiply has, and every series is summed in 32-bit registers.
+--  Each constant here is the nearest such integer to its exact value,
+--  which `python3 scripts/fractional_oracle.py constants` prints.
+--
+--  A product of two 16-bit halves is below 2^32, so its `*%` is exact;
+--  the checked `*` would test for an overflow that cannot happen.
+
+--  (π/4)^(2k+1) / (2k+1)!, from k = 0: the series of sin(πt/4).
+sine_terms: [6]u32 = [0xc90fdaa2, 0x14abbce6, 0xa335e3, 0x265a6, 0x542, 0x8]
+
+--  (π/4)^(2k) / (2k)!, from k = 1: the series of 1 - cos(πt/4).
+cosine_terms: [5]u32 = [0x4ef4f327, 0x40f07c2, 0x155d3c, 0x3c3f, 0x6a]
+
+--  1 / k!, from k = 2: the series of (e^w - 1 - w) / w^2.
+exponential_terms: [8]u32 = [
+    0x80000000, 0x2aaaaaab, 0xaaaaaab, 0x2222222, 0x5b05b0, 0xd00d0, 0x1a01a, 0x2e3c]
+
+--  1 / (2k + 1), from k = 1: the series of the arctangent and of the
+--  logarithm's inverse hyperbolic tangent.
+odd_terms: [5]u32 = [0x55555555, 0x33333333, 0x24924925, 0x1c71c71c, 0x1745d174]
+
+--  The arctangents of 0, 1/8, ..., 1, which the arctangent reduces to.
+arctangent_eighths: [9]u32 = [
+    0x0, 0x1fd5ba9b, 0x3eb6ebf2, 0x5bd86508, 0x76b19c16, 0x8f005d5f, 0xa4bc7d19,
+    0xb8053e2c, 0xc90fdaa2]
+
+one_over_pi: u32 = 0x517cc1b7
+ln_2: u32 = 0xb17217f8
+sqrt_half: u32 = 0xb504f334
+
+--  a · b / 2^32 rounded to nearest, a tie upward, from four 16-bit
+--  products: the bit below the result is bit 15 of the middle sum.
+--  Rounding rather than truncating keeps a series' errors from all
+--  falling one way.
+high: (a: u32, b: u32) -> (result: u32) =
+    a1 := a >> 16
+    a0 := a & 0xffff
+    b1 := b >> 16
+    b0 := b & 0xffff
+    cross := a0 *% b1
+    other := a1 *% b0
+    middle := ((a0 *% b0) >> 16) + (cross & 0xffff) + (other & 0xffff)
+    result = a1 *% b1 + (cross >> 16) + (other >> 16) + (middle >> 16) + ((middle >> 15) & 1)
+end high
+
+--  `v / 2^drop` rounded to nearest, a tie upward, for 1 <= drop <= 32.
+rounded_u32: (v: u32, drop: u32) -> (result: u32) =
+    result = if drop == 32 then v >> 31 else (v >> drop) + ((v >> (drop - 1)) & 1) end if
+end rounded_u32
+
+rounded_u64: (v: u64, drop: u64) -> (result: u64) =
+    result = if drop == 0 then v else (v >> drop) + ((v >> (drop - 1)) & 1) end if
+end rounded_u64
+
+--  The number of bits `v` needs: zero for zero.
+bit_length: (v: u64) -> (count: u64) =
+    mut rest: u64 = v
+    mut bits: u64 = 0
+    if rest >> 32 <> 0 then
+        rest = rest >> 32
+        bits = 32
+    end if
+    mut low: u32 = u32(rest)
+    while low >= 0x100 do
+        low = low >> 8
+        bits = bits + 8
+    end while
+    while low <> 0 do
+        low = low >> 1
+        bits = bits + 1
+    end while
+    count = bits
+end bit_length
+
+--  The integer floor(sqrt(n)) and whether n lies past the midpoint to
+--  the next root, so that the root rounded is root + 1.
+square_root_u64: (n: u64) -> (root: u64, up: bool) =
+    mut rest: u64 = n
+    mut r: u64 = 0
+    mut bit: u64 = u64(1) << 62
+    while bit > rest do
+        bit = bit >> 2
+    end while
+    while bit <> 0 do
+        if rest >= r + bit then
+            rest = rest - (r + bit)
+            r = (r >> 1) + bit
+        else
+            r = r >> 1
+        end if
+        bit = bit >> 2
+    end while
+    root = r
+    up = rest > r
+end square_root_u64
+
+square_root_u32: (n: u32) -> (root: u32, up: bool) =
+    mut rest: u32 = n
+    mut r: u32 = 0
+    mut bit: u32 = u32(1) << 30
+    while bit > rest do
+        bit = bit >> 2
+    end while
+    while bit <> 0 do
+        if rest >= r + bit then
+            rest = rest - (r + bit)
+            r = (r >> 1) + bit
+        else
+            r = r >> 1
+        end if
+        bit = bit >> 2
+    end while
+    root = r
+    up = rest > r
+end square_root_u32

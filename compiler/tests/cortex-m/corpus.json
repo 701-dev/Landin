@@ -3395,6 +3395,15 @@
     "runtime/firmware-fannkuch-redux": {
       "mode": "execute"
     },
+    "runtime/firmware-fractional-f32": {
+      "mode": "execute"
+    },
+    "runtime/firmware-fractional-q15": {
+      "mode": "execute"
+    },
+    "runtime/firmware-fractional-q31": {
+      "mode": "execute"
+    },
     "runtime/firmware-mandelbrot": {
       "mode": "execute"
     },
@@ -3549,6 +3558,27 @@
       "mode": "execute"
     },
     "runtime/for-value-block-statements": {
+      "mode": "execute"
+    },
+    "runtime/fractional-arithmetic": {
+      "mode": "execute"
+    },
+    "runtime/fractional-conversions": {
+      "mode": "execute"
+    },
+    "runtime/fractional-exponential": {
+      "mode": "execute"
+    },
+    "runtime/fractional-roots": {
+      "mode": "execute"
+    },
+    "runtime/fractional-signal-q15": {
+      "mode": "execute"
+    },
+    "runtime/fractional-signal-q31": {
+      "mode": "execute"
+    },
+    "runtime/fractional-trigonometric": {
       "mode": "execute"
     },
     "runtime/function-typed-module-binding-names-a-function": {
@@ -4025,6 +4055,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-fibre": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-fractional": {
       "mode": "execute"
     },
     "runtime/library-shared-io": {
