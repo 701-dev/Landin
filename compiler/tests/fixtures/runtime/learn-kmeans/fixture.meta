@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/learn's kmeans, kmeans_plus_plus and nearest_centres on Iris and standardized Wine at f64 and f32 against scikit-learn 1.8.0's KMeans from given centres, an empty cluster moved to the farthest sample, k-means++ from eight seeds reaching scikit-learn's least inertia, and coinciding samples
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290
