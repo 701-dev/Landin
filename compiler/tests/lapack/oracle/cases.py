@@ -41,6 +41,14 @@ CASES += [('raw', 'N', -3, 1, 1, 5, 5, 'N', 5),
           ('raw', 'P', -3, 1, 1, 5, 5, 'B', 2),
           ('raw', 'S', -3, 1, 1, 5, 5, 'U', 5),
           ('raw', 'S', 3, 1, 1, 5, 5, 'L', 5)]
+# The eigenvalue programs' other forms: ddrvst's symmetric band stored
+# as 'Z', by rotations each way and by dlagsy, and dchkbd's band past
+# the matrix's edges.
+CASES += [('raw', 'S', 3, 1, 1, 6, 6, 'Z', 6),
+          ('raw', 'S', -3, 2, 2, 6, 6, 'Z', 7),
+          ('raw', 'S', 3, 3, 3, 6, 6, 'Z', 7),
+          ('raw', 'N', 3, 5, 4, 5, 4, 'N', 5),
+          ('raw', 'N', 3, 4, 6, 3, 5, 'N', 3)]
 
 # The random numbers: dlaruv's first numbers and dlarnv's of each
 # distribution past a 64-number batch.
