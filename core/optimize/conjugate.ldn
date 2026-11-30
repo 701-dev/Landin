@@ -1,0 +1,154 @@
+--  Nonlinear conjugate gradients: a direction made of the gradient and
+--  the direction before, so the method keeps only a few vectors.
+import core/math
+
+--- How a conjugate gradient method makes its next direction `d ← −g +
+--- β·d` from the gradient `g`, the one before `g₀` and `y = g − g₀`:
+--- Fletcher and Reeves's `β = gᵀg / g₀ᵀg₀`, `fletcher_reeves`; Polak and
+--- Ribière's `β = max(gᵀy / g₀ᵀg₀, 0)`, `polak_ribiere`, the one to
+--- reach for; or Hager and Zhang's, `hager_zhang`, which descends
+--- whatever the line search does.
+public conjugate_kind: type = fletcher_reeves | polak_ribiere | hager_zhang
+--- Fletcher and Reeves's β.
+public fletcher_reeves: atom
+--- Polak and Ribière's β, kept at least 0.
+public polak_ribiere: atom
+--- Hager and Zhang's β, truncated as their method truncates it.
+public hager_zhang: atom
+
+--- How many elements of scratch `optimize.conjugate_gradients` needs
+--- for a function of `variables` variables: six vectors.
+public conjugate_scratch: (variables: usize) -> (length: usize) =
+    length = 6 * variables
+end conjugate_scratch
+
+--- The least value of `f` near `x` by nonlinear conjugate gradients
+--- with the `method`'s β, Nocedal and Wright, "Numerical Optimization",
+--- 2nd ed. (2006), §5.2, and for `hager_zhang` Hager and Zhang, "A new
+--- conjugate gradient method with guaranteed descent and an efficient
+--- line search", SIAM J. Optim. 16(1), 2005, their (1.2) with the
+--- truncation of their (1.6), η = 0.01.  Each direction is searched for
+--- the strong Wolfe conditions with `c₂` = 0.1, the first step at most 1
+--- in the gradient's largest element and each later one the step before
+--- scaled by the change of slope, Nocedal and Wright's (3.60).  The
+--- direction starts again from `−g` every `n` iterations for
+--- `fletcher_reeves` and `polak_ribiere`, and whenever it would not
+--- descend.  `x` is the first point and is left holding the best.
+--- Converges, stalls and stops as `optimize.bfgs` does, the gradient
+--- `derivatives`'.  Stops the program unless `scratch` is
+--- `optimize.conjugate_scratch(lenof x)` long and `tolerance` is not
+--- negative or NaN.
+public conjugate_gradients: (item: type is math.floating, context: type,
+                             f: (by: context, x: []item, gradient: []mut item)
+                                -> (value: item),
+                             by: context, x: []mut item, method: conjugate_kind,
+                             derivatives: derivative_source, tolerance: item,
+                             limit: usize, scratch: []mut item, caller where: site)
+                            -> (done: result(item)) =
+    n := lenof x
+    require(lenof scratch >= conjugate_scratch(n) and usable(tolerance), where: where)
+    g := scratch[0..<n]
+    d := scratch[n..<2 * n]
+    space: search_space(item) = (trial: scratch[2 * n..<3 * n],
+                                 trial_gradient: scratch[3 * n..<4 * n],
+                                 kept: scratch[4 * n..<5 * n],
+                                 kept_gradient: scratch[5 * n..<6 * n])
+    unbounded := x[0..<0]
+    start := evaluate(f, by, derivatives, x, g, unbounded, unbounded)
+    done = (value: start.value, evaluations: start.spent, iterations: 0,
+            outcome: limit_reached)
+    for i in 0..<n do
+        d[i] = -g[i]
+    end for
+    mut since_restart: usize = 0
+    mut step_before := item(0)
+    mut slope_before := item(0)
+    while true do
+        if largest(g) <= tolerance then
+            done.outcome = converged
+            break
+        end if
+        if done.evaluations >= limit then
+            done.outcome = limit_reached
+            break
+        end if
+        if n == 0 then
+            done.outcome = converged
+            break
+        end if
+        mut slope := inner(g, d)
+        if not (slope < item(0)) then
+            for i in 0..<n do
+                d[i] = -g[i]
+            end for
+            slope = inner(g, d)
+            since_restart = 0
+        end if
+        mut first := math.min(item(1), item(1) / largest(g))
+        if done.iterations > 0 then
+            guess := step_before * slope_before / slope
+            if math.is_finite(guess) and guess > item(0) then
+                first = guess
+            end if
+        end if
+        found := line_search(f, by, derivatives, x, d, done.value, slope, space, first,
+                             far(item: item), item(1) / item(10), unbounded, unbounded,
+                             limit - done.evaluations)
+        done.evaluations += found.spent
+        if not found.found then
+            done.outcome = stalled
+            break
+        end if
+        --  β from the gradients before and after, then the step.
+        gg_before := inner(g, g)
+        gg := inner(space.trial_gradient, space.trial_gradient)
+        mut gy := item(0)
+        mut dy := item(0)
+        mut yy := item(0)
+        mut dg := item(0)
+        for i in 0..<n do
+            y := space.trial_gradient[i] - g[i]
+            gy = gy + space.trial_gradient[i] * y
+            dy = dy + d[i] * y
+            yy = yy + y * y
+            dg = dg + d[i] * space.trial_gradient[i]
+        end for
+        mut beta := item(0)
+        if method == fletcher_reeves then
+            beta = gg / gg_before
+        elsif method == polak_ribiere then
+            beta = math.max(gy / gg_before, item(0))
+        else
+            --  (y − 2·d·‖y‖²/dᵀy)ᵀ·g / dᵀy, kept above −1/(‖d‖·min(η, ‖g₀‖)).
+            beta = (gy - item(2) * yy * dg / dy) / dy
+            floor := -item(1) / (length_of(d) * math.min(item(1) / item(100),
+                                                         math.sqrt(gg_before)))
+            beta = math.max(beta, floor)
+        end if
+        if not math.is_finite(beta) then
+            beta = item(0)
+        end if
+        inc since_restart
+        if method <> hager_zhang and since_restart >= n then
+            beta = item(0)
+            since_restart = 0
+        end if
+        mut moved := false
+        for i in 0..<n do
+            if space.trial[i] <> x[i] then
+                moved = true
+            end if
+            x[i] = space.trial[i]
+            g[i] = space.trial_gradient[i]
+            d[i] = -g[i] + beta * d[i]
+        end for
+        step_before = found.step
+        slope_before = slope
+        done.value = found.value
+        inc done.iterations
+        if not moved then
+            done.outcome = stalled
+            break
+        end if
+    end while
+end conjugate_gradients

@@ -4439,6 +4439,19 @@
     "runtime/library-shared-net": {
       "mode": "execute"
     },
+    "runtime/library-shared-optimize": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 46908 of this lane's 32 KiB, over by 14140."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48884 of this lane's 32 KiB, over by 16116."
+        }
+      }
+    },
     "runtime/library-shared-panic": {
       "mode": "execute"
     },
@@ -5345,6 +5358,61 @@
     },
     "runtime/one-module-across-two-files": {
       "mode": "execute"
+    },
+    "runtime/optimize-bounds": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the limited-memory BFGS with bounds on four problems at both widths, with core/math's exponential and the soft float, is past the 32 KiB profile: 119,480 bytes of flash at size/auto, over by 86,712. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-conjugate": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding conjugate gradients' three methods on the 35 Moré–Garbow–Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 102,668 bytes of flash at size/auto, over by 69,900. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-differences": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the limited-memory BFGS and Levenberg–Marquardt methods with differenced derivatives on the 35 Moré–Garbow–Hillstrom problems, with core/dense's QR factorization, core/math's functions and the soft float, is past the 32 KiB profile: 166,836 bytes of flash at size/auto, over by 134,068 and its work space in the module's storage, 59,512 bytes of RAM, is past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-edges": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding Nelder–Mead, the limited-memory BFGS and Powell's hybrid method at f64, with core/dense's LU factorization, core/math's sine and logarithm and the soft float, is past the 32 KiB profile: 101,196 bytes of flash at size/auto, over by 68,428. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-equations": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding Newton's and Powell's hybrid methods on fourteen Moré–Garbow–Hillstrom problems, with core/dense's LU factorization, core/math's functions and the soft float, is past the 32 KiB profile: 123,940 bytes of flash at size/auto, over by 91,172. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-least-squares": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the Gauss–Newton and Levenberg–Marquardt methods on the 35 Moré–Garbow–Hillstrom problems, with core/dense's QR factorizations, core/math's functions and the soft float, is past the 32 KiB profile: 154,084 bytes of flash at size/auto, over by 121,316 and its work space in the module's storage, 59,512 bytes of RAM, is past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-linear-programs": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the simplex method on eleven linear programs at both widths, with the soft float, is past the 32 KiB profile: 35,208 bytes of flash at size/auto, over by 2,440. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-narrow": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding five methods at f32 on the 35 Moré–Garbow–Hillstrom problems, with core/dense's factorizations, core/math's functions and the soft float, is past the 32 KiB profile: 145,092 bytes of flash at size/auto, over by 112,324 and its work space, 29,764 bytes of RAM, past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-nelder-mead": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding Nelder–Mead on the 35 Moré–Garbow–Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 92,924 bytes of flash at size/auto, over by 60,156. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-problems": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the 35 Moré–Garbow–Hillstrom problems' residuals and Jacobians at both widths, with core/math's functions and the soft float, is past the 32 KiB profile: 134,880 bytes of flash at size/auto, over by 102,112. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-quasi-newton": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding BFGS and the limited-memory BFGS on the 35 Moré–Garbow–Hillstrom problems, with core/dense's products and LU factorization, core/math's functions and the soft float, is past the 32 KiB profile: 140,532 bytes of flash at size/auto, over by 107,764. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimizer-unsigned-empty-branches": {
       "mode": "execute"

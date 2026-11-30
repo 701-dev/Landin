@@ -1200,6 +1200,36 @@ injector as arguments, as providers.
   Cortex-M0's 32 KiB and run on the Cortex-M7 lane, the modules' small
   consumers on Cortex-M0 (D3687). Cubature in several dimensions, rational
   and minimax approximation and symbolic differentiation are not covered.
+- **Optimization.** `core/optimize` finds the least value of a function
+  of many variables by BFGS with its whole inverse Hessian, by the
+  limited-memory BFGS of Byrd, Lu, Nocedal and Zhu, which keeps the
+  variables within bounds (D3760), by nonlinear conjugate gradients with
+  Fletcher–Reeves's, Polak–Ribière's or Hager–Zhang's beta (D3761), each
+  with a line search for the strong Wolfe conditions of at most 40
+  evaluations (D3759), and by Nelder and Mead's simplex search with Gao
+  and Han's coefficients, which needs no derivatives (D3762). The least
+  sum of squares is by Gauss–Newton's method with a line search or by
+  Levenberg and Marquardt's with Nielsen's damping and Moré's scaling
+  (D3763); a system of nonlinear equations by Newton's method with a line
+  search or by Powell's hybrid method, a dogleg with Broyden's updates
+  (D3764); and a linear program, the least of cᵀx over x >= 0 with rows at
+  most, equal to or at least their bounds, by the two-phase simplex
+  method, which does not cycle (D3765). The function writes its gradient
+  or Jacobian when the argument for it is not empty, NLopt's convention,
+  and forward or central differences stand in for one it does not have
+  (D3757). No method fails: each says whether it `converged`, `stalled`
+  or reached its `limit`, leaves the best point it found, and counts its
+  evaluations, the differences' included; a linear program ends
+  `optimal`, `infeasible`, `unbounded` or at its limit of pivots (D3758).
+  It is one module, each routine generic over `f32` and `f64`, with work
+  space the caller's scratch (D3756). The methods are held run by run to
+  the 35 test problems of Moré, Garbow and Hillstrom, with how each
+  ended, the minimum it reached and its evaluations; the fixtures are
+  past Cortex-M0's 32 KiB and run on the Cortex-M7 and Xtensa lanes, the
+  module's small consumer on Cortex-M0 (D3766). General nonlinear
+  constraints, integer and mixed-integer programming, global and
+  stochastic methods, automatic differentiation, and conic and
+  semidefinite programming are not covered.
 - **Sparse matrices and iterative solvers.** `core/sparse` has
   `sparse.matrix`, a view over the caller's `starts`, `indices` and
   `values` generic over `f32` and `f64`, compressed by rows or by columns

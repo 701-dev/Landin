@@ -1,0 +1,108 @@
+--  What the `optimize-*` runtime fixtures share over the test problems
+--  of compiler/tests/optimize/problems: each problem's objective `F(x) =
+--  Σ fᵢ(x)²` with its gradient `2·Jᵀ·f`, in the form core/optimize's
+--  minimizers take; its residuals in the form its least squares and
+--  systems take; and the minima its methods are held to, `F*` as
+--  compiler/tests/optimize/minima.py computes them, and which of them a
+--  run reached.  A fixture wraps the generic routines in one concrete
+--  function per width, since a generic routine has no function value
+--  (D138).  This is test support, not library code.
+import compiler/tests/optimize/problems
+import core/dense
+import core/math
+
+--- How long the work space `runs.objective` takes is: the most
+--- residuals of any problem, Osborne 2's 65, and its Jacobian, 65 by 11.
+public objective_work: usize = 65 + 715
+
+--- `F(x) = Σ fᵢ(x)²` of problem `which` and, when `gradient` is not
+--- empty, its gradient `2·Jᵀ·f` there, the residuals and the Jacobian
+--- in `work`, `runs.objective_work` long, which a fixture keeps in its
+--- module's storage rather than on a firmware lane's small stack.
+public objective: (item: type is math.floating, which: usize, x: []item,
+                   gradient: []mut item, work: []mut item) -> (value: item) =
+    n := problems.variables(which)
+    m := problems.residual_count(which)
+    r := work[0..<m]
+    j := work[65..<lenof work]
+    wanted := lenof gradient > 0
+    rows := if wanted then m else 0 end if
+    jacobian := dense.columns_over(j[0..<rows * n], rows, n)
+    problems.residuals(which, x, r, jacobian)
+    value = item(0)
+    for i in 0..<m do
+        value = value + r[i] * r[i]
+    end for
+    if wanted then
+        for c in 0..<n do
+            mut total := item(0)
+            for i in 0..<m do
+                total = total + r[i] * j[c * m + i]
+            end for
+            gradient[c] = item(2) * total
+        end for
+    end if
+end objective
+
+--- The residuals of problem `which` at `x`, and their Jacobian when
+--- `jacobian` has rows.
+public fit: (item: type is math.floating, which: usize, x: []item, residuals: []mut item,
+             jacobian: dense.matrix(item)) -> none =
+    problems.residuals(which, x, residuals, jacobian)
+end fit
+
+--  Each problem's minima, `F*`, from problem 1, three places each, the
+--  unused ones -1: the values compiler/tests/optimize/minima.py prints,
+--  every minimum some method reaches from the standard start.
+minima: [105]f64 = [0.0, -1.0, -1.0,
+                    0.0, 48.98425367924002, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    124.36218235561485, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.008214877306578975, -1.0, -1.0,
+                    1.127932769618648e-08, -1.0, -1.0,
+                    87.94585517085112, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.00030750560384923745, -1.0, -1.0,
+                    85822.20162635634, -1.0, -1.0,
+                    5.464894697482907e-05, -1.0, -1.0,
+                    0.0, 0.005655649925499916, -1.0,
+                    0.040137736293547735, -1.0, -1.0,
+                    0.0022876700535524363, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    7.087651467090369e-05, -1.0, -1.0,
+                    0.00029366053745674594, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.0, 2.7950561218794563e-05, -1.0,
+                    0.0, 1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.0, -1.0, -1.0,
+                    0.0, 3.057278432425819, -1.0,
+                    5.0, -1.0, -1.0,
+                    2.142857142857143, -1.0, -1.0,
+                    3.6470588235294117, -1.0, -1.0,
+                    0.0035168737256779316, -1.0, -1.0]
+
+--- Which of problem `which`'s minima `value` reached, from 1, or 0 for
+--- none: the first `F*` it is within `relative·F* + absolute` of.
+public reached: (item: type is math.floating, which: usize, value: item, relative: item,
+                 absolute: item) -> (index: u8) =
+    index = 0
+    for k in usize(0)..<3 do
+        least := minima[3 * (which - 1) + k]
+        if least >= 0.0 then
+            near := math.from_f64(item: item, x: least)
+            if math.abs(value - near) <= relative * near + absolute then
+                index = u8(k + 1)
+                return
+            end if
+        end if
+    end for
+end reached
