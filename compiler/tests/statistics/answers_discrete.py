@@ -6,9 +6,9 @@ For `distribution-discrete`: each case's mass, its logarithm and both
 tails of the binomial, Poisson, geometric and negative binomial
 distributions, to 40 digits with mpmath and rounded to f64, and the
 least counts the quantiles must find, by a search on the exact
-distribution function, at probabilities chosen at least 10^-6 (relative)
-away from every tie, so that a quantile computed to a few units in the
-last place finds the same count.  Every parameter and probability is an
+distribution function, at probabilities chosen at least 10^-6 of the
+smaller of p and 1 - p away from every tie, so that a quantile computed
+to a few units in the last place finds the same count.  Every parameter and probability is an
 f32, so that both widths compute with the same values.
 
 For `distribution-multivariate`: the logarithm of the density of a
@@ -49,6 +49,7 @@ CASES = [
     (0, 200, 10000, 0.0, 0.01),
     (0, 1, 1000, 0.0, 0.3),
     (0, 17, 20, 0.0, 0.999),
+    (0, 19998, 20000, 0.0, 1.0 - 2.0**-14),
     (1, 0, 0, 0.5, 0.0),
     (1, 3, 0, 2.5, 0.0),
     (1, 100, 0, 50.0, 0.0),
@@ -66,7 +67,7 @@ CASES = [
     (3, 0, 0, 2.5, 0.7),
     (3, 100, 0, 0.5, 0.1),
     (3, 50, 0, 20.0, 0.9),
-    (3, 2, 0, 1.0e12, 1.0 - 3.0e-12),
+    (3, 2, 0, 2.0**36, 1.0 - 2.0**-24),
     (3, 30, 0, 0.25, 0.02),
 ]
 
@@ -128,41 +129,50 @@ def tails(family, k, n, a, c):
         above = (1 - c) ** (k + 1)
         return 1 - above, above
     r = mp.mpf(a)
+    # Both tails as integrals from 0, which do not cancel.
     return (mp.betainc(r, k + 1, 0, c, regularized=True),
-            mp.betainc(r, k + 1, c, 1, regularized=True))
+            mp.betainc(k + 1, r, 0, 1 - c, regularized=True))
 
 
-def least(meets, start=0):
-    """The least k >= 0 with meets(k), for a monotone meets."""
-    high = max(start, 1)
-    while not meets(high):
-        high *= 2
-    low = -1
-    while high - low > 1:
-        middle = (low + high) // 2
-        if meets(middle):
-            high = middle
-        else:
-            low = middle
-    return high
+def least(meets, start):
+    """The least k >= 0 with meets(k), for a monotone meets, stepping
+    from `start`, SciPy's quantile, which is at most a count or two off."""
+    k = max(int(start), 0)
+    if meets(k):
+        while k > 0 and meets(k - 1):
+            k -= 1
+        return k
+    while not meets(k + 1):
+        k += 1
+    return k + 1
+
+
+def scipy_law(family, n, a, c):
+    if family == 0:
+        return stats.binom(n, c)
+    if family == 1:
+        return stats.poisson(a)
+    return stats.nbinom(1.0 if family == 2 else a, c)
 
 
 def quantile_case(law, p, from_above):
     """An f32 probability near p at least 10^-6 from a tie, and its count."""
     family, n, a, c = law
+    frozen = scipy_law(family, n, a, c)
     for attempt in range(60):
-        p32 = f32(p * (1.0 + 1.0e-3) ** attempt)
+        step = (1.0 + 1.0e-3) ** attempt
+        p32 = f32(1.0 - (1.0 - p) * step if p > 0.5 else p * step)
         if from_above:
-            k = least(lambda j: tails(family, j, n, a, c)[1] <= p32)
+            k = least(lambda j: tails(family, j, n, a, c)[1] <= p32, frozen.isf(p32))
             near = [tails(family, k, n, a, c)[1]]
             if k > 0:
                 near.append(tails(family, k - 1, n, a, c)[1])
         else:
-            k = least(lambda j: tails(family, j, n, a, c)[0] >= p32)
+            k = least(lambda j: tails(family, j, n, a, c)[0] >= p32, frozen.ppf(p32))
             near = [tails(family, k, n, a, c)[0]]
             if k > 0:
                 near.append(tails(family, k - 1, n, a, c)[0])
-        if all(abs(v - p32) > 1.0e-6 * p32 for v in near):
+        if all(abs(v - p32) > 1.0e-6 * min(p32, 1.0 - p32) for v in near):
             return p32, k
     raise ValueError((law, p, from_above))
 

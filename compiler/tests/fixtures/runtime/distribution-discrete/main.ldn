@@ -1,0 +1,348 @@
+--  core/distribution's discrete families at f64 and f32: the mass, its
+--  logarithm and both distribution functions of the binomial, Poisson,
+--  geometric and negative binomial distributions at 28 cases, far tails
+--  among them, against values computed to 40 digits with mpmath and
+--  rounded to f64 by compiler/tests/statistics/answers_discrete.py; and
+--  80 quantiles from below and from above, each the least count the
+--  script finds by a search on the exact distribution function, at
+--  probabilities at least 10^-6 from a tie.  Every parameter and
+--  probability is an f32, so both widths compute with the same values.
+--  At f64 a logarithm of the mass is within 16 epsilon, relative where
+--  it is above 1, a mass within 16 epsilon times the larger of 1 and
+--  its logarithm's magnitude, and a distribution function within 64
+--  epsilon, each relative; at f32 every value is within 2 epsilon of
+--  the f64 value rounded, a value below the least normal f32 within
+--  that.  The domain's edges give what the routines' comments say.  The
+--  program exits 42 when every check holds and otherwise with the
+--  number of the first that did not: an edge 1 to 19 at f64 and 21 to
+--  39 at f32, a case 50 + its index at f64 and 80 + its index at f32,
+--  and a quantile 110 + its law's index at f64 and 130 + it at f32.
+import core/distribution
+import core/math
+
+--  Each case: the family (0 binomial, 1 Poisson, 2 geometric, 3
+--  negative binomial), the count, the binomial's trials, the Poisson
+--  mean or the negative binomial's successes, and the chance.
+cases: usize = 28
+families: [28]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3,
+                    3, 3]
+counts: [28]u64 = [3, 0, 50, 5000, 30, 200, 1, 17, 19998, 0, 3, 100, 10, 1000, 5, 0, 0, 10, 1000,
+                   5, 200, 7, 5, 0, 100, 50, 2, 30]
+trials: [28]u64 = [10, 50, 50, 10000, 10000, 10000, 1000, 20, 20000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                   0, 0, 0, 0, 0, 0, 0, 0, 0]
+firsts: [28]f64 = [0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+                   0x0.0p+0, 0x1.0000000000000p-1, 0x1.4000000000000p+1, 0x1.9000000000000p+5,
+                   0x1.9000000000000p+6, 0x1.f400000000000p+9, 0x1.0624de0000000p-10,
+                   0x1.f400000000000p+9, 0x1.0000000000000p+0, 0x1.0000000000000p+0,
+                   0x1.0000000000000p+0, 0x1.0000000000000p+0, 0x1.0000000000000p+0,
+                   0x1.0000000000000p+0, 0x1.8000000000000p+1, 0x1.4000000000000p+1,
+                   0x1.0000000000000p-1, 0x1.4000000000000p+4, 0x1.0000000000000p+36,
+                   0x1.0000000000000p-2]
+chances: [28]f64 = [0x1.0000000000000p-2, 0x1.47ae140000000p-7, 0x1.fae1480000000p-1,
+                    0x1.0000000000000p-1, 0x1.47ae140000000p-7, 0x1.47ae140000000p-7,
+                    0x1.3333340000000p-2, 0x1.ff7cee0000000p-1, 0x1.fff8000000000p-1, 0x0.0p+0,
+                    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+                    0x1.3333340000000p-2, 0x1.3333340000000p-2, 0x1.47ae140000000p-7,
+                    0x1.0c6f7a0000000p-20, 0x1.0000000000000p-1, 0x1.8000000000000p-1,
+                    0x1.99999a0000000p-2, 0x1.6666660000000p-1, 0x1.99999a0000000p-4,
+                    0x1.cccccc0000000p-1, 0x1.fffffe0000000p-1, 0x1.47ae140000000p-6]
+
+--  Each case's logarithm of the mass, the mass, P(X <= k) and P(X > k).
+log_masses: [28]f64 = [-0x1.629a3a9f946e9p+0, -0x1.0149e12b7da4ep-1, -0x1.0149d1631636fp-1,
+                       -0x1.352ee229b6046p+2, -0x1.25fcf84f0a546p+5, -0x1.558e9010e4d01p+5,
+                       -0x1.5e9d5019d6df1p+8, -0x1.b672ed60ba283p+3, -0x1.83d483460a32dp+0,
+                       -0x1.0000000000000p-1, -0x1.8afaa90d8cf4fp+0, -0x1.6897dbf7f4157p+4,
+                       -0x1.1435f9cc15475p+6, -0x1.17dd95e3c4f5cp+2, -0x1.3a9e3ea204efep+5,
+                       -0x1.f400000000000p+9, -0x1.34378f212fc79p+0, -0x1.315383eff3d8dp+2,
+                       -0x1.d4f9e76007b6cp+3, -0x1.ba18b416b6160p+3, -0x1.16a529a32777dp+7,
+                       -0x1.3fbc5afa4998ep+3, -0x1.2115cda04fdbbp+1, -0x1.c88b404f4fcddp-1,
+                       -0x1.d2088e0ee3682p+3, -0x1.3b74482021963p+6, -0x1.fe01d8fb17837p+11,
+                       -0x1.5b45e54be1accp+2]
+masses: [28]f64 = [0x1.004a000000000p-2, 0x1.35c35b2b2450bp-1, 0x1.35c364b79c850p-1,
+                   0x1.0571bc1e14942p-7, 0x1.fa08d055c9e77p-54, 0x1.52e5421829ccdp-62,
+                   0x1.200dc6b5f5d56p-506, 0x1.2cd810376caf4p-20, 0x1.c22f3cdb294abp-3,
+                   0x1.368b2fc6f960ap-1, 0x1.b5c9628174890p-3, 0x1.6682d2017f3d2p-33,
+                   0x1.4cae659772c86p-100, 0x1.9d5b0798e5ae3p-7, 0x1.332375bf37c02p-57, 0x0.0p+0,
+                   0x1.3333340000000p-2, 0x1.15af36f8414ffp-7, 0x1.cf8c3ed41a517p-22,
+                   0x1.0c6f220a0c090p-20, 0x1.0000000000000p-201, 0x1.8000000000000p-15,
+                   0x1.ac12170b198e6p-4, 0x1.a3cd71c1bc82cp-2, 0x1.fc32af788cfaep-22,
+                   0x1.2afca328897e5p-114, 0x0.0p+0, 0x1.205c765979bc4p-8]
+belows: [28]f64 = [0x1.8d3f800000000p-1, 0x1.35c35b2b2450bp-1, 0x1.0000000000000p+0,
+                   0x1.020ae3783c293p-1, 0x1.6647889cae126p-53, 0x1.0000000000000p+0,
+                   0x1.20b9d72118154p-506, 0x1.2e20c1d530ed9p-20, 0x1.611ef77a697b9p-2,
+                   0x1.368b2fc6f960ap-1, 0x1.83e104d812c52p-1, 0x1.fffffffea6cf3p-1,
+                   0x1.71336ad05330ep-100, 0x1.044e3b89f0053p-1, 0x1.0000000000000p+0, 0x0.0p+0,
+                   0x1.3333340000000p-2, 0x1.f5e0475dec977p-1, 0x1.fffa65e61b809p-1,
+                   0x1.92a6f5078624ep-18, 0x1.0000000000000p+0, 0x1.fffe000000000p-1,
+                   0x1.5e849b19f1ee9p-1, 0x1.a3cd71c1bc82cp-2, 0x1.ffff775e25f82p-1,
+                   0x1.0000000000000p+0, 0x0.0p+0, 0x1.c049d2b98b9a3p-1]
+aboves: [28]f64 = [0x1.cb02000000000p-3, 0x1.947949a9b75ebp-2, 0x0.0p+0, 0x1.fbea390f87adbp-2,
+                   0x1.fffffffffffffp-1, 0x1.45c93e8fa58b1p-62, 0x1.0000000000000p+0,
+                   0x1.ffffda3be7c56p-1, 0x1.4f708442cb423p-1, 0x1.92e9a0720d3ecp-2,
+                   0x1.f07bec9fb4eb7p-3, 0x1.5930d79adb984p-33, 0x1.0000000000000p+0,
+                   0x1.f76388ec1ff5bp-2, 0x1.a36808fc53fa0p-70, 0x1.0000000000000p+0,
+                   0x1.6666660000000p-1, 0x1.43f714426d12cp-6, 0x1.6686791fda71ap-15,
+                   0x1.ffff36ac857c4p-1, 0x1.0000000000000p-201, 0x1.0000000000000p-16,
+                   0x1.42f6c9cc1c22fp-2, 0x1.2e19471f21beap-1, 0x1.1143b40fbfc06p-18,
+                   0x1.7c2a5c5c131c0p-117, 0x1.0000000000000p+0, 0x1.fdb16a33a32e6p-4]
+
+--  Each quantile: its law's index in `laws_*`, the probability, whether
+--  it is from above, and the count.
+law_families: [10]u8 = [0, 0, 0, 1, 1, 1, 2, 2, 3, 3]
+law_trials: [10]u64 = [10, 10000, 1000, 0, 0, 0, 0, 0, 0, 0]
+law_firsts: [10]f64 = [0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x1.4000000000000p+1, 0x1.f400000000000p+9,
+                       0x1.47ae140000000p-7, 0x1.0000000000000p+0, 0x1.0000000000000p+0,
+                       0x1.8000000000000p+1, 0x1.0000000000000p-2]
+law_chances: [10]f64 = [0x1.0000000000000p-2, 0x1.47ae140000000p-7, 0x1.f0a3d80000000p-1, 0x0.0p+0,
+                        0x0.0p+0, 0x0.0p+0, 0x1.3333340000000p-2, 0x1.a36e2e0000000p-14,
+                        0x1.99999a0000000p-2, 0x1.47ae140000000p-6]
+quantiles: usize = 80
+quantile_laws: [80]usize = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2,
+                            3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5,
+                            6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8,
+                            9, 9, 9, 9, 9, 9, 9, 9]
+probabilities: [80]f64 = [0x1.b7cdfe0000000p-34, 0x1.99999a0000000p-5, 0x1.0000000000000p-1,
+                          0x1.e666660000000p-1, 0x1.ffffde0000000p-1, 0x1.1979980000000p-40,
+                          0x1.47ae140000000p-7, 0x1.3333340000000p-2, 0x1.b7cdfe0000000p-34,
+                          0x1.99999a0000000p-5, 0x1.0000000000000p-1, 0x1.e666660000000p-1,
+                          0x1.ffffde0000000p-1, 0x1.1979980000000p-40, 0x1.47ae140000000p-7,
+                          0x1.3333340000000p-2, 0x1.b7cdfe0000000p-34, 0x1.99999a0000000p-5,
+                          0x1.0000000000000p-1, 0x1.e666660000000p-1, 0x1.ffffde0000000p-1,
+                          0x1.1979980000000p-40, 0x1.47ae140000000p-7, 0x1.3333340000000p-2,
+                          0x1.b7cdfe0000000p-34, 0x1.99999a0000000p-5, 0x1.0000000000000p-1,
+                          0x1.e666660000000p-1, 0x1.ffffde0000000p-1, 0x1.1979980000000p-40,
+                          0x1.47ae140000000p-7, 0x1.3333340000000p-2, 0x1.b7cdfe0000000p-34,
+                          0x1.99999a0000000p-5, 0x1.0000000000000p-1, 0x1.e666660000000p-1,
+                          0x1.ffffde0000000p-1, 0x1.1979980000000p-40, 0x1.47ae140000000p-7,
+                          0x1.3333340000000p-2, 0x1.b7cdfe0000000p-34, 0x1.99999a0000000p-5,
+                          0x1.0000000000000p-1, 0x1.e666660000000p-1, 0x1.ffffde0000000p-1,
+                          0x1.1979980000000p-40, 0x1.47ae140000000p-7, 0x1.3333340000000p-2,
+                          0x1.b7cdfe0000000p-34, 0x1.99999a0000000p-5, 0x1.0000000000000p-1,
+                          0x1.e666660000000p-1, 0x1.ffffde0000000p-1, 0x1.1979980000000p-40,
+                          0x1.47ae140000000p-7, 0x1.3333340000000p-2, 0x1.b7cdfe0000000p-34,
+                          0x1.99999a0000000p-5, 0x1.0000000000000p-1, 0x1.e666660000000p-1,
+                          0x1.ffffde0000000p-1, 0x1.1979980000000p-40, 0x1.47ae140000000p-7,
+                          0x1.3333340000000p-2, 0x1.b7cdfe0000000p-34, 0x1.99999a0000000p-5,
+                          0x1.0000000000000p-1, 0x1.e666660000000p-1, 0x1.ffffde0000000p-1,
+                          0x1.1979980000000p-40, 0x1.47ae140000000p-7, 0x1.3333340000000p-2,
+                          0x1.b7cdfe0000000p-34, 0x1.99999a0000000p-5, 0x1.0000000000000p-1,
+                          0x1.e666660000000p-1, 0x1.ffffde0000000p-1, 0x1.1979980000000p-40,
+                          0x1.47ae140000000p-7, 0x1.3333340000000p-2]
+from_above: [80]bool = [false, false, false, false, false, true, true, true, false, false, false,
+                        false, false, true, true, true, false, false, false, false, false, true,
+                        true, true, false, false, false, false, false, true, true, true, false,
+                        false, false, false, false, true, true, true, false, false, false, false,
+                        false, true, true, true, false, false, false, false, false, true, true,
+                        true, false, false, false, false, false, true, true, true, false, false,
+                        false, false, false, true, true, true, false, false, false, false, false,
+                        true, true, true]
+quantile_counts: [80]u64 = [0, 0, 2, 5, 9, 10, 6, 3, 44, 84, 100, 117, 151, 177, 124, 105, 930,
+                            961, 970, 979, 992, 999, 982, 973, 0, 0, 2, 5, 13, 20, 7, 3, 806, 948,
+                            1000, 1052, 1154, 1230, 1074, 1016, 0, 0, 0, 0, 2, 4, 0, 0, 0, 0, 1, 8,
+                            38, 77, 12, 3, 0, 512, 6931, 29955, 138016, 276296, 46049, 12039, 0, 0,
+                            4, 11, 36, 65, 15, 6, 0, 0, 2, 60, 528, 1184, 120, 9]
+
+--  The four values of family `family` at count `k`.
+values: type (item: type is math.floating) = struct
+    log_mass: item
+    mass: item
+    below: item
+    above: item
+end values
+
+values_of: (item: type is math.floating, family: u8, k: u64, n: u64, a: item, c: item)
+           -> (v: values(item)) =
+    if family == 0 then
+        v = (log_mass: distribution.binomial_log_mass(k, trials: n, chance: c),
+             mass: distribution.binomial_mass(k, trials: n, chance: c),
+             below: distribution.binomial_below(k, trials: n, chance: c),
+             above: distribution.binomial_above(k, trials: n, chance: c))
+    elsif family == 1 then
+        v = (log_mass: distribution.poisson_log_mass(k, mean: a),
+             mass: distribution.poisson_mass(k, mean: a),
+             below: distribution.poisson_below(k, mean: a),
+             above: distribution.poisson_above(k, mean: a))
+    elsif family == 2 then
+        v = (log_mass: distribution.geometric_log_mass(k, chance: c),
+             mass: distribution.geometric_mass(k, chance: c),
+             below: distribution.geometric_below(k, chance: c),
+             above: distribution.geometric_above(k, chance: c))
+    else
+        v = (log_mass: distribution.negative_binomial_log_mass(k, successes: a, chance: c),
+             mass: distribution.negative_binomial_mass(k, successes: a, chance: c),
+             below: distribution.negative_binomial_below(k, successes: a, chance: c),
+             above: distribution.negative_binomial_above(k, successes: a, chance: c))
+    end if
+end values_of
+
+--  The quantile of family `family` at `p`, from above when `above`.
+quantile_of: (item: type is math.floating, family: u8, n: u64, a: item, c: item, p: item,
+              above: bool) -> (k: u64) =
+    if family == 0 then
+        k = if above then distribution.binomial_quantile_above(p, trials: n, chance: c)
+            else distribution.binomial_quantile(p, trials: n, chance: c) end if
+    elsif family == 1 then
+        k = if above then distribution.poisson_quantile_above(p, mean: a)
+            else distribution.poisson_quantile(p, mean: a) end if
+    elsif family == 2 then
+        k = if above then distribution.geometric_quantile_above(p, chance: c)
+            else distribution.geometric_quantile(p, chance: c) end if
+    else
+        k = if above then distribution.negative_binomial_quantile_above(p, successes: a,
+                                                                        chance: c)
+            else distribution.negative_binomial_quantile(p, successes: a, chance: c) end if
+    end if
+end quantile_of
+
+--  Whether `found` is within `relative` of `expected`, or within the
+--  least normal value where `expected` is below it.
+near: (item: type is math.floating, found: item, expected: item, relative: item)
+      -> (yes: bool) =
+    yes = math.abs(found - expected)
+          <= math.max(relative * math.abs(expected), math.least_normal(item: item))
+end near
+
+--  The first case whose values are not within their tolerance, from 1,
+--  or 0.
+check_cases: (item: type is math.floating) -> (failed: u8) =
+    failed = 0
+    wide := math.precision(item: item) > 24
+    epsilon := math.epsilon(item: item)
+    for i in usize(0)..<cases do
+        a := math.from_f64(item: item, x: firsts[i])
+        c := math.from_f64(item: item, x: chances[i])
+        v := values_of(families[i], counts[i], trials[i], a, c)
+        log_mass := math.from_f64(item: item, x: log_masses[i])
+        scale := math.max(math.abs(log_mass), item(1))
+        ok := if wide then
+                  near(v.log_mass, log_mass, item(16) * epsilon * scale)
+                  and near(v.mass, math.from_f64(item: item, x: masses[i]),
+                           item(16) * epsilon * scale)
+                  and near(v.below, math.from_f64(item: item, x: belows[i]), item(64) * epsilon)
+                  and near(v.above, math.from_f64(item: item, x: aboves[i]), item(64) * epsilon)
+              else
+                  near(v.log_mass, log_mass, item(2) * epsilon * scale)
+                  and near(v.mass, math.from_f64(item: item, x: masses[i]), item(2) * epsilon)
+                  and near(v.below, math.from_f64(item: item, x: belows[i]), item(2) * epsilon)
+                  and near(v.above, math.from_f64(item: item, x: aboves[i]), item(2) * epsilon)
+              end if
+        if not ok then
+            failed = u8(i) + 1
+            return
+        end if
+    end for
+end check_cases
+
+--  The first law with a quantile that is not its count, from 1, or 0.
+check_quantiles: (item: type is math.floating) -> (failed: u8) =
+    failed = 0
+    for j in usize(0)..<quantiles do
+        law := quantile_laws[j]
+        k := quantile_of(law_families[law], law_trials[law],
+                         math.from_f64(item: item, x: law_firsts[law]),
+                         math.from_f64(item: item, x: law_chances[law]),
+                         math.from_f64(item: item, x: probabilities[j]), from_above[j])
+        if k <> quantile_counts[j] then
+            failed = u8(law) + 1
+            return
+        end if
+    end for
+end check_quantiles
+
+--  The first edge of a domain that does not give what it must, from 1,
+--  or 0.
+check_edges: (item: type is math.floating) -> (failed: u8) =
+    failed = 0
+    zero := item(0)
+    one := item(1)
+    half := one / item(2)
+    nan := math.nan(item: item)
+    absent := distribution.no_count
+    checks: [19]bool = [
+        distribution.binomial_mass(11, trials: 10, chance: half) == zero
+        and distribution.binomial_log_mass(11, trials: 10, chance: half)
+            == zero - math.infinity(item: item),
+        distribution.binomial_below(10, trials: 10, chance: half) == one
+        and distribution.binomial_above(10, trials: 10, chance: half) == zero,
+        distribution.binomial_quantile(zero, trials: 10, chance: half) == 0
+        and distribution.binomial_quantile(one, trials: 10, chance: half) == 10,
+        distribution.binomial_quantile_above(zero, trials: 10, chance: half) == 10
+        and distribution.binomial_quantile_above(one, trials: 10, chance: half) == 0,
+        distribution.binomial_quantile(one, trials: 10, chance: zero) == 0
+        and distribution.binomial_mass(0, trials: 10, chance: zero) == one,
+        distribution.binomial_mass(10, trials: 10, chance: one) == one
+        and distribution.binomial_mass(9, trials: 10, chance: one) == zero,
+        math.is_nan(distribution.binomial_mass(1, trials: 10, chance: one + half))
+        and math.is_nan(distribution.binomial_below(1, trials: 10, chance: nan)),
+        distribution.binomial_quantile(half, trials: 10, chance: zero - half) == absent
+        and distribution.binomial_quantile(nan, trials: 10, chance: half) == absent
+        and distribution.binomial_quantile(one + half, trials: 10, chance: half) == absent,
+        distribution.poisson_mass(0, mean: zero) == one
+        and distribution.poisson_mass(3, mean: zero) == zero
+        and distribution.poisson_below(0, mean: zero) == one,
+        distribution.poisson_quantile(one, mean: half) == absent
+        and distribution.poisson_quantile_above(zero, mean: half) == absent
+        and distribution.poisson_quantile(one, mean: zero) == 0,
+        math.is_nan(distribution.poisson_mass(1, mean: zero - one))
+        and math.is_nan(distribution.poisson_above(1, mean: math.infinity(item: item))),
+        distribution.poisson_quantile(zero, mean: half) == 0
+        and distribution.poisson_quantile_above(one, mean: half) == 0,
+        distribution.geometric_mass(0, chance: one) == one
+        and distribution.geometric_mass(1, chance: one) == zero
+        and distribution.geometric_below(0, chance: one) == one,
+        distribution.geometric_quantile(one, chance: one) == 0
+        and distribution.geometric_quantile(one, chance: half) == absent,
+        math.is_nan(distribution.geometric_mass(1, chance: zero))
+        and distribution.geometric_quantile(half, chance: zero) == absent,
+        distribution.negative_binomial_mass(0, successes: one, chance: one) == one
+        and distribution.negative_binomial_mass(2, successes: one, chance: one) == zero,
+        math.is_nan(distribution.negative_binomial_mass(1, successes: zero, chance: half))
+        and math.is_nan(distribution.negative_binomial_below(1, successes: one, chance: zero)),
+        distribution.negative_binomial_quantile_above(zero, successes: one, chance: half)
+        == absent
+        and distribution.negative_binomial_quantile(half, successes: nan, chance: half) == absent,
+        --  A geometric is a negative binomial of one success.
+        distribution.geometric_below(7, chance: half)
+        == distribution.negative_binomial_below(7, successes: one, chance: half)]
+    for holds, i in checks do
+        if not holds then
+            failed = u8(i) + 1
+            return
+        end if
+    end for
+end check_edges
+
+--  The first check that failed, numbered as the header says, or 0.
+run: () -> (failed: u8) =
+    failed = check_edges(item: f64)
+    return when failed <> 0
+    failed = check_edges(item: f32)
+    if failed <> 0 then
+        failed = failed + 20
+        return
+    end if
+    failed = check_cases(item: f64)
+    if failed <> 0 then
+        failed = failed + 49
+        return
+    end if
+    failed = check_cases(item: f32)
+    if failed <> 0 then
+        failed = failed + 79
+        return
+    end if
+    failed = check_quantiles(item: f64)
+    if failed <> 0 then
+        failed = failed + 109
+        return
+    end if
+    failed = check_quantiles(item: f32)
+    if failed <> 0 then
+        failed = failed + 129
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
