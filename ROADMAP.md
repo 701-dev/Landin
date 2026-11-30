@@ -1726,7 +1726,7 @@ the address forming left in n-body's `advance`.
 
 ### R16.50 — x86-64 floats kept in their registers
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 SR-1978's scalar costs on x86-64 at speed: `core/dense`'s `kernel` in
@@ -1744,6 +1744,21 @@ registers, the product timed with `scripts/dense_timing.py` before and
 after; an `f64` stored from its float register, n-body's and
 spectral-norm's instructions measured before and after; no other
 combination over its own.
+
+Done: at `size` and `speed` a float stored to an element, a field, a
+datum or through a pointer keeps its XMM register and is written with
+one `movsd` from it (D3736); a float value may take XMM1 to XMM7 where
+no call lies through its last use (D3737); and a float slot stored once
+takes its value's XMM register, as an integer one does (D3738).
+`core/dense`'s kernel round reads and writes no frame cell at `speed`,
+and the product at n=1000 takes 0.316 s, from 0.402 s, 6.6 times
+OpenBLAS's time rather than 8.3. At x86-64-v1 speed-off n-body runs
+1,220,020,942 instructions, from 1,495,021,099, and spectral-norm
+1,441,125,850, from 1,441,211,851, whose sum is stored once a row; no
+x86-64 instruction count or `.text` rose. `SR-1978` keeps the vector
+instructions, `SR-1650` is kept, `SR-2523` gains x86-64's address
+forming, and `SR-2543` records the inlined square root's argument that
+still passes through the frame.
 
 ### The continuous items
 
