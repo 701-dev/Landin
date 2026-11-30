@@ -99,22 +99,27 @@ public main: () -> (code: i32) =
     mut good := true
     code = 1
     dense.fill(x, 0.0)
-    record(hash, good, sparse.solve_bicgstab(x, a, b, sparse.no_preconditioner(a), tolerance, 200, scratch[0..<384]))
+    mut done := sparse.solve_bicgstab(x, a, b, sparse.no_preconditioner(a), tolerance, 200,
+                                      scratch[0..<384])
+    record(hash, good, done)
     jacobi := sparse.jacobi(a, inverse_diagonal[0..<order]) else begin
         return
     end
     dense.fill(x, 0.0)
-    record(hash, good, sparse.solve_bicgstab(x, a, b, jacobi, tolerance, 200, scratch[0..<384]))
+    done = sparse.solve_bicgstab(x, a, b, jacobi, tolerance, 200, scratch[0..<384])
+    record(hash, good, done)
     sweeps := sparse.symmetric_gauss_seidel(a, inverse_diagonal[0..<order]) else begin
         return
     end
     dense.fill(x, 0.0)
-    record(hash, good, sparse.solve_bicgstab(x, a, b, sweeps, tolerance, 200, scratch[0..<384]))
+    done = sparse.solve_bicgstab(x, a, b, sweeps, tolerance, 200, scratch[0..<384])
+    record(hash, good, done)
     factored := sparse.incomplete_lu(a, factors[0..<elements]) else begin
         return
     end
     dense.fill(x, 0.0)
-    record(hash, good, sparse.solve_bicgstab(x, a, b, factored, tolerance, 200, scratch[0..<384]))
+    done = sparse.solve_bicgstab(x, a, b, factored, tolerance, 200, scratch[0..<384])
+    record(hash, good, done)
     checksum = hash
     code = if good and hash == expected then 42 else 2 end if
 end main

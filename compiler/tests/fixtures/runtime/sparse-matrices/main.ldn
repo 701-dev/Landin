@@ -76,7 +76,8 @@ products: (m: sparse.matrix(f64)) -> (yes: bool) =
     sparse.multiply(c, 1.0, m, b, 0.0)
     return when not is(dense.column(c, 1), 14.0, 10.0, 14.0, 23.0)
     c_t := dense.rows_over(c_values[0..<8], 2, 4)
-    sparse.multiply(dense.transposed(c_t), 1.0, sparse.transposed(m), dense.transposed(dense.transposed(b)), 0.0)
+    --  Cᵀ ← Aᵀ·B, the call on the transposes.
+    sparse.multiply(dense.transposed(c_t), 1.0, sparse.transposed(m), b, 0.0)
     return when not is(dense.row(c_t, 0), 15.0, 11.0, 5.0, 29.0)
     yes = true
 end products
@@ -278,6 +279,14 @@ public main: () -> (code: i32) =
     return when sparse.stored(columns) <> 11 or not holds(columns)
     return when sparse.major_count(columns) <> 4 or column_indices[0] <> 0
       or column_indices[2] <> 3
+    --  The same arrays seen again as a view, checked as they stand, and
+    --  a 3 by 4 matrix's first three rows: four columns bound its indices.
+    again := sparse.columns_over(column_starts[0..<5], column_indices[0..<11],
+                                 column_values[0..<11], 4, 4)
+    return when not holds(again)
+    top := sparse.rows_over(row_starts[0..<4], row_indices[0..<11], row_values[0..<11], 3, 4)
+    return when sparse.minor_count(top) <> 4 or sparse.major_count(top) <> 3
+      or sparse.element(top, 2, 3) <> 1.0
     code = 3
     mut d_values: [4]f64 = zeroed
     d := dense.vector_over(d_values[0..<4])

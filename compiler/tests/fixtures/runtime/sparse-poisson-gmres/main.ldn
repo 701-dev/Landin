@@ -99,22 +99,27 @@ public main: () -> (code: i32) =
     mut good := true
     code = 1
     dense.fill(x, 0.0)
-    record(hash, good, sparse.solve_gmres(x, a, b, sparse.no_preconditioner(a), 8, tolerance, 200, scratch[0..<737]))
+    mut done := sparse.solve_gmres(x, a, b, sparse.no_preconditioner(a), 8, tolerance, 200,
+                                   scratch[0..<737])
+    record(hash, good, done)
     jacobi := sparse.jacobi(a, inverse_diagonal[0..<order]) else begin
         return
     end
     dense.fill(x, 0.0)
-    record(hash, good, sparse.solve_gmres(x, a, b, jacobi, 8, tolerance, 200, scratch[0..<737]))
+    done = sparse.solve_gmres(x, a, b, jacobi, 8, tolerance, 200, scratch[0..<737])
+    record(hash, good, done)
     sweeps := sparse.symmetric_gauss_seidel(a, inverse_diagonal[0..<order]) else begin
         return
     end
     dense.fill(x, 0.0)
-    record(hash, good, sparse.solve_gmres(x, a, b, sweeps, 8, tolerance, 200, scratch[0..<737]))
+    done = sparse.solve_gmres(x, a, b, sweeps, 8, tolerance, 200, scratch[0..<737])
+    record(hash, good, done)
     factored := sparse.incomplete_lu(a, factors[0..<elements]) else begin
         return
     end
     dense.fill(x, 0.0)
-    record(hash, good, sparse.solve_gmres(x, a, b, factored, 8, tolerance, 200, scratch[0..<737]))
+    done = sparse.solve_gmres(x, a, b, factored, 8, tolerance, 200, scratch[0..<737])
+    record(hash, good, done)
     checksum = hash
     code = if good and hash == expected then 42 else 2 end if
 end main
