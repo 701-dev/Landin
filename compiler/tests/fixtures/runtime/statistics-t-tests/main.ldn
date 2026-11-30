@@ -1,0 +1,192 @@
+--  core/statistics's t-tests, one-sample, paired, pooled and Welch's,
+--  each for the three alternatives on small data sets, at f64 and f32,
+--  against the values SciPy 1.17.1's ttest_1samp, ttest_rel and
+--  ttest_ind define, computed to 40 digits with mpmath; and the edge
+--  values of one value and of values all equal.  Every datum is a short
+--  binary fraction, the same at both widths.  The statistic is within
+--  `statistic_ulps` of the reference and the p-value
+--  within `p_ulps`, relative, in units of the width's ε, and the degrees
+--  of freedom within the statistic's bound; the values below are the
+--  ones compiler/tests/statistics/answers_tests.py prints.  The program
+--  exits 42 when every check holds and otherwise with the number of the
+--  first that did not, from 1.
+import core/math
+import core/statistics
+
+--  answers_tests.py: t
+t_pool: [71]f64 = [5.25, 4.75, 5.5,
+                   6.0, 5.75, 4.5,
+                   5.0, 6.25, -1.5,
+                   0.25, -0.75, -2.0,
+                   0.5, -1.25, 12.0,
+                   15.5, 11.25, 14.0,
+                   13.5, 10.5, 12.0,
+                   9.75, 11.0, 13.25,
+                   10.0, 12.5, 10.0,
+                   11.25, 10.0, 10.5,
+                   12.0, 9.5, 12.75,
+                   3.0, 4.0, 5.0,
+                   6.0, 7.0, 8.0,
+                   3.5, 3.75, 5.5,
+                   5.25, 7.75, 7.5,
+                   20.5, 22.25, 19.75,
+                   23.0, 21.5, 24.0,
+                   20.0, 22.5, 18.25,
+                   19.5, 21.0, 17.75,
+                   20.25, 19.0, 1.0,
+                   2.0, 3.0, 4.0,
+                   5.0, 2.5, 4.5,
+                   6.75, 8.0, 3.25,
+                   9.5, 7.0]
+t_kind: [27]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1,
+                  1, 1, 1, 2, 2, 2, 3, 3, 3, 2, 2, 2,
+                  3, 3, 3]
+t_first: [27]usize = [0, 0, 0, 8, 8, 8, 14, 14, 14, 19, 19, 19,
+                      33, 33, 33, 45, 45, 45, 45, 45, 45, 59, 59, 59,
+                      59, 59, 59]
+t_count: [27]usize = [8, 8, 8, 6, 6, 6, 5, 5, 5, 7, 7, 7,
+                      6, 6, 6, 8, 8, 8, 8, 8, 8, 5, 5, 5,
+                      5, 5, 5]
+t_second: [27]usize = [0, 0, 0, 0, 0, 0, 0, 0, 0, 26, 26, 26,
+                       39, 39, 39, 53, 53, 53, 53, 53, 53, 64, 64, 64,
+                       64, 64, 64]
+t_other: [27]usize = [0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 7, 7,
+                      6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7,
+                      7, 7, 7]
+t_hypothesized: [27]f64 = [5.0, 5.0, 5.0,
+                           0.0, 0.0, 0.0,
+                           15.0, 15.0, 15.0,
+                           0.0, 0.0, 0.0,
+                           0.0, 0.0, 0.0,
+                           0.0, 0.0, 0.0,
+                           0.0, 0.0, 0.0,
+                           0.0, 0.0, 0.0,
+                           0.0, 0.0, 0.0]
+t_side: [27]u8 = [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2,
+                  0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2,
+                  0, 1, 2]
+t_statistic: [27]f64 = [0x1.bb67ae8584caap+0, 0x1.bb67ae8584caap+0, 0x1.bb67ae8584caap+0,
+                        -0x1.f416fd3ddc598p+0, -0x1.f416fd3ddc598p+0, -0x1.f416fd3ddc598p+0,
+                        -0x1.2aaaaaaaaaaabp+1, -0x1.2aaaaaaaaaaabp+1, -0x1.2aaaaaaaaaaabp+1,
+                        0x1.0f876ccdf6cd9p+1, 0x1.0f876ccdf6cd9p+1, 0x1.0f876ccdf6cd9p+1,
+                        -0x1.50b06a8fc6b70p-3, -0x1.50b06a8fc6b70p-3, -0x1.50b06a8fc6b70p-3,
+                        0x1.959716d1189d5p+1, 0x1.959716d1189d5p+1, 0x1.959716d1189d5p+1,
+                        0x1.a34855aa30837p+1, 0x1.a34855aa30837p+1, 0x1.a34855aa30837p+1,
+                        -0x1.1ec35b5276238p+1, -0x1.1ec35b5276238p+1, -0x1.1ec35b5276238p+1,
+                        -0x1.37750b6b0346dp+1, -0x1.37750b6b0346dp+1, -0x1.37750b6b0346dp+1]
+t_p: [27]f64 = [0x1.03d49c6626457p-3, 0x1.df856c733b375p-1, 0x1.03d49c6626457p-4,
+                0x1.bb22f83345ee5p-4, 0x1.bb22f83345ee5p-5, 0x1.e44dd07ccba12p-1,
+                0x1.4783c42e9b9eap-4, 0x1.4783c42e9b9eap-5, 0x1.eb87c3bd16461p-1,
+                0x1.401083b34c331p-4, 0x1.ebfef7c4cb3cdp-1, 0x1.401083b34c331p-5,
+                0x1.c070406087c1ap-1, 0x1.c070406087c1ap-2, 0x1.1fc7dfcfbc1f3p-1,
+                0x1.0913d60b77ba6p-7, 0x1.fdedd853e9109p-1, 0x1.0913d60b77ba6p-8,
+                0x1.b7650f103da53p-8, 0x1.fe489af0efc26p-1, 0x1.b7650f103da53p-9,
+                0x1.9136a1c6a33efp-5, 0x1.9136a1c6a33efp-6, 0x1.f3764af1cae61p-1,
+                0x1.231c35af1b7b3p-5, 0x1.231c35af1b7b3p-6, 0x1.f6e71e5287242p-1]
+t_degrees: [27]f64 = [7.0, 7.0, 7.0,
+                      5.0, 5.0, 5.0,
+                      4.0, 4.0, 4.0,
+                      6.0, 6.0, 6.0,
+                      5.0, 5.0, 5.0,
+                      12.0, 12.0, 12.0,
+                      0x1.7cab4e34b05a2p+3, 0x1.7cab4e34b05a2p+3, 0x1.7cab4e34b05a2p+3,
+                      10.0, 10.0, 10.0,
+                      0x1.3c0a98d764e5ep+3, 0x1.3c0a98d764e5ep+3, 0x1.3c0a98d764e5ep+3]
+
+--  The bounds, in units of the width's ε, relative to SciPy's value.
+statistic_ulps: f64 = 4.0
+p_ulps: f64 = 32.0
+
+mut wide_x: [16]f64 = zeroed
+mut wide_y: [16]f64 = zeroed
+mut narrow_x: [16]f32 = zeroed
+mut narrow_y: [16]f32 = zeroed
+
+--  The alternative a case's code names: 0, 1 and 2 for two-sided, less
+--  and greater.
+side_of: (code: u8) -> (side: statistics.alternative) =
+    side = statistics.two_sided
+    if code == 1 then
+        side = statistics.less
+    elsif code == 2 then
+        side = statistics.greater
+    end if
+end side_of
+
+--  How far `found` is from `want`, in units of the width's ε relative
+--  to `want`; 0 where both are zero.
+error_of: (item: type is math.floating, found: item, want: f64) -> (ulps: f64) =
+    d := math.abs(item.to_f64(found) - want)
+    ulps = if d == 0.0 then 0.0
+           else d / (math.abs(want) * item.to_f64(math.epsilon(item: item))) end if
+end error_of
+
+--  `count` values of the pool from `first`, written to `into` at its
+--  width.
+load: (item: type is math.floating, first: usize, count: usize, into: []mut item)
+      -> (view: []mut item from into) =
+    for i in usize(0)..<count do
+        into[i] = math.from_f64(item: item, x: t_pool[first + i])
+    end for
+    view = into[0..<count]
+end load
+
+--  The edge values the doc comments state: one value gives NaN, values
+--  all equal an infinite t and p = 0.  Returns the first check that
+--  failed, from 1, or 0.
+edges: (item: type is math.floating) -> (failed: u8) =
+    failed = 0
+    one: [1]item = [item(3)]
+    same: [3]item = [item(2), item(2), item(2)]
+    a := statistics.t_test(one, item(1), statistics.two_sided)
+    if not (math.is_nan(a.statistic) and math.is_nan(a.p)) then
+        failed = 4
+        return
+    end if
+    b := statistics.t_test(same, item(1), statistics.two_sided)
+    if not (math.is_infinite(b.statistic) and b.statistic > item(0) and b.p == item(0)) then
+        failed = 5
+    end if
+end edges
+
+--  Run every case, returning the first check that failed, from 1, or 0.
+exercise: (item: type is math.floating, xs_store: []mut item, ys_store: []mut item)
+          -> (failed: u8) =
+    failed = 0
+    for kind, c in t_kind do
+        xs := load(item: item, first: t_first[c], count: t_count[c], into: xs_store)
+        ys := load(item: item, first: t_second[c], count: t_other[c], into: ys_store)
+        side := side_of(t_side[c])
+        mu := math.from_f64(item: item, x: t_hypothesized[c])
+        r := if kind == 0 then statistics.t_test(xs, mu, side)
+             elsif kind == 1 then statistics.t_test_paired(xs, ys, side)
+             elsif kind == 2 then statistics.t_test_pooled(xs, ys, side)
+             else statistics.t_test_welch(xs, ys, side) end if
+        if error_of(r.statistic, t_statistic[c]) > statistic_ulps then
+            failed = 1
+            return
+        end if
+        if error_of(r.p, t_p[c]) > p_ulps then
+            failed = 2
+            return
+        end if
+        if error_of(r.degrees, t_degrees[c]) > statistic_ulps then
+            failed = 3
+            return
+        end if
+    end for
+    failed = edges(item: item)
+end exercise
+
+public main: () -> (code: i32) =
+    code = 42
+    wide := exercise(item: f64, xs_store: wide_x, ys_store: wide_y)
+    if wide <> 0 then
+        code = i32(wide)
+        return
+    end if
+    narrow := exercise(item: f32, xs_store: narrow_x, ys_store: narrow_y)
+    if narrow <> 0 then
+        code = 10 + i32(narrow)
+    end if
+end main

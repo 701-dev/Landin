@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/statistics's one-sample, paired, pooled and Welch t-tests hold SciPy 1.17.1's statistics, p-values and degrees of freedom for each alternative at f64 and f32
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290
