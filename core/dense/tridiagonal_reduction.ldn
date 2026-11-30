@@ -31,10 +31,10 @@ tridiagonal_block: usize = 32
 
 --  The order below which the rest of the matrix is reduced a reflector
 --  at a time.
-tridiagonal_crossover: usize = 64
+tridiagonal_crossover: usize = 32
 
 --  The width of the trailing update's diagonal blocks.
-tridiagonal_update_block: usize = 64
+tridiagonal_update_block: usize = 32
 
 --  The panel width a scratch of `room` elements holds for a matrix of
 --  `order`: `W` and the copies of `V` and `W` beside it, three panels
