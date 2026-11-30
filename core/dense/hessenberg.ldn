@@ -18,11 +18,8 @@
 --  reflector at a time, as are small matrices whole.
 import core/math
 
---  The panel width, and the order of the trailing block below which the
---  reduction goes a reflector at a time, chosen by measuring n = 1000 at
---  f64.
+--  The panel width, chosen by measuring n = 1000 at f64.
 hessenberg_block: usize = 32
-hessenberg_crossover: usize = 64
 
 --  `C ← C·H` for the reflector `I - τ·v·vᵀ`, `v = (1, tail)`: by columns,
 --  `w = C·v` and `C ← C - τ·w·vᵀ`, when `work` holds `w`; otherwise a row
@@ -162,14 +159,11 @@ end reduce_panel
 --- How many elements of scratch `dense.reduce_hessenberg` is fastest
 --- with for a matrix of order `order`.
 public hessenberg_scratch: (order: usize) -> (length: usize) =
-    length = order
-    if order > hessenberg_crossover + 1 then
-        width := least_of(hessenberg_block, order)
-        length = greatest_of(length,
-                             panel_room(order, width)
-                             + greatest_of(product_scratch(order, order, width),
-                                           product_scratch(order, width, order)))
-    end if
+    width := least_of(hessenberg_block, order)
+    length = greatest_of(order,
+                         panel_room(order, width)
+                         + greatest_of(product_scratch(order, order, width),
+                                       product_scratch(order, width, order)))
 end hessenberg_scratch
 
 --- Reduce the square matrix `into` to upper Hessenberg form `H` by the
@@ -213,7 +207,7 @@ public reduce_hessenberg: (item: type is math.floating, into: matrix(item),
         y := columns_over(scratch[y_at..<y_at + n * width], n, width)
         rest := scratch[y_at + n * width..<lenof scratch]
         one: item = item(1)
-        while high - p - 1 > greatest_of(hessenberg_crossover, width) do
+        while high - p - 1 > width do
             m := high - p - 1
             reduce_panel(into, p, width, high, scales, t, w, y, rest)
             v := block(into, p + 1, p, m, width)

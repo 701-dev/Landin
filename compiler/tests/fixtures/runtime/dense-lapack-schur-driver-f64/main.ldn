@@ -1,0 +1,350 @@
+--  LAPACK's test of the real Schur form driver DGEES,
+--  TESTING/EIG/ddrves.f of Reference-LAPACK v3.12.1, its runs without
+--  sorting, translated for core/dense's dense.schur_decomposition, with
+--  the parameters of ded.in's DES: N in 0 1 2 3 5 10 20, its 21 matrix
+--  kinds, the seed 2518 3899 995 397, and the threshold 20.  The NOTICE
+--  beside this file carries LAPACK's licence.
+--
+--  This program runs every case at f64 with dlamch('Precision'), 2^-52;
+--  runtime/dense-lapack-schur-driver-f32 is the same text run at f32
+--  with slamch's, 2^-23.
+--
+--  For each matrix A and each of ddrves's two work spaces,
+--  dense.schur_decomposition finds T and the Schur vectors VS: T must be
+--  quasi-triangular with standard 2 by 2 blocks (result 1), A = VS·T·VSᵀ
+--  and VS orthogonal by dhst01 (2 and 3), and the eigenvalues
+--  dense.schur_eigenvalues reads must be T's (4).  The matrices are
+--  compiler/tests/lapack/generate's, the ratios
+--  compiler/tests/lapack/nonsymmetric's.  Each case runs twice, on the
+--  routines' matrices laid out by columns with LAPACK's leading
+--  dimension, NMAX, and laid out by rows with NMAX + 1, from the same A.
+--
+--  Where this departs from ddrves:
+--  1. The runs with SORT 'S', results 7 to 13, are left out: core/dense
+--     does not reorder a Schur form.  They draw no random numbers.
+--  2. Results 5 and 6 compare DGEES's T and eigenvalues with and without
+--     VS; dense.schur_decomposition always forms VS, so they are left out.
+--  3. ddrves's two work spaces, 3·N and 5·N + 2·N², are the least scratch
+--     dense.schur_decomposition takes, 2·N - 1, and the scratch it is
+--     fastest with.
+--  4. After ded.in's sizes, N = 37, past one of the Hessenberg
+--     reduction's panels of 32, with the fastest scratch only, the seed
+--     going on.
+--  5. No error exits (DERRED): a misused core/dense routine stops the
+--     program.  A routine that fails with dense.not_converged fails
+--     result 1.
+--  6. Firmware runs N up to 10, every third matrix, with every matrix
+--     drawn as on a hosted target, and not N = 37: the firmware corpora
+--     give a run 20 seconds of an emulator.
+--
+--  The exit code is 42 when every ratio is under 20, and 9 when the
+--  scratch core/dense is fastest with passes the arrays.  Otherwise it is
+--  10 + r at f64, or 60 + r at f32, for result r (1 to 4) laid out by
+--  columns, and 4 more laid out by rows, and 8 more with the second work
+--  space.
+import compiler/tests/lapack/generate
+import compiler/tests/lapack/nonsymmetric
+import core/complex
+import core/dense
+import core/math
+
+fixed if compiler.os == freestanding then
+    nmax: usize = 10
+    stride: usize = 3
+    extra: usize = 0
+    room: usize = 400
+else
+    nmax: usize = 37
+    stride: usize = 1
+    extra: usize = 1
+    room: usize = 30000
+end if
+
+threshold: f64 = 20.0
+dimensions: [7]usize = [0, 1, 2, 3, 5, 10, 20]
+past_blocks: [1]usize = [37]
+kinds: usize = 21
+
+--  ddrves's KTYPE, KMAGN, KMODE and KCONDS for each matrix kind.
+ktype: [21]i32 = [1, 2, 3, 4, 4, 4, 4, 4, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 9, 9, 9]
+kmagn: [21]i32 = [1, 1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 1, 2, 3]
+kmode: [21]i32 = [0, 0, 0, 4, 3, 1, 4, 4, 4, 3, 1, 5, 4, 3, 1, 5, 5, 5, 4, 3, 1]
+kconds: [21]i32 = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 0, 0, 0]
+
+size: usize = nmax * (nmax + 1)
+
+--  The storage of one width: A as the generator makes it, by columns
+--  with leading dimension NMAX; T and the Schur vectors in either
+--  layout; the eigenvalues; the checks' two matrices, the routines'
+--  scratch and dense.multiply's; the generator's.
+work: type (item: type is math.floating) = struct
+    a: []mut item
+    h: []mut item
+    vs: []mut item
+    w: []mut complex.number(item)
+    check: []mut item
+    scratch: []mut item
+    products: []mut item
+    gen: []mut item
+end work
+
+greater: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greater
+
+--  The scratch the drivers and the checks are fastest with at NMAX.
+fastest: () -> (length: usize) =
+    length = dense.schur_decomposition_scratch(nmax)
+    length = greater(length, dense.product_scratch(nmax, nmax, nmax))
+end fastest
+
+view: (item: type is math.floating, storage: []mut item, by_rows: bool, n: usize)
+      -> (m: dense.matrix(item) from storage) =
+    if by_rows then
+        m = dense.matrix_over(storage, n, n, nmax + 1, 1)
+    else
+        m = dense.matrix_over(storage, n, n, 1, nmax)
+    end if
+end view
+
+--  The outcome so far: the first failure's code, 0 while none.
+outcome: type = struct
+    failure: i32
+    count: usize
+end outcome
+
+--  Record result `r` of layout `by_rows` and work space `iwk`: a ratio
+--  not under the threshold, or NaN, is the failure.
+judge: (item: type is math.floating, inout o: outcome, ratio: item, r: i32,
+        by_rows: bool) -> none =
+    if o.failure == 0 and (not (f64(ratio) < threshold)) then
+        o.failure = r + (if by_rows then 4 else 0 end if)
+    end if
+end judge
+
+--  ddrves's matrix of kind `jtype` (from 1) and order `n` into `w.a`.
+make_matrix: (item: type is math.floating, w: work(item), n: usize, jtype: usize,
+              inout s: generate.seed) -> none =
+    one: item = item(1)
+    zero: item = item(0)
+    ulp := generate.precision(item: item)
+    ulpinv := one / ulp
+    unfl := generate.safe_minimum(item: item)
+    ovfl := one / unfl
+    rtulpi := one / math.sqrt(ulp)
+    k := jtype - 1
+    itype := ktype[k]
+    imode := kmode[k]
+    mut anorm := one
+    if kmagn[k] == 2 then
+        anorm = ovfl * ulp
+    elsif kmagn[k] == 3 then
+        anorm = unfl * ulpinv
+    end if
+    a := dense.matrix_over(w.a[0..<size], n, n, 1, nmax)
+    dense.fill_matrix(a, zero)
+    cond := ulpinv
+    d := w.gen[0..<nmax]
+    if itype == 2 then
+        dense.fill(dense.diagonal(a), anorm)
+    elsif itype == 3 then
+        for j in 0..<n do
+            dense.set_element(a, j, j, anorm)
+            if j > 0 then
+                dense.set_element(a, j, j - 1, one)
+            end if
+        end for
+    elsif itype == 4 then
+        generate.test_matrix(n, n, generate.symmetric_uniform, s, generate.symmetric, d,
+                             imode, cond, anorm, 0, 0, generate.full, w.a, nmax,
+                             w.gen[nmax..<4 * nmax])
+    elsif itype == 6 then
+        conds := if kconds[k] == 1 then one elsif kconds[k] == 2 then rtulpi
+                 else zero end if
+        generate.eigenvalue_matrix(n, generate.symmetric_uniform, s, d, imode, cond, one,
+                                   true, true, true, w.gen[nmax..<2 * nmax], 4, conds,
+                                   n, n, anorm, w.a, nmax, w.gen[2 * nmax..<4 * nmax])
+    elsif itype == 9 then
+        generate.random_matrix(n, n, generate.symmetric_uniform, s, generate.nonsymmetric,
+                               d, 6, one, one, true, n, n, zero, anorm, generate.full,
+                               w.a, nmax)
+        if n >= 4 then
+            --  Rows 0, 1 and n - 1, and rows 2 to n - 2 of columns 0,
+            --  n - 2 and n - 1, made zero: a matrix the balance permutes.
+            for j in 0..<n do
+                dense.set_element(a, 0, j, zero)
+                dense.set_element(a, 1, j, zero)
+                dense.set_element(a, n - 1, j, zero)
+            end for
+            for i in 2..<n - 1 do
+                dense.set_element(a, i, 0, zero)
+                dense.set_element(a, i, n - 2, zero)
+                dense.set_element(a, i, n - 1, zero)
+            end for
+        end if
+    end if
+end make_matrix
+
+--  Result 1: whether `t` is quasi-triangular with standard 2 by 2
+--  blocks, 0 when it is and 1/ulp otherwise, as ddrves checks.
+form_ratio: (item: type is math.floating, t: dense.matrix(item)) -> (ratio: item) =
+    n := t.rows
+    zero: item = item(0)
+    one: item = item(1)
+    ratio = zero
+    bad := one / generate.precision(item: item)
+    for j in 0..<n do
+        for i in j + 2..<n do
+            if dense.element(t, i, j) <> zero then
+                ratio = bad
+            end if
+        end for
+    end for
+    for i in 0..<n do
+        if i + 2 < n and dense.element(t, i + 1, i) <> zero
+          and dense.element(t, i + 2, i + 1) <> zero then
+            ratio = bad
+        end if
+        if i + 1 < n and dense.element(t, i + 1, i) <> zero then
+            if dense.element(t, i, i) <> dense.element(t, i + 1, i + 1)
+              or dense.element(t, i, i + 1) == zero
+              or math.copy_sign(one, dense.element(t, i + 1, i))
+                 == math.copy_sign(one, dense.element(t, i, i + 1)) then
+                ratio = bad
+            end if
+        end if
+    end for
+end form_ratio
+
+--  Result 4: the eigenvalues `values` against T's diagonal and blocks.
+value_ratio: (item: type is math.floating, t: dense.matrix(item),
+              values: []complex.number(item)) -> (ratio: item) =
+    n := t.rows
+    zero: item = item(0)
+    one: item = item(1)
+    ulp := generate.precision(item: item)
+    unfl := generate.safe_minimum(item: item)
+    bad := one / ulp
+    ratio = zero
+    for i in 0..<n do
+        if dense.element(t, i, i) <> values[i].real then
+            ratio = bad
+        end if
+    end for
+    if n > 1 then
+        if dense.element(t, 1, 0) == zero and values[0].imaginary <> zero then
+            ratio = bad
+        end if
+        if dense.element(t, n - 1, n - 2) == zero and values[n - 1].imaginary <> zero then
+            ratio = bad
+        end if
+    end if
+    for i in 0..<n do
+        if i + 1 < n and dense.element(t, i + 1, i) <> zero then
+            tmp := math.sqrt(math.abs(dense.element(t, i + 1, i)))
+                   * math.sqrt(math.abs(dense.element(t, i, i + 1)))
+            ratio = math.max(ratio, math.abs(values[i].imaginary - tmp)
+                                    / math.max(ulp * tmp, unfl))
+            ratio = math.max(ratio, math.abs(values[i + 1].imaginary + tmp)
+                                    / math.max(ulp * tmp, unfl))
+        elsif i > 0 and i + 1 < n then
+            if dense.element(t, i + 1, i) == zero and dense.element(t, i, i - 1) == zero
+              and values[i].imaginary <> zero then
+                ratio = bad
+            end if
+        end if
+    end for
+end value_ratio
+
+--  Every result of one matrix, one work space and one layout.
+one_layout: (item: type is math.floating, w: work(item), inout o: outcome,
+             a: dense.matrix(item), length: usize, by_rows: bool) -> none =
+    n := a.rows
+    ulpinv := item(1) / generate.precision(item: item)
+    h := view(w.h, by_rows, n)
+    vs := view(w.vs, by_rows, n)
+    values := w.w[0..<n]
+    dense.copy_matrix(h, a)
+    dense.schur_decomposition(h, vs, w.scratch[0..<length]) else (problem)
+        _ = problem
+        judge(o, ulpinv, 1, by_rows)
+        return
+    end
+    judge(o, form_ratio(h), 1, by_rows)
+    p := nonsymmetric.hessenberg_ratios(a, h, vs, w.check, w.products)
+    judge(o, p.first, 2, by_rows)
+    judge(o, p.second, 3, by_rows)
+    dense.schur_eigenvalues(values, h)
+    judge(o, value_ratio(h, values), 4, by_rows)
+end one_layout
+
+--  Every case of `sizes` with ddrves's work spaces from `first`: the
+--  failure, 0 while none.
+run_sizes: (item: type is math.floating, w: work(item), inout o: outcome,
+            sizes: []usize, first: usize, strided: bool, inout s: generate.seed)
+           -> none =
+    for jsize in 0..<lenof sizes do
+        n := sizes[jsize]
+        if n > nmax then
+            continue
+        end if
+        for jtype in 1..<kinds + 1 do
+            make_matrix(w, n, jtype, s)
+            o.count += 1
+            if strided and (o.count - 1) % stride <> 0 then
+                continue
+            end if
+            a := dense.matrix_over(w.a[0..<size], n, n, 1, nmax)
+            for iwk in first..<2 do
+                length: usize = if iwk == 0 then (if n == 0 then usize(0) else 2 * n - 1 end if)
+                                else fastest() end if
+                before := o.failure
+                one_layout(w, o, a, length, false)
+                one_layout(w, o, a, length, true)
+                if o.failure <> before and iwk == 1 then
+                    o.failure = o.failure + 8
+                end if
+                if o.failure <> 0 then
+                    return
+                end if
+            end for
+        end for
+    end for
+end run_sizes
+
+--  Every case at one width: 0 when all pass, otherwise the failure.
+check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
+    mut o: outcome = (failure: 0, count: 0)
+    mut s := generate.seed_of(2518, 3899, 995, 397)
+    run_sizes(w, o, dimensions[0..<lenof dimensions], 0, true, s)
+    if o.failure == 0 and extra > 0 then
+        run_sizes(w, o, past_blocks[0..<lenof past_blocks], 1, false, s)
+    end if
+    code = o.failure
+end check_all
+
+mut a_64: [size]f64 = zeroed
+mut h_64: [size]f64 = zeroed
+mut vs_64: [size]f64 = zeroed
+mut w_64: [nmax]complex.number(f64) = zeroed
+mut check_64: [2 * nmax * nmax]f64 = zeroed
+mut scratch_64: [room]f64 = zeroed
+mut products_64: [room]f64 = zeroed
+mut gen_64: [4 * nmax]f64 = zeroed
+
+public main: () -> (code: i32) =
+    if fastest() > room then
+        code = 9
+        return
+    end if
+    w64: work(f64) = (a: a_64[0..<size], h: h_64[0..<size], vs: vs_64[0..<size],
+                      w: w_64[0..<nmax], check: check_64[0..<2 * nmax * nmax],
+                      scratch: scratch_64[0..<room], products: products_64[0..<room],
+                      gen: gen_64[0..<4 * nmax])
+    failed := check_all(w64)
+    if failed <> 0 then
+        code = 10 + failed
+        return
+    end if
+    code = 42
+end main

@@ -17,9 +17,15 @@
 --  for use in condition estimation" (LAPACK Working Note 36, 1991)
 --  describes, so the vectors are finite whatever `T`'s eigenvalues.
 --  Golub and Van Loan, "Matrix Computations", 4th ed. (2013), §7.6.4,
---  gives the method.
+--  gives the method.  Taken back through Schur vectors `Z`, the
+--  eigenvectors are found a block of `eigenvector_block` at a time and
+--  multiplied by `Z` in one `dense.multiply`, as LAPACK's trevc3 does.
 import core/complex
 import core/math
+
+--  How many eigenvectors are taken back through the Schur vectors in one
+--  product, chosen by measuring n = 1000 at f64.
+eigenvector_block: usize = 64
 
 --  The solution of one diagonal block's system, `(B - w)·x = scale·b`,
 --  real parts `r` and imaginary parts `i`, with the scale it took and
@@ -487,10 +493,122 @@ normalize_largest: (item: type is math.floating, v: vector(item), w: vector(item
     end if
 end normalize_largest
 
+--  Scale each eigenvector among columns `first` up to `last` of `v` as
+--  `normalize_largest` does, a complex pair's two columns together, the
+--  pairs found from `t`'s subdiagonal.
+normalize_columns: (item: type is math.floating, v: matrix(item), t: matrix(item),
+                    first: usize, last: usize) -> none =
+    mut j := first
+    while j < last do
+        if j + 1 < last and at(t, j + 1, j) <> item(0) then
+            normalize_largest(column(v, j), column(v, j + 1), true)
+            j += 2
+        else
+            normalize_largest(column(v, j), column(v, j), false)
+            inc j
+        end if
+    end while
+end normalize_columns
+
+--  The eigenvectors of `t` on `which` side taken back through the Schur
+--  vectors `into` holds, `width` at a time: each block's vectors of `t`
+--  into the columns of `xs`, zero outside their rows, multiplied by
+--  `into`'s columns they span into `ws`, and copied into place.  A
+--  block's columns are its eigenvalues' own, so the product reads only
+--  columns of `into` no later block writes.
+transform_blocked: (item: type is math.floating, into: matrix(item), which: side,
+                    t: matrix(item), norms: vector(item), g: guards(item),
+                    xs: matrix(item), ws: matrix(item), pack: []mut item) -> none =
+    n := t.rows
+    m := into.rows
+    width := xs.columns
+    zero: item = item(0)
+    one: item = item(1)
+    if which == right then
+        mut top := n
+        while top > 0 do
+            last := top
+            mut c: usize = 0
+            while top > 0 and c < width do
+                k := top - 1
+                if k > 0 and at(t, k, k - 1) <> zero then
+                    if c + 2 > width then
+                        break
+                    end if
+                    x := column(xs, c + 1)
+                    y := column(xs, c)
+                    right_complex(t, k, x, y, norms, g)
+                    fill(segment(x, k + 1, n - k - 1), zero)
+                    fill(segment(y, k + 1, n - k - 1), zero)
+                    c += 2
+                    top -= 2
+                else
+                    x := column(xs, c)
+                    right_real(t, k, x, norms, g)
+                    fill(segment(x, k + 1, n - k - 1), zero)
+                    c += 1
+                    dec top
+                end if
+            end while
+            product := block(ws, 0, 0, m, c)
+            multiply(product, one, block(into, 0, 0, m, last), block(xs, 0, 0, last, c),
+                     zero, pack)
+            for b in 0..<c do
+                copy(column(into, last - 1 - b), column(product, b))
+            end for
+            normalize_columns(into, t, top, last)
+        end while
+    else
+        mut k: usize = 0
+        while k < n do
+            start := k
+            mut c: usize = 0
+            while k < n and c < width do
+                if k + 1 < n and at(t, k + 1, k) <> zero then
+                    if c + 2 > width then
+                        break
+                    end if
+                    x := column(xs, c)
+                    y := column(xs, c + 1)
+                    left_complex(t, k, x, y, norms, g)
+                    fill(segment(x, 0, k), zero)
+                    fill(segment(y, 0, k), zero)
+                    c += 2
+                    k += 2
+                else
+                    x := column(xs, c)
+                    left_real(t, k, x, norms, g)
+                    fill(segment(x, 0, k), zero)
+                    c += 1
+                    inc k
+                end if
+            end while
+            product := block(ws, 0, 0, m, c)
+            multiply(product, one, block(into, 0, start, m, n - start),
+                     block(xs, start, 0, n - start, c), zero, pack)
+            for b in 0..<c do
+                copy(column(into, start + b), column(product, b))
+            end for
+            normalize_columns(into, t, start, k)
+        end while
+    end if
+end transform_blocked
+
+--  The widest block of eigenvectors, at most `eigenvector_block`, whose
+--  two buffers, `order` and `rows` long, fit `room` beside the norms;
+--  below 2 the vectors are taken back one at a time.
+vector_width: (room: usize, order: usize, rows: usize) -> (width: usize) =
+    width = least_of(eigenvector_block, order)
+    while width > 1 and order + width * (order + rows) > room do
+        dec width
+    end while
+end vector_width
+
 --  The eigenvectors of `t` on `which` side into `into`'s columns: of `t`
 --  itself, when `transform` is false, or `into·X` for `into` holding
---  Schur vectors on entry.  `scratch` holds `T`'s column norms and the
---  two vectors of a substitution, 3·n elements.
+--  Schur vectors on entry, in blocks when `scratch` holds two.  `scratch`
+--  holds `T`'s column norms and the two vectors of a substitution, 3·n
+--  elements, or the blocks' buffers and the product's packing.
 compute_vectors: (item: type is math.floating, into: matrix(item), which: side,
                   t: matrix(item), transform: bool, scratch: []mut item) -> none =
     n := t.rows
@@ -502,6 +620,18 @@ compute_vectors: (item: type is math.floating, into: matrix(item), which: side,
         set(norms, j, sum_magnitudes(segment(column(t, j), 0, j)))
     end for
     g := guards_of(n, item: item)
+    m := into.rows
+    width := if transform then vector_width(lenof scratch, n, m) else usize(0) end if
+    if width >= 2 then
+        xs_at := n
+        ws_at := xs_at + n * width
+        pack_at := ws_at + m * width
+        transform_blocked(into, which, t, norms, g,
+                          columns_over(scratch[xs_at..<ws_at], n, width),
+                          columns_over(scratch[ws_at..<pack_at], m, width),
+                          scratch[pack_at..<lenof scratch])
+        return
+    end if
     if which == right then
         mut top := n
         while top > 0 do
@@ -583,11 +713,14 @@ vectors_fit: (item: type is math.floating, into: matrix(item), schur: matrix(ite
     yes = schur.columns == n and into.columns == n and lenof scratch >= 3 * n
 end vectors_fit
 
---- How many elements of scratch `dense.schur_eigenvectors` and
---- `dense.eigenvectors_from_schur` need and are fastest with for a
---- matrix of order `order`: `3·order`.
+--- How many elements of scratch `dense.eigenvectors_from_schur` is
+--- fastest with for a matrix of order `order` and Schur vectors of as many
+--- rows; it and `dense.schur_eigenvectors` need `3·order`, which is all
+--- `dense.schur_eigenvectors` uses.
 public schur_eigenvectors_scratch: (order: usize) -> (length: usize) =
-    length = 3 * order
+    width := least_of(eigenvector_block, order)
+    length = greatest_of(3 * order,
+                         order + 2 * order * width + product_scratch(order, width, order))
 end schur_eigenvectors_scratch
 
 --- The eigenvectors of the real quasi-triangular `schur`, as `dense.schur`
@@ -622,7 +755,10 @@ end schur_eigenvectors
 --- form, and each scaled so that its element of greatest magnitude, a
 --- complex one's `|re| + |im|`, is 1.  `into` may have any number of
 --- rows: for `Z` the vectors of a block of `A`'s, the block's.  `scratch`
---- is as `dense.schur_eigenvectors` takes it.  Stops the program as it
+--- holds at least `3·order` elements; with `dense.schur_eigenvectors_scratch`
+--- of them the vectors are taken back in blocks of `eigenvector_block`
+--- through `dense.multiply`, and a shorter one cuts smaller blocks, down to
+--- one vector at a time.  Stops the program as `dense.schur_eigenvectors`
 --- does.
 public eigenvectors_from_schur: (item: type is math.floating, into: matrix(item),
                                  which: side, schur: matrix(item),

@@ -60,9 +60,12 @@ end bounds
 
 --  The permutation step: rows isolating an eigenvalue go to the bottom,
 --  then columns isolating one to the left, until no row or column of the
---  block that remains isolates one.  `record[k]`, for `k` outside the
---  block, is the index row and column `k` were exchanged with, as a
---  number.
+--  block that remains isolates one.  Each search starts again from the
+--  end after an exchange, as LAPACK's gebal did before 3.12 and as the
+--  results in its test data dbal.in were made; 3.12's goes on from the
+--  row or column after it, and orders some permutations otherwise.
+--  `record[k]`, for `k` outside the block, is the index row and column
+--  `k` were exchanged with, as a number.
 permute_to_isolate: (item: type is math.floating, a: matrix(item),
                      record: vector(item)) -> (b: bounds) =
     n := a.rows
@@ -71,9 +74,9 @@ permute_to_isolate: (item: type is math.floating, a: matrix(item),
     mut found := true
     while found and high > 1 do
         found = false
-        mut step: usize = 0
-        while step < high do
-            i := high - 1 - step
+        mut i := high
+        while i > 0 do
+            dec i
             if row_isolated(a, i, 0, high) then
                 record.values[(high - 1) * record.step] = item(i)
                 exchange(a, i, high - 1, 0, high)
@@ -81,13 +84,13 @@ permute_to_isolate: (item: type is math.floating, a: matrix(item),
                 found = true
                 break
             end if
-            inc step
         end while
     end while
     found = true
     while found and low + 1 < high do
         found = false
-        for j in low..<high do
+        mut j := low
+        while j < high do
             if column_isolated(a, j, low, high) then
                 record.values[low * record.step] = item(j)
                 exchange(a, j, low, low, high)
@@ -95,7 +98,8 @@ permute_to_isolate: (item: type is math.floating, a: matrix(item),
                 found = true
                 break
             end if
-        end for
+            inc j
+        end while
     end while
     b = (low: low, high: high)
 end permute_to_isolate
@@ -228,66 +232,6 @@ public balance: (item: type is math.floating, into: matrix(item),
     high = b.high
 end balance
 
---- Permute the square matrix `into` in place so that the eigenvalues
---- its rows and columns of zeros show move to the ends of the diagonal,
---- as `dense.balance` does, without its scaling, LAPACK's gebal with JOB
---- 'P': `Pᵀ·A·P` is upper triangular outside rows and columns `low` up to
---- `high`, and `permutation` is as `dense.balance` gives it.  An
---- orthogonal similarity, so Schur vectors stay orthogonal under it.
---- Stops the program when `into` is not square or `permutation` not its
---- order long.
-public isolate_eigenvalues: (item: type is math.floating, into: matrix(item),
-                             permutation: []mut usize, caller where: site)
-                            -> (low: usize, high: usize) =
-    n := into.rows
-    require(into.columns == n and lenof permutation == n, where: where)
-    for k in 0..<n do
-        permutation[k] = k
-    end for
-    b := isolate_indices(into, permutation)
-    low = b.low
-    high = b.high
-end isolate_eigenvalues
-
---  The permutation step of `dense.isolate_eigenvalues`, its record kept
---  as indices.
-isolate_indices: (item: type is math.floating, a: matrix(item),
-                  permutation: []mut usize) -> (b: bounds) =
-    n := a.rows
-    mut low: usize = 0
-    mut high := n
-    mut found := true
-    while found and high > 1 do
-        found = false
-        mut step: usize = 0
-        while step < high do
-            i := high - 1 - step
-            if row_isolated(a, i, 0, high) then
-                permutation[high - 1] = i
-                exchange(a, i, high - 1, 0, high)
-                dec high
-                found = true
-                break
-            end if
-            inc step
-        end while
-    end while
-    found = true
-    while found and low + 1 < high do
-        found = false
-        for j in low..<high do
-            if column_isolated(a, j, low, high) then
-                permutation[low] = j
-                exchange(a, j, low, low, high)
-                inc low
-                found = true
-                break
-            end if
-        end for
-    end while
-    b = (low: low, high: high)
-end isolate_indices
-
 --  Undo the exchanges on the rows of `v`: those that isolated columns,
 --  from the last made, then those that isolated rows, from the last
 --  made, so that `v ← P·v`.
@@ -345,19 +289,3 @@ public undo_balance: (item: type is math.floating, into: matrix(item),
     end for
     unpermute(into, low, high, permutation)
 end undo_balance
-
---- Take vectors of the matrix `dense.isolate_eigenvalues` made back to
---- the original matrix's, `v ← P·v`, in place, LAPACK's gebak with JOB
---- 'P'; right and left eigenvectors and Schur vectors alike.  Stops the
---- program when `into`'s rows and `permutation` differ in length or the
---- bounds pass them.
-public undo_isolation: (item: type is math.floating, into: matrix(item),
-                        low: usize, high: usize, permutation: []usize,
-                        caller where: site) -> none =
-    n := into.rows
-    require(lenof permutation == n and low <= high and high <= n, where: where)
-    if into.columns == 0 then
-        return
-    end if
-    unpermute(into, low, high, permutation)
-end undo_isolation

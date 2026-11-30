@@ -567,7 +567,7 @@ end schur_decomposition_scratch
 --- LAPACK's gees without its reordering: `T`, as `dense.schur` describes
 --- it, overwrites `into`, and `vectors` becomes the orthogonal `Z`.  The
 --- matrix is permuted to isolate the eigenvalues its zeros show, as
---- `dense.isolate_eigenvalues` does, not scaled, so `Z` stays orthogonal,
+--- `dense.balance` does, and not scaled, so `Z` stays orthogonal,
 --- reduced by `dense.reduce_hessenberg`, `Z` formed by
 --- `dense.form_hessenberg_q` and the form found by `dense.schur`; a matrix
 --- whose largest magnitude is near the ends of the range is scaled by a

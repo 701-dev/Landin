@@ -1,0 +1,211 @@
+--  The test ratios of LAPACK's nonsymmetric eigenvalue tests,
+--  TESTING/EIG's dhst01, dort01 (by columns), dget10 and dget22,
+--  translated for core/dense's views, with their s-routine twins
+--  written once.  The NOTICE beside this file carries LAPACK's licence.
+--
+--  Each takes its matrices as views, in any layout, and the storage its
+--  products need: `work`, room for one matrix of the order, and
+--  `products`, dense.multiply's packing.  Where LAPACK passes WR and WI
+--  these take the eigenvalues as complex numbers.  dget22's TRANSE is
+--  always 'N', the only one the translated programs pass, and its TRANSA
+--  and TRANSW, 'N' with 'N' or 'T' (or 'C') with 'T' (or 'C'), are the
+--  one choice `left`.
+import compiler/tests/lapack/generate
+import core/complex
+import core/dense
+import core/math
+
+--- Two results of one check.
+public pair: type (item: type is math.floating) = struct
+    first: item
+    second: item
+end pair
+
+--  The larger of two counts.
+greater: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greater
+
+--- dort01 with ROWCOL 'Columns' for a square `u`: `|I - Uᵀ·U|₁ / (n·ulp)`,
+--- the norm that of the symmetric matrix the upper triangle holds, ulp
+--- dlamch('Precision').
+public orthogonality_ratio: (item: type is math.floating, u: dense.matrix(item),
+                             work: []mut item, products: []mut item)
+                            -> (resid: item) =
+    n := u.columns
+    resid = item(0)
+    if n == 0 or u.rows == 0 then
+        return
+    end if
+    k := u.rows
+    w := dense.columns_over(work[0..<n * n], n, n)
+    dense.set_identity(w)
+    dense.multiply(w, item(-1), dense.transposed(u), u, item(1), products)
+    --  dlansy('1', 'Upper'): column j's sum over the upper triangle's
+    --  elements of row and column j.
+    mut largest := item(0)
+    for j in 0..<n do
+        mut total := item(0)
+        for i in 0..<n do
+            total = total + math.abs(if i <= j then dense.element(w, i, j)
+                                     else dense.element(w, j, i) end if)
+        end for
+        if total > largest or math.is_nan(total) then
+            largest = total
+        end if
+    end for
+    resid = (largest / item(k)) / generate.precision(item: item)
+end orthogonality_ratio
+
+--- dhst01: the ratios of a Hessenberg reduction or Schur form `A =
+--- Q·H·Qᵀ`, `|A - Q·H·Qᵀ|₁ / (|A|₁·n·ulp)` (`first`, computed as
+--- `min(|A - Q·H·Qᵀ|, |A|) / max(n·unfl/ulp, |A|·ulp) / n`) and
+--- `|I - Qᵀ·Q|₁ / (n·ulp)` (`second`), ulp dlamch('Precision').  `work`
+--- holds two matrices of the order.
+public hessenberg_ratios: (item: type is math.floating, a: dense.matrix(item),
+                           h: dense.matrix(item), q: dense.matrix(item),
+                           work: []mut item, products: []mut item)
+                          -> (p: pair(item)) =
+    n := a.rows
+    p = (first: item(0), second: item(0))
+    if n == 0 then
+        return
+    end if
+    unfl := generate.safe_minimum(item: item)
+    eps := generate.precision(item: item)
+    least := unfl * item(n) / eps
+    w := dense.columns_over(work[0..<n * n], n, n)
+    qh := dense.columns_over(work[n * n..<2 * n * n], n, n)
+    dense.copy_matrix(w, a)
+    dense.multiply(qh, item(1), q, h, item(0), products)
+    dense.multiply(w, item(-1), qh, dense.transposed(q), item(1), products)
+    anorm := math.max(dense.matrix_norm_one(a), unfl)
+    wnorm := dense.matrix_norm_one(w)
+    p.first = math.min(wnorm, anorm) / math.max(least, anorm * eps) / item(n)
+    p.second = orthogonality_ratio(q, work, products)
+end hessenberg_ratios
+
+--- dget10: `|A - B|₁ / (|A|₁·m·ulp)`, the column sums of the difference
+--- over its first `n` rows, as dget10's DASUM sums them, and bounded as
+--- dget10 bounds it when `A` is small.
+public difference_ratio: (item: type is math.floating, a: dense.matrix(item),
+                          b: dense.matrix(item)) -> (result: item) =
+    m := a.rows
+    n := a.columns
+    result = item(0)
+    if m == 0 or n == 0 then
+        return
+    end if
+    unfl := generate.safe_minimum(item: item)
+    eps := generate.precision(item: item)
+    count := if n < m then n else m end if
+    mut wnorm := item(0)
+    for j in 0..<n do
+        mut total := item(0)
+        for i in 0..<count do
+            total = total + math.abs(dense.element(a, i, j) - dense.element(b, i, j))
+        end for
+        wnorm = math.max(wnorm, total)
+    end for
+    anorm := math.max(dense.matrix_norm_one(a), unfl)
+    one := item(1)
+    if anorm > wnorm then
+        result = (wnorm / anorm) / (item(m) * eps)
+    elsif anorm < one then
+        result = (math.min(wnorm, item(m) * anorm) / anorm) / (item(m) * eps)
+    else
+        result = math.min(wnorm / anorm, item(m)) / (item(m) * eps)
+    end if
+end difference_ratio
+
+--- dget22 with TRANSE 'N': the eigenvector residual `|op(A)·E - E·W|₁ /
+--- (|A|·|E|·ulp)` (`first`) and the normalization error `max(|max|E(j)| -
+--- 1|) / (n·ulp)` (`second`) of the eigenvectors in `e`'s columns for the
+--- eigenvalues `values`, a complex pair's in two columns, real part and
+--- imaginary.  `op(A)` is `A` and `W` the eigenvalues' real block
+--- diagonal matrix, `[wr wi; -wi wr]` for a pair, for right
+--- eigenvectors; when `left` it is `Aᵀ` and `Wᵀ`, and `|A|` the
+--- ∞-norm, for left ones.  `|E(j)|` is a column's largest magnitude, a
+--- pair's `|re| + |im|`.  `work` holds one matrix of the order.
+public eigenvector_ratios: (item: type is math.floating, a: dense.matrix(item),
+                            left: bool, e: dense.matrix(item),
+                            values: []complex.number(item), work: []mut item,
+                            products: []mut item) -> (p: pair(item)) =
+    n := a.rows
+    zero: item = item(0)
+    one: item = item(1)
+    p = (first: zero, second: zero)
+    if n == 0 then
+        return
+    end if
+    unfl := generate.safe_minimum(item: item)
+    ulp := generate.precision(item: item)
+    mut smallest := one / ulp
+    mut largest := zero
+    mut pairing: i32 = 0
+    for jvec in 0..<n do
+        mut temp := zero
+        if pairing == 0 and jvec + 1 < n and values[jvec].imaginary <> zero then
+            pairing = 1
+        end if
+        if pairing == 1 then
+            for j in 0..<n do
+                temp = math.max(temp, math.abs(dense.element(e, j, jvec))
+                                      + math.abs(dense.element(e, j, jvec + 1)))
+            end for
+            smallest = math.min(smallest, temp)
+            largest = math.max(largest, temp)
+            pairing = 2
+        elsif pairing == 2 then
+            pairing = 0
+        else
+            for j in 0..<n do
+                temp = math.max(temp, math.abs(dense.element(e, j, jvec)))
+            end for
+            smallest = math.min(smallest, temp)
+            largest = math.max(largest, temp)
+            pairing = 0
+        end if
+    end for
+    anorm := math.max(if left then dense.matrix_norm_infinity(a)
+                      else dense.matrix_norm_one(a) end if, unfl)
+    enorm := math.max(dense.matrix_norm_one(e), ulp)
+    w := dense.columns_over(work[0..<n * n], n, n)
+    dense.fill_matrix(w, zero)
+    pairing = 0
+    for jcol in 0..<n do
+        if pairing == 0 and values[jcol].imaginary <> zero then
+            pairing = 1
+        end if
+        if pairing == 1 then
+            wr := values[jcol].real
+            wi := values[jcol].imaginary
+            --  WMAT = [wr wi; -wi wr], or its transpose when `left`.
+            w12 := if left then -wi else wi end if
+            w21 := -w12
+            for i in 0..<n do
+                er := dense.element(e, i, jcol)
+                ei := dense.element(e, i, jcol + 1)
+                dense.set_element(w, i, jcol, er * wr + ei * w21)
+                dense.set_element(w, i, jcol + 1, er * w12 + ei * wr)
+            end for
+            pairing = 2
+        elsif pairing == 2 then
+            pairing = 0
+        else
+            dense.add_scaled(dense.column(w, jcol), values[jcol].real, dense.column(e, jcol))
+            pairing = 0
+        end if
+    end for
+    op := if left then dense.transposed(a) else a end if
+    dense.multiply(w, one, op, e, -one, products)
+    errnrm := dense.matrix_norm_one(w) / enorm
+    if anorm > errnrm then
+        p.first = (errnrm / anorm) / ulp
+    elsif anorm < one then
+        p.first = one / ulp
+    else
+        p.first = math.min(errnrm / anorm, one) / ulp
+    end if
+    p.second = math.max(math.abs(largest - one), math.abs(smallest - one)) / (item(n) * ulp)
+end eigenvector_ratios

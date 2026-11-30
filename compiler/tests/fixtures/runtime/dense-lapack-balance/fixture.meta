@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the cases of LAPACK's balancing tests, dchkbl and dchkbk with dbal.in and dbak.in and their single precision twins, for core/dense's dense.balance and dense.undo_balance at f64 and f32: the bounds exact, and the balanced matrices, the permutation and scale record and the eigenvectors taken back within 20 units of eps of LAPACK's
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290
