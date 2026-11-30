@@ -1,0 +1,244 @@
+--  core/learn's linear models against scikit-learn 1.8.0's (NumPy 2.4.4,
+--  SciPy 1.17.1), whose answers compiler/tests/learn/answers_regression.py
+--  prints from the same UCI data the imported modules hold.  On NASA's
+--  airfoil self-noise data, 1503 samples of 5 features: the least-squares
+--  coefficients and intercept, as `LinearRegression`, its rank, and four
+--  predictions; and ridge regression with alpha 10, as `Ridge`.  At f64
+--  on the raw features; at f32 on the features standardized, as
+--  `StandardScaler`, since the raw data's condition, 3.8e5, passes the
+--  rank threshold eps*max(rows, columns) that SciPy's lstsq and
+--  fit_least_squares take, at f32.  On iris: the petal width on a design
+--  that repeats sepal length, of rank 3, whose least-norm coefficients
+--  split the repeated one in two; ridge on three features and a constant
+--  column, whose coefficient is exactly 0; a NaN in the data, which makes
+--  ridge's results NaN; and a NaN target, which makes the least-squares
+--  intercept NaN.  At f64 every value is within 2^-40 relative of
+--  scikit-learn's, at f32 within 2^-11.  The program exits 42 when every
+--  check holds and otherwise with the number of the first that did not,
+--  from 1.
+import compiler/tests/learn/datasets/airfoil
+import compiler/tests/learn/datasets/iris
+import core/dense
+import core/learn
+import core/math
+
+airfoil_least_squares: [6]f64 = [-0x1.501f7665d5c52p-10, -0x1.b0099f4b62ba2p-2,
+                                 -0x1.1d8106c963463p+5, 0x1.99008e1030890p-4,
+                                 -0x1.2699dd98e5908p+7, 0x1.09aae8974ab29p+7]
+
+airfoil_ridge: [6]f64 = [-0x1.38afe1cd95e0ep-10, -0x1.0bc5cc45c8b4ap-1, -0x1.388b689c9cf5ap+4,
+                         0x1.98d198e631642p-4, -0x1.0c0dbe2453989p+1, 0x1.02e165b109fa5p+7]
+
+airfoil_predictions: [4]f64 = [0x1.fea165cf1819ap+6, 0x1.fd9acd3a988aap+6, 0x1.fc528e80f917ep+6,
+                               0x1.fa87037d19dd9p+6]
+
+airfoil_scaled_least_squares: [6]f64 = [-0x1.029e3749524ecp+2, -0x1.3f80192437812p+1,
+                                        -0x1.ab286a8c441b2p+1, 0x1.8df2ef0a3721fp+0,
+                                        -0x1.efb7600820187p+0, 0x1.f358016268afcp+6]
+
+airfoil_scaled_ridge: [6]f64 = [-0x1.ff8aa2624c837p+1, -0x1.3696accc52b24p+1,
+                                -0x1.a453839b1e315p+1, 0x1.88b271444294ep+0, -0x1.f433016014f09p+0,
+                                0x1.f358016268afcp+6]
+
+airfoil_scaled_predictions: [4]f64 = [0x1.fea165cf1819bp+6, 0x1.fd9acd3a988abp+6,
+                                      0x1.fc528e80f917ep+6, 0x1.fa87037d19ddap+6]
+
+iris_repeated: [5]f64 = [-0x1.a87b1d82de241p-4, 0x1.c85a54e3fbe40p-3, 0x1.0c549f3cb7e4dp-1,
+                         -0x1.a87b1d82de245p-4, -0x1.ec2647c9cb600p-3]
+
+iris_constant_ridge: [5]f64 = [-0x1.6627f3c6fb151p-3, 0x1.8b0389835f53ap-3, 0x1.035e8d21117a4p-1,
+                               0x0.0p+0, -0x1.16bc0550eab58p-2]
+
+--  The tolerances, relative: about 16 times the largest error measured,
+--  2^-44 at f64 and 2^-15 at f32.
+tolerance_wide: f64 = 0x1.0p-40
+tolerance_narrow: f64 = 0x1.0p-11
+
+--  The worst relative error each group of checks met, for measuring the
+--  tolerances above.
+mut worst: [8]f64 = zeroed
+
+mut data_wide: [7515]f64 = zeroed
+mut targets_wide: [1503]f64 = zeroed
+mut work_wide: [12000]f64 = zeroed
+mut out_wide: [8]f64 = zeroed
+mut data_narrow: [7515]f32 = zeroed
+mut targets_narrow: [1503]f32 = zeroed
+mut work_narrow: [12000]f32 = zeroed
+mut out_narrow: [8]f32 = zeroed
+mut indices: [8]usize = zeroed
+
+--  Whether `got` is within `tolerance` relative of `want`, the error
+--  kept in `worst[group]`; a `want` of 0 must be met exactly.
+close: (item: type is math.floating, got: item, want: f64, tolerance: f64, group: usize)
+       -> (yes: bool) =
+    g := math.to_f64(got)
+    if want == 0.0 then
+        yes = g == 0.0
+    else
+        error := math.abs(g - want) / math.abs(want)
+        worst[group] = math.max(worst[group], error)
+        yes = error <= tolerance
+    end if
+end close
+
+--  Whether `got` and then `last` are within `tolerance` of `want`.
+all_close: (item: type is math.floating, got: []item, last: item, want: []f64, tolerance: f64,
+            group: usize) -> (yes: bool) =
+    yes = close(last, want[lenof got], tolerance, group)
+    for i in 0..<lenof got do
+        yes = yes and close(got[i], want[i], tolerance, group)
+    end for
+end all_close
+
+--  The storage one width's checks use.
+storage: type (item: type is math.floating) = struct
+    data: []mut item
+    targets: []mut item
+    work: []mut item
+    out: []mut item
+end storage
+
+--  Airfoil's features and targets into the storage, by rows, the
+--  features standardized by their means and population standard
+--  deviations, as scikit-learn's `StandardScaler`, when `scaled`.
+load_airfoil: (item: type is math.floating, s: storage(item), scaled: bool) -> none =
+    n := airfoil.samples
+    w := airfoil.width
+    for j in 0..<w do
+        mut mean: f64 = 0.0
+        mut deviation: f64 = 1.0
+        if scaled then
+            mut sum: f64 = 0.0
+            for i in 0..<n do
+                sum += airfoil.features[i * w + j]
+            end for
+            mean = sum / f64(n)
+            mut squares: f64 = 0.0
+            for i in 0..<n do
+                d := airfoil.features[i * w + j] - mean
+                squares += d * d
+            end for
+            deviation = math.sqrt(squares / f64(n))
+        end if
+        for i in 0..<n do
+            value := if scaled then (airfoil.features[i * w + j] - mean) / deviation
+                     else airfoil.features[i * w + j] end if
+            s.data[i * w + j] = math.from_f64(item: item, x: value)
+        end for
+    end for
+    for i in 0..<airfoil.samples do
+        s.targets[i] = math.from_f64(item: item, x: airfoil.targets[i])
+    end for
+end load_airfoil
+
+--  Iris's features `chosen` into four columns, the fourth `extra` when
+--  it is not a column, and its petal width as the targets.
+load_iris: (item: type is math.floating, s: storage(item), chosen: [4]usize, extra: f64)
+           -> none =
+    for i in 0..<iris.samples do
+        for j in 0..<lenof chosen do
+            c := chosen[j]
+            value := if c < iris.width then iris.features[i * iris.width + c] else extra end if
+            s.data[i * 4 + j] = math.from_f64(item: item, x: value)
+        end for
+        s.targets[i] = math.from_f64(item: item, x: iris.features[i * iris.width + 3])
+    end for
+end load_iris
+
+--  Every check at one width, numbered from `first`: 0 when all hold,
+--  else the number of the first that did not.
+--  Airfoil's checks take the answers for its features standardized
+--  when `scaled`, as the f32 checks are.
+checks: (item: type is math.floating, s: storage(item), first: usize, tolerance: f64,
+         group: usize, scaled: bool) -> (failed: usize) =
+    failed = 0
+    load_airfoil(s, scaled)
+    least_answers := if scaled then airfoil_scaled_least_squares[0..<6]
+                     else airfoil_least_squares[0..<6] end if
+    ridge_answers := if scaled then airfoil_scaled_ridge[0..<6] else airfoil_ridge[0..<6] end if
+    predicted := if scaled then airfoil_scaled_predictions[0..<4]
+                 else airfoil_predictions[0..<4] end if
+    x := dense.rows_over(s.data[0..<airfoil.samples * airfoil.width], airfoil.samples,
+                         airfoil.width)
+    y := s.targets[0..<airfoil.samples]
+    coefficients := s.out[0..<airfoil.width]
+    fit := learn.fit_least_squares(x, y, coefficients, s.work, indices[0..<8])
+    if fit.rank <> airfoil.width then
+        failed = first
+        return
+    end if
+    if not all_close(coefficients, fit.intercept, least_answers, tolerance,
+                     group) then
+        failed = first + 1
+        return
+    end if
+    predictions := s.work[0..<4]
+    learn.predict_linear(dense.block(x, 0, 0, 4, airfoil.width), coefficients, fit.intercept,
+                         predictions)
+    for i in 0..<lenof predictions do
+        if not close(predictions[i], predicted[i], tolerance, group) then
+            failed = first + 2
+            return
+        end if
+    end for
+    ridge := learn.fit_ridge(x, y, math.from_f64(item: item, x: 10.0), coefficients,
+                             s.work[0..<learn.ridge_scratch(airfoil.width)])
+    if not all_close(coefficients, ridge, ridge_answers, tolerance, group + 1) then
+        failed = first + 3
+        return
+    end if
+    load_iris(s, [0, 1, 2, 0], 0.0)
+    repeated := dense.rows_over(s.data[0..<iris.samples * 4], iris.samples, 4)
+    petals := s.targets[0..<iris.samples]
+    four := s.out[0..<4]
+    fastest := learn.least_squares_scratch(iris.samples, 4)
+    if fastest > lenof s.work then
+        failed = first + 4
+        return
+    end if
+    least := learn.fit_least_squares(repeated, petals, four, s.work[0..<fastest],
+                                     indices[0..<8])
+    if least.rank <> 3 then
+        failed = first + 4
+        return
+    end if
+    if not all_close(four, least.intercept, iris_repeated[0..<5], tolerance, group + 2) then
+        failed = first + 5
+        return
+    end if
+    load_iris(s, [0, 1, 2, 9], 5.0)
+    constant := repeated
+    shrunk := learn.fit_ridge(constant, petals, item(1), four, s.work[0..<learn.ridge_scratch(4)])
+    if not (all_close(four, shrunk, iris_constant_ridge[0..<5], tolerance, group + 3)
+            and four[3] == item(0)) then
+        failed = first + 6
+        return
+    end if
+    s.data[7] = math.nan(item: item)
+    missing := learn.fit_ridge(constant, petals, item(1), four,
+                               s.work[0..<learn.ridge_scratch(4)])
+    if not (math.is_nan(missing) and math.is_nan(four[0]) and math.is_nan(four[3])) then
+        failed = first + 7
+        return
+    end if
+    load_iris(s, [0, 1, 2, 0], 0.0)
+    petals[5] = math.nan(item: item)
+    unknown := learn.fit_least_squares(repeated, petals, four, s.work, indices[0..<8])
+    if not math.is_nan(unknown.intercept) then
+        failed = first + 8
+        return
+    end if
+end checks
+
+public main: () -> (code: i32) =
+    wide: storage(f64) = (data: data_wide[0..<7515], targets: targets_wide[0..<1503],
+                          work: work_wide[0..<12000], out: out_wide[0..<8])
+    narrow: storage(f32) = (data: data_narrow[0..<7515], targets: targets_narrow[0..<1503],
+                            work: work_narrow[0..<12000], out: out_narrow[0..<8])
+    mut failed := checks(wide, 1, tolerance_wide, 0, false)
+    if failed == 0 then
+        failed = checks(narrow, 10, tolerance_narrow, 4, true)
+    end if
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
