@@ -2941,6 +2941,26 @@
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding dchkq3's generator, the pivoted QR factorization and its checks at f64, with libgcc's soft double, is past the 32 KiB profile: 128,976 bytes of flash at size/auto, over by 96,208, and 15,424 bytes of RAM, over by 3,136. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every 5th case; this image limit is not runtime evidence."
     },
+    "runtime/dense-lapack-symmetric-drivers-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding ddrvst's and dchkst's generators, the symmetric eigen drivers by the QL iteration and by divide and conquer, the tridiagonal routines and their checks at f32 is past the 32 KiB profile: 177,460 bytes of flash at size/auto, over by 144,692, and 25,780 bytes of RAM, over by 13,492. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every third matrix of sep.in's first parameter set at orders up to 5; this image limit is not runtime evidence."
+    },
+    "runtime/dense-lapack-symmetric-drivers-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding ddrvst's and dchkst's generators, the symmetric eigen drivers by the QL iteration and by divide and conquer, the tridiagonal routines and their checks at f64, with libgcc's soft double, is past the 32 KiB profile: 203,388 bytes of flash at size/auto, over by 170,620, and 51,064 bytes of RAM, over by 38,776. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every third matrix of sep.in's first parameter set at orders up to 5; this image limit is not runtime evidence."
+    },
+    "runtime/dense-lapack-symmetric-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchkst's generators, the tridiagonal reduction, the forming of Q and the products with it, the QL and QR iterations, divide and conquer and their checks at f32 is past the 32 KiB profile: 181,012 bytes of flash at size/auto, over by 148,244, and 27,460 bytes of RAM, over by 15,172. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every third matrix of sep.in's first parameter set at orders up to 5; this image limit is not runtime evidence."
+    },
+    "runtime/dense-lapack-symmetric-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding dchkst's generators, the tridiagonal reduction, the forming of Q and the products with it, the QL and QR iterations, divide and conquer and their checks at f64, with libgcc's soft double, is past the 32 KiB profile: 208,076 bytes of flash at size/auto, over by 175,308, and 54,424 bytes of RAM, over by 42,136. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every third matrix of sep.in's first parameter set at orders up to 5; this image limit is not runtime evidence."
+    },
     "runtime/dense-lapack-tridiagonal": {
       "mode": "execute",
       "profile_limit": "selected-image",
