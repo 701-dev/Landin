@@ -525,6 +525,20 @@ package body Landin.Backend.X86_64.Allocation is
          and then Landin.IR.Result_Of (Of_Unit, Item, Value)
            in Landin.Types.Float_Name);
 
+   --  D3736: whether operand Position of an Op is the value it stores to
+   --  memory: a pointer's target, an element, a field or a module datum.
+   --  Selection writes it with one move from wherever it is held, an XMM
+   --  register's movss or movsd included, and a packed field crosses it
+   --  into %rax first.
+   function Stores_Operand
+     (Op : Landin.IR.Opcode; Position : Positive) return Boolean
+     is (case Op is
+            when Landin.IR.Store_Indirect | Landin.IR.Store_Element =>
+               Position = 2,
+            when Landin.IR.Store_Field | Landin.IR.Store_Datum =>
+               Position = 1,
+            when others => False);
+
    --  D2092: whether selection reads operand Position of User through
    --  any memory operand: either operand of a float add, subtract,
    --  multiply or divide, which Float_Binary and the division move into
@@ -1993,6 +2007,7 @@ package body Landin.Backend.X86_64.Allocation is
                        | Landin.IR.Less_Than | Landin.IR.Less_Or_Equal
                        | Landin.IR.Greater_Than
                        | Landin.IR.Greater_Or_Equal
+                       and then not Stores_Operand (Op, Position)
                      then
                         Float_Eligible (Operand) := False;
                      end if;
@@ -2191,17 +2206,13 @@ package body Landin.Backend.X86_64.Allocation is
                            Landin.IR.Value_Id (Sequence (First_Use (Index))),
                            1));
                   begin
+                     --  D3738: a float slot too, in the value's XMM
+                     --  register.
                      Alias (Index) := Stores (Index) = 1
-                       and then Lasts (Stored) >= Last_Use (Index)
-                       and then Landin.IR.Type_Of
-                         (Of_Unit, Item, Landin.IR.Slot_Id (Index))
-                         not in Landin.Types.Float_Name;
+                       and then Lasts (Stored) >= Last_Use (Index);
                      Deferred (Index) := Alias (Index)
                        or else (Stores (Index) = 1
-                                and then Lasts (Stored) = First_Use (Index)
-                                and then Landin.IR.Type_Of
-                                  (Of_Unit, Item, Landin.IR.Slot_Id (Index))
-                                  not in Landin.Types.Float_Name);
+                                and then Lasts (Stored) = First_Use (Index));
                   end;
                end if;
             end loop;
@@ -2304,15 +2315,42 @@ package body Landin.Backend.X86_64.Allocation is
                         if Allocate_SSE and then not Crosses_Call
                           (Position, Last)
                         then
-                           for Register in High_SSE loop
+                           --  D3738: the stored value's own register first,
+                           --  as for an integer, so the store moves nothing;
+                           --  then XMM1..XMM7 too where no call lies in the
+                           --  span, as D2159 offers them.
+                           declare
+                              Stored : Location renames Result.Value
+                                (Positive (Landin.IR.Nth_Operand
+                                   (Of_Unit, Item, Value, 1)));
+                           begin
+                              if Stored.Kind = SSE
+                                and then (Alias (Opening (Position))
+                                          or else Clear
+                                            (Stored.Float_Register,
+                                             Position, Last))
+                              then
+                                 Slot.Kind := SSE;
+                                 Slot.Float_Register := Stored.Float_Register;
+                              end if;
+                           end;
+                           for Register in SSE_Register loop
+                              exit when Slot.Kind = SSE
+                                or else (Register in Low_SSE
+                                  and then Calls_Through (Last)
+                                    /= (if Position = 1 then 0
+                                        else Calls_Through (Position - 1)));
                               if Clear (Register, Position, Last) then
                                  Slot.Kind := SSE;
                                  Slot.Float_Register := Register;
-                                 SSE_Busy_Until (Register) := Last;
-                                 Result.Used_SSE (Register) := True;
-                                 exit;
                               end if;
                            end loop;
+                           if Slot.Kind = SSE then
+                              SSE_Busy_Until (Slot.Float_Register) :=
+                                Natural'Max
+                                  (SSE_Busy_Until (Slot.Float_Register), Last);
+                              Result.Used_SSE (Slot.Float_Register) := True;
+                           end if;
                         end if;
                      elsif Allocate_GP then
                         --  The stored value's own register first, so the
@@ -2548,6 +2586,22 @@ package body Landin.Backend.X86_64.Allocation is
                            SSE_Busy_Until (Register) := Lasts (Index);
                            Result.Used_SSE (Register) := True;
                            exit;
+                        end if;
+                     end loop;
+                     --  D3737: then XMM1..XMM7, as D2159 offers them to a
+                     --  slot, where no call lies from the value's
+                     --  operation through its last use: only a C call's
+                     --  setup writes those registers.
+                     for Register in Low_SSE loop
+                        exit when Place.Kind = SSE
+                          or else Calls_Through (Lasts (Index))
+                            /= (if Position = 1 then 0
+                                else Calls_Through (Position - 1));
+                        if Clear (Register, Position, Lasts (Index)) then
+                           Place.Kind := SSE;
+                           Place.Float_Register := Register;
+                           SSE_Busy_Until (Register) := Lasts (Index);
+                           Result.Used_SSE (Register) := True;
                         end if;
                      end loop;
                   end if;

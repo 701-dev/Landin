@@ -920,10 +920,14 @@ field, indirect or datum load produces, use XMM8..XMM15 wherever no call
 falls inside their interval, since SysV preserves no XMM register across
 one; XMM0 remains instruction scratch. A float slot may also take one of
 XMM1..XMM7, which only marshalling a C call writes, over an interval with
-no call at any position, and a value one only as such a slot's (D2159). A slot loaded and stored in one block
+no call at any position (D2159), and so may a value from its operation
+through its last use (D3737). A float stored to an element, a field, a
+datum or through a pointer may be held in an XMM register too, and the
+store is one `movss` or `movsd` from it (D3736). A slot loaded and stored in one block
 only, which stores it before reading it, and not given a register for its
 interval, may still hold one from that store through its last use, as a
-value does.
+value does; a float slot stored once whose value outlives its last use
+holds that value's XMM register, so the store moves nothing (D3738).
 
 Size holds a source variable it gives a register there for the whole
 routine, and gives single-block spans to compiler temporaries alone, so
