@@ -1,0 +1,569 @@
+--  Decision trees: classification and regression trees grown by CART's
+--  greedy binary splits (Breiman, Friedman, Olshen and Stone,
+--  "Classification and Regression Trees", 1984, chapters 2, 4 and 8;
+--  Hastie, Tibshirani and Friedman, "The Elements of Statistical
+--  Learning", 2nd edition, 2009, section 9.2).  A tree's nodes are the
+--  caller's arrays, numbered in the order a depth-first walk that goes
+--  left first meets them, as scikit-learn numbers its own.
+import core/dense
+import core/math
+
+--- Gini's impurity of a node, 1 - Σ p_k², p_k the share of its samples
+--- in class k: a classification tree's default measure.
+public gini: atom
+--- The entropy of a node in bits, -Σ p_k log₂ p_k over the classes
+--- present, p_k the share of its samples in class k.
+public entropy: atom
+--- The impurity a classification tree's splits reduce, `gini` or
+--- `entropy`.
+public decision_tree_measure: type = gini | entropy
+
+--  A regression tree's measure: the mean square about the node's mean.
+trees_squared: atom
+--  The measure a tree is grown by.
+trees_kind: type = gini | entropy | trees_squared
+
+--- When a node is not split: at `depth` or deeper, the root's depth
+--- being 0, so a depth of at least the sample count sets no limit;
+--- when it holds fewer than `split` samples, at least 2; and a split is
+--- only taken when each side keeps at least `leaf` samples, at least 1.
+--- scikit-learn's `max_depth`, `min_samples_split` and
+--- `min_samples_leaf` as counts, whose defaults are no limit, 2 and 1.
+public decision_tree_limits: type = struct
+    depth: usize
+    split: usize
+    leaf: usize
+end decision_tree_limits
+
+--- A decision tree as the caller's arrays, one element a node, every
+--- array as long as `decision_tree_nodes` says and `value` `width` times
+--- that.  Node 0 is the root.  An inner node sends a sample whose
+--- feature `feature[i]` is at most `threshold[i]` to node `left[i]` and
+--- the rest to node `right[i]`; a leaf has `left` and `right` 0, and
+--- `feature` and `threshold` 0.  `samples[i]` is how many training
+--- samples reached node i and `impurity[i]` their impurity by the
+--- tree's measure.  `value[i * width + k]` is, for a classification
+--- tree, the share of the node's samples in class k, `width` being the
+--- number of classes; for a regression tree, `width` is 1 and the value
+--- is the mean of the node's targets.  scikit-learn's `tree_` arrays,
+--- `value` as its classifiers' fractions.
+public decision_tree: type (item: type is math.floating) = struct
+    feature: []mut usize
+    threshold: []mut item
+    left: []mut usize
+    right: []mut usize
+    samples: []mut usize
+    impurity: []mut item
+    value: []mut item
+    width: usize
+end decision_tree
+
+--- What growing a tree made: its `nodes`, the `leaves` among them, and
+--- the `depth` of its deepest leaf, 0 for a tree that is only its root.
+public decision_tree_size: type = struct
+    nodes: usize
+    leaves: usize
+    depth: usize
+end decision_tree_size
+
+--- How many nodes a tree grown from `samples` samples under `limits`
+--- can have, the length each of `decision_tree`'s arrays but `value`
+--- needs: the least of 2n - 1, 2^(depth + 1) - 1 and 2⌊n / leaf⌋ - 1,
+--- and 1 for no samples.
+public decision_tree_nodes: (samples: usize, limits: decision_tree_limits)
+                            -> (count: usize) =
+    mut most: usize = 1
+    if samples > 0 then
+        most = 2 * samples - 1
+    end if
+    if limits.leaf > 1 then
+        parts := samples / limits.leaf
+        if parts > 0 and 2 * parts - 1 < most then
+            most = 2 * parts - 1
+        end if
+    end if
+    mut level: usize = 1
+    mut d: usize = 0
+    while d < limits.depth and level < most do
+        level = 2 * level + 1
+        inc d
+    end while
+    count = if level < most then level else most end if
+end decision_tree_nodes
+
+--- How many elements of scratch growing a tree from `samples` samples
+--- needs, `width` being its number of classes, or 1 for a regression
+--- tree: one feature's values over a node, and two sets of counts or
+--- sums, `samples + 2 * width`.
+public decision_tree_scratch: (samples: usize, width: usize) -> (length: usize) =
+    length = samples + 2 * width
+end decision_tree_scratch
+
+--- How many indices growing a tree from `samples` samples needs: the
+--- samples' order, which each node's split rearranges, and the nodes
+--- waiting to be grown, four indices each, `5 * samples`.
+public decision_tree_indices: (samples: usize) -> (length: usize) =
+    length = 5 * samples
+end decision_tree_indices
+
+--- Grow a classification tree on `data`, one sample a row, whose classes
+--- `labels` gives, each below `model.width`, into `model`, by CART's greedy
+--- splits reducing `measure`, `gini` or `entropy` (Breiman et al. 1984,
+--- chapters 2 and 4), and return its size.  Each node holds its samples' class
+--- shares, and is a leaf when its samples are of one class, when `limits`
+--- stops it, or when no split is left: every feature constant over the node,
+--- or no threshold leaving `limits.leaf` samples on each side.  Otherwise it
+--- splits on the feature and threshold that most reduce the impurity summed
+--- over its samples, among thresholds midway between consecutive distinct
+--- values of a feature over the node (the lower value when the midpoint rounds
+--- to the upper).  Of splits whose reductions are equal, it takes the first in
+--- order of feature, then of threshold, where two reductions within n ε B
+--- count as equal, n being the node's samples, ε the width's epsilon and B the
+--- most the node's summed impurity can be, n for Gini's and n log₂ width for
+--- the entropy: so a split that rounding alone makes better, such as one
+--- feature's partition reached again by another, does not win.  scikit-learn's
+--- `DecisionTreeClassifier` visits the features in an order its `random_state`
+--- draws and keeps the first strictly better split, so where splits tie, its
+--- tree depends on that order.  On iris, by Gini's impurity at full depth and
+--- by the entropy at depth 3, and on wine, by Gini's at full depth and by the
+--- entropy with 10 samples to split and 4 a leaf, it grows this tree for a
+--- `random_state` the `learn-trees` fixture names, and every feature,
+--- threshold, child, sample count and predicted class is equal, at f64 and at
+--- f32, the thresholds the midpoints each width computes; the shares and
+--- impurities are within 1.4 x 10^-15 relative of their exact values at f64
+--- and 4.4 x 10^-7 at f32.  It differs from scikit-learn on purpose in two
+--- places these data do not reach: two values of a feature closer than 10^-7,
+--- which scikit-learn takes as one, are two here, and the data must hold no
+--- NaN, which scikit-learn takes as missing.  Stops the program unless `data`
+--- has at least one row and one column, `labels` is as long as `data` has rows
+--- with each below `model.width`, `limits.split` is at least 2 and
+--- `limits.leaf` at least 1, `model`'s arrays are as long as
+--- `decision_tree_nodes` gives, and `scratch` and `indices` as long as
+--- `decision_tree_scratch` and `decision_tree_indices` give.
+public decision_tree_classifier: (item: type is math.floating, data: dense.matrix(item),
+                                  labels: []usize, measure: decision_tree_measure,
+                                  limits: decision_tree_limits, model: decision_tree(item),
+                                  scratch: []mut item, indices: []mut usize,
+                                  caller where: site) -> (result: decision_tree_size) =
+    n := data.rows
+    require(lenof labels == n and model.width >= 1, where: where)
+    for i in 0..<n do
+        require(labels[i] < model.width, where: where)
+    end for
+    trees_check(data, limits, model, scratch, indices, where: where)
+    kind: trees_kind = if measure == gini then gini else entropy end if
+    no_targets: []item = []
+    result = trees_grow(data, labels, no_targets, kind, limits, model, scratch, indices)
+end decision_tree_classifier
+
+--- Grow a regression tree on `data`, one sample a row, toward `targets`, into
+--- `model`, whose `width` is 1, by CART's greedy splits reducing the squared
+--- error (Breiman et al. 1984, chapter 8), and return its size.  Each node
+--- holds its targets' mean and their mean square about it, and is a leaf when
+--- its targets are all equal, when `limits` stops it, or when no split is
+--- left, as for `decision_tree_classifier`.  Otherwise it splits where the sum
+--- of squares about the two sides' means is least, among the same thresholds,
+--- ties taken as there with B the node's sum of squares about its mean.  The
+--- sums are taken about the node's mean, so a target's distance from zero does
+--- not cost the comparison digits.  scikit-learn's `DecisionTreeRegressor`
+--- keeps the strictly better split in an order its `random_state` draws, and
+--- compares sums about zero.  On airfoil at depth 5 it grows this tree for the
+--- `random_state` the `learn-trees` fixture names: every feature, threshold,
+--- child and sample count is equal, at f64 and at f32, and the means and
+--- impurities are within 1.2 x 10^-15 relative of their exact values at f64
+--- and 4.6 x 10^-6 at f32.  It differs from scikit-learn on purpose where
+--- `decision_tree_classifier` does, and in one place more: a node whose
+--- targets are all equal is a leaf, where scikit-learn splits one whose
+--- impurity, computed as the mean square less the square of the mean, rounds
+--- above ε.  Stops the program on the mistakes `decision_tree_classifier`
+--- names, or unless `targets` is as long as `data` has rows and `model.width`
+--- is 1.
+public decision_tree_regressor: (item: type is math.floating, data: dense.matrix(item),
+                                 targets: []item, limits: decision_tree_limits,
+                                 model: decision_tree(item), scratch: []mut item,
+                                 indices: []mut usize, caller where: site)
+                                -> (result: decision_tree_size) =
+    require(lenof targets == data.rows and model.width == 1, where: where)
+    trees_check(data, limits, model, scratch, indices, where: where)
+    no_labels: []usize = []
+    result = trees_grow(data, no_labels, targets, trees_squared, limits, model, scratch,
+                        indices)
+end decision_tree_regressor
+
+--- The leaf of `model` that `point`, one sample's features, reaches:
+--- from the root, left while its feature is at most the node's
+--- threshold and right otherwise, so a NaN goes right.  Stops the
+--- program when `point` is shorter than a feature the walk reads.
+public decision_tree_leaf: (item: type is math.floating, model: decision_tree(item),
+                            point: dense.vector(item), caller where: site)
+                           -> (node: usize) =
+    mut at: usize = 0
+    while model.left[at] <> 0 do
+        f := model.feature[at]
+        require(f < point.length, where: where)
+        if point.values[f * point.step] <= model.threshold[at] then
+            at = model.left[at]
+        else
+            at = model.right[at]
+        end if
+    end while
+    node = at
+end decision_tree_leaf
+
+--- The class a classification tree gives `point`: the most frequent
+--- among the training samples of the leaf it reaches, the least such
+--- class where several are, as scikit-learn's `predict`.
+public decision_tree_class: (item: type is math.floating, model: decision_tree(item),
+                             point: dense.vector(item), caller where: site)
+                            -> (class: usize) =
+    leaf := decision_tree_leaf(model, point, where: where)
+    base := leaf * model.width
+    mut best: usize = 0
+    for k in 1..<model.width do
+        if model.value[base + k] > model.value[base + best] then
+            best = k
+        end if
+    end for
+    class = best
+end decision_tree_class
+
+--- Write into `into`, `model.width` long, the class shares of the leaf
+--- a classification tree's `point` reaches, as scikit-learn's
+--- `predict_proba`.  Stops the program unless `into` is that long.
+public decision_tree_proportions: (item: type is math.floating, model: decision_tree(item),
+                                   point: dense.vector(item), into: []mut item,
+                                   caller where: site) -> none =
+    require(lenof into == model.width, where: where)
+    leaf := decision_tree_leaf(model, point, where: where)
+    for k in 0..<model.width do
+        into[k] = model.value[leaf * model.width + k]
+    end for
+end decision_tree_proportions
+
+--- The value a regression tree gives `point`: the mean of the training
+--- targets of the leaf it reaches, as scikit-learn's `predict`.  Stops
+--- the program unless `model.width` is 1.
+public decision_tree_value: (item: type is math.floating, model: decision_tree(item),
+                             point: dense.vector(item), caller where: site)
+                            -> (value: item) =
+    require(model.width == 1, where: where)
+    value = model.value[decision_tree_leaf(model, point, where: where)]
+end decision_tree_value
+
+--  Stop the program at the caller unless the shapes a tree is grown
+--  with agree.
+trees_check: (item: type is math.floating, data: dense.matrix(item),
+              limits: decision_tree_limits, model: decision_tree(item), scratch: []mut item,
+              indices: []mut usize, caller where: site) -> none =
+    n := data.rows
+    require(n >= 1 and data.columns >= 1 and limits.split >= 2 and limits.leaf >= 1,
+            where: where)
+    nodes := decision_tree_nodes(n, limits)
+    require(lenof model.feature >= nodes and lenof model.threshold >= nodes
+            and lenof model.left >= nodes and lenof model.right >= nodes
+            and lenof model.samples >= nodes and lenof model.impurity >= nodes
+            and lenof model.value >= nodes * model.width, where: where)
+    require(lenof scratch >= decision_tree_scratch(n, model.width)
+            and lenof indices >= decision_tree_indices(n), where: where)
+end trees_check
+
+--  A count as a float of the width.
+trees_count: (item: type is math.floating, n: usize) -> (value: item) =
+    value = item.from_f64(f64(n))
+end trees_count
+
+--  The feature `f` of sample `i`.
+trees_at: (item: type is math.floating, data: dense.matrix(item), i: usize, f: usize)
+          -> (value: item) =
+    value = data.values[i * data.row_step + f * data.column_step]
+end trees_at
+
+--  Whether position a goes before position b: by value, then by sample.
+trees_before: (item: type is math.floating, values: []mut item, order: []mut usize, a: usize,
+               b: usize) -> (yes: bool) =
+    yes = values[a] < values[b] or (values[a] == values[b] and order[a] < order[b])
+end trees_before
+
+--  Restore the max-heap below `root` in the first `count` positions.
+trees_sift: (item: type is math.floating, values: []mut item, order: []mut usize,
+             root: usize, count: usize) -> none =
+    mut at := root
+    while at < count / 2 do
+        mut child: usize = at * 2 + 1
+        if child + 1 < count and trees_before(values, order, child, child + 1) then
+            inc child
+        end if
+        if not trees_before(values, order, at, child) then
+            return
+        end if
+        trees_swap(values, order, at, child)
+        at = child
+    end while
+end trees_sift
+
+--  Exchange positions a and b of both arrays.
+trees_swap: (item: type is math.floating, values: []mut item, order: []mut usize, a: usize,
+             b: usize) -> none =
+    value := values[a]
+    values[a] = values[b]
+    values[b] = value
+    sample := order[a]
+    order[a] = order[b]
+    order[b] = sample
+end trees_swap
+
+--  Sort `values` and `order` together by value, then by sample, by
+--  heapsort: the order is the same whatever order the samples came in.
+trees_sort: (item: type is math.floating, values: []mut item, order: []mut usize) -> none =
+    count := lenof values
+    mut start: usize = count / 2
+    while start > 0 do
+        dec start
+        trees_sift(values, order, start, count)
+    end while
+    mut remaining := count
+    while remaining > 1 do
+        dec remaining
+        trees_swap(values, order, 0, remaining)
+        trees_sift(values, order, 0, remaining)
+    end while
+end trees_sort
+
+--  Load feature `f` of the samples `order` names into `values` and sort
+--  both by it.
+trees_load: (item: type is math.floating, data: dense.matrix(item), f: usize,
+             values: []mut item, order: []mut usize) -> none =
+    for k in 0..<lenof order do
+        values[k] = trees_at(data, order[k], f)
+    end for
+    trees_sort(values, order)
+end trees_load
+
+--  c log₂(c / n) for a class count c of n, 0 for none.
+trees_bits: (item: type is math.floating, c: item, n: item) -> (value: item) =
+    value = item(0)
+    if c > item(0) then
+        value = c * math.log2(c / n)
+    end if
+end trees_bits
+
+--  A node's impurity and value, written to node `node` of `model`, and
+--  whether it is pure.  Leaves the class counts in `total` or, for a
+--  regression tree, returns the targets' mean and their sum of squares
+--  about it.
+trees_describe: (item: type is math.floating, labels: []usize, targets: []item,
+                 kind: trees_kind, here: []mut usize, model: decision_tree(item), node: usize,
+                 total: []mut item) -> (pure: bool, mean: item, squares: item) =
+    m := lenof here
+    count := trees_count(item: item, n: m)
+    w := model.width
+    if kind == trees_squared then
+        mut sum := item(0)
+        mut low := targets[here[0]]
+        mut high := low
+        for k in 0..<m do
+            y := targets[here[k]]
+            sum += y
+            if y < low then
+                low = y
+            end if
+            if y > high then
+                high = y
+            end if
+        end for
+        mean = sum / count
+        squares = item(0)
+        for k in 0..<m do
+            deviation := targets[here[k]] - mean
+            squares += deviation * deviation
+        end for
+        model.value[node] = mean
+        model.impurity[node] = squares / count
+        pure = low == high
+    else
+        mean = item(0)
+        squares = item(0)
+        for k in 0..<w do
+            total[k] = item(0)
+        end for
+        for k in 0..<m do
+            total[labels[here[k]]] += item(1)
+        end for
+        mut bits := item(0)
+        mut present: usize = 0
+        for k in 0..<w do
+            model.value[node * w + k] = total[k] / count
+            squares = squares + total[k] * total[k]
+            bits -= trees_bits(total[k], count)
+            if total[k] > item(0) then
+                inc present
+            end if
+        end for
+        if kind == gini then
+            model.impurity[node] = item(1) - squares / (count * count)
+        else
+            model.impurity[node] = bits / count
+        end if
+        pure = present == 1
+    end if
+end trees_describe
+
+--  The best split of the node whose samples `here` names: whether there
+--  is one, its feature, how many samples go left and its threshold.
+--  Leaves `here` and `values` in an order of no meaning.
+trees_best: (item: type is math.floating, data: dense.matrix(item), labels: []usize,
+             targets: []item, kind: trees_kind, limits: decision_tree_limits, w: usize,
+             here: []mut usize, values: []mut item, total: []mut item, side: []mut item,
+             mean: item, squares: item)
+            -> (found: bool, feature: usize, position: usize, threshold: item) =
+    m := lenof here
+    count := trees_count(item: item, n: m)
+    epsilon := math.next_after(item(1), item(2)) - item(1)
+    mut bound := count
+    if kind == entropy then
+        bound = count * math.log2(trees_count(item: item, n: w))
+    elsif kind == trees_squared then
+        bound = squares
+    end if
+    margin := count * epsilon * bound
+    mut best := item(0)
+    found = false
+    feature = 0
+    position = 0
+    threshold = item(0)
+    for f in 0..<data.columns do
+        trees_load(data, f, values, here)
+        if values[m - 1] == values[0] then
+            continue
+        end if
+        for k in 0..<w do
+            side[k] = item(0)
+        end for
+        mut sum := item(0)
+        for q in 1..<m do
+            if kind == trees_squared then
+                sum += targets[here[q - 1]] - mean
+            else
+                side[labels[here[q - 1]]] += item(1)
+            end if
+            if q < limits.leaf or m - q < limits.leaf or not (values[q - 1] < values[q]) then
+                continue
+            end if
+            on_left := trees_count(item: item, n: q)
+            on_right := trees_count(item: item, n: m - q)
+            mut proxy := item(0)
+            if kind == trees_squared then
+                rest := -sum
+                proxy = sum * sum / on_left + rest * rest / on_right
+            elsif kind == gini then
+                mut left_squares := item(0)
+                mut right_squares := item(0)
+                for k in 0..<w do
+                    r := total[k] - side[k]
+                    left_squares += side[k] * side[k]
+                    right_squares += r * r
+                end for
+                proxy = left_squares / on_left + right_squares / on_right
+            else
+                for k in 0..<w do
+                    proxy += trees_bits(side[k], on_left)
+                    proxy += trees_bits(total[k] - side[k], on_right)
+                end for
+            end if
+            if not found or proxy > best + margin then
+                found = true
+                best = proxy
+                feature = f
+                position = q
+                mut middle := values[q - 1] / item(2) + values[q] / item(2)
+                if middle == values[q] or math.is_infinite(middle) then
+                    middle = values[q - 1]
+                end if
+                threshold = middle
+            end if
+        end for
+    end for
+end trees_best
+
+--  Grow the tree, depth first and left first, from a stack of the nodes
+--  waiting: four indices each, the first and last-plus-one positions of
+--  their samples in the order, their depth, and 0 for the root or one
+--  more than twice the parent, plus one for a right child.
+trees_grow: (item: type is math.floating, data: dense.matrix(item), labels: []usize,
+             targets: []item, kind: trees_kind, limits: decision_tree_limits,
+             model: decision_tree(item), scratch: []mut item, indices: []mut usize)
+            -> (result: decision_tree_size) =
+    n := data.rows
+    w := model.width
+    order := indices[0..<n]
+    stack := indices[n..<5 * n]
+    values := scratch[0..<n]
+    total := scratch[n..<n + w]
+    side := scratch[n + w..<n + 2 * w]
+    for i in 0..<n do
+        order[i] = i
+    end for
+    stack[0] = 0
+    stack[1] = n
+    stack[2] = 0
+    stack[3] = 0
+    mut waiting: usize = 1
+    mut nodes: usize = 0
+    mut leaves: usize = 0
+    mut deepest: usize = 0
+    while waiting > 0 do
+        dec waiting
+        first := stack[4 * waiting]
+        last := stack[4 * waiting + 1]
+        depth := stack[4 * waiting + 2]
+        link := stack[4 * waiting + 3]
+        node := nodes
+        inc nodes
+        if link > 0 then
+            parent := (link - 1) / 2
+            if (link - 1) % 2 == 0 then
+                model.left[parent] = node
+            else
+                model.right[parent] = node
+            end if
+        end if
+        if depth > deepest then
+            deepest = depth
+        end if
+        m := last - first
+        here := order[first..<last]
+        model.samples[node] = m
+        model.feature[node] = 0
+        model.threshold[node] = item(0)
+        model.left[node] = 0
+        model.right[node] = 0
+        (pure, mean, squares) := trees_describe(labels, targets, kind, here, model, node,
+                                                total)
+        mut split := false
+        if not pure and depth < limits.depth and m >= limits.split and m >= 2 * limits.leaf then
+            (found, feature, position, threshold) := trees_best(data, labels, targets, kind,
+                                                                limits, w, here,
+                                                                values[0..<m], total, side,
+                                                                mean, squares)
+            if found then
+                trees_load(data, feature, values[0..<m], here)
+                model.feature[node] = feature
+                model.threshold[node] = threshold
+                stack[4 * waiting] = first + position
+                stack[4 * waiting + 1] = last
+                stack[4 * waiting + 2] = depth + 1
+                stack[4 * waiting + 3] = 2 * node + 2
+                stack[4 * waiting + 4] = first
+                stack[4 * waiting + 5] = first + position
+                stack[4 * waiting + 6] = depth + 1
+                stack[4 * waiting + 7] = 2 * node + 1
+                waiting += 2
+                split = true
+            end if
+        end if
+        if not split then
+            inc leaves
+        end if
+    end while
+    result = (nodes: nodes, leaves: leaves, depth: deepest)
+end trees_grow
