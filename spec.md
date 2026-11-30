@@ -34427,8 +34427,8 @@ show which runner a shard had landed on.
 **Chosen:** D1374's dealing by digest stays. Before it starts,
 `emit_manifest.py modes` prints how many requests it has, how many
 workers it uses and the host processor's model name. Whether more
-shards or a longer limit should absorb a slow runner is a question
-for the maintainer.
+shards or a longer limit should absorb a slow runner was the
+maintainer's question, answered with a seventh shard.
 
 **The alternatives:** dealing by measured cost, which balances work
 that is already balanced and cannot know which runner a shard will
