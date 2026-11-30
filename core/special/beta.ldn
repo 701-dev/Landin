@@ -1307,6 +1307,35 @@ beta_inverse_refine: (a: f64, b: f64, start: f64, target: pair) -> (result: f64)
     result = math.exp(u.high) * (1.0 + u.low)
 end beta_inverse_refine
 
+--  Deep in the lower tail, where I_x(a, b) falls as x^a, Halley's
+--  iteration from a poor first estimate can stop decades from the root,
+--  its steps rejected or shortened (Boost.Math's with it: for a = 2.5, b
+--  = 100 and p = 1e-200 both returned 3e-82, where the root is near
+--  1e-81 / 10^40).  Where the result misses p by more than 2^-30 of it,
+--  Newton's method on log I in log x, on which I is nearly linear there,
+--  from that result.
+beta_inverse_tail: (a: f64, b: f64, p: f64, start: f64) -> (result: f64) =
+    result = start
+    mut x: f64 = start
+    for step in 0..<i32(100) do
+        f := beta_incomplete(a, b, x, false)
+        if step == 0 and math.abs(f - p) <= p * 0x1.0p-30 then
+            return
+        end if
+        break when not (f > 0.0)
+        slope := x * beta_derivative(a, b, x) / f
+        break when not (slope > 0.0 and slope < beta_largest)
+        r := (f - p) / p
+        g := if math.abs(r) < 0.5 then math.log1p(r) else math.log(f) - math.log(p) end if
+        du := g / slope
+        next := x * math.exp(-du)
+        break when not (next > 0.0 and next < 1.0)
+        x = next
+        result = x
+        break when math.abs(du) <= 0x1.0p-53
+    end for
+end beta_inverse_tail
+
 --  The x at which I_x(a, b) is p and 1 - I_x(a, b) is q, for p in (0, 1)
 --  (ibeta_inv_imp, less its Student's t estimate for b = 1/2, which the
 --  general estimates and the iteration cover).
@@ -1552,6 +1581,9 @@ beta_inverse: (a0: f64, b0: f64, p0: f64, q0: f64, p_exact: bool) -> (result: f6
         lower = math.max(lower, beta_least_subnormal)
     end if
     x = beta_halley(a, b, math.min(p, q), not (p < q), x, lower, upper)
+    if p < q and x > 0.0 and x < 0.5 then
+        x = beta_inverse_tail(a, b, p, x)
+    end if
     --  Below a = 1 Halley's iteration leaves P's rounding over a in x; the
     --  refinement removes it where its series is short and its error,
     --  some 3 (|digamma(b)| + 1) ulp, is the smaller.  Each swap above
