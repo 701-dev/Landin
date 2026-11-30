@@ -5970,7 +5970,7 @@ minutes by a paired sample against `main`.
 
 ### R22.71 — Optimization
 
-Status: planned
+Status: active
 Depends on: R22.16, R22.70
 
 Minimizing a function of many variables with line searches: BFGS,
