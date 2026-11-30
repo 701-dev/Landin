@@ -260,6 +260,10 @@ The library covers:
   variable, `core/calculus`; polynomials, their roots and Chebyshev series,
   `core/polynomial`; and interpolation by polynomials, splines and tables,
   `core/interpolation`;
+- digital filters: window functions, FIR filters and IIR filters as
+  cascades of second-order sections, their frequency responses, and the
+  design of windowed-sinc and Butterworth filters, over `f32` and `f64`
+  and, for the sections, Q15 and Q31, `core/filter`;
 - vectors and matrices of two to four elements, rotations as matrices,
   quaternions and an axis and angle, rigid and affine transforms and a
   perspective projection, `core/geometry`;
@@ -3421,6 +3425,170 @@ values on every target. Nothing is ported, nothing keeps state, and nothing
 allocates.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-fractional/main.ldn)
+
+## core/filter
+
+Digital filters over `f32` and `f64`: window functions, FIR filtering,
+IIR filtering as cascades of second-order sections, their frequency
+responses, and the design of windowed-sinc FIR filters and Butterworth
+IIR filters. The same sections run in Q15 and Q31 through
+`core/fractional`, for a core without a float unit. Windows, taps,
+sections and filter state are the caller's slices.
+
+| Call | What it does |
+|---|---|
+| `filter.shape`, `filter.window` | A window's shape, one of `filter.rectangular`, `filter.bartlett`, `filter.hann`, `filter.hamming`, `filter.blackman`, `filter.blackman_harris`, `filter.flat_top`, `filter.tukey`, `filter.gaussian` and `filter.kaiser`, and the window of that shape written into the caller's slice, symmetric or periodic. |
+| `filter.kaiser_beta`, `filter.kaiser_length` | Kaiser's β for a stopband a given number of decibels down, and the number of taps his formula gives for that attenuation and a transition band's width. |
+| `filter.fir` | One block of a finite impulse response filter: `output[n] = Σ taps[k] · input[n - k]`. |
+| `filter.section`, `filter.cascade`, `filter.cascade_state` | A second-order section, one block of an IIR filter given as a cascade of them, and the length of state the cascade needs: two elements a section. |
+| `filter.fir_response`, `filter.cascade_response` | The frequency response of an FIR filter's taps or of a cascade at one frequency, as a `core/complex` number: its magnitude the gain, its argument the phase shift. |
+| `filter.windowed_lowpass`, `filter.windowed_highpass`, `filter.windowed_bandpass`, `filter.windowed_bandstop` | The taps of an FIR filter by the window method: the ideal response truncated to the taps, tapered by a window and scaled to a gain of 1 in its passband. |
+| `filter.butterworth_lowpass`, `filter.butterworth_highpass`, `filter.butterworth_bandpass`, `filter.butterworth_bandstop`, `filter.butterworth_sections` | The sections of a Butterworth filter of a given order, and how many sections that order has. |
+| `filter.fractional_section`, `filter.to_fractional` | A second-order section in `fractional.q15` or `fractional.q31`, and the fractional sections of float ones. |
+| `filter.fractional_cascade`, `filter.fractional_state` | One block of an IIR filter given as a cascade of fractional sections, and the length of state it needs: four elements a section. |
+
+```landin
+import core/filter
+import core/fractional
+
+--  core/filter at f32 and q15 with no function of core/math's: a two-tap
+--  average carrying its state across two blocks, a one-pole section's
+--  impulse response, and the same section at q15, its output the exact
+--  powers of a half.
+exercise: () -> (ok: bool) =
+    ok = false
+    taps: [2]f32 = [0.5, 0.5]
+    mut state: [1]f32 = zeroed
+    input: [3]f32 = [1.0, 2.0, 3.0]
+    mut output: [3]f32 = zeroed
+    filter.fir(taps: taps, state: state, input: input[0..<1], output: output[0..<1])
+    filter.fir(taps: taps, state: state, input: input[1..<3], output: output[1..<3])
+    return when output[0] <> f32(0.5) or output[1] <> f32(1.5) or output[2] <> f32(2.5)
+    pole: [1]filter.section(f32) = [(b0: 0.5, b1: 0.0, b2: 0.0, a1: -0.5, a2: 0.0)]
+    mut held: [2]f32 = zeroed
+    impulse: [3]f32 = [1.0, 0.0, 0.0]
+    filter.cascade(sections: pole, state: held, input: impulse, output: output)
+    return when output[0] <> f32(0.5) or output[1] <> f32(0.25) or output[2] <> f32(0.125)
+    half := fractional.q15(16384)
+    zero := fractional.q15(0)
+    quantized: [1]filter.fractional_section(fractional.q15) =
+        [(b0: half, b1: zero, b2: zero, a1: fractional.q15(-16384), a2: zero, shift: 0)]
+    mut held_q15: [4]fractional.q15 = zeroed
+    pulse: [3]fractional.q15 = [fractional.q15(32767), fractional.q15(0), fractional.q15(0)]
+    mut output_q15: [3]fractional.q15 = zeroed
+    filter.fractional_cascade(sections: quantized, state: held_q15, input: pulse,
+                              output: output_q15)
+    ok = output_q15[0] == fractional.q15(16384) and output_q15[1] == fractional.q15(8192)
+         and output_q15[2] == fractional.q15(4096)
+end exercise
+```
+
+A frequency is a fraction of the Nyquist frequency, half the sample
+rate: 0 is a constant signal and 1 one that alternates sign every
+sample, as `core/fractional` counts an angle in half-turns and as
+scipy.signal's design routines count a frequency by default. A section
+is `b0 + b1·z^-1 + b2·z^-2` over `1 + a1·z^-1 + a2·z^-2`, the leading
+denominator coefficient 1 and the others' sign as scipy and MATLAB write
+them; a first-order section has `b2` and `a2` zero. Every float routine
+is generic over `math.floating`, which `f32` and `f64` meet. The module
+is named `filter` because `core/io/signal` already binds `signal`.
+
+`window` writes the symmetric form, the one a filter's taps take, when
+`periodic` is false. When it is true it writes the first N of the
+symmetric window of N + 1 points, the form spectral analysis takes, as
+scipy.signal.get_window's `fftbins` gives. `parameter` is `tukey`'s
+tapered fraction, from 0 to 1, `gaussian`'s standard deviation in
+samples and `kaiser`'s β; the other shapes ignore it. The two halves of
+a symmetric window are the same bits. `kaiser_beta` gives the β for an
+attenuation and `kaiser_length` the number of taps for an attenuation
+and a transition width, as scipy.signal's `kaiser_beta` and `kaiserord`
+give them; a highpass or bandstop filter needs an odd count, one more
+when `kaiser_length`'s is even. `kaiser` overflows when β passes about
+700 at `f64` and 90 at `f32`.
+
+Filter state carries a signal across blocks: a stream filtered block by
+block gives the same output as the whole stream in one block. `fir`'s
+`state` holds the last `lenof taps - 1` inputs, oldest first, as
+`fractional.fir` keeps its state; `cascade`'s holds two elements for
+each section, `filter.cascade_state` long. Either is zeros before the
+first block, and the call leaves it ready for the next. `output` has
+`input`'s length and is other storage than `input`. `cascade` runs each
+section in direct form II transposed, as scipy.signal.sosfilt computes
+it. Slices whose lengths disagree, a frequency outside 0 to 1, a window
+parameter that is NaN or does not suit its shape, a design whose taps
+have no gain to scale, or a Butterworth edge so near 0 or 1 that its
+prewarped value is not a normal float, are a mistake in the calling
+program and stop it, reported at the call.
+
+The four `windowed_*` designs take the number of taps from the slice,
+and the window's shape and parameter as `window` takes them, and give
+what scipy.signal.firwin gives. A cutoff is the response's
+half-amplitude point. The lowpass and the bandstop filter have a gain of
+1 at frequency 0, the highpass at the Nyquist frequency and the bandpass
+at the mean of its edges. The taps are symmetric, so the filter delays
+every frequency by (`lenof taps` - 1)/2 samples. A highpass or bandstop
+filter passes the Nyquist frequency, where a symmetric filter of an even
+number of taps has a zero, so those two stop the program unless the
+count is odd.
+
+The four `butterworth_*` designs map the analog prototype's poles by the
+bilinear transform, the cutoff prewarped, as scipy.signal.butter designs
+with `output='sos'`. The gain is 1/√2 at the cutoff, or at both edges of
+a band. A lowpass or highpass filter of order N has (N + 1)/2 sections;
+a bandpass or bandstop one has N, its order that of its lowpass
+prototype, as scipy counts it, and `butterworth_sections` gives either
+count. Each section has a gain of 1 at its reference frequency, 0 for a
+lowpass or bandstop filter, the Nyquist frequency for a highpass one and
+the band's centre for a bandpass one, rather than scipy's whole gain in
+the first section, so a section's coefficients keep their scale for
+`to_fractional`. The sections ascend by their poles' magnitude, as scipy
+orders them, so an odd order's first-order section comes first.
+
+The Q15 and Q31 FIR filter is `fractional.fir`, which this module does
+not repeat. `to_fractional` divides a float section's five coefficients
+by 2^`shift`, the least `shift` from 0 that brings every one of them
+into the format's range, and rounds each to the nearest fraction,
+saturated, as CMSIS-DSP's biquads' postShift scales them. A stable
+section's `a1` needs a shift of 1 at most, as do the numerators of the
+Butterworth lowpass and highpass designs. A bandpass or bandstop
+design's numerators grow as its band widens toward 0 and 1, to a shift
+of 9 for a bandstop from 0.001 to 0.5, which costs the other
+coefficients as many bits. `fractional_cascade` runs each section
+in direct form I: the five products are summed exactly, multiplied by
+2^`shift`, then rounded once to the format and saturated, so the result
+is the same bits on every target. Its `state` holds each section's last
+two inputs and last two outputs, `filter.fractional_state` long. A
+section whose gain passes 1 at some frequency, as a Butterworth
+section's does near its cutoff, saturates there unless its input is
+scaled down, and the saturated output is what the section keeps.
+
+Each window value is within a few floats of 1 of its formula's value,
+`kaiser`'s within about β floats; the fixtures hold every shape within
+2^-50 at `f64` and 2^-20 at `f32` of scipy's, absolutely. Each
+windowed-sinc tap is within a few floats of the design's exact value,
+held within the same two bounds of scipy's, relative to the largest tap.
+Each Butterworth coefficient is within a few floats of the exact
+design's, held within 2^-49 at `f64` and 2^-21 at `f32` of the design
+computed from scipy's poles, relative to the larger of 1 and the
+coefficient. `fir` sums its products in the order of the taps, so within
+(k + 1)·ε of Σ |taps[k] · input[n - k]| for k taps. `cascade`'s error
+is a few floats of the signal times the gain from each section's state
+to the output, which grows as a pole nears the unit circle.
+`fir_response` reduces each term's angle within a float, so its error
+is a few floats of Σ |taps[k]| at any frequency and length; `cascade_response` is within a
+few floats of each section's response times its condition, which grows
+near a pole. The fractional cascade is within half a unit of the exact
+sum at each section.
+
+Nothing is ported: each routine is written from the mathematics or the
+published method its doc comment names. Nothing allocates, and nothing
+keeps state but the caller's slices. The `filter-*` fixtures hold
+windows, designed taps and sections, filter outputs and responses
+against scipy's on every target, and the fractional sections against
+exact integer references, as
+[the references](../compiler/tests/filter/README.md) describe.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-filter/main.ldn)
 
 ## core/big
 

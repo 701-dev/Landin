@@ -544,8 +544,9 @@ def add_one(fixture, args, refine, executing):
                 row.update(other_firmware(meta, directory, refine))
             record["fixtures"][meta.label] = row
             record["fixtures"] = dict(sorted(record["fixtures"].items()))
-            CORPUS.write_text(json.dumps(record, indent=2) + "\n",
-                              encoding="utf-8")
+            CORPUS.write_text(
+                json.dumps(record, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8")
             mode = record["fixtures"][meta.label]["mode"]
             print("added %s to %s as %s" % (
                 meta.label, CORPUS.relative_to(ROOT), mode), flush=True)
