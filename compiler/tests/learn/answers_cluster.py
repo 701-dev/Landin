@@ -21,13 +21,18 @@ Iris over random_state 0 to 9.  `components` prints PCA(svd_solver=
 singular values for Iris, all four components, and standardized Wine,
 the first five, and the scores of every seventh sample.
 """
+import os
 import sys
 from pathlib import Path
 
-import numpy as np
-import sklearn
-from sklearn.cluster import KMeans
-from sklearn.decomposition import PCA
+#  scikit-learn sums the inertia over threads, whose number changes its
+#  last bit from run to run: one thread makes the answers reproducible.
+os.environ['OMP_NUM_THREADS'] = '1'
+
+import numpy as np  # noqa: E402
+import sklearn  # noqa: E402
+from sklearn.cluster import KMeans  # noqa: E402
+from sklearn.decomposition import PCA  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
 import learn_datasets  # noqa: E402

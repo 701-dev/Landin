@@ -278,7 +278,7 @@ end cluster_relocate
 --- given samples, and on Iris with an empty cluster to move, the labels and
 --- the iteration count are scikit-learn 1.8.0's at both widths, and the
 --- centres, relative to their largest magnitude, and the inertia are within
---- 7.2 x 10^-16 of its at f64 and 2.9 x 10^-7 at f32.  The sums here are in
+--- 5.2 x 10^-16 of its at f64 and 2.9 x 10^-7 at f32.  The sums here are in
 --- sample order and scikit-learn's in blocks of samples of centred data, so a
 --- sample almost equally near two centres could be assigned otherwise.
 --- Samples holding NaN are outside the domain.  Stops the program unless 1 <=

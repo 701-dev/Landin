@@ -299,7 +299,7 @@ iris_centres: [12]f64 = [0x1.40624dd2f1aa0p+2, 0x1.b6c8b43958106p+1, 0x1.7645a1c
                          0x1.192fe592fe593p+2, 0x1.6f122af122af1p+0, 0x1.b666666666666p+2,
                          0x1.896e7bf53896ep+1, 0x1.6f7ea712dcf7ep+2, 0x1.091840ac76918p+1]
 
-iris_inertia: [1]f64 = [0x1.3b67e042df06ep+6]
+iris_inertia: [1]f64 = [0x1.3b67e042df06dp+6]
 
 iris_iterations: usize = 4
 
@@ -318,7 +318,7 @@ iris_far_centres: [16]f64 = [0x1.40624dd2f1aa0p+2, 0x1.b6c8b43958106p+1, 0x1.764
                              0x1.61e573ac901e5p+2, 0x1.4fa4fa4fa4fa5p+1, 0x1.f86a314dbf86ap+1,
                              0x1.37f0d4629b7f1p+0]
 
-iris_far_inertia: [1]f64 = [0x1.ca0c4e9cb3d8ap+5]
+iris_far_inertia: [1]f64 = [0x1.ca0c4e9cb3d8bp+5]
 
 iris_far_iterations: usize = 9
 
@@ -345,7 +345,7 @@ wine_centres: [39]f64 = [0x1.aba38a2f46823p-1, -0x1.3719e2b32f35fp-2, 0x1.757580
                          0x1.73be998de5d9ep-1, -0x1.8f35acfda8661p-1, 0x1.e2115d8ca3c10p-1,
                          -0x1.2a2f96c59525bp+0, -0x1.4adb7d03db3e4p+0, -0x1.a0dbaa60651eap-2]
 
-wine_inertia: [1]f64 = [0x1.3f7b6c5c799c1p+10]
+wine_inertia: [1]f64 = [0x1.3f7b6c5c799c5p+10]
 
 wine_iterations: usize = 7
 
