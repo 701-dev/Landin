@@ -3791,19 +3791,29 @@
       "mode": "execute"
     },
     "runtime/fourier-complex-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the complex transform at f32 over lengths to 128 and the reference transform summed to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: FLASH_fourier-complex-f32 bytes of flash at size/auto, and its tables RAM_fourier-complex-f32 bytes of RAM. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/fourier-complex-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the complex transform at f64 over lengths to 128 and the reference transform summed to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: FLASH_fourier-complex-f64 bytes of flash at size/auto, and its tables RAM_fourier-complex-f64 bytes of RAM. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/fourier-convolution": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' convolution and correlation, direct and by transform, with core/math's square root, and libgcc's soft float, is past the 32 KiB profile: FLASH_fourier-convolution bytes of flash at size/auto, and its tables RAM_fourier-convolution bytes of RAM. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/fourier-cosine-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the cosine transforms at f32 and their reference sums to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: FLASH_fourier-cosine-f32 bytes of flash at size/auto, and its tables RAM_fourier-cosine-f32 bytes of RAM. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/fourier-cosine-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the cosine transforms at f64 and their reference sums to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: FLASH_fourier-cosine-f64 bytes of flash at size/auto, and its tables RAM_fourier-cosine-f64 bytes of RAM. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/fourier-fraction-q15": {
       "mode": "execute"
@@ -3812,10 +3822,14 @@
       "mode": "execute"
     },
     "runtime/fourier-real-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the real and two-dimensional transforms at f32 and their reference transforms summed to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: FLASH_fourier-real-f32 bytes of flash at size/auto, and its tables RAM_fourier-real-f32 bytes of RAM. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/fourier-real-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the real and two-dimensional transforms at f64 and their reference transforms summed to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: FLASH_fourier-real-f64 bytes of flash at size/auto, and its tables RAM_fourier-real-f64 bytes of RAM. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/fractional-arithmetic": {
       "mode": "execute",

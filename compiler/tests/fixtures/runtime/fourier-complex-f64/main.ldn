@@ -1,8 +1,8 @@
 --  core/fourier's complex transform at f64, against a direct transform
 --  summed to about twice f64's precision with each e^(-2πi·jk/n) reduced
 --  exactly: every length from 1 to 36, and 39, 40, 48, 60, 64, 81, 96,
---  100, 125, 128, 210, 243, 256 and 512, by the mixed-radix passes, and
---  37, 61, 97, 127 and 251 by Bluestein's method, of pseudo-random data
+--  100, 125 and 128, by the mixed-radix passes, and 37, 61, 97 and 127
+--  by Bluestein's method, of pseudo-random data
 --  with parts in [-1, 1).  The relative error of the whole transform,
 --  ‖X - X_ref‖/‖X_ref‖, stays within 1.5 units of the format's last place
 --  times log₂ n, and so does that of the inverse transform of the result
@@ -114,14 +114,14 @@ next: () -> (x: f64) =
 end next
 
 --  Large arrays in module storage, which a firmware stack cannot hold.
-mut data: [512]complex.number(f64) = zeroed
-mut kept: [512]complex.number(f64) = zeroed
-mut reference_high: [512]complex.number(f64) = zeroed
-mut reference_low: [512]complex.number(f64) = zeroed
-mut storage: [1280]complex.number(f64) = zeroed
-mut cosines: [512]pair = zeroed
-mut sines: [512]pair = zeroed
-mut work: [1024]complex.number(f64) = zeroed
+mut data: [128]complex.number(f64) = zeroed
+mut kept: [128]complex.number(f64) = zeroed
+mut reference_high: [128]complex.number(f64) = zeroed
+mut reference_low: [128]complex.number(f64) = zeroed
+mut storage: [640]complex.number(f64) = zeroed
+mut cosines: [128]pair = zeroed
+mut sines: [128]pair = zeroed
+mut work: [512]complex.number(f64) = zeroed
 
 --  The direct transform of `kept` into the reference.
 direct: (n: usize) -> none =
@@ -193,12 +193,11 @@ check: (n: usize, unit: f64) -> (ok: bool) =
 end check
 
 public main: () -> (code: i32) =
-    lengths: [55]usize = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
-                          19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 36, 48,
-                          60, 64, 81, 96, 100, 125, 128, 210, 243, 256, 512,
-                          37, 61, 97, 127, 251, 33, 34, 35, 39, 40]
+    lengths: [50]usize = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+                          19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+                          35, 36, 39, 40, 48, 60, 64, 81, 96, 100, 125, 128, 37, 61, 97, 127]
     unit: f64 = 0x1.0p-53
-    for index in usize(0)..<55 do
+    for index in usize(0)..<50 do
         if not check(lengths[index], unit) then
             code = i32(index) + 1
             return

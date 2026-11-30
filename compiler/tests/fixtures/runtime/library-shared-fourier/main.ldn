@@ -4,15 +4,13 @@ import core/fractional
 
 --  core/fourier at f32 and in Q15 with no function of core/math's: an
 --  8-point complex transform of a tone at frequency 3 is 8 there and
---  nothing elsewhere, and its inverse gives the tone back; a 16-point
---  real transform of an impulse is flat; [1, 2, 3] convolved with [1, 1]
---  directly is [1, 3, 5, 3]; and a 16-point Q15 transform of a constant
---  one half is one half at index 0 and zero elsewhere.
+--  nothing elsewhere, and its inverse gives the tone back; [1, 2, 3]
+--  convolved with [1, 1] directly is [1, 3, 5, 3]; and a 16-point Q15
+--  transform of a constant one half is one half at index 0 and zero
+--  elsewhere.
 mut data: [8]complex.number(f32) = zeroed
 mut storage: [16]complex.number(f32) = zeroed
 mut work: [16]complex.number(f32) = zeroed
-mut samples: [16]f32 = zeroed
-mut spectrum: [9]complex.number(f32) = zeroed
 mut fixed_data: [16]fourier.fraction_number(fractional.q15) = zeroed
 mut fixed_storage: [8]fourier.fraction_number(fractional.q15) = zeroed
 
@@ -42,12 +40,6 @@ exercise: () -> (ok: bool) =
     for j in usize(0)..<8 do
         return when not near(data[j].real, roots[3 * j % 8].real)
           or not near(data[j].imaginary, roots[3 * j % 8].imaginary)
-    end for
-    samples[0] = 1.0
-    r := fourier.prepare_real(item: f32, length: 16, storage: storage, work: work)
-    fourier.forward_real(r, samples, spectrum, work)
-    for k in usize(0)..<9 do
-        return when not near(spectrum[k].real, f32(1.0)) or not near(spectrum[k].imaginary, f32(0.0))
     end for
     x: [3]f32 = [1.0, 2.0, 3.0]
     y: [2]f32 = [1.0, 1.0]

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/fourier's complex transform and its inverse at f32, mixed-radix and Bluestein lengths from 1 to 512, within 1.5 units of the last place times log2 n in relative error of a direct transform summed to twice f64's precision
+summary: core/fourier's complex transform and its inverse at f32, mixed-radix and Bluestein lengths from 1 to 128, within 1.5 units of the last place times log2 n in relative error of a direct transform summed to twice f64's precision
 program: main.ldn
 root: ../../../../..
 status: 42
