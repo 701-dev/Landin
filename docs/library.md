@@ -256,6 +256,10 @@ The library covers:
 - a command line parsed against the program's table of options and
   arguments, with its usage and help, `core/args`;
 - complex numbers over `f32` and `f64`, `core/complex`;
+- the roots, minima, derivatives and integrals of a function of one
+  variable, `core/calculus`; polynomials, their roots and Chebyshev series,
+  `core/polynomial`; and interpolation by polynomials, splines and tables,
+  `core/interpolation`;
 - vectors and matrices of two to four elements, rotations as matrices,
   quaternions and an axis and angle, rigid and affine transforms and a
   perspective projection, `core/geometry`;
@@ -3224,6 +3228,130 @@ instead, and on the hosted targets.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-complex/main.ldn)
 
+## core/calculus
+
+What is done to a function of one variable that the program computes:
+its roots, its minima, its derivative and its integral, over `f32` and
+`f64`. The function is a function value given a context, as
+`sort.sort_by`'s comparison is: `f(by, x)` returns the function at `x`,
+and `by` carries whatever data it needs.
+
+| Call | What it does |
+|---|---|
+| `calculus.root` | A root in a bracket, an interval over whose ends `f` changes sign, by Brent's method: inverse quadratic interpolation where it makes progress and bisection where it does not. The one to reach for. |
+| `calculus.bisection` | A root in a bracket by halving it, one bit an evaluation. |
+| `calculus.newton` | A root in a bracket by Newton's method, where `f` gives its derivative too, falling back to bisection wherever a step would leave the bracket. |
+| `calculus.minimum` | A minimum in an interval by Brent's method: parabolic interpolation, and golden section where that does not make progress. |
+| `calculus.golden_section` | A minimum in an interval by golden section search alone. |
+| `calculus.derivative` | The derivative at a point by Ridders' extrapolation of central differences, with an estimate of its error. |
+| `calculus.gauss_legendre`, `calculus.gauss` | The nodes and weights of the Gauss–Legendre rule of any order, and the integral by a rule. |
+| `calculus.integrate`, `calculus.integrate_scratch` | The integral over a finite, half-infinite or infinite interval by adaptive Gauss–Kronrod quadrature to an absolute or relative tolerance, in the intervals of the caller's scratch. |
+| `calculus.point`, `calculus.estimate`, `calculus.integral` | What the routines return: the place and value found, an estimate with its error, and an integral with its error and whether it met the tolerance, each with the number of times `f` was evaluated. |
+| `calculus.not_bracketed` | The failure of a root finder whose interval does not change sign. |
+
+```landin
+import core/calculus
+
+--  core/calculus at f32 with no function of core/math's: Brent's root of
+--  x² - 2 within its stopping width, a bracket without a sign change
+--  refused, and the 15-point Kronrod rule integrating x⁴ exactly on one
+--  interval.
+square_less_two: (by: f32, x: f32) -> (value: f32) =
+    value = x * x - by
+end square_less_two
+
+fourth: (by: f32, x: f32) -> (value: f32) =
+    value = x * x * x * x
+end fourth
+
+exercise: () -> (ok: bool) =
+    ok = false
+    found := calculus.root(f: square_less_two, by: f32(2.0), lower: f32(1.0), upper: f32(2.0),
+                           tolerance: f32(0.0)) else begin
+                               return
+                           end
+    error := found.at - f32(1.4142135)
+    return when error > f32(0.000001) or error < f32(-0.000001)
+```
+
+A root is located to the routine's stopping width: twice the caller's
+`tolerance` and four floats of the root, or wherever `f` is exactly zero.
+How close that is to the true root depends on how accurately `f` is
+computed where it crosses zero. A minimum's place is good only to about
+the square root of the width's precision, where a smooth function is
+flat; its value is good to the width. Every result says how many times
+`f` was evaluated, which is what a method costs when `f` is dear. The
+`calculus-*` fixtures hold each method to its stated tolerance on test
+problems with known answers on every target, and
+[the measurements](../compiler/tests/calculus/README.md) record the
+evaluations each spent.
+
+`integrate` returns its estimate with `converged` false, rather than
+failing, when the scratch runs out of intervals or an interval cannot be
+halved further. Its error bound is QUADPACK's estimate, which holds for a
+function smooth on the scale of the intervals; an integrable singularity
+at an end still converges, more slowly, and the whole line is integrated
+by substitution, so `f` must fall faster than 1/x.
+
+Nothing is ported: each routine is written from the published method its
+doc comment names. Nothing allocates, and nothing keeps state.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-calculus/main.ldn)
+
+## core/polynomial
+
+Polynomials in one variable over `f32` and `f64`, each the caller's slice
+of coefficients, lowest power first: `[c0, c1, c2]` is c0 + c1·x + c2·x².
+Their values, arithmetic, derivatives, integrals and complex roots, and
+Chebyshev series, which approximate a function on an interval.
+
+| Call | What it does |
+|---|---|
+| `polynomial.evaluate`, `polynomial.evaluate_with_slope`, `polynomial.degree` | The value at a point by Horner's rule, the value and the derivative, and the index of the last coefficient that is not zero. |
+| `polynomial.add`, `polynomial.subtract`, `polynomial.multiply`, `polynomial.divide` | The arithmetic, each into a slice of the caller's of the length the routine states; `divide` gives the quotient and the remainder. |
+| `polynomial.derivative`, `polynomial.integral` | The derivative, one coefficient shorter, and the antiderivative with a given constant, one longer. |
+| `polynomial.roots`, `polynomial.found` | Every root, as `core/complex`'s numbers, by the Aberth–Ehrlich iteration, and how many it found, with the evaluations it spent and whether it converged. |
+| `polynomial.chebyshev_fit` | The Chebyshev series of n terms interpolating a function, given as `calculus`'s routines take it, at the Chebyshev points of an interval. |
+| `polynomial.chebyshev_evaluate`, `polynomial.chebyshev_derivative`, `polynomial.chebyshev_integral` | The series' value by Clenshaw's recurrence, and the series of its derivative and of its integral. |
+
+A slice of the wrong length is a mistake in the calling program and stops
+it, reported at the call. `roots` finds each root as accurately as its
+condition allows: a simple, well-separated root to a few floats, a root
+of multiplicity m to about the m-th root of the width's precision, and
+Wilkinson's ill-conditioned roots of degree 10 to about 10^-10 at `f64`.
+A real polynomial's complex roots come in conjugate pairs to that
+accuracy. A Chebyshev series fitted to a smooth function converges as
+fast as the function is smooth, and of all polynomials of its degree it
+is within a small factor of the best approximation. The
+`polynomial-*` fixtures hold each routine to its stated bound on every
+target.
+
+[Executable example](../compiler/tests/fixtures/runtime/polynomial-roots/main.ldn)
+
+## core/interpolation
+
+A function known by its values at nodes, evaluated between them, over
+`f32` and `f64`. The nodes are the caller's ascending slice `x`, the
+values `y`.
+
+| Call | What it does |
+|---|---|
+| `interpolation.linear`, `interpolation.linear_even`, `interpolation.locate` | A table, linear between its nodes: over any ascending nodes, found by bisection, or over evenly spaced ones, found by division; and the interval that holds a point. |
+| `interpolation.barycentric_weights`, `interpolation.chebyshev_points`, `interpolation.barycentric` | The polynomial through every node, in barycentric form: the weights of any nodes, the Chebyshev points of an interval with their weights, and the value at a point. |
+| `interpolation.natural_spline`, `interpolation.clamped_spline`, `interpolation.not_a_knot_spline` | The cubic spline through the data, with its second derivative zero at the ends, with given end slopes, or with no end condition. |
+| `interpolation.monotone` | The monotone cubic, which rises, falls or stays flat wherever the data do and never overshoots them. |
+| `interpolation.cubic` | The piecewise cubic with given values and slopes at the nodes, which evaluates any of the four above. |
+
+Each spline routine and `monotone` writes the slope at every node into
+the caller's slice, so one routine, `cubic`, evaluates them all. Past
+either end, a table and a cubic continue their end interval. At evenly
+spaced nodes a polynomial through many points oscillates without bound;
+at Chebyshev points it converges for any smooth function, and the
+barycentric form evaluates it stably. The `interpolation-*` fixtures
+hold each routine to its stated bound on every target.
+
+[Executable example](../compiler/tests/fixtures/runtime/interpolation-splines/main.ldn)
+
 ## core/fractional
 
 Fixed-point fractions in the Q15 and Q31 formats that firmware signal
@@ -3569,6 +3697,147 @@ both widths, on every hosted target and on the Cortex-M7 and Xtensa
 emulators; Cortex-M0 and the RV32 lanes record them as image limits.
 
 [Executable example](../compiler/tests/fixtures/runtime/dense-linear-systems/main.ldn)
+
+## core/sparse
+
+Sparse matrices over `f32` and `f64`, compressed by rows or by columns:
+a matrix is a view over the caller's three arrays, given as they stand
+or built from triplets. On the views are the products with
+`core/dense`'s vectors and matrices, triangular solves, the Jacobi,
+symmetric Gauss–Seidel and zero-fill incomplete Cholesky and LU
+preconditioners, and the Krylov solvers: conjugate gradients, BiCGSTAB
+and restarted GMRES. Nothing allocates.
+
+| Call | What it does |
+|---|---|
+| `sparse.rows_over`, `sparse.columns_over`, `sparse.transposed` | A matrix of the caller's `starts`, `indices` and `values` laid out by rows or by columns, and the transpose, over the same arrays. |
+| `sparse.matrix`, `sparse.layout`, `sparse.by_rows`, `sparse.by_columns` | The matrix's type, and which way it is compressed: each row's elements together, or each column's. |
+| `sparse.stored`, `sparse.major_count`, `sparse.minor_count` | How many elements a matrix stores, how many rows or columns it is compressed in, and the bound on its `indices`. |
+| `sparse.element`, `sparse.diagonal` | One element by row and column, 0 where none is stored, by a binary search; and a square matrix's diagonal written into a vector. |
+| `sparse.rows_from_triplets`, `sparse.columns_from_triplets`, `sparse.triplets_scratch` | A matrix built from triplets of row, column and value in any order, into the caller's three arrays, and the length of the scratch that takes. |
+| `sparse.multiply_vector` | `y ← α·A·x + β·y` for dense vectors `x` and `y`: the inner loop of every iterative solver. |
+| `sparse.multiply` | `C ← α·A·B + β·C` for a sparse `A` and dense `B` and `C` of any layout. |
+| `sparse.solve_triangular` | `x ← T⁻¹·x` in place for the triangle `T` of a square matrix, `dense.lower` or `dense.upper`, its diagonal `dense.stored` or `dense.unit`. |
+| `sparse.preconditioner`, `sparse.precondition` | A preconditioner `M` of a square matrix, and `z ← M⁻¹·r`. |
+| `sparse.no_preconditioner`, `sparse.jacobi`, `sparse.symmetric_gauss_seidel` | `M = I`; `M = D`, the diagonal; and `M = (D + L)·D⁻¹·(D + U)`, a sweep forward and one back. |
+| `sparse.incomplete_cholesky`, `sparse.incomplete_lu` | The incomplete factorizations of zero fill: IC(0), `M = L·Lᵀ`, of a symmetric positive definite matrix, and ILU(0), `M = L·U`, of a square one. |
+| `sparse.solve_conjugate_gradients`, `sparse.conjugate_gradients_scratch` | `A·x = b` for a symmetric positive definite `A` by preconditioned conjugate gradients, in a scratch of four vectors. |
+| `sparse.solve_bicgstab`, `sparse.bicgstab_scratch` | `A·x = b` for a nonsingular `A` by BiCGSTAB preconditioned on the right, in a scratch of six vectors. |
+| `sparse.solve_gmres`, `sparse.gmres_scratch` | `A·x = b` for a nonsingular `A` by GMRES restarted every `restart` iterations, preconditioned on the right. |
+| `sparse.report`, `sparse.outcome`, `sparse.converged`, `sparse.limit_reached`, `sparse.broke_down` | What a solve did: its iterations, the true residual it left, and how it ended. |
+
+A `sparse.matrix(f64)` is three slices, its rows and columns, and a
+layout. Laid out by rows, row `i`'s elements are
+`values[starts[i]..<starts[i + 1]]` and their columns are at the same
+places in `indices`, in increasing order with none repeated; laid out by
+columns, the same with rows and columns exchanged. The sorted indices
+let `sparse.element` find an element by a binary search and let a
+factorization merge two rows in order. The transpose is a view: a matrix
+laid out by rows is its transpose laid out by columns, over the same
+arrays. The form by columns with sorted indices is the one sparse direct
+factorizations take, so they can stand beside the iterative solvers on
+the same matrices; they are left for later.
+
+`sparse.rows_from_triplets` takes the triplets' rows, columns and values
+as three slices in any order. Triplets that name the same element are
+summed, so the matrix may store fewer elements than the triplets give,
+and a triplet whose value is 0 is kept, since the pattern is what a
+preconditioner of zero fill computes on. Two counting sorts, by column
+and then by row, leave each row's columns increasing in time linear in
+the triplets and the matrix's order.
+
+```landin
+    --  A = [2 0 1; 0 3 0; 1 0 4] from five triplets, (0, 0) given twice.
+    rows: [5]usize = [2, 0, 1, 0, 2]
+    columns: [5]usize = [0, 2, 1, 0, 2]
+    given: [5]f32 = [1.0, 1.0, 3.0, 2.0, 4.0]
+    mut starts: [4]usize = zeroed
+    mut indices: [5]usize = zeroed
+    mut values: [5]f32 = zeroed
+    mut scratch: [9]usize = zeroed
+    a := sparse.rows_from_triplets(starts[0..<4], indices[0..<5], values[0..<5], 3, 3,
+                                   rows[0..<5], columns[0..<5], given[0..<5],
+                                   scratch[0..<9])
+    return when sparse.stored(a) <> 5 or sparse.element(a, 0, 2) <> 1.0
+      or sparse.element(a, 1, 0) <> 0.0
+
+    --  A·(1, 2, 3) = (5, 6, 13), and Aᵀ·(1, 1, 1) = (3, 3, 5).
+    mut x_values: [3]f32 = [1.0, 2.0, 3.0]
+    mut y_values: [3]f32 = zeroed
+    x := dense.vector_over(x_values[0..<3])
+    y := dense.vector_over(y_values[0..<3])
+    sparse.multiply_vector(y, 1.0, a, x, 0.0)
+```
+
+The products take `core/dense`'s vectors and matrices of any steps. When
+`beta` is 0 the output is not read, and when `alpha` is 0 `multiply_vector`
+reads neither the matrix nor `x`. A dense matrix times a sparse one,
+`C ← α·B·A + β·C`, is `sparse.multiply` on the transposes, which are
+views on both sides. `sparse.solve_triangular` reads one triangle of a
+matrix and nothing past the diagonal, and the transpose's solve is the
+call on `sparse.transposed(a)` with the other triangle.
+
+A preconditioner is a value over the matrix and the storage it is given.
+Jacobi and symmetric Gauss–Seidel keep the diagonal's reciprocals, and
+fail with `dense.singular` when a diagonal element is 0 or not stored.
+IC(0) and ILU(0) keep the matrix's pattern, its own `starts` and
+`indices`, and write only `factors`, as many values as the matrix
+stores. ILU(0) does not pivot and fails with `dense.singular` at a pivot
+that is 0 or not stored; IC(0) fails with `dense.not_positive_definite`
+at a pivot that is not positive, which a positive definite matrix that
+is not an M-matrix can meet. Both failures are `core/dense`'s atoms.
+
+[A Poisson problem](../compiler/tests/fixtures/runtime/sparse-poisson-cg/main.ldn)
+makes IC(0) of its matrix and solves by conjugate gradients with it:
+
+```landin
+    factored := sparse.incomplete_cholesky(a, factors[0..<elements]) else begin
+        return
+    end
+    dense.fill(x, 0.0)
+    done = sparse.solve_conjugate_gradients(x, a, b, factored, tolerance, 200, scratch[0..<256])
+```
+
+A solver takes the first guess in `x` and leaves the solution there. It
+stops after `limit` iterations, or when the true residual, the Euclidean
+norm of `b - A·x`, is at most `tolerance` times that of `b`. The
+residual a method updates drifts from the true one by rounding, so when
+it meets the tolerance the true residual is computed, and the solver
+stops only if that meets it too and starts again from it otherwise. A
+solve that does not converge is not a failure: the `sparse.report` gives
+the iterations, the true residual relative to the norm of `b` and the
+outcome, `sparse.broke_down` when the method divides by zero or its
+residual stops being finite, as conjugate gradients do on a matrix that
+is not positive definite. BiCGSTAB starts again from the true residual
+when its residual turns orthogonal to its shadow, where the method as
+published breaks down. GMRES minimizes the residual over `restart`
+directions in each cycle: a larger `restart` converges in fewer
+iterations and takes `order` more elements of scratch for each, for the
+basis, beside the Hessenberg matrix: `sparse.gmres_scratch(order,
+restart)` in all. A matrix that is not square, operands whose lengths
+disagree or a scratch too short is a mistake in the program: it stops
+the program at the call.
+
+The evidence is eleven matrices of the SuiteSparse Matrix Collection,
+fetched by hash: each solver reaches a true relative residual of 1e-8 on
+them, unpreconditioned and with each of its preconditioners wherever the
+case converges in ten thousand iterations, on every hosted target, and
+the first matrices' cases on the Cortex-M7 and Xtensa emulators. On
+HB/orsirr_1, of order 1,030, BiCGSTAB with ILU(0) takes 31 iterations
+and 9.7 ms on one core of an AMD EPYC 7302, and unpreconditioned 1451
+iterations and 104 ms; on HB/nos6 conjugate gradients take 666
+iterations unpreconditioned and 25 with IC(0). Cortex-M0 solves a
+Poisson problem of 64 rows at `f32`, one fixture per solver so that each
+image fits its 32 KiB at `size`. [The
+measurements](../compiler/tests/sparse/README.md) give every case's
+iterations and times.
+
+Sparse direct factorizations and fill-reducing orderings, algebraic
+multigrid, sparse eigensolvers, block and hierarchical formats,
+incomplete factorizations with fill, sparse–sparse products and complex
+elements are not here.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-sparse/main.ldn)
 
 ## core/geometry
 

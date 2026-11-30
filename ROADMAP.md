@@ -1723,6 +1723,9 @@ stale register lists of `docs/ir.md`, RISC-V's offered registers since
 D1687 and x86-64's float budget since D2159, are corrected. `SR-1895` is
 kept, `SR-2223` records the lane command's missing suite, and `SR-2523`
 the address forming left in n-body's `advance`.
+Landed in batch-8 on gate 46371853999 and boards 46371866128, which recorded the
+360 figures it moved, every one falling and all on `linux-rv64`:
+rv64gc's `speed-auto` mandelbrot 45.62M to 19.12M instructions.
 
 ### R16.50 — x86-64 floats kept in their registers
 
@@ -4061,7 +4064,7 @@ the size R16.48 gives.
 
 ### R22.19 — Sparse matrices and iterative solvers
 
-Status: planned
+Status: complete
 Depends on: R22.15
 
 Sparse matrices in compressed row and column form built from triplets,
@@ -4080,6 +4083,46 @@ Exit evidence: each solver reaching its stated residual on a set of
 matrices from the SuiteSparse collection, fetched by hash, on the hosted
 targets, and on a small Poisson problem on Cortex-M0; iterations and
 times recorded.
+
+Done: `core/sparse` holds `sparse.matrix(item)` over `math.floating`,
+a view over the caller's `starts`, `indices` and `values` compressed by
+rows or by columns with each line's indices increasing, its transpose a
+view of the same arrays, the form by columns the one CHOLMOD's and
+UMFPACK's factorizations take, so by Q-68's answer they can stand
+beside it later (D3656); a matrix built from triplets by two counting
+sorts, duplicates summed and stored zeros kept (D3657); its products
+with `core/dense`'s vectors and matrices and its triangular solves, on
+`core/dense`'s triangles and diagonals (D3658); Jacobi, symmetric
+Gauss–Seidel and Saad's IC(0) and ILU(0), which keep the matrix's
+pattern and fail with `dense.singular` or `dense.not_positive_definite`
+(D3659); and conjugate gradients, BiCGSTAB and restarted GMRES, which
+stop on the true residual relative to that of `b` and report their
+iterations, residual and outcome rather than failing (D3660). BiCGSTAB
+starts again from the true residual when its residual turns orthogonal
+to its shadow, which HB/orsirr_1 with Jacobi met after 449 iterations
+(D3661), and GMRES works in place in its scratch, which kept it within
+Cortex-M0's 32 KiB at `size` (D3662). `scripts/sparse_matrices.py` fetches
+eleven matrices of the SuiteSparse collection by SHA-256 and writes them
+as test-support modules under the collection's CC BY 4.0, named in
+`LICENSE`; `runtime/sparse-collection-symmetric` solves six by conjugate
+gradients and `runtime/sparse-collection-general` five by BiCGSTAB and
+GMRES(30), each with every preconditioner where the case converges, to
+a true relative residual of 1e-8 within a tenth and two over the
+iterations recorded in compiler/tests/sparse/README.md, on every hosted
+target, and the first matrices' cases on the Cortex-M7 and Xtensa lanes
+(D3663). `runtime/sparse-poisson-cg`, `-bicgstab` and `-gmres` solve the
+five-point Laplacian of an 8 by 8 grid at f32 with each preconditioner
+on Cortex-M0 at `size` and `speed` in 4 to 13 iterations, their images
+23.8 to 26.7 KB and 14.1 to 19.8 million instructions at `size/auto`,
+`none` an image limit, as every profile is on the RV32 lanes
+(`SR-2390`) (D3664). `scripts/sparse_timing.py` records every case's
+iterations and times on one core: on HB/orsirr_1, of order 1,030,
+BiCGSTAB takes 1451 iterations and 104 ms unpreconditioned and 31 and
+9.7 ms with ILU(0). Met on the way: a struct bound by naming
+a routine's results is refused by `_ =` with L0334, whose note and the
+discard rule say a struct binding may be discarded whole. Filed:
+`SR-2503`.
+Landed in batch-8 on gate 46371853999 and boards 46371866128.
 
 ### R22.20 — Float text
 
@@ -5883,7 +5926,7 @@ batch's checks found two links to the renamed headings, in
 
 ### R22.70 — Functions of one variable
 
-Status: planned
+Status: complete
 Depends on: R22.11
 
 Roots by bisection, Brent's method and bracketed Newton; minimization by
@@ -5892,13 +5935,53 @@ quadrature by Gauss–Legendre and adaptive Gauss–Kronrod rules, over
 infinite intervals by substitution; interpolation by barycentric
 polynomials, cubic and monotone splines and tables; polynomials, their
 arithmetic and all their roots as R22.11's complex numbers; Chebyshev
-approximation.
+approximation. [Q-587](roadmap/questions/Q-587.md) asks which modules
+hold them.
 
 Leaves out: cubature in several dimensions, rational and minimax
 approximation, and symbolic differentiation.
 
 Exit evidence: each method on test problems with known answers within
 its stated tolerance on every target, its function evaluations recorded.
+
+Done: three modules hold the methods, by what each works on (D3676,
+Q-587's default): `core/calculus` a function the program computes,
+given as a function value with a context, every result counting its
+evaluations (D3677); `core/polynomial` coefficients; `core/interpolation`
+tabulated data. Nothing is ported, each routine written from the method
+its comment names and generic over `math.floating`. `calculus.root` is
+Brent's `zero`, beside `bisection` and `newton` kept within its bracket,
+each stopping at twice its tolerance and four floats and failing
+`calculus.not_bracketed`, which `core/failure` words, when the bracket
+keeps its sign (D3678); `minimum` is Brent's `localmin`, beside
+`golden_section` (D3679); `derivative` is Ridders' extrapolation (D3680);
+`gauss_legendre` gives any order's rule at f64 and `integrate` is
+QUADPACK's qag over the 15-point Kronrod rule in the caller's scratch,
+qagi's substitution for infinite intervals, saying `converged` rather
+than failing (D3681). Polynomials are slices lowest first written into
+slices of stated length (D3682), their roots the Aberth–Ehrlich
+iteration's, evaluated reversed outside the unit circle and calling no
+trigonometric routine (D3683), and Chebyshev series are fitted at the
+first kind's points (D3684). The splines and the monotone cubic are
+their slopes, which `interpolation.cubic` evaluates (D3685), beside
+barycentric interpolation and linear tables (D3686). Nine fixtures hold
+each method to its stated tolerance on test problems whose answers are
+closed forms or mpmath's to 40 digits, both widths, with every
+evaluation count pinned and recorded in `compiler/tests/calculus/`: roots
+and minima to full precision and to a tolerance, ten integrals finite,
+singular and infinite, Wilkinson's polynomial and a triple root among
+eight polynomials, and splines reproducing cubics. They are past
+Cortex-M0's 32 KiB and execute on the Cortex-M7 and both Xtensa lanes,
+and the three `library-shared-*` consumers execute on Cortex-M0 (D3687).
+On the M7 the roots fixture trapped converting an error of 2.9·10^10 floats
+to a 32-bit `usize`, the fixture's mistake, fixed in it.
+Filed: `SR-2513`, L0321's help setting "the exponent" as code, and
+`SR-2514`, a firmware conversion trap shown only as a HardFault address;
+`SR-2534` takes a background `run_logged.py --wait` ending at 270 seconds.
+Landed in batch-8 on gate 46371853999 and boards 46371866128, beside
+R22.19's `core/sparse`; its fixtures and R22.19's, 480 `build-modes`
+requests of 2.5 to 3.9 seconds, left the slowest of six shards about 24
+minutes by a paired sample against `main`.
 
 ### R22.71 — Optimization
 

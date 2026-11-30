@@ -1177,6 +1177,53 @@ injector as arguments, as providers.
   the product's own ratio (D3466). Banded and packed storage beyond
   tridiagonal, equilibration, refinement, factorization updates, the
   singular value decomposition and complex elements are not covered.
+- **Functions of one variable.** `core/calculus` finds a root in a
+  bracket by bisection, Brent's method or Newton's kept within it, failing
+  `calculus.not_bracketed` when the bracket keeps its sign (D3678); a
+  minimum in an interval by golden section or Brent's method (D3679); the
+  derivative by Ridders' extrapolation (D3680); and the integral by any
+  order of Gauss–Legendre rule, or adaptively by QUADPACK's Gauss–Kronrod
+  method over finite, half-infinite and infinite intervals in the caller's
+  scratch, saying when it did not reach its tolerance (D3681). The function
+  is a function value given a context, and every result counts the
+  evaluations it took (D3677). `core/polynomial` holds polynomials as
+  slices of coefficients with their arithmetic, derivatives and integrals
+  (D3682), every root as `core/complex`'s numbers by the Aberth–Ehrlich
+  iteration (D3683), and Chebyshev series fitted to a function, with their
+  derivatives and integrals (D3684). `core/interpolation` interpolates
+  tabulated data linearly, by the barycentric polynomial, at Chebyshev
+  points among others (D3686), and by natural, clamped and not-a-knot
+  cubic splines and the monotone cubic, all evaluated as their slopes
+  (D3685). Each routine is generic over `f32` and `f64`, and test
+  problems with known answers hold each to its stated tolerance with its
+  evaluations, the same on every target; the method fixtures are past
+  Cortex-M0's 32 KiB and run on the Cortex-M7 lane, the modules' small
+  consumers on Cortex-M0 (D3687). Cubature in several dimensions, rational
+  and minimax approximation and symbolic differentiation are not covered.
+- **Sparse matrices and iterative solvers.** `core/sparse` has
+  `sparse.matrix`, a view over the caller's `starts`, `indices` and
+  `values` generic over `f32` and `f64`, compressed by rows or by columns
+  with sorted indices, its transpose a view of the same arrays; the form
+  by columns is the one sparse direct factorizations take (D3656). A
+  matrix is built from triplets by two counting sorts, duplicates summed
+  and stored zeros kept (D3657). The products with `core/dense`'s vectors
+  and matrices and the triangular solves take its triangles and diagonals
+  (D3658). The preconditioners are Jacobi, symmetric Gauss–Seidel and the
+  zero-fill incomplete Cholesky and LU, which keep the matrix's pattern
+  and fail with `dense.singular` or `dense.not_positive_definite` (D3659).
+  Conjugate gradients, BiCGSTAB and restarted GMRES stop on the true
+  residual relative to the right-hand side's and report their iterations, residual and
+  outcome rather than failing (D3660, D3662); BiCGSTAB starts again when
+  its residual turns orthogonal to its shadow (D3661). Nothing allocates,
+  and work space is the caller's scratch (D3656). Eleven matrices of the
+  SuiteSparse collection, fetched by hash, are solved to a residual of
+  1e-8 on every hosted target, the first of them on the Cortex-M7 and
+  Xtensa emulators, each case bounded a tenth over its recorded iterations
+  (D3663); Cortex-M0 solves a Poisson problem at `f32`, a fixture per
+  solver within its 32 KiB at `size` (D3664). Sparse direct factorizations
+  and orderings, algebraic multigrid, eigensolvers, block and hierarchical
+  formats, incomplete factorizations with fill, sparse–sparse products and
+  complex elements are not covered.
 - **Small vectors, rotations and transforms.** `core/geometry` has
   vectors and matrices of two, three and four elements as plain structs
   over `f32` and `f64`, each routine named for its size, `add3`,

@@ -19,10 +19,11 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
 MODULES = tuple('core/'+name for name in
-                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'cmp', 'complex', 'dense', 'diag', 'encoding', 'failure', 'fault',
+                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'calculus', 'cmp', 'complex', 'dense', 'diag', 'encoding', 'failure', 'fault',
                  'fibre', 'fractional', 'geometry',
-                 'io', 'iter', 'line', 'locale', 'map', 'math', 'mem', 'net', 'panic', 'pool', 'random',
-                 'regex', 'region', 'sort', 'special', 'spill', 'text', 'time', 'tree', 'unicode',
+                 'interpolation', 'io', 'iter', 'line', 'locale', 'map', 'math', 'mem', 'net', 'panic',
+                 'polynomial', 'pool', 'random',
+                 'regex', 'region', 'sort', 'sparse', 'special', 'spill', 'text', 'time', 'tree', 'unicode',
                  'vec', 'zone')) + ('platform/cortex_m',)
 #  A core module whose smallest consumer is past the reference profile's
 #  32 KiB of flash: its library-shared fixture runs on the M7 corpus lane

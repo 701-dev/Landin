@@ -1,0 +1,442 @@
+--  Interpolation in one variable over f32 and f64: a function known at
+--  nodes `x`, strictly ascending, by its values `y` there, evaluated
+--  between them.  The barycentric form of the interpolating polynomial;
+--  cubic splines, natural, clamped and not-a-knot, and the monotone cubic
+--  that keeps the data's shape; and tables, piecewise linear over any
+--  nodes or over evenly spaced ones.  Both cubic forms are stored as the
+--  slope at each node, so one routine, `interpolation.cubic`, evaluates
+--  either.  Every routine is generic over `math.floating`, which f32 and
+--  f64 meet, and is written once; nothing allocates.  Slices whose
+--  lengths disagree, too few nodes, or nodes that do not ascend where a
+--  routine reads them all, are mistakes in the calling program, and stop
+--  it, reported at the call.
+--
+--  Nothing here is ported: each routine is written from the published
+--  method its comment names.  The `interpolation-*` runtime fixtures hold
+--  each on test problems with known answers to its stated tolerance on
+--  every target, as compiler/tests/calculus/README.md describes.
+import core/math
+
+--  Where a call was written, the struct a `caller` parameter takes
+--  ([1560]): a mistaken call stops the program and is reported there.
+site: type = struct
+    file_id: u32
+    line: u32
+    column: u32
+end site
+
+--  Stop the program at the caller's call when `holds` is false.
+require: (holds: bool, caller where: site) -> none =
+    if not holds then
+        compiler.unreachable(where)
+    end if
+end require
+
+--  Whether `x` ascends strictly.
+ascending: (item: type is math.floating, x: []item) -> (yes: bool) =
+    yes = true
+    for i in usize(1)..<lenof x do
+        if not (x[i - 1] < x[i]) then
+            yes = false
+        end if
+    end for
+end ascending
+
+--- The index `i` of the interval [x[i], x[i + 1]] that holds `t`, by
+--- bisection over ascending `x`: 0 below `x[1]` and `lenof x - 2` from
+--- `x[lenof x - 2]` up, so a point outside the nodes takes the interval
+--- at its end.  Stops the program when `x` holds fewer than two nodes.
+public locate: (item: type is math.floating, x: []item, t: item,
+                caller where: site) -> (index: usize) =
+    n := lenof x
+    require(n >= 2, where: where)
+    mut low: usize = 0
+    mut high: usize = n - 1
+    while high - low > 1 do
+        middle := low + (high - low) / 2
+        if t < x[middle] then
+            high = middle
+        else
+            low = middle
+        end if
+    end while
+    index = low
+end locate
+
+--- The piecewise linear interpolant of `y` at nodes `x` at `t`, the
+--- table's line through the two nodes about it, and past either end the
+--- line through the last two: exact at the nodes and for data on a line,
+--- each value two roundings from the line's.  Stops the program when the
+--- lengths differ or there are fewer than two nodes.
+public linear: (item: type is math.floating, x: []item, y: []item, t: item,
+                caller where: site) -> (value: item) =
+    require(lenof y == lenof x, where: where)
+    i := locate(x, t, where: where)
+    share := (t - x[i]) / (x[i + 1] - x[i])
+    value = y[i] + share * (y[i + 1] - y[i])
+end linear
+
+--- The piecewise linear interpolant of a table of evenly spaced values,
+--- `y[i]` at `first + i·step`, at `t`, the interval found by division
+--- rather than search, and past either end the line through the last two.
+--- `step` must be positive.  Stops the program when there are fewer than
+--- two values or `step` is not positive.
+public linear_even: (item: type is math.floating, y: []item, first: item, step: item,
+                     t: item, caller where: site) -> (value: item) =
+    n := lenof y
+    require(n >= 2 and step > item(0), where: where)
+    place := (t - first) / step
+    mut i: usize = 0
+    if place >= item(n - 1) then
+        i = n - 2
+    elsif place > item(0) then
+        i = usize(math.to_f64(item: item, x: math.floor(place)))
+        if i > n - 2 then
+            i = n - 2
+        end if
+    end if
+    share := place - item(i)
+    value = y[i] + share * (y[i + 1] - y[i])
+end linear_even
+
+--- The barycentric weights of nodes `x` into `into`, as long: w_j = 1 /
+--- Π_(k≠j) (x_j - x_k), each difference scaled by 4 over the nodes'
+--- span, which leaves the interpolant unchanged and keeps the products
+--- from overflowing or underflowing for a few hundred nodes spread as
+--- Chebyshev points are; evenly spaced nodes, whose end products grow as
+--- (4/e)^n, overflow at f32 from about 200, and their interpolant is no
+--- use long before that.  n² products.
+--- Stops the program when the lengths differ, `x` is empty or two nodes
+--- are equal.  Berrut and Trefethen, "Barycentric Lagrange
+--- interpolation", SIAM Review 46, 2004.
+public barycentric_weights: (item: type is math.floating, into: []mut item, x: []item,
+                             caller where: site) -> none =
+    n := lenof x
+    require(n > 0 and lenof into == n, where: where)
+    mut least := x[0]
+    mut most := x[0]
+    for i in usize(1)..<n do
+        least = math.min(least, x[i])
+        most = math.max(most, x[i])
+    end for
+    span := most - least
+    capacity := if span > item(0) then item(4) / span else item(1) end if
+    for j in usize(0)..<n do
+        mut product := item(1)
+        for k in usize(0)..<n do
+            if k <> j then
+                difference := (x[j] - x[k]) * capacity
+                require(difference <> item(0), where: where)
+                product = product * difference
+            end if
+        end for
+        into[j] = item(1) / product
+    end for
+end barycentric_weights
+
+--- The `lenof into` Chebyshev points of the second kind on [`lower`,
+--- `upper`], ascending, its ends included, into `into`, and their
+--- barycentric weights into `weights`, known in closed form: alternating
+--- in sign, halved at the ends.  The polynomial that interpolates a
+--- function at these points is within a factor of 2 + (2/π) log n of the
+--- best, where at evenly spaced points it can grow without bound.  Stops
+--- the program when the lengths differ or are below two.
+public chebyshev_points: (item: type is math.floating, into: []mut item,
+                          weights: []mut item, lower: item, upper: item,
+                          caller where: site) -> none =
+    n := lenof into
+    require(n >= 2 and lenof weights == n, where: where)
+    centre := (lower + upper) / item(2)
+    radius := (upper - lower) / item(2)
+    pi := math.from_f64(item: item, x: math.pi)
+    last := n - 1
+    for j in usize(0)..<n do
+        --  cos(π (n - 1 - j) / (n - 1)) ascends with j; its middle is 0.
+        if 2 * j == last then
+            into[j] = centre
+        else
+            into[j] = centre - radius * math.cos(pi * item(j) / item(last))
+        end if
+        sign := if j % 2 == 0 then item(1) else item(-1) end if
+        weights[j] = if j == 0 or j == last then sign / item(2) else sign end if
+    end for
+    into[0] = lower
+    into[last] = upper
+end chebyshev_points
+
+--- The polynomial interpolating `y` at nodes `x`, weights `weights` from
+--- `barycentric_weights` or `chebyshev_points`, at `t`, by the second
+--- barycentric formula: `y[j]` itself at a node, and elsewhere
+--- Σ w_j y_j / (t - x_j) over Σ w_j / (t - x_j), which is numerically
+--- stable for nodes such as Chebyshev points, its error a modest multiple
+--- of the data's.  The nodes need not ascend.  n divisions.  Stops the
+--- program when the lengths differ or are zero.
+public barycentric: (item: type is math.floating, x: []item, y: []item,
+                     weights: []item, t: item, caller where: site)
+                    -> (value: item) =
+    n := lenof x
+    require(n > 0 and lenof y == n and lenof weights == n, where: where)
+    mut above := item(0)
+    mut below := item(0)
+    mut exact := false
+    mut hit := item(0)
+    for j in usize(0)..<n do
+        if not exact then
+            difference := t - x[j]
+            if difference == item(0) then
+                exact = true
+                hit = y[j]
+            else
+                term := weights[j] / difference
+                above = above + term * y[j]
+                below = below + term
+            end if
+        end if
+    end for
+    value = if exact then hit else above / below end if
+end barycentric
+
+--- The piecewise cubic with values `y` and slopes `slopes` at nodes `x`,
+--- the cubic Hermite interpolant, at `t`; past either end the cubic of the
+--- end interval continued.  `slopes` comes from one of the spline
+--- routines or `monotone`.  Stops the program when the lengths differ or
+--- there are fewer than two nodes.
+public cubic: (item: type is math.floating, x: []item, y: []item, slopes: []item,
+               t: item, caller where: site) -> (value: item) =
+    require(lenof y == lenof x and lenof slopes == lenof x, where: where)
+    i := locate(x, t, where: where)
+    h := x[i + 1] - x[i]
+    s := (t - x[i]) / h
+    secant := (y[i + 1] - y[i]) / h
+    --  y_i + s h (d_i + s (3δ - 2d_i - d_(i+1)) + s² (d_i + d_(i+1) - 2δ)).
+    c2 := item(3) * secant - item(2) * slopes[i] - slopes[i + 1]
+    c3 := slopes[i] + slopes[i + 1] - item(2) * secant
+    value = y[i] + s * h * (slopes[i] + s * (c2 + s * c3))
+end cubic
+
+--  The secant slope of interval `i`.
+secant_of: (item: type is math.floating, x: []item, y: []item, i: usize) -> (slope: item) =
+    slope = (y[i + 1] - y[i]) / (x[i + 1] - x[i])
+end secant_of
+
+--  Check a spline's operands: at least two ascending nodes, the lengths
+--  agreeing, and scratch as long.
+check_spline: (item: type is math.floating, into: []item, x: []item, y: []item,
+               scratch: []item, caller where: site) -> none =
+    n := lenof x
+    require(n >= 2 and lenof y == n and lenof into == n and lenof scratch == n,
+            where: where)
+    require(ascending(x), where: where)
+end check_spline
+
+--  Solve the tridiagonal system for a spline's slopes in place, by
+--  elimination without pivoting, which its diagonal dominance allows:
+--  row i is lower[i]·d_(i-1) + diagonal[i]·d_i + upper[i]·d_(i+1) =
+--  right[i].  `into` holds `right` on entry and the slopes on return;
+--  `scratch` the eliminated upper diagonal.  The rows are given by
+--  `row`, which `kind` selects.
+solve_slopes: (item: type is math.floating, into: []mut item, x: []item, y: []item,
+               scratch: []mut item, kind: spline_kind, start: item, finish: item)
+              -> none =
+    n := lenof x
+    mut previous_upper := item(0)
+    for i in usize(0)..<n do
+        (lower: a, diagonal: b, upper: c, right: r) := spline_row(x, y, i, kind, start, finish)
+        mut pivot := b
+        mut value := r
+        if i > 0 then
+            pivot = b - a * previous_upper
+            value = r - a * into[i - 1]
+        end if
+        previous_upper = c / pivot
+        scratch[i] = previous_upper
+        into[i] = value / pivot
+    end for
+    mut i := n - 1
+    while i > 0 do
+        dec i
+        into[i] = into[i] - scratch[i] * into[i + 1]
+    end while
+end solve_slopes
+
+--  Which ends a spline has.
+spline_kind: type = natural_ends | clamped_ends | not_a_knot_ends
+natural_ends: atom
+clamped_ends: atom
+not_a_knot_ends: atom
+
+--  Row `i` of the slopes' system: interior rows from the continuity of
+--  the second derivative, h_i d_(i-1) + 2(h_(i-1) + h_i) d_i + h_(i-1)
+--  d_(i+1) = 3(h_i δ_(i-1) + h_(i-1) δ_i), and the two end rows as the
+--  kind says.
+spline_row: (item: type is math.floating, x: []item, y: []item, i: usize,
+             kind: spline_kind, start: item, finish: item)
+            -> (lower: item, diagonal: item, upper: item, right: item) =
+    n := lenof x
+    zero: item = item(0)
+    two: item = item(2)
+    three: item = item(3)
+    lower = zero
+    upper = zero
+    if i == 0 then
+        h0 := x[1] - x[0]
+        d0 := secant_of(x, y, 0)
+        match kind
+            natural_ends: begin
+                diagonal = two
+                upper = item(1)
+                right = three * d0
+            end
+            clamped_ends: begin
+                diagonal = item(1)
+                right = start
+            end
+            not_a_knot_ends: begin
+                h1 := x[2] - x[1]
+                d1 := secant_of(x, y, 1)
+                diagonal = h1
+                upper = h0 + h1
+                right = ((h0 + two * (h0 + h1)) * h1 * d0 + h0 * h0 * d1) / (h0 + h1)
+            end
+        end match
+    elsif i == n - 1 then
+        hl := x[n - 1] - x[n - 2]
+        dl := secant_of(x, y, n - 2)
+        match kind
+            natural_ends: begin
+                lower = item(1)
+                diagonal = two
+                right = three * dl
+            end
+            clamped_ends: begin
+                diagonal = item(1)
+                right = finish
+            end
+            not_a_knot_ends: begin
+                hk := x[n - 2] - x[n - 3]
+                dk := secant_of(x, y, n - 3)
+                lower = hk + hl
+                diagonal = hk
+                right = ((hl + two * (hk + hl)) * hk * dl + hl * hl * dk) / (hk + hl)
+            end
+        end match
+    else
+        hb := x[i] - x[i - 1]
+        ha := x[i + 1] - x[i]
+        lower = ha
+        diagonal = two * (hb + ha)
+        upper = hb
+        right = three * (ha * secant_of(x, y, i - 1) + hb * secant_of(x, y, i))
+    end if
+end spline_row
+
+--- The slopes at nodes `x` of the natural cubic spline through `y`, into
+--- `into`, for `interpolation.cubic`: twice continuously differentiable,
+--- its second derivative zero at both ends.  Its error for a smooth
+--- function is of order h² near the ends, where the true second
+--- derivative is seldom zero, and h⁴ away from them.  A tridiagonal solve
+--- over `scratch`, as long as the nodes.  Stops the program when the
+--- lengths differ, there are fewer than two nodes, or they do not ascend.
+--- de Boor, A Practical Guide to Splines, 1978, chapter IV.
+public natural_spline: (item: type is math.floating, into: []mut item, x: []item,
+                        y: []item, scratch: []mut item, caller where: site) -> none =
+    check_spline(into, x, y, scratch, where: where)
+    solve_slopes(into, x, y, scratch, natural_ends, item(0), item(0))
+end natural_spline
+
+--- The slopes of the clamped cubic spline through `y`, its slopes at the
+--- ends `start` and `finish`, into `into`: with the true end slopes,
+--- within O(h⁴) of a smooth function throughout.  As `natural_spline`
+--- otherwise.
+public clamped_spline: (item: type is math.floating, into: []mut item, x: []item,
+                        y: []item, start: item, finish: item, scratch: []mut item,
+                        caller where: site) -> none =
+    check_spline(into, x, y, scratch, where: where)
+    solve_slopes(into, x, y, scratch, clamped_ends, start, finish)
+end clamped_spline
+
+--- The slopes of the not-a-knot cubic spline through `y` into `into`:
+--- its third derivative continuous across the second and the next to
+--- last node, so that it needs no end condition and is within O(h⁴) of a
+--- smooth function throughout, a cubic through four or more points of
+--- one reproduced exactly.  Through three nodes it is the parabola
+--- through them, and through two the line.  As `natural_spline`
+--- otherwise.
+public not_a_knot_spline: (item: type is math.floating, into: []mut item, x: []item,
+                           y: []item, scratch: []mut item, caller where: site) -> none =
+    check_spline(into, x, y, scratch, where: where)
+    n := lenof x
+    if n == 2 then
+        d := secant_of(x, y, 0)
+        into[0] = d
+        into[1] = d
+    elsif n == 3 then
+        --  The parabola's slopes from its divided differences.
+        d0 := secant_of(x, y, 0)
+        d1 := secant_of(x, y, 1)
+        curve := (d1 - d0) / (x[2] - x[0])
+        into[0] = d0 - curve * (x[1] - x[0])
+        into[1] = d0 + curve * (x[1] - x[0])
+        into[2] = d1 + curve * (x[2] - x[1])
+    else
+        solve_slopes(into, x, y, scratch, not_a_knot_ends, item(0), item(0))
+    end if
+end not_a_knot_spline
+
+--- The slopes at nodes `x` of the monotone piecewise cubic through `y`
+--- into `into`: where the data rise, fall or are flat over an interval
+--- the cubic does too, so it never overshoots, at the cost of a
+--- continuous second derivative.  An interior slope is zero where the
+--- secants on either side differ in sign or one is zero, and their
+--- weighted harmonic mean otherwise; an end slope is the three-point
+--- estimate, set to zero where its sign is not the end secant's and to
+--- three times that secant where the secants change sign and it exceeds
+--- that.  Within O(h³) of a smooth monotone function.  Stops the program
+--- when the lengths differ, there are fewer than two nodes, or they do not
+--- ascend.  Fritsch and Butland, "A method for constructing local
+--- monotone piecewise cubic interpolants", SIAM J. Sci. Stat. Comput. 5,
+--- 1984, with Moler's end slopes (Numerical Computing with MATLAB, 2004).
+public monotone: (item: type is math.floating, into: []mut item, x: []item, y: []item,
+                  caller where: site) -> none =
+    n := lenof x
+    require(n >= 2 and lenof y == n and lenof into == n, where: where)
+    require(ascending(x), where: where)
+    zero: item = item(0)
+    if n == 2 then
+        d := secant_of(x, y, 0)
+        into[0] = d
+        into[1] = d
+    else
+        for i in usize(1)..<n - 1 do
+            before := secant_of(x, y, i - 1)
+            after := secant_of(x, y, i)
+            if before == zero or after == zero or (before > zero) <> (after > zero) then
+                into[i] = zero
+            else
+                hb := x[i] - x[i - 1]
+                ha := x[i + 1] - x[i]
+                w1 := item(2) * ha + hb
+                w2 := ha + item(2) * hb
+                into[i] = (w1 + w2) / (w1 / before + w2 / after)
+            end if
+        end for
+        into[0] = end_slope(x[1] - x[0], x[2] - x[1], secant_of(x, y, 0),
+                            secant_of(x, y, 1))
+        into[n - 1] = end_slope(x[n - 1] - x[n - 2], x[n - 2] - x[n - 3],
+                                secant_of(x, y, n - 2), secant_of(x, y, n - 3))
+    end if
+end monotone
+
+--  The shape-preserving slope at an end: `h0` and `d0` the end interval's
+--  width and secant, `h1` and `d1` its neighbour's.
+end_slope: (item: type is math.floating, h0: item, h1: item, d0: item, d1: item)
+           -> (slope: item) =
+    zero: item = item(0)
+    mut d := ((item(2) * h0 + h1) * d0 - h0 * d1) / (h0 + h1)
+    if d == zero or d0 == zero or (d > zero) <> (d0 > zero) then
+        d = zero
+    elsif (d0 > zero) <> (d1 > zero) and math.abs(d) > math.abs(item(3) * d0) then
+        d = item(3) * d0
+    end if
+    slope = d
+end end_slope

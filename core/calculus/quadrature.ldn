@@ -1,0 +1,325 @@
+--  Integrals of a function of one variable: Gauss–Legendre rules of any
+--  order, and the adaptive Gauss–Kronrod integral over finite and
+--  infinite intervals.
+import core/math
+
+--- An integral and what it cost: `value`, the estimate, `error`, the
+--- routine's bound on its error, `evaluations`, how many times the
+--- function was called, and `converged`, whether `error` met the
+--- tolerance asked within the work space given.
+public integral: type (item: type is math.floating) = struct
+    value: item
+    error: item
+    evaluations: usize
+    converged: bool
+end integral
+
+--- Fill `nodes` and `weights`, of one length `n`, with the `n`-point
+--- Gauss–Legendre rule on [-1, 1]: the nodes ascending, the zeros of the
+--- Legendre polynomial P_n, and the weights that integrate every
+--- polynomial of degree below 2n exactly.  Computed at f64 for both
+--- widths by Newton's method on P_n's recurrence from Tricomi's
+--- estimates, each node within a few floats of the exact one at f64 for
+--- `n` up to 200 and rounded once at f32; the rule is symmetric exactly,
+--- with a zero node for an odd `n`.  Stops the program when the lengths
+--- differ.  `calculus.gauss` applies the rule.
+public gauss_legendre: (item: type is math.floating, nodes: []mut item,
+                        weights: []mut item, caller where: site) -> none =
+    n := lenof nodes
+    require(lenof weights == n, where: where)
+    half := n / 2
+    for i in 0..<half do
+        (node: x, weight: w) := legendre_node(n, i)
+        nodes[i] = math.from_f64(item: item, x: -x)
+        nodes[n - 1 - i] = math.from_f64(item: item, x: x)
+        weights[i] = math.from_f64(item: item, x: w)
+        weights[n - 1 - i] = math.from_f64(item: item, x: w)
+    end for
+    if n % 2 == 1 then
+        (node: middle, weight: w) := legendre_node(n, half)
+        nodes[half] = item(0)
+        weights[half] = math.from_f64(item: item, x: w)
+    end if
+end gauss_legendre
+
+--  The `i`th largest zero of P_n, from 0, and its weight, at f64.
+legendre_node: (n: usize, i: usize) -> (node: f64, weight: f64) =
+    order := f64(n)
+    mut x := math.cos(math.pi * (f64(i) + 0.75) / (order + 0.5))
+    mut slope: f64 = 0.0
+    mut done := false
+    mut rounds: u32 = 0
+    while not done do
+        (value: p, slope: s) := legendre(n, x)
+        step := p / s
+        x = x - step
+        slope = s
+        inc rounds
+        if math.abs(step) <= 0x1.0p-50 * math.abs(x) or rounds >= 100 then
+            (value: last, slope: last_slope) := legendre(n, x)
+            slope = last_slope
+            done = true
+        end if
+    end while
+    node = x
+    weight = 2.0 / ((1.0 - x * x) * slope * slope)
+end legendre_node
+
+--  P_n(x) and its derivative by the three-term recurrence.
+legendre: (n: usize, x: f64) -> (value: f64, slope: f64) =
+    mut p0: f64 = 1.0
+    mut p1 := x
+    if n == 0 then
+        p1 = 1.0
+    end if
+    for k in 2..<n + 1 do
+        degree := f64(k)
+        p2 := ((2.0 * degree - 1.0) * x * p1 - (degree - 1.0) * p0) / degree
+        p0 = p1
+        p1 = p2
+    end for
+    value = p1
+    slope = f64(n) * (x * p1 - p0) / (x * x - 1.0)
+end legendre
+
+--- The integral of `f` over [`lower`, `upper`] by the rule `nodes` and
+--- `weights` give on [-1, 1], such as `calculus.gauss_legendre`'s:
+--- exact for every polynomial of degree below twice the rule's length,
+--- and for a smooth `f` converging fast with it.  One evaluation a node.
+--- Stops the program when the lengths differ.
+public gauss: (item: type is math.floating, context: type,
+               f: (by: context, x: item) -> (value: item), by: context,
+               lower: item, upper: item, nodes: []item, weights: []item,
+               caller where: site)
+              -> (value: item) =
+    require(lenof weights == lenof nodes, where: where)
+    centre := (lower + upper) / item(2)
+    radius := (upper - lower) / item(2)
+    mut sum := item(0)
+    for i in 0..<lenof nodes do
+        sum = sum + weights[i] * f(by, centre + radius * nodes[i])
+    end for
+    value = sum * radius
+end gauss
+
+--  The 15-point Kronrod rule and the 7-point Gauss rule it extends, on
+--  [-1, 1], their nodes descending to the centre: QUADPACK's qk15
+--  constants, checked against higher precision to integrate polynomials
+--  of degree 22 and 13 exactly.
+kronrod_nodes: [8]f64 = [0x1.fba009d4d09b1p-1, 0x1.e5f178e7c6229p-1,
+                         0x1.bacf827b9bb3ep-1, 0x1.7ba9f9be3a1d6p-1,
+                         0x1.2c13a049dfa24p-1, 0x1.9f95df119fd62p-2,
+                         0x1.a98b2892e0c77p-3, 0.0]
+kronrod_weights: [8]f64 = [0x1.77c5b67d57470p-6, 0x1.026cdaa7b61c4p-4,
+                           0x1.ad384a34814c6p-4, 0x1.200ed0f46e8c1p-3,
+                           0x1.5a1f266e47d5cp-3, 0x1.85d6861c80eb1p-3,
+                           0x1.a2adbcbec9cd8p-3, 0x1.ad04f9087090fp-3]
+gauss_weights: [4]f64 = [0x1.092f69f826d57p-3, 0x1.1e6b1713d8644p-2,
+                         0x1.86fe74ee32b3dp-2, 0x1.abfd7e03c2fa6p-2]
+
+--  How an interval of the integrand is reached: the function itself over
+--  a finite interval, or over t in (0, 1] a substitution x = start ±
+--  (1 - t)/t for a half-infinite one, or both signs for the whole line.
+reach_kind: type = finite | above | below | everywhere
+finite: atom
+above: atom
+below: atom
+everywhere: atom
+
+--  The integrand at `t` in the interval's own variable, and how many
+--  evaluations it took.
+sample: (item: type is math.floating, context: type,
+         f: (by: context, x: item) -> (value: item), by: context,
+         kind: reach_kind, start: item, t: item) -> (value: item, count: usize) =
+    one: item = item(1)
+    u := (one - t) / t
+    mut total := item(0)
+    mut n: usize = 1
+    match kind
+        finite: total = f(by, t)
+        above: total = f(by, start + u) / (t * t)
+        below: total = f(by, start - u) / (t * t)
+        everywhere: begin
+            total = (f(by, u) + f(by, -u)) / (t * t)
+            n = 2
+        end
+    end match
+    value = total
+    count = n
+end sample
+
+--  One interval's Gauss–Kronrod estimate, its error by QUADPACK's qk15
+--  heuristic, and its evaluations.
+kronrod: (item: type is math.floating, context: type,
+          f: (by: context, x: item) -> (value: item), by: context,
+          kind: reach_kind, start: item, a: item, b: item)
+         -> (value: item, error: item, count: usize) =
+    zero: item = item(0)
+    half: item = item(1) / item(2)
+    centre := half * (a + b)
+    radius := half * (b - a)
+    mut lefts: [7]item = zeroed
+    mut rights: [7]item = zeroed
+    (value: fc, count: first) := sample(f, by, kind, start, centre)
+    mut count_all := first
+    mut gauss_sum := fc * math.from_f64(item: item, x: gauss_weights[3])
+    mut sum := fc * math.from_f64(item: item, x: kronrod_weights[7])
+    mut magnitude := math.abs(sum)
+    for j in usize(0)..<7 do
+        offset := radius * math.from_f64(item: item, x: kronrod_nodes[j])
+        (value: left, count: n1) := sample(f, by, kind, start, centre - offset)
+        (value: right, count: n2) := sample(f, by, kind, start, centre + offset)
+        count_all += n1 + n2
+        lefts[j] = left
+        rights[j] = right
+        pair := left + right
+        weight := math.from_f64(item: item, x: kronrod_weights[j])
+        sum = sum + weight * pair
+        magnitude = magnitude + weight * (math.abs(left) + math.abs(right))
+        if j % 2 == 1 then
+            gauss_sum = gauss_sum + math.from_f64(item: item, x: gauss_weights[j / 2]) * pair
+        end if
+    end for
+    mean := half * sum
+    mut spread := math.from_f64(item: item, x: kronrod_weights[7]) * math.abs(fc - mean)
+    for j in usize(0)..<7 do
+        spread = spread + math.from_f64(item: item, x: kronrod_weights[j])
+                          * (math.abs(lefts[j] - mean) + math.abs(rights[j] - mean))
+    end for
+    width := math.abs(radius)
+    value = sum * radius
+    magnitude = magnitude * width
+    spread = spread * width
+    error = math.abs((sum - gauss_sum) * radius)
+    if spread <> zero and error <> zero then
+        ratio := item(200) * error / spread
+        scaled := if ratio < item(1) then ratio * math.sqrt(ratio) else item(1) end if
+        error = spread * scaled
+    end if
+    least := item(50) * math.epsilon(item: item)
+    if magnitude > math.least_normal(item: item) / least then
+        error = math.max(least * magnitude, error)
+    end if
+    count = count_all
+end kronrod
+
+--- How many elements of scratch `calculus.integrate` needs to divide its
+--- interval into `intervals` parts: four an interval.
+public integrate_scratch: (intervals: usize) -> (length: usize) =
+    length = 4 * intervals
+end integrate_scratch
+
+--- The integral of `f` over [`lower`, `upper`], either or both of which
+--- may be infinite, by adaptive Gauss–Kronrod quadrature: the 15-point
+--- Kronrod rule on each interval, its error estimated against the 7-point
+--- Gauss rule within it as QUADPACK's qag does, and the interval of
+--- largest error halved until the errors sum to at most `absolute` or
+--- `relative` times the integral, whichever is larger.  A half-infinite
+--- interval is integrated over t in (0, 1] by x = `lower` + (1 - t)/t, or
+--- `upper` - (1 - t)/t, and the whole line as both, as QUADPACK's qagi
+--- does, so `f` must fall faster than 1/x to have an integral there.
+--- `scratch` holds the intervals, four elements each,
+--- `calculus.integrate_scratch` long for as many; when it is full, or an
+--- interval cannot be halved further, the estimate is returned with
+--- `converged` false.  An interval's error is never estimated below 50ε
+--- times the integral of |f| over it, so a relative tolerance below about
+--- 50ε, 10^-14 at f64 and 6·10^-6 at f32, is not met.  15 evaluations for
+--- the first interval and 30 for each halving, so `evaluations` is
+--- 15 (2k - 1) for k intervals, and twice that on the whole line.  An
+--- integral with `lower` above `upper` is the negated one the other way,
+--- and over an interval of no width it is 0 without evaluating `f`.  The
+--- error bound is an estimate, not a guarantee: it holds for a function
+--- smooth on the scale of the intervals.  A singularity at an end converges
+--- only by halving towards it, with no extrapolation, so a strong one,
+--- such as x^-0.9 at 0, can fill `scratch` before a tight tolerance is
+--- met.  Stops the program when `scratch` holds fewer than four elements,
+--- when a finite interval's width is not finite, or when a tolerance is
+--- negative or NaN.
+--- Piessens, de Doncker-Kapenga, Überhuber and Kahaner, QUADPACK, 1983;
+--- the Kronrod constants are its qk15's.
+public integrate: (item: type is math.floating, context: type,
+                   f: (by: context, x: item) -> (value: item), by: context,
+                   lower: item, upper: item, absolute: item, relative: item,
+                   scratch: []mut item, caller where: site)
+                  -> (result: integral(item)) =
+    require(lenof scratch >= 4, where: where)
+    zero: item = item(0)
+    one: item = item(1)
+    require(absolute >= zero and relative >= zero, where: where)
+    require(math.is_infinite(lower) or math.is_infinite(upper)
+            or math.is_finite(upper - lower), where: where)
+    if lower == upper then
+        result = (value: zero, error: zero, evaluations: 0, converged: true)
+        return
+    end if
+    mut kind: reach_kind = finite
+    mut start := zero
+    mut a := lower
+    mut b := upper
+    mut sign := one
+    if lower > upper then
+        a = upper
+        b = lower
+        sign = -one
+    end if
+    if math.is_infinite(a) and math.is_infinite(b) then
+        kind = everywhere
+    elsif math.is_infinite(b) then
+        kind = above
+        start = a
+    elsif math.is_infinite(a) then
+        kind = below
+        start = b
+    end if
+    if kind <> finite then
+        a = zero
+        b = one
+    end if
+    capacity := lenof scratch / 4
+    (value: first, error: first_error, count: first_count) := kronrod(f, by, kind, start, a, b)
+    scratch[0] = a
+    scratch[1] = b
+    scratch[2] = first
+    scratch[3] = first_error
+    mut used: usize = 1
+    mut count := first_count
+    mut total := first
+    mut total_error := first_error
+    mut stuck := false
+    while not stuck and total_error > math.max(absolute, relative * math.abs(total))
+      and used < capacity do
+        mut worst: usize = 0
+        for i in 1..<used do
+            if scratch[4 * i + 3] > scratch[4 * worst + 3] then
+                worst = i
+            end if
+        end for
+        left := scratch[4 * worst]
+        right := scratch[4 * worst + 1]
+        middle := left + (right - left) / item(2)
+        if middle <= left or middle >= right then
+            stuck = true
+        else
+            (value: v1, error: e1, count: n1) := kronrod(f, by, kind, start, left, middle)
+            (value: v2, error: e2, count: n2) := kronrod(f, by, kind, start, middle, right)
+            count += n1 + n2
+            scratch[4 * worst + 1] = middle
+            scratch[4 * worst + 2] = v1
+            scratch[4 * worst + 3] = e1
+            scratch[4 * used] = middle
+            scratch[4 * used + 1] = right
+            scratch[4 * used + 2] = v2
+            scratch[4 * used + 3] = e2
+            inc used
+            total = zero
+            total_error = zero
+            for i in 0..<used do
+                total = total + scratch[4 * i + 2]
+                total_error = total_error + scratch[4 * i + 3]
+            end for
+        end if
+    end while
+    converged := total_error <= math.max(absolute, relative * math.abs(total))
+    result = (value: sign * total, error: total_error, evaluations: count,
+              converged: converged)
+end integrate

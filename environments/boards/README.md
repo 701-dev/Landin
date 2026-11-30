@@ -10,15 +10,15 @@ an image onto a board of your own, the ELF on a Cortex-M or RP2350 board
 and `OUT.bin` at the description's flash offset on an ESP chip, see
 [the firmware guide](../../docs/targets.md#loading-an-image-onto-your-own-board).
 
-The rig has names of its own. epycmicro is the maintainer's x86-64 Linux
-build host. rigpi is the Raspberry Pi the boards hang off. The cascade is
+The rig has names of its own. The build host is the maintainer's x86-64
+Linux machine. rigpi is the Raspberry Pi the boards hang off. The cascade is
 its chain of USB hubs, whose ports `uhubctl` switches to power a board on
 and off. The Arty is a Digilent Arty A7 FPGA board on a Pi port outside the
 cascade, running probehive, the gateware that makes it a six-slot CMSIS-DAP
 probe over Ethernet with a UART and a reset line for each slot. `D973`
 names a decision recorded in `spec.md`; `refine explain D973` prints it.
 
-Build on epycmicro in Landin's pinned environment. The board tools and
+Build on the build host in Landin's pinned environment. The board tools and
 their physical checks run on rigpi, by hand through `run.py` or in the gate
 through [`gate.py`](#the-board-gate-on-the-rig). A RAM run enters an image
 loaded into SRAM through the debugger, so it establishes nothing about
@@ -71,7 +71,7 @@ the fixed image a boot check restores.
 ## Prepare the Pi once
 
 The rig is reached with
-`ssh -i ~/.ssh/epycmicro-2026-09-17 -o IdentitiesOnly=yes jan@10.42.0.60`.
+`ssh -i ~/.ssh/landin-rig -o IdentitiesOnly=yes jan@10.42.0.60`.
 `IdentitiesOnly=yes` makes ssh offer that key alone: with several keys in
 an agent it offers those first, and the Pi ends the login with "too many
 authentication failures" before it reaches the named one. `run.py` and
@@ -89,15 +89,15 @@ The pinned probe-rs source is JanHaan/probe-rs revision
 `6f9946fe748edd0e55604dc42bc0f7ea3e7485da`, branch `rig/2026-11-03`.
 The Pi reports `v0.32.0-344-g6f9946fe`. The helper uses the same source and
 vendor hashes in [package.nix](ram-run/package.nix). Build the helper on
-epycmicro, import its closure on the Pi, and root it there in a profile:
+the build host, import its closure on the Pi, and root it there in a profile:
 
 ```sh
 nix build .#board-ram-run-rigpi --out-link /tmp/landin-ram-run
 helper=$(readlink -f /tmp/landin-ram-run)
 nix-store --export $(nix-store -qR "$helper") > /tmp/landin-ram-run.closure
-ssh -i ~/.ssh/epycmicro-2026-09-17 -o IdentitiesOnly=yes jan@10.42.0.60 \
+ssh -i ~/.ssh/landin-rig -o IdentitiesOnly=yes jan@10.42.0.60 \
     'sudo nix-store --import' < /tmp/landin-ram-run.closure
-ssh -i ~/.ssh/epycmicro-2026-09-17 -o IdentitiesOnly=yes jan@10.42.0.60 \
+ssh -i ~/.ssh/landin-rig -o IdentitiesOnly=yes jan@10.42.0.60 \
     "sudo nix-env -p /nix/var/nix/profiles/landin-ram-run --set $helper &&
      install -d -m 2770 /var/lib/landin-rig/bin &&
      ln -sfn /nix/var/nix/profiles/landin-ram-run/bin/landin-ram-run \
@@ -184,7 +184,7 @@ explicit rig operation; a run never switches the Arty's power.
 
 ## Run a prepared candidate
 
-From the Landin checkout on epycmicro:
+From the Landin checkout on the build host:
 
 ```sh
 python3 environments/boards/run.py --board=rp2040 \
@@ -573,7 +573,7 @@ python3 environments/boards/timing.py figures --results NEW_DIRECTORY --output f
 ([below](#the-board-gate-on-the-rig)); `compare` and `record` take the
 file either writes.
 
-`build`, on epycmicro and without the rig, compiles each workload of
+`build`, on the build host and without the rig, compiles each workload of
 `compiler/tests/measure/workloads.json`'s firmware set at all nine
 profiles as each port's RAM image. The workload's `main` is entered
 through `compiler/tests/measure/firmware/entry.ldn`, joined by the port's

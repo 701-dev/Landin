@@ -1,0 +1,88 @@
+--  core/calculus's derivative by Ridders' method on six functions with
+--  known derivatives, at f64 and f32, from a first step of 0.1: every
+--  estimate within 2^-42 of the derivative at f64 and 2^-17 at f32,
+--  relative where the derivative is above 1, of its value computed to
+--  40 digits with mpmath, and the evaluations each spent the ones
+--  recorded in compiler/tests/calculus/README.md, the same on every
+--  target.  The program exits 42 when every check holds and otherwise
+--  with the number of the first that did not, from 1.
+import core/calculus
+import core/math
+
+--  Each problem's function, generic over the width.
+problem: (item: type is math.floating, which: usize, x: item) -> (value: item) =
+    value = if which == 0 then math.exp(x)
+            elsif which == 1 then math.sin(x)
+            elsif which == 2 then x * x * x
+            elsif which == 3 then item(1) / x
+            elsif which == 4 then math.log(x)
+            else math.atan(x) end if
+end problem
+
+wide: (by: usize, x: f64) -> (value: f64) =
+    value = problem(item: f64, which: by, x: x)
+end wide
+
+narrow: (by: usize, x: f32) -> (value: f32) =
+    value = problem(item: f32, which: by, x: x)
+end narrow
+
+problems: usize = 6
+
+--  Each problem's point and its derivative there, to 40 digits rounded
+--  to f64: e, cos 1, 12, -4, 1/3 and 1/2.
+points: [6]f64 = [1.0, 1.0, 2.0, 0.5, 3.0, 1.0]
+slopes: [6]f64 = [0x1.5bf0a8b145769p+1, 0x1.14a280fb5068cp-1, 12.0, -4.0,
+                  0x1.5555555555555p-2, 0.5]
+
+--  Run the derivative on every problem, writing each count of
+--  evaluations to `counts`; return the first check that failed, from 1,
+--  or 0.
+exercise: (item: type is math.floating, f: (by: usize, x: item) -> (value: item),
+           bound: item, counts: []mut usize) -> (failed: u8) =
+    failed = 0
+    for which in usize(0)..<problems do
+        x := math.from_f64(item: item, x: points[which])
+        slope := math.from_f64(item: item, x: slopes[which])
+        found := calculus.derivative(f: f, by: which, x: x, step: item(1) / item(10))
+        scale := math.max(math.abs(slope), item(1))
+        if not (math.abs(found.value - slope) <= bound * scale) then
+            failed = u8(which + 1)
+            return
+        end if
+        counts[which] = found.evaluations
+    end for
+end exercise
+
+--  The evaluations each spent, in `exercise`'s order.
+spent_wide: [6]usize = [14, 12, 8, 16, 14, 18]
+spent_narrow: [6]usize = [10, 8, 8, 12, 10, 16]
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    mut counts: [6]usize = zeroed
+    failed = exercise(f: wide, bound: math.scale(x: f64(1), power: -42), counts: counts)
+    return when failed <> 0
+    for i in usize(0)..<6 do
+        if counts[i] <> spent_wide[i] then
+            failed = 7
+            return
+        end if
+    end for
+    failed = exercise(f: narrow, bound: math.scale(x: f32(1), power: -17), counts: counts)
+    if failed <> 0 then
+        failed = failed + 10
+        return
+    end if
+    for i in usize(0)..<6 do
+        if counts[i] <> spent_narrow[i] then
+            failed = 17
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

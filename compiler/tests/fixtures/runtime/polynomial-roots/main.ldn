@@ -1,0 +1,143 @@
+--  core/polynomial's roots at f64 and f32 on eight polynomials whose
+--  roots are known exactly: simple real and complex roots together, the
+--  eighth roots of unity, Wilkinson's polynomial of degree 10, a triple
+--  root, zero roots from zero coefficients, roots 2^20 apart, a linear
+--  polynomial and a constant.  Each root, matched to the nearest found,
+--  is within the problem's bound, counted in ε of the larger of the
+--  root's modulus and 1, or of the root's own modulus for the roots 2^20
+--  apart; the iteration converged; and the evaluations each spent are the
+--  ones recorded in compiler/tests/calculus/README.md, the same on every
+--  target.  The program exits 42 when every check holds and otherwise
+--  with the number of the first that did not, from 1.
+import core/complex
+import core/math
+import core/polynomial
+
+problems: usize = 8
+
+--  The coefficients, lowest first, of each problem in turn, `starts`
+--  giving where each begins: (x - 1)(x - 2)(x - 3)(x² + 1); x⁸ - 1;
+--  (x - 1)(x - 2)...(x - 10); (x - 1)³(x + 2); x²(x - 5);
+--  (x - 2^-10)(x - 2^10); 2x + 3; and 5.
+coefficients: [41]f64 = [-6.0, 11.0, -12.0, 12.0, -6.0, 1.0,
+                         -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+                         3628800.0, -10628640.0, 12753576.0, -8409500.0, 3416930.0,
+                         -902055.0, 157773.0, -18150.0, 1320.0, -55.0, 1.0,
+                         -2.0, 5.0, -3.0, -1.0, 1.0,
+                         0.0, 0.0, -5.0, 1.0,
+                         1.0, -0x1.00001p+10, 1.0,
+                         3.0, 2.0,
+                         5.0]
+starts: [9]usize = [0, 6, 15, 26, 31, 35, 38, 40, 41]
+
+--  Each problem's roots, real and imaginary parts, from `root_starts`.
+half: f64 = 0x1.6a09e667f3bcdp-1
+real_parts: [33]f64 = [1.0, 2.0, 3.0, 0.0, 0.0,
+                       1.0, half, 0.0, -half, -1.0, -half, 0.0, half,
+                       1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0,
+                       1.0, 1.0, 1.0, -2.0,
+                       0.0, 0.0, 5.0,
+                       0x1.0p-10, 0x1.0p+10,
+                       -1.5]
+imaginary_parts: [33]f64 = [0.0, 0.0, 0.0, 1.0, -1.0,
+                            0.0, half, 1.0, half, 0.0, -half, -1.0, -half,
+                            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                            0.0, 0.0, 0.0, 0.0,
+                            0.0, 0.0, 0.0,
+                            0.0, 0.0,
+                            0.0]
+root_starts: [9]usize = [0, 5, 13, 23, 27, 30, 32, 33, 33]
+
+--  Each problem's bound in ε, at f64 and at f32.
+bounds_wide: [8]u64 = [4, 2, 400000, 40000000000, 1, 2, 1, 1]
+bounds_narrow: [8]u64 = [4, 2, 2000000, 131072, 1, 4, 1, 1]
+
+--  The worst error of the roots found, in ε of each root's scale, each
+--  root matched to the nearest found one not matched before.
+worst: (item: type is math.floating, found: []complex.number(item), which: usize)
+       -> (error: item) =
+    error = item(0)
+    mut used: [10]bool = zeroed
+    epsilon := math.epsilon(item: item)
+    for j in root_starts[which]..<root_starts[which + 1] do
+        re := math.from_f64(item: item, x: real_parts[j])
+        im := math.from_f64(item: item, x: imaginary_parts[j])
+        modulus := math.hypot(re, im)
+        scale := if which == 5 then modulus else math.max(modulus, item(1)) end if
+        mut best := math.infinity(item: item)
+        mut pick: usize = 0
+        for k in usize(0)..<lenof found do
+            if not used[k] then
+                distance := math.hypot(found[k].real - re, found[k].imaginary - im)
+                if distance < best then
+                    best = distance
+                    pick = k
+                end if
+            end if
+        end for
+        used[pick] = true
+        error = math.max(error, best / (epsilon * scale))
+    end for
+end worst
+
+--  Find every problem's roots, writing each count of evaluations to
+--  `counts`; return the first check that failed, from 1, or 0.
+exercise: (item: type is math.floating, bounds: []u64, counts: []mut usize)
+          -> (failed: u8) =
+    failed = 0
+    mut c: [11]item = zeroed
+    mut found: [10]complex.number(item) = zeroed
+    for which in usize(0)..<problems do
+        start := starts[which]
+        length := starts[which + 1] - start
+        for i in usize(0)..<length do
+            c[i] = math.from_f64(item: item, x: coefficients[start + i])
+        end for
+        result := polynomial.roots(found[0..<length - 1],
+                                   c[0..<length])
+        expected := root_starts[which + 1] - root_starts[which]
+        if result.count <> expected or not result.converged then
+            failed = 1
+            return
+        end if
+        error := worst(found[0..<result.count], which)
+        counts[which] = result.evaluations
+        if error > item(bounds[which]) then
+            failed = u8(2 + which)
+            return
+        end if
+    end for
+end exercise
+
+--  The evaluations each spent, in `exercise`'s order.
+spent_wide: [8]usize = [30, 48, 110, 64, 0, 56, 0, 0]
+spent_narrow: [8]usize = [30, 40, 90, 32, 0, 30, 0, 0]
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    mut counts: [8]usize = zeroed
+    failed = exercise(item: f64, bounds: bounds_wide, counts: counts)
+    return when failed <> 0
+    for i in usize(0)..<problems do
+        if counts[i] <> spent_wide[i] then
+            failed = 20
+            return
+        end if
+    end for
+    failed = exercise(item: f32, bounds: bounds_narrow, counts: counts)
+    if failed <> 0 then
+        failed = failed + 30
+        return
+    end if
+    for i in usize(0)..<problems do
+        if counts[i] <> spent_narrow[i] then
+            failed = 50
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

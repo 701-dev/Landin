@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/calculus's Gauss–Legendre rules match their closed forms and integrate polynomials exactly, and its adaptive Gauss–Kronrod integral meets its tolerance on ten integrands with known integrals, singular and infinite ones among them, at f64 and f32, with the evaluations recorded
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

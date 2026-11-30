@@ -1,0 +1,400 @@
+--  The Krylov solvers of `A·x = b`: conjugate gradients for a symmetric
+--  positive definite `A`, and BiCGSTAB and restarted GMRES for any
+--  nonsingular one, each with a preconditioner.  Each starts from the
+--  `x` it is given and stops when the residual `‖b − A·x‖₂` is at most
+--  `tolerance·‖b‖₂`, or after `limit` iterations.  The residual each
+--  method updates as it goes drifts from the true one by rounding, so
+--  when it reaches the tolerance the true residual is computed: the
+--  solver stops when that one reaches it too, and otherwise restarts
+--  from it.  The report's residual is always the true one, relative to
+--  `‖b‖₂`.
+--
+--  The methods are written from Barrett et al., "Templates for the
+--  Solution of Linear Systems", SIAM (1994): preconditioned conjugate
+--  gradients, their Figure 2.5; BiCGSTAB, van der Vorst's method
+--  (SIAM J. Sci. Stat. Comput. 13(2), 1992), their Figure 2.10,
+--  preconditioned on the right, so its residual is `A`'s own; and
+--  GMRES(m), Saad and Schultz's method (SIAM J. Sci. Stat. Comput. 7(3),
+--  1986), as Saad's "Iterative Methods for Sparse Linear Systems", 2nd
+--  ed. (2003), Algorithm 9.5 gives it, preconditioned on the right, its
+--  Arnoldi basis made orthogonal by modified Gram–Schmidt and its least
+--  squares problem solved by plane rotations as it grows.
+import core/dense
+import core/math
+
+--- How a solve ended: its residual reached the tolerance, `converged`;
+--- it ran its iterations out first, `limit_reached`; or the method met
+--- a zero it divides by, `broke_down`: a matrix or preconditioner
+--- outside the method's reach, such as one that is not positive
+--- definite given to conjugate gradients.
+public outcome: type = converged | limit_reached | broke_down
+--- The residual reached the tolerance.
+public converged: atom
+--- The iterations ran out first.
+public limit_reached: atom
+--- The method divided by zero, or its residual stopped being finite.
+public broke_down: atom
+
+--- What a solve did: the `iterations` it took, the true residual it
+--- left, `‖b − A·x‖₂ / ‖b‖₂`, and its `outcome`.  An iteration is one
+--- product with `A` for conjugate gradients and GMRES and two for
+--- BiCGSTAB.
+public report: type (item: type is math.floating) = struct
+    iterations: usize
+    residual: item
+    outcome: outcome
+end report
+
+--  `r ← b − A·x`, and its norm.
+residual_of: (item: type is math.floating, r: dense.vector(item), a: matrix(item),
+              x: dense.vector(item), b: dense.vector(item)) -> (norm: item) =
+    dense.copy(r, b)
+    multiply_vector(r, item(-1), a, x, item(1))
+    norm = dense.norm_two(r)
+end residual_of
+
+--  The report of a solve that has stopped: the true residual of `x`,
+--  computed in `r`, decides whether it converged.
+finish: (item: type is math.floating, r: dense.vector(item), a: matrix(item),
+         x: dense.vector(item), b: dense.vector(item), target: item,
+         norm_b: item, iterations: usize, broken: bool)
+        -> (done: report(item)) =
+    norm := residual_of(r, a, x, b)
+    kind: outcome = if norm <= target then converged
+                    elsif broken then broke_down
+                    else limit_reached end if
+    done = (iterations: iterations, residual: norm / norm_b, outcome: kind)
+end finish
+
+--  Check the shapes a solver takes and its scratch.
+check_shapes: (item: type is math.floating, x: dense.vector(item), a: matrix(item),
+               b: dense.vector(item), p: preconditioner(item), room: usize,
+               need: usize, caller where: site) -> none =
+    n := a.rows
+    require(a.columns == n and x.length == n and b.length == n
+            and p.factors.rows == n and room >= need, where: where)
+end check_shapes
+
+--  The report of a solve whose right-hand side is 0: `x = 0` exactly.
+zero_solution: (item: type is math.floating, x: dense.vector(item))
+               -> (done: report(item)) =
+    dense.fill(x, item(0))
+    done = (iterations: 0, residual: item(0), outcome: converged)
+end zero_solution
+
+--- How many elements of scratch `sparse.solve_conjugate_gradients`
+--- needs for a matrix of `order`: four vectors.
+public conjugate_gradients_scratch: (order: usize) -> (length: usize) =
+    length = 4 * order
+end conjugate_gradients_scratch
+
+--- Solve `A·x = b` for a symmetric positive definite `a` by conjugate
+--- gradients preconditioned by `p`, which must be symmetric positive
+--- definite too: Jacobi, symmetric Gauss–Seidel of a symmetric `a`, or
+--- incomplete Cholesky.  `x` is the first guess and is left holding the
+--- solution.  Stops after `limit` iterations, or when the residual is
+--- at most `tolerance` relative to `‖b‖₂`, and reports which.  Stops the
+--- program unless `a` is square and of `x`'s and `b`'s length, `p` of
+--- its order, and `scratch` `sparse.conjugate_gradients_scratch(order)`
+--- long.
+public solve_conjugate_gradients: (item: type is math.floating, x: dense.vector(item),
+                                   a: matrix(item), b: dense.vector(item),
+                                   p: preconditioner(item), tolerance: item,
+                                   limit: usize, scratch: []mut item,
+                                   caller where: site)
+                                  -> (done: report(item)) =
+    n := a.rows
+    check_shapes(x, a, b, p, lenof scratch, conjugate_gradients_scratch(n),
+                 where: where)
+    norm_b := dense.norm_two(b)
+    if norm_b == item(0) then
+        done = zero_solution(x)
+        return
+    end if
+    target := tolerance * norm_b
+    r := dense.vector_over(scratch[0..<n])
+    z := dense.vector_over(scratch[n..<2 * n])
+    d := dense.vector_over(scratch[2 * n..<3 * n])
+    q := dense.vector_over(scratch[3 * n..<4 * n])
+    mut norm_r := residual_of(r, a, x, b)
+    mut iterations: usize = 0
+    mut broken := false
+    mut restart := true
+    mut rho := item(0)
+    while norm_r > target and iterations < limit do
+        if restart then
+            --  The first direction, and again after the true residual
+            --  replaced the updated one: the preconditioned residual.
+            precondition(z, p, r)
+            dense.copy(d, z)
+            rho = dense.dot(r, z)
+            restart = false
+        end if
+        multiply_vector(q, item(1), a, d, item(0))
+        curvature := dense.dot(d, q)
+        if not (curvature > item(0) and rho > item(0)) then
+            broken = true
+            break
+        end if
+        alpha := rho / curvature
+        dense.add_scaled(x, alpha, d)
+        dense.add_scaled(r, -alpha, q)
+        inc iterations
+        norm_r = dense.norm_two(r)
+        if not math.is_finite(norm_r) then
+            broken = true
+            break
+        end if
+        if norm_r <= target then
+            norm_r = residual_of(r, a, x, b)
+            restart = true
+        else
+            precondition(z, p, r)
+            next := dense.dot(r, z)
+            dense.scale(d, next / rho)
+            dense.add_scaled(d, item(1), z)
+            rho = next
+        end if
+    end while
+    done = finish(r, a, x, b, target, norm_b, iterations, broken)
+end solve_conjugate_gradients
+
+--- How many elements of scratch `sparse.solve_bicgstab` needs for a
+--- matrix of `order`: six vectors.
+public bicgstab_scratch: (order: usize) -> (length: usize) =
+    length = 6 * order
+end bicgstab_scratch
+
+--- Solve `A·x = b` for a nonsingular `a` by BiCGSTAB preconditioned on
+--- the right by `p`, which may be any of the preconditioners.  `x` is
+--- the first guess and is left holding the solution; the iterations,
+--- tolerance and report are as `sparse.solve_conjugate_gradients`'s,
+--- an iteration taking two products with `a`.  Stops the program as it
+--- does, `scratch` `sparse.bicgstab_scratch(order)` long.
+public solve_bicgstab: (item: type is math.floating, x: dense.vector(item),
+                        a: matrix(item), b: dense.vector(item),
+                        p: preconditioner(item), tolerance: item,
+                        limit: usize, scratch: []mut item, caller where: site)
+                       -> (done: report(item)) =
+    n := a.rows
+    check_shapes(x, a, b, p, lenof scratch, bicgstab_scratch(n), where: where)
+    norm_b := dense.norm_two(b)
+    if norm_b == item(0) then
+        done = zero_solution(x)
+        return
+    end if
+    target := tolerance * norm_b
+    r := dense.vector_over(scratch[0..<n])
+    shadow := dense.vector_over(scratch[n..<2 * n])
+    d := dense.vector_over(scratch[2 * n..<3 * n])
+    v := dense.vector_over(scratch[3 * n..<4 * n])
+    t := dense.vector_over(scratch[4 * n..<5 * n])
+    z := dense.vector_over(scratch[5 * n..<6 * n])
+    mut norm_r := residual_of(r, a, x, b)
+    mut iterations: usize = 0
+    mut broken := false
+    mut restart := true
+    mut rho_before := item(1)
+    mut alpha := item(1)
+    mut omega := item(1)
+    mut shadow_square := item(0)
+    tiny := math.epsilon(item: item) * math.epsilon(item: item)
+    while norm_r > target and iterations < limit do
+        if restart then
+            --  The shadow residual is the residual it starts from.
+            dense.copy(shadow, r)
+            shadow_square = dense.dot(shadow, shadow)
+        end if
+        rho := dense.dot(shadow, r)
+        if math.abs(rho) <= tiny * shadow_square then
+            --  The residual has turned orthogonal to the shadow, BiCG's
+            --  breakdown: start again from the true residual, as Eigen's
+            --  BiCGSTAB does, with a shadow it is not orthogonal to.
+            norm_r = residual_of(r, a, x, b)
+            restart = true
+            continue
+        end if
+        if restart then
+            dense.copy(d, r)
+            restart = false
+        else
+            --  d ← r + β·(d − ω·v)
+            dense.add_scaled(d, -omega, v)
+            dense.scale(d, (rho / rho_before) * (alpha / omega))
+            dense.add_scaled(d, item(1), r)
+        end if
+        precondition(z, p, d)
+        multiply_vector(v, item(1), a, z, item(0))
+        across := dense.dot(shadow, v)
+        if across == item(0) then
+            broken = true
+            break
+        end if
+        alpha = rho / across
+        dense.add_scaled(x, alpha, z)
+        dense.add_scaled(r, -alpha, v)
+        inc iterations
+        norm_r = dense.norm_two(r)
+        if norm_r > target then
+            --  The stabilizing step: the residual's minimum along
+            --  `A·M⁻¹·s`, `s` the half-step's residual, held in `r`.
+            precondition(z, p, r)
+            multiply_vector(t, item(1), a, z, item(0))
+            square := dense.dot(t, t)
+            if square == item(0) then
+                broken = true
+                break
+            end if
+            omega = dense.dot(t, r) / square
+            dense.add_scaled(x, omega, z)
+            dense.add_scaled(r, -omega, t)
+            norm_r = dense.norm_two(r)
+            if omega == item(0) then
+                broken = true
+                break
+            end if
+        end if
+        if not math.is_finite(norm_r) then
+            broken = true
+            break
+        end if
+        if norm_r <= target then
+            norm_r = residual_of(r, a, x, b)
+            restart = true
+        end if
+        rho_before = rho
+    end while
+    done = finish(r, a, x, b, target, norm_b, iterations, broken)
+end solve_bicgstab
+
+--- How many elements of scratch `sparse.solve_gmres` needs for a
+--- matrix of `order` restarted every `restart` iterations: `restart +
+--- 2` vectors, the basis and one more, and the `(restart + 1)` by
+--- `restart` Hessenberg matrix, its rotations and right-hand side.
+public gmres_scratch: (order: usize, restart: usize) -> (length: usize) =
+    length = order * (restart + 2) + (restart + 1) * restart + 3 * restart + 1
+end gmres_scratch
+
+--- Solve `A·x = b` for a nonsingular `a` by GMRES restarted every
+--- `restart` iterations, preconditioned on the right by `p`, which may
+--- be any of the preconditioners.  Each cycle minimizes the residual
+--- over `restart` directions; a larger `restart` converges in fewer
+--- iterations and takes `order` more elements of scratch for each.
+--- `x` is the first guess and is left holding the solution; the
+--- iterations, tolerance and report are as
+--- `sparse.solve_conjugate_gradients`'s.  Stops the program as it does,
+--- unless `restart` is at least 1 and `scratch`
+--- `sparse.gmres_scratch(order, restart)` long.
+public solve_gmres: (item: type is math.floating, x: dense.vector(item),
+                     a: matrix(item), b: dense.vector(item),
+                     p: preconditioner(item), restart: usize, tolerance: item,
+                     limit: usize, scratch: []mut item, caller where: site)
+                    -> (done: report(item)) =
+    n := a.rows
+    m := restart
+    require(m >= 1, where: where)
+    check_shapes(x, a, b, p, lenof scratch, gmres_scratch(n, m), where: where)
+    norm_b := dense.norm_two(b)
+    if norm_b == item(0) then
+        done = zero_solution(x)
+        return
+    end if
+    target := tolerance * norm_b
+    --  The basis's `m + 1` vectors, then `z`, then the Hessenberg
+    --  matrix by columns, `H[i, j]` at `h[i + j·(m + 1)]`, and the
+    --  rotations' cosines and sines and the right-hand side `g`, each
+    --  read and written in place.
+    basis_end := n * (m + 1)
+    z := dense.vector_over(scratch[basis_end..<basis_end + n])
+    h := scratch[basis_end + n..<basis_end + n + (m + 1) * m]
+    rest := basis_end + n + (m + 1) * m
+    cosines := scratch[rest..<rest + m]
+    sines := scratch[rest + m..<rest + 2 * m]
+    g := scratch[rest + 2 * m..<rest + 3 * m + 1]
+    height := m + 1
+    r := dense.vector_over(scratch[0..<n])
+    mut norm_r := residual_of(r, a, x, b)
+    mut iterations: usize = 0
+    mut broken := false
+    while norm_r > target and iterations < limit do
+        dense.scale(r, item(1) / norm_r)
+        for i in 0..<m + 1 do
+            g[i] = item(0)
+        end for
+        g[0] = norm_r
+        mut k: usize = 0
+        for j in 0..<m do
+            --  The next basis vector: A·M⁻¹·v_j, made orthogonal to the
+            --  basis so far by modified Gram–Schmidt.
+            column := j * height
+            w := dense.vector_over(scratch[(j + 1) * n..<(j + 2) * n])
+            precondition(z, p, dense.vector_over(scratch[j * n..<(j + 1) * n]))
+            multiply_vector(w, item(1), a, z, item(0))
+            inc iterations
+            for i in 0..<j + 1 do
+                v_i := dense.vector_over(scratch[i * n..<(i + 1) * n])
+                coefficient := dense.dot(w, v_i)
+                h[column + i] = coefficient
+                dense.add_scaled(w, -coefficient, v_i)
+            end for
+            length := dense.norm_two(w)
+            h[column + j + 1] = length
+            if length <> item(0) then
+                dense.scale(w, item(1) / length)
+            end if
+            --  The rotations so far on the new column, and one more that
+            --  takes out its element below the diagonal, of the pair's
+            --  norm, which neither overflows nor underflows unless it does.
+            for i in 0..<j do
+                upper := h[column + i]
+                lower := h[column + i + 1]
+                h[column + i] = cosines[i] * upper + sines[i] * lower
+                h[column + i + 1] = cosines[i] * lower - sines[i] * upper
+            end for
+            pair := h[column + j..<column + j + 2]
+            radius := dense.norm_two(dense.vector_over(pair))
+            cosine := if radius == item(0) then item(1) else pair[0] / radius end if
+            sine := if radius == item(0) then item(0) else pair[1] / radius end if
+            cosines[j] = cosine
+            sines[j] = sine
+            pair[0] = radius
+            pair[1] = item(0)
+            top := g[j]
+            g[j + 1] = -sine * top
+            g[j] = cosine * top
+            k = j + 1
+            estimate := math.abs(g[j + 1])
+            break when estimate <= target or length == item(0) or iterations >= limit
+              or not math.is_finite(estimate)
+        end for
+        --  y from the triangle R·y = g by back substitution, in `g`, and
+        --  x ← x + M⁻¹·V·y, M⁻¹·V·y formed in the basis vector after the
+        --  last one used.
+        for count in 0..<k do
+            i := k - 1 - count
+            mut total := g[i]
+            for l in i + 1..<k do
+                total = total - h[l * height + i] * g[l]
+            end for
+            diagonal := h[i * height + i]
+            if diagonal == item(0) then
+                broken = true
+            end if
+            g[i] = total / diagonal
+        end for
+        break when broken
+        dense.fill(z, item(0))
+        for i in 0..<k do
+            dense.add_scaled(z, g[i], dense.vector_over(scratch[i * n..<(i + 1) * n]))
+        end for
+        correction := dense.vector_over(scratch[k * n..<(k + 1) * n])
+        precondition(correction, p, z)
+        dense.add_scaled(x, item(1), correction)
+        norm_r = residual_of(r, a, x, b)
+        if not math.is_finite(norm_r) then
+            broken = true
+            break
+        end if
+    end while
+    done = finish(r, a, x, b, target, norm_b, iterations, broken)
+end solve_gmres

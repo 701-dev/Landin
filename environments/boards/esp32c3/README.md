@@ -1,7 +1,7 @@
 # The ESP32-C3 board: an Olimex ESP32-C3-DevKit-Lipo
 
 Start with the [board guide](../README.md) for the rig rules, pinned
-tools, offline builds and the build-on-epycmicro/run-on-rigpi command.
+tools, offline builds and the build-on-host/run-on-rigpi command.
 
 `compiler/tests/board/esp32c3` targets ESP32-C3 through
 `devices/descriptions/esp32c3`, using `--target=rv32` at `--level=rv32imc`.

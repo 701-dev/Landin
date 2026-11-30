@@ -1,0 +1,124 @@
+--  A compressed matrix from triplets: each stored element given as its
+--  row, its column and its value, in any order, as a program that
+--  assembles a matrix from its parts, or reads a Matrix Market file,
+--  has them.  Two counting sorts, one by column and then a stable one by
+--  row, put each row's elements in increasing column order in time
+--  linear in the triplets and the order, as Gustavson's transposition
+--  does ("Two fast algorithms for sparse matrices: multiplication and
+--  permuted transposition", ACM TOMS 4(3), 1978); duplicates are then
+--  next to each other and are summed in place.
+import core/dense
+import core/math
+
+--- How many elements of scratch `sparse.rows_from_triplets` and
+--- `sparse.columns_from_triplets` need for `count` triplets of a matrix
+--- of `rows` by `columns`.
+public triplets_scratch: (count: usize, rows: usize, columns: usize)
+                         -> (length: usize) =
+    length = count + (if rows > columns then rows else columns end if) + 1
+end triplets_scratch
+
+--- The matrix of `rows` by `columns` laid out by rows whose element in
+--- row `triplet_rows[k]` and column `triplet_columns[k]` is
+--- `triplet_values[k]`, written into `starts`, `indices` and `values`:
+--- `starts` takes `rows + 1` elements, and `indices` and `values` as
+--- many as there are triplets.  Triplets that name the same element are
+--- summed, so the matrix may store fewer elements than the triplets
+--- give, and a triplet whose value is 0 is stored.  `scratch` holds
+--- `sparse.triplets_scratch(count, rows, columns)` indices.  Stops the
+--- program when the triplets' three arrays differ in length, a triplet
+--- lies outside the matrix, or an array is too short.
+public rows_from_triplets: (item: type is math.floating, starts: []mut usize,
+                            indices: []mut usize, values: []mut item,
+                            rows: usize, columns: usize,
+                            triplet_rows: []usize, triplet_columns: []usize,
+                            triplet_values: []item, scratch: []mut usize,
+                            caller where: site)
+                           -> (m: matrix(item) from starts, indices, values) =
+    count := lenof triplet_rows
+    require(lenof triplet_columns == count and lenof triplet_values == count
+            and lenof starts >= rows + 1 and lenof indices >= count
+            and lenof values >= count
+            and lenof scratch >= triplets_scratch(count, rows, columns), where: where)
+    for k in 0..<count do
+        require(triplet_rows[k] < rows and triplet_columns[k] < columns, where: where)
+    end for
+    order := scratch[0..<count]
+    places := scratch[count..<lenof scratch]
+
+    --  The triplets in order of column: `places[j]` counts the columns
+    --  before `j`, and then where column `j`'s next triplet goes.
+    for j in 0..<columns + 1 do
+        places[j] = 0
+    end for
+    for k in 0..<count do
+        places[triplet_columns[k] + 1] += 1
+    end for
+    for j in 0..<columns do
+        places[j + 1] += places[j]
+    end for
+    for k in 0..<count do
+        j := triplet_columns[k]
+        order[places[j]] = k
+        places[j] += 1
+    end for
+
+    --  Each row's triplets, taken in order of column, after the rows
+    --  before it.
+    for i in 0..<rows + 1 do
+        starts[i] = 0
+    end for
+    for k in 0..<count do
+        starts[triplet_rows[k] + 1] += 1
+    end for
+    for i in 0..<rows do
+        starts[i + 1] += starts[i]
+    end for
+    for i in 0..<rows do
+        places[i] = starts[i]
+    end for
+    for t in 0..<count do
+        k := order[t]
+        i := triplet_rows[k]
+        at := places[i]
+        indices[at] = triplet_columns[k]
+        values[at] = triplet_values[k]
+        places[i] += 1
+    end for
+
+    --  A row's duplicates are now together: sum each run into its first.
+    mut kept: usize = 0
+    for i in 0..<rows do
+        first := starts[i]
+        last := starts[i + 1]
+        starts[i] = kept
+        for at in first..<last do
+            if kept > starts[i] and indices[kept - 1] == indices[at] then
+                values[kept - 1] = values[kept - 1] + values[at]
+            else
+                indices[kept] = indices[at]
+                values[kept] = values[at]
+                inc kept
+            end if
+        end for
+    end for
+    starts[rows] = kept
+    m = (starts: starts, indices: indices, values: values, rows: rows,
+         columns: columns, order: by_rows)
+end rows_from_triplets
+
+--- The same matrix laid out by columns: `starts` takes `columns + 1`
+--- elements, and each column's rows increase.  It is the transpose's
+--- rows, made by `sparse.rows_from_triplets` and seen transposed.
+public columns_from_triplets: (item: type is math.floating, starts: []mut usize,
+                               indices: []mut usize, values: []mut item,
+                               rows: usize, columns: usize,
+                               triplet_rows: []usize, triplet_columns: []usize,
+                               triplet_values: []item, scratch: []mut usize,
+                               caller where: site)
+                              -> (m: matrix(item) from starts, indices, values) =
+    t := rows_from_triplets(starts, indices, values, columns, rows,
+                            triplet_columns, triplet_rows, triplet_values,
+                            scratch, where: where)
+    m = transposed(t)
+end columns_from_triplets

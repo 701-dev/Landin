@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/sparse's matrices built from scrambled triplets with duplicates in both layouts, their elements, diagonal, transpose, products with vectors and dense matrices on either side and triangular solves, each exact against the dense matrix, the five preconditioners applied and their failures met, and the solvers' reports where they converge, run out of iterations, break down and meet a zero right-hand side
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

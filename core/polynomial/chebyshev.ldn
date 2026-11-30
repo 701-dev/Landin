@@ -1,0 +1,120 @@
+--  Chebyshev series on an interval: a function approximated by Σ c_k
+--  T_k(y), y the point mapped from [`lower`, `upper`] onto [-1, 1] and
+--  T_k the Chebyshev polynomials of the first kind, the coefficients
+--  lowest first, each counted once.
+import core/math
+
+--- Fit the Chebyshev series of `lenof into` terms that interpolates `f`
+--- at the zeros of T_n mapped onto [`lower`, `upper`], the Chebyshev
+--- points of the first kind, by the discrete cosine sum; `scratch`, as
+--- long as `into`, holds the function's values.  Of every polynomial of
+--- degree below n this one is within a factor of 2 + (2/π) log n of the
+--- best approximation to `f` on the interval, and for a smooth `f` its
+--- coefficients fall as fast as `f`'s are smooth, the last few bounding
+--- its error.  n evaluations of `f`, returned, and n² cosines.  Stops the
+--- program when `into` is empty or `scratch` has another length.
+public chebyshev_fit: (item: type is math.floating, context: type, into: []mut item,
+                       f: (by: context, x: item) -> (value: item), by: context,
+                       lower: item, upper: item, scratch: []mut item,
+                       caller where: site)
+                      -> (evaluations: usize) =
+    n := lenof into
+    require(n > 0 and lenof scratch == n, where: where)
+    centre := (lower + upper) / item(2)
+    radius := (upper - lower) / item(2)
+    pi := math.from_f64(item: item, x: math.pi)
+    quarter := 4 * n
+    for k in usize(0)..<n do
+        angle := pi * item(2 * k + 1) / item(2 * n)
+        scratch[k] = f(by, centre + radius * math.cos(angle))
+    end for
+    for j in usize(0)..<n do
+        mut sum := item(0)
+        for k in usize(0)..<n do
+            --  cos(π j (2k + 1) / 2n), its argument reduced exactly.
+            turn := (j * (2 * k + 1)) % quarter
+            sum = sum + scratch[k] * math.cos(pi * item(turn) / item(2 * n))
+        end for
+        into[j] = item(2) * sum / item(n)
+    end for
+    into[0] = into[0] / item(2)
+    evaluations = n
+end chebyshev_fit
+
+--- The series' value at `x` by Clenshaw's recurrence, for `x` in
+--- [`lower`, `upper`]: within a few ε of Σ|c_k| of the exact sum, the
+--- series extrapolated outside the interval, where it grows as T_n does.
+--- 0 for no coefficients.
+public chebyshev_evaluate: (item: type is math.floating, coefficients: []item,
+                            lower: item, upper: item, x: item)
+                           -> (value: item) =
+    y := (item(2) * x - lower - upper) / (upper - lower)
+    twice := item(2) * y
+    mut b1 := item(0)
+    mut b2 := item(0)
+    n := lenof coefficients
+    if n == 0 then
+        value = item(0)
+    else
+        mut k := n
+        while k > 1 do
+            dec k
+            b0 := twice * b1 - b2 + coefficients[k]
+            b2 = b1
+            b1 = b0
+        end while
+        value = y * b1 - b2 + coefficients[0]
+    end if
+end chebyshev_evaluate
+
+--- The derivative of the series, on the same interval, into `into`, one
+--- shorter, by the recurrence d_(k-1) = d_(k+1) + 2k c_k scaled by 2 /
+--- (upper - lower).  Stops the program when `coefficients` is empty or
+--- `into` has another length.
+public chebyshev_derivative: (item: type is math.floating, into: []mut item,
+                              coefficients: []item, lower: item, upper: item,
+                              caller where: site) -> none =
+    n := lenof coefficients
+    require(n > 0 and lenof into == n - 1, where: where)
+    if n > 1 then
+        scale := item(2) / (upper - lower)
+        mut above := item(0)
+        mut here := item(2) * item(n - 1) * coefficients[n - 1]
+        into[n - 2] = here
+        mut k := n - 2
+        while k > 0 do
+            next := above + item(2) * item(k) * coefficients[k]
+            above = here
+            here = next
+            into[k - 1] = here
+            dec k
+        end while
+        into[0] = into[0] / item(2)
+        for i in usize(0)..<n - 1 do
+            into[i] = into[i] * scale
+        end for
+    end if
+end chebyshev_derivative
+
+--- The integral of the series from `lower`, on the same interval, into
+--- `into`, one longer: zero at `lower`, its coefficients (c_(k-1) -
+--- c_(k+1)) / 2k scaled by (upper - lower) / 2.  Stops the program when
+--- `into` has another length.
+public chebyshev_integral: (item: type is math.floating, into: []mut item,
+                            coefficients: []item, lower: item, upper: item,
+                            caller where: site) -> none =
+    n := lenof coefficients
+    require(lenof into == n + 1, where: where)
+    scale := (upper - lower) / item(2)
+    mut start := item(0)
+    mut sign := item(-1)
+    for k in usize(1)..<n + 1 do
+        before := if k == 1 then item(2) * coefficients[0] else coefficients[k - 1] end if
+        after := if k + 1 < n then coefficients[k + 1] else item(0) end if
+        term := scale * (before - after) / item(2 * k)
+        into[k] = term
+        start = start - sign * term
+        sign = -sign
+    end for
+    into[0] = start
+end chebyshev_integral

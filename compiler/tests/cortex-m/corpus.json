@@ -1993,6 +1993,26 @@
     "runtime/c-packed-record-fields": {
       "mode": "execute"
     },
+    "runtime/calculus-derivative": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' derivatives of six functions, with core/math's exponential, sine, logarithm and arctangent they call, and libgcc's soft float, is past the 32 KiB profile: 49,328 bytes of flash at size/auto, over by 16,560. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/calculus-integrals": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' Gauss–Legendre rules, computed at f64, and adaptive integrals of ten integrands, with core/math's square root, exponential, sine and logarithm they call, and libgcc's soft float, is past the 32 KiB profile: 65,680 bytes of flash at size/auto, over by 32,912. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/calculus-minima": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' minimizers on five test problems, with core/math's exponential and cosine the problems call, and libgcc's soft float, is past the 32 KiB profile: 51,848 bytes of flash at size/auto, over by 19,080. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/calculus-roots": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' root finders on seven test problems, with core/math's exponential, sine and cosine the problems call, and libgcc's soft float, is past the 32 KiB profile: 53,792 bytes of flash at size/auto, over by 21,024. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
     "runtime/caller-is-an-ordinary-name": {
       "mode": "execute"
     },
@@ -4156,6 +4176,16 @@
     "runtime/integer-to-float-conversions": {
       "mode": "execute"
     },
+    "runtime/interpolation-polynomial": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' barycentric interpolants, with core/math's cosine the Chebyshev points call and the exponential they interpolate, and libgcc's soft float, is past the 32 KiB profile: 49,376 bytes of flash at size/auto, over by 16,608. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/interpolation-splines": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' tables and splines, with core/math's sine they interpolate, and libgcc's soft float, is past the 32 KiB profile: 66,704 bytes of flash at size/auto, over by 33,936. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
     "runtime/io-handle-beside-erased-view": {
       "mode": "execute"
     },
@@ -4317,6 +4347,19 @@
     "runtime/library-shared-cache": {
       "mode": "execute"
     },
+    "runtime/library-shared-calculus": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 36564 of this lane's 32 KiB, over by 3796."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 38628 of this lane's 32 KiB, over by 5860."
+        }
+      }
+    },
     "runtime/library-shared-cmp": {
       "mode": "execute"
     },
@@ -4367,6 +4410,9 @@
     "runtime/library-shared-geometry": {
       "mode": "execute"
     },
+    "runtime/library-shared-interpolation": {
+      "mode": "execute"
+    },
     "runtime/library-shared-io": {
       "mode": "execute"
     },
@@ -4396,6 +4442,9 @@
     "runtime/library-shared-panic": {
       "mode": "execute"
     },
+    "runtime/library-shared-polynomial": {
+      "mode": "execute"
+    },
     "runtime/library-shared-pool": {
       "mode": "execute"
     },
@@ -4412,6 +4461,19 @@
     },
     "runtime/library-shared-sort": {
       "mode": "execute"
+    },
+    "runtime/library-shared-sparse": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34980 of this lane's 32 KiB, over by 2212."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 36808 of this lane's 32 KiB, over by 4040."
+        }
+      }
     },
     "runtime/library-shared-special": {
       "mode": "execute",
@@ -5321,6 +5383,21 @@
       "counterpart": "pointer-unions",
       "mode": "execute",
       "reason": "Cortex-M0 32-bit layout/ABI or explicit Cortex architecture branch; exact source differences are retained in counterparts.json."
+    },
+    "runtime/polynomial-arithmetic": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image holding both widths' polynomial arithmetic, and libgcc's soft float, takes 37,728 bytes of flash, over the 32 KiB profile by 4,960: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto, speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/polynomial-chebyshev": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' Chebyshev fits, with core/math's cosine the fits call and the exponential they fit, and libgcc's soft float, is past the 32 KiB profile: 49,000 bytes of flash at size/auto, over by 16,232. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/polynomial-roots": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' complex root finding on eight polynomials, and libgcc's soft float, is past the 32 KiB profile: 40,248 bytes of flash at size/auto, over by 7,480. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/posix-accounts": {
       "codes": [
@@ -6611,6 +6688,66 @@
     },
     "runtime/slot-register-keeps-an-earlier-store": {
       "mode": "execute"
+    },
+    "runtime/sparse-collection-general": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the SuiteSparse cases' storage, saylr1's triplets and the three solvers at f64, with libgcc's soft double, is past the 32 KiB profile: 63,964 bytes of flash at size/auto, over by 31,196, and 652,912 bytes of RAM, over by 640,624. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes saylr1's cases, which firmware runs; this image limit is not runtime evidence."
+    },
+    "runtime/sparse-collection-symmetric": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the SuiteSparse cases' storage, the first matrices' triplets and the three solvers at f64, with libgcc's soft double, is past the 32 KiB profile: 55,412 bytes of flash at size/auto, over by 22,644, and 652,912 bytes of RAM, over by 640,624. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes bcsstk01's and nos4's cases, which firmware runs; this image limit is not runtime evidence."
+    },
+    "runtime/sparse-matrices": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the checks of core/sparse's matrices, products, triangular solves, five preconditioners and three solvers at f64, with libgcc's soft double, is past the 32 KiB profile: 61,420 bytes of flash at size/auto, over by 28,652. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/sparse-poisson-bicgstab": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image of BiCGSTAB with its four preconditioners and libgcc's soft float is past the 32 KiB profile: 41,964 bytes of flash, over by 9,196. Its other profiles fit and execute the whole fixture; this image limit is not runtime evidence.",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 65924 of this lane's 32 KiB, over by 33156; at size/off RV32's needs FLASH 38508 of this lane's 32 KiB, over by 5740; at size/auto RV32's needs FLASH 38476 of this lane's 32 KiB, over by 5708; at speed/auto RV32's needs FLASH 36804 of this lane's 32 KiB, over by 4036."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 67820 of this lane's 32 KiB, over by 35052; at size/off RV32's needs FLASH 40404 of this lane's 32 KiB, over by 7636; at size/auto RV32's needs FLASH 40372 of this lane's 32 KiB, over by 7604; at speed/auto RV32's needs FLASH 38700 of this lane's 32 KiB, over by 5932."
+        }
+      }
+    },
+    "runtime/sparse-poisson-cg": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image of conjugate gradients with its four preconditioners and libgcc's soft float is past the 32 KiB profile: 39,456 bytes of flash, over by 6,688. Its other profiles fit and execute the whole fixture; this image limit is not runtime evidence.",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 61804 of this lane's 32 KiB, over by 29036; at size/off RV32's needs FLASH 36164 of this lane's 32 KiB, over by 3396; at size/auto RV32's needs FLASH 36140 of this lane's 32 KiB, over by 3372; at speed/auto RV32's needs FLASH 34268 of this lane's 32 KiB, over by 1500."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 63700 of this lane's 32 KiB, over by 30932; at size/off RV32's needs FLASH 38060 of this lane's 32 KiB, over by 5292; at size/auto RV32's needs FLASH 38036 of this lane's 32 KiB, over by 5268; at speed/auto RV32's needs FLASH 36164 of this lane's 32 KiB, over by 3396."
+        }
+      }
+    },
+    "runtime/sparse-poisson-gmres": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image of GMRES with its four preconditioners and libgcc's soft float is past the 32 KiB profile: 48,684 bytes of flash, over by 15,916. Its other profiles fit and execute the whole fixture; this image limit is not runtime evidence.",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 72732 of this lane's 32 KiB, over by 39964; at size/off RV32's needs FLASH 41076 of this lane's 32 KiB, over by 8308; at size/auto RV32's needs FLASH 41052 of this lane's 32 KiB, over by 8284; at speed/auto RV32's needs FLASH 38148 of this lane's 32 KiB, over by 5380."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 74628 of this lane's 32 KiB, over by 41860; at size/off RV32's needs FLASH 42972 of this lane's 32 KiB, over by 10204; at size/auto RV32's needs FLASH 42948 of this lane's 32 KiB, over by 10180; at speed/auto RV32's needs FLASH 40044 of this lane's 32 KiB, over by 7276."
+        }
+      }
     },
     "runtime/spawn-inherited-closed-stream": {
       "codes": [
