@@ -72,10 +72,10 @@ end reduce_upper_unblocked
 --  `A - V·Yᵀ - X·Uᵀ` with `V` the left reflectors and `U` the right.
 --  The reflectors' unit heads are written as 1 into `a`, where the
 --  products read them, and `d` and `e` hold the bidiagonal.
-reduce_panel: (item: type is math.floating, a: matrix(item), d: vector(item),
-               e: vector(item), left_scales: vector(item),
-               right_scales: vector(item), x: matrix(item), y: matrix(item))
-              -> none =
+reduce_bidiagonal_panel: (item: type is math.floating, a: matrix(item), d: vector(item),
+                          e: vector(item), left_scales: vector(item),
+                          right_scales: vector(item), x: matrix(item), y: matrix(item))
+                         -> none =
     m := a.rows
     n := a.columns
     one: item = item(1)
@@ -139,7 +139,7 @@ reduce_panel: (item: type is math.floating, a: matrix(item), d: vector(item),
         end if
         scale(x_column, rho)
     end for
-end reduce_panel
+end reduce_bidiagonal_panel
 
 --  The panel width the blocked reduction of an `m` by `n` matrix,
 --  `m ≥ n`, takes from `room` elements of scratch: `X` and `Y` must
@@ -171,9 +171,9 @@ reduce_upper: (item: type is math.floating, a: matrix(item), d: vector(item),
             y := columns_over(scratch[y_at..<y_at + columns * width], columns, width)
             rest := scratch[y_at + columns * width..<lenof scratch]
             panel := block(a, i, i, rows, columns)
-            reduce_panel(panel, segment(d, i, width), segment(e, i, width),
-                         segment(left_scales, i, width), segment(right_scales, i, width),
-                         x, y)
+            reduce_bidiagonal_panel(panel, segment(d, i, width), segment(e, i, width),
+                                    segment(left_scales, i, width), segment(right_scales, i, width),
+                                    x, y)
             trailing := block(panel, width, width, rows - width, columns - width)
             multiply(trailing, -one, block(panel, width, 0, rows - width, width),
                      transposed(block(y, width, 0, columns - width, width)), one, rest)

@@ -1,0 +1,214 @@
+--  core/dense's principal matrix square root against roots known in
+--  closed form and against its own residual: a diagonal matrix, the
+--  plane rotations by angles up to 3, whose root is the rotation by half
+--  the angle and whose Schur form is one 2 by 2 block of a complex pair,
+--  `e^C` for a 6 by 6 `C` of small norm, whose root is `e^(C/2)`, a 6 by
+--  6 diagonally dominant matrix by the residual `X·X - A`, the zero
+--  matrix, and the failures `dense.no_square_root` for a negative
+--  eigenvalue and for the nilpotent `[0 1; 0 0]`.  A root is held to
+--  `‖X - W‖₁ / (κ·n·ε·‖W‖₁)` under 20, LAPACK's form of a test ratio,
+--  with W the closed form computed at the same width and κ the larger
+--  of 1 and `‖A‖₁·‖A⁻¹‖₁`, a bound on the root's relative condition, and
+--  a residual to `‖X·X - A‖₁ / (n·ε·‖X‖₁²)` under 20, Higham's bound.
+--  Every matrix is laid out by columns and by rows.  Run at f64 and at
+--  f32, the program exits 42 when every check holds, and otherwise with
+--  the number of the first that did not, plus 20 laid out by rows, plus
+--  50 at f32.
+import core/dense
+import core/math
+
+order_limit: usize = 6
+threshold: f64 = 20.0
+
+mut wide_a: [36]f64 = zeroed
+mut wide_b: [36]f64 = zeroed
+mut wide_c: [36]f64 = zeroed
+mut wide_s: [1200]f64 = zeroed
+mut narrow_a: [36]f32 = zeroed
+mut narrow_b: [36]f32 = zeroed
+mut narrow_c: [36]f32 = zeroed
+mut narrow_s: [1200]f32 = zeroed
+mut pivots: [6]usize = zeroed
+
+--  The arrays one width's checks use.
+work: type (item: type is math.floating) = struct
+    a: []mut item
+    b: []mut item
+    c: []mut item
+    s: []mut item
+end work
+
+--  The precision's epsilon, LAPACK's dlamch('E').
+epsilon: (item: type is math.floating) -> (value: item) =
+    value = if sizeof item == 8 then math.scale(item(1), -53)
+            else math.scale(item(1), -24) end if
+end epsilon
+
+--  An `n` by `n` matrix over `values`, by columns or by rows.
+over: (item: type is math.floating, values: []mut item, n: usize,
+       by_rows: bool) -> (m: dense.matrix(item) from values) =
+    if by_rows then
+        m = dense.rows_over(values[0..<n * n], n, n)
+    else
+        m = dense.columns_over(values[0..<n * n], n, n)
+    end if
+end over
+
+--  The root of `a` in place; whether it was found.
+root: (item: type is math.floating, a: dense.matrix(item), w: work(item))
+      -> (found: bool) =
+    found = true
+    dense.square_root(a, w.s[0..<dense.square_root_scratch(a.rows)]) else begin
+        found = false
+    end
+end root
+
+--  Whether `‖x - want‖₁ / (κ·n·ε·‖want‖₁)` is under the threshold; `x`
+--  is overwritten by the difference.
+near: (item: type is math.floating, x: dense.matrix(item),
+       want: dense.matrix(item), kappa: item) -> (yes: bool) =
+    n := x.rows
+    scale := kappa * dense.matrix_norm_one(want)
+    dense.add_matrices(x, item(1), x, item(-1), want)
+    difference := dense.matrix_norm_one(x)
+    yes = difference <= item(threshold) * item(n) * epsilon(item: item) * scale
+end near
+
+--  Whether `‖x·x - a‖₁ / (n·ε·‖x‖₁²)` is under the threshold, with
+--  `product` the work space.
+squares_to: (item: type is math.floating, x: dense.matrix(item),
+             a: dense.matrix(item), product: dense.matrix(item)) -> (yes: bool) =
+    n := x.rows
+    dense.copy_matrix(product, a)
+    dense.multiply(product, item(1), x, x, item(-1), product.values[0..<0])
+    norm := dense.matrix_norm_one(x)
+    yes = dense.matrix_norm_one(product)
+          <= item(threshold) * item(n) * epsilon(item: item) * norm * norm
+end squares_to
+
+--  The checks on one layout; the first failed check's number.
+check: (item: type is math.floating, w: work(item), by_rows: bool)
+       -> (failed: i32) =
+    failed = 0
+    one: item = item(1)
+    --  1: a diagonal matrix's root is its diagonal's, κ the ratio of its
+    --  extreme elements.
+    d := over(w.a, 4, by_rows)
+    want := over(w.b, 4, by_rows)
+    values: [4]f64 = [4.0, 9.0, 0.25, 2.0]
+    dense.fill_matrix(d, item(0))
+    dense.fill_matrix(want, item(0))
+    for i in 0..<usize(4) do
+        dense.set_element(d, i, i, item(values[i]))
+        dense.set_element(want, i, i, math.sqrt(item(values[i])))
+    end for
+    failed = 1
+    return when not root(d, w) or not near(d, want, item(36))
+    --  2 to 5: the rotation by θ has the rotation by θ/2 as its root, κ
+    --  1, for it is orthogonal.
+    angles: [4]f64 = [0.3, 1.0, 2.0, 3.0]
+    for k in 0..<usize(4) do
+        theta := item(angles[k])
+        r := over(w.a, 2, by_rows)
+        wr := over(w.b, 2, by_rows)
+        c := math.cos(theta)
+        s := math.sin(theta)
+        dense.set_element(r, 0, 0, c)
+        dense.set_element(r, 0, 1, -s)
+        dense.set_element(r, 1, 0, s)
+        dense.set_element(r, 1, 1, c)
+        h := item(0.5) * theta
+        dense.set_element(wr, 0, 0, math.cos(h))
+        dense.set_element(wr, 0, 1, -math.sin(h))
+        dense.set_element(wr, 1, 0, math.sin(h))
+        dense.set_element(wr, 1, 1, math.cos(h))
+        failed = 2 + i32(k)
+        return when not root(r, w) or not near(r, wr, one)
+    end for
+    --  6: e^C has the root e^(C/2) for C of norm below π, κ bounded by
+    --  e^(2‖C‖₁).
+    n := order_limit
+    e := over(w.a, n, by_rows)
+    half := over(w.b, n, by_rows)
+    for i in 0..<n do
+        for j in 0..<n do
+            entry := i32((5 * i + 2 * j * j + 3) % 9) - 4
+            v := item(0.05) * item(entry)
+            dense.set_element(e, i, j, v)
+            dense.set_element(half, i, j, item(0.5) * v)
+        end for
+    end for
+    kappa := math.exp(item(2) * dense.matrix_norm_one(e))
+    dense.exponential(e, w.s[0..<dense.exponential_scratch(n)], pivots[0..<n])
+    dense.exponential(half, w.s[0..<dense.exponential_scratch(n)], pivots[0..<n])
+    failed = 6
+    return when not root(e, w) or not near(e, half, kappa)
+    --  7: a diagonally dominant matrix, its eigenvalues in the right half
+    --  plane, by the residual.
+    a := over(w.a, n, by_rows)
+    x := over(w.b, n, by_rows)
+    for i in 0..<n do
+        for j in 0..<n do
+            entry := i32((7 * i + 3 * j * j + 5) % 11) - 5
+            shift := if i == j then item(40) else item(0) end if
+            dense.set_element(a, i, j, item(entry) + shift)
+        end for
+    end for
+    dense.copy_matrix(x, a)
+    failed = 7
+    return when not root(x, w) or not squares_to(x, a, over(w.c, n, by_rows))
+    --  8: the zero matrix is its own root.
+    z := over(w.a, 3, by_rows)
+    dense.fill_matrix(z, item(0))
+    failed = 8
+    return when not root(z, w)
+    for i in 0..<usize(3) do
+        for j in 0..<usize(3) do
+            return when dense.element(z, i, j) <> item(0)
+        end for
+    end for
+    --  9: an eigenvalue of -1 has no real principal root.
+    m := over(w.a, 2, by_rows)
+    dense.set_element(m, 0, 0, item(2))
+    dense.set_element(m, 0, 1, item(1))
+    dense.set_element(m, 1, 0, item(0))
+    dense.set_element(m, 1, 1, item(-1))
+    failed = 9
+    return when root(m, w)
+    --  10: [0 1; 0 0] has no square root at all.
+    dense.set_element(m, 0, 0, item(0))
+    dense.set_element(m, 0, 1, item(1))
+    dense.set_element(m, 1, 0, item(0))
+    dense.set_element(m, 1, 1, item(0))
+    failed = 10
+    return when root(m, w)
+    failed = 0
+end check
+
+--  Both layouts at one width.
+check_width: (item: type is math.floating, w: work(item)) -> (failed: i32) =
+    failed = check(w, false)
+    if failed == 0 then
+        failed = check(w, true)
+        if failed <> 0 then
+            failed += 20
+        end if
+    end if
+end check_width
+
+public main: () -> (code: i32) =
+    code = 42
+    wide: work(f64) = (a: wide_a[0..<36], b: wide_b[0..<36], c: wide_c[0..<36],
+                       s: wide_s[0..<1200])
+    failed_wide := check_width(wide)
+    if failed_wide <> 0 then
+        code = failed_wide
+        return
+    end if
+    narrow: work(f32) = (a: narrow_a[0..<36], b: narrow_b[0..<36],
+                         c: narrow_c[0..<36], s: narrow_s[0..<1200])
+    failed_narrow := check_width(narrow)
+    if failed_narrow <> 0 then
+        code = failed_narrow + 50
+    end if
+end main

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/dense's principal matrix square root by the real Schur method against closed forms, a diagonal, plane rotations by complex pairs and the exponential's half, the residual X·X - A of a diagonally dominant matrix, the zero matrix, and the failures a negative eigenvalue and a nilpotent block give, at f64 and f32, laid out by columns and by rows, every ratio below 20
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

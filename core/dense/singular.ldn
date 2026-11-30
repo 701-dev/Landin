@@ -22,13 +22,13 @@ sweep_bound: usize = 6
 --  nonnegative and `r` with the sign of `f`: Anderson's safe scaling,
 --  "Algorithm 978: Safe scaling in the level 1 BLAS", ACM TOMS 44
 --  (2017), so that nothing overflows or underflows unless `r` does.
-plane: type (item: type is math.floating) = struct
+rotation_plane: type (item: type is math.floating) = struct
     c: item
     s: item
     r: item
-end plane
+end rotation_plane
 
-plane_of: (item: type is math.floating, f: item, g: item) -> (p: plane(item)) =
+plane_of: (item: type is math.floating, f: item, g: item) -> (p: rotation_plane(item)) =
     zero: item = item(0)
     one: item = item(1)
     if g == zero then
@@ -115,17 +115,17 @@ end values_of_two
 --  value over `|f|`, and the right rotation's tangent comes from
 --  `m/(s + t) + m/(r + l)` without cancellation; a `g` so large that
 --  `f/g` is below the precision takes the limit directly.
-two_by_two: type (item: type is math.floating) = struct
+upper_two_by_two: type (item: type is math.floating) = struct
     small: item
     large: item
     cos_left: item
     sin_left: item
     cos_right: item
     sin_right: item
-end two_by_two
+end upper_two_by_two
 
 svd_of_two: (item: type is math.floating, f: item, g: item, h: item)
-            -> (b: two_by_two(item)) =
+            -> (b: upper_two_by_two(item)) =
     zero: item = item(0)
     one: item = item(1)
     two: item = item(2)
@@ -226,12 +226,12 @@ end svd_of_two
 --  sweep's rotations are recorded and applied to the vectors after it,
 --  a row at a time where the vectors are laid out by rows, as LAPACK's
 --  lasr does; otherwise each is applied as it is made.
-sweep: type (item: type is math.floating) = struct
+rotation_record: type (item: type is math.floating) = struct
     u: matrix(item)
     v: matrix(item)
     record: []mut item
     span: usize
-end sweep
+end rotation_record
 
 --  Rotate columns `j` and `j + 1` of `x`: `xⱼ ← c·xⱼ + s·xⱼ₊₁`,
 --  `xⱼ₊₁ ← c·xⱼ₊₁ - s·xⱼ`.
@@ -244,7 +244,7 @@ end rotate_columns
 
 --  Keep rotation `at` of a sweep over columns from `first`, made on the
 --  right of the bidiagonal when `right` and on the left otherwise.
-keep: (item: type is math.floating, w: sweep(item), right: bool, at: usize,
+keep: (item: type is math.floating, w: rotation_record(item), right: bool, at: usize,
        first: usize, c: item, s: item) -> none =
     if lenof w.record > 0 then
         base := if right then usize(0) else 2 * w.span end if
@@ -359,7 +359,7 @@ end apply_rotations
 
 --  Apply a finished sweep's recorded rotations, `count` of them over
 --  the columns from `first`.
-flush: (item: type is math.floating, w: sweep(item), first: usize,
+flush: (item: type is math.floating, w: rotation_record(item), first: usize,
         count: usize, forward: bool) -> none =
     if lenof w.record > 0 then
         span := w.span
@@ -399,7 +399,7 @@ end find_block
 --  The iteration on an upper bidiagonal `d`, `e`: every singular value
 --  into `d`, unsorted and of either sign, the rotations into `w`.
 iterate_upper: (item: type is math.floating, d: vector(item), e: vector(item),
-                w: sweep(item)) -> none ! not_converged =
+                w: rotation_record(item)) -> none ! not_converged =
     n := d.length
     zero: item = item(0)
     one: item = item(1)
@@ -539,7 +539,7 @@ end iterate_upper
 --  section 5's algorithm, two rotations a step and no subtraction, so
 --  that every element keeps its relative accuracy.
 zero_shift_sweep: (item: type is math.floating, d: vector(item), e: vector(item),
-                   w: sweep(item), first: usize, last: usize, down: bool,
+                   w: rotation_record(item), first: usize, last: usize, down: bool,
                    threshold: item) -> none =
     one: item = item(1)
     count := last - first
@@ -601,7 +601,7 @@ end zero_shift_sweep
 --  rotation is the one QR on `BᵀB - shift²·I` would make, and each
 --  later pair chases the bulge it leaves one place on.
 shifted_sweep: (item: type is math.floating, d: vector(item), e: vector(item),
-                w: sweep(item), first: usize, last: usize, down: bool,
+                w: rotation_record(item), first: usize, last: usize, down: bool,
                 shift: item, threshold: item) -> none =
     one: item = item(1)
     count := last - first
@@ -740,7 +740,7 @@ public bidiagonal_svd: (item: type is math.floating, diagonal: vector(item),
     span := n - 1
     record := if lenof scratch >= 4 * span then scratch[0..<4 * span]
               else scratch[0..<0] end if
-    w: sweep(item) = (u: u, v: v, record: record, span: span)
+    w: rotation_record(item) = (u: u, v: v, record: record, span: span)
     if n > 1 then
         try iterate_upper(diagonal, off_diagonal, w)
     end if

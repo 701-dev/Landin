@@ -1,0 +1,269 @@
+--  The principal square root of a real square matrix by the real Schur
+--  method, Higham's: "Computing real square roots of a real matrix",
+--  Linear Algebra Appl. 88/89 (1987).  `A = Z·T·Zᵀ` with `T` upper
+--  quasi-triangular, its 1 by 1 blocks the real eigenvalues and its 2 by
+--  2 blocks the complex pairs; the root `R` of `T`, quasi-triangular in
+--  the same pattern, is found a block at a time, each diagonal block the
+--  principal root of `T`'s and each block above it from a small
+--  Sylvester equation, and `A^½ = Z·R·Zᵀ`.  The principal root is the
+--  one whose eigenvalues have positive real parts; a real one exists
+--  when `A` has no eigenvalue on the closed negative real axis, a zero
+--  eigenvalue allowed only where no other zero eigenvalue's block meets
+--  it.
+import core/math
+
+--  The order of the diagonal block of `t` that begins at `i`: 2 when
+--  the element below the diagonal there is not zero.
+block_order: (item: type is math.floating, t: matrix(item), i: usize)
+             -> (order: usize) =
+    order = 1
+    if i + 1 < t.rows
+      and t.values[(i + 1) * t.row_step + i * t.column_step] <> item(0) then
+        order = 2
+    end if
+end block_order
+
+--  Replace the diagonal block of order `p` at `i` by its principal
+--  square root.  A 1 by 1 block is `√t`; a 2 by 2 block with the
+--  complex eigenvalues `θ ± iμ` becomes `α·I + (T - θ·I)/(2α)`, `α` the
+--  real part of `√(θ + iμ)`, Higham's equation (4.6).  Fails when a
+--  real eigenvalue is negative.
+root_diagonal_block: (item: type is math.floating, t: matrix(item),
+                      i: usize, p: usize) -> none ! no_square_root =
+    zero: item = item(0)
+    half: item = item(0.5)
+    at := i * t.row_step + i * t.column_step
+    if p == 1 then
+        x := t.values[at]
+        fail no_square_root when not (x >= zero)
+        t.values[at] = math.sqrt(x)
+        return
+    end if
+    right := at + t.column_step
+    below := at + t.row_step
+    corner := right + t.row_step
+    a := t.values[at]
+    b := t.values[right]
+    c := t.values[below]
+    d := t.values[corner]
+    --  The eigenvalues θ ± iμ of [a b; c d], whatever the block's form.
+    theta := half * (a + d)
+    p_half := half * (a - d)
+    mu := math.sqrt(math.max(zero, -(p_half * p_half + b * c)))
+    --  α = √((|λ| + θ)/2), computed without cancellation when θ < 0 by
+    --  way of β = μ/(2α).
+    modulus := math.hypot(theta, mu)
+    mut alpha := zero
+    if theta >= zero then
+        alpha = math.sqrt(half * (modulus + theta))
+    else
+        beta := math.sqrt(half * (modulus - theta))
+        alpha = mu / (item(2) * beta)
+    end if
+    fail no_square_root when not (alpha > zero)
+    inverse := item(1) / (item(2) * alpha)
+    t.values[at] = alpha + inverse * (a - theta)
+    t.values[right] = inverse * b
+    t.values[below] = inverse * c
+    t.values[corner] = alpha + inverse * (d - theta)
+end root_diagonal_block
+
+--  Solve `P·X + X·Q = C` for the `p` by `q` block `X`, `P` of order `p`
+--  and `Q` of order `q`, each 1 or 2, overwriting `c` by `X`: the
+--  Kronecker system `(I ⊗ P + Qᵀ ⊗ I)·vec(X) = vec(C)` of order `p·q`
+--  by Gaussian elimination with complete pivoting.  A singular system
+--  with a zero right-hand side gives `X = 0`; one with any other fails.
+solve_sylvester_block: (item: type is math.floating, p_block: matrix(item),
+                        q_block: matrix(item), c: matrix(item))
+                       -> none ! no_square_root =
+    p := c.rows
+    q := c.columns
+    m := p * q
+    zero: item = item(0)
+    mut system: [16]item = zeroed
+    mut rhs: [4]item = zeroed
+    --  vec(X) by columns: unknown k = i + p·j is X[i, j].
+    for j in 0..<q do
+        for i in 0..<p do
+            k := i + p * j
+            rhs[k] = c.values[i * c.row_step + j * c.column_step]
+            for jj in 0..<q do
+                for ii in 0..<p do
+                    kk := ii + p * jj
+                    mut value := zero
+                    if jj == j then
+                        value = value + p_block.values[i * p_block.row_step
+                                                       + ii * p_block.column_step]
+                    end if
+                    if ii == i then
+                        value = value + q_block.values[jj * q_block.row_step
+                                                       + j * q_block.column_step]
+                    end if
+                    system[k * 4 + kk] = value
+                end for
+            end for
+        end for
+    end for
+    mut order: [4]usize = [0, 1, 2, 3]
+    mut singular_system := false
+    for step in 0..<m do
+        --  The largest remaining element as the pivot.
+        mut best := zero
+        mut best_row := step
+        mut best_column := step
+        for r in step..<m do
+            for s in step..<m do
+                size := math.abs(system[r * 4 + s])
+                if size > best then
+                    best = size
+                    best_row = r
+                    best_column = s
+                end if
+            end for
+        end for
+        if best == zero then
+            singular_system = true
+            break
+        end if
+        if best_row <> step then
+            for s in 0..<m do
+                kept := system[step * 4 + s]
+                system[step * 4 + s] = system[best_row * 4 + s]
+                system[best_row * 4 + s] = kept
+            end for
+            kept := rhs[step]
+            rhs[step] = rhs[best_row]
+            rhs[best_row] = kept
+        end if
+        if best_column <> step then
+            for r in 0..<m do
+                kept := system[r * 4 + step]
+                system[r * 4 + step] = system[r * 4 + best_column]
+                system[r * 4 + best_column] = kept
+            end for
+            kept_index := order[step]
+            order[step] = order[best_column]
+            order[best_column] = kept_index
+        end if
+        pivot := system[step * 4 + step]
+        for r in step + 1..<m do
+            factor := system[r * 4 + step] / pivot
+            if factor <> zero then
+                for s in step..<m do
+                    system[r * 4 + s] = system[r * 4 + s] - factor * system[step * 4 + s]
+                end for
+                rhs[r] = rhs[r] - factor * rhs[step]
+            end if
+        end for
+    end for
+    if singular_system then
+        for k in 0..<m do
+            fail no_square_root when rhs[k] <> zero
+        end for
+        fill_matrix(c, zero)
+        return
+    end if
+    mut solution: [4]item = zeroed
+    mut k := m
+    while k > 0 do
+        dec k
+        mut total := rhs[k]
+        for s in k + 1..<m do
+            total = total - system[k * 4 + s] * solution[s]
+        end for
+        solution[k] = total / system[k * 4 + k]
+    end while
+    for s in 0..<m do
+        unknown := order[s]
+        i := unknown % p
+        j := unknown / p
+        c.values[i * c.row_step + j * c.column_step] = solution[s]
+    end for
+end solve_sylvester_block
+
+--  Replace the upper quasi-triangular `t`, its 2 by 2 diagonal blocks
+--  those of complex pairs, by its principal square root, in place,
+--  Higham's algorithm 4.1 by block columns: the diagonal blocks first,
+--  then each block column's blocks from the diagonal up, block `(i, j)`
+--  solving `Rᵢᵢ·X + X·Rⱼⱼ = Tᵢⱼ - Σₖ Rᵢₖ·Rₖⱼ` over the blocks between.
+--  The elements below the diagonal blocks are neither read nor written.
+root_quasi_triangular: (item: type is math.floating, t: matrix(item))
+                       -> none ! no_square_root =
+    n := t.rows
+    mut j: usize = 0
+    while j < n do
+        q := block_order(t, j)
+        try root_diagonal_block(t, j, q)
+        --  The blocks above (j, j), from the diagonal up; the block ending
+        --  just above row i begins two rows up when the element below its
+        --  diagonal there is not zero.
+        mut i := j
+        while i > 0 do
+            mut start := i - 1
+            if i >= 2 and t.values[(i - 1) * t.row_step + (i - 2) * t.column_step] <> item(0) then
+                start = i - 2
+            end if
+            p := i - start
+            i = start
+            target := block(t, i, j, p, q)
+            k := i + p
+            if k < j then
+                multiply(target, item(-1), block(t, i, k, p, j - k),
+                         block(t, k, j, j - k, q), item(1), t.values[0..<0])
+            end if
+            try solve_sylvester_block(block(t, i, i, p, p), block(t, j, j, q, q),
+                                      target)
+        end while
+        j += q
+    end while
+end root_quasi_triangular
+
+--- How many elements of scratch `dense.square_root` needs for an
+--- `order` by `order` matrix: the Schur vectors, a product's result,
+--- and the larger of `dense.schur_decomposition`'s fastest scratch and
+--- a product's packing.  It needs no less.
+public square_root_scratch: (order: usize) -> (length: usize) =
+    length = 2 * order * order
+             + greatest_of(schur_decomposition_scratch(order),
+                           product_scratch(order, order, order))
+end square_root_scratch
+
+--- Replace the square matrix `into` by its principal square root, the
+--- real `X` with `X·X = A` whose eigenvalues have positive real parts,
+--- by Higham's real Schur method, as MATLAB's `sqrtm` and SciPy's
+--- `sqrtm` compute it: `A = Z·T·Zᵀ` by `dense.schur_decomposition`, the
+--- root `R` of the quasi-triangular `T` a block at a time, and `X =
+--- Z·R·Zᵀ`.  The computed `X` satisfies `‖X·X - A‖ ≤ c·n·u·‖X‖²` for a
+--- small constant `c`, Higham's bound, which for a matrix whose root is
+--- not much larger than it is a small residual.  `scratch` holds
+--- `dense.square_root_scratch(n)` elements.  Fails with
+--- `dense.no_square_root` when `A` has a negative real eigenvalue, or
+--- when two zero eigenvalues meet in a way no root reconciles, as in
+--- `[0 1; 0 0]`, and with `dense.not_converged` when the Schur form's
+--- iteration does not converge; `into` then holds no useful result.
+--- Stops the program when `into` is not square or `scratch` is short.
+public square_root: (item: type is math.floating, into: matrix(item),
+                     scratch: []mut item, caller where: site)
+                    -> none ! not_converged | no_square_root =
+    n := into.rows
+    require(into.columns == n and lenof scratch >= square_root_scratch(n),
+            where: where)
+    if n == 0 then
+        return
+    end if
+    square := n * n
+    z := columns_over(scratch[0..<square], n, n)
+    w := columns_over(scratch[square..<2 * square], n, n)
+    rest := scratch[2 * square..<lenof scratch]
+    try schur_decomposition(into, z, rest)
+    --  The elements below the quasi-triangle are zero, whatever the form
+    --  left there, so the products below read R alone.
+    for j in 0..<n do
+        for i in j + 2..<n do
+            into.values[i * into.row_step + j * into.column_step] = item(0)
+        end for
+    end for
+    try root_quasi_triangular(into)
+    multiply(w, item(1), z, into, item(0), rest)
+    multiply(into, item(1), w, transposed(z), item(0), rest)
+end square_root
