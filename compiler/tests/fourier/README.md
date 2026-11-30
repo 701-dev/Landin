@@ -70,8 +70,9 @@ The complex fixtures stop at 128 points so that Xtensa's soft double
 sums their references within the lane's 20 seconds; the real ones reach
 256. The fixed-point fixtures and `library-shared-fourier` execute on
 Cortex-M0 at every profile, the fixed-point ones there in about 21 KB;
-on RV32 at `none/off` they pass 32 KiB with their f64 reference's soft
-double, a limit of the `sifive-e` lane. `library-shared-fourier` makes
+on RV32 they pass 32 KiB with their f64 reference's soft double at
+`none/off`, and Q31's on the `esp32c3` lane at every level, the lanes'
+limits. `library-shared-fourier` makes
 no plan of floats, whose tables are made in f64 and would bring the soft
 double with them.
 
