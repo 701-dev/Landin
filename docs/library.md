@@ -3605,6 +3605,9 @@ divide and conquer.
 ```landin
     --  The symmetric [2 1 0; 1 2 1; 0 1 2] has the eigenvalues 2 - √2, 2
     --  and 2 + √2, in ascending order; its eigenvectors overwrite it.
+    mut s_values: [9]f64 = [2.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0]
+    mut keep: [9]f64 = [2.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0]
+    mut lambda_values: [3]f64 = zeroed
     s := dense.rows_over(s_values[0..<9], 3, 3)
     lambda := dense.vector_over(lambda_values[0..<3])
     dense.symmetric_eigen(s, dense.lower, lambda,
