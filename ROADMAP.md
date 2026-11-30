@@ -3956,7 +3956,7 @@ in the same batch.
 
 ### R22.17 — Eigenvalues and singular values
 
-Status: planned
+Status: active
 Depends on: R22.16, R22.11
 
 The symmetric eigenproblem by tridiagonal reduction and implicit QL or
