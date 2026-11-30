@@ -2314,7 +2314,7 @@
     "runtime/complex-pow": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding pow at f64 and f32 with the exponentials, logarithms, sines, cosines and arctangents it calls, and libgcc's soft float, is past the 32 KiB profile: 91,240 bytes of flash at size/auto, over by 58,472. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding pow at f64 and f32 with the exponentials, logarithms, sines, cosines and arctangents it calls, and libgcc's soft float, is past the 32 KiB profile: 106,712 bytes of flash at size/auto, over by 73,944. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/complex-signs": {
       "mode": "execute",
@@ -2342,12 +2342,12 @@
     "runtime/complex-tangent": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding tan at f64 and f32 with the hyperbolic sine, exponentials and trigonometric argument reduction it calls, and libgcc's soft float, is past the 32 KiB profile: 63,280 bytes of flash at size/auto, over by 30,512. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding tan at f64 and f32 with the hyperbolic sine, exponentials and trigonometric argument reduction it calls, and libgcc's soft float, is past the 32 KiB profile: 72,608 bytes of flash at size/auto, over by 39,840. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/complex-tanh": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding tanh at f64 and f32 with the hyperbolic sine, exponentials and trigonometric argument reduction it calls, and libgcc's soft float, is past the 32 KiB profile: 62,664 bytes of flash at size/auto, over by 29,896. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding tanh at f64 and f32 with the hyperbolic sine, exponentials and trigonometric argument reduction it calls, and libgcc's soft float, is past the 32 KiB profile: 71,992 bytes of flash at size/auto, over by 39,224. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/compound-assignment": {
       "mode": "execute"
@@ -3718,10 +3718,45 @@
     "runtime/file-system-firmware": {
       "mode": "execute"
     },
+    "runtime/filter-butterworth": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' Butterworth designs of five filters and their responses, with core/math's sine, cosine, tangent, square root, hypotenuse and fused multiply-add, core/complex's multiply, divide and square root, and libgcc's soft float is past the 32 KiB profile: 93,984 bytes of flash at size/auto, over by 61,216. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/filter-fir-design": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' windowed-sinc designs by five windows and their responses, with core/math's sine, cosine, exponential, square root, power, hypotenuse and fused multiply-add, and libgcc's soft float is past the 32 KiB profile: 87,200 bytes of flash at size/auto, over by 54,432. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/filter-fractional-q15": {
+      "mode": "execute"
+    },
+    "runtime/filter-fractional-q31": {
+      "mode": "execute"
+    },
+    "runtime/filter-fractional-quantize": {
+      "mode": "execute"
+    },
+    "runtime/filter-run": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' FIR filter and Butterworth cascades over a signal, with the designs they run and core/math's routines those call, and libgcc's soft float is past the 32 KiB profile: 103,584 bytes of flash at size/auto, over by 70,816. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/filter-windows": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' ten window shapes and Kaiser's beta and length, with core/math's sine, cosine, exponential, square root, power and ceiling, and libgcc's soft float is past the 32 KiB profile: 67,408 bytes of flash at size/auto, over by 34,640. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
     "runtime/find-program-volume": {
       "mode": "execute"
     },
     "runtime/firmware-fannkuch-redux": {
+      "mode": "execute"
+    },
+    "runtime/firmware-fourier-q15": {
+      "mode": "execute"
+    },
+    "runtime/firmware-fourier-q31": {
       "mode": "execute"
     },
     "runtime/firmware-fractional-angle-f32": {
@@ -3909,6 +3944,67 @@
     },
     "runtime/for-value-block-statements": {
       "mode": "execute"
+    },
+    "runtime/fourier-complex-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the complex transform at f32 over lengths to 128 and the reference transform summed to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: 41,272 bytes of flash at size/auto, over by 8,504, and its tables 19,488 bytes of RAM of 12,288. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/fourier-complex-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the complex transform at f64 over lengths to 128 and the reference transform summed to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: 37,896 bytes of flash at size/auto, over by 5,128, and its tables 30,752 bytes of RAM of 12,288. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/fourier-convolution": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' convolution and correlation, direct and by transform, with core/math's square root, and libgcc's soft float, is past the 32 KiB profile: 63,928 bytes of flash at size/auto, over by 31,160, and its tables 54,304 bytes of RAM of 12,288. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/fourier-cosine-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the cosine transforms at f32 and their reference sums to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: 42,704 bytes of flash at size/auto, over by 9,936, and its tables 17,696 bytes of RAM of 12,288. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/fourier-cosine-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the cosine transforms at f64 and their reference sums to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: 39,464 bytes of flash at size/auto, over by 6,696, and its tables 25,120 bytes of RAM of 12,288. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/fourier-fraction-q15": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 42888 of this lane's 32 KiB, over by 10120."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 46232 of this lane's 32 KiB, over by 13464."
+        }
+      }
+    },
+    "runtime/fourier-fraction-q31": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 45736 of this lane's 32 KiB, over by 12968."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 49352 of this lane's 32 KiB, over by 16584; at size/auto RV32's needs FLASH 35152 of this lane's 32 KiB, over by 2384; at size/off RV32's needs FLASH 35200 of this lane's 32 KiB, over by 2432; at speed/auto RV32's needs FLASH 33592 of this lane's 32 KiB, over by 824."
+        }
+      }
+    },
+    "runtime/fourier-real-f32": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the real and two-dimensional transforms at f32 and their reference transforms summed to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: 52,784 bytes of flash at size/auto, over by 20,016, and its tables 30,464 bytes of RAM of 12,288. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/fourier-real-f64": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the real and two-dimensional transforms at f64 and their reference transforms summed to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: 49,880 bytes of flash at size/auto, over by 17,112, and its tables 47,584 bytes of RAM of 12,288. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/fractional-arithmetic": {
       "mode": "execute",
@@ -4578,6 +4674,12 @@
     "runtime/library-shared-fibre": {
       "mode": "execute"
     },
+    "runtime/library-shared-filter": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-fourier": {
+      "mode": "execute"
+    },
     "runtime/library-shared-fractional": {
       "mode": "execute"
     },
@@ -4615,6 +4717,19 @@
     },
     "runtime/library-shared-ode": {
       "mode": "execute"
+    },
+    "runtime/library-shared-optimize": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 46908 of this lane's 32 KiB, over by 14140."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48884 of this lane's 32 KiB, over by 16116."
+        }
+      }
     },
     "runtime/library-shared-panic": {
       "mode": "execute"
@@ -5560,6 +5675,61 @@
     },
     "runtime/one-module-across-two-files": {
       "mode": "execute"
+    },
+    "runtime/optimize-bounds": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the limited-memory BFGS with bounds on four problems at both widths, with core/math's exponential and the soft float, is past the 32 KiB profile: 119,480 bytes of flash at size/auto, over by 86,712. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-conjugate": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding conjugate gradients' three methods on the 35 Moré–Garbow–Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 102,668 bytes of flash at size/auto, over by 69,900. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-differences": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the limited-memory BFGS and Levenberg–Marquardt methods with differenced derivatives on the 35 Moré–Garbow–Hillstrom problems, with core/dense's QR factorization, core/math's functions and the soft float, is past the 32 KiB profile: 166,836 bytes of flash at size/auto, over by 134,068 and its work space in the module's storage, 59,512 bytes of RAM, is past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-edges": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding Nelder–Mead, the limited-memory BFGS and Powell's hybrid method at f64, with core/dense's LU factorization, core/math's sine and logarithm and the soft float, is past the 32 KiB profile: 101,196 bytes of flash at size/auto, over by 68,428. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-equations": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding Newton's and Powell's hybrid methods on fourteen Moré–Garbow–Hillstrom problems, with core/dense's LU factorization, core/math's functions and the soft float, is past the 32 KiB profile: 123,940 bytes of flash at size/auto, over by 91,172. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-least-squares": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the Gauss–Newton and Levenberg–Marquardt methods on the 35 Moré–Garbow–Hillstrom problems, with core/dense's QR factorizations, core/math's functions and the soft float, is past the 32 KiB profile: 154,084 bytes of flash at size/auto, over by 121,316 and its work space in the module's storage, 59,512 bytes of RAM, is past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-linear-programs": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the simplex method on eleven linear programs at both widths, with the soft float, is past the 32 KiB profile: 35,208 bytes of flash at size/auto, over by 2,440. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-narrow": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding five methods at f32 on the 35 Moré–Garbow–Hillstrom problems, with core/dense's factorizations, core/math's functions and the soft float, is past the 32 KiB profile: 145,092 bytes of flash at size/auto, over by 112,324 and its work space, 29,764 bytes of RAM, past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-nelder-mead": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding Nelder–Mead on the 35 Moré–Garbow–Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 92,924 bytes of flash at size/auto, over by 60,156. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-problems": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the 35 Moré–Garbow–Hillstrom problems' residuals and Jacobians at both widths, with core/math's functions and the soft float, is past the 32 KiB profile: 134,880 bytes of flash at size/auto, over by 102,112. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/optimize-quasi-newton": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding BFGS and the limited-memory BFGS on the 35 Moré–Garbow–Hillstrom problems, with core/dense's products and LU factorization, core/math's functions and the soft float, is past the 32 KiB profile: 140,532 bytes of flash at size/auto, over by 107,764. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimizer-unsigned-empty-branches": {
       "mode": "execute"

@@ -1,0 +1,294 @@
+--  core/fourier's transforms of real data and in two dimensions at f32,
+--  against direct transforms summed to about twice f64's precision with
+--  each e^(-2πi·jk/n) reduced exactly, of pseudo-random data in [-1, 1).
+--  The real transform of every length from 1 to 17, and 30, 32, 37, 64,
+--  100, 128, 254 and 256, gives the first n/2 + 1 values of the complex
+--  one; the complex transform in two dimensions of 8 by 12, 5 by 7 and 3
+--  by 37, and the real one of 6 by 9 and 4 by 16, give the direct
+--  transform over both indices.  Each relative error, ‖X - X_ref‖/‖X_ref‖,
+--  and that of each inverse against the data, stays within 1.5 units
+--  of the format's last place times log₂ of the number of values.  The
+--  program exits 42 when every check holds and otherwise with the number
+--  of the first that did not, from 1.
+import core/complex
+import core/fourier
+import core/math
+
+--  Numbers to about twice f64's precision, `high + low`, for the
+--  reference transforms: Knuth's exact sum and the fused multiply-add's
+--  exact product, written here rather than taken from the library, so
+--  that the check does not lean on what it checks.
+pair: type = struct
+    high: f64
+    low: f64
+end pair
+
+quick: (a: f64, b: f64) -> (r: pair) =
+    s := a + b
+    r = (high: s, low: b - (s - a))
+end quick
+
+add: (a: pair, b: pair) -> (r: pair) =
+    s := a.high + b.high
+    v := s - a.high
+    e := (a.high - (s - v)) + (b.high - v)
+    r = quick(s, e + a.low + b.low)
+end add
+
+multiply: (a: pair, b: pair) -> (r: pair) =
+    p := a.high * b.high
+    e := math.fma(a.high, b.high, -p) + (a.high * b.low + a.low * b.high)
+    r = quick(p, e)
+end multiply
+
+whole: (a: f64) -> (r: pair) =
+    r = (high: a, low: 0.0)
+end whole
+
+negative: (a: pair) -> (r: pair) =
+    r = (high: -a.high, low: -a.low)
+end negative
+
+--  cos and sin of 2π·a/b to about twice f64's precision, the angle folded
+--  into [0, π/4] in whole numbers and each summed from its Taylor series.
+cosine_sine: (index: u64, count: u64) -> (c: pair, s: pair) =
+    mut a := index % count
+    mut b := count
+    mut conjugate := false
+    if 2 * a > b then
+        a = b - a
+        conjugate = true
+    end if
+    mut reflect := false
+    if 4 * a > b then
+        a = b - 2 * a
+        b = 2 * b
+        reflect = true
+    end if
+    mut swap := false
+    if 8 * a > b then
+        a = b - 4 * a
+        b = 4 * b
+        swap = true
+    end if
+    q := f64(a) / f64(b)
+    fraction := quick(q, math.fma(-q, f64(b), f64(a)) / f64(b))
+    two_pi: pair = (high: 0x1.921fb54442d18p+2, low: 0x1.1a62633145c07p-52)
+    angle := multiply(fraction, two_pi)
+    square := multiply(angle, angle)
+    --  Both series to the term in angle^30, below 2^-110 at π/4.
+    mut cs := whole(1.0)
+    mut ss := whole(1.0)
+    mut k: u64 = 15
+    while k >= 1 do
+        --  cs = 1 - square/((2k-1)(2k))·cs, ss = 1 - square/((2k)(2k+1))·ss
+        dc := f64((2 * k - 1) * (2 * k))
+        ds := f64((2 * k) * (2 * k + 1))
+        tc := multiply(square, cs)
+        ts := multiply(square, ss)
+        cs = add(whole(1.0), negative(quick(tc.high / dc, (math.fma(-(tc.high / dc), dc, tc.high) + tc.low) / dc)))
+        ss = add(whole(1.0), negative(quick(ts.high / ds, (math.fma(-(ts.high / ds), ds, ts.high) + ts.low) / ds)))
+        k = k - 1
+    end while
+    mut co := cs
+    mut si := multiply(angle, ss)
+    if swap then
+        t := co
+        co = si
+        si = t
+    end if
+    if reflect then
+        co = negative(co)
+    end if
+    if conjugate then
+        si = negative(si)
+    end if
+    c = co
+    s = si
+end cosine_sine
+
+--  A linear congruential generator's top 53 bits, as a float in [-1, 1).
+mut seed: u64 = 0x853c49e6748fea9b
+next: () -> (x: f64) =
+    seed = seed *% 6364136223846793005 +% 1442695040888963407
+    x = f64(seed >> 11) * 0x1.0p-52 - 1.0
+end next
+
+--  Large arrays in module storage, which a firmware stack cannot hold.
+mut samples: [256]f32 = zeroed
+mut back: [256]f32 = zeroed
+mut spectrum: [160]complex.number(f32) = zeroed
+mut values: [160]complex.number(f32) = zeroed
+mut reference_high: [160]complex.number(f64) = zeroed
+mut reference_low: [160]complex.number(f64) = zeroed
+mut storage: [800]complex.number(f32) = zeroed
+mut other: [64]complex.number(f32) = zeroed
+mut work: [700]complex.number(f32) = zeroed
+
+--  cos and sin of 2π·t/n into the tables, for n up to 256.
+mut cosines: [256]pair = zeroed
+mut sines: [256]pair = zeroed
+tables: (n: usize) -> none =
+    for t in 0..<n do
+        (c: c, s: s) := cosine_sine(u64(t), u64(n))
+        cosines[t] = c
+        sines[t] = s
+    end for
+end tables
+
+--  x·(c - i·s) added to (real, imaginary).
+accumulate: (real: pair, imaginary: pair, x: f64, y: f64, c: pair, s: pair)
+            -> (re: pair, im: pair) =
+    re = add(real, add(multiply(whole(x), c), multiply(whole(y), s)))
+    im = add(imaginary, add(multiply(whole(y), c), negative(multiply(whole(x), s))))
+end accumulate
+
+--  ‖got - reference‖/‖reference‖ over `count` values, in units of the
+--  format's epsilon.
+error_of: (count: usize, unit: f64) -> (units: f64) =
+    mut difference: f64 = 0.0
+    mut norm: f64 = 0.0
+    for k in 0..<count do
+        dr := (f64(values[k].real) - reference_high[k].real) - reference_low[k].real
+        di := (f64(values[k].imaginary) - reference_high[k].imaginary) - reference_low[k].imaginary
+        difference = difference + dr * dr + di * di
+        norm = norm + reference_high[k].real * reference_high[k].real
+               + reference_high[k].imaginary * reference_high[k].imaginary
+    end for
+    units = if norm == 0.0 then 0.0 else math.sqrt(difference / norm) / unit end if
+end error_of
+
+--  ‖back - samples‖/‖samples‖ over `count` reals, in units of epsilon.
+real_error: (count: usize, unit: f64) -> (units: f64) =
+    mut difference: f64 = 0.0
+    mut norm: f64 = 0.0
+    for k in 0..<count do
+        d := f64(back[k]) - f64(samples[k])
+        difference = difference + d * d
+        norm = norm + f64(samples[k]) * f64(samples[k])
+    end for
+    units = math.sqrt(difference / norm) / unit
+end real_error
+
+--  log₂ n, at least 1.
+log_2: (n: usize) -> (bits: f64) =
+    mut b: f64 = 0.0
+    mut m := n
+    while m > 1 do
+        m = (m + 1) / 2
+        b = b + 1.0
+    end while
+    bits = math.max(b, 1.0)
+end log_2
+
+within: (units: f64, count: usize) -> (ok: bool) =
+    ok = units <= 1.5 * log_2(count)
+end within
+
+check_real: (n: usize, unit: f64) -> (ok: bool) =
+    for j in 0..<n do
+        samples[j] = f32(next())
+    end for
+    tables(n)
+    for k in 0..<n / 2 + 1 do
+        mut re := whole(0.0)
+        mut im := whole(0.0)
+        for j in 0..<n do
+            t := usize(u64(j) * u64(k) % u64(n))
+            (re: r, im: i) := accumulate(re, im, f64(samples[j]), 0.0, cosines[t], sines[t])
+            re = r
+            im = i
+        end for
+        reference_high[k] = (real: re.high, imaginary: im.high)
+        reference_low[k] = (real: re.low, imaginary: im.low)
+    end for
+    p := fourier.prepare_real(item: f32, length: n, storage: storage, work: work)
+    fourier.forward_real(p, samples[0..<n], values[0..<n / 2 + 1], work)
+    forward_error := error_of(n / 2 + 1, unit)
+    fourier.inverse_real(p, values[0..<n / 2 + 1], back[0..<n], work)
+    ok = within(forward_error, n) and within(real_error(n, unit), n)
+end check_real
+
+--  The direct two-dimensional transform of `rows` by `columns`, from
+--  `spectrum` read as complex data, or from `samples` where `real`, into
+--  the reference, keeping the first `width` columns of each row.
+direct_plane: (rows: usize, columns: usize, width: usize, real: bool) -> none =
+    count := rows * columns
+    tables(count)
+    for k in 0..<rows do
+        for l in 0..<width do
+            mut re := whole(0.0)
+            mut im := whole(0.0)
+            for r in 0..<rows do
+                for c in 0..<columns do
+                    --  e^(-2πi·(rk/rows + cl/columns)) = e^(-2πi·t/(rows·columns))
+                    t := (r * k % rows * columns + c * l % columns * rows) % count
+                    x := if real then f64(samples[r * columns + c]) else f64(spectrum[r * columns + c].real) end if
+                    y: f64 = if real then 0.0 else f64(spectrum[r * columns + c].imaginary) end if
+                    (re: a, im: b) := accumulate(re, im, x, y, cosines[t], sines[t])
+                    re = a
+                    im = b
+                end for
+            end for
+            reference_high[k * width + l] = (real: re.high, imaginary: im.high)
+            reference_low[k * width + l] = (real: re.low, imaginary: im.low)
+        end for
+    end for
+end direct_plane
+
+check_plane: (rows: usize, columns: usize, unit: f64) -> (ok: bool) =
+    count := rows * columns
+    for j in 0..<count do
+        spectrum[j] = (real: f32(next()), imaginary: f32(next()))
+        values[j] = spectrum[j]
+    end for
+    direct_plane(rows, columns, columns, false)
+    across := fourier.prepare(item: f32, length: columns, storage: storage, work: work)
+    down := fourier.prepare(item: f32, length: rows, storage: other, work: work)
+    fourier.forward_plane(across, down, values[0..<count], work)
+    forward_error := error_of(count, unit)
+    fourier.inverse_plane(across, down, values[0..<count], work)
+    for j in 0..<count do
+        reference_high[j] = (real: f64(spectrum[j].real), imaginary: f64(spectrum[j].imaginary))
+        reference_low[j] = (real: 0.0, imaginary: 0.0)
+    end for
+    ok = within(forward_error, count) and within(error_of(count, unit), count)
+end check_plane
+
+check_real_plane: (rows: usize, columns: usize, unit: f64) -> (ok: bool) =
+    count := rows * columns
+    width := columns / 2 + 1
+    for j in 0..<count do
+        samples[j] = f32(next())
+    end for
+    direct_plane(rows, columns, width, true)
+    across := fourier.prepare_real(item: f32, length: columns, storage: storage, work: work)
+    down := fourier.prepare(item: f32, length: rows, storage: other, work: work)
+    fourier.forward_real_plane(across, down, samples[0..<count], values[0..<rows * width], work)
+    forward_error := error_of(rows * width, unit)
+    fourier.inverse_real_plane(across, down, values[0..<rows * width], back[0..<count], work)
+    ok = within(forward_error, count) and within(real_error(count, unit), count)
+end check_real_plane
+
+public main: () -> (code: i32) =
+    unit: f64 = 0x1.0p-24
+    lengths: [25]usize = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+                          30, 32, 37, 64, 100, 128, 254, 256]
+    for index in usize(0)..<25 do
+        if not check_real(lengths[index], unit) then
+            code = i32(index) + 1
+            return
+        end if
+    end for
+    code = 26
+    if not check_plane(8, 12, unit) then return end if
+    code = 27
+    if not check_plane(5, 7, unit) then return end if
+    code = 28
+    if not check_plane(3, 37, unit) then return end if
+    code = 29
+    if not check_real_plane(6, 9, unit) then return end if
+    code = 30
+    if not check_real_plane(4, 16, unit) then return end if
+    code = 42
+end main

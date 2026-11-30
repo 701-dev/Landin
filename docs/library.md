@@ -256,12 +256,25 @@ The library covers:
 - a command line parsed against the program's table of options and
   arguments, with its usage and help, `core/args`;
 - complex numbers over `f32` and `f64`, `core/complex`;
+- the discrete Fourier and cosine transforms, convolution and
+  correlation, in floating point and in Q15 and Q31, `core/fourier`;
 - the roots, minima, derivatives and integrals of a function of one
   variable, `core/calculus`; polynomials, their roots and Chebyshev series,
   `core/polynomial`; and interpolation by polynomials, splines and tables,
   `core/interpolation`;
+- digital filters: window functions, FIR filters and IIR filters as
+  cascades of second-order sections, their frequency responses, and the
+  design of windowed-sinc and Butterworth filters, over `f32` and `f64`
+  and, for the sections, Q15 and Q31, `core/filter`;
+- minimizing a function of many variables, with or without bounds,
+  nonlinear least squares, systems of nonlinear equations and linear
+  programs, `core/optimize`;
 - initial value problems of ordinary differential equations, stiff ones
   and events among them, `core/ode`;
+- the common probability distributions, their densities, tails,
+  quantiles and draws, `core/distribution`; and statistics of data, their
+  moments, quantiles and histograms, the standard tests and linear
+  regression, `core/statistics`;
 - vectors and matrices of two to four elements, rotations as matrices,
   quaternions and an axis and angle, rigid and affine transforms and a
   perspective projection, `core/geometry`;
@@ -3207,15 +3220,16 @@ in the last place of that part of the exact result: zero for `add` and
 `conjugate` and `project`; about 1 for `multiply`; 1.5 or less for `abs`,
 `arg`, `log` and `from_polar`; 2 for `exp` and `sqrt`; up to 3.6 for
 `divide`, `sin`, `cos`, `sinh`, `cosh` and the inverse functions; and
-about 6 for `tan` and `tanh`. `pow`'s error grows with |w·log z|: it is
-within about 19 units of the larger part for parts of `z` up to 4 and of
-`w` up to 2. The `complex-*` fixtures check each bound against MPC's
+2.3 for `tan` and `tanh` at `f64`. `pow` takes `log z` to twice the
+precision, so its error does not grow with |w·log z|: it is within 3.5
+units of the larger part. At `f32`, `tan`, `tanh` and `pow` round the
+`f64` result once. The `complex-*` fixtures check each bound against MPC's
 correctly rounded values on every target the gate runs, and
 [the measurements](../compiler/tests/math/README.md) give the figures.
 
 Nothing is ported. Every routine is written from the mathematics and from
-published methods: Kahan's square root, hyperbolic tangent and inverse
-hyperbolic tangent, and Hull, Fairgrieve and Tang's arcsine and arccosine.
+published methods: Kahan's square root and inverse hyperbolic tangent,
+and Hull, Fairgrieve and Tang's arcsine and arccosine.
 msun's complex code is under a licence whose notice a program would have
 to carry. Results are rounded to nearest. Nothing keeps state, and nothing
 allocates.
@@ -3353,6 +3367,102 @@ barycentric form evaluates it stably. The `interpolation-*` fixtures
 hold each routine to its stated bound on every target.
 
 [Executable example](../compiler/tests/fixtures/runtime/interpolation-splines/main.ldn)
+
+## core/optimize
+
+What is done to a function of many variables: its least value, with or
+without bounds on the variables, the least sum of squares of many
+functions, the zeros of a system of equations and the optimum of a
+linear program, over `f32` and `f64`. The function is a function value
+given a context, as `calculus`'s routines take one: `f(by, x, gradient)`
+returns the function's value at `x` and, when `gradient` is not empty,
+writes its gradient there too, NLopt's convention. `derivatives` says
+where the gradient comes from: `given`, and the routine asks `f` for it;
+or `forward` or `central`, and the routine computes it by differences
+and always passes `f` an empty `gradient`, so a function that has no
+gradient ignores the argument. Many functions whose sum of squares is
+sought, or a system of equations, are `f(by, x, residuals, jacobian)`:
+it writes its values into `residuals` and, when `jacobian` has rows,
+their derivatives there, row `i` those of value `i`.
+
+| Call | What it does |
+|---|---|
+| `optimize.bfgs`, `optimize.bfgs_scratch` | The least value near a point by the BFGS method, which keeps the whole inverse Hessian, n² of scratch for n variables, with a line search for the strong Wolfe conditions. |
+| `optimize.limited_memory_bfgs`, `optimize.limited_memory_scratch`, `optimize.limited_memory_indices` | The least value with every variable within its bounds, by the limited-memory BFGS method of Byrd, Lu, Nocedal and Zhu, which keeps the last `history` pairs of steps and gradient changes. Empty `lower` and `upper` are no bounds. |
+| `optimize.conjugate_gradients`, `optimize.conjugate_scratch` | The least value by nonlinear conjugate gradients, which keep six vectors, with the `method`'s β. |
+| `optimize.conjugate_kind`, `optimize.fletcher_reeves`, `optimize.polak_ribiere`, `optimize.hager_zhang` | How conjugate gradients make their next direction: Fletcher and Reeves's β, Polak and Ribière's kept at least 0, the one to reach for, or Hager and Zhang's, which descends whatever the line search does. |
+| `optimize.nelder_mead`, `optimize.nelder_mead_scratch` | The least value by Nelder and Mead's simplex search with Gao and Han's coefficients, which compares values and needs no derivatives. The first simplex is `x` and `x` moved along each axis by `step` times the larger of 1 and that element's magnitude. |
+| `optimize.gauss_newton`, `optimize.gauss_newton_scratch`, `optimize.gauss_newton_indices` | The least sum of squares of `residuals` functions by Gauss–Newton's method with a line search, each step a least squares solution, of least norm where the Jacobian is rank deficient. It can converge slowly or not at all where the least sum is not near 0. |
+| `optimize.levenberg_marquardt`, `optimize.levenberg_marquardt_scratch` | The least sum of squares by Levenberg and Marquardt's method with Nielsen's update of its damping and Moré's scaling, each step a least squares problem solved by QR. |
+| `optimize.newton`, `optimize.hybrid`, `optimize.equations_scratch`, `optimize.equations_indices` | A zero of n functions of n variables: by Newton's method with a line search, taking the steepest descent of the sum of squares where the Jacobian is singular; or by Powell's hybrid method, a dogleg within a trust region with Broyden's updates between evaluations of the Jacobian, which spends few evaluations when the Jacobian is differenced. |
+| `optimize.linear_program`, `optimize.linear_program_scratch`, `optimize.linear_program_indices` | The optimum of a linear program by the simplex method in two phases on a dense tableau, with Bland's rule after a pivot that did not move, so it does not cycle. |
+| `optimize.relation`, `optimize.at_most`, `optimize.equal`, `optimize.at_least` | How a row of a linear program stands to its bound. |
+| `optimize.derivative_source`, `optimize.given`, `optimize.forward`, `optimize.central` | Where the gradient or the Jacobian comes from: the function writes it, or the routine differences it, forward at one evaluation more for each variable or centrally at two, about twice as accurate. |
+| `optimize.outcome`, `optimize.converged`, `optimize.stalled`, `optimize.limit_reached` | How a minimization, a fit or a solve ended. |
+| `optimize.result` | What a method returns: `value`, the function at the point left in `x`, or for least squares and systems the sum of the squares of the residuals there; `evaluations`; `iterations`; and the `outcome`. |
+| `optimize.program_outcome`, `optimize.optimal`, `optimize.infeasible`, `optimize.unbounded`, `optimize.program_result` | How a linear program ended, and what `linear_program` returns: `value`, the objective at the point left in `x`, `iterations`, its pivots, and the `outcome`. |
+
+```landin
+import core/dense
+import core/optimize
+
+--  core/optimize at f32: Nelder and Mead's simplex search finds the
+--  least of a quadratic of two variables, and the simplex method the
+--  optimum of a linear program of two rows, (x, y) = (2, 6) for the
+--  Wyndor glass problem's last two rows.
+--  Nelder–Mead never asks for the gradient, so `bowl` writes none.
+bowl: (by: f32, x: []f32, gradient: []mut f32) -> (value: f32) =
+    a := x[0] - f32(1.0)
+    b := x[1] + f32(0.5)
+    value = a * a + by * b * b
+end bowl
+
+near: (a: f32, b: f32) -> (yes: bool) =
+    yes = a - b < f32(0.0001) and b - a < f32(0.0001)
+end near
+
+exercise: () -> (ok: bool) =
+    ok = false
+    mut scratch: [15]f32 = zeroed
+    mut x: [2]f32 = [f32(-1.0), f32(2.0)]
+    found := optimize.nelder_mead(f: bowl, by: f32(4.0), x: x, step: f32(0.5),
+                                  tolerance: f32(0.00001), limit: 400, scratch: scratch)
+    return when found.outcome <> optimize.converged
+    return when not (near(x[0], f32(1.0)) and near(x[1], f32(-0.5)))
+```
+
+A method starts from the point it is given in `x` and leaves the best
+point it found there. How it ended is reported, never a failure:
+`converged` when its stopping test held, `stalled` when no step could
+make progress at the arithmetic's precision, which is how a method ends
+when its tolerance cannot be met, and `limit_reached` when it spent its
+`limit` of evaluations first. Every result counts the calls of `f`, the
+ones the differences made included, which is what a method costs when
+`f` is dear. Scratch too short, shapes that disagree or a negative
+tolerance are mistakes in the calling program and stop it, reported at
+the call.
+
+A linear program is the least of cᵀx over x ≥ 0, with each row of the
+constraints `at_most`, `equal` to or `at_least` its bound; it ends
+`optimal`, `infeasible`, when no point meets its rows, `unbounded`, when
+the objective decreases without bound over the points that do, or
+`limit_reached`, when its `limit` of pivots ran out. Work space is the
+caller's: `scratch` of items and, for some routines, `indices`, of the
+lengths the function beside each routine gives. Nothing allocates,
+nothing keeps state between calls, and nothing is ported: each routine
+is written from the published method its doc comment names. The
+`optimize-*` fixtures hold the methods on the 35 test problems of Moré,
+Garbow and Hillstrom and on small linear programs on every target, and
+[the measurements](../compiler/tests/optimize/README.md) record each
+run's evaluations and the minimum it reached.
+
+Reach for `limited_memory_bfgs` for most smooth problems, and wherever
+the variables have bounds; `bfgs` where the variables are few;
+`levenberg_marquardt` for least squares; `hybrid` for a system of
+equations; and `nelder_mead` where there are no derivatives and the
+variables are few.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-optimize/main.ldn)
 
 ## core/distribution
 
@@ -3693,6 +3803,242 @@ values on every target. Nothing is ported, nothing keeps state, and nothing
 allocates.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-fractional/main.ldn)
+
+## core/fourier
+
+The discrete Fourier transform of any length, for complex and real data
+in one and two dimensions, with its inverse; the discrete cosine
+transforms of types II and III; convolution and correlation, directly
+and by transform; and the transform in Q15 and Q31 for firmware, through
+`core/fractional`.
+
+| Call | What it does |
+|---|---|
+| `fourier.prepare`, `fourier.storage_length`, `fourier.work_length` | A `fourier.plan` for complex transforms of one length, its tables made in storage the caller gives, and how much storage and work space a length needs. |
+| `fourier.forward`, `fourier.inverse` | The transform `X[k] = Σ x[j]·e^(-2πi·jk/n)` in place, and its inverse, divided by n, so that one undoes the other. |
+| `fourier.prepare_real`, `fourier.forward_real`, `fourier.inverse_real` | A `fourier.real_plan`, the transform of real data into the first n/2 + 1 values of its conjugate-symmetric spectrum, and back. |
+| `fourier.forward_plane`, `fourier.inverse_plane`, `fourier.forward_real_plane`, `fourier.inverse_real_plane` | The same in two dimensions, of data held row by row, through a plan for the rows and one for the columns. |
+| `fourier.prepare_cosine`, `fourier.cosine_ii`, `fourier.cosine_iii` | A `fourier.cosine_plan` and the cosine transforms of types II and III, scaled as FFTW's REDFT10 and REDFT01, so that type III of type II is 2n times the data. |
+| `fourier.convolve_direct`, `fourier.correlate_direct` | Every overlap of two real sequences, n + m - 1 values, summed directly. |
+| `fourier.convolve`, `fourier.correlate` | The same by transform, through a real plan at least n + m - 1 long. |
+| `fourier.prepare_fraction`, `fourier.forward_fraction`, `fourier.inverse_fraction` | A `fourier.fraction_plan` of a power-of-two length up to 65536 and the transform of `fourier.fraction_number`s in Q15 or Q31, in place, divided by n. |
+
+```landin
+    p := fourier.prepare_fraction(item: fractional.q15, length: 16, storage: storage)
+    --  One half of e^(2πi·3j/16), the turns of the plan's own table.
+    for j in usize(0)..<16 do
+        turn := storage[(3 * j) % 8]
+        data[j] = (real: fractional.shift(turn.real, -1),
+                   imaginary: fractional.negate(fractional.shift(turn.imaginary, -1)))
+        if (3 * j) % 16 >= 8 then
+            data[j] = (real: fractional.negate(data[j].real),
+                       imaginary: fractional.negate(data[j].imaginary))
+        end if
+    end for
+    fourier.forward_fraction(p, data)
+```
+
+A plan is made once for its length, in storage the caller gives, and
+then used for any number of transforms, each with work space the caller
+gives; nothing allocates, and a plan is only read once made. The
+`*_length` routines say how much of each a length needs; a plan of
+another length or work space too short stops the program at the call.
+Every routine takes `f32` or `f64` data, written once over
+`math.floating`, and computes at the data's own width.
+
+A length whose prime factors are all at most 31 is transformed by
+Stockham's self-sorting mixed-radix passes; any other by Bluestein's
+method, as a convolution of the next power of two at least 2n - 1, whose
+storage and work space are larger. The tables of e^(-2πi·k/n) are rounded
+once from values whose angle is reduced exactly to the first octant, so
+the relative error of a transform grows with log n: within 1.5 units of
+the last place times log2 n against a direct transform in twice f64's
+precision, for every length the `fourier-*` fixtures try, on every
+target, as [their measurements](../compiler/tests/fourier/README.md)
+record. The cosine transforms take one complex transform of the same
+length, by Makhoul's reordering, and the real ones one of half the length
+for an even n.
+
+The fixed-point transform is radix 2 in place, after the bit-reversed
+permutation; each pass halves its results with one rounding, so nothing
+overflows and a part is within 0.5·log2 n + 1 units of the exact
+transform divided by n. Its twiddles come from `fractional.cos` and
+`fractional.sin` of angles that are exact in half-turns.
+
+Nothing is ported: each routine is written from the published method its
+comment names. Not covered: transforms in more than two dimensions,
+wavelets, the other cosine and sine transforms, number-theoretic
+transforms and complex convolution. On Cortex-M0 the fixed-point
+transform fits 32 KiB with a program, where a plan of floats does not
+beside the soft double its tables are made in; the timing
+workloads `firmware-fourier-q15` and `-q31` time a 256-point forward and
+inverse transform on every board.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-fourier/main.ldn)
+
+## core/filter
+
+Digital filters over `f32` and `f64`: window functions, FIR filtering,
+IIR filtering as cascades of second-order sections, their frequency
+responses, and the design of windowed-sinc FIR filters and Butterworth
+IIR filters. The same sections run in Q15 and Q31 through
+`core/fractional`, for a core without a float unit. Windows, taps,
+sections and filter state are the caller's slices.
+
+| Call | What it does |
+|---|---|
+| `filter.shape`, `filter.window` | A window's shape, one of `filter.rectangular`, `filter.bartlett`, `filter.hann`, `filter.hamming`, `filter.blackman`, `filter.blackman_harris`, `filter.flat_top`, `filter.tukey`, `filter.gaussian` and `filter.kaiser`, and the window of that shape written into the caller's slice, symmetric or periodic. |
+| `filter.kaiser_beta`, `filter.kaiser_length` | Kaiser's β for a stopband a given number of decibels down, and the number of taps his formula gives for that attenuation and a transition band's width. |
+| `filter.fir` | One block of a finite impulse response filter: `output[n] = Σ taps[k] · input[n - k]`. |
+| `filter.section`, `filter.cascade`, `filter.cascade_state` | A second-order section, one block of an IIR filter given as a cascade of them, and the length of state the cascade needs: two elements a section. |
+| `filter.fir_response`, `filter.cascade_response` | The frequency response of an FIR filter's taps or of a cascade at one frequency, as a `core/complex` number: its magnitude the gain, its argument the phase shift. |
+| `filter.windowed_lowpass`, `filter.windowed_highpass`, `filter.windowed_bandpass`, `filter.windowed_bandstop` | The taps of an FIR filter by the window method: the ideal response truncated to the taps, tapered by a window and scaled to a gain of 1 in its passband. |
+| `filter.butterworth_lowpass`, `filter.butterworth_highpass`, `filter.butterworth_bandpass`, `filter.butterworth_bandstop`, `filter.butterworth_sections` | The sections of a Butterworth filter of a given order, and how many sections that order has. |
+| `filter.fractional_section`, `filter.to_fractional` | A second-order section in `fractional.q15` or `fractional.q31`, and the fractional sections of float ones. |
+| `filter.fractional_cascade`, `filter.fractional_state` | One block of an IIR filter given as a cascade of fractional sections, and the length of state it needs: four elements a section. |
+
+```landin
+import core/filter
+import core/fractional
+
+--  core/filter at f32 and q15 with no function of core/math's: a two-tap
+--  average carrying its state across two blocks, a one-pole section's
+--  impulse response, and the same section at q15, its output the exact
+--  powers of a half.
+exercise: () -> (ok: bool) =
+    ok = false
+    taps: [2]f32 = [0.5, 0.5]
+    mut state: [1]f32 = zeroed
+    input: [3]f32 = [1.0, 2.0, 3.0]
+    mut output: [3]f32 = zeroed
+    filter.fir(taps: taps, state: state, input: input[0..<1], output: output[0..<1])
+    filter.fir(taps: taps, state: state, input: input[1..<3], output: output[1..<3])
+    return when output[0] <> f32(0.5) or output[1] <> f32(1.5) or output[2] <> f32(2.5)
+    pole: [1]filter.section(f32) = [(b0: 0.5, b1: 0.0, b2: 0.0, a1: -0.5, a2: 0.0)]
+    mut held: [2]f32 = zeroed
+    impulse: [3]f32 = [1.0, 0.0, 0.0]
+    filter.cascade(sections: pole, state: held, input: impulse, output: output)
+    return when output[0] <> f32(0.5) or output[1] <> f32(0.25) or output[2] <> f32(0.125)
+    half := fractional.q15(16384)
+    zero := fractional.q15(0)
+    quantized: [1]filter.fractional_section(fractional.q15) =
+        [(b0: half, b1: zero, b2: zero, a1: fractional.q15(-16384), a2: zero, shift: 0)]
+    mut held_q15: [4]fractional.q15 = zeroed
+    pulse: [3]fractional.q15 = [fractional.q15(32767), fractional.q15(0), fractional.q15(0)]
+    mut output_q15: [3]fractional.q15 = zeroed
+    filter.fractional_cascade(sections: quantized, state: held_q15, input: pulse,
+                              output: output_q15)
+    ok = output_q15[0] == fractional.q15(16384) and output_q15[1] == fractional.q15(8192)
+         and output_q15[2] == fractional.q15(4096)
+end exercise
+```
+
+A frequency is a fraction of the Nyquist frequency, half the sample
+rate: 0 is a constant signal and 1 one that alternates sign every
+sample, as `core/fractional` counts an angle in half-turns and as
+scipy.signal's design routines count a frequency by default. A section
+is `b0 + b1·z^-1 + b2·z^-2` over `1 + a1·z^-1 + a2·z^-2`, the leading
+denominator coefficient 1 and the others' sign as scipy and MATLAB write
+them; a first-order section has `b2` and `a2` zero. Every float routine
+is generic over `math.floating`, which `f32` and `f64` meet. The module
+is named `filter` because `core/io/signal` already binds `signal`.
+
+`window` writes the symmetric form, the one a filter's taps take, when
+`periodic` is false. When it is true it writes the first N of the
+symmetric window of N + 1 points, the form spectral analysis takes, as
+scipy.signal.get_window's `fftbins` gives. `parameter` is `tukey`'s
+tapered fraction, from 0 to 1, `gaussian`'s standard deviation in
+samples and `kaiser`'s β; the other shapes ignore it. The two halves of
+a symmetric window are the same bits. `kaiser_beta` gives the β for an
+attenuation and `kaiser_length` the number of taps for an attenuation
+and a transition width, as scipy.signal's `kaiser_beta` and `kaiserord`
+give them; a highpass or bandstop filter needs an odd count, one more
+when `kaiser_length`'s is even. `kaiser` overflows when β passes about
+700 at `f64` and 90 at `f32`.
+
+Filter state carries a signal across blocks: a stream filtered block by
+block gives the same output as the whole stream in one block. `fir`'s
+`state` holds the last `lenof taps - 1` inputs, oldest first, as
+`fractional.fir` keeps its state; `cascade`'s holds two elements for
+each section, `filter.cascade_state` long. Either is zeros before the
+first block, and the call leaves it ready for the next. `output` has
+`input`'s length and is other storage than `input`. `cascade` runs each
+section in direct form II transposed, as scipy.signal.sosfilt computes
+it. Slices whose lengths disagree, a frequency outside 0 to 1, a window
+parameter that is NaN or does not suit its shape, a design whose taps
+have no gain to scale, or a Butterworth edge so near 0 or 1 that its
+prewarped value is not a normal float, are a mistake in the calling
+program and stop it, reported at the call.
+
+The four `windowed_*` designs take the number of taps from the slice,
+and the window's shape and parameter as `window` takes them, and give
+what scipy.signal.firwin gives. A cutoff is the response's
+half-amplitude point. The lowpass and the bandstop filter have a gain of
+1 at frequency 0, the highpass at the Nyquist frequency and the bandpass
+at the mean of its edges. The taps are symmetric, so the filter delays
+every frequency by (`lenof taps` - 1)/2 samples. A highpass or bandstop
+filter passes the Nyquist frequency, where a symmetric filter of an even
+number of taps has a zero, so those two stop the program unless the
+count is odd.
+
+The four `butterworth_*` designs map the analog prototype's poles by the
+bilinear transform, the cutoff prewarped, as scipy.signal.butter designs
+with `output='sos'`. The gain is 1/√2 at the cutoff, or at both edges of
+a band. A lowpass or highpass filter of order N has (N + 1)/2 sections;
+a bandpass or bandstop one has N, its order that of its lowpass
+prototype, as scipy counts it, and `butterworth_sections` gives either
+count. Each section has a gain of 1 at its reference frequency, 0 for a
+lowpass or bandstop filter, the Nyquist frequency for a highpass one and
+the band's centre for a bandpass one, rather than scipy's whole gain in
+the first section, so a section's coefficients keep their scale for
+`to_fractional`. The sections ascend by their poles' magnitude, as scipy
+orders them, so an odd order's first-order section comes first.
+
+The Q15 and Q31 FIR filter is `fractional.fir`, which this module does
+not repeat. `to_fractional` divides a float section's five coefficients
+by 2^`shift`, the least `shift` from 0 that brings every one of them
+into the format's range, and rounds each to the nearest fraction,
+saturated, as CMSIS-DSP's biquads' postShift scales them. A stable
+section's `a1` needs a shift of 1 at most, as do the numerators of the
+Butterworth lowpass and highpass designs. A bandpass or bandstop
+design's numerators grow as its band widens toward 0 and 1, to a shift
+of 9 for a bandstop from 0.001 to 0.5, which costs the other
+coefficients as many bits. `fractional_cascade` runs each section
+in direct form I: the five products are summed exactly, multiplied by
+2^`shift`, then rounded once to the format and saturated, so the result
+is the same bits on every target. Its `state` holds each section's last
+two inputs and last two outputs, `filter.fractional_state` long. A
+section whose gain passes 1 at some frequency, as a Butterworth
+section's does near its cutoff, saturates there unless its input is
+scaled down, and the saturated output is what the section keeps.
+
+Each window value is within a few floats of 1 of its formula's value,
+`kaiser`'s within about β floats; the fixtures hold every shape within
+2^-50 at `f64` and 2^-20 at `f32` of scipy's, absolutely. Each
+windowed-sinc tap is within a few floats of the design's exact value,
+held within the same two bounds of scipy's, relative to the largest tap.
+Each Butterworth coefficient is within a few floats of the exact
+design's, held within 2^-49 at `f64` and 2^-21 at `f32` of the design
+computed from scipy's poles, relative to the larger of 1 and the
+coefficient. `fir` sums its products in the order of the taps, so within
+(k + 1)·ε of Σ |taps[k] · input[n - k]| for k taps. `cascade`'s error
+is a few floats of the signal times the gain from each section's state
+to the output, which grows as a pole nears the unit circle.
+`fir_response` reduces each term's angle within a float, so its error
+is a few floats of Σ |taps[k]| at any frequency and length; `cascade_response` is within a
+few floats of each section's response times its condition, which grows
+near a pole. The fractional cascade is within half a unit of the exact
+sum at each section.
+
+Nothing is ported: each routine is written from the mathematics or the
+published method its doc comment names. Nothing allocates, and nothing
+keeps state but the caller's slices. The `filter-*` fixtures hold
+windows, designed taps and sections, filter outputs and responses
+against scipy's on every target, and the fractional sections against
+exact integer references, as
+[the references](../compiler/tests/filter/README.md) describe.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-filter/main.ldn)
 
 ## core/big
 

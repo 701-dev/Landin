@@ -1,0 +1,463 @@
+--  The discrete Fourier transform of any length, for complex and real
+--  data in one and two dimensions, with its inverse; the discrete cosine
+--  transforms of types II and III; convolution and correlation, directly
+--  and by transform; and the transform in Q15 and Q31 for firmware.
+--
+--  A transform is prepared once for its length as a plan, whose tables
+--  live in storage the caller gives, and then applied to as many blocks
+--  as the caller likes, each with work space the caller gives: nothing
+--  allocates, and a plan is only read once made, so one plan serves any
+--  number of calls.  `storage_length` and `work_length` say how much of
+--  each a length needs.  Every routine is generic over `math.floating`,
+--  which f32 and f64 meet, and is written once: the arithmetic is the
+--  data's own width.  Operands that are a mistake in the calling program,
+--  a plan of another length or work space too short, stop it, reported
+--  at the call.
+--
+--  The forward transform is `X[k] = Σ x[j]·e^(-2πi·jk/n)`, summed over j
+--  from 0 to n - 1, and the inverse `x[j] = (1/n)·Σ X[k]·e^(2πi·jk/n)`, so
+--  that one undoes the other.  A length whose prime factors are all at
+--  most 31 is transformed by Stockham's self-sorting mixed-radix method,
+--  in passes of radix 4, 2, 3 and then each odd prime; any other length
+--  by Bluestein's method, as a convolution with a chirp of a length the
+--  next power of two at least 2n - 1.  The tables of e^(-2πi·k/n) are
+--  each rounded once from f64 values whose argument is reduced exactly to
+--  the first octant, so that the error of a transform grows with log n,
+--  as the `fourier-*` runtime fixtures pin against a direct transform in
+--  about twice f64's precision on every target, as
+--  compiler/tests/fourier/README.md describes.
+--
+--  Nothing here is ported: each routine is written from the published
+--  method its comment names.
+import core/complex
+import core/math
+
+--  Where a call was written, the struct a `caller` parameter takes
+--  ([1560]): a mistaken call stops the program and is reported there.
+site: type = struct
+    file_id: u32
+    line: u32
+    column: u32
+end site
+
+--  Stop the program at the caller's call when `holds` is false.
+require: (holds: bool, caller where: site) -> none =
+    if not holds then
+        compiler.unreachable(where)
+    end if
+end require
+
+--- A complex transform of one length, prepared by `prepare`: its tables
+--- are the storage it was prepared in, so the plan lives no longer than
+--- that storage.  `length` is the transform's length; the rest is read
+--- only by the transforms.
+public plan: type (item: type is math.floating) = struct
+    length: usize
+    --  The mixed-radix length: `length`, or Bluestein's power of two.
+    size: usize
+    radices: [64]u8
+    passes: usize
+    --  e^(-2πi·k/size) for k below size.
+    turns: []mut complex.number(item)
+    --  Bluestein's chirp e^(-πi·k²/length) for k below length, and the
+    --  transform of its conjugate's circular extension, over size.
+    chirp: []mut complex.number(item)
+    filter: []mut complex.number(item)
+end plan
+
+--  The greatest prime factor the mixed-radix passes take.
+largest_radix: usize = 31
+
+--  The smallest power of two at least `n`.
+power_of_two_above: (n: usize) -> (m: usize) =
+    m = 1
+    while m < n do
+        m = m * 2
+    end while
+end power_of_two_above
+
+--  Whether `n`'s prime factors are all at most `largest_radix`.
+smooth: (n: usize) -> (yes: bool) =
+    mut rest := n
+    mut p: usize = 2
+    while p <= largest_radix do
+        while rest % p == 0 do
+            rest = rest / p
+        end while
+        p = p + 1
+    end while
+    yes = rest == 1
+end smooth
+
+--  The mixed-radix length a transform of `length` runs at.
+size_of: (length: usize) -> (size: usize) =
+    size = if smooth(length) then length else power_of_two_above(2 * length - 1) end if
+end size_of
+
+--- The complex numbers of storage `prepare` needs for a transform of
+--- `length`: `length` itself when its prime factors are all at most 31,
+--- and otherwise `length` and twice the next power of two at least
+--- `2·length - 1`, which Bluestein's method takes.
+public storage_length: (length: usize) -> (count: usize) =
+    if length == 0 or smooth(length) then
+        count = length
+    else
+        size := size_of(length)
+        count = length + 2 * size
+    end if
+end storage_length
+
+--- The complex numbers of work space `forward` and `inverse` need for a
+--- transform of `length`, and `prepare` for its tables: `length` when its
+--- prime factors are all at most 31, and otherwise twice the next power
+--- of two at least `2·length - 1`.
+public work_length: (length: usize) -> (count: usize) =
+    if length == 0 or smooth(length) then
+        count = length
+    else
+        count = 2 * size_of(length)
+    end if
+end work_length
+
+--  e^(-2πi·index/count) for index below count, from the f64 sine and
+--  cosine of an argument reduced exactly to [0, π/4] by the symmetries of
+--  the circle, each part rounded once to the format.  The reduction is
+--  in whole numbers, so the sine and cosine need no reduction of their
+--  own, and a firmware image takes no general sine.
+turn: (item: type is math.floating, index: u64, count: u64) -> (result: complex.number(item)) =
+    --  The angle is a/b of a whole turn, kept as whole numbers while it
+    --  is folded: past half a turn by conjugation, past a quarter by
+    --  π - θ, past an eighth by π/2 - θ.
+    mut a := index
+    mut b := count
+    mut conjugate := false
+    if 2 * a > b then
+        a = b - a
+        conjugate = true
+    end if
+    mut reflect := false
+    if 4 * a > b then
+        a = b - 2 * a
+        b = 2 * b
+        reflect = true
+    end if
+    mut swap := false
+    if 8 * a > b then
+        a = b - 4 * a
+        b = 4 * b
+        swap = true
+    end if
+    angle := f64(a) / f64(b) * 0x1.921fb54442d18p+2
+    (c: cosine, s: sine) := octant_cosine_sine(angle)
+    mut c := cosine
+    mut s := sine
+    if swap then
+        t := c
+        c = s
+        s = t
+    end if
+    if reflect then
+        c = -c
+    end if
+    if conjugate then
+        s = -s
+    end if
+    result = (real: math.from_f64(item: item, x: c), imaginary: math.from_f64(item: item, x: -s))
+end turn
+
+--  cos θ and sin θ for θ in [0, π/4], within an ulp: their Taylor series
+--  to the terms in θ^22 and θ^23, below 2^-70 of the first there, summed
+--  by Horner's rule from the far end.
+octant_cosine_sine: (angle: f64) -> (c: f64, s: f64) =
+    square := angle * angle
+    mut cs: f64 = 1.0
+    mut ss: f64 = 1.0
+    mut k: u64 = 11
+    while k >= 1 do
+        cs = 1.0 - square * cs / f64((2 * k - 1) * (2 * k))
+        ss = 1.0 - square * ss / f64((2 * k) * (2 * k + 1))
+        k = k - 1
+    end while
+    c = cs
+    s = angle * ss
+end octant_cosine_sine
+
+--- A plan for transforms of `length`, at least 1, its tables made in
+--- `storage`, of at least `storage_length(length)` complex numbers, with
+--- `work`, of at least `work_length(length)`, as scratch.  Its cost is
+--- that of `length` sines and cosines and, for Bluestein's method, one
+--- transform.
+public prepare: (item: type is math.floating, length: usize,
+                 storage: []mut complex.number(item), work: []mut complex.number(item),
+                 caller where: site) -> (p: plan(item) from storage) =
+    require(length > 0 and lenof storage >= storage_length(length)
+            and lenof work >= work_length(length), where: where)
+    size := size_of(length)
+    mut radices: [64]u8 = zeroed
+    mut passes: usize = 0
+    mut rest := size
+    while rest % 4 == 0 do
+        radices[passes] = 4
+        passes = passes + 1
+        rest = rest / 4
+    end while
+    mut r: usize = 2
+    while rest > 1 do
+        while rest % r == 0 do
+            radices[passes] = u8(r)
+            passes = passes + 1
+            rest = rest / r
+        end while
+        r = r + 1
+    end while
+    turns := storage[0..<size]
+    for k in 0..<size do
+        turns[k] = turn(item: item, index: u64(k), count: u64(size))
+    end for
+    if size == length then
+        p = (length: length, size: size, radices: radices, passes: passes, turns: turns,
+             chirp: storage[0..<0], filter: storage[0..<0])
+        return
+    end if
+    chirp := storage[size..<size + length]
+    filter := storage[size + length..<size + length + size]
+    for k in 0..<length do
+        --  e^(-πi·k²/n) is e^(-2πi·(k² mod 2n)/(2n)), the square reduced in
+        --  whole numbers so that the angle keeps its accuracy.
+        square := u64(k) * u64(k) % (2 * u64(length))
+        chirp[k] = turn(item: item, index: square, count: 2 * u64(length))
+    end for
+    zero: item = item(0)
+    for k in 0..<size do
+        filter[k] = (real: zero, imaginary: zero)
+    end for
+    filter[0] = conjugate_of(chirp[0])
+    for k in 1..<length do
+        filter[k] = conjugate_of(chirp[k])
+        filter[size - k] = conjugate_of(chirp[k])
+    end for
+    p = (length: length, size: size, radices: radices, passes: passes, turns: turns,
+         chirp: chirp, filter: filter)
+    mixed(p, filter, work[0..<size])
+    --  Divided by the size here, so that the convolution's inverse needs
+    --  no scaling of its own.
+    scale := item(size)
+    for k in 0..<size do
+        filter[k] = (real: filter[k].real / scale, imaginary: filter[k].imaginary / scale)
+    end for
+end prepare
+
+least: (a: usize, b: usize) -> (c: usize) =
+    c = if a < b then a else b end if
+end least
+
+most: (a: usize, b: usize) -> (c: usize) =
+    c = if a > b then a else b end if
+end most
+
+conjugate_of: (item: type is math.floating, z: complex.number(item))
+              -> (result: complex.number(item)) =
+    result = (real: z.real, imaginary: -z.imaginary)
+end conjugate_of
+
+--  z·w, each part's two products summed in the format: a transform
+--  rounds its butterflies so, rather than as `complex.multiply` guards a
+--  product against overflow and cancellation.
+times: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
+       -> (result: complex.number(item)) =
+    result = (real: z.real * w.real - z.imaginary * w.imaginary,
+              imaginary: z.real * w.imaginary + z.imaginary * w.real)
+end times
+
+plus: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
+      -> (result: complex.number(item)) =
+    result = (real: z.real + w.real, imaginary: z.imaginary + w.imaginary)
+end plus
+
+minus: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
+       -> (result: complex.number(item)) =
+    result = (real: z.real - w.real, imaginary: z.imaginary - w.imaginary)
+end minus
+
+--  The forward transform of `data`, `p.size` long, by Stockham's passes,
+--  each from one of `data` and `work` into the other, the result left in
+--  `data`.  A pass of radix r over sub-transforms of length n at stride s
+--  takes, for each p below m = n/r and q below s, the r inputs
+--  x[q + s·(p + j·m)], their transform of length r, and writes its k-th
+--  value times e^(-2πi·pk/n) to y[q + s·(r·p + k)].
+mixed: (item: type is math.floating, p: plan(item), data: []mut complex.number(item),
+        work: []mut complex.number(item)) -> none =
+    size := p.size
+    mut n := size
+    mut stride: usize = 1
+    mut into_work := true
+    for pass in 0..<p.passes do
+        r := usize(p.radices[pass])
+        if into_work then
+            stage(p, data, work[0..<size], n, stride, r)
+        else
+            stage(p, work[0..<size], data, n, stride, r)
+        end if
+        n = n / r
+        stride = stride * r
+        into_work = not into_work
+    end for
+    if not into_work then
+        for k in 0..<size do
+            data[k] = work[k]
+        end for
+    end if
+end mixed
+
+stage: (item: type is math.floating, p: plan(item), x: []complex.number(item),
+        y: []mut complex.number(item), n: usize, s: usize, r: usize) -> none =
+    m := n / r
+    step := p.size / n
+    if r == 4 then
+        for j in 0..<m do
+            w1 := p.turns[j * step]
+            w2 := p.turns[2 * j * step]
+            w3 := p.turns[3 * j * step]
+            for q in 0..<s do
+                a0 := x[q + s * j]
+                a1 := x[q + s * (j + m)]
+                a2 := x[q + s * (j + 2 * m)]
+                a3 := x[q + s * (j + 3 * m)]
+                t0 := plus(a0, a2)
+                t1 := minus(a0, a2)
+                t2 := plus(a1, a3)
+                d := minus(a1, a3)
+                --  (a1 - a3)·(-i)
+                t3: complex.number(item) = (real: d.imaginary, imaginary: -d.real)
+                base := q + s * 4 * j
+                y[base] = plus(t0, t2)
+                if j == 0 then
+                    y[base + s] = plus(t1, t3)
+                    y[base + 2 * s] = minus(t0, t2)
+                    y[base + 3 * s] = minus(t1, t3)
+                else
+                    y[base + s] = times(plus(t1, t3), w1)
+                    y[base + 2 * s] = times(minus(t0, t2), w2)
+                    y[base + 3 * s] = times(minus(t1, t3), w3)
+                end if
+            end for
+        end for
+    elsif r == 2 then
+        for j in 0..<m do
+            w := p.turns[j * step]
+            for q in 0..<s do
+                a0 := x[q + s * j]
+                a1 := x[q + s * (j + m)]
+                base := q + s * 2 * j
+                y[base] = plus(a0, a1)
+                y[base + s] = if j == 0 then minus(a0, a1) else times(minus(a0, a1), w) end if
+            end for
+        end for
+    elsif r == 3 then
+        half: item = item(0.5)
+        --  √3/2
+        root: item = math.from_f64(item: item, x: 0x1.bb67ae8584caap-1)
+        for j in 0..<m do
+            w1 := p.turns[j * step]
+            w2 := p.turns[2 * j * step]
+            for q in 0..<s do
+                a0 := x[q + s * j]
+                a1 := x[q + s * (j + m)]
+                a2 := x[q + s * (j + 2 * m)]
+                t := plus(a1, a2)
+                middle: complex.number(item) = (real: a0.real - half * t.real,
+                                                imaginary: a0.imaginary - half * t.imaginary)
+                d := minus(a1, a2)
+                --  (a1 - a2)·(-i·√3/2)
+                rotated: complex.number(item) = (real: root * d.imaginary, imaginary: -root * d.real)
+                base := q + s * 3 * j
+                y[base] = plus(a0, t)
+                if j == 0 then
+                    y[base + s] = plus(middle, rotated)
+                    y[base + 2 * s] = minus(middle, rotated)
+                else
+                    y[base + s] = times(plus(middle, rotated), w1)
+                    y[base + 2 * s] = times(minus(middle, rotated), w2)
+                end if
+            end for
+        end for
+    else
+        --  An odd prime radix, its transform summed directly: the k-th
+        --  value is Σ a_j·e^(-2πi·jk/r), the power taken mod r.
+        within := p.size / r
+        mut inputs: [32]complex.number(item) = zeroed
+        for j in 0..<m do
+            for q in 0..<s do
+                for t in 0..<r do
+                    inputs[t] = x[q + s * (j + t * m)]
+                end for
+                base := q + s * r * j
+                for k in 0..<r do
+                    mut sum := inputs[0]
+                    for t in 1..<r do
+                        sum = plus(sum, times(inputs[t], p.turns[(t * k % r) * within]))
+                    end for
+                    y[base + s * k] = if j == 0 or k == 0 then sum
+                                      else times(sum, p.turns[j * k * step]) end if
+                end for
+            end for
+        end for
+    end if
+end stage
+
+--- The forward transform of `data`, which has the plan's length, in
+--- place: `data[k]` becomes `Σ data[j]·e^(-2πi·jk/n)`.  `work` holds at
+--- least `work_length(n)` complex numbers.
+public forward: (item: type is math.floating, p: plan(item), data: []mut complex.number(item),
+                 work: []mut complex.number(item), caller where: site) -> none =
+    require(lenof data == p.length and lenof work >= work_length(p.length), where: where)
+    transform(p, data, work)
+end forward
+
+--- The inverse transform of `data`, which has the plan's length, in
+--- place: `data[j]` becomes `(1/n)·Σ data[k]·e^(2πi·jk/n)`, so that it
+--- undoes `forward`.  It is `forward` of the conjugates, conjugated and
+--- divided by n.
+public inverse: (item: type is math.floating, p: plan(item), data: []mut complex.number(item),
+                 work: []mut complex.number(item), caller where: site) -> none =
+    require(lenof data == p.length and lenof work >= work_length(p.length), where: where)
+    n := lenof data
+    for k in 0..<n do
+        data[k] = conjugate_of(data[k])
+    end for
+    transform(p, data, work)
+    scale := item(n)
+    for k in 0..<n do
+        data[k] = (real: data[k].real / scale, imaginary: -data[k].imaginary / scale)
+    end for
+end inverse
+
+--  The forward transform, unchecked: mixed-radix, or Bluestein's
+--  convolution with the chirp, in which the inverse transform of size m
+--  is the forward one of the conjugates, its 1/m already in the filter.
+transform: (item: type is math.floating, p: plan(item), data: []mut complex.number(item),
+            work: []mut complex.number(item)) -> none =
+    if p.size == p.length then
+        mixed(p, data, work)
+        return
+    end if
+    m := p.size
+    n := p.length
+    held := work[0..<m]
+    scratch := work[m..<2 * m]
+    zero: item = item(0)
+    for k in 0..<n do
+        held[k] = times(data[k], p.chirp[k])
+    end for
+    for k in n..<m do
+        held[k] = (real: zero, imaginary: zero)
+    end for
+    mixed(p, held, scratch)
+    for k in 0..<m do
+        held[k] = conjugate_of(times(held[k], p.filter[k]))
+    end for
+    mixed(p, held, scratch)
+    for k in 0..<n do
+        data[k] = times(conjugate_of(held[k]), p.chirp[k])
+    end for
+end transform

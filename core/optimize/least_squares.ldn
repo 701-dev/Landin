@@ -1,0 +1,381 @@
+--  Nonlinear least squares and curve fitting: the point where the sum
+--  of the squares of `m` functions of `n` variables is least, by
+--  Gauss–Newton's method with a line search and by Levenberg and
+--  Marquardt's, each step a linear least squares problem `core/dense`
+--  solves by QR.
+import core/dense
+import core/math
+
+--  The work space of a least squares method, cut from its scratch: the
+--  residuals and Jacobian at the point and at a trial, the residuals at
+--  the moved points of differences, and the system each step solves.
+fit_space: type (item: type is math.floating) = struct
+    r: []mut item
+    jacobian: dense.matrix(item)
+    trial: []mut item
+    trial_r: []mut item
+    trial_jacobian: dense.matrix(item)
+    moved: []mut item
+    behind: []mut item
+    g: []mut item
+    step: []mut item
+    system: dense.matrix(item)
+    right: []mut item
+    scales: []mut item
+    work: []mut item
+end fit_space
+
+--  How the scratch of a fit of `m` residuals in `n` variables is cut:
+--  its system has `rows` rows.
+fit_length: (n: usize, m: usize, rows: usize, work: usize) -> (length: usize) =
+    length = 4 * m + 2 * m * n + 3 * n + rows * n + rows + n + work
+end fit_length
+
+cut_fit: (item: type is math.floating, scratch: []mut item, n: usize, m: usize,
+          rows: usize, work: usize) -> (space: fit_space(item) from scratch) =
+    mut at: usize = 0
+    r := scratch[at..<at + m]
+    at += m
+    jacobian := dense.columns_over(scratch[at..<at + m * n], m, n)
+    at += m * n
+    trial := scratch[at..<at + n]
+    at += n
+    trial_r := scratch[at..<at + m]
+    at += m
+    trial_jacobian := dense.columns_over(scratch[at..<at + m * n], m, n)
+    at += m * n
+    moved := scratch[at..<at + m]
+    at += m
+    behind := scratch[at..<at + m]
+    at += m
+    g := scratch[at..<at + n]
+    at += n
+    step := scratch[at..<at + n]
+    at += n
+    system := dense.columns_over(scratch[at..<at + rows * n], rows, n)
+    at += rows * n
+    right := scratch[at..<at + rows]
+    at += rows
+    scales := scratch[at..<at + n]
+    at += n
+    space = (r: r, jacobian: jacobian, trial: trial, trial_r: trial_r,
+             trial_jacobian: trial_jacobian, moved: moved, behind: behind, g: g, step: step,
+             system: system, right: right, scales: scales, work: scratch[at..<at + work])
+end cut_fit
+
+--  The residuals at `x` and, when `wanted`, their Jacobian, into
+--  `residuals` and `jacobian`; the evaluations that took.
+fit_evaluate: (item: type is math.floating, context: type,
+               f: (by: context, x: []item, residuals: []mut item,
+                   jacobian: dense.matrix(item)) -> none,
+               by: context, kind: derivative_source, x: []mut item, residuals: []mut item,
+               jacobian: dense.matrix(item), wanted: bool, space: fit_space(item))
+              -> (spent: usize) =
+    asked := if wanted then jacobian else dense.block(jacobian, 0, 0, 0, 0) end if
+    behind := if kind == central then space.behind else space.behind[0..<0] end if
+    spent = residuals_at(f, by, kind, x, residuals, asked, space.moved, behind)
+end fit_evaluate
+
+--  `g ← Jᵀ·r`, the gradient of half the sum of squares.
+half_gradient: (item: type is math.floating, g: []mut item, jacobian: dense.matrix(item),
+                r: []mut item) -> none =
+    if lenof g > 0 then
+        dense.multiply_vector(dense.vector_over(g), item(1), dense.transposed(jacobian),
+                              dense.vector_over(r), item(0))
+    end if
+end half_gradient
+
+--  `into ← source` for matrices of one shape.
+copy_jacobian: (item: type is math.floating, into: dense.matrix(item),
+                source: dense.matrix(item)) -> none =
+    if into.rows > 0 and into.columns > 0 then
+        dense.copy_matrix(into, source)
+    end if
+end copy_jacobian
+
+--  Whether `step` moves no element of `x`.
+no_move: (item: type is math.floating, x: []item, step: []item, scale: item) -> (yes: bool) =
+    yes = true
+    for i in 0..<lenof x do
+        if x[i] + scale * step[i] <> x[i] then
+            yes = false
+        end if
+    end for
+end no_move
+
+--- How many elements of scratch `optimize.gauss_newton` needs for
+--- `residuals` functions of `variables` variables.
+public gauss_newton_scratch: (variables: usize, residuals: usize) -> (length: usize) =
+    rows := if residuals > variables then residuals else variables end if
+    length = fit_length(variables, residuals, rows,
+                        dense.least_squares_rank_scratch(residuals, variables, 1))
+end gauss_newton_scratch
+
+--- How many indices `optimize.gauss_newton` needs for `variables`
+--- variables: one each, the column pivots of its QR factorization.
+public gauss_newton_indices: (variables: usize) -> (length: usize) =
+    length = variables
+end gauss_newton_indices
+
+--- The least sum of squares `Σ rᵢ(x)²` of the `residuals` functions
+--- `f` writes, near `x`, by Gauss–Newton's method with a line search,
+--- Nocedal and Wright, "Numerical Optimization", 2nd ed. (2006), §10.3:
+--- each step `p` is the least squares solution of `J·p = −r`, of least
+--- norm where `J` is rank deficient to `max(m, n)·ε` by
+--- `dense.solve_least_squares_rank`, and is searched back from the
+--- whole step, each trial the least of the parabola through the value,
+--- its slope and the last trial, kept within a tenth and a half of the
+--- step before, until the sum decreases by 10⁻⁴ of its slope's
+--- prediction.  `x` is the first point and is left holding the best,
+--- and the result's value is the sum of squares there.  Converges when
+--- `Jᵀ·r`, the gradient of half the sum, has no element above
+--- `tolerance`; stalls when the step would not move `x` or does not
+--- descend, or the search shortens it to nothing; stops after `limit`
+--- evaluations.  The Jacobian is `derivatives`'.  On a problem whose
+--- least sum is not near 0 the method can converge slowly or not at
+--- all, where `optimize.levenberg_marquardt` does.  Stops the program
+--- unless `scratch` is `optimize.gauss_newton_scratch(lenof x,
+--- residuals)` long, `indices` `optimize.gauss_newton_indices(lenof x)`,
+--- and `tolerance` is not negative or NaN.
+public gauss_newton: (item: type is math.floating, context: type,
+                      f: (by: context, x: []item, residuals: []mut item,
+                          jacobian: dense.matrix(item)) -> none,
+                      by: context, x: []mut item, residuals: usize,
+                      derivatives: derivative_source, tolerance: item, limit: usize,
+                      scratch: []mut item, indices: []mut usize, caller where: site)
+                     -> (done: result(item)) =
+    n := lenof x
+    m := residuals
+    rows := if m > n then m else n end if
+    least := if m < n then m else n end if
+    work := dense.least_squares_rank_scratch(m, n, 1)
+    require(lenof scratch >= gauss_newton_scratch(n, m)
+            and lenof indices >= gauss_newton_indices(n) and usable(tolerance), where: where)
+    space := cut_fit(scratch, n, m, rows, work)
+    given_jacobian := derivatives == given
+    threshold := item(rows) * math.epsilon(item: item)
+    done = (value: item(0), evaluations: 0, iterations: 0, outcome: limit_reached)
+    done.evaluations = fit_evaluate(f, by, derivatives, x, space.r, space.jacobian, true,
+                                    space)
+    done.value = squares(space.r)
+    while true do
+        half_gradient(space.g, space.jacobian, space.r)
+        if largest(space.g) <= tolerance then
+            done.outcome = converged
+            break
+        end if
+        if done.evaluations >= limit then
+            done.outcome = limit_reached
+            break
+        end if
+        --  The step: the least squares solution of J·p = −r.
+        a := dense.block(space.system, 0, 0, m, n)
+        copy_jacobian(a, space.jacobian)
+        for i in 0..<rows do
+            space.right[i] = if i < m then -space.r[i] else item(0) end if
+        end for
+        right := dense.as_column(dense.vector_over(space.right))
+        _ = dense.solve_least_squares_rank(right, a, threshold, indices[0..<n],
+                                           dense.vector_over(space.scales[0..<least]),
+                                           space.work)
+        for j in 0..<n do
+            space.step[j] = space.right[j]
+        end for
+        slope := item(2) * inner(space.g, space.step)
+        if not (slope < item(0)) or no_move(x, space.step, item(1)) then
+            done.outcome = stalled
+            break
+        end if
+        --  Back from the whole step until the sum decreases enough.
+        mut alpha := item(1)
+        mut accepted := false
+        mut trial_value := item(0)
+        while not accepted do
+            if done.evaluations >= limit or no_move(x, space.step, alpha) then
+                break
+            end if
+            for j in 0..<n do
+                space.trial[j] = x[j] + alpha * space.step[j]
+            end for
+            done.evaluations += fit_evaluate(f, by, derivatives, space.trial, space.trial_r,
+                                             space.trial_jacobian, given_jacobian, space)
+            trial_value = squares(space.trial_r)
+            if math.is_finite(trial_value)
+              and trial_value <= done.value + alpha * slope / item(10000) then
+                accepted = true
+            else
+                --  The parabola through the value, its slope and the
+                --  trial, kept within a tenth and a half of the step.
+                mut next := alpha / item(2)
+                if math.is_finite(trial_value) then
+                    curve := trial_value - done.value - alpha * slope
+                    if curve > item(0) then
+                        least := -slope * alpha * alpha / (item(2) * curve)
+                        next = math.max(alpha / item(10), math.min(least, alpha / item(2)))
+                    end if
+                end if
+                alpha = next
+            end if
+        end while
+        if not accepted then
+            done.outcome = if done.evaluations >= limit then limit_reached else stalled end if
+            break
+        end if
+        copy_into(x, space.trial)
+        copy_into(space.r, space.trial_r)
+        done.value = trial_value
+        inc done.iterations
+        if given_jacobian then
+            copy_jacobian(space.jacobian, space.trial_jacobian)
+        else
+            done.evaluations += difference_jacobian(f, by, derivatives, x, space.r,
+                                                    space.jacobian, space.moved,
+                                                    space.behind)
+        end if
+    end while
+end gauss_newton
+
+--- How many elements of scratch `optimize.levenberg_marquardt` needs
+--- for `residuals` functions of `variables` variables.
+public levenberg_marquardt_scratch: (variables: usize, residuals: usize)
+                                    -> (length: usize) =
+    rows := residuals + variables
+    length = fit_length(variables, residuals, rows,
+                        dense.least_squares_scratch(rows, variables, 1)) + variables
+end levenberg_marquardt_scratch
+
+--  The column norms of the Jacobian into `scaling`, each kept at least
+--  what it was, and 1 where a column has always been 0: Moré's scaling.
+rescale: (item: type is math.floating, scaling: []mut item, jacobian: dense.matrix(item),
+          first: bool) -> none =
+    for j in 0..<lenof scaling do
+        norm := dense.norm_two(dense.column(jacobian, j))
+        if first then
+            scaling[j] = if norm > item(0) then norm else item(1) end if
+        elsif norm > scaling[j] then
+            scaling[j] = norm
+        end if
+    end for
+end rescale
+
+--- The least sum of squares `Σ rᵢ(x)²` of the `residuals` functions
+--- `f` writes, near `x`, by Levenberg and Marquardt's method with
+--- Nielsen's update of its damping, Madsen, Nielsen and Tingleff,
+--- "Methods for Non-Linear Least Squares Problems", 2nd ed. (2004),
+--- Algorithm 3.16, the damping scaled by the columns of the Jacobian as
+--- Moré, "The Levenberg–Marquardt algorithm: implementation and theory"
+--- (1978), scales it: each step `h` solves `(JᵀJ + μ·D²)·h = −Jᵀ·r`,
+--- `D` the largest norm each column of `J` has had, as the least squares
+--- problem `[J; √μ·D]·h = [−r; 0]` by QR, which the damping keeps of
+--- full rank, so no column pivots are needed; a step that decreases the sum
+--- is taken and `μ` multiplied by `max(1/3, 1 − (2ρ − 1)³)`, `ρ` the
+--- decrease over the one predicted, and otherwise `μ` grows by a factor
+--- that doubles at each refusal in a row.  `μ` starts at 10⁻³.  `x` is
+--- the first point and is left holding the best, and the result's value
+--- is the sum of squares there.  Converges when `Jᵀ·r` has no element
+--- above `tolerance`; stalls when a step would move no element of `x`;
+--- stops after `limit` evaluations.  The Jacobian is `derivatives`'.
+--- Stops the program unless `scratch` is
+--- `optimize.levenberg_marquardt_scratch(lenof x, residuals)` long and
+--- `tolerance` is not negative or NaN.
+public levenberg_marquardt: (item: type is math.floating, context: type,
+                             f: (by: context, x: []item, residuals: []mut item,
+                                 jacobian: dense.matrix(item)) -> none,
+                             by: context, x: []mut item, residuals: usize,
+                             derivatives: derivative_source, tolerance: item,
+                             limit: usize, scratch: []mut item, caller where: site)
+                            -> (done: result(item)) =
+    n := lenof x
+    m := residuals
+    rows := m + n
+    work := dense.least_squares_scratch(rows, n, 1)
+    require(lenof scratch >= levenberg_marquardt_scratch(n, m) and usable(tolerance),
+            where: where)
+    length := fit_length(n, m, rows, work)
+    space := cut_fit(scratch[0..<length], n, m, rows, work)
+    scaling := scratch[length..<length + n]
+    given_jacobian := derivatives == given
+    done = (value: item(0), evaluations: 0, iterations: 0, outcome: limit_reached)
+    done.evaluations = fit_evaluate(f, by, derivatives, x, space.r, space.jacobian, true,
+                                    space)
+    done.value = squares(space.r)
+    rescale(scaling, space.jacobian, true)
+    mut damping := item(1) / item(1000)
+    mut growth := item(2)
+    while true do
+        half_gradient(space.g, space.jacobian, space.r)
+        if largest(space.g) <= tolerance then
+            done.outcome = converged
+            break
+        end if
+        if done.evaluations >= limit then
+            done.outcome = limit_reached
+            break
+        end if
+        --  The damped step: the least squares solution of
+        --  [J; √μ·D]·h = [−r; 0].
+        root := math.sqrt(damping)
+        copy_jacobian(dense.block(space.system, 0, 0, m, n), space.jacobian)
+        for j in 0..<n do
+            for i in 0..<n do
+                dense.set_element(space.system, m + i, j,
+                                  if i == j then root * scaling[j] else item(0) end if)
+            end for
+        end for
+        for i in 0..<rows do
+            space.right[i] = if i < m then -space.r[i] else item(0) end if
+        end for
+        mut solved := true
+        dense.solve_least_squares(dense.as_column(dense.vector_over(space.right)),
+                                  space.system, dense.vector_over(space.scales),
+                                  space.work) else (problem)
+            _ = problem
+            solved = false
+        end
+        if not solved or not math.is_finite(damping) then
+            done.outcome = stalled
+            break
+        end if
+        for j in 0..<n do
+            space.step[j] = space.right[j]
+        end for
+        if no_move(x, space.step, item(1)) then
+            done.outcome = stalled
+            break
+        end if
+        --  The decrease the model predicts, hᵀ·(μ·D²·h − Jᵀ·r).
+        mut predicted := item(0)
+        for j in 0..<n do
+            h := space.step[j]
+            predicted = predicted
+                        + h * (damping * scaling[j] * scaling[j] * h - space.g[j])
+        end for
+        for j in 0..<n do
+            space.trial[j] = x[j] + space.step[j]
+        end for
+        done.evaluations += fit_evaluate(f, by, derivatives, space.trial, space.trial_r,
+                                         space.trial_jacobian, given_jacobian, space)
+        trial_value := squares(space.trial_r)
+        ratio := (done.value - trial_value) / predicted
+        if math.is_finite(trial_value) and trial_value < done.value and predicted > item(0) then
+            copy_into(x, space.trial)
+            copy_into(space.r, space.trial_r)
+            done.value = trial_value
+            inc done.iterations
+            if given_jacobian then
+                copy_jacobian(space.jacobian, space.trial_jacobian)
+            else
+                done.evaluations += difference_jacobian(f, by, derivatives, x, space.r,
+                                                        space.jacobian, space.moved,
+                                                        space.behind)
+            end if
+            rescale(scaling, space.jacobian, false)
+            t := item(2) * ratio - item(1)
+            damping = damping * math.max(item(1) / item(3), item(1) - t * t * t)
+            growth = item(2)
+        else
+            damping = damping * growth
+            growth = growth * item(2)
+        end if
+    end while
+end levenberg_marquardt

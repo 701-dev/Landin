@@ -1,0 +1,109 @@
+--  core/optimize at the edges a review of the routines found them
+--  mishandling, at f64:
+--  1. Nelder–Mead from a point where the function is NaN, defined only
+--     for x₀ ≥ 0 as (x₀ − 2)² + (x₁ − 2)²: a NaN ranks as +∞, so the
+--     search leaves it and converges to (2, 2) rather than reporting
+--     the NaN converged;
+--  2. Nelder–Mead in one variable, sin 5x from 0 with a step of 1: the
+--     classic coefficients, so a shrink does not collapse the simplex,
+--     and the minimum −1 is found;
+--  3. the limited-memory BFGS by forward differences with one variable
+--     fixed, its bounds equal: the difference steps past neither, and
+--     the other variable converges;
+--  4. Powell's hybrid method on ln x − 1 = 0 from 0.05, whose first
+--     step leaves the logarithm's domain: the non-finite trial is
+--     refused, no Broyden update takes it, and the root e is found.
+--  Each run's evaluations are as recorded in
+--  compiler/tests/optimize/README.md, the same on every target.  The
+--  program exits 42 when every check holds and otherwise with the number
+--  of the first that did not, from 1.
+import core/dense
+import core/math
+import core/optimize
+
+half_plane: (by: usize, x: []f64, gradient: []mut f64) -> (value: f64) =
+    value = math.nan(item: f64)
+    if x[0] >= 0.0 then
+        a := x[0] - 2.0
+        b := x[1] - 2.0
+        value = a * a + b * b
+    end if
+end half_plane
+
+wave: (by: usize, x: []f64, gradient: []mut f64) -> (value: f64) =
+    value = math.sin(5.0 * x[0])
+end wave
+
+--  (x₀ − 2)² + (x₁ − 3)², whose least within x₀ = 1 is 1, at x₁ = 3.
+bowl: (by: usize, x: []f64, gradient: []mut f64) -> (value: f64) =
+    a := x[0] - 2.0
+    b := x[1] - 3.0
+    value = a * a + b * b
+end bowl
+
+--  ln x − 1, NaN below 0.
+logarithm: (by: usize, x: []f64, residuals: []mut f64, jacobian: dense.matrix(f64)) -> none =
+    residuals[0] = math.log(x[0]) - 1.0
+    if jacobian.rows > 0 then
+        dense.set_element(jacobian, 0, 0, 1.0 / x[0])
+    end if
+end logarithm
+
+--  The evaluations of each run, in order.
+spent: [4]usize = [158, 122, 6, 11]
+
+--  The methods' scratch, in the module's storage rather than on a
+--  firmware lane's stack.
+mut scratch: [512]f64 = zeroed
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    failed = 0
+    mut indices: [32]usize = zeroed
+    mut x: [2]f64 = [-0.5, 0.0]
+    a := optimize.nelder_mead(f: half_plane, by: 0, x: x, step: 1.0, tolerance: 1.0e-10,
+                              limit: 2000, scratch: scratch)
+    if a.outcome <> optimize.converged or not (a.value < 1.0e-18)
+      or math.abs(x[0] - 2.0) > 1.0e-8 or math.abs(x[1] - 2.0) > 1.0e-8 then
+        failed = 1
+        return
+    end if
+    mut y: [1]f64 = [0.0]
+    b := optimize.nelder_mead(f: wave, by: 0, x: y, step: 1.0, tolerance: 1.0e-12,
+                              limit: 2000, scratch: scratch)
+    if b.outcome <> optimize.converged or math.abs(b.value + 1.0) > 1.0e-12 then
+        failed = 2
+        return
+    end if
+    mut z: [2]f64 = [1.0, 0.0]
+    lower: [2]f64 = [1.0, -10.0]
+    upper: [2]f64 = [1.0, 10.0]
+    c := optimize.limited_memory_bfgs(f: bowl, by: 0, x: z, lower: lower, upper: upper,
+                                      history: 5, derivatives: optimize.forward,
+                                      tolerance: 1.0e-6, limit: 500, scratch: scratch,
+                                      indices: indices)
+    if c.outcome <> optimize.converged or z[0] <> 1.0 or math.abs(z[1] - 3.0) > 1.0e-6
+      or math.abs(c.value - 1.0) > 1.0e-10 then
+        failed = 3
+        return
+    end if
+    mut w: [1]f64 = [0.05]
+    d := optimize.hybrid(f: logarithm, by: 0, x: w, derivatives: optimize.given,
+                         tolerance: 1.0e-12, limit: 500, scratch: scratch, indices: indices)
+    if d.outcome <> optimize.converged or math.abs(w[0] - math.e) > 1.0e-10 then
+        failed = 4
+        return
+    end if
+    counts: [4]usize = [a.evaluations, b.evaluations, c.evaluations, d.evaluations]
+    for k in usize(0)..<4 do
+        if counts[k] <> spent[k] then
+            failed = u8(5 + k)
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

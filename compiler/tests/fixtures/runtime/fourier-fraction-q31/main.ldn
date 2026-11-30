@@ -1,0 +1,154 @@
+--  core/fourier's fixed-point transform in q31, against the direct
+--  transform divided by n in f64, whose e^(-2πi·jk/n) are summed from
+--  their Taylor series after the angle is reduced exactly, for every
+--  power of two from 1 to 256, of pseudo-random data whose parts lie in
+--  [-0.7, 0.7): each part of every result is within 0.5·log₂ n + 1 units
+--  of the last place, and the inverse transform of the result within
+--  log₂ n + 1 units of the data divided by n.  A constant of 0.999 gives
+--  the constant itself at index 0 and zeros elsewhere, nothing saturated.
+--  The program exits 42 when every check holds and otherwise with the
+--  number of the first that did not, from 1.
+import core/fourier
+import core/fractional
+
+--  A linear congruential generator's top 53 bits, as a float in
+--  [-0.7, 0.7).
+mut seed: u64 = 0x853c49e6748fea9b
+next: () -> (x: f64) =
+    seed = seed *% 6364136223846793005 +% 1442695040888963407
+    x = (f64(seed >> 11) * 0x1.0p-52 - 1.0) * 0.7
+end next
+
+magnitude: (x: f64) -> (m: f64) =
+    m = if x < 0.0 then -x else x end if
+end magnitude
+
+--  cos and sin of 2π·a/b in f64, the angle folded into [0, π/4] in whole
+--  numbers and each summed from its Taylor series, so that the check
+--  needs neither core/math nor an argument reduction of its own.
+cosine_sine: (index: u64, count: u64) -> (c: f64, s: f64) =
+    mut a := index % count
+    mut b := count
+    mut conjugate := false
+    if 2 * a > b then
+        a = b - a
+        conjugate = true
+    end if
+    mut reflect := false
+    if 4 * a > b then
+        a = b - 2 * a
+        b = 2 * b
+        reflect = true
+    end if
+    mut swap := false
+    if 8 * a > b then
+        a = b - 4 * a
+        b = 4 * b
+        swap = true
+    end if
+    angle := f64(a) / f64(b) * 0x1.921fb54442d18p+2
+    square := angle * angle
+    mut cs: f64 = 1.0
+    mut ss: f64 = 1.0
+    mut k: u64 = 10
+    while k >= 1 do
+        cs = 1.0 - square * cs / f64((2 * k - 1) * (2 * k))
+        ss = 1.0 - square * ss / f64((2 * k) * (2 * k + 1))
+        k = k - 1
+    end while
+    mut co := cs
+    mut si := angle * ss
+    if swap then
+        t := co
+        co = si
+        si = t
+    end if
+    if reflect then
+        co = -co
+    end if
+    if conjugate then
+        si = -si
+    end if
+    c = co
+    s = si
+end cosine_sine
+
+--  Large arrays in module storage, which a firmware stack cannot hold.
+mut data: [256]fourier.fraction_number(fractional.q31) = zeroed
+mut real: [256]f64 = zeroed
+mut imaginary: [256]f64 = zeroed
+mut cosines: [256]f64 = zeroed
+mut sines: [256]f64 = zeroed
+mut storage: [128]fourier.fraction_number(fractional.q31) = zeroed
+
+check: (n: usize, bits: f64) -> (ok: bool) =
+    unit: f64 = 0x1.0p-31
+    for j in 0..<n do
+        data[j] = (real: fractional.from_f64(item: fractional.q31, x: next()),
+                   imaginary: fractional.from_f64(item: fractional.q31, x: next()))
+        real[j] = fractional.to_f64(data[j].real)
+        imaginary[j] = fractional.to_f64(data[j].imaginary)
+    end for
+    for t in 0..<n do
+        (c: c, s: s) := cosine_sine(u64(t), u64(n))
+        cosines[t] = c
+        sines[t] = s
+    end for
+    p := fourier.prepare_fraction(item: fractional.q31, length: n, storage: storage)
+    fourier.forward_fraction(p, data[0..<n])
+    ok = true
+    forward_limit := (0.5 * bits + 1.0) * unit
+    for k in 0..<n do
+        mut re: f64 = 0.0
+        mut im: f64 = 0.0
+        for j in 0..<n do
+            t := usize(u64(j) * u64(k) % u64(n))
+            re = re + real[j] * cosines[t] + imaginary[j] * sines[t]
+            im = im + imaginary[j] * cosines[t] - real[j] * sines[t]
+        end for
+        if magnitude(fractional.to_f64(data[k].real) - re / f64(n)) > forward_limit
+          or magnitude(fractional.to_f64(data[k].imaginary) - im / f64(n)) > forward_limit then
+            ok = false
+        end if
+    end for
+    fourier.inverse_fraction(p, data[0..<n])
+    inverse_limit := (bits + 1.0) * unit
+    for j in 0..<n do
+        if magnitude(fractional.to_f64(data[j].real) - real[j] / f64(n)) > inverse_limit
+          or magnitude(fractional.to_f64(data[j].imaginary) - imaginary[j] / f64(n)) > inverse_limit then
+            ok = false
+        end if
+    end for
+end check
+
+public main: () -> (code: i32) =
+    mut n: usize = 1
+    mut bits: f64 = 0.0
+    code = 1
+    while n <= 256 do
+        if not check(n, bits) then
+            return
+        end if
+        n = n * 2
+        bits = bits + 1.0
+        code = code + 1
+    end while
+    --  A constant just below 1 in magnitude, transformed at 64 points.
+    constant := fractional.from_f64(item: fractional.q31, x: 0.999)
+    p := fourier.prepare_fraction(item: fractional.q31, length: 64, storage: storage)
+    for j in usize(0)..<64 do
+        data[j] = (real: constant, imaginary: fractional.negate(constant))
+    end for
+    fourier.forward_fraction(p, data[0..<64])
+    if fractional.to_f64(data[0].real) <> fractional.to_f64(constant)
+      or fractional.to_f64(data[0].imaginary) <> -fractional.to_f64(constant) then
+        return
+    end if
+    for k in usize(1)..<64 do
+        if magnitude(fractional.to_f64(data[k].real)) > 3.0 * 0x1.0p-31
+          or magnitude(fractional.to_f64(data[k].imaginary)) > 3.0 * 0x1.0p-31 then
+            return
+        end if
+    end for
+    code = 42
+end main

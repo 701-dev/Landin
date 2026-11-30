@@ -2042,7 +2042,7 @@
     {
      "fn": "complex.tan",
      "width": 64,
-     "bound": 6,
+     "bound": 3,
      "random": 24,
      "hard": 12,
      "pool": 20000,
@@ -2548,7 +2548,7 @@
     {
      "fn": "complex.tan",
      "width": 32,
-     "bound": 6,
+     "bound": 1,
      "random": 24,
      "hard": 12,
      "pool": 20000,
@@ -5096,7 +5096,7 @@
     {
      "fn": "complex.tanh",
      "width": 64,
-     "bound": 7,
+     "bound": 3,
      "random": 24,
      "hard": 12,
      "pool": 20000,
@@ -5602,7 +5602,7 @@
     {
      "fn": "complex.tanh",
      "width": 32,
-     "bound": 7,
+     "bound": 1,
      "random": 24,
      "hard": 12,
      "pool": 20000,

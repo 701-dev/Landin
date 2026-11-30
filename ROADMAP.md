@@ -6043,7 +6043,7 @@ minutes by a paired sample against `main`.
 
 ### R22.71 — Optimization
 
-Status: planned
+Status: complete
 Depends on: R22.16, R22.70
 
 Minimizing a function of many variables with line searches: BFGS,
@@ -6061,6 +6061,58 @@ and conic and semidefinite programming.
 Exit evidence: the Moré–Garbow–Hillstrom problems and a set of small
 linear programs solved to stated tolerances on every target, evaluations
 recorded.
+
+Done: one module, `core/optimize`, holds every method, a module of its
+own beside R22.70's as Q-587's default has it (D3756), each routine
+written from the published method its comment names and generic over
+`math.floating`. A minimizer's function writes its gradient when its
+gradient argument is not empty, NLopt's convention, a least squares or
+systems function its Jacobian when that has rows, and `derivatives`
+says whether the routine asks for them or takes forward or central
+differences, counted in its evaluations (D3757). Every method reports
+`converged`, `stalled` or `limit_reached` with its evaluations and
+never fails, a linear program `optimal`, `infeasible` or `unbounded`, so
+`core/failure` gains no atom (D3758). BFGS, the limited-memory BFGS and
+conjugate gradients share a line search for the strong Wolfe conditions
+by Nocedal and Wright's Algorithms 3.5 and 3.6, at most 40 evaluations
+(D3759); the limited-memory method is Byrd, Lu, Nocedal and Zhu's with
+bounds (D3760); conjugate gradients take Fletcher–Reeves's,
+Polak–Ribière's or Hager–Zhang's beta (D3761); Nelder–Mead takes Gao and
+Han's adaptive coefficients (D3762); Gauss–Newton solves each step by
+QR of least norm and Levenberg–Marquardt is Nielsen's damping with
+Moré's scaling (D3763); Newton's method for a system falls back to
+steepest descent and Powell's hybrid method is MINPACK hybrj's dogleg
+with Broyden's updates (D3764); and a linear program is the two-phase
+dense simplex method with Bland's rule after a degenerate pivot (D3765).
+`compiler/tests/optimize/problems` holds the 35 Moré–Garbow–Hillstrom
+problems with analytic Jacobians, held at each start to an independent
+mpmath definition, and `minima.py` refines every minimum the methods
+reach to 30 digits. Seven `optimize-*` fixtures run the methods on
+every problem, at f64, at f32 and with differences, and hold each run's
+outcome, the minimum it reached and its evaluations exactly, recorded in
+compiler/tests/optimize/README.md: BFGS, Nelder–Mead and
+Levenberg–Marquardt bring all 35 to a minimum, the others 27 to 33,
+and the systems' methods 12 and 14 of the fourteen square problems
+(D3766). The fixtures keep their work space in module storage, so the
+firmware lanes' stacks hold them; past Cortex-M0's 32 KiB they record
+image limits and execute on the Cortex-M7 and both Xtensa lanes, the
+slower ones in a stride of their runs on Xtensa, and
+`library-shared-optimize`, Nelder–Mead and a linear program at f32,
+executes on Cortex-M0. `optimize-bounds` holds the bounded method to four closed-form
+constrained minima and `optimize-linear-programs` the simplex method to
+eleven programs, Beale's cycling example and a Klee–Minty cube among
+them, against optima found by enumerating vertices exactly. Found and
+fixed on the way: a line search narrowing toward a step of zero spent a
+whole budget of 20000 evaluations in one search, now ended by the width
+test and the 40-evaluation limit; and Newton's method stalled on Brown's
+almost-linear function where its step stopped descending, now falling
+back to steepest descent. A review of the routines found Nelder–Mead
+reporting a NaN value converged and collapsing its simplex in one
+variable, differences stepping past bounds closer together than the
+step, and the hybrid method taking Broyden's update from a non-finite
+trial; each is fixed and held by `optimize-edges`. `scripts/add_fixture.py`
+wrote `compiler/tests/cortex-m/corpus.json` back with every other row's
+dashes and accents escaped; it keeps them now.
 
 ### R22.72 — Differential equations
 
@@ -6113,7 +6165,7 @@ recorded closures, which reach `core/calculus` only through
 
 ### R22.73 — Fourier transforms and signals
 
-Status: planned
+Status: complete
 Depends on: R22.11, R22.14
 
 The fast Fourier transform of any length, by mixed radix and Bluestein's
@@ -6122,7 +6174,7 @@ inverse and the DCT-II and DCT-III; convolution and correlation directly
 and by transform; window functions; FIR filters, IIR filters as biquad
 sections, and the design of windowed-sinc and Butterworth filters. The
 transform and filters in Q15 and Q31 through R22.14, for firmware.
-SR-1949's `core/complex` errors, `tanh`, `tan` and `pow`, are brought
+`SR-1949`'s `core/complex` errors, `tanh`, `tan` and `pow`, are brought
 within a few ulp first, since the transforms take its arithmetic and
 `exp` as their kernels (register sweep of 2026-11-26).
 
@@ -6133,6 +6185,43 @@ Exit evidence: transforms against a direct transform computed in higher
 precision, error growing with log n, on every target; filters against
 reference responses; the Q15 transform's cycles on Cortex-M0 recorded on
 the rig.
+
+Done: `SR-1949` first. `core/complex`'s `tanh` and `tan` take both parts
+from one `expm1`, and cos² y from y's remainder after the nearest
+multiple of a right angle, which `math.reduce_half_pi` now gives to
+twice f64's precision: 2.28 and 2.32 units at f64, from 5.36 and 5.94
+(D3816). `pow` takes `log z` to twice the precision, 3.44 units of the
+larger part however large |w·log z|, from 19.07 (D3817); at f32 the
+three round f64's result once, and a million random inputs were all
+correctly rounded. `core/fourier` holds the transforms: a plan made once
+in the caller's storage and used with the caller's work space, the
+inverse divided by n (D3818); Stockham's passes for lengths of prime
+factors to 31 and Bluestein's method otherwise, from tables whose angles
+are reduced in whole numbers and summed from their own series, so
+firmware links no general sine (D3819); real data into half the
+spectrum, and both kinds in two dimensions (D3820); the cosine
+transforms of types II and III as FFTW scales them (D3821); convolution
+and correlation of real sequences, directly and by transform (D3822);
+and Q15 and Q31 transforms of a power-of-two length, each pass halving
+with one rounding, through a concept the module declares (D3823). Its
+fixtures compute their own direct transform to twice f64's precision and
+hold every error within 1.5 to 2 units times log2 n, the fixed-point
+ones within 0.5·log2 n + 1 units; `firmware-fourier-q15` and `-q31` join
+the timing workloads, with no f32 one, past RV32's 32 KiB at `none`
+(D3824). `core/filter`, the stream's module, as `core/signal` would bind
+`signal` beside `core/io/signal` (D3825), holds ten windows with
+Kaiser's formulas (D3827, D3828), FIR filtering and cascades of sections
+in direct form II transposed (D3830), responses with exactly reduced
+angles (D3833), windowed-sinc designs as SciPy's `firwin` (D3829),
+Butterworth's of any order with each section of unit gain (D3831), and
+Q15 and Q31 sections in direct form I with a shift of their own (D3832),
+frequencies as fractions of Nyquist (D3826), against SciPy's values in
+eight fixtures (D3834) and stopping a program on a mistaken operand
+(D3835). Fixed on the way: `scripts/add_fixture.py` wrote corpus.json
+with escaped non-ASCII, rewriting another row's dash; two timing
+workloads' doc comments began `fractional.q15he hash`. Filed: `SR-2583`,
+two concepts on one parameter refused as a list never closed; `SR-1979`
+met again.
 
 ### R22.74 — Statistics and probability
 

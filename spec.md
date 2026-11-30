@@ -34412,6 +34412,32 @@ fewer requests, a choice about the corpus rather than the gate.
 the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
 that the shards together are every request once.
 
+### D3876 — A slow build-modes shard is a slow runner, and it says so
+
+**The discrepancy:** batch 9's gate 46412540247 ran the six shards'
+comparisons in 20.5, 21.7, 38.5, 25.6, 21.3 and 26.1 minutes. That
+looked like requests piling into one shard. But the shards held 5,548
+to 5,661 of the 33,676 requests each. In the six gates since D3635,
+shard 3 took between 16 and 39 minutes over the same requests, and
+every shard was both fast and slow. Shard 3 also ran about 1.9 times
+slower than the fast shards from its first minute. The work was
+balanced and the runner was slow, but nothing in the job's log could
+show which runner a shard had landed on.
+
+**Chosen:** D1374's dealing by digest stays. Before it starts,
+`emit_manifest.py modes` prints how many requests it has, how many
+workers it uses and the host processor's model name. Whether more
+shards or a longer limit should absorb a slow runner was the
+maintainer's question, answered with a seventh shard.
+
+**The alternatives:** dealing by measured cost, which balances work
+that is already balanced and cannot know which runner a shard will
+get; and printing the processor from the workflow, which the
+comparison's own log line does without a change to the gate.
+
+**Pinned by** `scripts/tests/test_host_determinism.py`'s `BuildModes`,
+that a run names its requests, workers and processor.
+
 ### D659 — The lowering record lowers a fixture where the harness compiles it
 
 **The tour said** nothing; `compiler/tests/lowering.ir` lowered every
@@ -49327,6 +49353,315 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** the fixtures' rows of `compiler/tests/cortex-m/corpus.json`.
 
+### D3816 — `core/complex`'s `tanh` and `tan` take both parts from one `expm1`, and `core/math` gives its reduced argument
+
+**The tour said** nothing; D2636 stated `tanh` and `tan` within about 6 units in a part, `sinh`'s error counted twice in Kahan's form, where the other functions are within 3.6.
+
+**Chosen:** with E = e^(2|x|) - 1 from one `expm1`, `tanh(x + iy)` is `(E(E + 2) + i·2(1 + E)·sin 2y) / (E^2 + 4(1 + E)·cos^2 y)`, so that E's error cancels between numerator and denominator, the denominator adds two terms that are never negative, and the sums and quotients are taken to twice the precision with exact sums and fused multiply-adds. `cos^2 y` comes from y's remainder r after the nearest multiple of pi/2, as `sin^2 r = r^2·(sin r / r)^2` in an odd quadrant and one less that in an even one, where it is at most a half; the remainder is to twice f64's precision from `core/math`'s own reduction, which `math.reduce_half_pi(x: f64)` now makes public as the quadrant and a pair `high + low`. At f32 the parts are rounded once from f64's. `tanh` is within 2.28 units in each part at f64, `tan` within 2.32, and a million random f32 inputs were all correctly rounded.
+
+**The alternatives:** Kahan's form with `t = tan y`, whose `1 + t^2` doubles the tangent's error and was measured at 5.6 units even with E in place of `sinh`; `cos^2 y` as `(1 + cos 2y)/2`, whose cancellation near the poles left 4.5; and a reduction of core/complex's own, which would copy core/math's Payne-Hanek tables.
+
+**Pinned by** `runtime/complex-tanh` and `runtime/complex-tangent`, whose bounds are 3 units at f64 and 1 at f32, and compiler/tests/math/README.md's measurements.
+
+### D3817 — `core/complex`'s `pow` takes `log z` to twice the precision, so its error does not grow with |w·log z|
+
+**The tour said** nothing; D2636 stated `pow`'s error as growing with |w·log z|, 19 units of the larger part for parts of `z` up to 4 and of `w` up to 2, since `w·log z` was rounded before its exponential.
+
+**Chosen:** for finite `z` and `w`, `z` nonzero, `ln |z|` and `arg z` are formed as pairs to about twice the precision: |z|^2 summed exactly and scaled to [1/sqrt 2, sqrt 2), its logarithm from the series of `atanh((m - 1)/(m + 1))`, and the argument from the series of `atan` after two halvings of the angle, each series summed in pairs. The exponent's parts `a·L - b·theta` and `a·theta + b·L` are pairs too, and the result is `e^re·(cos im + i·sin im)`, each high part's function taken once and its low part added to first order. A zero, infinite or NaN part keeps `exp(w·log z)`, and at f32 the parts are rounded once from f64's. The error is 3.44 units of the larger part at f64, for parts of `z` up to 100 and of `w` up to 1000 as for the small ones.
+
+**The alternatives:** `core/math`'s own `pow` on |z|^a with a correction, which still needs the argument to twice the precision; and tables of constants for the logarithm and the arctangent, which would need generating and checking for little speed in a routine that is not a kernel.
+
+**Pinned by** `runtime/complex-pow`, whose bound is 4 units of the larger part at f64 and 1 at f32.
+
+### D3818 — `core/fourier` makes a plan once in the caller's storage and transforms in place with the caller's work space
+
+**The tour said** nothing; the library's linear algebra takes its scratch from the caller and states how much a call needs (D2700).
+
+**Chosen:** one module, `core/fourier`. `fourier.prepare(item, length, storage, work)` makes a `fourier.plan(item)` whose tables are slices of `storage`, so a plan lives no longer than its storage and is only read once made; `fourier.forward` and `fourier.inverse` transform in place with `work`; `storage_length` and `work_length` say how much of each a length needs, and the real, cosine and fixed-point plans have their own. The forward transform is `X[k] = sum of x[j]·e^(-2 pi i jk/n)` and the inverse divides by n, so one undoes the other. A plan of another length, or storage or work too short, stops the program at the caller's call, as `core/dense`'s mistakes do. Every routine is generic over `math.floating` and computes at the data's own width.
+
+**The alternatives:** an allocator passed to `prepare`, which a firmware program without a heap could not use; tables recomputed by every call, which costs a sine and a cosine per point; and an unscaled inverse, FFTW's, whose user must divide by n.
+
+**Pinned by** `runtime/fourier-complex-f64` and `-f32`, and `runtime/library-shared-fourier`.
+
+### D3819 — Lengths of small prime factors take Stockham's passes and others Bluestein's method, from tables whose angles are reduced exactly
+
+**The tour said** nothing; the roadmap asks for the transform of any length with an error growing with log n.
+
+**Chosen:** a length whose prime factors are all at most 31 is transformed by Stockham's self-sorting passes between the data and the work space, radix 4, then 2, 3 and each odd prime, the odd primes summed directly; any other length by Bluestein's method, as a circular convolution with the chirp `e^(-pi i k^2/n)` over the next power of two at least 2n - 1, the chirp's transform kept in the plan and divided there by its length. Each table entry `e^(-2 pi i·a/b)` is folded into the first octant in whole numbers, `k^2` reduced modulo 2n for the chirp, and its cosine and sine summed from their Taylor series in f64, then rounded once to the format; `core/math`'s sine, with its Payne-Hanek reduction, is not linked. The relative error of every transform the fixtures try is within 0.77 units of the last place times log2 n at either width.
+
+**The alternatives:** radix 2 alone with Bluestein for every other length, which costs a factor of six or more for lengths such as 360 or 1000; a recursive decimation, which needs a bit-reversal or a second buffer anyway; Rader's algorithm for prime lengths, which still needs an arbitrary-length convolution; and tables from `math.cos` and `math.sin` of a rounded angle, whose image does not fit firmware.
+
+**Pinned by** `runtime/fourier-complex-f64` and `-f32`, which try every length from 1 to 36 and others to 128, four of them Bluestein's, and `runtime/fourier-real-f64` and `-f32`, to 256, against a direct transform summed to twice f64's precision, within 1.5 units times log2 n.
+
+### D3820 — Real data take half their spectrum, and two dimensions are rows and then columns
+
+**The tour said** nothing.
+
+**Chosen:** `fourier.forward_real` gives the first n/2 + 1 values of a real sequence's transform, from a complex transform of half the length of its even and odd samples for an even n, and of the whole length for an odd one; `fourier.inverse_real` takes them back, the imaginary parts of the first value, and of the middle one for an even n, taken as zero. `fourier.forward_plane` and `inverse_plane` transform data held row by row through a plan for the rows' length and one for the columns', each column gathered into the work space; `forward_real_plane` and `inverse_real_plane` transform the rows as real data into rows of `columns/2 + 1` values, the inverse overwriting its input.
+
+**The alternatives:** a real transform into n values, half of them conjugates; and planes laid out column by column, which no other library module uses.
+
+**Pinned by** `runtime/fourier-real-f64` and `-f32`.
+
+### D3821 — The cosine transforms of types II and III are FFTW's REDFT10 and REDFT01, by Makhoul's reordering
+
+**The tour said** nothing.
+
+**Chosen:** `fourier.cosine_ii` gives `2·sum of x[j]·cos(pi(2j + 1)k/(2n))` and `fourier.cosine_iii` gives `x[0] + 2·sum over j from 1 of x[j]·cos(pi·j(2k + 1)/(2n))`, so that type III of type II is 2n times the data, each through one complex transform of the same length by Makhoul's reordering and a table of `e^(-pi i k/(2n))` in a `fourier.cosine_plan`.
+
+**The alternatives:** the orthonormal scaling, which is its own inverse but matches neither FFTW nor most texts' unnormalized sums; and a real transform of length 4n, which costs four times as much.
+
+**Pinned by** `runtime/fourier-cosine-f64` and `-f32`, against the direct sums to twice f64's precision, within 2 units times log2 n.
+
+### D3822 — Convolution and correlation are of real sequences, every overlap, directly or by transform
+
+**The tour said** nothing.
+
+**Chosen:** `fourier.convolve_direct` and `fourier.correlate_direct` give all n + m - 1 values, `sum of x[j]·y[k - j]` and `sum of x[j + k - (m - 1)]·y[j]`, NumPy's `convolve` and `correlate(x, y, "full")` for real data; `fourier.convolve` and `fourier.correlate` give the same by transform through a real plan at least n + m - 1 long, with a real scratch of that length and a complex one `convolve_work_length` says. Each value by transform is within a few units times log2 of the plan's length of the product of the sequences' norms.
+
+**The alternatives:** complex sequences, which double every buffer for the common case of real signals and which the complex transform already serves; and the valid or same-length windows, which the caller cuts from the full result.
+
+**Pinned by** `runtime/fourier-convolution`, exact on sequences of whole numbers and within 2 units times log2 n by transform at both widths.
+
+### D3823 — The fixed-point transform halves each pass, through a concept `core/fourier` declares for Q15 and Q31
+
+**The tour said** nothing; D3375 made `core/fractional`'s routines generic over `fractional.format`, and the roadmap asks for the transform in Q15 and Q31 through it.
+
+**Chosen:** `fourier.fraction_plan` holds a power-of-two length up to 65536 and its twiddles, `fractional.cos` and `fractional.sin` of `-2k/n` half-turns, which either format holds exactly; `fourier.forward_fraction` transforms `fourier.fraction_number`s in place by radix-2 passes after the bit-reversed permutation, each butterfly summed exactly and its halves rounded once to nearest, a tie upward, and saturated, so the forward transform is divided by n and nothing overflows while the inputs' magnitudes stay below 1; `inverse_fraction` does the same with the conjugate twiddles. The twiddle of index 0, which neither format holds, is never multiplied by. The passes are each width's own integer routine, entries of `fourier.fraction_format`, a concept `core/fourier` declares and conforms `fractional.q15` and `fractional.q31` to, as [1280] allows any module to; Q15's products are 32-bit and its sums 64, Q31's products and sums 64-bit, a product halved before its sum.
+
+**The alternatives:** the butterflies through `fractional.multiply` and `fractional.add`, which round three times where one suffices; scaling only where a pass would overflow, which makes the result's scale depend on the data; and entries added to `fractional.format`, which would put the transform in the module of the arithmetic.
+
+**Pinned by** `runtime/fourier-fraction-q15` and `-q31`, within 0.5·log2 n + 1 units of a direct transform divided by n for every power of two to 256.
+
+### D3824 — The transforms' evidence is a direct transform in twice f64's precision inside each fixture, and the fixed-point one's cost is two timed workloads
+
+**The tour said** nothing; the roadmap asks for transforms against a direct transform in higher precision, error growing with log n, on every target, and the Q15 transform's cycles on Cortex-M0 on the rig; D3381 timed `core/fractional` by firmware workloads.
+
+**Chosen:** each `fourier-*` fixture computes its reference in the program, with exact sums and fused multiply-adds of its own and each `e^(-2 pi i·jk/n)` folded in whole numbers and summed from its Taylor series, so the check leans on nothing it checks and needs no tables carried in; it bounds the relative error by a few units times log2 n. The fixtures hold one width each where they are large and are image limits on Cortex-M0, executing on the Cortex-M7 and Xtensa lanes; the fixed-point ones and `library-shared-fourier` execute on Cortex-M0. `runtime/firmware-fourier-q15` and `-q31` prepare a 256-point plan and take the forward and inverse transforms, leaving a checksum, and join docs/measurement.md's firmware set, so the gate's board steps time them on every board, the RP2040's Cortex-M0+ among them. There is no f32 workload: a plan's f64 tables and the soft float take it past RV32's 32 KiB at `none`, 51,628 bytes, and a workload of the set is built at every level of every firmware target, as D3381 found for soft-float sine.
+
+**The alternatives:** reference tables from mpmath carried in the fixtures, too large for firmware at the lengths that show the growth; and one measurement on the rig, which no later change would be held to.
+
+**Pinned by** the `fourier-*` fixtures and the two workloads in `compiler/tests/measure/workloads.json`.
+
+### D3825 — Filters are `core/filter`, beside `core/fourier`
+
+**The tour said** nothing; the roadmap asks for window functions, FIR filters, IIR filters as biquad sections and their design.
+
+**Chosen:** one module, `core/filter`: windows, running FIR filters and cascades of second-order sections, their frequency responses, the windowed-sinc and Butterworth designs, and the Q15 and Q31 sections, in `filter.ldn`, `design.ldn` and `fractions.ldn`. Windows live here, as what tapers a filter's taps; a spectrum that wants one imports `core/filter`.
+
+**The alternatives:** `core/signal`, which binds `signal` as `core/io/signal` does, so a program importing both would be refused L0200 unless it renamed one; `core/dsp`, an abbreviation; and the filters inside `core/fourier`, which a firmware filter would then import with the transforms.
+
+**Pinned by** every `filter-*` fixture's `import core/filter`.
+
+### D3826 — A frequency is a fraction of the Nyquist frequency
+
+**The tour said** nothing.
+
+**Chosen:** every frequency a design or a response takes runs from 0, a constant, to 1, the Nyquist frequency, as SciPy's designs count it by default and as `core/fractional` counts an angle in half-turns.
+
+**The alternatives:** cycles per sample, 0 to 0.5; radians per sample, 0 to pi; and a sample rate argument, SciPy's `fs`, a parameter on every call for a division the caller can do.
+
+**Pinned by** `runtime/filter-fir-design` and `runtime/filter-butterworth`, whose tables are SciPy's at those frequencies.
+
+### D3827 — A window is one of ten shapes with one parameter, and a design takes the shape rather than a filled slice
+
+**The tour said** nothing.
+
+**Chosen:** `filter.shape` is `rectangular`, `bartlett`, `hann`, `hamming`, `blackman`, `blackman_harris`, `flat_top`, `tukey`, `gaussian` or `kaiser`, and `filter.window(values, kind, parameter, periodic)` writes one, the parameter being Tukey's tapered fraction, the Gaussian's deviation in samples or Kaiser's beta, as SciPy's are, and ignored by the others. A symmetric window is computed for its first half and mirrored, so its halves are the same bits; a periodic one is the first N of the symmetric N + 1, SciPy's `fftbins`; a window of one point is 1. Bartlett's is SciPy's `bartlett`, zero at its ends, and the flat top SciPy's five terms. The cosine sums reduce each angle exactly as a whole multiple of pi/(N - 1). The windowed designs take the shape and its parameter and weight each tap as they go.
+
+**The alternatives:** a routine per shape, ten names, after which the designs would need a window as a function value or a filled slice; and a filled slice passed to the design, a second slice of the taps' length on firmware.
+
+**Pinned by** `runtime/filter-windows`, every shape in both forms at both widths with the halves' bits, and `runtime/filter-fir-design`.
+
+### D3828 — Kaiser's I0 is the window's own power series, and his formulas give beta and the length
+
+**The tour said** nothing.
+
+**Chosen:** I0 is the sum of ((x/2)^k/k!)^2, every term positive, summed until a term no longer changes the sum, so a firmware program windowing by Kaiser takes nothing of `core/special`; it overflows only past a beta of about 700 at f64 and 90 at f32, far beyond any filter's. `filter.kaiser_beta` and `filter.kaiser_length` are Kaiser's 1974 formulas, as SciPy's `kaiser_beta` and `kaiserord`, and an attenuation below 8 dB stops the program, as `kaiserord` raises.
+
+**The alternatives:** `core/special`'s Bessel I, accurate to a few units but a thousand lines in the image; and Abramowitz and Stegun's polynomial, accurate to about 10^-7.
+
+**Pinned by** `runtime/filter-windows`: Kaiser's window at beta 14, `kaiser_beta` at four attenuations and `kaiser_length` at four points.
+
+### D3829 — The windowed-sinc designs are SciPy's `firwin`, refusing an even length that must pass Nyquist
+
+**The tour said** nothing.
+
+**Chosen:** `filter.windowed_lowpass`, `windowed_highpass`, `windowed_bandpass` and `windowed_bandstop` take the ideal response's sinc differences over the passband about the middle tap, times the window, scaled to a gain of exactly 1 at 0 for a lowpass and a bandstop, at Nyquist for a highpass and at the passband's centre for a bandpass, as `firwin` with `scale=True` gives. A highpass or bandstop of an even number of taps stops the program, since a symmetric filter of even length is zero at Nyquist, as `firwin` raises.
+
+**The alternatives:** no scaling, `firwin`'s `scale=False`; and least-squares or Parks-McClellan designs, which the item leaves out.
+
+**Pinned by** `runtime/filter-fir-design`, taps within 2^-50 at f64 and 2^-20 at f32 of `firwin`'s relative to the largest, and responses within 2^-48 and 2^-19 of `freqz`.
+
+### D3830 — A section is b0, b1, b2, a1 and a2, run in direct form II transposed as SciPy's `sosfilt`
+
+**The tour said** nothing.
+
+**Chosen:** `filter.section(item)` holds b0, b1, b2, a1 and a2 for the denominator 1 + a1·z^-1 + a2·z^-2, SciPy's and MATLAB's sign, a0 being 1; `filter.cascade` runs the sections in direct form II transposed with two state values each, from `filter.cascade_state`, so a stream continues across blocks. `filter.fir` in floating point keeps `fractional.fir`'s state, the last `lenof taps - 1` inputs, oldest first.
+
+**The alternatives:** direct form I in floating point, four states a section; a0 kept in the struct; and another order of the state.
+
+**Pinned by** `runtime/filter-run`, against `lfilter` and `sosfilt` within 2^-48 at f64 and 2^-19 at f32, blocks of 13, 1 and 26 giving the bits of one block.
+
+### D3831 — Butterworth's designs are the bilinear transform with prewarping, each section of unit gain, ordered by pole radius
+
+**The tour said** nothing.
+
+**Chosen:** the analog prototype's poles are scaled for a lowpass, inverted for a highpass, and split by the band's quadratic for a bandpass or bandstop, the edges prewarped by tan(pi·f/2); each analog quadratic is mapped by the bilinear transform in closed form, its numerator the band's, and its gain set to 1 at 0, Nyquist or the band's centre from the analog section's value there, so no sum cancels near a pole. An odd lowpass or highpass order has one first-order section. Sections are sorted by their largest pole's radius, ascending, as SciPy's `zpk2sos` orders them, and an order counts as SciPy's `butter` counts it, a band design of order N having N sections; `filter.butterworth_sections` gives the count. Unlike SciPy, which puts the whole gain in the first section, every section is normalized, so that each keeps its scale in fixed point; the response is the same.
+
+**The alternatives:** SciPy's gain in the first section, a tiny numerator Q15 cannot hold for a narrow lowpass; poles and zeros as output; and a search for the nearest pairing, which Butterworth's zeros, all at 1, -1 or the band's centre, do not need.
+
+**Pinned by** `runtime/filter-butterworth`: five designs, coefficients within 2^-49 at f64 and 2^-21 at f32 of the design compiler/tests/filter/references.py computes from SciPy's poles with mpmath, and responses within 2^-46 and 2^-19 of `sosfreqz` of SciPy's sections; and `runtime/library-shared-filter`.
+
+### D3832 — A Q15 or Q31 section is direct form I with a shift of its own, its five products summed exactly and rounded once
+
+**The tour said** nothing; D3379 sums `core/fractional`'s FIR filter exactly and rounds once.
+
+**Chosen:** `filter.fractional_section(item)` holds the five coefficients in the format and a `shift`, the coefficients being the float ones over 2^shift; `filter.to_fractional` takes for each section the least shift from 0 that brings every coefficient into [-1, 1), so 2 is held as a half and not saturated, and rounds each by `fractional.from_f64`. `filter.fractional_cascade` runs direct form I, y = 2^shift times the five products' sum, summed exactly, in an i64 at Q15 and split at bit 31 at Q31 as `fractional.fir` sums, then rounded once, a tie upward, and saturated, the saturated y kept as the next state; at Q31 the sum's high part is held to its range before the shift, so five full-scale products at a shift of 30 saturate rather than overflow. A shift past 14 at Q15 or 30 at Q31, or a coefficient that is not finite, stops the program. The dispatch is `filter.fractional_kernel`, a concept refining `fractional.format` that `core/filter` declares and conforms Q15 and Q31 to. A Q15 or Q31 FIR filter is `fractional.fir`.
+
+**The alternatives:** one shift for the whole cascade, CMSIS-DSP's `postShift`, which costs a section needing none its precision; direct form II transposed in fixed point, whose states need more than the format; truncation; and wrapping on overflow.
+
+**Pinned by** `runtime/filter-fractional-q15` and `-q31`, three designs' coefficients and shifts exact and their outputs exact against an integer simulation, a full-scale step saturating, blocks of 11, 1 and 20 the same bits; and `runtime/filter-fractional-quantize`, the Q31 overflow and a power of two's shift.
+
+### D3833 — A response is the complex value at one frequency, its angles reduced exactly
+
+**The tour said** nothing.
+
+**Chosen:** `filter.fir_response(taps, frequency)` is the sum of taps[k]·e^(-i·pi·f·k) and `filter.cascade_response(sections, frequency)` the product of each section's numerator over its denominator at e^(-i·pi·f), as `core/complex` numbers. Each angle f·k is reduced modulo 2 by `math.remainder_nearest` with the product's rounding error added back by `math.fma`, so it is within a float at any length, where its error otherwise grows with k; the windowed designs reduce their angles the same way. A frequency outside 0 to 1 stops the program.
+
+**The alternatives:** a whole grid written into a slice, `freqz`'s `worN`, which a caller gets by a loop; and the magnitude alone.
+
+**Pinned by** `runtime/filter-fir-design` and `runtime/filter-butterworth`.
+
+### D3834 — The filters' evidence is SciPy's values carried in eight fixtures
+
+**The tour said** nothing; the roadmap asks for filters against reference responses on every target.
+
+**Chosen:** compiler/tests/filter/references.py computes the windows, designs, outputs and responses with SciPy, NumPy and mpmath, the versions named in its README, and the eight `filter-*` and `library-shared-filter` fixtures carry them as hexadecimal floats and integers. The floating-point fixtures are past Cortex-M0's 32 KiB and execute on the Cortex-M7 and Xtensa lanes; the Q15, Q31 and quantizing ones and the small consumer execute on Cortex-M0.
+
+**The alternatives:** references computed in the program, which would make the check lean on the arithmetic it checks; and one fixture holding everything, past every firmware lane's image.
+
+**Pinned by** the fixtures' rows of `compiler/tests/cortex-m/corpus.json`.
+
+### D3835 — A filter's mistaken operand stops the program at the call
+
+**The tour said** nothing; the library's other numerical modules stop a program at the caller's call on operands that are a mistake.
+
+**Chosen:** a window parameter that is NaN, a Gaussian deviation that is not positive and finite, a Kaiser beta that is negative or not finite, a windowed design whose taps have no gain to scale, a Kaiser length past 2^31, a Butterworth edge whose prewarped square is not a normal float or band edges that do not increase each stop the program at the call; the I0 series ends on NaN or an infinity rather than looping, and the section count is checked without `order + 1` overflowing.
+
+**The alternatives:** failure atoms, for conditions a correct program never meets; and results of NaN, which a firmware filter would run on silently.
+
+**Pinned by** the routines' requirements, read in review; each would need a trapping fixture of its own.
+
+### D3756 — Optimization is one module, `core/optimize`, by what it solves rather than by method
+
+**The tour said** nothing; the roadmap asks for minimizers, least squares, systems of equations and linear programs. D3676 split the functions of one variable into three modules by what each works on, and the maintainer's question that chose them has optimization a module of its own beside them by default.
+
+**Chosen:** one module, `core/optimize`, holds every method the roadmap asks for, one file for each family: the line search and the shared types in `optimize.ldn`, `quasi_newton.ldn`, `conjugate.ldn`, `nelder_mead.ldn`, `least_squares.ldn`, `equations.ldn` and `linear.ldn`. They share the derivative convention, the line search, the result and the outcomes, and a program that fits a curve often tries a minimizer on the same function. Its name is the verb of what a program asks of it, as `core/sort`'s is.
+
+**The alternatives:** a module for each kind of problem, `core/minimize`, `core/least_squares`, `core/equations` and `core/linear_program`, four imports for one family whose types and line search are shared; and putting them in `core/calculus`, whose functions are of one variable.
+
+**Pinned by** `runtime/library-shared-optimize` and the `optimize-*` fixtures.
+
+### D3757 — A function of many variables writes its gradient when asked, NLopt's convention, and differences stand in for one it does not have
+
+**The tour said** nothing; D3677 gave the functions of one variable a function value with a context, and a generic routine has no function value (D138), so the library cannot wrap a caller's function in another.
+
+**Chosen:** a minimizer takes `f: (by: context, x: []item, gradient: []mut item) -> (value: item)`: `f` returns its value at `x` and, when `gradient` is not empty, writes its gradient there, as NLopt's objective does with a null `grad`. A least squares method or a solver takes `f: (by, x, residuals, jacobian: dense.matrix(item)) -> none`, writing the residuals and, when `jacobian` has rows, their `m` by `n` Jacobian. `derivatives`, `given`, `forward` or `central`, says where the derivatives come from: with `given` the routine asks `f`; with the other two it always passes an empty gradient, or a Jacobian of no rows, and differences instead, each variable moved by `sqrt(epsilon)·max(|xⱼ|, 1)` forward or `cbrt(epsilon)·max(|xⱼ|, 1)` centrally, the step rounded to one `x` can take and turned back from a bound it would cross. Every evaluation the differences make is counted in the result's `evaluations`. A function that cannot give derivatives ignores the gradient argument, so one function serves both.
+
+**The alternatives:** two function values, one for the value and one for the gradient, which the caller of a function without a gradient must still write; an entry point for each source of derivatives, which doubles every routine's public names; and a separate routine that differences a function, which a generic routine cannot hand back as a function value.
+
+**Pinned by** `runtime/optimize-differences` and `runtime/optimize-bounds`, which run with each source.
+
+### D3758 — A method reports how it ended, `converged`, `stalled` or `limit_reached`, and counts its evaluations; it does not fail
+
+**The tour said** at [0940] that a foreseeable condition is represented and recovered from; D3660 has the Krylov solvers report rather than fail.
+
+**Chosen:** every method returns `optimize.result(item)`: the function's `value` at the point it leaves in `x`, for least squares and systems the sum of the squares of the residuals; `evaluations`, the calls of `f`, the differences' included; `iterations`; and an `outcome`. `converged` is the method's stopping test: the gradient's largest element at most `tolerance` for the minimizers, the projected gradient's for bounds, `Jᵀ·r`'s for least squares, the residuals' for systems, and for Nelder–Mead every point and value of the simplex within `tolerance` of the best. `stalled` is a method that can find no step making progress, which is how one ends at the arithmetic's precision when the tolerance cannot be met, and `limit_reached` one whose `limit` of evaluations ran out. The point left is the best found in every case. A linear program ends `optimal`, `infeasible`, `unbounded` or `limit_reached` in `optimize.program_result`, its `iterations` the pivots. No routine fails, so `core/failure` and `hosted/system` gain no atom. A mistake in the call, scratch too short, shapes that disagree, a negative or NaN tolerance, stops the program at the call.
+
+**The alternatives:** failures for a method that did not converge, which lose the point and the evaluations a caller wants and make a slow problem an error; failures `optimize.infeasible` and `optimize.unbounded` for a linear program, which would add two atoms every program asking for an atom's words checks, for answers a caller of a linear program expects to meet; and stopping tests on the change of value or of `x`, which stop on a slow stretch far from a minimum.
+
+**Pinned by** the `optimize-*` fixtures, whose tables hold every run's outcome.
+
+### D3759 — The line search finds a step meeting the strong Wolfe conditions by doubling and cubic interpolation, at most 40 evaluations
+
+**The tour said** nothing.
+
+**Chosen:** BFGS, the limited-memory BFGS and conjugate gradients search along each direction for a step meeting `f(a) <= f(0) + 10^-4·a·f'(0)` and `|f'(a)| <= c2·|f'(0)|`, `f` the function along the line and `a` the step, `c2` 0.9 for the quasi-Newton methods and 0.1 for conjugate gradients, by Nocedal and Wright's Algorithms 3.5 and 3.6: the step doubles up to a longest one until the conditions hold or an interval is known to hold such a step, which is narrowed by the minimum of the cubic through its ends kept in its middle eight tenths. A value or slope that is not finite counts as too large. The search stops when the interval's width no longer moves `x` at its precision or after 40 evaluations, as L-BFGS-B's driver gives MINPACK-2's dcsrch 20, and takes the best step with sufficient decrease found; with none the method stalls. Gauss–Newton's and Newton's methods backtrack from the whole step by the parabola's least, kept within a tenth and a half, until the sum of squares decreases by 10^-4 of its prediction.
+
+**The alternatives:** Moré and Thuente's dcsrch, which keeps an interval of uncertainty with more cases and is the one L-BFGS-B ships, for the same conditions; and narrowing until the interval is within epsilon of its ends, which on a problem already at its precision spent the whole budget of 20000 evaluations in one search before the 40-evaluation limit and the width test.
+
+**Pinned by** the evaluation tables of `runtime/optimize-quasi-newton` and `runtime/optimize-conjugate`.
+
+### D3760 — BFGS keeps the whole inverse Hessian; the limited-memory BFGS is Byrd, Lu, Nocedal and Zhu's with bounds, its middle matrix factored by LU
+
+**The tour said** nothing; the roadmap asks for BFGS and limited-memory BFGS with bounds.
+
+**Chosen:** `optimize.bfgs` keeps `H` in `n²` of scratch, the identity scaled by `sᵀy/yᵀy` after the first step, and skips an update whose `sᵀy` is not positive. `optimize.limited_memory_bfgs` is the 1995 algorithm: the compact representation `B = theta·I − W·M·Wᵀ` of the last `history` pairs, the generalized Cauchy point along the projected steepest descent with its breakpoints taken from a heap in the caller's `indices`, the subspace step by the direct primal method truncated to the bounds, and the line search never past a bound. `M`'s inverse, `[−D Lᵀ; L theta·SᵀS]`, and the reduced matrix `I − (1/theta)·M·Wᵀ·Z·Zᵀ·W` are factored by `dense.factor_lu`; a pair whose `sᵀy` is not above `epsilon·yᵀy` is not kept, and a direction that does not descend or a failed search clears the pairs once before the method stalls. With no bounds, `lower` and `upper` empty, it is the unconstrained method.
+
+**The alternatives:** the two-loop recursion without bounds beside a bounded method, a second routine for the case one already covers; Morales and Nocedal's 2011 projection of the subspace step, which changes the iterates the 1995 paper describes for a gain on some problems; and the Cholesky factorizations of the 2m by 2m matrices the authors' code uses, which need `M`'s structure kept by hand where LU takes it as it comes.
+
+**Pinned by** `runtime/optimize-bounds` and `runtime/optimize-quasi-newton`.
+
+### D3761 — Conjugate gradients take Fletcher–Reeves's, Polak–Ribière's or Hager–Zhang's beta, and restart every `n` steps but Hager–Zhang's
+
+**The tour said** nothing; the roadmap asks for nonlinear conjugate gradients.
+
+**Chosen:** `optimize.conjugate_gradients` takes `method`: `fletcher_reeves`, `polak_ribiere`, kept at least 0, the one to reach for, or `hager_zhang`, their (1.2) with the truncation of (1.6), eta = 0.01. The first two start again from `−g` every `n` iterations; every method does when a direction would not descend. The first step is at most 1 in the gradient's largest element, each later one the step before times the ratio of the slopes, Nocedal and Wright's (3.60).
+
+**The alternatives:** one beta only, which leaves no way to compare them on a caller's problem; and Hager and Zhang's own line search, approximate Wolfe conditions, which would be a second line search for one method.
+
+**Pinned by** `runtime/optimize-conjugate`.
+
+### D3762 — Nelder–Mead takes Gao and Han's adaptive coefficients and a first simplex of `step·max(|xᵢ|, 1)` along each axis
+
+**The tour said** nothing.
+
+**Chosen:** `optimize.nelder_mead` is Lagarias, Reeds, Wright and Wright's statement of the method, with Gao and Han's coefficients for `n` variables, reflection 1, expansion `1 + 2/n`, contraction `3/4 − 1/(2n)` and shrinking `1 − 1/n`, which are the classic 1, 2, ½ and ½ for two. The first simplex is `x` and `x` moved along each axis by `step·max(|xᵢ|, 1)`. It converges when every point and value of the simplex is within `tolerance` of the best's, and stalls when a shrink leaves the simplex as it was. Its function takes the same signature as the other minimizers' and is always passed an empty gradient.
+
+**The alternatives:** the classic coefficients at every `n`, which stall on the larger problems of the set; SciPy's first simplex, 5% of each nonzero element and 0.00025 for a zero one, which ties the step to a fixed constant; and separate tolerances for points and values.
+
+**Pinned by** `runtime/optimize-nelder-mead`.
+
+### D3763 — Gauss–Newton solves each step by QR of least norm and searches back; Levenberg–Marquardt is Nielsen's damping with Moré's scaling, each step a least squares problem
+
+**The tour said** nothing; the roadmap asks for Gauss–Newton and Levenberg–Marquardt.
+
+**Chosen:** `optimize.gauss_newton` solves `J·p = −r` by `dense.solve_least_squares_rank`, of least norm when `J` is rank deficient to `max(m, n)·epsilon`, and backtracks as D3759 says. `optimize.levenberg_marquardt` is Madsen, Nielsen and Tingleff's Algorithm 3.16, `mu` from 10^-3 multiplied by `max(1/3, 1 − (2rho − 1)³)` after a step taken and by a doubling factor after one refused, with the damping `mu·D²`, `D` the largest norm each column of `J` has had, Moré's scaling; each step is the least squares solution of `[J; sqrt(mu)·D]·h = [−r; 0]` by `dense.solve_least_squares`, so `JᵀJ` is never formed. With the Jacobian given, each trial point is evaluated with it, one call, and with differences the Jacobian is differenced only at a point taken.
+
+**The alternatives:** Moré's trust region with its own `lmpar`, MINPACK's lmder, which needs a QR factorization updated by rotations that `core/dense` does not have; the normal equations `(JᵀJ + mu·D²)·h = −Jᵀ·r` by Cholesky, which square the condition number; and Marquardt's diagonal `mu·diag(JᵀJ)`, which a column that turns zero leaves undamped.
+
+**Pinned by** `runtime/optimize-least-squares` and `runtime/optimize-differences`.
+
+### D3764 — Newton's method for a system falls back to steepest descent where `J` is singular; Powell's hybrid method is hybrj's dogleg with Broyden's updates
+
+**The tour said** nothing; the roadmap asks for Newton's method and Powell's hybrid method.
+
+**Chosen:** `optimize.newton` takes the solution of `J·p = −r` by LU, or `−Jᵀ·r` where `J` is singular or so near it that its step does not descend, as on Brown's almost-linear function after its first step, and backtracks on the sum of squares as Dennis and Schnabel's Algorithm 6.5.1 does. `optimize.hybrid` follows MINPACK's hybrj: a dogleg between the Newton step and the scaled steepest descent's least within a trust region in the norm scaled by each column's largest norm, the region updated by the ratio of the actual decrease to the predicted, a step taken at a ratio of 10^-4, Broyden's rank-one update after every step, and the Jacobian evaluated again after two refusals in a row or five steps of poor progress. The Jacobian is kept whole and solved by LU each step.
+
+**The alternatives:** hybrj's QR factorization updated by rotations with Broyden's update applied to the factors, which needs the rank-one QR update `core/dense` leaves out (D3455's roadmap); and a Jacobian evaluated every step, which loses the economy that makes the method the one to use with differences.
+
+**Pinned by** `runtime/optimize-equations`.
+
+### D3765 — A linear program is the least of `cᵀ·x` over `x >= 0` with rows at most, equal to or at least their bounds, by the two-phase simplex method with Bland's rule after a degenerate pivot
+
+**The tour said** nothing; the roadmap asks for dense linear programs by the simplex method.
+
+**Chosen:** `optimize.linear_program(costs, constraints, relations, bounds, x, tolerance, limit, scratch, indices)` takes each row's `relation`, `at_most`, `equal` or `at_least`, and keeps `x >= 0`. The dense tableau, `(m + 2)` rows by `n + 2m + 1` columns of the caller's scratch, holds a slack and an artificial column for every row; a row with a negative bound is negated, the first phase minimizes the artificial variables' sum, an artificial variable left basic at 0 is pivoted out where its row allows and its column never enters the second phase. The entering column is Dantzig's, the most negative reduced cost, except after a pivot that did not move, when it is Bland's, the first negative one, and the leaving row the least ratio and then the least basic column, so the method does not cycle. Elements and reduced costs within `tolerance` of 0 count as 0.
+
+**The alternatives:** the revised simplex method over an LU factorization of the basis, which pays for a sparse or large program the roadmap does not ask for; Bland's rule throughout, which takes many more pivots; lower and upper bounds on each variable, which a program writes as rows; and failures for infeasible and unbounded programs, D3758's alternative.
+
+**Pinned by** `runtime/optimize-linear-programs`, which meets Beale's cycling example and a Klee–Minty cube, and `runtime/library-shared-optimize`.
+
+### D3766 — The methods are held to the Moré–Garbow–Hillstrom problems run by run: how each ended, which minimum it reached and its evaluations
+
+**The tour said** nothing; the roadmap asks for the Moré–Garbow–Hillstrom problems and small linear programs solved to stated tolerances on every target, evaluations recorded.
+
+**Chosen:** `compiler/tests/optimize/problems` holds the paper's 35 problems as residuals with analytic Jacobians, and `compiler/tests/optimize/answers.py` defines them again in mpmath, independently, which `runtime/optimize-problems` holds the module to at each start. `compiler/tests/optimize/minima.py` refines every minimum the methods reach to 30 digits, by Levenberg–Marquardt in mpmath from the point found, the global ones and the local ones the paper names. Each `optimize-*` fixture runs its methods on every problem from its standard start and holds each run's outcome, the minimum it reached, if any, within 10^-8 relative and 10^-12 absolute at f64, and its evaluations, exactly; compiler/tests/optimize/README.md records them, so a change that makes a method spend more or reach less shows as a change of the table. A run that reaches no minimum is recorded so rather than left out. The problems with as many residuals as variables are the systems'; one fixture runs the methods at f32, and one with each gradient and Jacobian by differences. The fixtures keep their scratch and the objective's work space in their modules' storage, so a firmware lane's stack holds them; they are past Cortex-M0's 32 KiB and execute on the Cortex-M7 and Xtensa lanes, the slower ones in a stride of their runs there as the LAPACK fixtures stride, and `library-shared-optimize`, Nelder–Mead and a linear program at f32, executes on Cortex-M0.
+
+**The alternatives:** holding only the runs that reach the global minimum, which hides what a method does on the rest; the paper's printed minima, six digits, which cannot tell a minimum reached to 10^-8 from one missed; and tolerances on the point, which several problems with a valley of minima do not determine.
+
+**Pinned by** the `optimize-*` fixtures and compiler/tests/optimize/README.md.
 ### D3776 — Differential equations are `core/ode`, the system a function value over slices given a context, the state advanced in place
 
 **The tour said** nothing; the roadmap asks for initial value problems, and the default for the functions of one variable's modules (D3676) makes its methods a module of their own beside `core/calculus`.

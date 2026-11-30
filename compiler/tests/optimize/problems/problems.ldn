@@ -1,0 +1,277 @@
+--  The 35 test problems of J. J. Moré, B. S. Garbow and K. E.
+--  Hillstrom, "Testing Unconstrained Optimization Software", ACM TOMS
+--  7(1), 1981, pp. 17-41, for the `optimize-*` runtime fixtures: each
+--  problem as its residuals f_i(x), i = 1 to m, with their analytic
+--  Jacobian, numbered as the paper numbers them.  A problem's objective
+--  is the paper's F(x) = sum f_i(x)^2, and its standard starting point
+--  is the paper's x0, factor 1.  The definitions are the paper's,
+--  written anew from it; compiler/tests/optimize/answers.py defines them
+--  again in mpmath, and compiler/tests/optimize/README.md lists them
+--  with the minima the paper prints.  This is test support, not library
+--  code.
+--
+--  Every routine is generic over `math.floating` and written once.  The
+--  paper's decimal data are f64 tables converted to the width.
+--
+--  The paper leaves the size of some problems open; this module fixes
+--  the sizes commonly used with the set:
+--  Jennrich and Sampson (6), m = 10; Gulf research and development
+--  (11), m = 10; Box three-dimensional (12), m = 10; Brown and Dennis
+--  (16), m = 20; Biggs EXP6 (18), m = 13; Watson (20), n = 6, m = 31;
+--  extended Rosenbrock (21), n = 10; extended Powell singular (22),
+--  n = 12; penalty I (23), n = 10, m = 11; penalty II (24), n = 10,
+--  m = 20; variably dimensioned (25), n = 10, m = 12; trigonometric
+--  (26), Brown almost-linear (27), discrete boundary value (28),
+--  discrete integral equation (29), Broyden tridiagonal (30) and
+--  Broyden banded (31), n = 10; the three linear functions (32 to 34),
+--  n = 5, m = 10; Chebyquad (35), n = m = 8.  Kowalik and Osborne (15)
+--  has its 11 data points.
+import core/dense
+import core/math
+
+--- How many problems there are, numbered from 1 as the paper numbers
+--- them.
+public problems: usize = 35
+
+--  n and m of each problem, from problem 1.
+sizes_n: [35]usize = [2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 5, 6, 11, 6,
+                      10, 12, 10, 10, 10, 10, 10, 10, 10, 10, 10, 5, 5, 5, 8]
+sizes_m: [35]usize = [2, 2, 2, 3, 3, 10, 3, 15, 15, 16, 10, 10, 4, 6, 11, 20, 33, 13, 65,
+                      31, 10, 12, 11, 20, 12, 10, 10, 10, 10, 10, 10, 10, 10, 10, 8]
+
+--- n, the number of variables, of problem `which` at the size this
+--- module fixes.
+public variables: (which: usize) -> (n: usize) =
+    n = sizes_n[which - 1]
+end variables
+
+--- m, the number of residuals, of problem `which` at the size this
+--- module fixes.
+public residual_count: (which: usize) -> (m: usize) =
+    m = sizes_m[which - 1]
+end residual_count
+
+--- The paper's standard starting point x0 (factor 1) of problem
+--- `which`, written to `x[0..<n]`.
+public start: (item: type is math.floating, which: usize, x: []mut item) -> none =
+    n := variables(which)
+    if which == 1 then
+        x[0] = -item(1.2)
+        x[1] = item(1)
+    elsif which == 2 then
+        x[0] = item(0.5)
+        x[1] = -item(2)
+    elsif which == 3 then
+        x[0] = item(0)
+        x[1] = item(1)
+    elsif which == 4 or which == 5 then
+        x[0] = item(1)
+        x[1] = item(1)
+    elsif which == 6 then
+        x[0] = item(0.3)
+        x[1] = item(0.4)
+    elsif which == 7 then
+        x[0] = -item(1)
+        x[1] = item(0)
+        x[2] = item(0)
+    elsif which == 8 then
+        x[0] = item(1)
+        x[1] = item(1)
+        x[2] = item(1)
+    elsif which == 9 then
+        x[0] = item(0.4)
+        x[1] = item(1)
+        x[2] = item(0)
+    elsif which == 10 then
+        x[0] = item(0.02)
+        x[1] = item(4000)
+        x[2] = item(250)
+    elsif which == 11 then
+        x[0] = item(5)
+        x[1] = item(2.5)
+        x[2] = item(0.15)
+    elsif which == 12 then
+        x[0] = item(0)
+        x[1] = item(10)
+        x[2] = item(20)
+    elsif which == 13 then
+        x[0] = item(3)
+        x[1] = -item(1)
+        x[2] = item(0)
+        x[3] = item(1)
+    elsif which == 14 then
+        x[0] = -item(3)
+        x[1] = -item(1)
+        x[2] = -item(3)
+        x[3] = -item(1)
+    elsif which == 15 then
+        x[0] = item(0.25)
+        x[1] = item(0.39)
+        x[2] = item(0.415)
+        x[3] = item(0.39)
+    elsif which == 16 then
+        x[0] = item(25)
+        x[1] = item(5)
+        x[2] = -item(5)
+        x[3] = -item(1)
+    elsif which == 17 then
+        x[0] = item(0.5)
+        x[1] = item(1.5)
+        x[2] = -item(1)
+        x[3] = item(0.01)
+        x[4] = item(0.02)
+    elsif which == 18 then
+        for j in 0..<n do
+            x[j] = item(1)
+        end for
+        x[1] = item(2)
+    elsif which == 19 then
+        for j in 0..<n do
+            x[j] = math.from_f64(item: item, x: osborne_2_start[j])
+        end for
+    elsif which == 20 then
+        for j in 0..<n do
+            x[j] = item(0)
+        end for
+    elsif which == 21 then
+        for j in 0..<n do
+            x[j] = if j % 2 == 0 then -item(1.2) else item(1) end if
+        end for
+    elsif which == 22 then
+        for j in 0..<n do
+            k := j % 4
+            x[j] = if k == 0 then item(3) elsif k == 1 then -item(1)
+                   elsif k == 2 then item(0) else item(1) end if
+        end for
+    elsif which == 23 then
+        for j in 0..<n do
+            x[j] = item(j + 1)
+        end for
+    elsif which == 24 or which == 27 then
+        for j in 0..<n do
+            x[j] = item(0.5)
+        end for
+    elsif which == 25 then
+        for j in 0..<n do
+            x[j] = item(1) - item(j + 1) / item(n)
+        end for
+    elsif which == 26 then
+        for j in 0..<n do
+            x[j] = item(1) / item(n)
+        end for
+    elsif which == 28 or which == 29 then
+        --  ξ_j = t_j (t_j - 1), t_j = j h, h = 1/(n + 1).
+        h := item(1) / item(n + 1)
+        for j in 0..<n do
+            t := item(j + 1) * h
+            x[j] = t * (t - item(1))
+        end for
+    elsif which == 30 or which == 31 then
+        for j in 0..<n do
+            x[j] = -item(1)
+        end for
+    elsif which >= 32 and which <= 34 then
+        for j in 0..<n do
+            x[j] = item(1)
+        end for
+    else
+        --  Chebyquad: x_j = j/(n + 1).
+        for j in 0..<n do
+            x[j] = item(j + 1) / item(n + 1)
+        end for
+    end if
+end start
+
+--- The residuals of problem `which` at `x`: `r[i]` = f_{i+1}(x) for i
+--- from 0 to m - 1.  When `jacobian.rows` > 0, `jacobian` is an m by n
+--- view, any steps, and receives the Jacobian, its element (i, j) the
+--- derivative of f_{i+1} by x_{j+1}; with no rows it is left alone.
+public residuals: (item: type is math.floating, which: usize, x: []item,
+                   r: []mut item, jacobian: dense.matrix(item)) -> none =
+    if jacobian.rows > 0 then
+        dense.fill_matrix(jacobian, item(0))
+    end if
+    if which == 1 then
+        rosenbrock_pair(x, r, jacobian, usize(0))
+    elsif which == 2 then
+        freudenstein_roth(x, r, jacobian)
+    elsif which == 3 then
+        powell_badly_scaled(x, r, jacobian)
+    elsif which == 4 then
+        brown_badly_scaled(x, r, jacobian)
+    elsif which == 5 then
+        beale(x, r, jacobian)
+    elsif which == 6 then
+        jennrich_sampson(x, r, jacobian)
+    elsif which == 7 then
+        helical_valley(x, r, jacobian)
+    elsif which == 8 then
+        bard(x, r, jacobian)
+    elsif which == 9 then
+        gaussian(x, r, jacobian)
+    elsif which == 10 then
+        meyer(x, r, jacobian)
+    elsif which == 11 then
+        gulf(x, r, jacobian)
+    elsif which == 12 then
+        box_3d(x, r, jacobian)
+    elsif which == 13 then
+        powell_quartet(x, r, jacobian, usize(0))
+    elsif which == 14 then
+        wood(x, r, jacobian)
+    elsif which == 15 then
+        kowalik_osborne(x, r, jacobian)
+    elsif which == 16 then
+        brown_dennis(x, r, jacobian)
+    elsif which == 17 then
+        osborne_1(x, r, jacobian)
+    elsif which == 18 then
+        biggs(x, r, jacobian)
+    elsif which == 19 then
+        osborne_2(x, r, jacobian)
+    elsif which == 20 then
+        watson(x, r, jacobian)
+    elsif which == 21 then
+        for k in usize(0)..<5 do
+            rosenbrock_pair(x, r, jacobian, 2 * k)
+        end for
+    elsif which == 22 then
+        for k in usize(0)..<3 do
+            powell_quartet(x, r, jacobian, 4 * k)
+        end for
+    elsif which == 23 then
+        penalty_1(x, r, jacobian)
+    elsif which == 24 then
+        penalty_2(x, r, jacobian)
+    elsif which == 25 then
+        variably_dimensioned(x, r, jacobian)
+    elsif which == 26 then
+        trigonometric(x, r, jacobian)
+    elsif which == 27 then
+        brown_almost_linear(x, r, jacobian)
+    elsif which == 28 then
+        discrete_boundary(x, r, jacobian)
+    elsif which == 29 then
+        discrete_integral(x, r, jacobian)
+    elsif which == 30 then
+        broyden_tridiagonal(x, r, jacobian)
+    elsif which == 31 then
+        broyden_banded(x, r, jacobian)
+    elsif which == 32 then
+        linear_full_rank(x, r, jacobian)
+    elsif which == 33 then
+        linear_rank_1(x, r, jacobian)
+    elsif which == 34 then
+        linear_rank_1_zero(x, r, jacobian)
+    else
+        chebyquad(x, r, jacobian)
+    end if
+end residuals
+
+--  Set the Jacobian's element (i, j) when the caller asked for it.
+put: (item: type is math.floating, jacobian: dense.matrix(item), i: usize, j: usize,
+      value: item) -> none =
+    if jacobian.rows > 0 then
+        dense.set_element(jacobian, i, j, value)
+    end if
+end put

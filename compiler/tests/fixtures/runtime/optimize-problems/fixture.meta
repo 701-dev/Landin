@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the Moré-Garbow-Hillstrom test problems of compiler/tests/optimize/problems give at their starting points the objective, and Jacobian checksums, that mpmath computes from the paper's definitions, at f64 and the objective at f32
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290
