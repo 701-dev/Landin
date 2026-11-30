@@ -2854,10 +2854,14 @@
       "reason": "At every profile the image holding dblat3's generator, reference computation and checks of six routines at f64, with libgcc's soft double, is past the 32 KiB profile: 48,492 bytes of flash at size/auto, over by 15,724. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every sixth case; this image limit is not runtime evidence."
     },
     "runtime/dense-eigenvalues": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the symmetric, singular value and general eigenvalue drivers, the exponential and the square root at f64, with libgcc's soft double, is past the 32 KiB profile: 275,460 bytes of flash at size/auto, over by 242,692, and 28,968 bytes of RAM, over by 16,680. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes it whole; this image limit is not runtime evidence."
     },
     "runtime/dense-exponential": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the exponential's Padé approximants, the products and the LU solve they use, and its checks at f64 and f32, with libgcc's soft double, is past the 32 KiB profile: 101,840 bytes of flash at size/auto, over by 69,072. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes it whole; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-balance": {
       "mode": "execute",
@@ -2867,22 +2871,22 @@
     "runtime/dense-lapack-bidiagonal-f32": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and P\u1d40, the bidiagonal singular value decomposition and their checks at f32 is past the 32 KiB profile: 149,396 bytes of flash at size/auto, over by 116,628, and 14,020 bytes of RAM, over by 1,732. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and Pᵀ, the bidiagonal singular value decomposition and their checks at f32 is past the 32 KiB profile: 149,396 bytes of flash at size/auto, over by 116,628, and 14,020 bytes of RAM, over by 1,732. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-bidiagonal-f64": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and P\u1d40, the bidiagonal singular value decomposition and their checks at f64, with libgcc's soft double is past the 32 KiB profile: 173,324 bytes of flash at size/auto, over by 140,556, and 28,024 bytes of RAM, over by 15,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and Pᵀ, the bidiagonal singular value decomposition and their checks at f64, with libgcc's soft double is past the 32 KiB profile: 173,324 bytes of flash at size/auto, over by 140,556, and 28,024 bytes of RAM, over by 15,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-bidiagonal-panels-f32": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and P\u1d40, the bidiagonal singular value decomposition and their checks at f32 is past the 32 KiB profile: 149,412 bytes of flash at size/auto, over by 116,644, and 14,020 bytes of RAM, over by 1,732. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and Pᵀ, the bidiagonal singular value decomposition and their checks at f32 is past the 32 KiB profile: 149,412 bytes of flash at size/auto, over by 116,644, and 14,020 bytes of RAM, over by 1,732. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-bidiagonal-panels-f64": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and P\u1d40, the bidiagonal singular value decomposition and their checks at f64, with libgcc's soft double is past the 32 KiB profile: 173,332 bytes of flash at size/auto, over by 140,564, and 28,024 bytes of RAM, over by 15,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and Pᵀ, the bidiagonal singular value decomposition and their checks at f64, with libgcc's soft double is past the 32 KiB profile: 173,332 bytes of flash at size/auto, over by 140,564, and 28,024 bytes of RAM, over by 15,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-cholesky-f32": {
       "mode": "execute",
@@ -3060,7 +3064,9 @@
       "reason": "At every profile the image holding the small exact checks of the LU, triangular-inverse and tridiagonal routines at both widths, with libgcc's soft double, is past the 32 KiB profile: 134,628 bytes of flash at size/auto, over by 101,860. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/dense-square-root": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the square root with the Schur decomposition under it, the Hessenberg reduction and both QR iterations, the exponential its checks build roots from, and its checks at f64 and f32, with libgcc's soft double, is past the 32 KiB profile: 269,392 bytes of flash at size/auto, over by 236,624. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes it whole; this image limit is not runtime evidence."
     },
     "runtime/dense-views-and-norms": {
       "mode": "execute",
