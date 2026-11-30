@@ -3945,7 +3945,7 @@ fixed: `hosted/system`'s `system.words` named every library atom but
 none of `core/dense`'s once they were added, which `check.py` does not
 hold and which only a program reaching it refused. Filed: `SR-2380`, every
 program asking for an atom's words now checks `core/dense` too; SR-2381,
-Xtensa images past 256 KiB of code do not link; SR-2382, a two-line
+Xtensa images past 256 KiB of code do not link; `SR-2382`, a two-line
 call's bare `else` divides an `if` arm without L0110.
 Landed in batch-7 on gate 46337339644 and boards 46337347489. Its 456 `build-modes`
 requests, about six seconds each on the merged tree against under one for
@@ -4426,7 +4426,7 @@ recording what ran (D2969). The arm64 stack-switch session was LLDB
 losing a `thread step-inst` about one session in fifty, never the
 switch's code: the lane recognises a lost step exactly and runs the
 session again, three attempts at most (D2970). The friction items the
-Windows VM's build met were already settled by R21.70; SR-2113 records
+Windows VM's build met were already settled by R21.70; `SR-2113` records
 a probe branch's delete failing at the sr.ht mirror.
 Landed in batch-1, with every other item of it, on gate 46067889013
 and boards 46067909961, whose figures 1a4d01a49 records.
@@ -5498,6 +5498,16 @@ twice when the base's own image moved against its earlier figure, so a
 pair over the tolerance whose base side moved against its own earlier
 figure or the run's median is timed again on a fresh interleave, or
 reported as the runner's noise, with a test fed batch 5's figures.
+A pair whose two images execute the same instruction count, its time
+moved by code placement alone, is reported as placement rather than
+failing the job, as batch 7's arm64 pidigits pair was (SR-2339, the
+register sweep of 2026-11-30). The Cortex-M and RV32 lanes find a
+finished guest without a GDB breakpoint on a page it runs, which QEMU
+translates an instruction at a time, or measure that their QEMU does
+not slow it, the slowdown batch 7 met on Xtensa (SR-2533); and the `links`
+workflow tells a wrong link from a host briefly answering 5xx, retrying
+over a longer window and naming the hosts it could not reach apart from
+the broken links, SR-2338 (the same sweep).
 A retry runs on branch and batch pushes
 only, the maintainer's answer to `Q-513`: on `main`'s gate and the
 scheduled complete gate the first failure fails the job, as today.
@@ -5511,7 +5521,7 @@ fails the job, and that the count past its noise rate is reported as a
 regression; the measured noise rate each lane keeps; every emulated
 program's wall time in its lane's evidence; the firmware limits in
 `compiler/tests/README.md`; a failed Microsoft link's output kept;
-SR-2339's completion; the re-run job minutes over
+SR-2339's, SR-2533's and SR-2338's completions; the re-run job minutes over
 the first week, named runs; process.md's gate reference saying the
 retries.
 
