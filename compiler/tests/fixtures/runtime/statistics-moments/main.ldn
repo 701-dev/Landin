@@ -1,0 +1,250 @@
+--  core/statistics's moments at f64 and f32, on data far from zero
+--  whose answers are known exactly: four values offset + {4, 7, 13, 16},
+--  the offset 10^9 at f64 and 10^4 at f32, and 300 values offset +
+--  k²/16 at f64 and offset + k²/64 at f32, k drawn from a linear
+--  congruential generator.  Every value is exact at its width, so the
+--  answers are exact: compiler/tests/statistics/answers_descriptive.py
+--  computes them as fractions, with mpmath 1.4.1 for the square roots,
+--  each rounded once to f64, and SciPy 1.17.1's `skew` and `kurtosis`
+--  agree with them.
+--
+--  The streaming accumulator (`add`) and `combine` of two halves are
+--  held to a bound derived from the error of one rounding of the mean
+--  per value: with n values, ε the width's, σ the population deviation
+--  and κ = 1 + |mean|/σ the condition number, b = 4 n ε κ; the mean is
+--  within b σ, each central sum Σ(x - mean)^k within k b n σ^k, the
+--  variances within 2b of their own size and the skewness and kurtosis
+--  within the error those carry into them.  The two-pass `moments_of`
+--  is held to Chan, Golub and LeVeque's bound for the corrected two-pass
+--  algorithm, b = 4 (n ε + (n ε κ)²), its mean to that and one rounding
+--  more.  κ is 2.1e8 for the four values at f64 and 2,100 at f32, 3.2e7
+--  and 1,950 for the 300.  The errors measured are below 0.7% of these
+--  bounds, and the four values' at f64 all but exact.  The textbook
+--  one-pass formula Σx² - (Σx)²/n gives -512 for the four values' sum of
+--  squares, 90, at f64 and 96 at f32, and 262,144 for the 300's
+--  290,940.56 at f64 and 14,336 for their 7,867.19 at f32.
+--
+--  Then the edges: no values, one value, constant values, a NaN and the
+--  infinities among them.  The program exits 42 when every check holds
+--  and otherwise with 42 plus the number of the first that did not,
+--  from 1; the f32 checks add 92.
+import core/math
+import core/statistics
+
+--  Per width and data set, the four values' then the 300's: the mean,
+--  m2, m3 and m4, the variance, the population variance, the skewness
+--  g1, the excess kurtosis g2 and the adjusted G1 and G2.
+answers_f64: [20]f64 = [0x1.dcd6505000000p+29, 0x1.6800000000000p+6, 0x0.0p+0,
+                        0x1.5840000000000p+11, 0x1.e000000000000p+4, 0x1.6800000000000p+4,
+                        0x0.0p+0, -0x1.a3d70a3d70a3dp+0, 0x0.0p+0,
+                        -0x1.a666666666666p+1, 0x1.dcd651068e148p+29, 0x1.1c1f23d7ae148p+18,
+                        0x1.8b23f72e85abap+22, 0x1.27c2e7233618bp+29, 0x1.e685ce1249c4ep+9,
+                        0x1.e4e6a3923a29cp+9, 0x1.6dd800e81f8f5p-1, -0x1.9a7a5e4580d4dp-1,
+                        0x1.6faf4b92d1ec3p-1, -0x1.97063050c5374p-1]
+answers_f32: [20]f64 = [0x1.38d0000000000p+13, 0x1.6800000000000p+6, 0x0.0p+0,
+                        0x1.5840000000000p+11, 0x1.e000000000000p+4, 0x1.6800000000000p+4,
+                        0x0.0p+0, -0x1.a3d70a3d70a3dp+0, 0x0.0p+0,
+                        -0x1.a666666666666p+1, 0x1.38aabd8bf258cp+13, 0x1.ebb3073c962fdp+12,
+                        0x1.dfe6a380ccb41p+14, 0x1.c401bc8a97a52p+18, 0x1.a4fc9975ccc9ep+4,
+                        0x1.a3955b823510ep+4, 0x1.8654ab93ec22fp-1, -0x1.83535d0bd95ffp-1,
+                        0x1.884b81bdf59f7p-1, -0x1.7f7b33aa6e6fdp-1]
+
+mut long_f64: [300]f64 = zeroed
+mut long_f32: [300]f32 = zeroed
+
+--  Fill `values` with offset + k²/scale, k the generator's bits 16 to 30
+--  modulo `modulus`, x <- (1103515245 x + 12345) mod 2^31 from x = 1.
+fill: (item: type is math.floating, values: []mut item, offset: f64, modulus: u64,
+       scale: f64) -> none =
+    mut state: u64 = 1
+    for x in values do
+        state = (state * 1103515245 + 12345) & 0x7fffffff
+        k := (state >> 16) % modulus
+        x = item.from_f64(offset + f64(k * k) / scale)
+    end for
+end fill
+
+--  Whether |found - wanted| <= allowed, comparing at f64.
+near: (item: type is math.floating, found: item, wanted: f64, allowed: f64) -> (yes: bool) =
+    yes = math.abs(item.to_f64(found) - wanted) <= allowed
+end near
+
+--  Check the accumulator `m` against the answers from `at`; the first
+--  failure, from 1, or 0.
+compare: (item: type is math.floating, m: statistics.moments(item), answers: []f64, at: usize,
+          two_pass: bool) -> (failed: u8) =
+    failed = 0
+    n := f64(m.count)
+    mean := answers[at]
+    sigma := math.sqrt(answers[at + 1] / n)
+    epsilon := item.to_f64(math.epsilon(item: item))
+    spread := n * epsilon * (f64(1) + math.abs(mean) / sigma)
+    b := if two_pass then f64(4) * (n * epsilon + spread * spread) else f64(4) * spread end if
+    centre := if two_pass then b * sigma + epsilon * math.abs(mean) else b * sigma end if
+    g1 := answers[at + 6]
+    g2 := answers[at + 7]
+    skew_carry := f64(4) * b * (f64(1) + math.abs(g1))
+    kurtosis_carry := f64(6) * b * (f64(1) + math.abs(g2 + f64(3)))
+    checks: [10]bool = [near(m.mean, mean, centre),
+                        near(m.m2, answers[at + 1], f64(2) * b * n * sigma * sigma),
+                        near(m.m3, answers[at + 2], f64(3) * b * n * sigma * sigma * sigma),
+                        near(m.m4, answers[at + 3],
+                             f64(4) * b * n * sigma * sigma * sigma * sigma),
+                        near(statistics.variance(m), answers[at + 4],
+                             f64(2) * b * answers[at + 4]),
+                        near(statistics.population_variance(m), answers[at + 5],
+                             f64(2) * b * answers[at + 5]),
+                        near(statistics.skewness(m), g1, skew_carry),
+                        near(statistics.kurtosis(m), g2, kurtosis_carry),
+                        near(statistics.adjusted_skewness(m), answers[at + 8],
+                             skew_carry * math.sqrt(n * (n - f64(1))) / (n - f64(2))),
+                        near(statistics.adjusted_kurtosis(m), answers[at + 9],
+                             kurtosis_carry * (n + f64(1)) * (n - f64(1))
+                             / ((n - f64(2)) * (n - f64(3))))]
+    for holds, i in checks do
+        if not holds then
+            failed = u8(i) + 1
+            return
+        end if
+    end for
+    if not near(statistics.mean(m), mean, centre)
+      or not near(statistics.deviation(m), math.sqrt(answers[at + 4]),
+                  b * math.sqrt(answers[at + 4])) then
+        failed = 11
+    end if
+end compare
+
+--  The streaming, two-pass and combined moments of `values`, split for
+--  `combine` after `split` values, against the answers from `at`; the
+--  first failure, from 1, or 0.
+exercise: (item: type is math.floating, values: []item, split: usize, answers: []f64,
+           at: usize) -> (failed: u8) =
+    mut streamed: statistics.moments(item) = zeroed
+    for x in values do
+        statistics.add(streamed, x)
+    end for
+    failed = compare(streamed, answers, at, false)
+    return when failed <> 0
+    failed = compare(statistics.moments_of(values), answers, at, true)
+    if failed <> 0 then
+        failed = failed + 11
+        return
+    end if
+    mut first: statistics.moments(item) = zeroed
+    for x in values[0..<split] do
+        statistics.add(first, x)
+    end for
+    statistics.combine(first, statistics.moments_of(values[split..<lenof values]))
+    failed = compare(first, answers, at, false)
+    if failed <> 0 then
+        failed = failed + 22
+    end if
+end exercise
+
+--  The edge cases; the first failure, from 67, or 0.
+edges: (item: type is math.floating) -> (failed: u8) =
+    failed = 0
+    zero := item(0)
+    one := item(1)
+    infinity := math.infinity(item: item)
+    tenth := math.from_f64(item: item, x: 0.1)
+    empty: statistics.moments(item) = zeroed
+    none_given := statistics.moments_of(item: item, values: [])
+    mut single: statistics.moments(item) = zeroed
+    statistics.add(single, tenth)
+    same: [5]item = [tenth, tenth, tenth, tenth, tenth]
+    flat := statistics.moments_of(same)
+    mut streamed_flat: statistics.moments(item) = zeroed
+    for x in same do
+        statistics.add(streamed_flat, x)
+    end for
+    holed: [4]item = [one, item.nan(), one, one]
+    mut streamed_holed: statistics.moments(item) = zeroed
+    for x in holed do
+        statistics.add(streamed_holed, x)
+    end for
+    rising: [3]item = [one, infinity, one]
+    paired_rising := statistics.moments_of(rising)
+    mut streamed_rising: statistics.moments(item) = zeroed
+    for x in rising do
+        statistics.add(streamed_rising, x)
+    end for
+    both: [3]item = [infinity, one, -infinity]
+    mut streamed_both: statistics.moments(item) = zeroed
+    for x in both do
+        statistics.add(streamed_both, x)
+    end for
+    mut joined := single
+    statistics.combine(joined, empty)
+    mut joined_empty := empty
+    statistics.combine(joined_empty, single)
+    checks: [26]bool = [math.is_nan(statistics.mean(empty)),
+                        math.is_nan(statistics.variance(empty)),
+                        math.is_nan(statistics.population_variance(empty)),
+                        math.is_nan(statistics.skewness(empty)),
+                        none_given.count == 0 and math.is_nan(statistics.mean(none_given)),
+                        statistics.mean(single) == tenth,
+                        math.is_nan(statistics.variance(single))
+                        and math.is_nan(statistics.deviation(single)),
+                        statistics.population_variance(single) == zero,
+                        math.is_nan(statistics.skewness(single))
+                        and math.is_nan(statistics.kurtosis(single)),
+                        flat.mean == tenth and flat.m2 == zero and flat.m3 == zero
+                        and flat.m4 == zero,
+                        streamed_flat.mean == tenth and streamed_flat.m2 == zero,
+                        statistics.variance(flat) == zero,
+                        math.is_nan(statistics.skewness(flat))
+                        and math.is_nan(statistics.kurtosis(flat)),
+                        math.is_nan(statistics.adjusted_skewness(flat))
+                        and math.is_nan(statistics.adjusted_kurtosis(flat)),
+                        math.is_nan(statistics.adjusted_skewness(single))
+                        and math.is_nan(statistics.adjusted_kurtosis(single)),
+                        math.is_nan(statistics.mean(streamed_holed))
+                        and math.is_nan(statistics.variance(streamed_holed)),
+                        math.is_nan(statistics.mean(statistics.moments_of(holed)))
+                        and math.is_nan(statistics.variance(statistics.moments_of(holed))),
+                        statistics.mean(streamed_rising) == infinity
+                        and math.is_nan(statistics.variance(streamed_rising)),
+                        statistics.mean(statistics.moments_of(rising)) == infinity
+                        and math.is_nan(statistics.variance(statistics.moments_of(rising))),
+                        math.is_nan(statistics.mean(streamed_both)),
+                        math.is_nan(statistics.mean(statistics.moments_of(both))),
+                        joined.count == 1 and joined.mean == tenth,
+                        joined_empty.count == 1 and joined_empty.mean == tenth,
+                        streamed_rising.count == 3 and paired_rising.count == 3,
+                        math.is_nan(statistics.skewness(streamed_rising)),
+                        math.is_nan(statistics.kurtosis(statistics.moments_of(both)))]
+    for holds, i in checks do
+        if not holds then
+            failed = u8(i) + 67
+            return
+        end if
+    end for
+end edges
+
+--  Every check at one width; the first failure, from 1, or 0.
+run: (item: type is math.floating, long: []mut item, offset: f64, modulus: u64, scale: f64,
+      answers: []f64) -> (failed: u8) =
+    o := math.from_f64(item: item, x: offset)
+    four: [4]item = [o + item(4), o + item(7), o + item(13), o + item(16)]
+    failed = exercise(four, 1, answers, 0)
+    return when failed <> 0
+    fill(long, offset, modulus, scale)
+    failed = exercise(long, 150, answers, 10)
+    if failed <> 0 then
+        failed = failed + 33
+        return
+    end if
+    failed = edges(item: item)
+end run
+
+public main: () -> (code: i32) =
+    mut failed := run(long_f64, 1.0e9, 41, 16.0, answers_f64)
+    if failed == 0 then
+        failed = run(long_f32, 1.0e4, 33, 64.0, answers_f32)
+        if failed <> 0 then
+            failed = failed + 92
+        end if
+    end if
+    code = 42 + i32(failed)
+end main

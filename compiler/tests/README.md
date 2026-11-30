@@ -1160,6 +1160,12 @@ missed fails by name.
 
 ### Adding a fixture
 
+A runtime fixture that checks its own results exits with the status its
+`status:` line names, by convention 42, when every check holds, and
+otherwise with a number saying which check failed. A fixture with more
+than 41 checks numbers its failures so that none is 42, from 100 for
+instance, or a failure would read as a pass.
+
 Write the fixture directory and its `fixture.meta`, then run
 
 ```sh

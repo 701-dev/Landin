@@ -44910,6 +44910,16 @@ package body Landin.Stages.Checking is
          end if;
       end loop;
 
+      --  Ordinary conformance providers are frozen before a generic body
+      --  discovers `T.entry` calls, and pass two below already does: a
+      --  local's `:=` that calls a generic routine instantiates it, and its
+      --  body's calls are discovered then, an argument such as
+      --  `item.to_f64(x)` selecting an entry of the caller's evidence.  The
+      --  providers are declared functions, whose signatures pass one has
+      --  settled, with whatever they name; table order remains the concept
+      --  declaration's rather than the conformance label order.
+      Validate_Conformance_Entries;
+
       --  Pass two: [1790]'s `:=` form, in declaration order so a cycle is
       --  reported at the same declaration every time.
       for Id in Res.Declaration_Id'(1)
@@ -44925,12 +44935,6 @@ package body Landin.Stages.Checking is
             Infer (Id);
          end if;
       end loop;
-
-      --  Ordinary conformance providers are frozen before a generic body
-      --  discovers `T.entry` calls.  The declarations they may name are
-      --  settled above; table order remains the concept declaration's
-      --  rather than the conformance label order.
-      Validate_Conformance_Entries;
 
       Find_Reached_Bodies;
 

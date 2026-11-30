@@ -6225,7 +6225,7 @@ met again.
 
 ### R22.74 — Statistics and probability
 
-Status: planned
+Status: complete
 Depends on: R22.12, R22.16, R22.70
 
 Descriptive statistics, streaming and stable: mean, variance and higher
@@ -6245,6 +6245,31 @@ Exit evidence: values against a reference computed outside the program,
 named with its version; sampling checked by goodness of fit at fixed
 seeds; streaming moments against two-pass results on ill-conditioned
 data; on every target.
+
+Done: `core/distribution` holds the uniform, normal, log-normal,
+exponential, gamma, beta, chi-squared, Student's t, F and Weibull
+families' densities, log-densities, both tails and both quantiles, the
+binomial, Poisson, geometric and negative binomial families' masses,
+tails and quantiles, the multivariate normal's density and draws, and a
+draw from every family over `core/random`'s generator; `core/statistics`
+holds streaming and two-pass moments, covariance and correlation,
+quantiles and histograms, the t-tests, both chi-squared tests, the rank
+tests, the Kolmogorov–Smirnov tests and linear regression (D3836-D3853;
+the two modules are Q-627's default). Eighteen fixtures hold each against
+SciPy 1.17.1, NumPy 2.4.4, mpmath 1.4.1 and statsmodels 0.14.6 or NIST's
+certified values, every draw by a chi-squared fit at fixed seeds, and
+streaming moments against two passes on data of condition up to 2·10^8.
+They are image limits on Cortex-M0 and execute on the Cortex-M7 and both
+Xtensa lanes, but for the large Kolmogorov–Smirnov sizes, which only
+the hosted targets check; the two small consumers execute on Cortex-M0. Fixed on the way: the
+checker stopped with an internal defect where a local's `:=` called a
+generic routine whose body passed a concept entry's result to another
+(`runtime/generic-entry-argument-in-local`); `core/special`'s inverse
+incomplete beta stalled deep in its lower tail, Q(a, x) at a half-integer
+`a` and the arcsine's complement near 0 lost accuracy (D3842); and
+`compiler/tests/README.md` now states that no failure is numbered 42.
+Filed: `SR-2593` to `SR-2595`; `SR-1979`, `SR-2289` and `SR-1895` gained
+what the item met.
 
 ### R22.75 — Fields on meshes
 

@@ -49732,6 +49732,186 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** the `ode-*` fixtures.
 
+### D3836 — The empty accumulators are `zeroed`; there is no constructor
+
+**The tour said** nothing; the streaming statistics need an accumulator that starts empty.
+
+**Chosen:** `statistics.moments(item)` and `statistics.pairs(item)` are public structs whose all-zero value is the empty accumulator: `mut m: statistics.moments(f64) = zeroed`. `add` and `add_pair` read `count` first, so zero fields are a valid empty state, and the accessors (`mean`, `variance`, `covariance`, `correlation` and the rest) define every edge value from `count`, so a reader meets the zero mean of an empty accumulator only by reading the field. `combine` and `combine_pairs` accept an empty accumulator on either side, and `moments_of` and `pairs_of` of empty slices give the empty one.
+
+**The alternatives:** a constructor, `statistics.no_moments(item: f64)` or `empty_moments(item:)`, which is a second way to write the same value and names the width twice; and a struct literal with every field, which makes the caller list five or six zeros.
+
+**Pinned by** `runtime/statistics-moments`, `runtime/statistics-correlation` and `runtime/library-shared-statistics`.
+
+### D3837 — The edge values of the moments follow SciPy's, with the skewness and kurtosis biased and the adjusted forms named
+
+**The tour said** nothing; the roadmap asks for the central moments and does not say what empty, single-valued or constant data give.
+
+**Chosen:** with no values `mean`, `variance`, `population_variance`, `deviation`, `skewness` and `kurtosis` are NaN, as are the covariances and r. With one value `variance` and `deviation` are NaN, `population_variance` and `population_covariance` are 0, and `skewness`, `kurtosis` and r are NaN. Constant data have central sums of exactly 0 (both methods: Welford's deltas are 0, and the two-pass mean is the common value), so the variance is 0 and the skewness, kurtosis and r are NaN, as SciPy gives. The test is `m2 == 0` exactly, not SciPy's relative threshold. A NaN or an infinity among the data makes the mean what their sum would be and the central sums NaN; for pairs, only the affected variable's mean is affected. `skewness` g1 and `kurtosis` g2 (excess) are the biased forms, SciPy's defaults; `adjusted_skewness` G1 = g1 sqrt(n(n - 1))/(n - 2), for n >= 3, and `adjusted_kurtosis` G2 = ((n + 1) g2 + 6)(n - 1)/((n - 2)(n - 3)), for n >= 4, are SciPy's bias=False and the spreadsheets' SKEW and KURT. `correlation` is held to [-1, 1].
+
+**The alternatives:** 0 for the skewness of constant data, which some packages give; the names `sample_skewness`, which "sample" makes ambiguous with the data, and `unbiased_skewness`, which G1 is not in general; a `bias` flag, where two names say it; and a failure atom on empty input, which a numeric domain does not call for (D3853).
+
+**Pinned by** `runtime/statistics-moments` and `runtime/statistics-correlation`.
+
+### D3838 — Quantile positions and histogram edges are formed at f64
+
+**The tour said** nothing; the roadmap asks for quantiles of sorted data and histograms and names NumPy's as the reference.
+
+**Chosen:** `quantile` takes sorted data and forms the position h = (n - 1) p at f64 for both widths, then interpolates in the data's width as NumPy's `linear` method does, a + (b - a) t, or b - (b - a)(1 - t) where t >= 1/2, and a where a == b; `median` is `quantile(sorted, 1/2)`. A NaN at either end of the sorted data, where `sort.sort`'s total order puts every NaN, gives NaN. `histogram` computes the edges lower + i w at f64, w = (upper - lower)/bins, rounds each once to the width, closes the last bin at `upper`, places each value by comparing it with those edges, overwrites `counts` and returns `outside` with the values below, above and missing; it stops the program unless `lower` is below `upper`, their distance is finite and `counts` is not empty.
+
+**The alternatives:** forming h in the data's width, which is what NumPy does for f32 data, rounds the position for chances f32 does not hold and past 2^24 values cannot name every order statistic, where f64 holds the index exactly for any slice a target can address; binning by floor((x - lower)/w) alone, which misplaces values on rounded edges; accumulating into `counts` across calls, where streaming histograms can sum two `counts` arrays; and NaN for a bad range, which hides a mistake in the call's shape (D3853).
+
+**Pinned by** `runtime/statistics-quantiles`.
+
+### D3839 — Every continuous family has a `_log_density`
+
+**The tour said** nothing; the roadmap asks for densities and for likelihoods to be computed from them.
+
+**Chosen:** all ten continuous families (uniform, normal, log-normal, exponential, gamma, beta, chi-squared, Student's t, F and Weibull) have `F_log_density(x, parameters...)` beside `F_density`, with -infinity outside the support and the logarithm of the edge value at an end, +infinity where the density is infinite. Each family's f64 core computes an exponent and a factor, and the logarithm is taken from them without forming the density, so it stays finite and accurate where the density underflows, such as a normal beyond 38 deviations or a gamma of large shape far from its mode. The discrete families have `F_log_mass` for the same reason.
+
+**The alternatives:** log-densities for the families where a likelihood is common (normal, gamma, beta, Student's t) only, which makes the caller remember which have one; and none, leaving `log(density)` to the caller, which fails exactly where a likelihood needs it, once the density underflows.
+
+**Pinned by** `runtime/distribution-continuous-symmetric`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-exponential`, `runtime/distribution-continuous-beta` and `runtime/distribution-discrete`.
+
+### D3840 — The gamma, beta and Student's t densities take Loader's saddle-point form, and every density's exponent is a pair of floats
+
+**The tour said** nothing; the roadmap asks for densities accurate in the tails and near the mode of large shapes.
+
+**Chosen:** the gamma density from a shape of 2 up, the beta density where both shapes are at least 2, and Student's t from 2 degrees up are computed in Loader's form (2000): Stirling's error term s(n) and the deviance bd0(n, m) = n log(n/m) + m - n, the latter by its series in v = (n - m)/(n + m) where |v| < 1/4. s(n) is its asymptotic series from 12 up and below that a sum of s(m) - s(m + 1) = the sum over j of u^(2j)/(2j + 1), u = 1/(2m + 1), with no cancellation. Every density's exponent is carried as a pair of floats, (x - mean)/deviation, x/scale, log x (by m 2^k reduction and `log1p`) and log1p(t^2/n) (by 2 atanh(w/(2 + w))) included, and the density is formed as exp(high)(1 + low) times the factor, or through logarithms where the factor alone would overflow or underflow. Against mpmath on 400 random inputs a routine, densities above 1e-20 are within 10.3 to 26.7 ulp for the gamma, chi-squared, beta, Student's t, F and Weibull families and log-densities within 7 ulp of max(|result|, 1); below 1e-20 the error grows with the exponent.
+
+**The alternatives:** the direct exp((k - 1) log x - x - log Gamma(k)), which measured hundreds of ulp off near the mode at shapes of 1000; Loader's form with plain floats for the exponent, which measured 100 to 1000 ulp off in the tails, where the exponent is several hundred and its rounding is the result's relative error; and R's later `ebd0` tables.
+
+**Pinned by** `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-beta` and `runtime/distribution-continuous-student-t`.
+
+### D3841 — Quantiles find both tails directly, Student's t and F through the beta inverse
+
+**The tour said** nothing; the roadmap asks for the quantiles of each family from below and from above.
+
+**Chosen:** Student's t quantile is t = +-sqrt(n y/z) with I_z(n/2, 1/2) = 2p, z from `special.beta_lower_inverse` and, where z > 1/2, y = 1 - z from `special.beta_upper_inverse(1/2, n/2, 2p)` rather than by subtraction; F's quantile is (n/m) z/(1 - z) found the same way; infinite degrees give the normal for t, and F requires finite degrees (NaN otherwise). The normal quantile is sqrt 2 erfc^-1(2p) with one Newton step on the tail, carried as a pair into mean + deviation z and into the log-normal's exp; Weibull's quantile carries the logarithm of -log(1 - p) as a pair and divides it by the shape. The log-normal quantile's largest error is 37 ulp with the step, 122 without, at p = 1e-264, where mean and deviation z nearly cancel.
+
+**The alternatives:** Hill's algorithm 396 for t, an approximation that needs its own refinement; 1 - z by subtraction, which loses all of the beta inverse's accuracy where z is near 1, that is for |t| below about 1 and an F quantile near 0; the normal quantile without the Newton step; and a limit for infinite F degrees, which would need its own chi-squared limits in both directions and was left out.
+
+**Pinned by** `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-beta`, `runtime/distribution-continuous-symmetric` and `runtime/distribution-continuous-exponential`.
+
+### D3842 — A distribution function's rounded argument is corrected by its first-order term, and `beta_inverse` finishes with Newton's method in the lower tail
+
+**The tour said** nothing; the distribution functions stand on `core/special`, whose arguments the families round.
+
+**Chosen:** where a distribution function's argument must be rounded before `core/special` sees it, x/scale for the gamma, t^2/(n + t^2) or n/(n + t^2) for Student's t, m x/(m x + n) or its complement for F, and z/sqrt 2 for the normal, the argument is found as a pair and the density at it times the low part is added. The slope multiplies the argument's rounding by up to t^2/2 or the shape (500 ulp measured in a gamma tail at shape 3000, 300 ulp for t at n = 10^4). `core/special`'s `beta_inverse` (D3575) gets a final Newton iteration on log I in log x, in the lower tail below x = 1/2, where Halley's result misses p by more than 2^-30 of it: Halley's iteration from a poor first estimate stopped tens of decades from the root for p below about 1e-200 (a = 2.5, b = 100: 3.1e-82, root near 1e-121). The arcsine's complement below x = 1/2 is acos(sqrt x), and Q(a, x) at a half-integer a corrects erfc(sqrt x) for sqrt's rounding by the same first-order term.
+
+**The alternatives:** passing the rounded argument and stating the error as its rounding times the slope; and leaving the beta inverse as Boost.Math has it, which fails the same way for such p. The fix is in the module that owns the defect, and inputs where Halley converged are unchanged.
+
+**Pinned by** `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-beta` and `runtime/special-beta`.
+
+### D3843 — The discrete families' masses are Loader's, their tails are the special functions', their quantiles are searched, and `no_count` stands for a count that does not exist
+
+**The tour said** nothing; the roadmap asks for the binomial, Poisson, geometric and negative binomial families, and a `u64` count has no NaN.
+
+**Chosen:** masses by Loader's saddle-point form: Stirling's error from a table of 31 half-integer entries to 15, `log_gamma` at other n up to 15 and the series above, and the deviance x log(x/m) + m - x by its series where |x - m| < 0.1(x + m); log(2 pi x (n - x)/n) is formed with n - x taken before the division, since log1p(-x/n) lost 13 bits near k = n. The negative binomial mass is r/(r + k) times the binomial form of r successes in r + k trials, and its expansion in k/r where k < 1e-10 r. The geometric mass and upper tail use `pow(1 - c, .)` where c >= 1/2, so 1 - c is exact. Binomial below is `beta_upper(k + 1, n - k, c)` and above `beta_lower`, so the chance enters exactly; Poisson is Q(k + 1, m) and P(k + 1, m); negative binomial I_c(r, k + 1) and its complement. A quantile is the least k with F(k) >= p (or above(k) <= q), searched from a Cornish-Fisher guess by doubling to a bracket and bisecting, so it is exact for F as computed. `distribution.no_count`, 2^64 - 1, is the quantile at p = 1 (q = 0) of an unbounded family and the result for a parameter or probability outside its domain, for quantiles and draws alike.
+
+**The alternatives:** R's `ebd0` for the deviance, whose tables are larger for an error already near 10 |log p| ulp; log-gamma differences for the masses, whose relative error grows as eps log Gamma(n); a failure atom or a stop for a domain error (D3853); and the computed finite k at p = 1, which depends on where F rounds to 1.
+
+**Pinned by** `runtime/distribution-discrete`.
+
+### D3844 — The multivariate normal is described by its covariance's Cholesky factor, and its density takes scratch
+
+**The tour said** nothing; the roadmap asks for the multivariate normal's density and draws.
+
+**Chosen:** `multivariate_normal_factor(covariance)` factors in place, lower triangle, by `dense.factor_cholesky` with no scratch, failing `dense.not_positive_definite` (also for a NaN) and stopping the program when the matrix is not square. `multivariate_normal_log_density(x, mean, factor, scratch)` and `multivariate_normal_density` take `scratch` of at least d elements, which hold z = L^-1 (x - mean) by forward substitution, summed at f64 and rounded once; `x`, `mean` and the draw's `into` are `dense.vector`s and the factor a `dense.matrix`. `multivariate_normal_draw(source, mean, factor, into)` writes the normal draws z into `into` and overwrites each element, from the last up, with mean + L z at f64, so it needs no scratch. There is no distribution function: the probability of a box under a correlated normal is an integral these routines leave out.
+
+**The alternatives:** a density without scratch, impossible without O(d) storage or recomputation, since each z_i needs every earlier z_j; a solve by `dense.solve_triangular` in the item's width, whose sums are f32 at f32; and slices in place of the dense views.
+
+**Pinned by** `runtime/distribution-multivariate`.
+
+### D3845 — Draws are made at f64 by published methods and rounded once
+
+**The tour said** nothing; the roadmap asks for draws from every family over `core/random`'s generator.
+
+**Chosen:** every continuous draw is made at f64 and rounded once, so a seed gives the f32 values as the f64 ones rounded and the same bits on every target. Uniform is low(1 - u) + high u, redrawn if it rounds to `high`; normal is `random.normal` (polar); log-normal its exp; exponential and Weibull by inversion; gamma by Marsaglia and Tsang (2000), with the u^(1/a) boost below shape 1, carried in logarithms; beta from two gamma logarithms as 1/(1 + e^(log Y - log X)), one method for all shapes with no underflow at small ones; chi-squared 2 gamma(k/2); t as z/sqrt(V/nu), the normal drawn first; F as e^(log U - log V) n/m. Binomial is by inversion where n min(p, 1 - p) < 10, the walk capped at 200 and redrawn, otherwise by Hoermann's BTRS (1993), the failures drawn where p > 1/2. Poisson is by inversion below a mean of 10, Hoermann's PTRS (1993) from 10, and `no_count` from 2^62. Geometric is floor(log u/log1p(-c)), `no_count` from 2^64. Negative binomial is Poisson(gamma(r, (1 - c)/c)). Discrete draws are generic over the parameter's width, computed at f64, and return `u64`. A domain error draws nothing and leaves the generator as it was.
+
+**The alternatives:** Johnk's method or Cheng's BB and BC for the beta; BTPE for the binomial; Ahrens and Dieter for the Poisson; and ziggurat normals, which would change `core/random`'s choice.
+
+**Pinned by** `runtime/distribution-draws-continuous`, `runtime/distribution-draws-discrete` and `runtime/distribution-multivariate`.
+
+### D3846 — The tests compute their statistic at f64 and are held to the exact values of SciPy's definitions
+
+**The tour said** nothing; the roadmap asks for the standard tests with SciPy as the reference most readers have.
+
+**Chosen:** every test forms its statistic at f64, its p-value by `core/distribution` at f64, and its degrees of freedom, and rounds the three once to the data's width (`tests_result`); the rank tests read ranks held at the data's width (D3847). The fixtures' references are the statistics and p-values as SciPy 1.17.1 defines them, recomputed from the data to 40 digits with mpmath and rounded to f64, and SciPy's own f64 result is asserted to agree with each within 2^-36 relative. Where the textbook formula cancels the routine uses a form that does not: Kruskal-Wallis's H is 12/(N(N + 1)) times the sum of (R_g - n_g(N + 1)/2)^2/n_g, not 12/(N(N + 1)) times the sum of R_g^2/n_g less 3(N + 1); the rank tests' z numerators and Spearman's centered ranks are exact. Spearman's rho of a perfectly monotone pair is exactly +-1 with p = 0, where SciPy gives about 1e-24.
+
+**The alternatives:** computing in the data's own width, as the descriptive statistics do, whose f32 statistic would carry an error the p-value amplifies; and holding the fixtures to SciPy's printed f64 results, which carry SciPy's distribution functions' error, so a fixture would state SciPy's error rather than the routine's.
+
+**Pinned by** `runtime/statistics-t-tests`, `runtime/statistics-chi-squared` and `runtime/statistics-rank-tests`.
+
+### D3847 — The rank tests take the caller's scratch and sort indices themselves, with ranks in the data's width
+
+**The tour said** nothing; the roadmap asks for the rank tests and that nothing allocate.
+
+**Chosen:** `ranks(values, into, order)` and every rank test take `order: []mut usize` and `ranks: []mut item`, their lengths in the doc comments (the total sample size, and twice it for `spearman`), with no companion length function since the lengths are the data's. The indices are heapsorted by a private sift over `values[order[i]]`, and the ranks overwrite the copied values in place, a tie group's values all read before its ranks are written. Ranks are the data's width, exact halves of whole numbers at f32 below 2^23 values; the tie sum, the sum of t^3 - t, is accumulated at f64. A NaN among the values makes every rank and the tie sum NaN, as `scipy.stats.rankdata`, and with it the p-value. `chi_squared_fit` does not compare the totals of observed and expected, which SciPy refuses beyond 1e-8 relative: the statistic is defined either way and the caller scales. `chi_squared_independence(table, correction, expected)` writes the expected counts to a caller matrix, and a table of one row or column gives X^2 = 0 and p = 1, as SciPy.
+
+**The alternatives:** `core/sort.sort_by` with a comparison over the values, which a generic routine cannot be passed as (D138), so one per width would be two public helpers; a `*_scratch` companion as `core/dense` has; and ranks always f64, which puts an f64 scratch slice in a generic signature and gives `ranks` a result at a width other than the data's.
+
+**Pinned by** `runtime/statistics-rank-tests` and `runtime/statistics-chi-squared`.
+
+### D3848 — The rank tests give SciPy's asymptotic p-values with its default corrections, and Mann-Whitney's exact p-value is a separate routine
+
+**The tour said** nothing; the roadmap asks for the rank tests and does not say which p-value each gives.
+
+**Chosen:** `mann_whitney`, `wilcoxon`, `kruskal_wallis` and `spearman` give SciPy's asymptotic p-values with its default corrections: `mannwhitneyu` with use_continuity=True and the tie term; `wilcoxon` with zero_method='wilcox' (zeros dropped before ranking), correction=False and the tie term; `kruskal` with its tie divisor; `spearmanr` by t with n - 2 degrees. `mann_whitney_exact` is SciPy's method='exact': P(U >= k) from the frequencies of U, the coefficients of the Gaussian binomial coefficient [N choose n]_q built as the product of (1 - q^(m + i))/(1 - q^i), truncated at the degree needed, in caller f64 scratch of floor(nm/2) + 1 elements, in O(n^2 m). The counts are whole numbers, exact while C(N, n) < 2^53 and NaN beyond; with ties it truncates U to its whole part and uses the untied distribution, as SciPy does, and its doc comment points to `mann_whitney` there. The statistics are SciPy's: U1 for Mann-Whitney, min(R+, R-) two-sided and R+ one-sided for Wilcoxon.
+
+**The alternatives:** asymptotic p-values only; also the exact signed-rank distribution, which SciPy's `wilcoxon` takes by default for fewer than 51 differences without ties or zeros, and the exact Kruskal-Wallis and Spearman permutation p-values; and switching automatically between exact and asymptotic as `method='auto'` does, which would let a result change method silently between two calls where the caller knows whether the data have ties.
+
+**Pinned by** `runtime/statistics-rank-tests`.
+
+### D3849 — The Kolmogorov and Smirnov distributions are public beside the tests, with the caller's scratch
+
+**The tour said** nothing; the roadmap asks for the Kolmogorov-Smirnov tests.
+
+**Chosen:** `core/statistics` exposes `kolmogorov_above(statistic, count, scratch)`, P(D_n >= d), SciPy's `kstwo.sf`, and `smirnov_above(statistic, count)`, P(D_n^+ >= d), `ksone.sf`, named on the family scheme `F_above(x, parameters...)` (D3852), with `kolmogorov_scratch(count)`. The one-sample test takes `alternative`: `two_sided` by Kolmogorov's distribution, `greater` and `less` by Smirnov's, a Birnbaum-Tingey exact sum, as `ks_1samp` with method='exact'. The regimes are Simard and L'Ecuyer's with SciPy's limits (Ruben and Gambino, Durbin's matrix, Pomeranz, twice the one-sided tail, Pelz and Good), so the two-sided value is SciPy's within 2^-40 relative at the fixtures' points and the one-sided within 7e-14. Scratch is `[]mut f64` for both widths, since the distribution is computed at f64, and at most 28,680 elements (n = 100,000), 1,128 up to n = 140; the routines require `kolmogorov_scratch(count)` whatever the statistic, so a call that passed once always passes.
+
+**The alternatives:** the distributions private, with p-values reachable only through the tests; the distributions in `core/distribution`, which has no tests on data; scratch of `item`; and requiring only what the statistic's regime needs, which would stop a program only on some data.
+
+**Pinned by** `runtime/statistics-kolmogorov-smirnov` and `runtime/statistics-kolmogorov-smirnov-large`.
+
+### D3850 — `linear_regression` factors the design itself, and the intercept is a flag
+
+**The tour said** nothing; the roadmap asks for least-squares regression with standard errors.
+
+**Chosen:** `linear_regression(factors, response, intercept, coefficients, errors, scratch)`, which fails with `dense.singular`, calls `dense.factor_qr`, `multiply_q_transposed` and `solve_triangular`, not `dense.solve_least_squares`, and overwrites the design with its QR, as `core/dense`'s `factors` do; the response is copied into scratch, of at least `rows + columns` elements, and `regression_scratch` gives the fastest length. The standard errors come from the rows of R^-1 (`invert_triangular` in place) and the residual sum of squares from the tail of Q^T y. The caller says `intercept: bool`: R^2 is then about the response's mean and the F test leaves that column out. An exact zero on R's diagonal fails with `dense.singular`; with n = p the residual variance, the standard errors and what follows `r_squared` are NaN. The per-coefficient t and p are `coefficient_test(estimate, error, degrees, side)`, not arrays of the fit.
+
+**The alternatives:** `dense.solve_least_squares`, which may scale the design into range without telling the caller, so R belongs to the scaled design and the standard errors are wrong by the factor; detecting a constant column as statsmodels does, which guesses where a flag states; and copying the design into scratch, which doubles its storage.
+
+**Pinned by** `runtime/statistics-regression`.
+
+### D3851 — The two-sample Kolmogorov-Smirnov p-value averages the share of lattice paths that touched the bound, and a perfect correlation's p is 0
+
+**The tour said** nothing; the roadmap asks for the two-sample test, as `ks_2samp`'s 'auto' computes it.
+
+**Chosen:** the p-value is exact when neither sample exceeds 10,000 (SciPy's 'auto'), by a dynamic program over the lattice that holds for each point the share of the paths to it that have touched the boundary: 1 where the point is outside, otherwise the weighted mean (o w[o - 1, u] + u w[o, u - 1])/(o + u) of its two predecessors. It takes O(mn) time and a scratch of one more than the smaller sample, averages numbers in [0, 1] so nothing cancels, and keeps a small p relative. The statistic and the bound are exact integers n i - m j. Above 10,000 it is `kolmogorov_above` at mn/(m + n) rounded half to even, two-sided, and Hodges' exp(-2 z^2 - 2 z (m + 2n)/(3 sqrt(mn(m + n)))) for one side, as SciPy; the exact p is within 2^-40 relative of SciPy's at the fixtures' points. `simple_regression` gives p = 0 for a correlation of exactly +-1, where SciPy adds 1e-20 to 1 -+ r.
+
+**The alternatives:** counting paths and dividing by C(m + n, n), which overflows and cancels in the two-sided inclusion-exclusion; and 1 - P(inside), which loses a small p.
+
+**Pinned by** `runtime/statistics-kolmogorov-smirnov` and `runtime/statistics-regression`.
+
+### D3852 — Statistics and probability are two modules, `core/distribution` for what a family's parameters determine and `core/statistics` for what data determine
+
+**The tour said** nothing; the roadmap asks for statistics and probability in the library, and naming its modules is the maintainer's, asked among the roadmap's questions, so this is the default.
+
+**Chosen:** `core/distribution` holds what is known of a family of distributions given its parameters: densities or masses, distribution functions from below and from above, quantiles of both, and draws from `core/random`'s generator. A family's routines share its name as a prefix: `normal_density`, `normal_below`, `normal_above`, `normal_quantile`, `normal_quantile_above` and `normal_draw`, with the parameters in the same order after `x`, `p` or `q`. `core/statistics` holds what is computed from data: moments, quantiles, histograms, covariance and correlation, the tests with their p-values, and regression. The tests and the regression import `core/distribution` for their p-values, and nothing in `core/distribution` reads data.
+
+**The alternatives:** one `core/statistics` holding both, which gives a program that only draws from a normal the whole of the tests and the regression with it; and three modules with the tests and regression in a `core/inference`, which splits routines that share their accumulators, their `alternative` and their result type, for a division no caller needs.
+
+**Pinned by** `runtime/library-shared-statistics` and `runtime/library-shared-distribution`.
+
+### D3853 — The distribution functions and p-values compute at f64 for both widths and round once; a parameter outside its domain gives NaN, and a mistake in a call's shape stops the program at the call
+
+**The tour said** nothing; D3295 fixed the rule for the special functions, which the distribution functions stand on.
+
+**Chosen:** every routine of `core/distribution` is generic over `math.floating` and computes at f64 for both widths, so an f32 result is the f64 one rounded once, as `core/special`'s are (D3295), and the p-values of `core/statistics`' tests are `core/distribution`'s at f64 rounded once. A parameter outside its family's domain, or a probability outside [0, 1], gives NaN; for a discrete family's quantile or draw, which is a `u64`, it gives `distribution.no_count` (D3843). A mistake in a call's shape, such as slices of unequal length, a matrix that is not square or scratch that is too short, stops the program, reported at the call through a `caller` parameter ([1560]). `multivariate_normal_factor` alone fails, with `dense.not_positive_definite`, since a covariance's definiteness is a property of the data.
+
+**The alternatives:** a routine per width with its own constants, which D3295 declined for the special functions; and a failure atom for a parameter outside its domain, which a numeric domain does not call for and which would make every p-value a `try`.
+
+**Pinned by** `runtime/distribution-continuous-symmetric`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-exponential` and `runtime/distribution-continuous-beta`.
+
 ### D2754 — A float is written as the shortest text that reads back, laid out as a Landin float literal
 
 **The tour said** at [0210] that a float literal always has a point, and nothing about writing a float as text; `core/text` wrote only integers.

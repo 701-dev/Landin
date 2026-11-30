@@ -1318,6 +1318,40 @@ injector as arguments, as providers.
   a stated number of tolerances, every count recorded, on every target at
   f64 and f32 (D3782). Boundary value problems, delay, stochastic and
   differential-algebraic equations are not covered.
+- **Statistics and probability.** Two modules: `core/distribution` for
+  what a family's parameters determine and `core/statistics` for what
+  data determine (D3852). `core/distribution` has the uniform, normal,
+  log-normal, exponential, gamma, chi-squared, beta, Student's t, F and
+  Weibull families, each with its density and log-density (D3839), its
+  distribution function from below and from above, and the quantiles of
+  both, found in each tail directly (D3841); the densities of large shapes
+  take Loader's saddle-point form (D3840), and a rounded argument is
+  corrected to first order (D3842). The binomial, Poisson, geometric and
+  negative binomial families have masses in that form, tails by
+  `core/special`'s functions and searched quantiles over `u64` counts,
+  with `distribution.no_count` where a count does not exist (D3843). The
+  multivariate normal has its density and draws from its covariance's
+  Cholesky factor (D3844). Every family draws from `core/random`'s
+  generator at f64 by a published method, the same values from a seed on
+  every target (D3845). Each routine computes at f64 for both widths and
+  rounds once, and a parameter outside its domain gives NaN (D3853).
+  `core/statistics` has streaming and two-pass moments and covariances in
+  accumulators whose empty value is `zeroed` (D3836), with SciPy's edge
+  values and adjusted skewness and kurtosis (D3837); quantiles of sorted
+  data and histograms, NumPy's exactly (D3838); the one-sample, paired,
+  pooled and Welch t-tests and the chi-squared tests of fit and of
+  independence, held to SciPy's definitions at 40 digits (D3846); the
+  Mann–Whitney, Wilcoxon, Kruskal–Wallis and Spearman rank tests in the
+  caller's scratch (D3847), with SciPy's asymptotic p-values and
+  Mann–Whitney's exact one (D3848); the Kolmogorov–Smirnov tests of one
+  sample, exact for its size, with their distributions public (D3849),
+  and of two samples, exact up to 10,000 values each (D3851); and
+  least-squares regression by Householder QR with standard errors, R² and
+  F, beside the straight line through pairs (D3850). The exact
+  small-sample distributions of the Wilcoxon, Kruskal–Wallis and Spearman
+  statistics, the multivariate normal's distribution function, weighted
+  statistics, quantiles of unsorted data and F with infinite degrees are
+  not covered.
 - **Sparse matrices and iterative solvers.** `core/sparse` has
   `sparse.matrix`, a view over the caller's `starts`, `indices` and
   `values` generic over `f32` and `f64`, compressed by rows or by columns

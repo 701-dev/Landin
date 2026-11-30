@@ -1,0 +1,185 @@
+--  core/statistics's chi-squared tests at f64 and f32, against the
+--  values SciPy 1.17.1 defines, computed to 40 digits with mpmath:
+--  goodness of fit, `chi_squared_fit`, as chisquare with ddof, on six
+--  sets of counts, and independence, `chi_squared_independence`, as
+--  chi2_contingency, on seven tables, two by two with and without
+--  Yates's correction, one whose cells are all within half a count of
+--  their expected counts, larger tables and a table of one row, which
+--  has no degrees of freedom; and a fit with no degrees of freedom left,
+--  whose p-value is NaN.  The statistic and the expected counts are
+--  within `statistic_ulps` of the reference and the p-value within
+--  `p_ulps`, relative, in units of the width's ε; the degrees of freedom
+--  are exact.  The values below are the ones
+--  compiler/tests/statistics/answers_tests.py prints.  The program exits
+--  42 when every check holds and otherwise with the number of the first
+--  that did not, from 1.
+import core/dense
+import core/math
+import core/statistics
+
+--  answers_tests.py: fit
+fit_pool: [56]f64 = [16.0, 18.0, 16.0,
+                     14.0, 12.0, 12.0,
+                     16.0, 16.0, 16.0,
+                     16.0, 8.0, 16.0,
+                     43.0, 52.0, 54.0,
+                     40.0, 47.25, 47.25,
+                     47.25, 47.25, 43.0,
+                     52.0, 54.0, 40.0,
+                     47.25, 47.25, 47.25,
+                     47.25, 5.0, 9.0,
+                     12.0, 7.0, 3.0,
+                     6.5, 8.5, 10.0,
+                     8.0, 3.0, 30.0,
+                     10.0, 20.0, 20.0,
+                     7.0, 11.0, 13.0,
+                     9.0, 10.0, 6.0,
+                     14.0, 10.0, 10.0,
+                     10.0, 10.0, 10.0,
+                     10.0, 10.0]
+fit_observed: [6]usize = [0, 12, 20, 28, 38, 42]
+fit_expected: [6]usize = [6, 16, 24, 33, 40, 49]
+fit_count: [6]usize = [6, 4, 4, 5, 2, 7]
+fit_constraints: [6]usize = [0, 0, 1, 2, 0, 0]
+fit_statistic: [6]f64 = [3.5, 0x1.77df7df7df7dfp+1, 0x1.77df7df7df7dfp+1,
+                         0x1.cd16ef8d16ef9p-1, 10.0, 0x1.4cccccccccccdp+2]
+fit_p: [6]f64 = [0x1.3f2ca9c3d4b96p-1, 0x1.9b27a086ce7e8p-2, 0x1.d7b5d5f8bee36p-3,
+                 0x1.465f909e0ca2cp-1, 0x1.9a5c5e03484ddp-10, 0x1.096f99f3d9562p-1]
+fit_degrees: [6]f64 = [5.0, 3.0, 2.0,
+                       2.0, 1.0, 6.0]
+
+--  answers_tests.py: table
+table_pool: [68]f64 = [12.0, 5.0, 7.0,
+                       9.0, 0x1.39364d9364d93p+3, 0x1.cd9364d9364d9p+2,
+                       0x1.26c9b26c9b26dp+3, 0x1.b26c9b26c9b27p+2, 12.0,
+                       5.0, 7.0, 9.0,
+                       0x1.39364d9364d93p+3, 0x1.cd9364d9364d9p+2, 0x1.26c9b26c9b26dp+3,
+                       0x1.b26c9b26c9b27p+2, 5.0, 5.0,
+                       5.0, 6.0, 0x1.30c30c30c30c3p+2,
+                       0x1.4f3cf3cf3cf3dp+2, 0x1.4f3cf3cf3cf3dp+2, 0x1.70c30c30c30c3p+2,
+                       10.0, 20.0, 30.0,
+                       6.0, 9.0, 17.0,
+                       0x1.4de9bd37a6f4ep+3, 0x1.2e9bd37a6f4dfp+4, 0x1.ea6f4de9bd37ap+4,
+                       0x1.642c8590b2164p+2, 0x1.42c8590b21643p+3, 0x1.0590b21642c86p+4,
+                       8.0, 3.0, 4.0,
+                       5.0, 9.0, 2.0,
+                       3.0, 4.0, 10.0,
+                       5.0, 5.0, 5.0,
+                       0x1.5555555555555p+2, 0x1.5555555555555p+2, 0x1.5555555555555p+2,
+                       0x1.6aaaaaaaaaaabp+2, 0x1.6aaaaaaaaaaabp+2, 0x1.6aaaaaaaaaaabp+2,
+                       4.0, 9.0, 2.0,
+                       4.0, 9.0, 2.0,
+                       25.0, 4.0, 3.0,
+                       30.0, 0x1.a318c6318c632p+3, 0x1.fce739ce739cep+3,
+                       0x1.dce739ce739cep+3, 0x1.218c6318c6319p+4]
+table_cells: [7]usize = [0, 8, 16, 24, 36, 54, 60]
+table_expected: [7]usize = [4, 12, 20, 30, 45, 57, 64]
+table_rows: [7]usize = [2, 2, 2, 2, 3, 1, 2]
+table_columns: [7]usize = [2, 2, 2, 3, 3, 3, 2]
+table_correction: [7]u8 = [1, 0, 1, 1, 0, 1, 1]
+table_statistic: [7]f64 = [0x1.74bc2dbe1a7e9p+0, 0x1.371d193fbec87p+1, 0.0,
+                           0x1.1617aa5a879b5p-2, 0x1.8f7b7b7b7b7b8p+3, 0.0,
+                           0x1.1020826a57148p+5]
+table_p: [7]f64 = [0x1.d20f48b9b29d1p-3, 0x1.e76139a566c0cp-4, 1.0,
+                   0x1.befd902b336c0p-1, 0x1.cdd2a018ed116p-7, 1.0,
+                   0x1.77a66dd729fd9p-28]
+table_degrees: [7]f64 = [1.0, 1.0, 1.0,
+                         2.0, 4.0, 0.0,
+                         1.0]
+
+--  The bounds, in units of the width's ε, relative to SciPy's value.
+statistic_ulps: f64 = 8.0
+p_ulps: f64 = 32.0
+
+mut wide_a: [16]f64 = zeroed
+mut wide_b: [16]f64 = zeroed
+mut narrow_a: [16]f32 = zeroed
+mut narrow_b: [16]f32 = zeroed
+
+--  How far `found` is from `want`, in units of the width's ε relative
+--  to `want`; 0 where both are zero.
+error_of: (item: type is math.floating, found: item, want: f64) -> (ulps: f64) =
+    d := math.abs(item.to_f64(found) - want)
+    ulps = if d == 0.0 then 0.0
+           else d / (math.abs(want) * item.to_f64(math.epsilon(item: item))) end if
+end error_of
+
+--  `count` values of `pool` from `first`, written to `into` at its width.
+load: (item: type is math.floating, pool: []f64, first: usize, count: usize, into: []mut item)
+      -> (view: []mut item from into) =
+    for i in usize(0)..<count do
+        into[i] = math.from_f64(item: item, x: pool[first + i])
+    end for
+    view = into[0..<count]
+end load
+
+--  Whether a result holds SciPy's statistic, p-value and degrees.
+holds: (item: type is math.floating, r: statistics.test(item), statistic: f64, p: f64,
+        degrees: f64) -> (failed: u8) =
+    failed = 0
+    if error_of(r.statistic, statistic) > statistic_ulps then
+        failed = 1
+    elsif error_of(r.p, p) > p_ulps then
+        failed = 2
+    elsif item.to_f64(r.degrees) <> degrees then
+        failed = 3
+    end if
+end holds
+
+--  Run every case, returning the first check that failed, from 1, or 0.
+exercise: (item: type is math.floating, a_store: []mut item, b_store: []mut item)
+          -> (failed: u8) =
+    failed = 0
+    for count, c in fit_count do
+        observed := load(item: item, pool: fit_pool, first: fit_observed[c], count: count,
+                         into: a_store)
+        expected := load(item: item, pool: fit_pool, first: fit_expected[c], count: count,
+                         into: b_store)
+        r := statistics.chi_squared_fit(observed, expected, fit_constraints[c])
+        failed = holds(r, fit_statistic[c], fit_p[c], fit_degrees[c])
+        if failed <> 0 then
+            return
+        end if
+    end for
+    pair: [2]item = [item(3), item(5)]
+    none_left := statistics.chi_squared_fit(pair, pair, 1)
+    if not math.is_nan(none_left.p) then
+        failed = 8
+        return
+    end if
+    for rows, c in table_rows do
+        columns := table_columns[c]
+        cells := load(item: item, pool: table_pool, first: table_cells[c],
+                      count: rows * columns, into: a_store)
+        table := dense.rows_over(cells, rows, columns)
+        expected := dense.columns_over(b_store[0..<rows * columns], rows, columns)
+        r := statistics.chi_squared_independence(table, table_correction[c] == 1, expected)
+        failed = holds(r, table_statistic[c], table_p[c], table_degrees[c])
+        if failed <> 0 then
+            failed += 3
+            return
+        end if
+        for i in usize(0)..<rows do
+            for j in usize(0)..<columns do
+                want := table_pool[table_expected[c] + i * columns + j]
+                if error_of(b_store[i + j * rows], want) > statistic_ulps then
+                    failed = 7
+                    return
+                end if
+            end for
+        end for
+    end for
+end exercise
+
+public main: () -> (code: i32) =
+    code = 42
+    wide := exercise(item: f64, a_store: wide_a, b_store: wide_b)
+    if wide <> 0 then
+        code = i32(wide)
+        return
+    end if
+    narrow := exercise(item: f32, a_store: narrow_a, b_store: narrow_b)
+    if narrow <> 0 then
+        code = 10 + i32(narrow)
+    end if
+end main
