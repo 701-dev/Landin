@@ -29,12 +29,12 @@ end wide_fit
 
 runs_count: usize = 105
 
---  Which runs a target makes: every one, but every third run from the
+--  Which runs a target makes: every one, but every fourth run from the
 --  first on the Xtensa lanes, whose processors have no float unit for
 --  f64 and whose emulator gives a fixture 20 seconds, as the
 --  dense-lapack fixtures stride.
 fixed if compiler.arch == xtensa then
-    stride: usize = 3
+    stride: usize = 4
 else
     stride: usize = 1
 end if
