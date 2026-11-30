@@ -1,0 +1,1531 @@
+--  core/learn's naive Bayes classifiers against scikit-learn 1.8.0
+--  (NumPy 2.4.4, SciPy 1.17.1), whose answers
+--  compiler/tests/learn/answers_prepare.py prints with `bayes`.  At f64
+--  and f32: GaussianNB on iris and on wine, its means, variances, priors
+--  and ε within a tolerance relative to each, its log-posteriors on the
+--  training data within it relative to the larger of 1 and the value,
+--  and its predictions exactly; and wine's predictions under five
+--  stratified folds, each fold's model fitted to the other four, as
+--  cross_val_predict gives them, exactly.  CategoricalNB on zoo, whose
+--  legs take nine categories and every other feature two, with alpha 1
+--  and 0.5: the table of log-probabilities and the priors within the
+--  tolerance, the log-posteriors for alpha 1 within it, and the
+--  predictions exactly.  Then the edges: a class with no samples has a
+--  prior of 0 and a log-posterior of -∞ and is never predicted.  The
+--  tolerances are about 16 times the largest error measured:
+--  TOLERANCES below.  The program exits 42 when every check holds and
+--  otherwise with the number of the first that did not, from 1.
+import compiler/tests/learn/datasets/iris
+import compiler/tests/learn/datasets/wine
+import compiler/tests/learn/datasets/zoo
+import core/dense
+import core/learn
+import core/math
+
+--  GaussianNB on iris: theta_, var_, class_prior_, epsilon_.
+iris_gaussian: [28]f64 = [0x1.40624dd2f1a9fp+2, 0x1.b6c8b43958108p+1, 0x1.7645a1cac0832p+0,
+                          0x1.f7ced916872adp-3, 0x1.7be76c8b43958p+2, 0x1.628f5c28f5c2ap+1,
+                          0x1.10a3d70a3d70ap+2, 0x1.5374bc6a7ef9dp+0, 0x1.a5a1cac083125p+2,
+                          0x1.7cac083126e97p+1, 0x1.6353f7ced9168p+2, 0x1.0353f7ced9168p+1,
+                          0x1.f2becfb200ed6p-4, 0x1.2064240063922p-3, 0x1.e43edcac85ac5p-6,
+                          0x1.64a5a2ac20a95p-7, 0x1.0b5ed9089976dp-2, 0x1.8b439655becd9p-4,
+                          0x1.bb2fecc132244p-3, 0x1.39f3427e4db6fp-5, 0x1.95c422388e30fp-2,
+                          0x1.a17b103f8fb76p-4, 0x1.31a8efad20aa5p-2, 0x1.2ecaef7af4112p-4,
+                          0x1.5555555555555p-2, 0x1.5555555555555p-2, 0x1.5555555555555p-2,
+                          0x1.a971514fef88fp-29]
+--  Its predict_log_proba on the training data, sample by sample.
+iris_gaussian_posteriors: [450]f64 = [0.0, -0x1.492004fd5c25cp+5, -0x1.cf3e13f50fc31p+5, 0.0,
+                                      -0x1.35d44ab0b9bdbp+5, -0x1.c5b0153fa8777p+5, 0.0,
+                                      -0x1.4b021e409987ep+5, -0x1.d822b525cb359p+5,
+                                      -0x1.0000000000000p-56, -0x1.361717b450d60p+5,
+                                      -0x1.c3d966e7265a1p+5, 0.0, -0x1.51e6e9ccf8cf1p+5,
+                                      -0x1.d676ecdba9e60p+5, -0x1.1000000000000p-46,
+                                      -0x1.fd63766e6b16ap+4, -0x1.7e52b43d9778fp+5, 0.0,
+                                      -0x1.385eb8ebbe930p+5, -0x1.c489834779c55p+5, 0.0,
+                                      -0x1.3c8d9841ae4c2p+5, -0x1.c45b45c008343p+5, 0.0,
+                                      -0x1.39a0ad52036a6p+5, -0x1.cb0769b1a00dfp+5, 0.0,
+                                      -0x1.41ba1bafe0259p+5, -0x1.cb0230eab2a65p+5, 0.0,
+                                      -0x1.3fc113fb05d8ap+5, -0x1.bf88709ae935ap+5, 0.0,
+                                      -0x1.351bb7ac8bb8bp+5, -0x1.bcabf9c5fe7cep+5, 0.0,
+                                      -0x1.499fc4d8e1516p+5, -0x1.d56add27bcacbp+5, 0.0,
+                                      -0x1.600b897c0a526p+5, -0x1.ec62843eca557p+5, 0.0,
+                                      -0x1.56df5bb713865p+5, -0x1.ce11be497a545p+5, 0.0,
+                                      -0x1.3041379e4910cp+5, -0x1.a39c6639c525fp+5, 0.0,
+                                      -0x1.2b9f2debda596p+5, -0x1.ade05b57beb89p+5, 0.0,
+                                      -0x1.325eb4e14aff8p+5, -0x1.bbba8efa452e9p+5,
+                                      -0x1.c000000000000p-48, -0x1.05e2c7a35aee2p+5,
+                                      -0x1.829e0c29261c7p+5, 0.0, -0x1.3a68afdddaa31p+5,
+                                      -0x1.bd31a02ff0b94p+5, -0x1.4000000000000p-50,
+                                      -0x1.134bf5415001bp+5, -0x1.976527801e568p+5,
+                                      -0x1.6000000000000p-51, -0x1.181894a574e79p+5,
+                                      -0x1.9f268ca08114dp+5, 0.0, -0x1.6b4b318fc8bd3p+5,
+                                      -0x1.f1c75881ee448p+5, -0x1.5ec8000000000p-36,
+                                      -0x1.8a367d2856770p+4, -0x1.53918d5269109p+5,
+                                      -0x1.7000000000000p-47, -0x1.01e283a9262eep+5,
+                                      -0x1.86b766ef2c426p+5, -0x1.a000000000000p-52,
+                                      -0x1.1cb6603257a68p+5, -0x1.aaf8dd8b33877p+5,
+                                      -0x1.3c80000000000p-46, -0x1.fac2646192fe9p+4,
+                                      -0x1.89f40ba0fbf8dp+5, 0.0, -0x1.3bb5173186f17p+5,
+                                      -0x1.c0b9688343bc0p+5, 0.0, -0x1.4042285a26a93p+5,
+                                      -0x1.c7c8375c1fe74p+5, -0x1.0000000000000p-54,
+                                      -0x1.2cd1749eb31d2p+5, -0x1.b820ef52d1ee6p+5,
+                                      -0x1.0000000000000p-53, -0x1.2622fee459a38p+5,
+                                      -0x1.b3239a5bde3f7p+5, -0x1.8800000000000p-46,
+                                      -0x1.f752b3c26993dp+4, -0x1.86c0f1e06bceap+5, 0.0,
+                                      -0x1.73c0a56353d91p+5, -0x1.e8306c0b6680fp+5, 0.0,
+                                      -0x1.677ed5c26ee18p+5, -0x1.dc7666f110183p+5, 0.0,
+                                      -0x1.303c109d8be72p+5, -0x1.bdc34a7d49471p+5, 0.0,
+                                      -0x1.497d7902fac14p+5, -0x1.d679b35098401p+5, 0.0,
+                                      -0x1.415493ed646f6p+5, -0x1.c558502b7579bp+5, 0.0,
+                                      -0x1.660c26035cbdbp+5, -0x1.e6a6377074958p+5, 0.0,
+                                      -0x1.458fd1d712de0p+5, -0x1.d5c9542bc385fp+5, 0.0,
+                                      -0x1.398ca50f62411p+5, -0x1.c0f65eebf069cp+5, 0.0,
+                                      -0x1.3d19985b2b0e4p+5, -0x1.c75a681442a0ap+5,
+                                      -0x1.0000000000000p-50, -0x1.15ee43ff29e14p+5,
+                                      -0x1.b4789985672bcp+5, 0.0, -0x1.4ec29901f454fp+5,
+                                      -0x1.db7dc183616b0p+5, -0x1.3392000000000p-34,
+                                      -0x1.7622c0554c534p+4, -0x1.47325c00a4c46p+5,
+                                      -0x1.c600000000000p-41, -0x1.bd88cbcb42f31p+4,
+                                      -0x1.60595834dcdecp+5, -0x1.0000000000000p-52,
+                                      -0x1.216069aa7beccp+5, -0x1.b4a871bf88b8fp+5, 0.0,
+                                      -0x1.44c37f2ae6309p+5, -0x1.c399938ea5704p+5, 0.0,
+                                      -0x1.44e218f260238p+5, -0x1.d17a9f01236f9p+5, 0.0,
+                                      -0x1.43cf4d5806f4ap+5, -0x1.c44adf75246f0p+5, 0.0,
+                                      -0x1.415d73a4f18b9p+5, -0x1.cba193934520cp+5,
+                                      -0x1.f3a0ee5044a10p+7, -0x1.beb00457b5160p-3,
+                                      -0x1.a13cb9160fce4p+0, -0x1.d1c2469a79213p+7,
+                                      -0x1.cdf431c263400p-5, -0x1.73a641633a24bp+1,
+                                      -0x1.1a975d19ad452p+8, -0x1.91e26f7440340p-1,
+                                      -0x1.37d9e34200b58p-1, -0x1.4411392a84df2p+7,
+                                      -0x1.06237478c0000p-15, -0x1.4bf3f0942cc21p+3,
+                                      -0x1.ecb015865c8d8p+7, -0x1.8f2a620c83140p-5,
+                                      -0x1.85dcd110d0bf6p+1, -0x1.a0f4918c67a8cp+7,
+                                      -0x1.cdc5a6334f400p-11, -0x1.c24026408f1afp+2,
+                                      -0x1.07fcd05285637p+8, -0x1.ab1d59debef68p-2,
+                                      -0x1.13633af23b3bap+0, -0x1.3bdecd7a1c034p+6,
+                                      -0x1.f4cede8000000p-23, -0x1.e8aed0b4cbf21p+3,
+                                      -0x1.c40ce34db2286p+7, -0x1.3edc8f7339100p-7,
+                                      -0x1.28c9b8f64405ap+2, -0x1.4107efc2dbe0ap+7,
+                                      -0x1.7a91728c3c000p-14, -0x1.2a032b8e8c5d6p+3,
+                                      -0x1.7955aecb85fe0p+6, -0x1.f8ce23c000000p-23,
+                                      -0x1.e86db0f1758bap+3, -0x1.90ffdcb236e51p+7,
+                                      -0x1.edfc2b4dbb200p-9, -0x1.654deaab13f60p+2,
+                                      -0x1.16e524e93eea8p+7, -0x1.93bffc1200000p-18,
+                                      -0x1.80ac4f7246080p+3, -0x1.e3faf47e59f74p+7,
+                                      -0x1.caf9ad0823400p-7, -0x1.119cfbf1d5e02p+2,
+                                      -0x1.fea9487e261d3p+6, -0x1.9cefc98d00000p-16,
+                                      -0x1.53978e27bf022p+3, -0x1.af8b9ad66998ap+7,
+                                      -0x1.4a61ee833d380p-6, -0x1.f4f9d9dc54e4dp+1,
+                                      -0x1.c74b960a6b4cbp+7, -0x1.3296da329af80p-7,
+                                      -0x1.2b49b32a48666p+2, -0x1.21fb066a91d32p+7,
+                                      -0x1.1218a90e80000p-16, -0x1.60b4b909f225ep+3,
+                                      -0x1.d6da3c7973275p+7, -0x1.5c747f717be00p-8,
+                                      -0x1.4f5404092fddep+2, -0x1.0e5f3597249f2p+7,
+                                      -0x1.d5564b7400000p-18, -0x1.7bdb35916758fp+3,
+                                      -0x1.2a6241689bddbp+8, -0x1.de1affaf5d1e4p+0,
+                                      -0x1.57b2128364e60p-3, -0x1.488ff421a8275p+7,
+                                      -0x1.94bc0af723000p-13, -0x1.11b1d08a70333p+3,
+                                      -0x1.166a6b8e232e9p+8, -0x1.3624b4217ff40p-4,
+                                      -0x1.4f2627b846186p+1, -0x1.bdef82713aecap+7,
+                                      -0x1.e3b40edf55000p-10, -0x1.92f34cf38035ap+2,
+                                      -0x1.83dbf4e51e3f0p+7, -0x1.93cc79ca8c000p-10,
+                                      -0x1.9e7f0576389bbp+2, -0x1.ae7e76f000220p+7,
+                                      -0x1.9d2421d503200p-7, -0x1.184d43a802895p+2,
+                                      -0x1.0461d8e62e088p+8, -0x1.75836d65eb4e0p-4,
+                                      -0x1.3853e92cb7b7dp+1, -0x1.3d998f277667bp+8,
+                                      -0x1.4b187fe346577p+1, -0x1.4085bb6b34ee0p-4,
+                                      -0x1.cdfd3380e06afp+7, -0x1.be095b95d4300p-7,
+                                      -0x1.136e43e8f1b35p+2, -0x1.7ffe429359a83p+6,
+                                      -0x1.4c4ec95a00000p-20, -0x1.b34413a46e5a3p+3,
+                                      -0x1.fabdaca472f0cp+6, -0x1.dccfd10f00000p-19,
+                                      -0x1.918804bceeab6p+3, -0x1.ba67948b271a6p+6,
+                                      -0x1.6a2f13aa00000p-20, -0x1.b082d2ca81ae9p+3,
+                                      -0x1.20e55fb890f68p+7, -0x1.cfefc3add0000p-16,
+                                      -0x1.4fdd9464e13a1p+3, -0x1.36167db9ec61fp+8,
+                                      -0x1.f68a4600d4a18p-2, -0x1.e4f26ac30af2cp-1,
+                                      -0x1.c5003b4a5fd97p+7, -0x1.eeea4594aa500p-8,
+                                      -0x1.38f188fda908fp+2, -0x1.df1b6d4f4538fp+7,
+                                      -0x1.0ee1b27027280p-3, -0x1.0b4ec5af3c762p+1,
+                                      -0x1.01a82c794e2eep+8, -0x1.cacde1a7769e0p-3,
+                                      -0x1.9b1d6f0f86e20p+0, -0x1.9a5e4ace8662fp+7,
+                                      -0x1.42513a8f8c000p-11, -0x1.d940975c3e3f1p+2,
+                                      -0x1.50f82d485b03fp+7, -0x1.ab4bea53f2000p-13,
+                                      -0x1.0ff577ec2fb62p+3, -0x1.42ae4cf2a0a3dp+7,
+                                      -0x1.7789665300000p-15, -0x1.40731baf3658ep+3,
+                                      -0x1.79605000e9937p+7, -0x1.08edfd8aa8000p-13,
+                                      -0x1.1f410a9fc07a4p+3, -0x1.cdb5a3d6d8a2dp+7,
+                                      -0x1.5e23cacc17180p-7, -0x1.22d46343a2f76p+2,
+                                      -0x1.32dfe7b35e200p+7, -0x1.1b4c9541b0000p-15,
+                                      -0x1.49780063e4060p+3, -0x1.3e84a178e73c8p+6,
+                                      -0x1.b2d6ec8000000p-23, -0x1.ed33e6b5bb586p+3,
+                                      -0x1.66386dfc47c6ap+7, -0x1.5fa96eea89000p-13,
+                                      -0x1.163130827cb4bp+3, -0x1.51b0fb6fddd38p+7,
+                                      -0x1.3adbdeb672000p-13, -0x1.19bab4f31a388p+3,
+                                      -0x1.6596dacf06017p+7, -0x1.2af1558332000p-12,
+                                      -0x1.0535f0124b35dp+3, -0x1.802a38b07e71ep+7,
+                                      -0x1.084778ac5fa00p-10, -0x1.b99c03124b280p+2,
+                                      -0x1.12fc73be2552dp+6, -0x1.f0bfd2e000000p-23,
+                                      -0x1.e8f17a3463e00p+3, -0x1.5448ee0e7894ap+7,
+                                      -0x1.408d9d4a2d000p-13, -0x1.1927e314229fdp+3,
+                                      -0x1.23d778c1adeb7p+9, -0x1.77ab8bc4d8d41p+4,
+                                      -0x1.1771800000000p-34, -0x1.5decfee57336bp+8,
+                                      -0x1.d81d4346a4051p+1, -0x1.9f02e8d38ce00p-6,
+                                      -0x1.faa43cc456320p+8, -0x1.f3319ba81f15bp+3,
+                                      -0x1.689876f800000p-23, -0x1.957449a73d705p+8,
+                                      -0x1.8de83da0fd2abp+2, -0x1.05b34dd15bc00p-9,
+                                      -0x1.f4b3a74f72350p+8, -0x1.e90cea85aad7fp+3,
+                                      -0x1.ef1697e800000p-23, -0x1.3988879ed3402p+9,
+                                      -0x1.625753449b3a6p+4, -0x1.08f5000000000p-32,
+                                      -0x1.f45afb036110bp+7, -0x1.b7ca863703100p-6,
+                                      -0x1.d0c996b7e0c7ap+1, -0x1.068156497d9a5p+9,
+                                      -0x1.b0ba00f1610bdp+3, -0x1.67c0a18e00000p-20,
+                                      -0x1.b8054a42a1ddfp+8, -0x1.e75f726f37cafp+2,
+                                      -0x1.027c77a088000p-11, -0x1.311a9fc2fafa0p+9,
+                                      -0x1.b4a5e04409447p+4, -0x1.8bc0000000000p-40,
+                                      -0x1.736e380d5c4a3p+8, -0x1.f2b5c1ea1ec63p+2,
+                                      -0x1.b1079f687f000p-12, -0x1.7d9026af7c79cp+8,
+                                      -0x1.78b80742a5eb2p+2, -0x1.6c8c78907cc00p-9,
+                                      -0x1.bcf80587cf458p+8, -0x1.87da6bb83a0d5p+3,
+                                      -0x1.4299de1740000p-18, -0x1.60fbe708232cap+8,
+                                      -0x1.168792785876cp+2, -0x1.a8d11fb5f9d00p-7,
+                                      -0x1.b444918efefc6p+8, -0x1.b8c3687e343b0p+3,
+                                      -0x1.17da9fc400000p-20, -0x1.bfb7926952d79p+8,
+                                      -0x1.d394baa645156p+3, -0x1.e434b60800000p-22,
+                                      -0x1.89b0d4c3d0001p+8, -0x1.91f812a8f92a8p+2,
+                                      -0x1.eb2f3a9854c00p-10, -0x1.49fd3c39f2712p+9,
+                                      -0x1.b2200d7183586p+4, -0x1.cf00000000000p-40,
+                                      -0x1.66fcfffd4d505p+9, -0x1.c10d85d3a5dcap+4,
+                                      -0x1.6c80000000000p-41, -0x1.2048901c216c3p+8,
+                                      -0x1.5e5740ad0aa00p-5, -0x1.962f2540e2208p+1,
+                                      -0x1.fd1baba6cafc0p+8, -0x1.2433ee3dacb44p+4,
+                                      -0x1.92691d0000000p-27, -0x1.53832fbaf0b98p+8,
+                                      -0x1.124a8f1b8568cp+2, -0x1.c61ad62896700p-7,
+                                      -0x1.3b1bddd8043cdp+9, -0x1.5000159e408bfp+4,
+                                      -0x1.a0d8e00000000p-31, -0x1.3bb8283edcaafp+8,
+                                      -0x1.05294d32953e5p+1, -0x1.1d2d6ed4275d0p-3,
+                                      -0x1.d66fa179e99c6p+8, -0x1.bb032ebfce0f6p+3,
+                                      -0x1.04dc1ad600000p-20, -0x1.db52872fc58f6p+8,
+                                      -0x1.7a0d9f94c7667p+3, -0x1.f08aaa2e00000p-18,
+                                      -0x1.2ebc81a4814b2p+8, -0x1.9c1ba5ef57626p+0,
+                                      -0x1.c8d0724c57410p-3, -0x1.38ab9fd43e702p+8,
+                                      -0x1.1d7e532c37861p+1, -0x1.d1c1e81c20d60p-4,
+                                      -0x1.c62e6c82fda74p+8, -0x1.6d84d57c5cb45p+3,
+                                      -0x1.6f50a6ac20000p-17, -0x1.a2a35b9632cacp+8,
+                                      -0x1.d0c23710d6b82p+2, -0x1.7013d6656f000p-11,
+                                      -0x1.fe615b6c1cb48p+8, -0x1.bd3f302485296p+3,
+                                      -0x1.e68884f400000p-21, -0x1.21b924ce991cap+9,
+                                      -0x1.5f02da96c815ep+4, -0x1.4642400000000p-32,
+                                      -0x1.d781d513c1d40p+8, -0x1.acf4284088e69p+3,
+                                      -0x1.94c4f5bd00000p-20, -0x1.2ca6c2673cf84p+8,
+                                      -0x1.5ae6f65be6068p-2, -0x1.3f3dd7bf4a0c6p+0,
+                                      -0x1.60ae1c407eeb9p+8, -0x1.7138d3ec06f60p-1,
+                                      -0x1.54f370c3936e0p-1, -0x1.238694f582c99p+9,
+                                      -0x1.721fea7a92738p+4, -0x1.8b33000000000p-34,
+                                      -0x1.f934c899cff03p+8, -0x1.2d6835ca617f3p+4,
+                                      -0x1.c4c1ea0000000p-28, -0x1.88208652b5515p+8,
+                                      -0x1.90f0e9f00d569p+2, -0x1.f32528632cc00p-10,
+                                      -0x1.2c147c9a3bc10p+8, -0x1.a4e495a5a9d44p+0,
+                                      -0x1.b79f616283310p-3, -0x1.b08c02f29e740p+8,
+                                      -0x1.8525bea923cedp+3, -0x1.5f10ad1cc0000p-18,
+                                      -0x1.ff64fb5544110p+8, -0x1.31c667eb85d1ep+4,
+                                      -0x1.58976a0000000p-28, -0x1.ad3ac0d22953dp+8,
+                                      -0x1.d26846f39be9dp+3, -0x1.f64b613800000p-22,
+                                      -0x1.5decfee57336bp+8, -0x1.d81d4346a4051p+1,
+                                      -0x1.9f02e8d38ce00p-6, -0x1.0c6c8dd439ddbp+9,
+                                      -0x1.33c61e88809bep+4, -0x1.301f480000000p-28,
+                                      -0x1.10385e88131d4p+9, -0x1.687095a6233fcp+4,
+                                      -0x1.69f7000000000p-33, -0x1.b7587306c1a16p+8,
+                                      -0x1.cb39a3ad837afp+3, -0x1.3a57a00600000p-21,
+                                      -0x1.5706bd3a41635p+8, -0x1.d5ea14860cb34p+1,
+                                      -0x1.a64c9fe1be500p-6, -0x1.80c19ba0ca2a6p+8,
+                                      -0x1.f9b31ac67a660p+2, -0x1.84384e49b1000p-12,
+                                      -0x1.c9d8dfcd33996p+8, -0x1.e6f8a32840d5ap+3,
+                                      -0x1.0829972800000p-22, -0x1.4efee85254222p+8,
+                                      -0x1.70efab7aa1371p+1, -0x1.d824232d112c0p-5]
+iris_gaussian_predicted: [150]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                                    1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1,
+                                    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2,
+                                    2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2,
+                                    2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                                    2, 2, 2]
+--  GaussianNB on wine: theta_, var_, class_prior_, epsilon_.
+wine_gaussian: [82]f64 = [0x1.b7d4f510d5d34p+3, 0x1.015de54598e7fp+1, 0x1.3a50e0eed1502p+1,
+                          0x1.1098bb71ae6d6p+4, 0x1.a95b1e5f75271p+6, 0x1.6b8aac84996d2p+1,
+                          0x1.7dbe6502f3548p+1, 0x1.28f5c28f5c28fp-2, 0x1.e639f8042a595p+0,
+                          0x1.61cfc02152c9bp+2, 0x1.0fe1741c76b6fp+0, 0x1.9432ade80c7f1p+1,
+                          0x1.16ed8f2fba938p+10, 0x1.88eb6032c46f6p+3, 0x1.eec3dba7bbecfp+0,
+                          0x1.1f553cb808137p+1, 0x1.43cef6a017138p+4, 0x1.7a327a976fc65p+6,
+                          0x1.2122c220984d5p+1, 0x1.0a59219ac0f95p+1, 0x1.7463cdcf40781p-2,
+                          0x1.a15a240e6c2b5p+0, 0x1.8b165adcaa2fbp+1, 0x1.0e687a1284becp+0,
+                          0x1.64866b03e4e29p+1, 0x1.03c0e6c2b4482p+9, 0x1.a4eb851eb851dp+3,
+                          0x1.aab851eb851edp+1, 0x1.37f258bf258bfp+1, 0x1.56aaaaaaaaaabp+4,
+                          0x1.8d40000000000p+6, 0x1.adc28f5c28f5dp+0, 0x1.901b4e81b4e80p-1,
+                          0x1.ca3d70a3d70a3p-2, 0x1.274e81b4e81b5p+0, 0x1.d95c28df63effp+2,
+                          0x1.5d8bf258bf259p-1, 0x1.aefc962fc962cp+0, 0x1.3af2aaaaaaaabp+9,
+                          0x1.ae28d26bb2a07p-3, 0x1.dd59b79f51137p-2, 0x1.a062c28f2b633p-5,
+                          0x1.97ef002a66beep+2, 0x1.b17066556c550p+6, 0x1.cf095ce4d8a7dp-4,
+                          0x1.3e4dc7e23a4bcp-3, 0x1.429722829e6c4p-8, 0x1.5620735c8a88dp-3,
+                          0x1.8216c87e13b31p+0, 0x1.b84c6e81e2798p-7, 0x1.00e752833d1f4p-3,
+                          0x1.78df7615e5a7cp+15, 0x1.24473c13301cap-2, 0x1.0456f78fde704p+0,
+                          0x1.924b7d0fb281dp-4, 0x1.62043fb83acd1p+3, 0x1.14b9fea44d8ccp+8,
+                          0x1.2c5e42bb639f4p-2, 0x1.f6e25de07cf0ep-2, 0x1.f3aa5bdf4e0cfp-7,
+                          0x1.6e0eecf9361c3p-2, 0x1.afe4efb9af869p-1, 0x1.4d6e17d402b2bp-5,
+                          0x1.f2188248cba1ap-3, 0x1.7cbd0e7904b1cp+14, 0x1.1a01aefadabf5p-2,
+                          0x1.28b2f02eabc3ap+0, 0x1.126b4fe164f7fp-5, 0x1.3f8fd67ccef0ap+2,
+                          0x1.d086c4843eb63p+6, 0x1.ff79d4e7bb447p-4, 0x1.59e6bd603eb43p-4,
+                          0x1.f1afcbf815655p-7, 0x1.4f630ddc39052p-3, 0x1.4eacbb9ba6e1cp+2,
+                          0x1.a771fe1f506cbp-7, 0x1.295f4c767ff78p-4, 0x1.955abf5024ef2p+13,
+                          0x1.536a6d4da9b53p-2, 0x1.98730e61cc398p-2, 0x1.142284508a114p-2,
+                          0x1.9d9940b7d2b01p-14]
+--  Its predict_log_proba on the training data, sample by sample.
+wine_gaussian_posteriors: [534]f64 = [-0x1.2e96000000000p-33, -0x1.6b4e76fe34ec0p+4,
+                                      -0x1.7176f507e1e46p+6, -0x1.35ef247900000p-16,
+                                      -0x1.5cc618baae316p+3, -0x1.0f019897085d9p+6,
+                                      -0x1.6cb7580000000p-28, -0x1.30ddeac4420c3p+4,
+                                      -0x1.3fb4841487781p+6, 0.0, -0x1.4d06d44950da6p+5,
+                                      -0x1.c2485c3838b20p+6, -0x1.1f9ad1ab11e00p-5,
+                                      -0x1.aef43f161ba78p+1, -0x1.508e63ce5e739p+5, 0.0,
+                                      -0x1.26bd43a83dac6p+5, -0x1.8370b2d12ce23p+6,
+                                      -0x1.e580000000000p-38, -0x1.9b31a8850dc1cp+4,
+                                      -0x1.2971dcc0b00eap+6, -0x1.68ae000000000p-34,
+                                      -0x1.73964cc42ad10p+4, -0x1.1cc07698d3fffp+6,
+                                      -0x1.e4bb000000000p-32, -0x1.58ad3ba0131c8p+4,
+                                      -0x1.0ca2758806b18p+6, -0x1.7f90000000000p-37,
+                                      -0x1.93dfd93ee3f70p+4, -0x1.4308a55ea4081p+6,
+                                      -0x1.0000000000000p-49, -0x1.0da13b52b89f5p+5,
+                                      -0x1.af2b047b8733ap+6, -0x1.6189f00000000p-28,
+                                      -0x1.315d6925b8f6fp+4, -0x1.afc101430553ap+5,
+                                      -0x1.28fc000000000p-34, -0x1.76b22d20ebcedp+4,
+                                      -0x1.129558dc9117bp+6, -0x1.4941800000000p-31,
+                                      -0x1.53c6442a809c8p+4, -0x1.8d93c1fa19c5ap+6, 0.0,
+                                      -0x1.5304370e66aeap+5, -0x1.f296c0cd8298ep+6,
+                                      -0x1.7400000000000p-43, -0x1.d6f052642211ap+4,
+                                      -0x1.2d1e25cc1914bp+6, -0x1.9900000000000p-41,
+                                      -0x1.bf36f917f66b8p+4, -0x1.1d81e428e8b44p+6,
+                                      -0x1.73ff800000000p-32, -0x1.5ce974b6d7deap+4,
+                                      -0x1.17edcc87bb5b2p+6, 0.0, -0x1.9621ebfd44c80p+5,
+                                      -0x1.0058b3b8307acp+7, -0x1.8c947e0000000p-19,
+                                      -0x1.976d579fb2546p+3, -0x1.f8876032a7968p+5,
+                                      -0x1.5e06fe0000000p-24, -0x1.0529c60e772b3p+4,
+                                      -0x1.53262d6d7bb04p+6, -0x1.63d4717454800p-3,
+                                      -0x1.d5f5c3fe8f670p+0, -0x1.5906fbd65bb14p+5,
+                                      -0x1.ba0120b000000p-20, -0x1.aa233e033ef52p+3,
+                                      -0x1.4b0f793994f3ep+6, -0x1.2d6af16dbe000p-8,
+                                      -0x1.5896050d7da44p+2, -0x1.b56fcf2b69b34p+5,
+                                      -0x1.00aeccfb30000p-8, -0x1.62d89ec0c8c60p+2,
+                                      -0x1.f1c969f1a73f4p+5, -0x1.cdd376e831ea8p+1,
+                                      -0x1.c23a3e1e09800p-6, -0x1.9e400cfdb4000p+5,
+                                      -0x1.4337ac0000000p-25, -0x1.11874c2649e3ap+4,
+                                      -0x1.0b7001a0ac5e1p+6, -0x1.e91dd36800000p-17,
+                                      -0x1.645ad134d15f8p+3, -0x1.52f0e6f003850p+5,
+                                      -0x1.e0bf3c8c00000p-19, -0x1.9144af8a1cbabp+3,
+                                      -0x1.2409c22f4221dp+6, -0x1.7a662b2000000p-22,
+                                      -0x1.db788e0016105p+3, -0x1.e67ec5a3d8cb1p+5,
+                                      -0x1.b8a6000000000p-33, -0x1.654ae866a82a2p+4,
+                                      -0x1.406c4791f90ebp+6, 0.0, -0x1.16c0daabf9d6ep+5,
+                                      -0x1.6416a9433e88ep+6, -0x1.07ec11b7f0000p-12,
+                                      -0x1.093281929e923p+3, -0x1.9e5a254b28d45p+5,
+                                      -0x1.0ece9b0000000p-23, -0x1.fc5b6402ef8f0p+3,
+                                      -0x1.0517ddd4f7cf4p+6, -0x1.1fd648b000000p-17,
+                                      -0x1.75523dec98bf2p+3, -0x1.733597ae6670cp+5,
+                                      -0x1.407ab22200000p-18, -0x1.88107a53d887fp+3,
+                                      -0x1.0602656168c27p+6, -0x1.6eedbd7be0000p-12,
+                                      -0x1.fd4f121bf0604p+2, -0x1.6e29015188d0fp+5,
+                                      -0x1.14adcc8030000p-11, -0x1.e3055e3fbfe10p+2,
+                                      -0x1.2fcbc0fb11df0p+5, -0x1.7489da235b000p-7,
+                                      -0x1.1ee20a8defc90p+2, -0x1.7577f1a91d2e4p+5,
+                                      -0x1.45e2ca4800000p-19, -0x1.9db5ae28a1aeap+3,
+                                      -0x1.144c4f9ddade8p+6, -0x1.ced47d4000000p-23,
+                                      -0x1.eb34dc861e833p+3, -0x1.30ef783cf3395p+6,
+                                      -0x1.893a11878e000p-9, -0x1.73e11e380fb68p+2,
+                                      -0x1.402ad578e6256p+5, -0x1.c167000000000p-31,
+                                      -0x1.4ecc138929a44p+4, -0x1.795d96ac75f8cp+6,
+                                      -0x1.4d45bc5e66040p-1, -0x1.7976ab901b9a0p-1,
+                                      -0x1.f7bd2a94f3aafp+4, -0x1.953f328e60000p-14,
+                                      -0x1.27d5518945442p+3, -0x1.ff06687bf2293p+5,
+                                      -0x1.900a640000000p-24, -0x1.0306bba914c43p+4,
+                                      -0x1.9544935a8d64ap+5, -0x1.5e6dc00000000p-30,
+                                      -0x1.47afde1656dffp+4, -0x1.4b803b6cf8e1bp+6,
+                                      -0x1.8f91c00000000p-29, -0x1.3a7f36dcbb357p+4,
+                                      -0x1.465a247a2b3cdp+6, -0x1.4196c00000000p-31,
+                                      -0x1.5426c5d99a60fp+4, -0x1.d80d1266d7934p+5, 0.0,
+                                      -0x1.30a8e4c8a002ep+5, -0x1.67b74778477cdp+6,
+                                      -0x1.a21ac00000000p-29, -0x1.39c57bea5d67fp+4,
+                                      -0x1.4700228a4bb6ap+6, -0x1.7dd2000000000p-34,
+                                      -0x1.72acf4922a74ep+4, -0x1.53a08759545f6p+6,
+                                      -0x1.6000000000000p-41, -0x1.c1a269cd18251p+4,
+                                      -0x1.aa294a696fa9ap+6, -0x1.2e00000000000p-42,
+                                      -0x1.cf1f365ff75d0p+4, -0x1.287ac0e85c4ffp+6,
+                                      -0x1.0649680000000p-27, -0x1.2b0d290c81548p+4,
+                                      -0x1.ec291be188949p+5, -0x1.84ace00000000p-30,
+                                      -0x1.460791ed7406ep+4, -0x1.ef0b3ef4dc19dp+5,
+                                      -0x1.e922000000000p-34, -0x1.6eb67cef2aa2ap+4,
+                                      -0x1.1fdf503760db5p+6, -0x1.b7f8000000000p-35,
+                                      -0x1.7b7f8e273d8d0p+4, -0x1.33a62226bd50fp+6,
+                                      -0x1.b000000000000p-42, -0x1.c95d8c7c05bd6p+4,
+                                      -0x1.716e3e46cb53ap+6, -0x1.70c2dbad49d14p+5,
+                                      -0x1.0560000000000p-37, -0x1.9a029f7e1133ep+4,
+                                      -0x1.354acf71b87c2p+5, -0x1.a7182a4600000p-17,
+                                      -0x1.68feb1858c9aep+3, -0x1.ae9381dec08a1p+4,
+                                      -0x1.1f176e6131580p-2, -0x1.6898a48749db0p+0,
+                                      -0x1.69c628888dc80p+3, -0x1.9cec62b600000p-17,
+                                      -0x1.65efdeb576638p+4, -0x1.cf9aba85e7d9cp+2,
+                                      -0x1.76c745cb68000p-11, -0x1.0ec5fe83d3ec6p+6,
+                                      -0x1.cf026bc7b79f3p+4, -0x1.4c00000000000p-42,
+                                      -0x1.f53b06aa49bbfp+4, -0x1.5ed5fd55255a8p+2,
+                                      -0x1.1150e32d08000p-8, -0x1.20650a1ed31abp+5,
+                                      -0x1.c20a1bbbc0450p+0, -0x1.83856c82f3080p-3,
+                                      -0x1.201edb4775facp+6, -0x1.0310a61d13cebp+4,
+                                      -0x1.8f12c50000000p-24, -0x1.57d47d54b0354p+5,
+                                      -0x1.45de1c199af8dp+4, -0x1.1a42081e64000p-8,
+                                      -0x1.5cc7aa3da8ef4p+2, -0x1.a843242653d89p+4,
+                                      -0x1.ad00000000000p-39, -0x1.7c64664521e2ep+5,
+                                      -0x1.07d260585cfcbp+5, -0x1.2c6bb54dbe360p-1,
+                                      -0x1.9fdac5a215280p-1, -0x1.0aaebaed25edcp+2,
+                                      -0x1.ffe1b75be5800p-7, -0x1.f8c2ffcf04124p+5,
+                                      -0x1.d0d916b77e776p+3, -0x1.1bacda0000000p-21,
+                                      -0x1.11b2ff39f0d77p+4, -0x1.89783a42b62f0p+1,
+                                      -0x1.83cea42d10000p-5, -0x1.39f71e4defe28p+6,
+                                      -0x1.e994de4e497d8p+2, -0x1.f36e79d1f0000p-12,
+                                      -0x1.588bdfc375790p+5, -0x1.f0cd9987bb359p+4,
+                                      -0x1.01fc000000000p-34, -0x1.78f52b66c3d77p+4,
+                                      -0x1.e026210ec0a08p+3, -0x1.46ef578000000p-22,
+                                      -0x1.05cb5574c4c2dp+5, -0x1.e7f1a99d3a379p+4,
+                                      -0x1.e3f3f26800000p-17, -0x1.64b1c2525f6aap+3,
+                                      -0x1.0888dc58655abp+4, -0x1.1b86300000000p-24,
+                                      -0x1.e8cbe470bcd75p+4, -0x1.74d1fbbc603b2p+3,
+                                      -0x1.24610a9a00000p-17, -0x1.7472e5c63a948p+5,
+                                      -0x1.5f8e4d82c8b70p+4, -0x1.3b57000000000p-32,
+                                      -0x1.ce26c35270630p+5, -0x1.1d1f3bd7d01f4p+2,
+                                      -0x1.7efe01a446800p-7, -0x1.608e23c6c1ca9p+5,
+                                      -0x1.bff1036818b1bp+4, -0x1.e200000000000p-41,
+                                      -0x1.d73beb833415dp+4, -0x1.0c614a4aaabeep+5,
+                                      -0x1.ae72297ddc0e0p+1, -0x1.20c4e93638600p-5,
+                                      -0x1.069ada5bab0a8p+4, -0x1.3fddd70000000p-24,
+                                      -0x1.1aba8c482c2a7p+5, -0x1.a87426b16eb40p+3,
+                                      -0x1.d1e3189000000p-20, -0x1.3add053e2aaeep+5,
+                                      -0x1.d57e306cbc1edp+4, -0x1.3290000000000p-36,
+                                      -0x1.8c88ae619a525p+4, -0x1.f06a812d7c6d9p+4,
+                                      -0x1.2000000000000p-45, -0x1.44de16b57284ap+5,
+                                      -0x1.ac1c37c427489p+4, -0x1.5770300000000p-28,
+                                      -0x1.31d61a360423fp+4, -0x1.afab449d8240ap+4,
+                                      -0x1.1280000000000p-39, -0x1.f23bf4566b782p+4,
+                                      -0x1.07c95c1774d4ep+5, -0x1.a8d2fe0000000p-22,
+                                      -0x1.d7c487245ca34p+3, -0x1.1090822be65f4p+5,
+                                      -0x1.d74bb00000000p-22, -0x1.d4721d61e05c2p+3,
+                                      -0x1.1c0c6b8dffd84p+5, -0x1.ef606014d0000p-10,
+                                      -0x1.916cf816bda50p+2, -0x1.ccbdb2e1b7f02p+3,
+                                      -0x1.2bcc850000000p-21, -0x1.88fca092c5876p+5,
+                                      -0x1.020d567b07675p+4, -0x1.a927a60000000p-24,
+                                      -0x1.763bb2d936208p+5, -0x1.7d4dcbe9ba0c2p+3,
+                                      -0x1.c0940fa000000p-18, -0x1.a038f6d33df66p+5,
+                                      -0x1.0a3636872653dp+5, -0x1.9c8e668540000p-14,
+                                      -0x1.2742e261c3774p+3, -0x1.b6503e0e270e8p+3,
+                                      -0x1.2e1ee23000000p-20, -0x1.8b2cc50decb4ap+5,
+                                      -0x1.cbd7548a65aa8p+1, -0x1.c95cdc218cc00p-6,
+                                      -0x1.370f428bf994fp+6, -0x1.104b8be94837cp+4,
+                                      -0x1.5d1e7a0000000p-25, -0x1.1bc606c688c15p+6,
+                                      -0x1.dd0e66974f7b8p+3, -0x1.681bfd0000000p-22,
+                                      -0x1.6ecc44277ef58p+5, -0x1.a250e88ccefe6p+4,
+                                      -0x1.0279e00000000p-29, -0x1.418101a549ea2p+4,
+                                      -0x1.cc57016345832p+3, -0x1.2f94ae2000000p-21,
+                                      -0x1.0dada05c45eabp+5, -0x1.b5b4744436811p+4,
+                                      -0x1.6702000000000p-33, -0x1.68b35e49e230bp+4,
+                                      -0x1.b9569016149cap+3, -0x1.12df2e7000000p-20,
+                                      -0x1.49ffa93537aebp+5, -0x1.10187d1e16fc4p+5,
+                                      -0x1.e480000000000p-39, -0x1.a65507a4e80c8p+4,
+                                      -0x1.43cfb612c5b97p+4, -0x1.be79e00000000p-30,
+                                      -0x1.06623523ae2d8p+5, -0x1.bb9c878b8c976p+4,
+                                      -0x1.731a1e7e00000p-16, -0x1.5702978b083b8p+3,
+                                      -0x1.38f5a512883dcp+4, -0x1.b7de200000000p-29,
+                                      -0x1.1c2393d65bb92p+5, -0x1.49d011c7d5d88p+3,
+                                      -0x1.1845126c00000p-15, -0x1.d68717df558b6p+5,
+                                      -0x1.6fb989a589e3fp+4, -0x1.cb28000000000p-34,
+                                      -0x1.b1e321edb698cp+5, -0x1.0648b306b4e91p+4,
+                                      -0x1.4658e10000000p-24, -0x1.e67dfd565190fp+4,
+                                      -0x1.ca3094398a18ap+4, -0x1.35d0000000000p-36,
+                                      -0x1.8c89694973d52p+4, -0x1.a2d3130f95041p+4,
+                                      -0x1.b3c0000000000p-38, -0x1.afbeae7e68bb5p+4,
+                                      -0x1.3d33c3a5c37fep+4, -0x1.5169c00000000p-29,
+                                      -0x1.2eb43991acf16p+5, -0x1.4d045ee6d00f6p+5, 0.0,
+                                      -0x1.14ed23b0bdeadp+6, -0x1.a457466c83eb7p+4,
+                                      -0x1.1280000000000p-38, -0x1.0613889c40a50p+5,
+                                      -0x1.2192ee8fd3711p+4, -0x1.da45800000000p-27,
+                                      -0x1.038e496704814p+5, -0x1.1e26bb7d2522dp+5,
+                                      -0x1.266605c8c2200p-5, -0x1.ac04b66ba03a0p+1,
+                                      -0x1.8c64feffb386ap+4, -0x1.7ad0000000000p-35,
+                                      -0x1.862c300233a7ap+4, -0x1.9a8e3d5720628p+3,
+                                      -0x1.67a49e3800000p-19, -0x1.a0d1e40dcd3d2p+5,
+                                      -0x1.4c871a60062f4p+4, -0x1.02f1800000000p-30,
+                                      -0x1.1af5b7fa999f4p+7, -0x1.78796320b0ddcp+4,
+                                      -0x1.0af8000000000p-34, -0x1.ce87d76b71dc4p+4,
+                                      -0x1.2f6577a5ecc9bp+4, -0x1.8fd3200000000p-28,
+                                      -0x1.1d7b4fa704230p+5, -0x1.3844591f02ef0p+4,
+                                      -0x1.cb53600000000p-29, -0x1.106bf80d447f4p+6,
+                                      -0x1.0aa68392e9aebp+4, -0x1.f0ceea0000000p-25,
+                                      -0x1.75cb242794538p+5, -0x1.ae72175ef3e3ap+3,
+                                      -0x1.8254bef000000p-20, -0x1.7f9c0f696e134p+5,
+                                      -0x1.0175a005a91d4p+5, -0x1.8480000000000p-38,
+                                      -0x1.9ecb6e9742b33p+4, -0x1.3e5f505789a1cp+4,
+                                      -0x1.399e600000000p-29, -0x1.0af6c4770c554p+5,
+                                      -0x1.ce6d5d55f3408p+4, -0x1.857f7c3a00000p-16,
+                                      -0x1.557640ea0e174p+3, -0x1.0b089c13875b4p+5,
+                                      -0x1.031226995498cp+2, -0x1.208cf76e31400p-6,
+                                      -0x1.4b000733bd9f8p+5, -0x1.69f804f966f64p+3,
+                                      -0x1.9a694ac200000p-17, -0x1.8fd34160f8adcp+5,
+                                      -0x1.ad6b09203244ap+3, -0x1.8ef01e6000000p-20,
+                                      -0x1.4215b21459b51p+5, -0x1.3c383a10f451ep+3,
+                                      -0x1.ac9c1f6700000p-15, -0x1.7f8f9b784f22ep+5,
+                                      -0x1.1b395c54eaa5cp+3, -0x1.2c7d205760000p-13,
+                                      -0x1.b8f91a8a97870p+5, -0x1.386c6cbe86210p+4,
+                                      -0x1.c6da700000000p-29, -0x1.0e973fd039bd6p+6,
+                                      -0x1.a2949b40fcd36p+3, -0x1.17df626000000p-19,
+                                      -0x1.0622e6b78f9f0p+6, -0x1.c81924a444c68p+3,
+                                      -0x1.5a9c148000000p-21, -0x1.9b2a1f9581267p+5,
+                                      -0x1.e39951a384d6ap+3, -0x1.25856d6000000p-22,
+                                      -0x1.2018566153e60p+5, -0x1.5b9afda1500f0p+2,
+                                      -0x1.1f7f3f45f7000p-8, -0x1.5f86845dead5ep+5,
+                                      -0x1.dc69fbb2e7148p+2, -0x1.32c6d90228000p-11,
+                                      -0x1.2306c3b04147fp+5, -0x1.29baa70382a06p+3,
+                                      -0x1.7def32d300000p-14, -0x1.65cc0f345b5c7p+5,
+                                      -0x1.15b27d5f881acp+3, -0x1.6524bbf3c0000p-13,
+                                      -0x1.2c500c577e526p+5, -0x1.2d7df04ec3234p+3,
+                                      -0x1.538fbe59c0000p-14, -0x1.59293d71052b4p+5,
+                                      -0x1.6930a4da57c55p+4, -0x1.5962000000000p-33,
+                                      -0x1.861fd03986822p+5, -0x1.9118e1195c51cp+3,
+                                      -0x1.e3531e8800000p-19, -0x1.210a7240bc1a3p+6,
+                                      -0x1.12848ba8dc7c3p+4, -0x1.2fd6ba0000000p-25,
+                                      -0x1.dd428a10df8fcp+5, -0x1.a39769be1299ap+4,
+                                      -0x1.1f40000000000p-38, -0x1.929127d3f3257p+5,
+                                      -0x1.e3e3a62be7d3ap+4, -0x1.4800000000000p-44,
+                                      -0x1.91609bcc3643ap+5, -0x1.109e89ac400dap+5, 0.0,
+                                      -0x1.48ef439050b18p+5, -0x1.94a4317ad8961p+4,
+                                      -0x1.6da0000000000p-37, -0x1.98b02676b04b3p+5,
+                                      -0x1.4b8f0a735a826p+5, 0.0, -0x1.0c3134dac09bep+5,
+                                      -0x1.a7107c1e38500p+3, -0x1.e68f4a0000000p-20,
+                                      -0x1.ce06eddf92b91p+5, -0x1.5fc321a9e6f86p+5, 0.0,
+                                      -0x1.bd4c13accfc2fp+5, -0x1.4b713d8a7d3c2p+4,
+                                      -0x1.151e800000000p-30, -0x1.09371b2e87392p+6,
+                                      -0x1.eef0892c5e4b4p+4, -0x1.5000000000000p-45,
+                                      -0x1.a0e7ee1767b3cp+5, -0x1.14e73db73d672p+5,
+                                      -0x1.0000000000000p-49, -0x1.c12a61ce7fe5ap+5,
+                                      -0x1.5928441afe3cbp+4, -0x1.d663000000000p-32,
+                                      -0x1.11a3e2eacbadfp+5, -0x1.b8413d0bf7b1bp+5, 0.0,
+                                      -0x1.42106ef2ed7a4p+5, -0x1.707330f50f36cp+5, 0.0,
+                                      -0x1.9ead378a3a27ep+5, -0x1.53bab42324015p+4,
+                                      -0x1.4a2fc00000000p-31, -0x1.2c9a74254bf8ep+5,
+                                      -0x1.c9cd6125d95d8p+3, -0x1.48a2916000000p-21,
+                                      -0x1.711f01230de18p+5, -0x1.663e51fbb219cp+3,
+                                      -0x1.cd15598d00000p-17, -0x1.745f9ad840039p+5,
+                                      -0x1.ceb3e594347d3p+3, -0x1.19f8e15000000p-21,
+                                      -0x1.a93ab2f0b4512p+5, -0x1.32862731cba50p+5, 0.0,
+                                      -0x1.d23c5bb43fb75p+5, -0x1.58d0e65626c54p+4,
+                                      -0x1.e087800000000p-32, -0x1.7105122e5d987p+5,
+                                      -0x1.6718756721771p+5, 0.0, -0x1.af94e8e1f6e83p+5,
+                                      -0x1.4391aab311257p+5, 0.0, -0x1.40413564bfc2fp+5,
+                                      -0x1.d6510bb87f168p+4, -0x1.8000000000000p-43,
+                                      -0x1.4db752099b6adp+5, -0x1.bee752adc1b22p+4,
+                                      -0x1.a000000000000p-41, -0x1.b9701ccc226e7p+5,
+                                      -0x1.66b8105b3cfb6p+3, -0x1.c6481f2a00000p-17,
+                                      -0x1.048065f31f3b8p+6, -0x1.26fc3ab1a1fecp+5, 0.0,
+                                      -0x1.834c81825572fp+5, -0x1.43632dcbdf59ep+5, 0.0,
+                                      -0x1.e3f42d5dcdd75p+5, -0x1.fd84cd4474032p+4,
+                                      -0x1.0000000000000p-46, -0x1.70718b16d4690p+5,
+                                      -0x1.92f1ab20432dfp+4, -0x1.9680000000000p-37,
+                                      -0x1.b66f0e04bf14bp+5, -0x1.5d38a958ef4cfp+5, 0.0,
+                                      -0x1.8d3728e07f62ap+5, -0x1.15c40b675e996p+5, 0.0,
+                                      -0x1.bf774c1fc8e14p+5, -0x1.3133b7a7236dfp+5, 0.0]
+wine_gaussian_predicted: [178]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1,
+                                    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2,
+                                    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                                    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                                    1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                                    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                                    2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+--  cross_val_predict(GaussianNB(), wine, cv=StratifiedKFold(5)).
+wine_gaussian_cross: [178]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1,
+                                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 1, 1,
+                                0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1,
+                                1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                                1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2,
+                                2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                                2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                                2, 2]
+--  CategoricalNB(alpha=1.0) on zoo: feature_log_prob_ feature by
+--  feature, then the priors.
+zoo_categorical_one: [280]f64 = [-0x1.54cfad8be6a8cp+1, -0x1.2839b5c4f4080p-4,
+                                 -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                 -0x1.3bb35a041d2a8p-3, -0x1.f2272ae325a57p+0,
+                                 -0x1.1a9844eb18f00p-4, -0x1.5aa16394d481fp+1,
+                                 -0x1.7565011e49678p-3, -0x1.cab0bfa2a2002p+0,
+                                 -0x1.62e42fefa39f2p-1, -0x1.62e42fefa39f2p-1,
+                                 -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                 -0x1.81860f3577200p-6, -0x1.e16f01614ec11p+1,
+                                 -0x1.8ba74773dc5c8p+1, -0x1.7d178b385c5c0p-5,
+                                 -0x1.3bb35a041d2a8p-3, -0x1.f2272ae325a57p+0,
+                                 -0x1.1a9844eb18f00p-4, -0x1.5aa16394d481fp+1,
+                                 -0x1.7565011e49678p-3, -0x1.cab0bfa2a2002p+0,
+                                 -0x1.af8e8210a4160p-4, -0x1.26bb1bbb55516p+1,
+                                 -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                 -0x1.862b4218ff0c0p-5, -0x1.88b5f56565d95p+1,
+                                 -0x1.8ba74773dc5c8p+1, -0x1.7d178b385c5c0p-5,
+                                 -0x1.40b512eb53d60p+0, -0x1.588c2d9133490p-2,
+                                 -0x1.5aa16394d481fp+1, -0x1.1a9844eb18f00p-4,
+                                 -0x1.cab0bfa2a2002p+0, -0x1.7565011e49678p-3,
+                                 -0x1.26bb1bbb55516p+1, -0x1.af8e8210a4160p-4,
+                                 -0x1.cab0bfa2a2002p+0, -0x1.7565011e49670p-3,
+                                 -0x1.e16f01614ec11p+1, -0x1.81860f3577200p-6,
+                                 -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                 -0x1.3bb35a041d2a8p-3, -0x1.f2272ae325a57p+0,
+                                 -0x1.1a9844eb18f00p-4, -0x1.5aa16394d481fp+1,
+                                 -0x1.7565011e49678p-3, -0x1.cab0bfa2a2002p+0,
+                                 -0x1.af8e8210a4160p-4, -0x1.26bb1bbb55516p+1,
+                                 -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                 -0x1.2839b5c4f4080p-4, -0x1.54cfad8be6a8cp+1,
+                                 -0x1.7b4a6f68dfe5dp+0, -0x1.08045aa1a3270p-2,
+                                 -0x1.3bb35a041d2a8p-3, -0x1.f2272ae325a57p+0,
+                                 -0x1.1a9844eb18f00p-4, -0x1.5aa16394d481fp+1,
+                                 -0x1.7565011e49678p-3, -0x1.cab0bfa2a2002p+0,
+                                 -0x1.34378fcbda721p+0, -0x1.6d3c324e13f54p-2,
+                                 -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                 -0x1.6be41beacc0f0p-3, -0x1.d0b6d7df77dcbp+0,
+                                 -0x1.882f1ef83ed48p-2, -0x1.2527640493139p+0,
+                                 -0x1.588c2d9133490p-2, -0x1.40b512eb53d60p+0,
+                                 -0x1.5aa16394d481fp+1, -0x1.1a9844eb18f00p-4,
+                                 -0x1.cab0bfa2a2002p+0, -0x1.7565011e49678p-3,
+                                 -0x1.af8e8210a4160p-4, -0x1.26bb1bbb55516p+1,
+                                 -0x1.c03d703735f8ep-1, -0x1.13f7596e9c546p-1,
+                                 -0x1.87eb66a842200p-1, -0x1.405c8610ce084p-1,
+                                 -0x1.36576e9a89d2cp-1, -0x1.93b0aee21c2c8p-1,
+                                 -0x1.40b512eb53d60p+0, -0x1.588c2d9133490p-2,
+                                 -0x1.193ea7aad030bp+0, -0x1.9f323ecbf9848p-2,
+                                 -0x1.193ea7aad030ap+0, -0x1.9f323ecbf984cp-2,
+                                 -0x1.c8ff7c79a9a30p-3, -0x1.9c041f7ed8d34p+0,
+                                 -0x1.62e42fefa39efp+0, -0x1.269621134db90p-2,
+                                 -0x1.88b5f56565d95p+1, -0x1.862b4218ff0c0p-5,
+                                 -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                 -0x1.40b512eb53d60p+0, -0x1.588c2d9133490p-2,
+                                 -0x1.5aa16394d481fp+1, -0x1.1a9844eb18f00p-4,
+                                 -0x1.cab0bfa2a2002p+0, -0x1.7565011e49678p-3,
+                                 -0x1.af8e8210a4160p-4, -0x1.26bb1bbb55516p+1,
+                                 -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                 -0x1.e16f01614ec11p+1, -0x1.81860f3577200p-6,
+                                 -0x1.8ba74773dc5c8p+1, -0x1.7d178b385c5c0p-5,
+                                 -0x1.f2272ae325a57p+0, -0x1.3bb35a041d2a8p-3,
+                                 -0x1.5aa16394d481fp+1, -0x1.1a9844eb18f00p-4,
+                                 -0x1.cab0bfa2a2002p+0, -0x1.7565011e49678p-3,
+                                 -0x1.af8e8210a4160p-4, -0x1.26bb1bbb55516p+1,
+                                 -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                 -0x1.e16f01614ec11p+1, -0x1.81860f3577200p-6,
+                                 -0x1.8ba74773dc5c8p+1, -0x1.7d178b385c5c0p-5,
+                                 -0x1.40b512eb53d60p+0, -0x1.588c2d9133490p-2,
+                                 -0x1.1a9844eb18f00p-4, -0x1.5aa16394d481fp+1,
+                                 -0x1.cab0bfa2a2002p+0, -0x1.7565011e49678p-3,
+                                 -0x1.26bb1bbb55516p+1, -0x1.af8e8210a4160p-4,
+                                 -0x1.9f323ecbf9850p-2, -0x1.193ea7aad030bp+0,
+                                 -0x1.81860f3577200p-6, -0x1.e16f01614ec11p+1,
+                                 -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                 -0x1.1e85f5e7040d0p-1, -0x1.b1d10670aae98p-1,
+                                 -0x1.25120e1bbbce0p-3, -0x1.01e85798eb9a3p+1,
+                                 -0x1.9f323ecbf984cp-2, -0x1.193ea7aad030ap+0,
+                                 -0x1.6d3c324e13f54p-2, -0x1.34378fcbda721p+0,
+                                 -0x1.269621134db90p-2, -0x1.62e42fefa39efp+0,
+                                 -0x1.fa52a0a354d20p-4, -0x1.136cf1a1e2578p+1,
+                                 -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                 -0x1.3bb35a041d2a8p-3, -0x1.f2272ae325a57p+0,
+                                 -0x1.5aa16394d481fp+1, -0x1.1a9844eb18f00p-4,
+                                 -0x1.7565011e49678p-3, -0x1.cab0bfa2a2002p+0,
+                                 -0x1.af8e8210a4160p-4, -0x1.26bb1bbb55516p+1,
+                                 -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                 -0x1.434b1382efeb8p+1, -0x1.f4bd2b7ac1bafp+1,
+                                 -0x1.d5240f0e0e078p+0, -0x1.f4bd2b7ac1bafp+1,
+                                 -0x1.c8ff7c79a9a20p-2, -0x1.f4bd2b7ac1bafp+1,
+                                 -0x1.f4bd2b7ac1bafp+1, -0x1.f4bd2b7ac1bafp+1,
+                                 -0x1.f4bd2b7ac1bafp+1, -0x1.af038cbcdfe1fp+1,
+                                 -0x1.af038cbcdfe1fp+1, -0x1.4a851baf27b70p-2,
+                                 -0x1.af038cbcdfe1fp+1, -0x1.af038cbcdfe1fp+1,
+                                 -0x1.af038cbcdfe1fp+1, -0x1.af038cbcdfe1fp+1,
+                                 -0x1.af038cbcdfe1fp+1, -0x1.af038cbcdfe1fp+1,
+                                 -0x1.40b512eb53d5fp+0, -0x1.51cca16d7bba7p+1,
+                                 -0x1.51cca16d7bba7p+1, -0x1.51cca16d7bba7p+1,
+                                 -0x1.8a5a9b3027443p+0, -0x1.51cca16d7bba7p+1,
+                                 -0x1.51cca16d7bba7p+1, -0x1.51cca16d7bba7p+1,
+                                 -0x1.51cca16d7bba7p+1, -0x1.ced5303305108p-2,
+                                 -0x1.8ba74773dc5c8p+1, -0x1.8ba74773dc5c8p+1,
+                                 -0x1.8ba74773dc5c8p+1, -0x1.8ba74773dc5c8p+1,
+                                 -0x1.8ba74773dc5c8p+1, -0x1.8ba74773dc5c8p+1,
+                                 -0x1.8ba74773dc5c8p+1, -0x1.8ba74773dc5c8p+1,
+                                 -0x1.485042b318c51p+1, -0x1.485042b318c51p+1,
+                                 -0x1.485042b318c51p+1, -0x1.485042b318c51p+1,
+                                 -0x1.e938cbceb16dep-1, -0x1.485042b318c51p+1,
+                                 -0x1.485042b318c51p+1, -0x1.485042b318c51p+1,
+                                 -0x1.485042b318c51p+1, -0x1.6aa6bc1fa7f7ap+1,
+                                 -0x1.6aa6bc1fa7f7ap+1, -0x1.6aa6bc1fa7f7ap+1,
+                                 -0x1.6aa6bc1fa7f7ap+1, -0x1.6aa6bc1fa7f7ap+1,
+                                 -0x1.6aa6bc1fa7f7ap+1, -0x1.45a051d35f1bcp-1,
+                                 -0x1.6aa6bc1fa7f7ap+1, -0x1.6aa6bc1fa7f7ap+1,
+                                 -0x1.55c2a141bd925p+0, -0x1.78e360604b32cp+1,
+                                 -0x1.78e360604b32cp+1, -0x1.78e360604b32cp+1,
+                                 -0x1.202a5464624b0p+1, -0x1.202a5464624b0p+1,
+                                 -0x1.d8881915c634dp+0, -0x1.78e360604b32cp+1,
+                                 -0x1.d8881915c634dp+0, -0x1.d0b6d7df77dcbp+0,
+                                 -0x1.6be41beacc0f0p-3, -0x1.8ba74773dc5c8p+1,
+                                 -0x1.7d178b385c5c0p-5, -0x1.f2272ae325a57p+0,
+                                 -0x1.3bb35a041d2a8p-3, -0x1.5aa16394d481fp+1,
+                                 -0x1.1a9844eb18f00p-4, -0x1.9f323ecbf984cp-2,
+                                 -0x1.193ea7aad030ap+0, -0x1.af8e8210a4160p-4,
+                                 -0x1.26bb1bbb55516p+1, -0x1.7565011e49670p-3,
+                                 -0x1.cab0bfa2a2002p+0, -0x1.e0f3945bde1b0p-3,
+                                 -0x1.9060b36cfd20cp+0, -0x1.9af93cd234420p-3,
+                                 -0x1.b46a5ef8151a1p+0, -0x1.3bb35a041d2a8p-3,
+                                 -0x1.f2272ae325a57p+0, -0x1.25120e1bbbce0p-3,
+                                 -0x1.01e85798eb9a3p+1, -0x1.7565011e49678p-3,
+                                 -0x1.cab0bfa2a2002p+0, -0x1.c8ff7c79a9a30p-3,
+                                 -0x1.9c041f7ed8d34p+0, -0x1.64660aa8ce620p-4,
+                                 -0x1.3e116bcd39e7dp+1, -0x1.7567cb4bf2df6p+0,
+                                 -0x1.0f0b909f99a00p-2, -0x1.882f1ef83ed48p-2,
+                                 -0x1.2527640493139p+0, -0x1.588c2d9133490p-2,
+                                 -0x1.40b512eb53d60p+0, -0x1.9f323ecbf9848p-2,
+                                 -0x1.193ea7aad030bp+0, -0x1.7565011e49678p-3,
+                                 -0x1.cab0bfa2a2002p+0, -0x1.af8e8210a4160p-4,
+                                 -0x1.26bb1bbb55516p+1, -0x1.7565011e49670p-3,
+                                 -0x1.cab0bfa2a2002p+0, 0x1.9faee41e6a749p-2, 0x1.958b67ebb9077p-3,
+                                 0x1.958b67ebb9079p-5, 0x1.079a9d260511bp-3, 0x1.446f86562d9fbp-5,
+                                 0x1.446f86562d9f9p-4, 0x1.958b67ebb907ap-4]
+--  Its predict_log_proba on the training data, sample by sample.
+zoo_categorical_posteriors: [707]f64 = [-0x1.8dc9b18d80000p-15, -0x1.6c54d91111d22p+4,
+                                        -0x1.53ca989e4a270p+3, -0x1.53776a9be4cacp+4,
+                                        -0x1.56092cc63fa2fp+3, -0x1.08c3ef3ad44dep+4,
+                                        -0x1.038394418dea0p+4, -0x1.e392698600000p-17,
+                                        -0x1.50aabd8ab9416p+4, -0x1.67b4d8e45d866p+3,
+                                        -0x1.4c4c039275cfep+4, -0x1.b253ca0dbad5bp+3,
+                                        -0x1.2db48cd5f7798p+4, -0x1.46cecc58ebd9cp+4,
+                                        -0x1.2fa34fd3194a5p+4, -0x1.1457dbfcd40a1p+4,
+                                        -0x1.d5926450123d7p+2, -0x1.b27636730e000p-11,
+                                        -0x1.1815e260858dap+3, -0x1.355b816daf46ap+4,
+                                        -0x1.5b65aad3e10d8p+3, -0x1.8dc9b18d80000p-15,
+                                        -0x1.6c54d91111d22p+4, -0x1.53ca989e4a270p+3,
+                                        -0x1.53776a9be4cacp+4, -0x1.56092cc63fa2fp+3,
+                                        -0x1.08c3ef3ad44dep+4, -0x1.038394418dea0p+4,
+                                        -0x1.020bb21b50000p-15, -0x1.55d20fb6946c2p+4,
+                                        -0x1.4edba846b9d5dp+3, -0x1.43716a3c974aep+4,
+                                        -0x1.a09e9761fdcbap+3, -0x1.461f57fe904b6p+4,
+                                        -0x1.37776a07dd6ebp+4, -0x1.e392698600000p-17,
+                                        -0x1.50aabd8ab9416p+4, -0x1.67b4d8e45d866p+3,
+                                        -0x1.4c4c039275cfep+4, -0x1.b253ca0dbad5bp+3,
+                                        -0x1.2db48cd5f7798p+4, -0x1.46cecc58ebd9cp+4,
+                                        -0x1.35eadf1300000p-17, -0x1.5377478541c12p+4,
+                                        -0x1.76829de208f39p+3, -0x1.54fac0ee07622p+4,
+                                        -0x1.bb4bfb06ed1d3p+3, -0x1.2e9ea6599d4a0p+4,
+                                        -0x1.57e86a4c95deep+4, -0x1.1e19ad26ade3ap+4,
+                                        -0x1.007387b135430p+4, -0x1.deba1f1d80092p+2,
+                                        -0x1.97c1c870b4000p-11, -0x1.0fb02dd0dca75p+3,
+                                        -0x1.0c5143ae70294p+4, -0x1.79349328b9b63p+3,
+                                        -0x1.2fa34fd3194a5p+4, -0x1.1457dbfcd40a1p+4,
+                                        -0x1.d5926450123d7p+2, -0x1.b27636730e000p-11,
+                                        -0x1.1815e260858dap+3, -0x1.355b816daf46ap+4,
+                                        -0x1.5b65aad3e10d8p+3, -0x1.e35bbe28c8000p-13,
+                                        -0x1.4aaedf2fde573p+4, -0x1.37ec5d71c7306p+3,
+                                        -0x1.46d027e25f2b1p+4, -0x1.17031ca462a62p+3,
+                                        -0x1.7603e16a1d58ep+3, -0x1.ee35b545c0666p+3,
+                                        -0x1.020bb21b50000p-15, -0x1.55d20fb6946c2p+4,
+                                        -0x1.4edba846b9d5dp+3, -0x1.43716a3c974aep+4,
+                                        -0x1.a09e9761fdcbap+3, -0x1.461f57fe904b6p+4,
+                                        -0x1.37776a07dd6ebp+4, -0x1.4503cb8f48319p+4,
+                                        -0x1.9277179560000p-15, -0x1.5d8304051c2c8p+3,
+                                        -0x1.3a79087dd74ecp+4, -0x1.9c76cd2587306p+3,
+                                        -0x1.505c10aaadd3ep+3, -0x1.f36d52f90cf92p+3,
+                                        -0x1.2fa34fd3194a5p+4, -0x1.1457dbfcd40a1p+4,
+                                        -0x1.d5926450123d7p+2, -0x1.b27636730e000p-11,
+                                        -0x1.1815e260858dap+3, -0x1.355b816daf46ap+4,
+                                        -0x1.5b65aad3e10d8p+3, -0x1.5525c90102938p+4,
+                                        -0x1.c3f57e8be2baep+3, -0x1.af91086ed0e2cp+2,
+                                        -0x1.59efcdbcbf880p+3, -0x1.1c91e15c4c9b0p+3,
+                                        -0x1.7da3d6c1cac66p+2, -0x1.00ae8d2043800p-8,
+                                        -0x1.44db037461a50p+4, -0x1.c9e6e56c1c2c5p+3,
+                                        -0x1.d7bad310998a6p+2, -0x1.477dc114288d7p+3,
+                                        -0x1.463d99a7fed7ap+2, -0x1.e55f114604e9cp+2,
+                                        -0x1.df456b22a1800p-8, -0x1.82be18474bfc3p+4,
+                                        -0x1.d6c5c0170db92p+3, -0x1.1be4192898582p+3,
+                                        -0x1.545c9bbf1a1a4p+3, -0x1.c6fc56dd98263p+2,
+                                        -0x1.727d72c67feb1p+2, -0x1.098b0fb0a6c00p-8,
+                                        -0x1.42a94391cbdecp+4, -0x1.6fc26800e0000p-14,
+                                        -0x1.3126d14a95d3bp+3, -0x1.2695133ccb9a0p+4,
+                                        -0x1.7d142c6160a3dp+3, -0x1.7aa836d55c9bdp+3,
+                                        -0x1.add6155064dd9p+3, -0x1.e392698600000p-17,
+                                        -0x1.50aabd8ab9416p+4, -0x1.67b4d8e45d866p+3,
+                                        -0x1.4c4c039275cfep+4, -0x1.b253ca0dbad5bp+3,
+                                        -0x1.2db48cd5f7798p+4, -0x1.46cecc58ebd9cp+4,
+                                        -0x1.1170e7cccc6edp+4, -0x1.15717c2d302c0p+4,
+                                        -0x1.e3d67fe1a3ae9p+2, -0x1.366beef78e000p-11,
+                                        -0x1.3566332848800p+3, -0x1.4d6b3ccefd38cp+4,
+                                        -0x1.78b5fb9ba3ffep+3, -0x1.2ae67c0bb3ee0p-2,
+                                        -0x1.c2a263ab96353p+3, -0x1.8650239274e64p+1,
+                                        -0x1.9d881e0a7e630p+0, -0x1.3e72d02f35796p+2,
+                                        -0x1.0bbc6a4412d00p+4, -0x1.45730267ed53bp+3,
+                                        -0x1.4503cb8f48319p+4, -0x1.9277179560000p-15,
+                                        -0x1.5d8304051c2c8p+3, -0x1.3a79087dd74ecp+4,
+                                        -0x1.9c76cd2587306p+3, -0x1.505c10aaadd3ep+3,
+                                        -0x1.f36d52f90cf92p+3, -0x1.55d250c487f1ep+4,
+                                        -0x1.e4d5217f40000p-15, -0x1.593d34fc14adep+3,
+                                        -0x1.fc5722ecef988p+3, -0x1.4d33cd403cdc8p+3,
+                                        -0x1.820d3c91d94d6p+3, -0x1.b3ab6aa8f2628p+3,
+                                        -0x1.e392698600000p-17, -0x1.50aabd8ab9416p+4,
+                                        -0x1.67b4d8e45d866p+3, -0x1.4c4c039275cfep+4,
+                                        -0x1.b253ca0dbad5bp+3, -0x1.2db48cd5f7798p+4,
+                                        -0x1.46cecc58ebd9cp+4, -0x1.28843d93f54a3p+4,
+                                        -0x1.d227435580000p-16, -0x1.593cf60bb4b8bp+3,
+                                        -0x1.337c27ab74660p+4, -0x1.b434962f931c2p+3,
+                                        -0x1.820cfda179580p+3, -0x1.f1f01114f7222p+3,
+                                        -0x1.30a95ea8f0114p+4, -0x1.5a7fe4ced315bp+3,
+                                        -0x1.01f1bece85205p+3, -0x1.0b688b05cfed2p+4,
+                                        -0x1.fa18aa0927eb6p+2, -0x1.d163135889000p-4,
+                                        -0x1.1e6e4566865f4p+1, -0x1.3265c267f4753p+3,
+                                        -0x1.6107335240fd7p+3, -0x1.c1bf5fa869408p+1,
+                                        -0x1.d72f41e15a556p+2, -0x1.2a493c51a8980p-5,
+                                        -0x1.318c3ac59a0cfp+3, -0x1.50dca34077a8cp+2,
+                                        -0x1.94395df6e4513p+3, -0x1.acac8be2369f7p+3,
+                                        -0x1.8f749cc3ae94cp+1, -0x1.11b60cdcb0095p+3,
+                                        -0x1.912a7982c9d00p-5, -0x1.36e1e96adba2bp+3,
+                                        -0x1.6b9d89a799836p+2, -0x1.ad1ff19fd0000p-12,
+                                        -0x1.5aeac34fab5b0p+3, -0x1.016f260a01ce6p+3,
+                                        -0x1.18b5c6d7139b6p+4, -0x1.4062ef2a6cd26p+3,
+                                        -0x1.548b0087071a6p+3, -0x1.0bcac3e5e5494p+4,
+                                        -0x1.e392698600000p-17, -0x1.50aabd8ab9416p+4,
+                                        -0x1.67b4d8e45d866p+3, -0x1.4c4c039275cfep+4,
+                                        -0x1.b253ca0dbad5bp+3, -0x1.2db48cd5f7798p+4,
+                                        -0x1.46cecc58ebd9cp+4, -0x1.228db4dd40000p-15,
+                                        -0x1.283cbae97d781p+4, -0x1.59639c9ed4a18p+3,
+                                        -0x1.45f7dcfe38e0ap+4, -0x1.66254bbcd20c2p+3,
+                                        -0x1.e6ff7b8a79440p+3, -0x1.098608bb778fep+4,
+                                        -0x1.65eba905efea4p+4, -0x1.4af7d6795421ep+3,
+                                        -0x1.52e8f38569502p+3, -0x1.4172ad94c75c4p+4,
+                                        -0x1.482df5b6feffcp+3, -0x1.369411b298c00p-8,
+                                        -0x1.57f079f45cc99p+2, -0x1.35eadf1300000p-17,
+                                        -0x1.5377478541c12p+4, -0x1.76829de208f39p+3,
+                                        -0x1.54fac0ee07622p+4, -0x1.bb4bfb06ed1d3p+3,
+                                        -0x1.2e9ea6599d4a0p+4, -0x1.57e86a4c95deep+4,
+                                        -0x1.c1365db200000p-16, -0x1.2048e23c6fb0cp+4,
+                                        -0x1.636f0f3178ab1p+3, -0x1.4623bc71dbb68p+4,
+                                        -0x1.6ee254620894bp+3, -0x1.b455b924a7c57p+3,
+                                        -0x1.07c3d09231d8cp+4, -0x1.50ab66687f0a3p+4,
+                                        -0x1.268b26f790000p-13, -0x1.36160d5c993f8p+3,
+                                        -0x1.e053f93f5ad0cp+3, -0x1.3130a392a814ep+3,
+                                        -0x1.a894dbe133334p+3, -0x1.8aaeaf04fdce8p+3,
+                                        -0x1.26c8162882257p+4, -0x1.0655614b44b1ap+4,
+                                        -0x1.e3d8237488e80p+2, -0x1.6ade4b9ebc000p-11,
+                                        -0x1.1814c400da3c6p+3, -0x1.14158dbf62471p+4,
+                                        -0x1.685e1e6a95886p+3, -0x1.617a1330b0000p-14,
+                                        -0x1.342b8dfdc6974p+4, -0x1.32fc5d6b022b5p+3,
+                                        -0x1.36c99fab77514p+4, -0x1.61977790ec1b1p+3,
+                                        -0x1.f0b9a342609ffp+3, -0x1.2b0e2891955dep+4,
+                                        -0x1.0fb0f25470000p-13, -0x1.315f2e0ff6220p+4,
+                                        -0x1.242eec86c6d31p+3, -0x1.2e1b0c5c9dc98p+4,
+                                        -0x1.589f9ab129e87p+3, -0x1.eee5c4548513dp+3,
+                                        -0x1.19f4b4aaa3632p+4, -0x1.42a94391cbdecp+4,
+                                        -0x1.6fc26800e0000p-14, -0x1.3126d14a95d3bp+3,
+                                        -0x1.2695133ccb9a0p+4, -0x1.7d142c6160a3dp+3,
+                                        -0x1.7aa836d55c9bdp+3, -0x1.add6155064dd9p+3,
+                                        -0x1.2fa34fd3194a5p+4, -0x1.1457dbfcd40a1p+4,
+                                        -0x1.d5926450123d7p+2, -0x1.b27636730e000p-11,
+                                        -0x1.1815e260858dap+3, -0x1.355b816daf46ap+4,
+                                        -0x1.5b65aad3e10d8p+3, -0x1.69bbe514ec83ap+4,
+                                        -0x1.f6535cb10b3e3p+3, -0x1.872a7f1f2c127p+3,
+                                        -0x1.83c264c482b52p+4, -0x1.7dbdeb3e2f42fp+3,
+                                        -0x1.138fb54a10000p-13, -0x1.20f7da5401f9dp+3,
+                                        -0x1.3c684d16cdd0dp+4, -0x1.ac4150e43e6c0p+3,
+                                        -0x1.8c1bcb92e91f8p+3, -0x1.6b9aa1cf0c9b4p+4,
+                                        -0x1.7b8b39c005a98p+3, -0x1.c94db0f138000p-12,
+                                        -0x1.f12117e2ada2ap+2, -0x1.05a95a92c32a8p+4,
+                                        -0x1.b11e5427ac000p-10, -0x1.a168be9f3fda0p+2,
+                                        -0x1.d19aa417969eep+3, -0x1.22774e6ae3e30p+3,
+                                        -0x1.6ea8ed35c5a3ep+3, -0x1.39fe2c6bc659cp+3,
+                                        -0x1.4e4ec4010de63p+4, -0x1.260c8e7d8080ep+3,
+                                        -0x1.0ad5d6943ba90p+3, -0x1.20fb1e1523dc0p+4,
+                                        -0x1.073ed6b7b7ff4p+3, -0x1.c27c7fde00480p-5,
+                                        -0x1.783e30121e5fap+1, -0x1.47d05ea66a423p+4,
+                                        -0x1.aff20180a0000p-15, -0x1.544e5a5b3c398p+3,
+                                        -0x1.3496d8cc2b79ap+4, -0x1.9917b78020630p+3,
+                                        -0x1.5420f8f72dad2p+3, -0x1.d6d332658468ep+3,
+                                        -0x1.020bb21b50000p-15, -0x1.55d20fb6946c2p+4,
+                                        -0x1.4edba846b9d5dp+3, -0x1.43716a3c974aep+4,
+                                        -0x1.a09e9761fdcbap+3, -0x1.461f57fe904b6p+4,
+                                        -0x1.37776a07dd6ebp+4, -0x1.020bb21b50000p-15,
+                                        -0x1.55d20fb6946c2p+4, -0x1.4edba846b9d5dp+3,
+                                        -0x1.43716a3c974aep+4, -0x1.a09e9761fdcbap+3,
+                                        -0x1.461f57fe904b6p+4, -0x1.37776a07dd6ebp+4,
+                                        -0x1.82be18474bfc3p+4, -0x1.d6c5c0170db92p+3,
+                                        -0x1.1be4192898582p+3, -0x1.545c9bbf1a1a4p+3,
+                                        -0x1.c6fc56dd98263p+2, -0x1.727d72c67feb1p+2,
+                                        -0x1.098b0fb0a6c00p-8, -0x1.020bb21b50000p-15,
+                                        -0x1.55d20fb6946c2p+4, -0x1.4edba846b9d5dp+3,
+                                        -0x1.43716a3c974aep+4, -0x1.a09e9761fdcbap+3,
+                                        -0x1.461f57fe904b6p+4, -0x1.37776a07dd6ebp+4,
+                                        -0x1.e5f0266c00000p-14, -0x1.47d07d6f6e140p+4,
+                                        -0x1.37c751207d9a2p+3, -0x1.fe091406b28afp+3,
+                                        -0x1.38b77b5b05953p+3, -0x1.4f13e0e85bc36p+4,
+                                        -0x1.17e1ed460a138p+4, -0x1.1d50076778000p-12,
+                                        -0x1.3687048e7c92cp+4, -0x1.0b56c48e79ae9p+3,
+                                        -0x1.2540f7596a8a8p+4, -0x1.46eb70aac36a7p+3,
+                                        -0x1.0fde31a586a1ep+4, -0x1.0a9dd6ac403e0p+4,
+                                        -0x1.020bb21b50000p-15, -0x1.55d20fb6946c2p+4,
+                                        -0x1.4edba846b9d5dp+3, -0x1.43716a3c974aep+4,
+                                        -0x1.a09e9761fdcbap+3, -0x1.461f57fe904b6p+4,
+                                        -0x1.37776a07dd6ebp+4, -0x1.3c684d16cdd0dp+4,
+                                        -0x1.ac4150e43e6c0p+3, -0x1.8c1bcb92e91f8p+3,
+                                        -0x1.6b9aa1cf0c9b4p+4, -0x1.7b8b39c005a98p+3,
+                                        -0x1.c94db0f138000p-12, -0x1.f12117e2ada2ap+2,
+                                        -0x1.e27f8ff8f4e5bp+2, -0x1.e5b7924298171p+2,
+                                        -0x1.52d880b47ec74p+0, -0x1.14cb916c3009dp+2,
+                                        -0x1.533b8b82b56d0p-2, -0x1.6b1d34d117e1ep+3,
+                                        -0x1.9e604b61c16f3p+2, -0x1.55d879a97c314p+4,
+                                        -0x1.bb929348c01ddp+3, -0x1.059fb9c25b317p+3,
+                                        -0x1.36f43e66f64d1p+3, -0x1.c6d01e0f124cap+2,
+                                        -0x1.12476ce18a06bp+3, -0x1.629f566502000p-10,
+                                        -0x1.1d50076778000p-12, -0x1.3687048e7c92cp+4,
+                                        -0x1.0b56c48e79ae9p+3, -0x1.2540f7596a8a8p+4,
+                                        -0x1.46eb70aac36a7p+3, -0x1.0fde31a586a1ep+4,
+                                        -0x1.0a9dd6ac403e0p+4, -0x1.e392698600000p-17,
+                                        -0x1.50aabd8ab9416p+4, -0x1.67b4d8e45d866p+3,
+                                        -0x1.4c4c039275cfep+4, -0x1.b253ca0dbad5bp+3,
+                                        -0x1.2db48cd5f7798p+4, -0x1.46cecc58ebd9cp+4,
+                                        -0x1.d6ff5bc11a500p+3, -0x1.def6cb65f4000p-12,
+                                        -0x1.f1826d4fffec9p+2, -0x1.eb5f7f8c295b0p+3,
+                                        -0x1.598e6ad0577f6p+3, -0x1.7604669923844p+3,
+                                        -0x1.7e0edac799c28p+3, -0x1.4503cb8f48319p+4,
+                                        -0x1.9277179560000p-15, -0x1.5d8304051c2c8p+3,
+                                        -0x1.3a79087dd74ecp+4, -0x1.9c76cd2587306p+3,
+                                        -0x1.505c10aaadd3ep+3, -0x1.f36d52f90cf92p+3,
+                                        -0x1.e8bed1ae512aap+3, -0x1.bbdca955c3000p-10,
+                                        -0x1.b524a024d48e3p+2, -0x1.628f2d9c3a836p+3,
+                                        -0x1.e3617a97d8f83p+2, -0x1.ca81afec36554p+3,
+                                        -0x1.31f3bdd020730p+3, -0x1.47d05ea66a423p+4,
+                                        -0x1.aff20180a0000p-15, -0x1.544e5a5b3c398p+3,
+                                        -0x1.3496d8cc2b79ap+4, -0x1.9917b78020630p+3,
+                                        -0x1.5420f8f72dad2p+3, -0x1.d6d332658468ep+3,
+                                        -0x1.1170e7cccc6edp+4, -0x1.15717c2d302c0p+4,
+                                        -0x1.e3d67fe1a3ae9p+2, -0x1.366beef78e000p-11,
+                                        -0x1.3566332848800p+3, -0x1.4d6b3ccefd38cp+4,
+                                        -0x1.78b5fb9ba3ffep+3, -0x1.2fa34fd3194a5p+4,
+                                        -0x1.1457dbfcd40a1p+4, -0x1.d5926450123d7p+2,
+                                        -0x1.b27636730e000p-11, -0x1.1815e260858dap+3,
+                                        -0x1.355b816daf46ap+4, -0x1.5b65aad3e10d8p+3,
+                                        -0x1.6ac924cb0b50ep+3, -0x1.2faff0f76761ap+3,
+                                        -0x1.a76065b7ff200p-6, -0x1.742ceee22206cp+2,
+                                        -0x1.ee50211fcc848p+1, -0x1.33b57c5a9b8b8p+3,
+                                        -0x1.a729f85e20fd4p+2, -0x1.8bfea07aedf00p-5,
+                                        -0x1.0d03edb5457bdp+3, -0x1.e00ee269918e0p+1,
+                                        -0x1.3e457b8099547p+3, -0x1.e3cf8b53b179cp+1,
+                                        -0x1.51c4d5753637bp+3, -0x1.df885e7045f12p+2,
+                                        -0x1.020bb21b50000p-15, -0x1.55d20fb6946c2p+4,
+                                        -0x1.4edba846b9d5dp+3, -0x1.43716a3c974aep+4,
+                                        -0x1.a09e9761fdcbap+3, -0x1.461f57fe904b6p+4,
+                                        -0x1.37776a07dd6ebp+4, -0x1.35eadf1300000p-17,
+                                        -0x1.5377478541c12p+4, -0x1.76829de208f39p+3,
+                                        -0x1.54fac0ee07622p+4, -0x1.bb4bfb06ed1d3p+3,
+                                        -0x1.2e9ea6599d4a0p+4, -0x1.57e86a4c95deep+4,
+                                        -0x1.2ae67c0bb3ee0p-2, -0x1.c2a263ab96353p+3,
+                                        -0x1.8650239274e64p+1, -0x1.9d881e0a7e630p+0,
+                                        -0x1.3e72d02f35796p+2, -0x1.0bbc6a4412d00p+4,
+                                        -0x1.45730267ed53bp+3, -0x1.020bb21b50000p-15,
+                                        -0x1.55d20fb6946c2p+4, -0x1.4edba846b9d5dp+3,
+                                        -0x1.43716a3c974aep+4, -0x1.a09e9761fdcbap+3,
+                                        -0x1.461f57fe904b6p+4, -0x1.37776a07dd6ebp+4,
+                                        -0x1.499f898800000p-16, -0x1.589e9376db948p+4,
+                                        -0x1.5da960cfe2945p+3, -0x1.4c20215de785cp+4,
+                                        -0x1.a996bbe6ad648p+3, -0x1.47096b47f4c49p+4,
+                                        -0x1.489101c1461c9p+4, -0x1.020bb21b50000p-15,
+                                        -0x1.55d20fb6946c2p+4, -0x1.4edba846b9d5dp+3,
+                                        -0x1.43716a3c974aep+4, -0x1.a09e9761fdcbap+3,
+                                        -0x1.461f57fe904b6p+4, -0x1.37776a07dd6ebp+4,
+                                        -0x1.35eadf1300000p-17, -0x1.5377478541c12p+4,
+                                        -0x1.76829de208f39p+3, -0x1.54fac0ee07622p+4,
+                                        -0x1.bb4bfb06ed1d3p+3, -0x1.2e9ea6599d4a0p+4,
+                                        -0x1.57e86a4c95deep+4, -0x1.ccb811a433840p+3,
+                                        -0x1.5ebbd40cde000p-10, -0x1.ab4133475f168p+2,
+                                        -0x1.cf62e079bf96ap+3, -0x1.3d91cbbdedbb2p+3,
+                                        -0x1.9c929083a86dcp+3, -0x1.5518a9bed031ep+3,
+                                        -0x1.9aead862c30fcp+3, -0x1.1d46db9230728p+3,
+                                        -0x1.6aa8027f86550p+0, -0x1.980d492797140p+3,
+                                        -0x1.447f88c11d8d0p+2, -0x1.e6400ae3c7560p+1,
+                                        -0x1.442834cfa9240p-2, -0x1.26c8162882257p+4,
+                                        -0x1.0655614b44b1ap+4, -0x1.e3d8237488e80p+2,
+                                        -0x1.6ade4b9ebc000p-11, -0x1.1814c400da3c6p+3,
+                                        -0x1.14158dbf62471p+4, -0x1.685e1e6a95886p+3,
+                                        -0x1.5974e38baf000p-9, -0x1.4d5b34940d5e8p+4,
+                                        -0x1.d2f5934c99980p+2, -0x1.e3a3caa22977cp+2,
+                                        -0x1.a38c73c3055f0p+2, -0x1.e663bb7678a62p+3,
+                                        -0x1.73e89e2f1628cp+3, -0x1.cc3c9cd9d0000p-13,
+                                        -0x1.112f5b7f1fb5dp+4, -0x1.2702fa298f23ep+3,
+                                        -0x1.3c53a7cab6e00p+3, -0x1.32763f5a1f0dap+3,
+                                        -0x1.3b9a93ed676b4p+4, -0x1.12b5b4443740fp+4,
+                                        -0x1.6f3cb3bcbca76p+3, -0x1.c405724faa508p+3,
+                                        -0x1.1e30c3173ae80p-1, -0x1.ebbe841a72240p-1,
+                                        -0x1.a0b4958f0d248p+1, -0x1.bfbd1346acbd6p+3,
+                                        -0x1.3e76e9beb9a48p+2, -0x1.9eecc149dc3acp+4,
+                                        -0x1.12a8aa8d94380p+4, -0x1.cbb63dcb349c5p+2,
+                                        -0x1.28ee1bc3e31f2p+3, -0x1.cd96924044925p+2,
+                                        -0x1.07ca4e675aac8p+3, -0x1.e641e56059000p-10,
+                                        -0x1.50ab66687f0a3p+4, -0x1.268b26f790000p-13,
+                                        -0x1.36160d5c993f8p+3, -0x1.e053f93f5ad0cp+3,
+                                        -0x1.3130a392a814ep+3, -0x1.a894dbe133334p+3,
+                                        -0x1.8aaeaf04fdce8p+3, -0x1.50ab66687f0a3p+4,
+                                        -0x1.268b26f790000p-13, -0x1.36160d5c993f8p+3,
+                                        -0x1.e053f93f5ad0cp+3, -0x1.3130a392a814ep+3,
+                                        -0x1.a894dbe133334p+3, -0x1.8aaeaf04fdce8p+3,
+                                        -0x1.fa5eb2b2e1f06p+2, -0x1.b088d1098e854p+2,
+                                        -0x1.a03109602d800p-5, -0x1.1063b744c74f8p+2,
+                                        -0x1.bd9bdca05e0c0p+1, -0x1.22999dd2af78cp+3,
+                                        -0x1.74dcb231aa28ap+2, -0x1.060967d44aefep+4,
+                                        -0x1.319c7d237d46ap+3, -0x1.5963a24a75bacp+2,
+                                        -0x1.997a8604eb1c8p+3, -0x1.a851dab27c4d4p+2,
+                                        -0x1.087843307a790p+0, -0x1.cbef5679568e0p-2,
+                                        -0x1.26c8162882257p+4, -0x1.0655614b44b1ap+4,
+                                        -0x1.e3d8237488e80p+2, -0x1.6ade4b9ebc000p-11,
+                                        -0x1.1814c400da3c6p+3, -0x1.14158dbf62471p+4,
+                                        -0x1.685e1e6a95886p+3, -0x1.47d05ea66a423p+4,
+                                        -0x1.aff20180a0000p-15, -0x1.544e5a5b3c398p+3,
+                                        -0x1.3496d8cc2b79ap+4, -0x1.9917b78020630p+3,
+                                        -0x1.5420f8f72dad2p+3, -0x1.d6d332658468ep+3,
+                                        -0x1.54c19b9f20000p-13, -0x1.d4f560e0e2602p+3,
+                                        -0x1.1afa808ed5b00p+3, -0x1.17ecebe5f834ep+4,
+                                        -0x1.5fc3ddb3b9d9ap+3, -0x1.c289836739eaap+3,
+                                        -0x1.0eddb5b37aeb7p+4, -0x1.7c38dd1259ce0p+4,
+                                        -0x1.c9bb49ad295cbp+3, -0x1.0ed9a2beb3fbbp+3,
+                                        -0x1.4752255535bddp+3, -0x1.ace76a09cf6d6p+2,
+                                        -0x1.e507d9c81f4a8p+2, -0x1.04cee71849000p-9,
+                                        -0x1.2f546039ca803p+4, -0x1.283dd31ab1206p+4,
+                                        -0x1.7e97c9055ee63p+2, -0x1.69ae6cb038800p-9,
+                                        -0x1.0fc069b085e7ep+3, -0x1.3d0fbec724271p+4,
+                                        -0x1.6009c41a4133ep+3, -0x1.36862e220d634p+4,
+                                        -0x1.117694f440000p-15, -0x1.5e2bcd8c81ffdp+3,
+                                        -0x1.fa21bd8b7643fp+3, -0x1.6850a8cfa4685p+3,
+                                        -0x1.aff93e1c19cafp+3, -0x1.cec8463859ee7p+3,
+                                        -0x1.30a95ea8f0114p+4, -0x1.5a7fe4ced315bp+3,
+                                        -0x1.01f1bece85205p+3, -0x1.0b688b05cfed2p+4,
+                                        -0x1.fa18aa0927eb6p+2, -0x1.d163135889000p-4,
+                                        -0x1.1e6e4566865f4p+1, -0x1.2075f919ab8b9p+3,
+                                        -0x1.44c8e7f607acbp+3, -0x1.dd65860cec15cp+1,
+                                        -0x1.d6ba592fce732p+2, -0x1.dfa9c7176ee00p-6,
+                                        -0x1.dd8dfadfcadc0p+2, -0x1.6a5ade7bab5e8p+2,
+                                        -0x1.434d2895cccf2p+2, -0x1.8bdf734c6e0b8p+0,
+                                        -0x1.5c40b2d966040p-2, -0x1.058b130943ec6p+3,
+                                        -0x1.84b07b246b2b0p+1, -0x1.3ca6f10dd1f04p+2,
+                                        -0x1.138789863856cp+2, -0x1.6c995d7b6cbc6p+2,
+                                        -0x1.a7d90dcbf6acep+2, -0x1.9f401ccbabc80p-3,
+                                        -0x1.b09a44bded546p+2, -0x1.bc748ccb83e38p+0,
+                                        -0x1.1e41bc33e38c9p+3, -0x1.a6d170d5d4112p+2,
+                                        -0x1.1170e7cccc6edp+4, -0x1.15717c2d302c0p+4,
+                                        -0x1.e3d67fe1a3ae9p+2, -0x1.366beef78e000p-11,
+                                        -0x1.3566332848800p+3, -0x1.4d6b3ccefd38cp+4,
+                                        -0x1.78b5fb9ba3ffep+3, -0x1.ad1ff19fd0000p-12,
+                                        -0x1.5aeac34fab5b0p+3, -0x1.016f260a01ce6p+3,
+                                        -0x1.18b5c6d7139b6p+4, -0x1.4062ef2a6cd26p+3,
+                                        -0x1.548b0087071a6p+3, -0x1.0bcac3e5e5494p+4,
+                                        -0x1.0fb0f25470000p-13, -0x1.315f2e0ff6220p+4,
+                                        -0x1.242eec86c6d31p+3, -0x1.2e1b0c5c9dc98p+4,
+                                        -0x1.589f9ab129e87p+3, -0x1.eee5c4548513dp+3,
+                                        -0x1.19f4b4aaa3632p+4, -0x1.235d25d6a2658p+4,
+                                        -0x1.19b06610f0000p-14, -0x1.361573a9a5506p+3,
+                                        -0x1.257a657360051p+4, -0x1.983111bf6a5a6p+3,
+                                        -0x1.a894422e3f442p+3, -0x1.c8f2faae6e944p+3,
+                                        -0x1.38546b2400000p-16, -0x1.09c621cb93102p+4,
+                                        -0x1.5e8030ad29e4cp+3, -0x1.361dc4fc2efc0p+4,
+                                        -0x1.b977d0d108485p+3, -0x1.17864e3fb0a5ap+4,
+                                        -0x1.3bb7af422222ep+4, -0x1.6aa6e407fb362p+4,
+                                        -0x1.f2903bc79efcap+3, -0x1.7a32ad2d25634p+3,
+                                        -0x1.7bfea0eec381dp+4, -0x1.769bad50a1b94p+3,
+                                        -0x1.69ca073374000p-12, -0x1.009a917852ad4p+3,
+                                        -0x1.020bb21b50000p-15, -0x1.55d20fb6946c2p+4,
+                                        -0x1.4edba846b9d5dp+3, -0x1.43716a3c974aep+4,
+                                        -0x1.a09e9761fdcbap+3, -0x1.461f57fe904b6p+4,
+                                        -0x1.37776a07dd6ebp+4, -0x1.060967d44aefep+4,
+                                        -0x1.319c7d237d46ap+3, -0x1.5963a24a75bacp+2,
+                                        -0x1.997a8604eb1c8p+3, -0x1.a851dab27c4d4p+2,
+                                        -0x1.087843307a790p+0, -0x1.cbef5679568e0p-2,
+                                        -0x1.47d05ea66a423p+4, -0x1.aff20180a0000p-15,
+                                        -0x1.544e5a5b3c398p+3, -0x1.3496d8cc2b79ap+4,
+                                        -0x1.9917b78020630p+3, -0x1.5420f8f72dad2p+3,
+                                        -0x1.d6d332658468ep+3]
+zoo_categorical_one_predicted: [101]u8 = [0, 0, 3, 0, 0, 0, 0, 3, 3, 0, 0, 1, 3, 6, 6, 6, 1, 0, 3,
+                                          0, 1, 1, 0, 1, 5, 4, 4, 0, 0, 0, 5, 0, 0, 1, 3, 0, 0, 1,
+                                          3, 5, 5, 1, 5, 1, 0, 0, 6, 0, 0, 0, 0, 5, 4, 6, 0, 0, 1,
+                                          1, 1, 1, 3, 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 6, 3, 0, 0,
+                                          2, 6, 1, 1, 2, 6, 3, 1, 0, 6, 3, 1, 5, 4, 2, 2, 3, 0, 0,
+                                          1, 0, 5, 0, 6, 1]
+--  CategoricalNB(alpha=0.5) on zoo: feature_log_prob_ feature by
+--  feature, then the priors.
+zoo_categorical_half: [280]f64 = [-0x1.6922f17f6050fp+1, -0x1.f6bc0235a30c0p-5,
+                                  -0x1.8ad074fc86f80p-6, -0x1.de6bf542e3d2dp+1,
+                                  -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                  -0x1.29ec7a4b164c0p-5, -0x1.aa85ad6964a23p+1,
+                                  -0x1.af8e8210a4150p-4, -0x1.26bb1bbb55515p+1,
+                                  -0x1.62e42fefa39f0p-1, -0x1.62e42fefa39f0p-1,
+                                  -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                  -0x1.886f92702a600p-7, -0x1.1b92809f665d4p+2,
+                                  -0x1.de6bf542e3d2dp+1, -0x1.8ad074fc86f80p-6,
+                                  -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                  -0x1.29ec7a4b164c0p-5, -0x1.aa85ad6964a23p+1,
+                                  -0x1.af8e8210a4150p-4, -0x1.26bb1bbb55515p+1,
+                                  -0x1.d43de1c448340p-5, -0x1.71f7b3a6b9187p+1,
+                                  -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                  -0x1.29ec7a4b16500p-5, -0x1.aa85ad6964a24p+1,
+                                  -0x1.de6bf542e3d2dp+1, -0x1.8ad074fc86f80p-6,
+                                  -0x1.62e42fefa39efp+0, -0x1.269621134db90p-2,
+                                  -0x1.aa85ad6964a23p+1, -0x1.29ec7a4b164c0p-5,
+                                  -0x1.26bb1bbb55515p+1, -0x1.af8e8210a4150p-4,
+                                  -0x1.71f7b3a6b9187p+1, -0x1.d43de1c448340p-5,
+                                  -0x1.fe0fe73ce8885p+0, -0x1.2c3e7139129b0p-3,
+                                  -0x1.1b92809f665d4p+2, -0x1.886f92702a600p-7,
+                                  -0x1.8ad074fc86f80p-6, -0x1.de6bf542e3d2dp+1,
+                                  -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                  -0x1.29ec7a4b164c0p-5, -0x1.aa85ad6964a23p+1,
+                                  -0x1.af8e8210a4150p-4, -0x1.26bb1bbb55515p+1,
+                                  -0x1.d43de1c448340p-5, -0x1.71f7b3a6b9187p+1,
+                                  -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                  -0x1.f6bc0235a30c0p-5, -0x1.6922f17f6050fp+1,
+                                  -0x1.8a5a9b3027444p+0, -0x1.ede65f58845c0p-3,
+                                  -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                  -0x1.29ec7a4b164c0p-5, -0x1.aa85ad6964a23p+1,
+                                  -0x1.af8e8210a4150p-4, -0x1.26bb1bbb55515p+1,
+                                  -0x1.47eb47ce995dap+0, -0x1.4d3b879d029b0p-2,
+                                  -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                  -0x1.58582ba31e170p-3, -0x1.dda97d1767eb0p+0,
+                                  -0x1.7b4344301f870p-2, -0x1.2c37651f961b8p+0,
+                                  -0x1.269621134db90p-2, -0x1.62e42fefa39efp+0,
+                                  -0x1.aa85ad6964a23p+1, -0x1.29ec7a4b164c0p-5,
+                                  -0x1.26bb1bbb55515p+1, -0x1.af8e8210a4150p-4,
+                                  -0x1.d43de1c448340p-5, -0x1.71f7b3a6b9187p+1,
+                                  -0x1.c9a27f2430af4p-1, -0x1.0d5c13030e5dcp-1,
+                                  -0x1.88d5aad92f74cp-1, -0x1.3f91275240814p-1,
+                                  -0x1.34505597224f4p-1, -0x1.9622538a62800p-1,
+                                  -0x1.62e42fefa39efp+0, -0x1.269621134db90p-2,
+                                  -0x1.228e0b7d28e30p+0, -0x1.8d126848cb7b0p-2,
+                                  -0x1.34378fcbda720p+0, -0x1.6d3c324e13f4cp-2,
+                                  -0x1.7565011e49680p-3, -0x1.cab0bfa2a2003p+0,
+                                  -0x1.7b4a6f68dfe5cp+0, -0x1.08045aa1a3270p-2,
+                                  -0x1.aa85ad6964a24p+1, -0x1.29ec7a4b16500p-5,
+                                  -0x1.8ad074fc86f80p-6, -0x1.de6bf542e3d2dp+1,
+                                  -0x1.62e42fefa39efp+0, -0x1.269621134db90p-2,
+                                  -0x1.aa85ad6964a23p+1, -0x1.29ec7a4b164c0p-5,
+                                  -0x1.26bb1bbb55515p+1, -0x1.af8e8210a4150p-4,
+                                  -0x1.d43de1c448340p-5, -0x1.71f7b3a6b9187p+1,
+                                  -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                  -0x1.1b92809f665d4p+2, -0x1.886f92702a600p-7,
+                                  -0x1.de6bf542e3d2dp+1, -0x1.8ad074fc86f80p-6,
+                                  -0x1.3e116bcd39e7dp+1, -0x1.64660aa8ce620p-4,
+                                  -0x1.aa85ad6964a23p+1, -0x1.29ec7a4b164c0p-5,
+                                  -0x1.26bb1bbb55515p+1, -0x1.af8e8210a4150p-4,
+                                  -0x1.d43de1c448340p-5, -0x1.71f7b3a6b9187p+1,
+                                  -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                  -0x1.1b92809f665d4p+2, -0x1.886f92702a600p-7,
+                                  -0x1.de6bf542e3d2dp+1, -0x1.8ad074fc86f80p-6,
+                                  -0x1.62e42fefa39efp+0, -0x1.269621134db90p-2,
+                                  -0x1.29ec7a4b164c0p-5, -0x1.aa85ad6964a23p+1,
+                                  -0x1.26bb1bbb55515p+1, -0x1.af8e8210a4150p-4,
+                                  -0x1.71f7b3a6b9187p+1, -0x1.d43de1c448340p-5,
+                                  -0x1.882f1ef83ed48p-2, -0x1.2527640493138p+0,
+                                  -0x1.886f92702a600p-7, -0x1.1b92809f665d4p+2,
+                                  -0x1.8ad074fc86f80p-6, -0x1.de6bf542e3d2dp+1,
+                                  -0x1.13f7596e9c544p-1, -0x1.c03d703735f8cp-1,
+                                  -0x1.d031bd5179de0p-4, -0x1.1de65993fc89ep+1,
+                                  -0x1.6d3c324e13f4cp-2, -0x1.34378fcbda720p+0,
+                                  -0x1.4d3b879d029b0p-2, -0x1.47eb47ce995dap+0,
+                                  -0x1.08045aa1a3270p-2, -0x1.7b4a6f68dfe5cp+0,
+                                  -0x1.d031bd5179e00p-4, -0x1.1de65993fc89ep+1,
+                                  -0x1.8ad074fc86f80p-6, -0x1.de6bf542e3d2dp+1,
+                                  -0x1.64660aa8ce620p-4, -0x1.3e116bcd39e7dp+1,
+                                  -0x1.aa85ad6964a23p+1, -0x1.29ec7a4b164c0p-5,
+                                  -0x1.af8e8210a4150p-4, -0x1.26bb1bbb55515p+1,
+                                  -0x1.d43de1c448340p-5, -0x1.71f7b3a6b9187p+1,
+                                  -0x1.7d178b385c5c0p-5, -0x1.8ba74773dc5c8p+1,
+                                  -0x1.485042b318c51p+1, -0x1.20b1ec1255cbep+2,
+                                  -0x1.cd84e91fae2bcp+0, -0x1.20b1ec1255cbep+2,
+                                  -0x1.788cd84244a38p-2, -0x1.20b1ec1255cbep+2,
+                                  -0x1.20b1ec1255cbep+2, -0x1.20b1ec1255cbep+2,
+                                  -0x1.20b1ec1255cbep+2, -0x1.f2272ae325a58p+1,
+                                  -0x1.f2272ae325a58p+1, -0x1.6d0d68a3ae0a0p-3,
+                                  -0x1.f2272ae325a58p+1, -0x1.f2272ae325a58p+1,
+                                  -0x1.f2272ae325a58p+1, -0x1.f2272ae325a58p+1,
+                                  -0x1.f2272ae325a58p+1, -0x1.f2272ae325a58p+1,
+                                  -0x1.ff3f2bbae1804p-1, -0x1.78e360604b32dp+1,
+                                  -0x1.78e360604b32dp+1, -0x1.78e360604b32dp+1,
+                                  -0x1.55c2a141bd926p+0, -0x1.78e360604b32dp+1,
+                                  -0x1.78e360604b32dp+1, -0x1.78e360604b32dp+1,
+                                  -0x1.78e360604b32dp+1, -0x1.09bd4d86379b0p-2,
+                                  -0x1.c715a530ff3c6p+1, -0x1.c715a530ff3c6p+1,
+                                  -0x1.c715a530ff3c6p+1, -0x1.c715a530ff3c6p+1,
+                                  -0x1.c715a530ff3c6p+1, -0x1.c715a530ff3c6p+1,
+                                  -0x1.c715a530ff3c6p+1, -0x1.c715a530ff3c6p+1,
+                                  -0x1.6aa6bc1fa7f7ap+1, -0x1.6aa6bc1fa7f7ap+1,
+                                  -0x1.6aa6bc1fa7f7ap+1, -0x1.6aa6bc1fa7f7ap+1,
+                                  -0x1.45a051d35f1bcp-1, -0x1.6aa6bc1fa7f7ap+1,
+                                  -0x1.6aa6bc1fa7f7ap+1, -0x1.6aa6bc1fa7f7ap+1,
+                                  -0x1.6aa6bc1fa7f7ap+1, -0x1.9c041f7ed8d34p+1,
+                                  -0x1.9c041f7ed8d34p+1, -0x1.9c041f7ed8d34p+1,
+                                  -0x1.9c041f7ed8d34p+1, -0x1.9c041f7ed8d34p+1,
+                                  -0x1.9c041f7ed8d34p+1, -0x1.8aeb1af986dd0p-2,
+                                  -0x1.9c041f7ed8d34p+1, -0x1.9c041f7ed8d34p+1,
+                                  -0x1.2b89ca241f628p+0, -0x1.af038cbcdfe1fp+1,
+                                  -0x1.af038cbcdfe1fp+1, -0x1.af038cbcdfe1fp+1,
+                                  -0x1.226438e777c9ap+1, -0x1.226438e777c9ap+1,
+                                  -0x1.c202f9fae6f0ap+0, -0x1.af038cbcdfe1fp+1,
+                                  -0x1.c202f9fae6f0ap+0, -0x1.dda97d1767eb0p+0,
+                                  -0x1.58582ba31e170p-3, -0x1.de6bf542e3d2dp+1,
+                                  -0x1.8ad074fc86f80p-6, -0x1.3e116bcd39e7dp+1,
+                                  -0x1.64660aa8ce620p-4, -0x1.aa85ad6964a23p+1,
+                                  -0x1.29ec7a4b164c0p-5, -0x1.6d3c324e13f4cp-2,
+                                  -0x1.34378fcbda720p+0, -0x1.d43de1c448340p-5,
+                                  -0x1.71f7b3a6b9187p+1, -0x1.2c3e7139129b0p-3,
+                                  -0x1.fe0fe73ce8885p+0, -0x1.cf1a319ca94e0p-3,
+                                  -0x1.98fc8a3e4985ep+0, -0x1.7565011e49670p-3,
+                                  -0x1.cab0bfa2a2002p+0, -0x1.64660aa8ce620p-4,
+                                  -0x1.3e116bcd39e7dp+1, -0x1.d031bd5179de0p-4,
+                                  -0x1.1de65993fc89ep+1, -0x1.af8e8210a4150p-4,
+                                  -0x1.26bb1bbb55515p+1, -0x1.7565011e49680p-3,
+                                  -0x1.cab0bfa2a2003p+0, -0x1.7d178b385c5c0p-5,
+                                  -0x1.8ba74773dc5c8p+1, -0x1.7c8341bd030f8p+0,
+                                  -0x1.069576623c5f0p-2, -0x1.7b4344301f870p-2,
+                                  -0x1.2c37651f961b8p+0, -0x1.269621134db90p-2,
+                                  -0x1.62e42fefa39efp+0, -0x1.8d126848cb7b0p-2,
+                                  -0x1.228e0b7d28e30p+0, -0x1.af8e8210a4150p-4,
+                                  -0x1.26bb1bbb55515p+1, -0x1.d43de1c448340p-5,
+                                  -0x1.71f7b3a6b9187p+1, -0x1.2c3e7139129b0p-3,
+                                  -0x1.fe0fe73ce8885p+0, 0x1.9faee41e6a749p-2,
+                                  0x1.958b67ebb9077p-3, 0x1.958b67ebb9079p-5, 0x1.079a9d260511bp-3,
+                                  0x1.446f86562d9fbp-5, 0x1.446f86562d9f9p-4, 0x1.958b67ebb907ap-4]
+zoo_categorical_half_predicted: [101]u8 = [0, 0, 3, 0, 0, 0, 0, 3, 3, 0, 0, 1, 3, 6, 6, 6, 1, 0, 3,
+                                           0, 1, 1, 0, 1, 5, 4, 4, 0, 0, 0, 5, 0, 0, 1, 3, 0, 0, 1,
+                                           3, 5, 5, 1, 5, 1, 0, 0, 6, 0, 0, 0, 0, 5, 4, 6, 0, 0, 1,
+                                           1, 1, 1, 3, 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 6, 3, 0, 0,
+                                           2, 6, 1, 1, 2, 6, 3, 1, 0, 6, 3, 1, 5, 4, 2, 2, 3, 0, 0,
+                                           1, 0, 5, 0, 6, 1]
+
+--  The relative tolerances at f64 and f32.  TOLERANCES
+f64_bayes: f64 = 0x1.0p-40
+f32_bayes: f64 = 0x1.0p-13
+
+--  The worst error each group of checks met, for measuring the
+--  tolerances above: 0 Gaussian at f64, 1 at f32, 2 categorical at f64,
+--  3 at f32.
+mut worst: [4]f64 = zeroed
+
+mut work_wide: [2314]f64 = zeroed
+mut train_wide: [2314]f64 = zeroed
+mut means_wide: [39]f64 = zeroed
+mut variances_wide: [39]f64 = zeroed
+mut priors_wide: [7]f64 = zeroed
+mut posteriors_wide: [707]f64 = zeroed
+mut table_wide: [273]f64 = zeroed
+mut work_narrow: [2314]f32 = zeroed
+mut train_narrow: [2314]f32 = zeroed
+mut means_narrow: [39]f32 = zeroed
+mut variances_narrow: [39]f32 = zeroed
+mut priors_narrow: [7]f32 = zeroed
+mut posteriors_narrow: [707]f32 = zeroed
+mut table_narrow: [273]f32 = zeroed
+mut predicted: [178]usize = zeroed
+mut train_labels: [178]usize = zeroed
+mut fold_of: [178]usize = zeroed
+mut indices: [12]usize = zeroed
+mut categories: [16]usize = zeroed
+
+--  The storage one width's checks use.
+storage: type (item: type is math.floating) = struct
+    work: []mut item
+    train: []mut item
+    means: []mut item
+    variances: []mut item
+    priors: []mut item
+    posteriors: []mut item
+    table: []mut item
+end storage
+
+--  Whether `got` is within `tolerance` of `want` relative to `scale`,
+--  the error kept in `worst[group]`.
+near: (item: type is math.floating, got: item, want: f64, scale: f64, tolerance: f64,
+       group: usize) -> (yes: bool) =
+    error := math.abs(math.to_f64(got) - want) / scale
+    worst[group] = math.max(worst[group], error)
+    yes = error <= tolerance
+end near
+
+--  Whether `got` is within `tolerance` of `want` relative to `want`,
+--  exactly where `want` is 0.
+close: (item: type is math.floating, got: item, want: f64, tolerance: f64, group: usize)
+       -> (yes: bool) =
+    yes = if want == 0.0 then math.to_f64(got) == 0.0
+          else near(got, want, math.abs(want), tolerance, group) end if
+end close
+
+--  Whether the `rows` by `classes` log-posteriors in `s.posteriors` are
+--  within `tolerance` of `want` relative to the larger of 1 and each.
+posteriors_match: (item: type is math.floating, s: storage(item), want: []f64,
+                   tolerance: f64, group: usize) -> (yes: bool) =
+    yes = true
+    for i in 0..<lenof want do
+        yes = yes and near(s.posteriors[i], want[i], math.max(1.0, math.abs(want[i])),
+                           tolerance, group)
+    end for
+end posteriors_match
+
+--  Whether `predicted`'s first `lenof want` entries are `want`.
+labels_equal: (want: []u8) -> (yes: bool) =
+    yes = true
+    for i in 0..<lenof want do
+        yes = yes and predicted[i] == usize(want[i])
+    end for
+end labels_equal
+
+--  Copy `source` into `into` at the width.
+load: (item: type is math.floating, into: []mut item, source: []f64) -> none =
+    for i in 0..<lenof source do
+        into[i] = math.from_f64(item: item, x: source[i])
+    end for
+end load
+
+--  A Gaussian model of `classes` classes over `columns` features in `s`.
+gaussian_model: (item: type is math.floating, s: storage(item), classes: usize,
+                 columns: usize) -> (model: learn.gaussian_bayes(item) from s) =
+    model = (means: dense.rows_over(s.means[0..<classes * columns], classes, columns),
+             variances: dense.rows_over(s.variances[0..<classes * columns], classes, columns),
+             priors: s.priors[0..<classes])
+end gaussian_model
+
+--  Fit GaussianNB to `source`, `rows` by `columns` laid out by rows with
+--  `labels` of `classes` classes, and compare with `answers` (means,
+--  variances, priors, ε), `posteriors` and `want`.
+gaussian_matches: (item: type is math.floating, s: storage(item), source: []f64, rows: usize,
+                   columns: usize, labels: []usize, classes: usize, answers: []f64,
+                   posteriors: []f64, want: []u8, tolerance: f64, group: usize)
+                  -> (failed: u8) =
+    failed = 0
+    load(s.work, source[0..<rows * columns])
+    data := dense.rows_over(s.work[0..<rows * columns], rows, columns)
+    model := gaussian_model(s, classes, columns)
+    epsilon := learn.gaussian_bayes_fit(data, labels, model, math.from_f64(item: item, x: 1.0e-9))
+    size := classes * columns
+    for k in 0..<size do
+        if not (close(s.means[k], answers[k], tolerance, group)
+                and close(s.variances[k], answers[size + k], tolerance, group)) then
+            failed = 1
+            return
+        end if
+    end for
+    for c in 0..<classes do
+        if not close(s.priors[c], answers[2 * size + c], tolerance, group) then
+            failed = 1
+            return
+        end if
+    end for
+    if not close(epsilon, answers[2 * size + classes], tolerance, group) then
+        failed = 1
+        return
+    end if
+    into := dense.rows_over(s.posteriors[0..<rows * classes], rows, classes)
+    learn.gaussian_bayes_log_posteriors(model, data, into)
+    if not posteriors_match(s, posteriors, tolerance, group) then
+        failed = 2
+        return
+    end if
+    learn.gaussian_bayes_classify(model, data, predicted[0..<rows])
+    if not labels_equal(want) then
+        failed = 3
+    end if
+end gaussian_matches
+
+--  Wine's predictions under five stratified folds, each fold's samples
+--  predicted by a model fitted to the others, against cross_val_predict.
+gaussian_cross_matches: (item: type is math.floating, s: storage(item)) -> (yes: bool) =
+    n := wine.samples
+    p := wine.width
+    load(s.work, wine.features[0..<n * p])
+    data := dense.rows_over(s.work[0..<n * p], n, p)
+    learn.stratified_k_fold(wine.labels[0..<n], wine.classes, 5, fold_of[0..<n],
+                            indices[0..<learn.stratified_k_fold_scratch(wine.classes)])
+    model := gaussian_model(s, wine.classes, p)
+    mut all: [178]usize = zeroed
+    for f in usize(0)..<5 do
+        mut m: usize = 0
+        for i in 0..<n do
+            if fold_of[i] <> f then
+                for j in 0..<p do
+                    s.train[m * p + j] = s.work[i * p + j]
+                end for
+                train_labels[m] = wine.labels[i]
+                m = m + 1
+            end if
+        end for
+        train := dense.rows_over(s.train[0..<m * p], m, p)
+        _ = learn.gaussian_bayes_fit(train, train_labels[0..<m], model,
+                                     math.from_f64(item: item, x: 1.0e-9))
+        learn.gaussian_bayes_classify(model, data, predicted[0..<n])
+        for i in 0..<n do
+            if fold_of[i] == f then
+                all[i] = predicted[i]
+            end if
+        end for
+    end for
+    yes = true
+    for i in 0..<n do
+        yes = yes and all[i] == usize(wine_gaussian_cross[i])
+    end for
+end gaussian_cross_matches
+
+--  Fit CategoricalNB with `alpha` to zoo and compare with `answers` (the
+--  table, then the priors), `posteriors` unless empty, and `want`.
+categorical_matches: (item: type is math.floating, s: storage(item), alpha: f64,
+                      answers: []f64, posteriors: []f64, want: []u8, tolerance: f64,
+                      group: usize) -> (failed: u8) =
+    failed = 0
+    n := zoo.samples
+    p := zoo.width
+    load(s.work, zoo.features[0..<n * p])
+    data := dense.rows_over(s.work[0..<n * p], n, p)
+    learn.categories_of(data, categories[0..<p])
+    for j in 0..<p do
+        if categories[j] <> (if j == 12 then 9 else 2 end if) then
+            failed = 1
+            return
+        end if
+    end for
+    length := learn.categorical_bayes_length(zoo.classes, categories[0..<p])
+    model: learn.categorical_bayes(item) = (categories: categories[0..<p],
+                                            log_probabilities: s.table[0..<length],
+                                            priors: s.priors[0..<zoo.classes])
+    learn.categorical_bayes_fit(data, zoo.labels[0..<n], model,
+                                math.from_f64(item: item, x: alpha))
+    for k in 0..<length do
+        if not close(s.table[k], answers[k], tolerance, group) then
+            failed = 2
+            return
+        end if
+    end for
+    for c in 0..<zoo.classes do
+        if not close(s.priors[c], answers[length + c], tolerance, group) then
+            failed = 2
+            return
+        end if
+    end for
+    if lenof posteriors > 0 then
+        into := dense.rows_over(s.posteriors[0..<n * zoo.classes], n, zoo.classes)
+        learn.categorical_bayes_log_posteriors(model, data, into)
+        if not posteriors_match(s, posteriors, tolerance, group) then
+            failed = 3
+            return
+        end if
+    end if
+    learn.categorical_bayes_classify(model, data, predicted[0..<n])
+    if not labels_equal(want) then
+        failed = 4
+    end if
+end categorical_matches
+
+--  The edges at one width: four samples of two features in classes 0
+--  and 2 of three, so that class 1 has none.  The first check that
+--  failed, from 1, or 0.
+edges: (item: type is math.floating, s: storage(item)) -> (failed: u8) =
+    failed = 0
+    values: [8]f64 = [0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0]
+    classes: [4]usize = [0, 0, 2, 2]
+    load(s.work, values[0..<8])
+    data := dense.rows_over(s.work[0..<8], 4, 2)
+    model := gaussian_model(s, 3, 2)
+    _ = learn.gaussian_bayes_fit(data, classes[0..<4], model, math.from_f64(item: item, x: 1.0e-9))
+    into := dense.rows_over(s.posteriors[0..<12], 4, 3)
+    learn.gaussian_bayes_log_posteriors(model, data, into)
+    learn.gaussian_bayes_classify(model, data, predicted[0..<4])
+    for i in usize(0)..<4 do
+        if not (s.priors[1] == item(0) and s.posteriors[3 * i + 1] == -math.infinity(item: item)
+                and predicted[i] <> 1) then
+            failed = 1
+            return
+        end if
+    end for
+    for j in usize(0)..<2 do
+        categories[j] = 2
+    end for
+    length := learn.categorical_bayes_length(3, categories[0..<2])
+    cm: learn.categorical_bayes(item) = (categories: categories[0..<2],
+                                         log_probabilities: s.table[0..<length],
+                                         priors: s.priors[0..<3])
+    learn.categorical_bayes_fit(data, classes[0..<4], cm, item(1))
+    learn.categorical_bayes_log_posteriors(cm, data, into)
+    learn.categorical_bayes_classify(cm, data, predicted[0..<4])
+    --  Class 1's table is 1/2 for each category.
+    half := -math.log(item(2))
+    for i in usize(0)..<4 do
+        if not (s.priors[1] == item(0) and s.posteriors[3 * i + 1] == -math.infinity(item: item)
+                and predicted[i] <> 1 and s.table[4] == half and s.table[5] == half) then
+            failed = 2
+            return
+        end if
+    end for
+end edges
+
+--  Every check at one width: the first that failed, from 1, or 0.
+checks: (item: type is math.floating, s: storage(item), tolerance: f64, group: usize)
+        -> (failed: u8) =
+    failed = gaussian_matches(s, iris.features[0..<600], 150, 4, iris.labels[0..<150], 3,
+                              iris_gaussian[0..<28], iris_gaussian_posteriors[0..<450],
+                              iris_gaussian_predicted[0..<150], tolerance, group)
+    return when failed <> 0
+    step := gaussian_matches(s, wine.features[0..<2314], 178, 13, wine.labels[0..<178], 3,
+                             wine_gaussian[0..<82], wine_gaussian_posteriors[0..<534],
+                             wine_gaussian_predicted[0..<178], tolerance, group)
+    if step <> 0 then
+        failed = 3 + step
+        return
+    end if
+    if not gaussian_cross_matches(s) then
+        failed = 7
+        return
+    end if
+    mut next := categorical_matches(s, 1.0, zoo_categorical_one[0..<280],
+                                    zoo_categorical_posteriors[0..<707],
+                                    zoo_categorical_one_predicted[0..<101], tolerance,
+                                    group + 2)
+    if next <> 0 then
+        failed = 7 + next
+        return
+    end if
+    next = categorical_matches(s, 0.5, zoo_categorical_half[0..<280],
+                               zoo_categorical_posteriors[0..<0],
+                               zoo_categorical_half_predicted[0..<101], tolerance, group + 2)
+    if next <> 0 then
+        failed = 11 + next
+        return
+    end if
+    next = edges(s)
+    if next <> 0 then
+        failed = 15 + next
+    end if
+end checks
+
+--  Every check: the number of the first that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    wide: storage(f64) = (work: work_wide[0..<2314], train: train_wide[0..<2314],
+                          means: means_wide[0..<39], variances: variances_wide[0..<39],
+                          priors: priors_wide[0..<7], posteriors: posteriors_wide[0..<707],
+                          table: table_wide[0..<273])
+    narrow: storage(f32) = (work: work_narrow[0..<2314], train: train_narrow[0..<2314],
+                            means: means_narrow[0..<39], variances: variances_narrow[0..<39],
+                            priors: priors_narrow[0..<7], posteriors: posteriors_narrow[0..<707],
+                            table: table_narrow[0..<273])
+    failed = checks(wide, f64_bayes, 0)
+    return when failed <> 0
+    step := checks(narrow, f32_bayes, 1)
+    if step <> 0 then
+        failed = 20 + step
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
