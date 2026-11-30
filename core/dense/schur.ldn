@@ -432,12 +432,16 @@ end hessenberg_fits
 --- identity it becomes `Q`, the Schur vectors of `H = Q·T·Qᵀ`; when it is
 --- the `Q` of `dense.form_hessenberg_q`, it becomes the Schur vectors of
 --- the matrix reduced, `A = Z·T·Zᵀ`; any other matrix of `into`'s order
---- of columns is multiplied alike.  `scratch` is the routine's work
---- space, `dense.schur_scratch` long for the fastest.  Fails with
---- `dense.not_converged` when a block takes more than 30 sweeps per row of
---- the block between `low` and `high` without splitting; then `into` and
---- `vectors` hold the similarity as far as it went, `A = Z·H·Zᵀ` still,
---- with the rows below the block that did not converge in Schur form.
+--- of columns is multiplied alike.  `scratch` is the iteration's work
+--- space: with `dense.schur_scratch` elements a block of 75 rows or more
+--- takes many shifts at once with aggressive early deflation, and the
+--- double-shift iteration finishes smaller blocks; with less, an empty
+--- one included, the double shift does all.  Fails with
+--- `dense.not_converged` when the iteration takes more than 30 steps per
+--- row of the block between `low` and `high`, at least 300, without
+--- converging; then `into` and `vectors` hold the similarity as far as it
+--- went, `A = Z·H·Zᵀ` still, with the rows below the block that did not
+--- converge in Schur form.
 --- Stops the program when `into` is not square, the bounds pass it, or
 --- `vectors` has not its order of columns.
 public schur: (item: type is math.floating, into: matrix(item), low: usize,
@@ -560,8 +564,8 @@ end schur_decomposition_scratch
 --- `dense.balance` does, and not scaled, so `Z` stays orthogonal,
 --- reduced by `dense.reduce_hessenberg`, `Z` formed by
 --- `dense.form_hessenberg_q` and the form found by `dense.schur`; a matrix
---- whose largest magnitude is near the ends of the range is scaled by a
---- power of the range first and `T` scaled back.  `scratch` holds the
+--- whose largest magnitude is near the ends of the range is scaled into it
+--- first, as `dense.eigen` scales one, and `T` scaled back.  `scratch` holds the
 --- permutation's record, the reflectors' factors and each step's work
 --- space, at least `2·order - 1` elements and
 --- `dense.schur_decomposition_scratch` long for the fastest.  Fails with
