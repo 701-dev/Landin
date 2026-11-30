@@ -1723,6 +1723,9 @@ stale register lists of `docs/ir.md`, RISC-V's offered registers since
 D1687 and x86-64's float budget since D2159, are corrected. `SR-1895` is
 kept, `SR-2223` records the lane command's missing suite, and `SR-2523`
 the address forming left in n-body's `advance`.
+Landed in batch-8 on gate 46371853999 and boards 46371866128, which recorded the
+360 figures it moved, every one falling and all on `linux-rv64`:
+rv64gc's `speed-auto` mandelbrot 45.62M to 19.12M instructions.
 
 ### R16.50 — x86-64 floats kept in their registers
 
@@ -4104,6 +4107,7 @@ BiCGSTAB takes 1451 iterations and 104 ms unpreconditioned and 31 and
 a routine's results is refused by `_ =` with L0334, whose note and the
 discard rule say a struct binding may be discarded whole. Filed:
 `SR-2503`.
+Landed in batch-8 on gate 46371853999 and boards 46371866128.
 
 ### R22.20 — Float text
 
@@ -5959,6 +5963,10 @@ to a 32-bit `usize`, the fixture's mistake, fixed in it.
 Filed: `SR-2513`, L0321's help setting "the exponent" as code, and
 `SR-2514`, a firmware conversion trap shown only as a HardFault address;
 `SR-2534` takes a background `run_logged.py --wait` ending at 270 seconds.
+Landed in batch-8 on gate 46371853999 and boards 46371866128, beside
+R22.19's `core/sparse`; its fixtures and R22.19's, 480 `build-modes`
+requests of 2.5 to 3.9 seconds, left the slowest of six shards about 24
+minutes by a paired sample against `main`.
 
 ### R22.71 — Optimization
 
