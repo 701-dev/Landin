@@ -1,0 +1,147 @@
+--  The continuous families.  (Seeded by the integrator with the
+--  distribution functions the tests need; S2 completes the families.)
+import core/math
+import core/special
+
+--  sqrt(2) and 1/2, for the normal distribution's error functions.
+continuous_root_two: f64 = 0x1.6a09e667f3bcdp+0
+
+--  P(Z <= z) for the standard normal Z: erfc(-z / sqrt 2) / 2.
+continuous_normal_below_f64: (z: f64) -> (p: f64) =
+    p = 0.5 * math.erfc(0.0 - z / continuous_root_two)
+end continuous_normal_below_f64
+
+--- The normal distribution function: the probability that a normal
+--- value of mean `mean` and standard deviation `deviation` is at or
+--- below `x`.  NaN unless `deviation` is positive and finite.
+public normal_below: (item: type is math.floating, x: item, mean: item, deviation: item)
+                     -> (p: item) =
+    d := item.to_f64(deviation)
+    if not (d > 0.0 and math.is_finite(d)) then
+        p = item.from_f64(not_a_number())
+        return
+    end if
+    p = item.from_f64(continuous_normal_below_f64((item.to_f64(x) - item.to_f64(mean)) / d))
+end normal_below
+
+--- The probability that a normal value of mean `mean` and standard
+--- deviation `deviation` is above `x`, computed directly, so that it
+--- keeps its accuracy where it is small.  NaN where `normal_below` is.
+public normal_above: (item: type is math.floating, x: item, mean: item, deviation: item)
+                     -> (q: item) =
+    d := item.to_f64(deviation)
+    if not (d > 0.0 and math.is_finite(d)) then
+        q = item.from_f64(not_a_number())
+        return
+    end if
+    q = item.from_f64(continuous_normal_below_f64((item.to_f64(mean) - item.to_f64(x)) / d))
+end normal_above
+
+--  P(T > |t|) for Student's t of `degrees` degrees of freedom, by the
+--  incomplete beta function of whichever argument does not round near 1.
+continuous_student_t_tail_f64: (t: f64, degrees: f64) -> (q: f64) =
+    t2 := t * t
+    if t2 < degrees then
+        q = 0.5 * special.beta_upper(0.5, 0.5 * degrees, t2 / (degrees + t2))
+    else
+        q = 0.5 * special.beta_lower(0.5 * degrees, 0.5, degrees / (degrees + t2))
+    end if
+end continuous_student_t_tail_f64
+
+--  P(T <= t) for Student's t, NaN unless `degrees` is positive.
+continuous_student_t_below_f64: (t: f64, degrees: f64) -> (p: f64) =
+    if not (degrees > 0.0) or math.is_nan(t) then
+        p = not_a_number()
+    elsif t < 0.0 then
+        p = continuous_student_t_tail_f64(t, degrees)
+    else
+        p = 1.0 - continuous_student_t_tail_f64(t, degrees)
+    end if
+end continuous_student_t_below_f64
+
+--- Student's t distribution function of `degrees` degrees of freedom:
+--- the probability of a value at or below `x`.  NaN unless `degrees` is
+--- positive.
+public student_t_below: (item: type is math.floating, x: item, degrees: item) -> (p: item) =
+    p = item.from_f64(continuous_student_t_below_f64(item.to_f64(x), item.to_f64(degrees)))
+end student_t_below
+
+--- The probability that Student's t of `degrees` degrees of freedom is
+--- above `x`.  NaN unless `degrees` is positive.
+public student_t_above: (item: type is math.floating, x: item, degrees: item) -> (q: item) =
+    q = item.from_f64(continuous_student_t_below_f64(0.0 - item.to_f64(x),
+                                                     item.to_f64(degrees)))
+end student_t_above
+
+--- The chi-squared distribution function of `degrees` degrees of
+--- freedom, P(a / 2, x / 2): the probability of a value at or below `x`.
+--- NaN unless `degrees` is positive.
+public chi_squared_below: (item: type is math.floating, x: item, degrees: item) -> (p: item) =
+    k := item.to_f64(degrees)
+    v := item.to_f64(x)
+    if not (k > 0.0) or math.is_nan(v) then
+        p = item.from_f64(not_a_number())
+    elsif v <= 0.0 then
+        p = item(0)
+    else
+        p = item.from_f64(special.gamma_lower(0.5 * k, 0.5 * v))
+    end if
+end chi_squared_below
+
+--- The probability that a chi-squared value of `degrees` degrees of
+--- freedom is above `x`, Q(a / 2, x / 2).  NaN unless `degrees` is
+--- positive.
+public chi_squared_above: (item: type is math.floating, x: item, degrees: item) -> (q: item) =
+    k := item.to_f64(degrees)
+    v := item.to_f64(x)
+    if not (k > 0.0) or math.is_nan(v) then
+        q = item.from_f64(not_a_number())
+    elsif v <= 0.0 then
+        q = item(1)
+    else
+        q = item.from_f64(special.gamma_upper(0.5 * k, 0.5 * v))
+    end if
+end chi_squared_above
+
+--  P(F <= x) and P(F > x) for Snedecor's F of `m` and `n` degrees of
+--  freedom: I_z(m/2, n/2) at z = m x / (m x + n), and its complement
+--  through 1 - z = n / (m x + n), whichever does not round near 1.
+continuous_f_tails_f64: (x: f64, m: f64, n: f64) -> (below: f64, above: f64) =
+    if not (m > 0.0 and n > 0.0) or math.is_nan(x) then
+        below = not_a_number()
+        above = below
+    elsif x <= 0.0 then
+        below = 0.0
+        above = 1.0
+    else
+        mx := m * x
+        if mx < n then
+            z := mx / (mx + n)
+            below = special.beta_lower(0.5 * m, 0.5 * n, z)
+            above = special.beta_upper(0.5 * m, 0.5 * n, z)
+        else
+            w := n / (mx + n)
+            below = special.beta_upper(0.5 * n, 0.5 * m, w)
+            above = special.beta_lower(0.5 * n, 0.5 * m, w)
+        end if
+    end if
+end continuous_f_tails_f64
+
+--- Snedecor's F distribution function of `numerator` and `denominator`
+--- degrees of freedom: the probability of a value at or below `x`.  NaN
+--- unless both are positive.
+public f_below: (item: type is math.floating, x: item, numerator: item, denominator: item)
+                -> (p: item) =
+    t := continuous_f_tails_f64(item.to_f64(x), item.to_f64(numerator),
+                                item.to_f64(denominator))
+    p = item.from_f64(t.below)
+end f_below
+
+--- The probability that Snedecor's F of `numerator` and `denominator`
+--- degrees of freedom is above `x`.  NaN unless both are positive.
+public f_above: (item: type is math.floating, x: item, numerator: item, denominator: item)
+                -> (q: item) =
+    t := continuous_f_tails_f64(item.to_f64(x), item.to_f64(numerator),
+                                item.to_f64(denominator))
+    q = item.from_f64(t.above)
+end f_above

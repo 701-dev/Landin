@@ -2001,7 +2001,7 @@
     "runtime/calculus-integrals": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding both widths' Gauss–Legendre rules, computed at f64, and adaptive integrals of ten integrands, with core/math's square root, exponential, sine and logarithm they call, and libgcc's soft float, is past the 32 KiB profile: 65,680 bytes of flash at size/auto, over by 32,912. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding both widths' Gauss\u2013Legendre rules, computed at f64, and adaptive integrals of ten integrands, with core/math's square root, exponential, sine and logarithm they call, and libgcc's soft float, is past the 32 KiB profile: 65,680 bytes of flash at size/auto, over by 32,912. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/calculus-minima": {
       "mode": "execute",
@@ -3857,6 +3857,9 @@
       "mode": "execute"
     },
     "runtime/generic-direct-descriptor-deduction": {
+      "mode": "execute"
+    },
+    "runtime/generic-entry-argument-in-local": {
       "mode": "execute"
     },
     "runtime/generic-entry-recovery-refails": {

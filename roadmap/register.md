@@ -83,6 +83,7 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-587 — Which modules hold R22.70's functions of one variable?](questions/Q-587.md) | three modules, `core/calculus`, `core/polynomial` and `core/interpolation`, as R22.70 leaves them. | nothing; a release should not ship before it is answered, since the answer names the modules programs import. |
+| [Q-627 — Which modules hold R22.74's statistics and probability?](questions/Q-627.md) | two modules, `core/distribution` and `core/statistics`, as R22.74 leaves them. | nothing; a release should not ship before it is answered, since the answer names the modules programs import. |
 
 Answered:
 
