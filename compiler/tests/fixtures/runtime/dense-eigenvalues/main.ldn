@@ -1,0 +1,125 @@
+--  core/dense's eigenvalues, singular values and functions of a matrix as
+--  a program uses them: the eigenvalues and eigenvectors of a symmetric
+--  3 by 3 matrix, the singular values of a 2 by 2 one, the complex pair
+--  of a general one, the exponential of a rotation's generator, a
+--  triangular matrix's square root, and the rank and pseudo-inverse of a
+--  matrix of rank one.  The answers are known; the program exits 42 when
+--  each is within a few roundings of it.
+import core/complex
+import core/dense
+import core/math
+
+close: (x: f64, want: f64) -> (yes: bool) =
+    yes = math.abs(x - want) <= 1.0e-12 * math.max(1.0, math.abs(want))
+end close
+
+mut scratch: [4096]f64 = zeroed
+mut indices: [64]usize = zeroed
+mut pivots: [4]usize = zeroed
+
+public main: () -> (code: i32) =
+    code = 1
+    --  The symmetric [2 1 0; 1 2 1; 0 1 2] has the eigenvalues 2 - √2, 2
+    --  and 2 + √2, in ascending order; its eigenvectors overwrite it.
+    mut s_values: [9]f64 = [2.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0]
+    mut keep: [9]f64 = [2.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0]
+    mut lambda_values: [3]f64 = zeroed
+    s := dense.rows_over(s_values[0..<9], 3, 3)
+    lambda := dense.vector_over(lambda_values[0..<3])
+    dense.symmetric_eigen(s, dense.lower, lambda,
+                          scratch[0..<dense.symmetric_eigen_scratch(3)],
+                          indices[0..<dense.symmetric_eigen_indices(3)]) else begin
+                              return
+                          end
+    root_two: f64 = math.sqrt(f64(2.0))
+    if not (close(lambda_values[0], 2.0 - root_two) and close(lambda_values[1], 2.0)
+            and close(lambda_values[2], 2.0 + root_two)) then
+        return
+    end if
+    --  A·v = λ·v for each column v.
+    code = 2
+    a := dense.rows_over(keep[0..<9], 3, 3)
+    mut av_values: [3]f64 = zeroed
+    av := dense.vector_over(av_values[0..<3])
+    for j in 0..<usize(3) do
+        v := dense.column(s, j)
+        dense.multiply_vector(av, 1.0, a, v, 0.0)
+        for i in 0..<usize(3) do
+            if math.abs(av_values[i] - lambda_values[j] * dense.get(v, i)) > 1.0e-12 then
+                return
+            end if
+        end for
+    end for
+    --  [3 0; 4 5] has the singular values 3√5 and √5, descending.
+    code = 3
+    mut m_values: [4]f64 = [3.0, 0.0, 4.0, 5.0]
+    mut sigma_values: [2]f64 = zeroed
+    m := dense.rows_over(m_values[0..<4], 2, 2)
+    dense.singular_values(m, dense.vector_over(sigma_values[0..<2]),
+                          scratch[0..<dense.singular_values_scratch(2, 2)]) else begin
+                              return
+                          end
+    if not (close(sigma_values[0], 3.0 * math.sqrt(f64(5.0)))
+            and close(sigma_values[1], math.sqrt(f64(5.0)))) then
+        return
+    end if
+    --  [0 -2; 1 2] has the eigenvalues 1 ± i, the positive imaginary
+    --  part first.
+    code = 4
+    mut g_values: [4]f64 = [0.0, -2.0, 1.0, 2.0]
+    mut pair: [2]complex.number(f64) = zeroed
+    g := dense.rows_over(g_values[0..<4], 2, 2)
+    dense.eigenvalues(g, pair[0..<2], scratch[0..<dense.eigenvalues_scratch(2)]) else begin
+        return
+    end
+    if not (close(pair[0].real, 1.0) and close(pair[0].imaginary, 1.0)
+            and close(pair[1].real, 1.0) and close(pair[1].imaginary, -1.0)) then
+        return
+    end if
+    --  e^[0 -θ; θ 0] is the rotation by θ.
+    code = 5
+    theta: f64 = 0.75
+    mut r_values: [4]f64 = [0.0, -theta, theta, 0.0]
+    r := dense.rows_over(r_values[0..<4], 2, 2)
+    dense.exponential(r, scratch[0..<dense.exponential_scratch(2)], pivots[0..<2])
+    if not (close(r_values[0], math.cos(theta)) and close(r_values[1], -math.sin(theta))
+            and close(r_values[2], math.sin(theta)) and close(r_values[3], math.cos(theta))) then
+        return
+    end if
+    --  [4 1; 0 9] has the principal square root [2 1/5; 0 3].
+    code = 6
+    mut t_values: [4]f64 = [4.0, 1.0, 0.0, 9.0]
+    t := dense.rows_over(t_values[0..<4], 2, 2)
+    dense.square_root(t, scratch[0..<dense.square_root_scratch(2)]) else begin
+        return
+    end
+    if not (close(t_values[0], 2.0) and close(t_values[1], 0.2)
+            and math.abs(t_values[2]) <= 1.0e-12 and close(t_values[3], 3.0)) then
+        return
+    end if
+    --  [1 2; 2 4; 3 6] has rank one, and its pseudo-inverse is its
+    --  transpose divided by 70, the squares of its elements summed.
+    code = 7
+    mut p_values: [6]f64 = [1.0, 2.0, 2.0, 4.0, 3.0, 6.0]
+    mut q_values: [6]f64 = zeroed
+    p := dense.rows_over(p_values[0..<6], 3, 2)
+    count := dense.rank(p, scratch[0..<dense.rank_scratch(3, 2)]) else begin
+        return
+    end
+    if count <> 1 then
+        return
+    end if
+    code = 8
+    q := dense.rows_over(q_values[0..<6], 2, 3)
+    dense.pseudo_inverse(q, p, scratch[0..<dense.pseudo_inverse_scratch(3, 2)]) else begin
+        return
+    end
+    for i in 0..<usize(2) do
+        for j in 0..<usize(3) do
+            if not close(dense.element(q, i, j), dense.element(p, j, i) / 70.0) then
+                return
+            end if
+        end for
+    end for
+    code = 42
+end main
