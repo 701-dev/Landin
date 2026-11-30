@@ -6255,7 +6255,7 @@ draw from every family over `core/random`'s generator; `core/statistics`
 holds streaming and two-pass moments, covariance and correlation,
 quantiles and histograms, the t-tests, both chi-squared tests, the rank
 tests, the Kolmogorov–Smirnov tests and linear regression (D3836-D3853;
-the two modules are Q-627's default). Eighteen fixtures hold each against
+the two modules are Q-627's answer). Eighteen fixtures hold each against
 SciPy 1.17.1, NumPy 2.4.4, mpmath 1.4.1 and statsmodels 0.14.6 or NIST's
 certified values, every draw by a chi-squared fit at fixed seeds, and
 streaming moments against two passes on data of condition up to 2·10^8.

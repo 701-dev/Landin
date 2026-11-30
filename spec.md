@@ -49894,7 +49894,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 ### D3852 — Statistics and probability are two modules, `core/distribution` for what a family's parameters determine and `core/statistics` for what data determine
 
-**The tour said** nothing; the roadmap asks for statistics and probability in the library, and naming its modules is the maintainer's, asked among the roadmap's questions, so this is the default.
+**The tour said** nothing; the roadmap asks for statistics and probability in the library, and naming its modules is the maintainer's, asked among the roadmap's questions; the maintainer chose these two.
 
 **Chosen:** `core/distribution` holds what is known of a family of distributions given its parameters: densities or masses, distribution functions from below and from above, quantiles of both, and draws from `core/random`'s generator. A family's routines share its name as a prefix: `normal_density`, `normal_below`, `normal_above`, `normal_quantile`, `normal_quantile_above` and `normal_draw`, with the parameters in the same order after `x`, `p` or `q`. `core/statistics` holds what is computed from data: moments, quantiles, histograms, covariance and correlation, the tests with their p-values, and regression. The tests and the regression import `core/distribution` for their p-values, and nothing in `core/distribution` reads data.
 
