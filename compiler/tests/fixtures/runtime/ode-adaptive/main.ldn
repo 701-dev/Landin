@@ -1,0 +1,194 @@
+--  core/ode's adaptive methods at f64 and f32 on problems with known
+--  solutions: the harmonic oscillator to t = 10, forward and back;
+--  y' = -2ty², whose solution is 1/(1 + t²), to t = 10; and Kepler's
+--  orbit of eccentricity 1/2 over one period, which returns to its start.
+--  Each of `bogacki_shampine`, `dormand_prince` and `rodas` solves each
+--  problem at two tolerances, a relative and absolute 10^-6 and 10^-10
+--  at f64 and 10^-3 and 10^-5 at f32: it finishes, every component of
+--  its state is within twenty times the tolerance of the solution, six
+--  hundred for the orbit, as are its dense output's states at t = 1, 2.5
+--  and 7 for the first two problems, and its steps, rejected steps and
+--  evaluations are those recorded in compiler/tests/ode/README.md, the
+--  same on every target.
+--  The program exits 42 when every check holds and otherwise with the
+--  number of the first that did not, from 1.
+import core/math
+import core/ode
+
+--  Each problem's system, generic over the width.
+system: (item: type is math.floating, which: usize, t: item, y: []item, slope: []mut item)
+        -> none =
+    if which == 0 or which == 3 then
+        slope[0] = y[1]
+        slope[1] = -y[0]
+    elsif which == 1 then
+        slope[0] = item(-2) * t * y[0] * y[0]
+    else
+        radius := math.sqrt(y[0] * y[0] + y[1] * y[1])
+        cube := radius * radius * radius
+        slope[0] = y[2]
+        slope[1] = y[3]
+        slope[2] = -y[0] / cube
+        slope[3] = -y[1] / cube
+    end if
+end system
+
+wide: (by: usize, t: f64, y: []f64, slope: []mut f64) -> none =
+    system(by, t, y, slope)
+end wide
+
+narrow: (by: usize, t: f32, y: []f32, slope: []mut f32) -> none =
+    system(by, t, y, slope)
+end narrow
+
+--  The exact solution of problem `which` at `t`, component `i`.
+exact: (item: type is math.floating, which: usize, t: item, i: usize) -> (value: item) =
+    one: item = item(1)
+    if which == 0 or which == 3 then
+        value = if i == 0 then math.cos(t) else -math.sin(t) end if
+    elsif which == 1 then
+        value = one / (one + t * t)
+    else
+        value = item(0)
+        if i == 0 then
+            value = item(1) / item(2)
+        elsif i == 3 then
+            value = math.from_f64(item: item, x: kepler_speed)
+        end if
+    end if
+end exact
+
+--  √3, Kepler's speed at perihelion for eccentricity 1/2.
+kepler_speed: f64 = 0x1.bb67ae8584caap+0
+
+problems: usize = 4
+sizes: [4]usize = [2, 1, 4, 2]
+--  How many tolerances each problem's states may be from its solution:
+--  twenty, and six hundred for the orbit, whose error in phase, which
+--  grows step by step, is swept into position through the close pass.
+bounds: [4]f64 = [20.0, 20.0, 600.0, 20.0]
+
+--  How many tolerances `got` is from `want`.
+tolerances: (item: type is math.floating, got: item, want: item, relative: item)
+            -> (ratio: f64) =
+    ratio = math.to_f64(math.abs(got - want) / (relative * (item(1) + math.abs(want))))
+end tolerances
+
+--  Every method on every problem at `relative`, the absolute tolerance
+--  the same, each run's steps, rejected steps and evaluations into
+--  `counts` from `at` and the most tolerances any of its states was
+--  from the solution into `worst` from `at / 3`; the first failed check,
+--  from 1, or 0.
+exercise: (item: type is math.floating,
+           f: (by: usize, t: item, y: []item, slope: []mut item) -> none,
+           relative: item, counts: []mut usize, worst: []mut f64, at: usize)
+          -> (failed: u8) =
+    failed = 0
+    methods: [3]ode.method = [ode.bogacki_shampine, ode.dormand_prince, ode.rodas]
+    mut scratch: [96]item = zeroed
+    mut pivots: [4]usize = zeroed
+    times: [3]item = [item(1), item(5) / item(2), item(7)]
+    mut states: [6]item = zeroed
+    settings := ode.tolerances(relative, relative)
+    mut next := at
+    for m in usize(0)..<3 do
+        for which in usize(0)..<problems do
+            n := sizes[which]
+            mut y: [4]item = zeroed
+            begin_time := if which == 3 then item(10) else item(0) end if
+            end_time := if which == 2 then math.from_f64(item: item, x: 2.0 * math.pi)
+                        elsif which == 3 then item(0) else item(10) end if
+            for i in usize(0)..<n do
+                y[i] = exact(which, begin_time, i)
+            end for
+            asked: usize = if which <= 1 then 3 else 0 end if
+            length := ode.stepper_scratch(methods[m], n)
+            pivoted := ode.stepper_pivots(methods[m], n)
+            result := ode.solve(methods[m], f, which, begin_time, end_time, y[0..<n], settings,
+                                times[0..<asked], states[0..<asked * n], scratch[0..<length],
+                                pivots[0..<pivoted])
+            if result.ending <> ode.finished or result.reached <> end_time then
+                failed = 1
+                return
+            end if
+            mut most: f64 = 0.0
+            for i in usize(0)..<n do
+                --  The orbit returns to where it began.
+                at := if which == 2 then item(0) else end_time end if
+                want := exact(which, at, i)
+                most = math.max(most, tolerances(y[i], want, relative))
+            end for
+            for k in usize(0)..<asked do
+                for i in usize(0)..<n do
+                    most = math.max(most, tolerances(states[k * n + i], exact(which, times[k], i),
+                                                     relative))
+                end for
+            end for
+            worst[next / 3] = most
+            if not (most <= bounds[which]) then
+                failed = 2
+                return
+            end if
+            counts[next] = result.steps
+            counts[next + 1] = result.rejected
+            counts[next + 2] = result.evaluations
+            next += 3
+        end for
+    end for
+end exercise
+
+--  The steps, rejected steps and evaluations each run spent, in
+--  `exercise`'s order, at the tighter tolerance after the looser.
+spent_wide: [72]usize = [
+    246, 0, 740, 102, 4, 320, 194, 0, 584, 245, 0, 737,
+    38, 0, 230, 27, 3, 182, 29, 9, 230, 38, 0, 230,
+    28, 0, 309, 34, 1, 348, 54, 0, 703, 28, 0, 309,
+    5272, 0, 15818, 2091, 6, 6293, 4175, 0, 12527, 5272, 0, 15818,
+    235, 0, 1412, 130, 4, 806, 170, 0, 1022, 235, 0, 1412,
+    163, 0, 1794, 180, 4, 1829, 331, 4, 4332, 163, 0, 1794]
+spent_narrow: [72]usize = [
+    26, 0, 80, 15, 2, 53, 22, 8, 92, 26, 0, 80,
+    10, 0, 62, 13, 1, 86, 10, 3, 80, 10, 0, 62,
+    9, 0, 100, 13, 0, 131, 17, 2, 236, 9, 0, 100,
+    115, 0, 347, 49, 3, 158, 91, 0, 275, 114, 0, 344,
+    24, 0, 146, 20, 2, 134, 19, 5, 146, 24, 0, 146,
+    19, 1, 217, 24, 1, 248, 35, 1, 463, 20, 0, 221]
+
+run: (counts_wide: []mut usize, counts_narrow: []mut usize, worst: []mut f64) -> (failed: u8) =
+    failed = exercise(f: wide, relative: f64(1.0e-6), counts: counts_wide, worst: worst, at: 0)
+    if failed == 0 then
+        failed = exercise(f: wide, relative: f64(1.0e-10), counts: counts_wide, worst: worst,
+                          at: 36)
+    end if
+    if failed <> 0 then
+        return
+    end if
+    failed = exercise(f: narrow, relative: f32(1.0e-3), counts: counts_narrow,
+                      worst: worst[24..<48], at: 0)
+    if failed == 0 then
+        failed = exercise(f: narrow, relative: f32(1.0e-5), counts: counts_narrow,
+                          worst: worst[24..<48], at: 36)
+    end if
+    if failed <> 0 then
+        failed = failed + 10
+        return
+    end if
+    for i in usize(0)..<72 do
+        if counts_wide[i] <> spent_wide[i] then
+            failed = 21
+            return
+        end if
+        if counts_narrow[i] <> spent_narrow[i] then
+            failed = 22
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    mut counts_wide: [72]usize = zeroed
+    mut counts_narrow: [72]usize = zeroed
+    mut worst: [48]f64 = zeroed
+    failed := run(counts_wide, counts_narrow, worst)
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

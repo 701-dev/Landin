@@ -1,0 +1,339 @@
+--  The reduction of a symmetric matrix to tridiagonal form by an
+--  orthogonal similarity, `Qᵀ·A·Q = T`, the forming of `Q` and the
+--  products with it: the first step of every symmetric eigenproblem
+--  here, after which the eigenvalues and eigenvectors are the
+--  tridiagonal matrix's.
+--
+--  The reduction is Golub and Van Loan's, "Matrix Computations", 4th
+--  edition (2013), section 8.3.1: reflector `i` zeros column `i` below
+--  its first subdiagonal element and is applied from both sides as one
+--  symmetric rank-2 update.  The blocked form is Dongarra, Hammarling
+--  and Sorensen's, "Block reduction of matrices to condensed forms for
+--  eigenvalue computations", J. Comput. Appl. Math. 27 (1989): a panel of
+--  `tridiagonal_block` columns is reduced with the update of the rest
+--  deferred, gathered as `A ← A - V·Wᵀ - W·Vᵀ`, and applied once at the
+--  panel's end through `dense.multiply`, where half the arithmetic is
+--  done; the other half, a symmetric matrix-vector product with the
+--  rest for each column, is the same in both forms.
+--
+--  The reflectors are stored as `dense.factor_qr` stores them, one column
+--  lower than its: reflector `i`, `v = (1, tail)`, has its implicit 1 in
+--  row `i + 1` of column `i`, where `T`'s subdiagonal element is kept,
+--  and its tail below.  The upper triangle is reduced as the lower
+--  triangle of the transposed view, so it holds reflector `i` in row `i`
+--  to the right of the superdiagonal, and `Q = H₀·H₁·…·Hₙ₋₂` for
+--  either.
+import core/math
+
+--  The panel width of the blocked reduction, chosen by measuring n =
+--  1000 at f64.
+tridiagonal_block: usize = 32
+
+--  The order below which the rest of the matrix is reduced a reflector
+--  at a time.
+tridiagonal_crossover: usize = 32
+
+--  The width of the trailing update's diagonal blocks.
+tridiagonal_update_block: usize = 32
+
+--  The panel width a scratch of `room` elements holds for a matrix of
+--  `order`: `W` and the copies of `V` and `W` beside it, three panels
+--  of `order` rows, with a diagonal block of the update; below 2 the
+--  reduction is unblocked.
+tridiagonal_width: (order: usize, room: usize) -> (width: usize) =
+    width = least_of(tridiagonal_block, order)
+    while width > 1 and 3 * order * width + width * width > room do
+        dec width
+    end while
+end tridiagonal_width
+
+--- How many elements of scratch `dense.reduce_tridiagonal` is fastest
+--- with for a matrix of `order` rows and columns.
+public tridiagonal_reduction_scratch: (order: usize) -> (length: usize) =
+    length = 0
+    if order > tridiagonal_crossover then
+        width := least_of(tridiagonal_block, order)
+        update := tridiagonal_update_block
+        length = 3 * order * width + update * update
+                 + product_scratch(order, update, 2 * width)
+    end if
+end tridiagonal_reduction_scratch
+
+--  The lower triangle of `a` reduced a reflector at a time, LAPACK's
+--  sytd2: reflector `i`'s `w = τ·A·v - ½·τ²·(vᵀ·A·v)·v` is made in
+--  `scales` from element `i` on, which no `τ` occupies yet, and the rest
+--  of the matrix updated by `A ← A - v·wᵀ - w·vᵀ`.
+reduce_tridiagonal_unblocked: (item: type is math.floating, a: matrix(item),
+                               d: vector(item), e: vector(item),
+                               scales: vector(item)) -> none =
+    n := a.rows
+    zero: item = item(0)
+    one: item = item(1)
+    half: item = item(0.5)
+    for i in 0..<n do
+        if i + 1 < n then
+            rest := n - i - 1
+            v := segment(column(a, i), i + 1, rest)
+            head_at := (i + 1) * a.row_step + i * a.column_step
+            mut head := a.values[head_at]
+            tau := make_reflector(head, segment(v, 1, rest - 1))
+            e.values[i * e.step] = head
+            if tau <> zero then
+                --  v's leading 1 stands in the subdiagonal while the
+                --  products read it.
+                a.values[head_at] = one
+                trailing := block(a, i + 1, i + 1, rest, rest)
+                w := segment(scales, i, rest)
+                multiply_symmetric_vector(w, tau, trailing, lower, v, zero)
+                add_scaled(w, -half * tau * dot(w, v), v)
+                add_symmetric_outers(trailing, lower, -one, v, w)
+                a.values[head_at] = head
+            end if
+            scales.values[i * scales.step] = tau
+        end if
+        d.values[i * d.step] = a.values[i * a.row_step + i * a.column_step]
+    end for
+end reduce_tridiagonal_unblocked
+
+--  The first `w.columns` columns of the lower triangle of `a` reduced
+--  with the rest's update deferred, LAPACK's latrd: column `j` first
+--  takes the panel's earlier reflectors, `A ← A - V·Wᵀ - W·Vᵀ` in its
+--  own elements, then its reflector, and `W`'s column `j` is the
+--  reflector's `w` against the rest as the earlier reflectors would
+--  have left it, the not yet updated matrix's product corrected by the
+--  panel's.  Each reflector's 1 is left in the subdiagonal for the
+--  update that follows; `e` has the subdiagonal elements.  `W`'s rows
+--  above a column's reflector hold its corrections for the time they
+--  take.
+reduce_tridiagonal_panel: (item: type is math.floating, a: matrix(item),
+                           e: vector(item), scales: vector(item),
+                           w: matrix(item)) -> none =
+    m := a.rows
+    width := w.columns
+    zero: item = item(0)
+    one: item = item(1)
+    half: item = item(0.5)
+    for j in 0..<width do
+        here := segment(column(a, j), j, m - j)
+        if j > 0 then
+            multiply_vector(here, -one, block(a, j, 0, m - j, j),
+                            segment(row(w, j), 0, j), one)
+            multiply_vector(here, -one, block(w, j, 0, m - j, j),
+                            segment(row(a, j), 0, j), one)
+        end if
+        if j + 1 < m then
+            rest := m - j - 1
+            v := segment(column(a, j), j + 1, rest)
+            head_at := (j + 1) * a.row_step + j * a.column_step
+            mut head := a.values[head_at]
+            tau := make_reflector(head, segment(v, 1, rest - 1))
+            e.values[j * e.step] = head
+            a.values[head_at] = one
+            wj := segment(column(w, j), j + 1, rest)
+            multiply_symmetric_vector(wj, one, block(a, j + 1, j + 1, rest, rest),
+                                      lower, v, zero)
+            if j > 0 then
+                corrections := segment(column(w, j), 0, j)
+                earlier_v := block(a, j + 1, 0, rest, j)
+                earlier_w := block(w, j + 1, 0, rest, j)
+                multiply_vector(corrections, one, transposed(earlier_w), v, zero)
+                multiply_vector(wj, -one, earlier_v, corrections, one)
+                multiply_vector(corrections, one, transposed(earlier_v), v, zero)
+                multiply_vector(wj, -one, earlier_w, corrections, one)
+            end if
+            scale(wj, tau)
+            add_scaled(wj, -half * tau * dot(wj, v), v)
+            scales.values[j * scales.step] = tau
+        end if
+    end for
+end reduce_tridiagonal_panel
+
+--  The lower triangle of `a` reduced in panels of `width` while more
+--  than the crossover remains, and the rest a reflector at a time.
+reduce_lower_tridiagonal: (item: type is math.floating, a: matrix(item),
+                           d: vector(item), e: vector(item),
+                           scales: vector(item), width: usize,
+                           scratch: []mut item) -> none =
+    n := a.rows
+    crossover := greatest_of(width, tridiagonal_crossover)
+    mut i: usize = 0
+    if width > 1 then
+        while n - i > crossover do
+            m := n - i
+            below := m - width
+            trailing := block(a, i, i, m, m)
+            panels := columns_over(scratch[0..<3 * m * width], m, 3 * width)
+            w := block(panels, 0, 0, m, width)
+            reduce_tridiagonal_panel(trailing, segment(e, i, width),
+                                     segment(scales, i, width), w)
+            --  `[W V W]` side by side, so that `[V W]·[W V]ᵀ` is the
+            --  update `V·Wᵀ + W·Vᵀ` one product makes.
+            copy_matrix(block(panels, width, width, below, width),
+                        block(trailing, width, 0, below, width))
+            copy_matrix(block(panels, width, 2 * width, below, width),
+                        block(w, width, 0, below, width))
+            subtract_lower_products(block(trailing, width, width, below, below),
+                                    block(panels, width, width, below, 2 * width),
+                                    block(panels, width, 0, below, 2 * width),
+                                    least_of(tridiagonal_update_block, below),
+                                    scratch[3 * m * width..<lenof scratch])
+            for j in 0..<width do
+                at := i + j
+                a.values[(at + 1) * a.row_step + at * a.column_step] = e.values[at * e.step]
+                d.values[at * d.step] = a.values[at * a.row_step + at * a.column_step]
+            end for
+            i += width
+        end while
+    end if
+    rest := n - i
+    reduce_tridiagonal_unblocked(block(a, i, i, rest, rest), segment(d, i, rest),
+                                 segment(e, i, beside(rest)), segment(scales, i, beside(rest)))
+end reduce_lower_tridiagonal
+
+--- Reduce the symmetric `into`, of which the triangle `part` is read,
+--- to the symmetric tridiagonal `T = Qᵀ·A·Q` by an orthogonal `Q`,
+--- LAPACK's sytrd: `T`'s diagonal and off-diagonal are written to
+--- `tridiagonal`, and over the triangle `part`, the other neither read
+--- nor written, `T`'s diagonal and off-diagonal and the `n - 1`
+--- reflectors whose product `H₀·H₁·…·Hₙ₋₂` is `Q`, their `τ` in
+--- `scales`.  Laid out as the lower triangle, reflector `i` is stored
+--- in column `i` below the subdiagonal, its implicit 1 at the
+--- subdiagonal; the upper triangle is the lower one of
+--- `dense.transposed(into)`, so it holds reflector `i` in row `i` to the
+--- right of the superdiagonal, which is not LAPACK's upper layout.
+--- `dense.form_tridiagonal_q` forms `Q` from them and
+--- `dense.multiply_tridiagonal_q` applies it.  Blocked in panels of
+--- `tridiagonal_block` columns whose update of the rest goes through
+--- `dense.multiply`; `dense.tridiagonal_reduction_scratch` gives the
+--- fastest length, a shorter one cuts narrower panels, and one too
+--- short for a panel of two, an empty one included, reduces a reflector
+--- at a time.  Stops the program when `into` is not square of
+--- `tridiagonal`'s order, or `scales` is not `n - 1` long.
+public reduce_tridiagonal: (item: type is math.floating, into: matrix(item),
+                            part: triangle, tridiagonal: symmetric_tridiagonal(item),
+                            scales: vector(item), scratch: []mut item,
+                            caller where: site) -> none =
+    n := order_of_symmetric(tridiagonal, where: where)
+    require(into.rows == n and into.columns == n and scales.length == beside(n),
+            where: where)
+    width := tridiagonal_width(n, lenof scratch)
+    reduce_lower_tridiagonal(lower_view(into, part), tridiagonal.diagonal,
+                             tridiagonal.off_diagonal, scales, width, scratch)
+end reduce_tridiagonal
+
+--- How many elements of scratch `dense.form_tridiagonal_q` is fastest
+--- with for a matrix of `order` rows and columns.
+public tridiagonal_q_scratch: (order: usize) -> (length: usize) =
+    length = form_q_scratch(beside(order), beside(order))
+end tridiagonal_q_scratch
+
+--- Overwrite `into`, holding in its triangle `part` the reflectors of
+--- `dense.reduce_tridiagonal`, with their product `Q`, LAPACK's orgtr:
+--- `Qᵀ·A·Q` is the tridiagonal the reduction found.  `Q`'s first row
+--- and column are the identity's, and the rest is the `Q` of a QR
+--- factorization whose reflectors are the reduction's, formed by
+--- `dense.form_q` once they are moved one column to the right, with
+--- `scratch` as it uses it; `dense.tridiagonal_q_scratch` gives the
+--- fastest length.  Stops the program when `into` is not square or
+--- `scales` is not `n - 1` long.
+public form_tridiagonal_q: (item: type is math.floating, into: matrix(item),
+                            part: triangle, scales: vector(item),
+                            scratch: []mut item, caller where: site) -> none =
+    n := into.rows
+    require(into.columns == n and scales.length == beside(n), where: where)
+    if n == 0 then
+        return
+    end if
+    a := into
+    if part == lower then
+        --  Right to left, so that each column is moved before it is
+        --  written.
+        for step in 0..<beside(n) do
+            j := n - 1 - step
+            for r in j + 1..<n do
+                a.values[r * a.row_step + j * a.column_step] =
+                    a.values[r * a.row_step + (j - 1) * a.column_step]
+            end for
+        end for
+    else
+        --  From the strict upper triangle into the strict lower one.
+        for j in 1..<n do
+            for r in j + 1..<n do
+                a.values[r * a.row_step + j * a.column_step] =
+                    a.values[(j - 1) * a.row_step + r * a.column_step]
+            end for
+        end for
+    end if
+    fill(row(a, 0), item(0))
+    fill(column(a, 0), item(0))
+    a.values[0] = item(1)
+    form_q(block(a, 1, 1, n - 1, n - 1), scales, scratch)
+end form_tridiagonal_q
+
+--- How many elements of scratch `dense.multiply_tridiagonal_q` and
+--- `dense.multiply_tridiagonal_q_transposed` are fastest with, for `Q`
+--- of order `order` applied to a matrix of `others` columns from the
+--- left, or `others` rows from the right.
+public multiply_tridiagonal_q_scratch: (order: usize, others: usize)
+                                       -> (length: usize) =
+    length = multiply_q_scratch(beside(order), others)
+end multiply_tridiagonal_q_scratch
+
+--  `C ← Q·C`, or `Qᵀ·C` when `transpose`, from the left, or the same
+--  from the right, for the `Q` of the reflectors in `reflectors`'s
+--  triangle `part`: the rows, or columns, after the first take the QR
+--  factorization's `Q` whose reflectors are the reduction's.
+apply_tridiagonal_q: (item: type is math.floating, c: matrix(item), on: side,
+                      transpose: bool, reflectors: matrix(item), part: triangle,
+                      scales: vector(item), scratch: []mut item) -> none =
+    n := reflectors.rows
+    if n < 2 then
+        return
+    end if
+    v := block(lower_view(reflectors, part), 1, 0, n - 1, n - 1)
+    if on == left then
+        apply_q(block(c, 1, 0, n - 1, c.columns), transpose, v, scales, scratch)
+    else
+        --  C·Q is (Qᵀ·Cᵀ)ᵀ.
+        apply_q(transposed(block(c, 0, 1, c.rows, n - 1)), not transpose, v,
+                scales, scratch)
+    end if
+end apply_tridiagonal_q
+
+--  The checks the products with the reduction's `Q` share.
+tridiagonal_q_fits: (item: type is math.floating, into: matrix(item), on: side,
+                     reflectors: matrix(item), scales: vector(item)) -> (yes: bool) =
+    n := reflectors.rows
+    order := if on == left then into.rows else into.columns end if
+    yes = reflectors.columns == n and order == n and scales.length == beside(n)
+end tridiagonal_q_fits
+
+--- `C ← Q·C` when `on` is `left`, or `C ← C·Q` when it is `right`, for
+--- the `Q` of `dense.reduce_tridiagonal`, given its `reflectors` in the
+--- triangle `part` and their `scales`, LAPACK's ormtr.  `Q` is never
+--- formed: the reflectors are applied in blocks as `dense.multiply_q`
+--- applies them, with `scratch` as it uses it;
+--- `dense.multiply_tridiagonal_q_scratch` gives the fastest length.
+--- Stops the program when `reflectors` is not square, `into` has not
+--- its order of rows on the left or columns on the right, or `scales`
+--- is not one shorter.
+public multiply_tridiagonal_q: (item: type is math.floating, into: matrix(item),
+                                on: side, reflectors: matrix(item), part: triangle,
+                                scales: vector(item), scratch: []mut item,
+                                caller where: site) -> none =
+    require(tridiagonal_q_fits(into, on, reflectors, scales), where: where)
+    apply_tridiagonal_q(into, on, false, reflectors, part, scales, scratch)
+end multiply_tridiagonal_q
+
+--- `C ← Qᵀ·C` when `on` is `left`, or `C ← C·Qᵀ` when it is `right`,
+--- otherwise as `dense.multiply_tridiagonal_q`, LAPACK's ormtr with
+--- `TRANS = 'T'`.
+public multiply_tridiagonal_q_transposed: (item: type is math.floating,
+                                           into: matrix(item), on: side,
+                                           reflectors: matrix(item),
+                                           part: triangle, scales: vector(item),
+                                           scratch: []mut item,
+                                           caller where: site) -> none =
+    require(tridiagonal_q_fits(into, on, reflectors, scales), where: where)
+    apply_tridiagonal_q(into, on, true, reflectors, part, scales, scratch)
+end multiply_tridiagonal_q_transposed

@@ -138,100 +138,171 @@ end bisection
 --- there.  Fails with `not_bracketed`, and stops the program, as
 --- `bisection` does; the ends may be given in either order.  Brent's
 --- `zero` of 1973 (Algorithms for Minimization without Derivatives,
---- chapter 4).
+--- chapter 4), as `calculus.next_root` takes it a step at a time.
 public root: (item: type is math.floating, context: type,
               f: (by: context, x: item) -> (value: item), by: context,
               lower: item, upper: item, tolerance: item,
               caller where: site)
              -> (result: point(item)) ! not_bracketed =
+    mut search := start_root(lower, upper, tolerance, where: where)
+    mut more := true
+    while more do
+        more = try next_root(search, f(by, search.at))
+    end while
+    result = (at: search.at, value: search.value, evaluations: search.evaluations)
+end root
+
+--- Brent's method a step at a time, for a caller that computes the
+--- function itself: each call of `calculus.next_root` takes the
+--- function's value at `at` and leaves in `at` the next point to
+--- evaluate, until a call returns false, when `at` is the root, `value`
+--- the function there and `evaluations` the values it was given.  The
+--- other fields are the method's own.  `calculus.start_root` makes one.
+public root_search: type (item: type is math.floating) = struct
+    at: item
+    value: item
+    evaluations: usize
+    tolerance: item
+    --  Brent's points: `b` the best, `c` across the sign change from it,
+    --  `a` the one before `b`; their values; the last two steps.
+    a: item
+    b: item
+    c: item
+    fa: item
+    fb: item
+    fc: item
+    d: item
+    e: item
+end root_search
+
+--- A search for a root in [`lower`, `upper`] by Brent's method, as
+--- `calculus.root` makes, ready for the function's value at `lower`,
+--- which is its `at`; the next call wants it at `upper`.  Stops the
+--- program, as `calculus.root` does, unless both ends and the distance
+--- between them are finite and `tolerance` is not negative.
+public start_root: (item: type is math.floating, lower: item, upper: item, tolerance: item,
+                    caller where: site)
+                   -> (search: root_search(item)) =
     check_interval(lower, upper, tolerance, where: where)
     zero: item = item(0)
+    search = (at: lower, value: zero, evaluations: 0, tolerance: tolerance,
+              a: lower, b: upper, c: lower, fa: zero, fb: zero, fc: zero, d: zero, e: zero)
+end start_root
+
+--- Give `search` the function's `value` at its `at`, and say whether the
+--- search goes on: true when `at` is the next point to evaluate, false
+--- when `at` is the root found.  Fails with `not_bracketed` at the second
+--- value when the function has the same sign at both ends, a zero or a
+--- NaN counting as negative, unless one of them is zero, which is then
+--- the root.  Every value given counts in `evaluations`.  Once a call
+--- has returned false or failed, the search is over, and its `c`, the
+--- end of its last bracket across the sign change from `at`, may be
+--- read; a further call is meaningless.
+public next_root: (item: type is math.floating, inout search: root_search(item), value: item)
+                  -> (more: bool) ! not_bracketed =
+    zero: item = item(0)
+    inc search.evaluations
+    more = true
+    if search.evaluations == 1 then
+        search.fa = value
+        search.at = search.b
+        return
+    end if
+    if search.evaluations == 2 then
+        search.fb = value
+        if search.fa == zero then
+            search.at = search.a
+            search.value = search.fa
+            more = false
+            return
+        end if
+        if value == zero then
+            search.value = value
+            more = false
+            return
+        end if
+        fail not_bracketed when positive(search.fa) == positive(value)
+        search.c = search.a
+        search.fc = search.fa
+        search.d = search.b - search.a
+        search.e = search.d
+    else
+        search.fb = value
+        if positive(value) == positive(search.fc) then
+            search.c = search.a
+            search.fc = search.fa
+            search.d = search.b - search.a
+            search.e = search.d
+        end if
+    end if
+    more = brent_step(search)
+end next_root
+
+--  One step of Brent's `zero` from its best point `b`: false when the
+--  bracket about `b` is narrow enough or `f` is zero there, with `at` and
+--  `value` the root, and otherwise true with `at` the next point.
+brent_step: (item: type is math.floating, inout s: root_search(item)) -> (more: bool) =
+    zero: item = item(0)
     half: item = item(1) / item(2)
-    mut a := lower
-    mut b := upper
-    mut fa := f(by, a)
-    mut fb := f(by, b)
-    mut count: usize = 2
-    if fa == zero then
-        result = (at: a, value: fa, evaluations: count)
+    if math.abs(s.fc) < math.abs(s.fb) then
+        s.a = s.b
+        s.b = s.c
+        s.c = s.a
+        s.fa = s.fb
+        s.fb = s.fc
+        s.fc = s.fa
+    end if
+    tol := reach(s.b, s.tolerance)
+    m := half * (s.c - s.b)
+    if math.abs(m) <= tol or s.fb == zero then
+        s.at = s.b
+        s.value = s.fb
+        more = false
         return
     end if
-    if fb == zero then
-        result = (at: b, value: fb, evaluations: count)
-        return
-    end if
-    fail not_bracketed when positive(fa) == positive(fb)
-    mut c := a
-    mut fc := fa
-    mut d := b - a
-    mut e := d
-    mut done := false
-    while not done do
-        if math.abs(fc) < math.abs(fb) then
-            a = b
-            b = c
-            c = a
-            fa = fb
-            fb = fc
-            fc = fa
-        end if
-        tol := reach(b, tolerance)
-        m := half * (c - b)
-        if math.abs(m) <= tol or fb == zero then
-            done = true
+    more = true
+    if math.abs(s.e) < tol or math.abs(s.fa) <= math.abs(s.fb) then
+        s.d = m
+        s.e = m
+    else
+        mut p := zero
+        mut q := zero
+        ratio := s.fb / s.fa
+        if s.a == s.c then
+            p = item(2) * m * ratio
+            q = item(1) - ratio
         else
-            if math.abs(e) < tol or math.abs(fa) <= math.abs(fb) then
-                d = m
-                e = m
-            else
-                mut p := zero
-                mut q := zero
-                s := fb / fa
-                if a == c then
-                    p = item(2) * m * s
-                    q = item(1) - s
-                else
-                    qa := fa / fc
-                    r := fb / fc
-                    p = s * (item(2) * m * qa * (qa - r) - (b - a) * (r - item(1)))
-                    q = (qa - item(1)) * (r - item(1)) * (s - item(1))
-                end if
-                if p > zero then
-                    q = -q
-                else
-                    p = -p
-                end if
-                previous := e
-                e = d
-                if item(2) * p < item(3) * m * q - math.abs(tol * q)
-                  and p < math.abs(half * previous * q) then
-                    d = p / q
-                else
-                    d = m
-                    e = m
-                end if
-            end if
-            a = b
-            fa = fb
-            if math.abs(d) > tol then
-                b = b + d
-            elsif m > zero then
-                b = b + tol
-            else
-                b = b - tol
-            end if
-            fb = f(by, b)
-            inc count
-            if positive(fb) == positive(fc) then
-                c = a
-                fc = fa
-                d = b - a
-                e = d
-            end if
+            qa := s.fa / s.fc
+            r := s.fb / s.fc
+            p = ratio * (item(2) * m * qa * (qa - r) - (s.b - s.a) * (r - item(1)))
+            q = (qa - item(1)) * (r - item(1)) * (ratio - item(1))
         end if
-    end while
-    result = (at: b, value: fb, evaluations: count)
-end root
+        if p > zero then
+            q = -q
+        else
+            p = -p
+        end if
+        previous := s.e
+        s.e = s.d
+        if item(2) * p < item(3) * m * q - math.abs(tol * q)
+          and p < math.abs(half * previous * q) then
+            s.d = p / q
+        else
+            s.d = m
+            s.e = m
+        end if
+    end if
+    s.a = s.b
+    s.fa = s.fb
+    if math.abs(s.d) > tol then
+        s.b = s.b + s.d
+    elsif m > zero then
+        s.b = s.b + tol
+    else
+        s.b = s.b - tol
+    end if
+    s.at = s.b
+end brent_step
 
 --- A root of `f` in [`lower`, `upper`] by Newton's method kept within
 --- the bracket, where `f` gives the function and its derivative, `slope`:

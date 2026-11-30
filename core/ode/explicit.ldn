@@ -1,0 +1,159 @@
+--  The explicit embedded pairs: Bogacki and Shampine's 3(2) and Dormand
+--  and Prince's 5(4), each step's stages, its error estimate and its
+--  dense output.
+import core/math
+
+--  Bogacki and Shampine's pair (Appl. Math. Lett. 2, 1989): the stages'
+--  coefficients a, by rows of four, the last row the solution's
+--  weights, 2/9, 1/3 and 4/9; the nodes c; and the error weights, the
+--  solution's less the embedded one's, 7/24, 1/4, 1/3 and 1/8: -5/72,
+--  1/12, 1/9 and -1/8; the sign of either pair's is immaterial.
+bs_a: [16]f64 = [0.0, 0.0, 0.0, 0.0,
+                 0.5, 0.0, 0.0, 0.0,
+                 0.0, 0.75, 0.0, 0.0,
+                 0x1.c71c71c71c71cp-3, 0x1.5555555555555p-2, 0x1.c71c71c71c71cp-2, 0.0]
+bs_c: [4]f64 = [0.0, 0.5, 0.75, 1.0]
+bs_e: [4]f64 = [-0x1.1c71c71c71c72p-4, 0x1.5555555555555p-4, 0x1.c71c71c71c71cp-4, -0.125]
+
+--  Dormand and Prince's pair (J. Comput. Appl. Math. 6, 1980), by rows of
+--  seven: 1/5; 3/40, 9/40; 44/45, -56/15, 32/9; 19372/6561,
+--  -25360/2187, 64448/6561, -212/729; 9017/3168, -355/33, 46732/5247,
+--  49/176, -5103/18656; and the solution's weights 35/384, 0,
+--  500/1113, 125/192, -2187/6784, 11/84.  The nodes 0, 1/5, 3/10, 4/5,
+--  8/9, 1, 1; the error weights, the embedded solution's less the
+--  solution's, -71/57600, 0, 71/16695, -71/1920, 17253/339200, -22/525,
+--  1/40.
+dp_a: [49]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0x1.999999999999ap-3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0x1.3333333333333p-4, 0x1.ccccccccccccdp-3, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0x1.f49f49f49f49fp-1, -0x1.ddddddddddddep+1, 0x1.c71c71c71c71cp+1, 0.0, 0.0,
+                 0.0, 0.0,
+                 0x1.79eec0fc37181p+1, -0x1.7310bd29520e4p+3, 0x1.3a552363c5290p+3,
+                 -0x1.29c9eba1e3345p-2, 0.0, 0.0, 0.0,
+                 0x1.6c52bf5a814b0p+1, -0x1.583e0f83e0f84p+3, 0x1.1d016a3721e8bp+3,
+                 0x1.1d1745d1745d1p-2, -0x1.1818970d9cc2fp-2, 0.0, 0.0,
+                 0x1.7555555555555p-4, 0.0, 0x1.cc0499a5605fbp-2, 0x1.4d55555555555p-1,
+                 -0x1.4a1cfb2b78c13p-2, 0x1.0c30c30c30c31p-3, 0.0]
+dp_c: [7]f64 = [0.0, 0x1.999999999999ap-3, 0x1.3333333333333p-2, 0x1.999999999999ap-1,
+                0x1.c71c71c71c71cp-1, 1.0, 1.0]
+dp_e: [7]f64 = [-0x1.4320fedcba987p-10, 0.0, 0x1.16b5a550abfc4p-8, -0x1.2eeeeeeeeeeefp-5,
+                0x1.a0ad1d2ca1858p-5, -0x1.5748a7bdaf0e2p-5, 0x1.999999999999ap-6]
+--  Shampine's dense output for the pair (Math. Comp. 46, 1986), with his
+--  optimal c₆: the state at θ of the step is y₀ + h·Σᵢ kᵢ·Σₘ Pᵢₘ·θ^m for
+--  m from 1 to 4, P by rows of four.  Its rows' sums are the solution's
+--  weights, so θ = 1 is the step's end.  The rationals are those of
+--  Shampine's paper, as SciPy's RK45 tabulates them, rounded once.
+dp_dense: [28]f64 = [1.0, -0x1.6d421c90ad023p+1, 0x1.892ee3cc04af1p+1, -0x1.208439215a046p+0,
+                     0.0, 0.0, 0.0, 0.0,
+                     0.0, 0x1.017b046ccf5e3p+2, -0x1.8ff4e27046a46p+2, 0x1.56744f3b9a987p+1,
+                     0.0, -0x1.ddbf58f446418p+1, 0x1.423501cf78761p+3, -0x1.6bdfac7a2320cp+2,
+                     0.0, 0x1.4703cfd92b80bp+1, -0x1.998b0ea409b10p+2, 0x1.c2ceae0978c92p+1,
+                     0.0, -0x1.5fda423d67152p+0, 0x1.a2e673007345fp+1, -0x1.c46c8b61f95e5p+0,
+                     0.0, 0x1.61e97be1b9227p+0, -0x1.e1e97be1b9227p+1, 0x1.30f4bdf0dc914p+1]
+
+--  The pair's coefficient a of stage `i` on stage `j`, node of stage `i`
+--  and error weight of stage `i`, at the width.
+pair_a: (item: type is math.floating, kind: method, i: usize, j: usize) -> (value: item) =
+    value = if kind == bogacki_shampine then math.from_f64(item: item, x: bs_a[i * 4 + j])
+            else math.from_f64(item: item, x: dp_a[i * 7 + j]) end if
+end pair_a
+
+pair_c: (item: type is math.floating, kind: method, i: usize) -> (value: item) =
+    value = if kind == bogacki_shampine then math.from_f64(item: item, x: bs_c[i])
+            else math.from_f64(item: item, x: dp_c[i]) end if
+end pair_c
+
+pair_e: (item: type is math.floating, kind: method, i: usize) -> (value: item) =
+    value = if kind == bogacki_shampine then math.from_f64(item: item, x: bs_e[i])
+            else math.from_f64(item: item, x: dp_e[i]) end if
+end pair_e
+
+--  One attempt of an explicit pair's step: true when the error met the
+--  tolerance and the step was taken.  Both pairs are first same as last:
+--  the last stage is evaluated at the step's end, so its slope is the
+--  next step's first, and a step costs one stage fewer than it has.
+explicit_step: (item: type is math.floating, context: type, inout s: stepper(item),
+                f: (by: context, t: item, y: []item, slope: []mut item) -> none, by: context)
+               -> (taken: bool) =
+    (h: h, last: last) := attempt_step(s)
+    n := s.size
+    count := stage_count(s.method)
+    for i in 0..<n do
+        s.start_y[i] = s.y[i]
+        s.stages[i] = s.slope[i]
+    end for
+    for stage in 1..<count do
+        for i in 0..<n do
+            mut sum := item(0)
+            for j in 0..<stage do
+                sum = sum + pair_a(s.method, stage, j, item: item) * s.stages[j * n + i]
+            end for
+            s.work[i] = s.start_y[i] + h * sum
+        end for
+        if stage == count - 1 then
+            for i in 0..<n do
+                s.y[i] = s.work[i]
+            end for
+        end if
+        at := if stage == count - 1 and last then s.finish
+              else s.time + pair_c(s.method, stage, item: item) * h end if
+        f(by, at, s.work, s.stages[stage * n..<stage * n + n])
+        inc s.counts.evaluations
+    end for
+    for i in 0..<n do
+        mut sum := item(0)
+        for j in 0..<count do
+            sum = sum + pair_e(s.method, j, item: item) * s.stages[j * n + i]
+        end for
+        s.work[i] = h * sum
+    end for
+    norm := error_norm(s, s.work)
+    taken = norm <= item(1)
+    if taken then
+        for i in 0..<n do
+            s.slope[i] = s.stages[(count - 1) * n + i]
+        end for
+        accept(s, h, last, norm)
+    else
+        refuse(s, h, norm)
+    end if
+end explicit_step
+
+--  Bogacki and Shampine's dense output, the cubic Hermite interpolant of
+--  the step's ends and their slopes, the first and last stages.
+hermite: (item: type is math.floating, s: stepper(item), h: item, theta: item,
+          into: []mut item) -> none =
+    n := s.size
+    one: item = item(1)
+    for i in 0..<n do
+        y0 := s.start_y[i]
+        y1 := s.y[i]
+        f0 := s.stages[i]
+        f1 := s.stages[3 * n + i]
+        into[i] = (one - theta) * y0 + theta * y1
+                  + theta * (theta - one)
+                    * ((one - item(2) * theta) * (y1 - y0) + (theta - one) * h * f0
+                       + theta * h * f1)
+    end for
+end hermite
+
+--  Shampine's dense output for Dormand and Prince's pair.
+shampine_dense: (item: type is math.floating, s: stepper(item), h: item, theta: item,
+                 into: []mut item) -> none =
+    n := s.size
+    mut weights: [7]item = zeroed
+    for j in usize(0)..<7 do
+        mut sum := item(0)
+        for m in usize(0)..<4 do
+            sum = (sum + math.from_f64(item: item, x: dp_dense[j * 4 + 3 - m])) * theta
+        end for
+        weights[j] = sum
+    end for
+    for i in 0..<n do
+        mut sum := item(0)
+        for j in usize(0)..<7 do
+            sum = sum + weights[j] * s.stages[j * n + i]
+        end for
+        into[i] = s.start_y[i] + h * sum
+    end for
+end shampine_dense

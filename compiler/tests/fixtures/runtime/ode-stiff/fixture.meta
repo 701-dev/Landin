@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/ode's Rodas5P solves Robertson's kinetics to 40 and 10^11, van der Pol's at ε = 10^-6, Prothero and Robinson's and a linear stiff system within twenty times the tolerance of published, Radau's or closed-form solutions, its Jacobian by differences and given, at f64 and f32, with the steps, evaluations, Jacobians and factorizations recorded, and an explicit pair stops at its step limit
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

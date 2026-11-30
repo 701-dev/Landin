@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/ode's solve_until stops at the first event the way asked, falling, rising or either, forward and backward, explicit and stiff, within twenty times the tolerance of its known time, or finishes when there is none, at f64 and f32, with the steps and evaluations recorded
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290
