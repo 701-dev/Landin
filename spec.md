@@ -34331,7 +34331,8 @@ to targets it does not choose.
 ### D1365 — The build-mode comparison is dealt round shards, not split by target
 
 **Amended by D1374**, which deals a request by its key's digest, by
-D3635, which makes the shards six, and by D3896, which makes them seven.
+D3635, which makes the shards six, by D3896, which makes them seven,
+and by D3976, which makes them eight.
 
 **The discrepancy:** the gate's `build-modes` jobs split the five mode
 targets by hand, one Linux target with firmware targets in each, as the
@@ -34387,7 +34388,8 @@ until a profile or a mode is added.
 
 ### D3635 — The build-mode comparison runs in six shards
 
-**Amended by D3896**, which makes the shards seven.
+**Amended by D3896**, which makes the shards seven, and by D3976,
+which makes them eight.
 
 **The discrepancy:** the gate ran D1365's comparison in four shards under
 a 45-minute limit, and in batch 6's gate 46282370497 they took 27.5, 37.9,
@@ -34442,6 +34444,8 @@ that a run names its requests, workers and processor.
 
 ### D3896 — The build-mode comparison runs in seven shards
 
+**Amended by D3976**, which makes the shards eight.
+
 **The discrepancy:** batch 9's gate 46412540247 ran D3635's six
 comparisons in 20.5, 21.7, 38.5, 25.6, 21.3 and 26.1 minutes of 45. The
 shards held 5,548 to 5,661 of the 33,676 requests each. The slow one
@@ -34466,6 +34470,32 @@ about 15 minutes with no extra job, which leaves a slow runner's shard
 to run longer as the corpus grows, as D3635 found; and leaving six
 shards under 45 minutes, with a margin that batch 10 alone takes to
 under five.
+
+**Pinned by** `scripts/tests/test_host_determinism.py`'s `Workflows`, that
+the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
+that the shards together are every request once.
+
+### D3976 — The build-mode comparison runs in eight shards
+
+**The discrepancy:** batch 10's gate 46508791043 ran D3896's seven
+comparisons in 40.8, 38.3, 23.8, 27.8, 39.9, 22.3 and 21.4 minutes of 45
+over 35,188 requests, 4,912 to 5,118 each. The processor each job names
+(D3876) gives the cause. The three slow shards ran on an AMD EPYC 7763
+at about 0.48 seconds a request. The others ran on a Xeon 6975P-C or an
+EPYC 9V45 or 9V74, at 0.26 to 0.33. A job cannot choose its runner, and
+the next batch adds 24 requests for each library fixture.
+
+**Chosen:** `build-modes-1` to `build-modes-8`, `--shard=I/8`, under the
+same 45-minute limit. This is the default of the maintainer's open
+question on how the comparison keeps its margin. An eighth is about
+4,400 requests, about 36.5 minutes on a 7763 with its minute of setup.
+The push gate grows from 104 jobs to 105. Its peak of jobs at once, 58
+in that run, rises to about 59 under the account's cap of 60. A job
+past the cap waits for a runner rather than failing.
+
+**The alternatives** are the question's, still open: shards by a rule of
+about 4,250 requests each, which would make nine now; a higher limit; fewer
+requests per fixture; and a faster runner class.
 
 **Pinned by** `scripts/tests/test_host_determinism.py`'s `Workflows`, that
 the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
