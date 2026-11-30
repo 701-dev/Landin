@@ -49227,6 +49227,116 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** the `fourier-*` fixtures and the three workloads in `compiler/tests/measure/workloads.json`.
 
+### D3825 — Filters are `core/filter`, beside `core/fourier`
+
+**The tour said** nothing; the roadmap asks for window functions, FIR filters, IIR filters as biquad sections and their design.
+
+**Chosen:** one module, `core/filter`: windows, running FIR filters and cascades of second-order sections, their frequency responses, the windowed-sinc and Butterworth designs, and the Q15 and Q31 sections, in `filter.ldn`, `design.ldn` and `fractions.ldn`. Windows live here, as what tapers a filter's taps; a spectrum that wants one imports `core/filter`.
+
+**The alternatives:** `core/signal`, which binds `signal` as `core/io/signal` does, so a program importing both would be refused L0200 unless it renamed one; `core/dsp`, an abbreviation; and the filters inside `core/fourier`, which a firmware filter would then import with the transforms.
+
+**Pinned by** every `filter-*` fixture's `import core/filter`.
+
+### D3826 — A frequency is a fraction of the Nyquist frequency
+
+**The tour said** nothing.
+
+**Chosen:** every frequency a design or a response takes runs from 0, a constant, to 1, the Nyquist frequency, as SciPy's designs count it by default and as `core/fractional` counts an angle in half-turns.
+
+**The alternatives:** cycles per sample, 0 to 0.5; radians per sample, 0 to pi; and a sample rate argument, SciPy's `fs`, a parameter on every call for a division the caller can do.
+
+**Pinned by** `runtime/filter-fir-design` and `runtime/filter-butterworth`, whose tables are SciPy's at those frequencies.
+
+### D3827 — A window is one of ten shapes with one parameter, and a design takes the shape rather than a filled slice
+
+**The tour said** nothing.
+
+**Chosen:** `filter.shape` is `rectangular`, `bartlett`, `hann`, `hamming`, `blackman`, `blackman_harris`, `flat_top`, `tukey`, `gaussian` or `kaiser`, and `filter.window(values, kind, parameter, periodic)` writes one, the parameter being Tukey's tapered fraction, the Gaussian's deviation in samples or Kaiser's beta, as SciPy's are, and ignored by the others. A symmetric window is computed for its first half and mirrored, so its halves are the same bits; a periodic one is the first N of the symmetric N + 1, SciPy's `fftbins`; a window of one point is 1. Bartlett's is SciPy's `bartlett`, zero at its ends, and the flat top SciPy's five terms. The cosine sums reduce each angle exactly as a whole multiple of pi/(N - 1). The windowed designs take the shape and its parameter and weight each tap as they go.
+
+**The alternatives:** a routine per shape, ten names, after which the designs would need a window as a function value or a filled slice; and a filled slice passed to the design, a second slice of the taps' length on firmware.
+
+**Pinned by** `runtime/filter-windows`, every shape in both forms at both widths with the halves' bits, and `runtime/filter-fir-design`.
+
+### D3828 — Kaiser's I0 is the window's own power series, and his formulas give beta and the length
+
+**The tour said** nothing.
+
+**Chosen:** I0 is the sum of ((x/2)^k/k!)^2, every term positive, summed until a term no longer changes the sum, so a firmware program windowing by Kaiser takes nothing of `core/special`; it overflows only past a beta of about 700 at f64 and 90 at f32, far beyond any filter's. `filter.kaiser_beta` and `filter.kaiser_length` are Kaiser's 1974 formulas, as SciPy's `kaiser_beta` and `kaiserord`, and an attenuation below 8 dB stops the program, as `kaiserord` raises.
+
+**The alternatives:** `core/special`'s Bessel I, accurate to a few units but a thousand lines in the image; and Abramowitz and Stegun's polynomial, accurate to about 10^-7.
+
+**Pinned by** `runtime/filter-windows`: Kaiser's window at beta 14, `kaiser_beta` at four attenuations and `kaiser_length` at four points.
+
+### D3829 — The windowed-sinc designs are SciPy's `firwin`, refusing an even length that must pass Nyquist
+
+**The tour said** nothing.
+
+**Chosen:** `filter.windowed_lowpass`, `windowed_highpass`, `windowed_bandpass` and `windowed_bandstop` take the ideal response's sinc differences over the passband about the middle tap, times the window, scaled to a gain of exactly 1 at 0 for a lowpass and a bandstop, at Nyquist for a highpass and at the passband's centre for a bandpass, as `firwin` with `scale=True` gives. A highpass or bandstop of an even number of taps stops the program, since a symmetric filter of even length is zero at Nyquist, as `firwin` raises.
+
+**The alternatives:** no scaling, `firwin`'s `scale=False`; and least-squares or Parks-McClellan designs, which the item leaves out.
+
+**Pinned by** `runtime/filter-fir-design`, taps within 2^-50 at f64 and 2^-20 at f32 of `firwin`'s relative to the largest, and responses within 2^-48 and 2^-19 of `freqz`.
+
+### D3830 — A section is b0, b1, b2, a1 and a2, run in direct form II transposed as SciPy's `sosfilt`
+
+**The tour said** nothing.
+
+**Chosen:** `filter.section(item)` holds b0, b1, b2, a1 and a2 for the denominator 1 + a1·z^-1 + a2·z^-2, SciPy's and MATLAB's sign, a0 being 1; `filter.cascade` runs the sections in direct form II transposed with two state values each, from `filter.cascade_state`, so a stream continues across blocks. `filter.fir` in floating point keeps `fractional.fir`'s state, the last `lenof taps - 1` inputs, oldest first.
+
+**The alternatives:** direct form I in floating point, four states a section; a0 kept in the struct; and another order of the state.
+
+**Pinned by** `runtime/filter-run`, against `lfilter` and `sosfilt` within 2^-48 at f64 and 2^-19 at f32, blocks of 13, 1 and 26 giving the bits of one block.
+
+### D3831 — Butterworth's designs are the bilinear transform with prewarping, each section of unit gain, ordered by pole radius
+
+**The tour said** nothing.
+
+**Chosen:** the analog prototype's poles are scaled for a lowpass, inverted for a highpass, and split by the band's quadratic for a bandpass or bandstop, the edges prewarped by tan(pi·f/2); each analog quadratic is mapped by the bilinear transform in closed form, its numerator the band's, and its gain set to 1 at 0, Nyquist or the band's centre from the analog section's value there, so no sum cancels near a pole. An odd lowpass or highpass order has one first-order section. Sections are sorted by their largest pole's radius, ascending, as SciPy's `zpk2sos` orders them, and an order counts as SciPy's `butter` counts it, a band design of order N having N sections; `filter.butterworth_sections` gives the count. Unlike SciPy, which puts the whole gain in the first section, every section is normalized, so that each keeps its scale in fixed point; the response is the same.
+
+**The alternatives:** SciPy's gain in the first section, a tiny numerator Q15 cannot hold for a narrow lowpass; poles and zeros as output; and a search for the nearest pairing, which Butterworth's zeros, all at 1, -1 or the band's centre, do not need.
+
+**Pinned by** `runtime/filter-butterworth`: five designs, coefficients within 2^-49 at f64 and 2^-21 at f32 of the design compiler/tests/filter/references.py computes from SciPy's poles with mpmath, and responses within 2^-46 and 2^-19 of `sosfreqz` of SciPy's sections; and `runtime/library-shared-filter`.
+
+### D3832 — A Q15 or Q31 section is direct form I with a shift of its own, its five products summed exactly and rounded once
+
+**The tour said** nothing; D3379 sums `core/fractional`'s FIR filter exactly and rounds once.
+
+**Chosen:** `filter.fractional_section(item)` holds the five coefficients in the format and a `shift`, the coefficients being the float ones over 2^shift; `filter.to_fractional` takes for each section the least shift from 0 that brings every coefficient into [-1, 1), so 2 is held as a half and not saturated, and rounds each by `fractional.from_f64`. `filter.fractional_cascade` runs direct form I, y = 2^shift times the five products' sum, summed exactly, in an i64 at Q15 and split at bit 31 at Q31 as `fractional.fir` sums, then rounded once, a tie upward, and saturated, the saturated y kept as the next state; at Q31 the sum's high part is held to its range before the shift, so five full-scale products at a shift of 30 saturate rather than overflow. A shift past 14 at Q15 or 30 at Q31, or a coefficient that is not finite, stops the program. The dispatch is `filter.fractional_kernel`, a concept refining `fractional.format` that `core/filter` declares and conforms Q15 and Q31 to. A Q15 or Q31 FIR filter is `fractional.fir`.
+
+**The alternatives:** one shift for the whole cascade, CMSIS-DSP's `postShift`, which costs a section needing none its precision; direct form II transposed in fixed point, whose states need more than the format; truncation; and wrapping on overflow.
+
+**Pinned by** `runtime/filter-fractional-q15` and `-q31`, three designs' coefficients and shifts exact and their outputs exact against an integer simulation, a full-scale step saturating, blocks of 11, 1 and 20 the same bits; and `runtime/filter-fractional-quantize`, the Q31 overflow and a power of two's shift.
+
+### D3833 — A response is the complex value at one frequency, its angles reduced exactly
+
+**The tour said** nothing.
+
+**Chosen:** `filter.fir_response(taps, frequency)` is the sum of taps[k]·e^(-i·pi·f·k) and `filter.cascade_response(sections, frequency)` the product of each section's numerator over its denominator at e^(-i·pi·f), as `core/complex` numbers. Each angle f·k is reduced modulo 2 by `math.remainder_nearest` with the product's rounding error added back by `math.fma`, so it is within a float at any length, where its error otherwise grows with k; the windowed designs reduce their angles the same way. A frequency outside 0 to 1 stops the program.
+
+**The alternatives:** a whole grid written into a slice, `freqz`'s `worN`, which a caller gets by a loop; and the magnitude alone.
+
+**Pinned by** `runtime/filter-fir-design` and `runtime/filter-butterworth`.
+
+### D3834 — The filters' evidence is SciPy's values carried in eight fixtures
+
+**The tour said** nothing; the roadmap asks for filters against reference responses on every target.
+
+**Chosen:** compiler/tests/filter/references.py computes the windows, designs, outputs and responses with SciPy, NumPy and mpmath, the versions named in its README, and the eight `filter-*` and `library-shared-filter` fixtures carry them as hexadecimal floats and integers. The floating-point fixtures are past Cortex-M0's 32 KiB and execute on the Cortex-M7 and Xtensa lanes; the Q15, Q31 and quantizing ones and the small consumer execute on Cortex-M0.
+
+**The alternatives:** references computed in the program, which would make the check lean on the arithmetic it checks; and one fixture holding everything, past every firmware lane's image.
+
+**Pinned by** the fixtures' rows of `compiler/tests/cortex-m/corpus.json`.
+
+### D3835 — A filter's mistaken operand stops the program at the call
+
+**The tour said** nothing; the library's other numerical modules stop a program at the caller's call on operands that are a mistake.
+
+**Chosen:** a window parameter that is NaN, a Gaussian deviation that is not positive and finite, a Kaiser beta that is negative or not finite, a windowed design whose taps have no gain to scale, a Kaiser length past 2^31, a Butterworth edge whose prewarped square is not a normal float or band edges that do not increase each stop the program at the call; the I0 series ends on NaN or an infinity rather than looping, and the section count is checked without `order + 1` overflowing.
+
+**The alternatives:** failure atoms, for conditions a correct program never meets; and results of NaN, which a firmware filter would run on silently.
+
+**Pinned by** the routines' requirements, read in review; each would need a trapping fixture of its own.
+
 ### D2754 — A float is written as the shortest text that reads back, laid out as a Landin float literal
 
 **The tour said** at [0210] that a float literal always has a point, and nothing about writing a float as text; `core/text` wrote only integers.

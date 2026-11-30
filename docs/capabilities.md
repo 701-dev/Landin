@@ -1225,23 +1225,25 @@ injector as arguments, as providers.
   and minimax approximation and symbolic differentiation are not covered.
 - **Filters.** `core/filter` writes ten window shapes, from rectangular
   to Kaiser's, symmetric for a filter's taps or periodic for spectral
-  analysis, with Kaiser's beta and tap count for an attenuation. It filters
+  analysis, with Kaiser's beta and tap count for an attenuation (D3825,
+  D3827, D3828). It filters
   a block by an FIR filter's taps or by an IIR filter given as a cascade
   of second-order sections in direct form II transposed, the caller's
   state carrying the signal across blocks, and gives the frequency
-  response of either at a frequency. It designs lowpass, highpass,
+  response of either at a frequency (D3830, D3833). It designs lowpass, highpass,
   bandpass and bandstop filters two ways: FIR by the window method, as
   scipy.signal.firwin does, and Butterworth of any order by the bilinear
   transform, as second-order sections each of unit gain at its reference
-  frequency. A frequency is a fraction of the Nyquist frequency, from 0
-  to 1. The same sections run in Q15 and Q31 over `core/fractional`,
+  frequency (D3829, D3831). A frequency is a fraction of the Nyquist
+  frequency, from 0 to 1 (D3826). The same sections run in Q15 and Q31 over `core/fractional`,
   each section's coefficients scaled by a power of two and its products
   summed exactly and rounded once, so the result is the same bits on
-  every target; the Q15 and Q31 FIR filter is `fractional.fir`. Each
+  every target; the Q15 and Q31 FIR filter is `fractional.fir` (D3832). Each
   float routine is generic over `f32` and `f64`, nothing allocates, and
   the fixtures hold windows, designed taps and sections, filter outputs
   and responses against scipy's on every target, and the fractional
-  sections against exact integer references. Adaptive filters, the other
+  sections against exact integer references (D3834); a mistaken operand
+  stops the program at the call (D3835). Adaptive filters, the other
   IIR families, Chebyshev, elliptic and Bessel, FIR design by the
   Parks–McClellan method or by least squares, and filters in more than
   one dimension are not covered.
