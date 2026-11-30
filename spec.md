@@ -34330,8 +34330,8 @@ to targets it does not choose.
 
 ### D1365 — The build-mode comparison is dealt round shards, not split by target
 
-**Amended by D1374**, which deals a request by its key's digest, and by
-D3635, which makes the shards six.
+**Amended by D1374**, which deals a request by its key's digest, by
+D3635, which makes the shards six, and by D3896, which makes them seven.
 
 **The discrepancy:** the gate's `build-modes` jobs split the five mode
 targets by hand, one Linux target with firmware targets in each, as the
@@ -34387,6 +34387,8 @@ until a profile or a mode is added.
 
 ### D3635 — The build-mode comparison runs in six shards
 
+**Amended by D3896**, which makes the shards seven.
+
 **The discrepancy:** the gate ran D1365's comparison in four shards under
 a 45-minute limit, and in batch 6's gate 46282370497 they took 27.5, 37.9,
 42.0 and 42.8 minutes over 31,724 requests. The shards held 7,843 to
@@ -34407,6 +34409,37 @@ account's cap of 60.
 to run longer each time the corpus grows, past whatever limit was
 chosen; five shards, a smaller margin for the next batch's requests; and
 fewer requests, a choice about the corpus rather than the gate.
+
+**Pinned by** `scripts/tests/test_host_determinism.py`'s `Workflows`, that
+the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
+that the shards together are every request once.
+
+### D3896 — The build-mode comparison runs in seven shards
+
+**The discrepancy:** batch 9's gate 46412540247 ran D3635's six
+comparisons in 20.5, 21.7, 38.5, 25.6, 21.3 and 26.1 minutes of 45. The
+shards held 5,548 to 5,661 of the 33,676 requests each. The slow one
+landed on a runner that ran about 1.9 times slower, and across the six
+gates since D3635 the same shard took 16 to 39 minutes over the same
+requests. Batch 10 brings a library item's 288 requests of about 6.1 seconds
+against 1.25 for the existing ones, measured on a paired local sample,
+which adds 3.8 to 4.7 per cent to every shard. On the slowest runner
+seen, the slowest sixth would then take about 40.1 minutes, a margin of
+4.9.
+
+**Chosen:** `build-modes-1` to `build-modes-7`, `--shard=I/7`, under the
+same 45-minute limit, the maintainer's answer to the question this
+raised. A seventh on the same slow runner takes about 34.4 minutes. The
+push gate grows from 103 jobs to 104. In that run 57 jobs were running
+at once at the peak, two minutes after the build-modes shards started,
+so the seventh brings that peak to about 58, under the account's cap of
+60. A job past the cap waits for a runner rather than failing.
+
+**The alternatives:** six shards under a 55-minute limit, a margin of
+about 15 minutes with no extra job, which leaves a slow runner's shard
+to run longer as the corpus grows, as D3635 found; and leaving six
+shards under 45 minutes, with a margin that batch 10 alone takes to
+under five.
 
 **Pinned by** `scripts/tests/test_host_determinism.py`'s `Workflows`, that
 the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
