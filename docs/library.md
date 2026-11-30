@@ -3649,8 +3649,6 @@ views on both sides. `sparse.solve_triangular` reads one triangle of a
 matrix and nothing past the diagonal, and the transpose's solve is the
 call on `sparse.transposed(a)` with the other triangle.
 
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-sparse/main.ldn)
-
 A preconditioner is a value over the matrix and the storage it is given.
 Jacobi and symmetric Gauss–Seidel keep the diagonal's reciprocals, and
 fail with `dense.singular` when a diagonal element is 0 or not stored.
@@ -3661,6 +3659,9 @@ that is 0 or not stored; IC(0) fails with `dense.not_positive_definite`
 at a pivot that is not positive, which a positive definite matrix that
 is not an M-matrix can meet. Both failures are `core/dense`'s atoms.
 
+[A Poisson problem](../compiler/tests/fixtures/runtime/sparse-poisson-cg/main.ldn)
+makes IC(0) of its matrix and solves by conjugate gradients with it:
+
 ```landin
     factored := sparse.incomplete_cholesky(a, factors[0..<elements]) else begin
         return
@@ -3670,43 +3671,44 @@ is not an M-matrix can meet. Both failures are `core/dense`'s atoms.
 ```
 
 A solver takes the first guess in `x` and leaves the solution there. It
-stops after `limit` iterations, or when the true residual
-`‖b − A·x‖₂` is at most `tolerance·‖b‖₂`. The residual a method updates
-drifts from the true one by rounding, so when it meets the tolerance the
-true residual is computed, and the solver stops only if that meets it
-too and starts again from it otherwise. A solve that does not converge
-is not a failure: the `sparse.report` gives the iterations, the true
-residual relative to `‖b‖₂` and the outcome, `sparse.broke_down` when
-the method divides by zero or its residual stops being finite, as
-conjugate gradients do on a matrix that is not positive definite.
-BiCGSTAB starts again from the true residual when its residual turns
-orthogonal to its shadow, where the method as published breaks down.
-GMRES minimizes the residual over `restart` directions in each cycle: a
-larger `restart` converges in fewer iterations and takes `order` more
-elements of scratch for each, for the basis, beside the Hessenberg
-matrix: `sparse.gmres_scratch(order, restart)` in all. A
-matrix that is not square, operands whose lengths disagree or a scratch
-too short is a mistake in the program: it stops the program at the call.
-
-[Executable example](../compiler/tests/fixtures/runtime/sparse-poisson-cg/main.ldn)
+stops after `limit` iterations, or when the true residual `‖b − A·x‖₂`
+is at most `tolerance·‖b‖₂`. The residual a method updates drifts from
+the true one by rounding, so when it meets the tolerance the true
+residual is computed, and the solver stops only if that meets it too and
+starts again from it otherwise. A solve that does not converge is not a
+failure: the `sparse.report` gives the iterations, the true residual
+relative to `‖b‖₂` and the outcome, `sparse.broke_down` when the method
+divides by zero or its residual stops being finite, as conjugate
+gradients do on a matrix that is not positive definite. BiCGSTAB starts
+again from the true residual when its residual turns orthogonal to its
+shadow, where the method as published breaks down. GMRES minimizes the
+residual over `restart` directions in each cycle: a larger `restart`
+converges in fewer iterations and takes `order` more elements of scratch
+for each, for the basis, beside the Hessenberg matrix:
+`sparse.gmres_scratch(order, restart)` in all. A matrix that is not
+square, operands whose lengths disagree or a scratch too short is a
+mistake in the program: it stops the program at the call.
 
 The evidence is eleven matrices of the SuiteSparse Matrix Collection,
 fetched by hash: each solver reaches a true relative residual of 10⁻⁸ on
 them, unpreconditioned and with each of its preconditioners wherever the
 case converges in ten thousand iterations, on every hosted target, and
-the first matrices' cases on the Cortex-M7 and Xtensa emulators. On HB/orsirr_1, of order 1,030,
-BiCGSTAB with ILU(0) takes 31 iterations and 9.7 ms on one core of an
-AMD EPYC 7302, and unpreconditioned 1451 iterations and 104 ms; on
-HB/nos6 conjugate gradients take 666 iterations unpreconditioned and 25
-with IC(0). Cortex-M0 solves a Poisson problem of 64 rows at `f32`, one
-fixture per solver so that each image fits its 32 KiB at `size`.
-[The measurements](../compiler/tests/sparse/README.md) give every case's
+the first matrices' cases on the Cortex-M7 and Xtensa emulators. On
+HB/orsirr_1, of order 1,030, BiCGSTAB with ILU(0) takes 31 iterations
+and 9.7 ms on one core of an AMD EPYC 7302, and unpreconditioned 1451
+iterations and 104 ms; on HB/nos6 conjugate gradients take 666
+iterations unpreconditioned and 25 with IC(0). Cortex-M0 solves a
+Poisson problem of 64 rows at `f32`, one fixture per solver so that each
+image fits its 32 KiB at `size`. [The
+measurements](../compiler/tests/sparse/README.md) give every case's
 iterations and times.
 
 Sparse direct factorizations and fill-reducing orderings, algebraic
 multigrid, sparse eigensolvers, block and hierarchical formats,
 incomplete factorizations with fill, sparse–sparse products and complex
 elements are not here.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-sparse/main.ldn)
 
 ## core/geometry
 

@@ -153,11 +153,16 @@ refine at the x86-64-v1 baseline, the median of five runs:
 | orsirr_1 | GMRES(30) | Gauss–Seidel | 176 | columns | 9.5e-09 | 0.062 | 68.53 |
 | orsirr_1 | GMRES(30) | ILU(0) | 56 | columns | 8.0e-09 | 0.270 | 13.97 |
 
-Symmetric Gauss–Seidel on a matrix laid out by columns takes about three
-times as long a sweep as on one by rows, since a column's diagonal is
-found by a binary search before it is solved; IC(0) and ILU(0) factor and
-apply a matrix by columns through its transpose by rows, and take the
-same time either way.
+Symmetric Gauss–Seidel's sweeps over a matrix laid out by columns take
+three to four times as long as over the same matrix by rows: gr_30_30's
+29 iterations take 6.5 to 9.5 ms by columns against 2.2 to 2.5 by rows in
+three runs of a program that builds it both ways. A sweep by columns
+subtracts each element's product from an element of `x` in memory where
+one by rows sums a row's products, and finds each column's diagonal by a
+binary search first. IC(0) applies `L` by rows and `Lᵀ` by columns
+whatever the matrix's layout, and ILU(0) of a matrix by columns applies
+both of its factors by columns, which is why the cases by columns take
+longer a solve with them too.
 
 ## Cortex-M0
 

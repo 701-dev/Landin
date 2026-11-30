@@ -4027,7 +4027,7 @@ the size R16.48 gives.
 
 ### R22.19 — Sparse matrices and iterative solvers
 
-Status: active
+Status: complete
 Depends on: R22.15
 
 Sparse matrices in compressed row and column form built from triplets,
@@ -4046,6 +4046,43 @@ Exit evidence: each solver reaching its stated residual on a set of
 matrices from the SuiteSparse collection, fetched by hash, on the hosted
 targets, and on a small Poisson problem on Cortex-M0; iterations and
 times recorded.
+
+Done: `core/sparse` holds `sparse.matrix(item)` over `math.floating`,
+a view over the caller's `starts`, `indices` and `values` compressed by
+rows or by columns with each line's indices increasing, its transpose a
+view of the same arrays, the form by columns the one CHOLMOD's and
+UMFPACK's factorizations take, so by Q-68's answer they can stand
+beside it later (D3656); a matrix built from triplets by two counting
+sorts, duplicates summed and stored zeros kept (D3657); its products
+with `core/dense`'s vectors and matrices and its triangular solves, on
+`core/dense`'s triangles and diagonals (D3658); Jacobi, symmetric
+Gauss–Seidel and Saad's IC(0) and ILU(0), which keep the matrix's
+pattern and fail with `dense.singular` or `dense.not_positive_definite`
+(D3659); and conjugate gradients, BiCGSTAB and restarted GMRES, which
+stop on the true residual relative to `‖b‖₂` and report their
+iterations, residual and outcome rather than failing (D3660). BiCGSTAB
+starts again from the true residual when its residual turns orthogonal
+to its shadow, which HB/orsirr_1 with Jacobi met after 449 iterations
+(D3661), and GMRES works in place in its scratch, which kept it within
+Cortex-M0's 32 KiB at `size` (D3662). `scripts/sparse_matrices.py` fetches
+eleven matrices of the SuiteSparse collection by SHA-256 and writes them
+as test-support modules under the collection's CC BY 4.0, named in
+`LICENSE`; `runtime/sparse-collection-symmetric` solves six by conjugate
+gradients and `runtime/sparse-collection-general` five by BiCGSTAB and
+GMRES(30), each with every preconditioner where the case converges, to
+a true relative residual of 1e-8 within a tenth and two over the
+iterations recorded in compiler/tests/sparse/README.md, on every hosted
+target, and the first matrices' cases on the Cortex-M7 and Xtensa lanes
+(D3663). `runtime/sparse-poisson-cg`, `-bicgstab` and `-gmres` solve the
+five-point Laplacian of an 8 by 8 grid at f32 with each preconditioner
+on Cortex-M0 at `size` and `speed`, their images 23.9 to 26.7 KB,
+`none` an image limit, as are all profiles on the RV32 lanes (`SR-2390`)
+(D3664). `scripts/sparse_timing.py` records every case's iterations and
+times on one core, and COUNTS. Met on the way: a struct bound by naming
+a routine's results is refused by `_ =` with L0334, whose note and the
+discard rule say a struct binding may be discarded whole; its row could
+not be filed while the register is at its cap, and its text is with the
+item's report.
 
 ### R22.20 — Float text
 
