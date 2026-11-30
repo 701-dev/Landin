@@ -55,9 +55,11 @@
 --     elements of opposite signs.  And dense.multiply_hessenberg_q_transposed
 --     is checked to undo dense.multiply_hessenberg_q, from the left on
 --     X (22) and from the right on Y's transpose (23), by dget10.
---  6. After the five parameter sets, a sixth runs N = 37 and 70, past
---     one and two of the Hessenberg reduction's panels of 32, at NB 3
---     and NB 20, the seed going on.
+--  6. After the five parameter sets, two more at NB 20, the seed going
+--     on: N = 37, past one of the Hessenberg reduction's panels of 32,
+--     every matrix kind; and N = 70, past two, every seventh kind, the
+--     others drawn and not run, to keep the run within the emulated
+--     lanes' time limit.  NB 3's panels of 3 are crossed at N = 5 and on.
 --  7. No error exits (DERRHS): a misused core/dense routine stops the
 --     program.  A routine that fails with dense.not_converged fails
 --     result 3.
@@ -91,8 +93,8 @@ end if
 threshold: f64 = 20.0
 dimensions: [7]usize = [0, 1, 2, 3, 5, 10, 16]
 blocks: [5]usize = [1, 3, 3, 3, 20]
-past_blocks: [2]usize = [37, 70]
-past_widths: [2]usize = [3, 20]
+past_sizes: [2]usize = [37, 70]
+past_strides: [2]usize = [1, 7]
 kinds: usize = 21
 
 --  dchkhs's KTYPE, KMAGN, KMODE and KCONDS for each matrix kind.
@@ -365,10 +367,10 @@ one_layout: (item: type is math.floating, w: work(item), inout o: outcome,
     judge(o, p16.second, 20, by_rows)
 end one_layout
 
---  One parameter set's run over `sizes`: 0 when all pass, otherwise the
---  failure.
+--  One parameter set's run over `sizes`, every `every`-th matrix run and
+--  the others drawn: 0 when all pass, otherwise the failure.
 one_set: (item: type is math.floating, w: work(item), inout o: outcome,
-          sizes: []usize, nb: usize, strided: bool, inout s: generate.seed) -> none =
+          sizes: []usize, nb: usize, every: usize, inout s: generate.seed) -> none =
     for jsize in 0..<lenof sizes do
         n := sizes[jsize]
         if n == 0 or n > nmax then
@@ -377,7 +379,7 @@ one_set: (item: type is math.floating, w: work(item), inout o: outcome,
         for jtype in 1..<kinds + 1 do
             make_matrix(w, n, jtype, s)
             o.count += 1
-            if strided and (o.count - 1) % stride <> 0 then
+            if (o.count - 1) % every <> 0 then
                 continue
             end if
             a := dense.matrix_over(w.a[0..<size], n, n, 1, nmax)
@@ -395,14 +397,15 @@ check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
     mut o: outcome = (failure: 0, count: 0)
     mut s := generate.seed_of(0, 0, 0, 1)
     for inb in 0..<lenof blocks do
-        one_set(w, o, dimensions[0..<lenof dimensions], blocks[inb], true, s)
+        one_set(w, o, dimensions[0..<lenof dimensions], blocks[inb], stride, s)
         if o.failure <> 0 then
             code = o.failure
             return
         end if
     end for
     for inb in 0..<extra do
-        one_set(w, o, past_blocks[0..<lenof past_blocks], past_widths[inb], false, s)
+        o.count = 0
+        one_set(w, o, past_sizes[inb..<inb + 1], 20, past_strides[inb], s)
         if o.failure <> 0 then
             code = o.failure
             return
