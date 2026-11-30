@@ -34412,6 +34412,32 @@ fewer requests, a choice about the corpus rather than the gate.
 the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
 that the shards together are every request once.
 
+### D3876 — A slow build-modes shard is a slow runner, and it says so
+
+**The discrepancy:** batch 9's gate 46412540247 ran the six shards'
+comparisons in 20.5, 21.7, 38.5, 25.6, 21.3 and 26.1 minutes. That
+looked like requests piling into one shard. But the shards held 5,548
+to 5,661 of the 33,676 requests each. In the six gates since D3635,
+shard 3 took between 16 and 39 minutes over the same requests, and
+every shard was both fast and slow. Shard 3 also ran about 1.9 times
+slower than the fast shards from its first minute. The work was
+balanced and the runner was slow, but nothing in the job's log could
+show which runner a shard had landed on.
+
+**Chosen:** D1374's dealing by digest stays. Before it starts,
+`emit_manifest.py modes` prints how many requests it has, how many
+workers it uses and the host processor's model name. Whether more
+shards or a longer limit should absorb a slow runner was the
+maintainer's question, answered with a seventh shard.
+
+**The alternatives:** dealing by measured cost, which balances work
+that is already balanced and cannot know which runner a shard will
+get; and printing the processor from the workflow, which the
+comparison's own log line does without a change to the gate.
+
+**Pinned by** `scripts/tests/test_host_determinism.py`'s `BuildModes`,
+that a run names its requests, workers and processor.
+
 ### D659 — The lowering record lowers a fixture where the harness compiles it
 
 **The tour said** nothing; `compiler/tests/lowering.ir` lowered every

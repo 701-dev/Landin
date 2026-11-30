@@ -164,3 +164,4 @@ Answered:
 - [Q-562 — May a `caller` trap compare only the calls a program checks?](questions/Q-562.md)
 - [Q-587 — Which modules hold R22.70's functions of one variable?](questions/Q-587.md)
 - [Q-612 — Which module holds R22.72's differential equations, and by what name?](questions/Q-612.md)
+- [Q-637 — A seventh build-modes shard, or a higher limit?](questions/Q-637.md)
