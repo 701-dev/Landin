@@ -34432,8 +34432,8 @@ same 45-minute limit, the maintainer's answer to the question this
 raised. A seventh on the same slow runner takes about 34.4 minutes. The
 push gate grows from 103 jobs to 104. In that run 57 jobs were running
 at once at the peak, two minutes after the build-modes shards started,
-so the seventh brings that peak to about 58, under the account's cap of
-60. A job past the cap waits for a runner rather than failing.
+so the seventh brings that peak to about 58, under the account's
+cap of 60. A job past the cap waits for a runner rather than failing.
 
 **The alternatives:** six shards under a 55-minute limit, a margin of
 about 15 minutes with no extra job, which leaves a slow runner's shard
