@@ -25,6 +25,7 @@ carries LAPACK's licence. It holds:
 | `diagonal_values` | `dlatm1` | the singular values or eigenvalues a matrix is made from, by `MODE` 1 to 6 and `COND` |
 | `general_matrix`, `symmetric_matrix` | `dlagge`, `dlagsy` | a matrix with those values under random orthogonal transformations, reduced to a band |
 | `test_matrix` | `dlatms` | the test matrix: general (`SYM` 'N') or symmetric ('S', 'P'), scaled to `ANORM`, a band of `KL` and `KU` made by Givens rotations or by `dlagge`/`dlagsy` as `dlatms` chooses, stored full ('N'), as a triangle ('U', 'L') or as a band ('B', 'Z') |
+| `random_matrix` | `dlatmr`, `dlatm2` | the eigenvalue and singular value programs' matrix of random elements: general ('N') or symmetric ('S'), its diagonal `dlatm1`'s values and the rest of a band of `KL` and `KU` drawn one at a time, a fraction `SPARSE` of them zero, scaled to `ANORM`, stored full ('N') or as a triangle ('U', 'L'); not graded and not pivoted, as no caller asks |
 | `matrix_kind` | `dlatb4` | each kind's band, condition, scale, mode and distribution for the paths DGE, DGT, DPO, DPT, DSY and DQR |
 | `epsilon`, `precision`, `safe_minimum` | `dlamch` 'E', 'P', 'S' | 2^-53, 2^-52 and 2^-1022 at `f64`; 2^-24, 2^-23 and 2^-126 at `f32` |
 | `general_norm`, `symmetric_norm` | `dlange`, `dlansy` | the max, 1-, ∞- and Frobenius norms; `dlange`'s are `core/dense`'s own |
@@ -41,8 +42,10 @@ operations `dlagge` and `dlagsy` call are written out in the reference
 BLAS's order, so the matrices are LAPACK's to the rounding of the
 elementary functions.
 
-The module leaves out what the linear-equation fixtures do not use: `dlatms`'s
-packed 'C', 'R' and 'Q' storage, and `dlatb4`'s banded GB and PB,
+The module leaves out what its fixtures do not use: `dlatms`'s
+packed 'C', 'R' and 'Q' storage, `dlatmr`'s grading (`GRADE` other than
+'N', with its `DL`, `DR`, `MODEL` and `MODER`), pivoting (`PIVTNG`
+other than 'N', and so `dlatm3`) and banded and packed storage, and `dlatb4`'s banded GB and PB,
 triangular TR, TP and TB, and column-pivoting QK paths (LQ, QL and RQ
 have QR's table, and the packed PP and SP have PO's and SY's).
 
@@ -51,7 +54,7 @@ have QR's table, and the packed PP and SP have PO's and SY's).
 `runtime/dense-lapack-generator` checks the module against LAPACK
 itself. `oracle/oracle.py` writes a Fortran driver for the cases in
 `oracle/cases.py`, compiles it with LAPACK's own `MATGEN`, `dlatb4`,
-`dlaruv`, `dlarnv` and the reference BLAS by gfortran at `-O2
+the `SRC` routines they call and the reference BLAS by gfortran at `-O2
 -ffp-contract=off`, runs it at double and single precision and writes the
 fixture's `expected.ldn`, every number a hexadecimal literal:
 
@@ -68,7 +71,9 @@ of `dlamch('P')` of each case's largest magnitude: `core/math`'s `sin`,
 place, and a chain of band rotations spreads that over the matrix. The
 cases take each of `dlatms`'s ways of making a matrix: the diagonal,
 `dlagge`, `dlagsy`, and the Givens rotations from the bottom up and,
-for increasing values, from the top down.
+for increasing values, from the top down; and `dlatmr`'s, every form
+`dchkst`, `ddrvst`, `dchkbd`, `dchkhs` and `ddrvev` pass it and the
+band, sparsity, distributions, modes and triangles it also translates.
 
 ## The fixtures
 
