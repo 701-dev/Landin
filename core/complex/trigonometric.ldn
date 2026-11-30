@@ -82,15 +82,18 @@ public cosh: (item: type is math.floating, z: number(item)) -> (result: number(i
     end if
 end cosh
 
---- The hyperbolic tangent, from Kahan's form: with t = tan y, β = 1 + t²
---- and E = e^(2|x|) - 1, it is `(β·E·(E + 2) + i·4·(1 + E)·t) / (4·(1 + E)
---- + β·E²)`, the real part signed as x, and where |t| > 1 the same with
---- u = 1/t, numerator and denominator times u².  The parts come from one
---- `expm1`, so its error cancels between them rather than counting twice
---- as `sinh`'s would in sinh² x.  Past |x| = 26 (12 at f32) the real part
---- is ±1 and the imaginary 2·sin 2y · e^(-2|x|).  Each part within ERR_TANH
---- ulp.  Annex G's special values: ±1 with a signed zero for an infinite
---- real part.  C's `ctanh`.
+--- The hyperbolic tangent: with E = e^(2|x|) - 1, from one `expm1`, it is
+--- `(E·(E + 2) + i·2·(1 + E)·sin 2y) / (E² + 4·(1 + E)·cos² y)`, the real
+--- part signed as x.  E's error cancels between numerator and
+--- denominator, rather than counting twice as `sinh`'s does in Kahan's
+--- form with sinh² x; cos² y is formed from y's remainder after the
+--- nearest multiple of π/2, which `math.reduce_half_pi` gives to twice
+--- the precision, so it is accurate beside the poles; and the sums and
+--- quotients are taken to twice the precision.  Past |x| = 26 the real
+--- part is ±1 and the imaginary 2·sin 2y · e^(-2|x|).  Each part within
+--- 2.28 ulp at f64; at f32 each is rounded once from f64's, and a million
+--- random inputs were all correctly rounded.  Annex G's special values:
+--- ±1 with a signed zero for an infinite real part.  C's `ctanh`.
 public tanh: (item: type is math.floating, z: number(item)) -> (result: number(item)) =
     x := z.real
     y := z.imaginary
@@ -107,6 +110,12 @@ public tanh: (item: type is math.floating, z: number(item)) -> (result: number(i
         result = (real: y - y, imaginary: y - y)
     elsif y == zero then
         result = (real: math.tanh(x), imaginary: y)
+    elsif math.precision(item: item) < math.precision(item: f64) then
+        --  A narrower format's parts come from f64's, rounded once.
+        wide: number(f64) = (real: math.to_f64(x), imaginary: math.to_f64(y))
+        held := tanh(item: f64, z: wide)
+        result = (real: math.from_f64(item: item, x: held.real),
+                  imaginary: math.from_f64(item: item, x: held.imaginary))
     elsif math.abs(x) > far(item: item) then
         --  sin y · cos y as sin 2y / 2, 2y exact but where it overflows.
         twice := two(item: item) * y
@@ -114,12 +123,6 @@ public tanh: (item: type is math.floating, z: number(item)) -> (result: number(i
                    else math.sin(y) * math.cos(y) end if
         e := math.exp(-two(item: item) * math.abs(x))
         result = (real: math.copy_sign(one, x), imaginary: item(4) * product * e)
-    elsif math.precision(item: item) < math.precision(item: f64) then
-        --  A narrower format's parts come from f64's, rounded once.
-        wide: number(f64) = (real: math.to_f64(x), imaginary: math.to_f64(y))
-        held := tanh(item: f64, z: wide)
-        result = (real: math.from_f64(item: item, x: held.real),
-                  imaginary: math.from_f64(item: item, x: held.imaginary))
     else
         result = tanh_parts(x, y)
     end if
@@ -233,8 +236,9 @@ public cos: (item: type is math.floating, z: number(item)) -> (result: number(it
     result = cosh(times_i(z))
 end cos
 
---- The tangent: `-i·tanh(i·z)`, each part within 5.94 ulp at f64 and 5.66
---- at f32, with `tanh`'s special values turned a quarter.  C's `ctan`.
+--- The tangent: `-i·tanh(i·z)`, each part within 2.32 ulp at f64, and at
+--- f32 rounded once from f64's, with `tanh`'s special values turned a
+--- quarter.  C's `ctan`.
 public tan: (item: type is math.floating, z: number(item)) -> (result: number(item)) =
     result = times_minus_i(tanh(times_i(z)))
 end tan

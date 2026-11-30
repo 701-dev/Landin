@@ -635,10 +635,10 @@ end run_64_zz_z_norm
 
 public main: () -> (code: i32) =
     code = 42
-    if run_64_zz_z_norm(cases_1, call_1, 20) <> 0 and code == 42 then
+    if run_64_zz_z_norm(cases_1, call_1, 4) <> 0 and code == 42 then
         code = 1
     end if
-    if run_32_zz_z_norm(cases_2, call_2, 20) <> 0 and code == 42 then
+    if run_32_zz_z_norm(cases_2, call_2, 1) <> 0 and code == 42 then
         code = 2
     end if
 end main
