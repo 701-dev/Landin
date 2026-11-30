@@ -1762,8 +1762,12 @@ package body Landin.Backend.Firmware is
              & "  } > " & Flash & Load_From_Text & Segment ("text") & LF
              & "  _landin_firmware_text_load = LOADADDR(.text);" & LF
            else "  .text : {" & Clear_Of_Zero (Text_At) & " "
-             & (if Xtensa then "*(.literal .literal.*) " else "")
-             & "*(.text .text.*)" & Image_Alignment & " } > "
+             --  SR-2381: an Xtensa literal pool stays beside the code
+             --  that loads it, in input order, as ESP-IDF's scripts place
+             --  them, so an l32r reaches it however large the image.
+             & (if Xtensa then "*(.literal .text .literal.* .text.*)"
+                else "*(.text .text.*)")
+             & Image_Alignment & " } > "
              & Flash & Segment ("text")
              & LF)
         --  D900, D688: RAM code runs with text when the whole image is
