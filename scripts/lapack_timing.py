@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
-"""Time core/dense's factorizations at n=1000 against LAPACK over OpenBLAS.
+"""Time core/dense's factorizations and eigensolvers at n=1000 against LAPACK.
 
 compiler/tests/lapack/README.md describes the method this carries out.
-refine builds compiler/tests/lapack/timing.ldn at `--optimize speed`; the C
-compiler builds compiler/tests/lapack/timing.c against the OpenBLAS of the
-pinned nixpkgs, which provides LAPACK's routines over its own BLAS and which
-`nix build --inputs-from .` fetches unless --openblas names one.  Both
-factor the same 1000 by 1000 f64 matrices, laid out by columns, and print a
-line for each factorization,
+refine builds compiler/tests/lapack/timing.ldn and eigen_timing.ldn at
+`--optimize speed`; the C compiler builds timing.c and eigen_timing.c
+beside them against the OpenBLAS of the pinned nixpkgs, which provides
+LAPACK's routines over its own BLAS and which `nix build --inputs-from .`
+fetches unless --openblas names one.  Each pair works on the same 1000 by
+1000 f64 matrices, laid out by columns, and prints a line for each
+factorization or driver,
 
     NAME nanoseconds T residual R
 
-with the nanoseconds the factorization alone took on the monotonic clock
-and the scaled residual of a solve through it, which must be under 20 on
-both sides, so that a fast wrong answer is no result.  The two programs run
+with the nanoseconds the routine alone took on the monotonic clock and a
+ratio that says its answer is right, the scaled residual of a solve through
+a factorization or the one eigen_timing.ldn's header defines, which must be
+under 20 on both sides, so that a fast wrong answer is no result.  The two programs run
 interleaved, --runs times each, pinned to one core with OpenBLAS held to one
-thread, and the report gives each factorization's median on each side and
+thread, and the report gives each routine's median on each side and
 the multiple of LAPACK's time.
 
     lapack_timing.py --refine PATH --core 15 --output DIR
@@ -48,22 +50,32 @@ Failure = dense_timing.Failure
 require = dense_timing.require
 
 
+PROGRAMS = ("timing", "eigen_timing")
+
+
 def build(refine: str, cc: str, library: Path, headers: Path, out: Path) -> dict:
+    """Each side's images, one for each of PROGRAMS, and the commands."""
     out.mkdir(parents=True, exist_ok=True)
-    landin = out / "timing-landin"
-    lapack = out / "timing-lapack"
-    commands = {
-        "landin": [refine, "compile", "--optimize=speed", "--root", str(ROOT),
-                   str(LAPACK / "timing.ldn"), "-o", str(landin)],
-        "lapack": [cc, "-O2", f"-I{headers / 'include'}", str(LAPACK / "timing.c"),
-                   f"-L{library / 'lib'}", "-lopenblas",
-                   f"-Wl,-rpath,{library / 'lib'}", "-lm", "-o", str(lapack)],
-    }
-    for name, command in commands.items():
-        done = subprocess.run(command, capture_output=True, text=True, cwd=ROOT)
-        require(done.returncode == 0, f"{name}: {' '.join(command)}\n"
-                                      f"{done.stdout}{done.stderr}")
-    return {"landin": landin, "lapack": lapack, "commands": commands}
+    images: dict = {"landin": [], "lapack": [], "commands": {}}
+    for program in PROGRAMS:
+        landin = out / f"{program}-landin"
+        lapack = out / f"{program}-lapack"
+        commands = {
+            f"{program}-landin": [refine, "compile", "--optimize=speed", "--root", str(ROOT),
+                                  str(LAPACK / f"{program}.ldn"), "-o", str(landin)],
+            f"{program}-lapack": [cc, "-O2", f"-I{headers / 'include'}",
+                                  str(LAPACK / f"{program}.c"), f"-L{library / 'lib'}",
+                                  "-lopenblas", f"-Wl,-rpath,{library / 'lib'}", "-lm",
+                                  "-o", str(lapack)],
+        }
+        for name, command in commands.items():
+            done = subprocess.run(command, capture_output=True, text=True, cwd=ROOT)
+            require(done.returncode == 0, f"{name}: {' '.join(command)}\n"
+                                          f"{done.stdout}{done.stderr}")
+        images["landin"].append(landin)
+        images["lapack"].append(lapack)
+        images["commands"].update(commands)
+    return images
 
 
 def parse(output: str) -> dict[str, tuple[int, float]]:
@@ -79,12 +91,18 @@ def parse(output: str) -> dict[str, tuple[int, float]]:
     return found
 
 
-def run_once(image: Path, core: int | None) -> dict[str, tuple[int, float]]:
-    command = [*(["taskset", "-c", str(core)] if core is not None else []), str(image)]
-    environment = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "LC_ALL": "C"}
-    done = subprocess.run(command, capture_output=True, text=True, env=environment)
-    require(done.returncode == 0, f"{image} exited {done.returncode}: {done.stderr}")
-    return parse(done.stdout)
+def run_once(images: list[Path], core: int | None) -> dict[str, tuple[int, float]]:
+    """Every routine one side's images time, by name."""
+    found: dict[str, tuple[int, float]] = {}
+    for image in images:
+        command = [*(["taskset", "-c", str(core)] if core is not None else []), str(image)]
+        environment = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "LC_ALL": "C"}
+        done = subprocess.run(command, capture_output=True, text=True, env=environment)
+        require(done.returncode == 0, f"{image} exited {done.returncode}: {done.stderr}")
+        for name, row in parse(done.stdout).items():
+            require(name not in found, "a routine in two programs: " + name)
+            found[name] = row
+    return found
 
 
 def summary(nanoseconds: list[int], residuals: list[float]) -> dict:
@@ -94,9 +112,9 @@ def summary(nanoseconds: list[int], residuals: list[float]) -> dict:
 
 def report(results: dict) -> str:
     rows = [f"f64, n={SIZE}, one core, median of {results['runs']} runs",
-            f"  {'factorization':<15} {'core/dense':>11} {'LAPACK':>9} {'multiple':>9}"]
+            f"  {'routine':<17} {'core/dense':>11} {'LAPACK':>9} {'multiple':>9}"]
     for name, row in results["factorizations"].items():
-        rows.append(f"  {name:<15} {row['landin']['median_seconds']:>9.3f} s"
+        rows.append(f"  {name:<17} {row['landin']['median_seconds']:>9.3f} s"
                     f" {row['lapack']['median_seconds']:>7.3f} s {row['multiple']:>8.1f}x")
     return "\n".join(rows)
 

@@ -1,0 +1,196 @@
+--  Fixed steps: the explicit Runge–Kutta methods of `ode.fixed_step` and the
+--  symplectic methods of `ode.symplectic`.
+import core/math
+
+--  Each fixed method's Butcher tableau, twenty-four values: a by rows
+--  of four, the weights b and the nodes c, in the order of
+--  `fixed_method`: Euler's; the midpoint method, a₂₁ = 1/2, b = (0, 1);
+--  Heun's, a₂₁ = 1, b = (1/2, 1/2); the classical method, a₂₁ = a₃₂ =
+--  1/2, a₄₃ = 1, b = (1/6, 1/3, 1/3, 1/6); and the 3/8 rule, a₂₁ = 1/3,
+--  a₃₁ = -1/3, a₃₂ = 1, a₄₁ = 1, a₄₂ = -1, a₄₃ = 1, b = (1/8, 3/8, 3/8,
+--  1/8).
+fixed_tables: [120]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                          0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                          1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                          0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0,
+                          0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                          0.0, 1.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0,
+                          0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
+                          0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                          0.5, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+                          0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0,
+                          0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0,
+                          0x1.5555555555555p-3, 0x1.5555555555555p-2, 0x1.5555555555555p-2,
+                          0x1.5555555555555p-3, 0.0, 0.5, 0.5, 1.0,
+                          0.0, 0.0, 0.0, 0.0, 0x1.5555555555555p-2, 0.0, 0.0, 0.0,
+                          -0x1.5555555555555p-2, 1.0, 0.0, 0.0, 1.0, -1.0, 1.0, 0.0,
+                          0.125, 0.375, 0.375, 0.125,
+                          0.0, 0x1.5555555555555p-2, 0x1.5555555555555p-1, 1.0]
+
+--  Where a fixed method's tableau begins in `fixed_tables`, and how many
+--  stages it has.
+fixed_base: (kind: fixed_method) -> (base: usize, stages: usize) =
+    base = 0
+    stages = 1
+    if kind == midpoint then
+        base = 24
+        stages = 2
+    elsif kind == heun then
+        base = 48
+        stages = 2
+    elsif kind == runge_kutta then
+        base = 72
+        stages = 4
+    elsif kind == three_eighths then
+        base = 96
+        stages = 4
+    end if
+end fixed_base
+
+--- How many elements of scratch `ode.fixed_step` needs with `kind` for a
+--- system of `size` equations: a vector for each stage and one more.
+public fixed_scratch: (kind: fixed_method, size: usize) -> (length: usize) =
+    (base: base, stages: stages) := fixed_base(kind)
+    length = (stages + 1) * size
+end fixed_scratch
+
+--- Integrate the system `f` from `start` to `finish` in `steps` equal
+--- steps of the explicit Runge–Kutta method `kind`, the state `y` at
+--- `start` advanced in place to `finish`, the last step landing on it
+--- exactly.  The result counts the steps and the evaluations, a stage's
+--- each; its `ending` is `finished`.  No error is estimated, so the
+--- steps are the caller's to choose: the global error of a method of
+--- order p falls as the step's p-th power.  Stops the program when `y`
+--- is empty or `scratch` shorter than `ode.fixed_scratch` gives.
+public fixed_step: (item: type is math.floating, context: type, kind: fixed_method,
+                    f: (by: context, t: item, y: []item, slope: []mut item) -> none, by: context,
+                    start: item, finish: item, steps: usize, y: []mut item, scratch: []mut item,
+                    caller where: site)
+                   -> (result: run(item)) =
+    n := lenof y
+    require(n > 0 and lenof scratch >= fixed_scratch(kind, n), where: where)
+    (base: base, stages: count) := fixed_base(kind)
+    work := scratch[count * n..<count * n + n]
+    span := finish - start
+    mut t := start
+    for step in 0..<steps do
+        later := if step + 1 == steps then finish
+                 else start + span * item(step + 1) / item(steps) end if
+        h := later - t
+        for stage in 0..<count do
+            for i in 0..<n do
+                mut sum := item(0)
+                for j in 0..<stage do
+                    sum = sum + table(base + stage * 4 + j, item: item) * scratch[j * n + i]
+                end for
+                work[i] = y[i] + h * sum
+            end for
+            f(by, t + table(base + 20 + stage, item: item) * h, work,
+              scratch[stage * n..<stage * n + n])
+        end for
+        for i in 0..<n do
+            mut sum := item(0)
+            for j in 0..<count do
+                sum = sum + table(base + 16 + j, item: item) * scratch[j * n + i]
+            end for
+            y[i] = y[i] + h * sum
+        end for
+        t = later
+    end for
+    result = (reached: t, ending: finished, steps: steps, rejected: 0,
+              evaluations: steps * count, jacobians: 0, factorizations: 0,
+              event_evaluations: 0)
+end fixed_step
+
+--  A value of `fixed_tables` at the width.
+table: (item: type is math.floating, index: usize) -> (value: item) =
+    value = math.from_f64(item: item, x: fixed_tables[index])
+end table
+
+--  Forest and Ruth's steps as fractions of h, w₁ = 1/(2 - 2^(1/3)) and
+--  w₀ = 1 - 2w₁, and the kicks between them, w₁/2 and (w₀ + w₁)/2, to
+--  50 digits and rounded once.
+ruth_drift: [2]f64 = [0x1.59e8b6eb96338p+0, -0x1.b3d16dd72c671p+0]
+ruth_kick: [2]f64 = [0x1.59e8b6eb96338p-1, -0x1.67a2dbae58ce2p-3]
+
+--- How many elements of scratch `ode.symplectic` needs for `size`
+--- positions: one vector of them.
+public symplectic_scratch: (size: usize) -> (length: usize) =
+    length = size
+end symplectic_scratch
+
+--- Integrate a mechanical system whose energy is H(q, p) = T(p) + V(q)
+--- from `start` to `finish` in `steps` equal steps of the symplectic
+--- method `kind`, the positions `q` and momenta `p` advanced in place:
+--- `velocity(by, p, rate)` writes ∂T/∂p, the rate of q, into `rate`, and
+--- `force(by, q, rate)` writes -∂V/∂q, the rate of p.  For a particle of
+--- mass m, the velocity is p/m and the force the field's.  A symplectic
+--- method keeps the energy error bounded, of the step's order, over
+--- times where other methods' grows, and keeps the quadratic invariants
+--- such as angular momentum to the rounding.  The force at the end of a
+--- step is the next step's first, so `verlet` evaluates it once a step
+--- and `forest_ruth` three times, and one more at the start; the result
+--- counts both functions' evaluations.  Stops the program when `q` and
+--- `p` differ in length or are empty, or `scratch` is shorter than
+--- `ode.symplectic_scratch` gives.
+public symplectic: (item: type is math.floating, context: type, kind: symplectic_method,
+                    velocity: (by: context, p: []item, rate: []mut item) -> none,
+                    force: (by: context, q: []item, rate: []mut item) -> none, by: context,
+                    start: item, finish: item, steps: usize, q: []mut item, p: []mut item,
+                    scratch: []mut item, caller where: site)
+                   -> (result: run(item)) =
+    n := lenof q
+    require(n > 0 and lenof p == n and lenof scratch >= n, where: where)
+    rate := scratch[0..<n]
+    mut evaluations: usize = 0
+    span := finish - start
+    mut t := start
+    if steps > 0 then
+        force(by, q, rate)
+        inc evaluations
+    end if
+    for step in 0..<steps do
+        later := if step + 1 == steps then finish
+                 else start + span * item(step + 1) / item(steps) end if
+        h := later - t
+        if kind == verlet then
+            half := h / item(2)
+            kick(p, rate, half)
+            velocity(by, p, rate)
+            kick(q, rate, h)
+            force(by, q, rate)
+            kick(p, rate, half)
+            evaluations = evaluations + 2
+        else
+            w1 := math.from_f64(item: item, x: ruth_drift[0]) * h
+            w0 := math.from_f64(item: item, x: ruth_drift[1]) * h
+            outer := math.from_f64(item: item, x: ruth_kick[0]) * h
+            inner := math.from_f64(item: item, x: ruth_kick[1]) * h
+            kick(p, rate, outer)
+            velocity(by, p, rate)
+            kick(q, rate, w1)
+            force(by, q, rate)
+            kick(p, rate, inner)
+            velocity(by, p, rate)
+            kick(q, rate, w0)
+            force(by, q, rate)
+            kick(p, rate, inner)
+            velocity(by, p, rate)
+            kick(q, rate, w1)
+            force(by, q, rate)
+            kick(p, rate, outer)
+            evaluations = evaluations + 6
+        end if
+        t = later
+    end for
+    result = (reached: t, ending: finished, steps: steps, rejected: 0,
+              evaluations: evaluations, jacobians: 0, factorizations: 0,
+              event_evaluations: 0)
+end symplectic
+
+--  x ← x + h·rate.
+kick: (item: type is math.floating, x: []mut item, rate: []item, h: item) -> none =
+    for i in 0..<lenof x do
+        x[i] = x[i] + h * rate[i]
+    end for
+end kick

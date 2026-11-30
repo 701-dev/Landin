@@ -1,0 +1,230 @@
+--  The exponential of a square matrix by scaling and squaring, Higham's
+--  method: "The scaling and squaring method for the matrix exponential
+--  revisited", SIAM J. Matrix Anal. Appl. 26 (2005).  A matrix of small
+--  enough 1-norm takes the diagonal Padé approximant of the least degree
+--  among 3, 5, 7, 9 and 13 whose backward error bound, Higham's θₘ, its
+--  norm meets; a larger one is divided by a power of 2 until its norm
+--  meets θ₁₃, the approximant of degree 13 is taken, and the result is
+--  squared back as many times.  The bound makes the result accurate to
+--  the unit roundoff in backward error, `exp(A + E)` with `‖E‖ ≤ u‖A‖`,
+--  however large the norm.  At f32 the degrees stop at 7, as the
+--  paper's table for single precision does.
+--
+--  The approximant `rₘ(A) = qₘ(A)⁻¹·pₘ(A)` is formed from its even and
+--  odd parts, `pₘ = V + U` and `qₘ = V - U`, from the powers `A²`, `A⁴`,
+--  `A⁶` (and `A⁸` for degree 9) through `dense.multiply`, and the solve
+--  is `dense.factor_lu` and `dense.solve_lu`.
+import core/math
+
+--  The Padé coefficients bₖ of degree 3, 5, 7, 9 and 13, the
+--  numerator's, b₀ first: pₘ(x) = Σ bₖ·xᵏ, and qₘ(x) = pₘ(-x).  Each is
+--  an integer that f64 holds exactly.
+pade_3: [4]f64 = [120.0, 60.0, 12.0, 1.0]
+pade_5: [6]f64 = [30240.0, 15120.0, 3360.0, 420.0, 30.0, 1.0]
+pade_7: [8]f64 = [17297280.0, 8648640.0, 1995840.0, 277200.0, 25200.0,
+                  1512.0, 56.0, 1.0]
+pade_9: [10]f64 = [17643225600.0, 8821612800.0, 2075673600.0, 302702400.0,
+                   30270240.0, 2162160.0, 110880.0, 3960.0, 90.0, 1.0]
+pade_13: [14]f64 = [64764752532480000.0, 32382376266240000.0,
+                    7771770303897600.0, 1187353796428800.0,
+                    129060195264000.0, 10559470521600.0, 670442572800.0,
+                    33522128640.0, 1323241920.0, 40840800.0, 960960.0,
+                    16380.0, 182.0, 1.0]
+
+--  Higham's θₘ: the greatest 1-norm for which the approximant of
+--  degree m has a backward error under the unit roundoff, from the
+--  paper's Table 2.3 for f64 and its single-precision values for f32.
+theta_double: [5]f64 = [1.495585217958292e-2, 2.539398330063230e-1,
+                        9.504178996162932e-1, 2.097847961257068e0,
+                        5.371920351148152e0]
+theta_single: [3]f64 = [4.258730016922831e-1, 1.880152677804762e0,
+                        3.925724783138660e0]
+
+--  Coefficient `k` of the approximant of `degree`.
+pade_coefficient: (item: type is math.floating, degree: usize, k: usize)
+                  -> (value: item) =
+    value = if degree == 3 then item(pade_3[k])
+            elsif degree == 5 then item(pade_5[k])
+            elsif degree == 7 then item(pade_7[k])
+            elsif degree == 9 then item(pade_9[k])
+            else item(pade_13[k]) end if
+end pade_coefficient
+
+--  Coefficient `k` of the approximant of degree 13.
+high: (item: type is math.floating, k: usize) -> (value: item) =
+    value = item(pade_13[k])
+end high
+
+--- How many elements of scratch `dense.exponential` needs for an
+--- `order` by `order` matrix: five matrices of that order and the
+--- packing of their products, the fastest.  It needs no less.
+public exponential_scratch: (order: usize) -> (length: usize) =
+    length = 5 * order * order
+             + greatest_of(product_scratch(order, order, order),
+                           lu_scratch(order, order))
+end exponential_scratch
+
+--  `into ← α·into + β·other` over the whole of both, and `γ` added to
+--  the diagonal.
+accumulate: (item: type is math.floating, into: matrix(item), alpha: item,
+             other: matrix(item), beta: item, gamma: item) -> none =
+    add_matrices(into, alpha, into, beta, other)
+    if gamma <> item(0) then
+        d := diagonal(into)
+        for i in 0..<d.length do
+            d.values[i * d.step] = d.values[i * d.step] + gamma
+        end for
+    end if
+end accumulate
+
+--  Set `into` to `γ·I + Σ c[i]·powers[i]`, c read from the approximant
+--  of `degree` at `first`, `first + 2`, …: the odd part's factor from
+--  `first` 1, the even part from `first` 0, with `count` powers A², A⁴,
+--  … after the constant.
+combine: (item: type is math.floating, into: matrix(item),
+          powers: [4]matrix(item), count: usize, degree: usize,
+          first: usize) -> none =
+    fill_matrix(into, item(0))
+    for i in 0..<count do
+        add_matrices(into, item(1), into,
+                     pade_coefficient(item: item, degree: degree, k: first + 2 * i + 2),
+                     powers[i])
+    end for
+    accumulate(into, item(1), into, item(0),
+               pade_coefficient(item: item, degree: degree, k: first))
+end combine
+
+--- Replace the square matrix `into` by its exponential `e^A`, Higham's
+--- scaling and squaring with a Padé approximant of degree 3 to 13 (7 at
+--- f32), as MATLAB's `expm` before 2015 and SciPy's `expm`: the
+--- result's backward error is within the unit roundoff of `A`'s 1-norm,
+--- which for a normal matrix, a symmetric one among them, makes it
+--- accurate to that relative error.  `scratch` holds
+--- `dense.exponential_scratch(n)` elements and `pivots` `n`, both the
+--- solve's work space.  A matrix with an element that is an infinity
+--- or NaN gives NaN in every element.  Stops the program when `into` is
+--- not square or `scratch` or `pivots` is short.
+public exponential: (item: type is math.floating, into: matrix(item),
+                     scratch: []mut item, pivots: []mut usize,
+                     caller where: site) -> none =
+    n := into.rows
+    require(into.columns == n and lenof scratch >= exponential_scratch(n)
+            and lenof pivots >= n, where: where)
+    if n == 0 then
+        return
+    end if
+    one: item = item(1)
+    norm := matrix_norm_one(into)
+    if not math.is_finite(norm) then
+        fill_matrix(into, math.nan(item: item))
+        return
+    end if
+    square := n * n
+    a2 := columns_over(scratch[0..<square], n, n)
+    a4 := columns_over(scratch[square..<2 * square], n, n)
+    a6 := columns_over(scratch[2 * square..<3 * square], n, n)
+    t := columns_over(scratch[3 * square..<4 * square], n, n)
+    w := columns_over(scratch[4 * square..<5 * square], n, n)
+    rest := scratch[5 * square..<lenof scratch]
+    thresholds: usize = if sizeof item == 8 then 4 else 2 end if
+    degrees: [5]usize = [3, 5, 7, 9, 13]
+    --  The least degree whose θ the norm meets, or the greatest, after
+    --  scaling by 2⁻ˢ until it does.
+    mut chosen: usize = 0
+    mut found := false
+    for i in 0..<thresholds do
+        theta := if sizeof item == 8 then item(theta_double[i])
+                 else item(theta_single[i]) end if
+        if not found and norm <= theta then
+            chosen = i
+            found = true
+        end if
+    end for
+    mut squarings: i32 = 0
+    if not found then
+        chosen = thresholds
+        top := if sizeof item == 8 then item(theta_double[thresholds])
+               else item(theta_single[thresholds]) end if
+        if norm > top then
+            --  s = ⌈log₂(‖A‖₁/θ)⌉, from the exponent of the quotient.
+            (fraction: f, power: e) := math.split(norm / top)
+            squarings = if f == item(0.5) then e - 1 else e end if
+            scale_matrix(into, math.scale(one, -squarings))
+        end if
+    end if
+    degree := degrees[chosen]
+    multiply(a2, one, into, into, item(0), rest)
+    if degree == 13 then
+        multiply(a4, one, a2, a2, item(0), rest)
+        multiply(a6, one, a4, a2, item(0), rest)
+        --  U = A·(A⁶·(b₁₃A⁶ + b₁₁A⁴ + b₉A²) + b₇A⁶ + b₅A⁴ + b₃A² + b₁I)
+        fill_matrix(w, item(0))
+        accumulate(w, one, a6, high(item: item, k: 13), item(0))
+        accumulate(w, one, a4, high(item: item, k: 11), item(0))
+        accumulate(w, one, a2, high(item: item, k: 9), item(0))
+        fill_matrix(t, item(0))
+        accumulate(t, one, a6, high(item: item, k: 7), item(0))
+        accumulate(t, one, a4, high(item: item, k: 5), item(0))
+        accumulate(t, one, a2, high(item: item, k: 3), high(item: item, k: 1))
+        multiply(t, one, a6, w, one, rest)
+        --  V = A⁶·(b₁₂A⁶ + b₁₀A⁴ + b₈A²) + b₆A⁶ + b₄A⁴ + b₂A² + b₀I,
+        --  formed in A²'s place once w holds its inner sum.
+        fill_matrix(w, item(0))
+        accumulate(w, one, a6, high(item: item, k: 12), item(0))
+        accumulate(w, one, a4, high(item: item, k: 10), item(0))
+        accumulate(w, one, a2, high(item: item, k: 8), item(0))
+        accumulate(a2, high(item: item, k: 2), a4, high(item: item, k: 4), high(item: item, k: 0))
+        accumulate(a2, one, a6, high(item: item, k: 6), item(0))
+        multiply(a2, one, a6, w, one, rest)
+        --  U = A·t in A⁴'s place; then V - U in A⁶'s and V + U in into.
+        multiply(a4, one, into, t, item(0), rest)
+        add_matrices(a6, one, a2, -one, a4)
+        add_matrices(into, one, a2, one, a4)
+        solve_approximant(into, a6, pivots, rest)
+    else
+        h := (degree - 1) / 2
+        if h >= 2 then
+            multiply(a4, one, a2, a2, item(0), rest)
+        end if
+        if h >= 3 then
+            multiply(a6, one, a4, a2, item(0), rest)
+        end if
+        if h >= 4 then
+            multiply(w, one, a4, a4, item(0), rest)
+        end if
+        powers: [4]matrix(item) = [a2, a4, a6, w]
+        --  The odd part's factor, then the even part V in the place of the
+        --  highest power, which it is the last to read.
+        combine(t, powers, h, degree, 1)
+        v := powers[h - 1]
+        mut c := pade_coefficient(item: item, degree: degree, k: 2 * h)
+        scale_matrix(v, c)
+        for i in 0..<h - 1 do
+            c = pade_coefficient(item: item, degree: degree, k: 2 * i + 2)
+            add_matrices(v, one, v, c, powers[i])
+        end for
+        accumulate(v, one, v, item(0), pade_coefficient(item: item, degree: degree, k: 0))
+        --  U = A·t in a free power's place, V - U in t's and V + U in into.
+        u := if h == 1 then a4 else a2 end if
+        multiply(u, one, into, t, item(0), rest)
+        add_matrices(t, one, v, -one, u)
+        add_matrices(into, one, v, one, u)
+        solve_approximant(into, t, pivots, rest)
+    end if
+    for s in 0..<squarings do
+        multiply(a2, one, into, into, item(0), rest)
+        copy_matrix(into, a2)
+    end for
+end exponential
+
+--  `into ← q⁻¹·into` for the approximant's denominator `q`, factored in
+--  place: its norm is bounded by θ's choice, so it is far from singular,
+--  and a zero pivot, possible only when an element overflowed, leaves
+--  the infinities or NaNs the solve then gives.
+solve_approximant: (item: type is math.floating, into: matrix(item),
+                    q: matrix(item), pivots: []mut usize,
+                    scratch: []mut item) -> none =
+    factor_lu(q, pivots, scratch) else begin
+    end
+    solve_lu(into, q, pivots)
+end solve_approximant

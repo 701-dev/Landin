@@ -126,7 +126,56 @@ public multiply_symmetric_vector: (item: type is math.floating,
     if alpha == item(0) then
         return
     end if
-    for j in 0..<n do
+    --  Two columns at a time, so that each pass over the rows they
+    --  share reads and writes `into` and reads `x` once for both; the
+    --  sums are formed in the order a column at a time forms them.
+    mut j: usize = 0
+    while j + 1 < n do
+        next := j + 1
+        factor := alpha * x.values[j * x.step]
+        factor_next := alpha * x.values[next * x.step]
+        between_at := if part == upper then j * a.row_step + next * a.column_step
+                      else next * a.row_step + j * a.column_step end if
+        between := a.values[between_at]
+        mut total := item(0)
+        mut total_next := item(0)
+        if part == lower then
+            --  Row j + 1 of column j comes first in its sum.
+            total = between * x.values[next * x.step]
+            into.values[next * into.step] = into.values[next * into.step] + factor * between
+        end if
+        first: usize = if part == upper then 0 else j + 2 end if
+        last := if part == upper then j else n end if
+        mut at_a: usize = first * a.row_step + j * a.column_step
+        mut at_next: usize = first * a.row_step + next * a.column_step
+        mut at_x: usize = first * x.step
+        mut to: usize = first * into.step
+        for i in first..<last do
+            element := a.values[at_a]
+            element_next := a.values[at_next]
+            xi := x.values[at_x]
+            into.values[to] = into.values[to] + factor * element + factor_next * element_next
+            total = total + element * xi
+            total_next = total_next + element_next * xi
+            at_a += a.row_step
+            at_next += a.row_step
+            at_x += x.step
+            to += into.step
+        end for
+        diagonal_at := j * a.row_step + j * a.column_step
+        into.values[j * into.step] = into.values[j * into.step]
+                                     + factor * a.values[diagonal_at] + alpha * total
+        if part == upper then
+            --  Row j of column j + 1 comes last in its sum.
+            into.values[j * into.step] = into.values[j * into.step] + factor_next * between
+            total_next = total_next + between * x.values[j * x.step]
+        end if
+        next_at := next * a.row_step + next * a.column_step
+        into.values[next * into.step] = into.values[next * into.step]
+                                        + factor_next * a.values[next_at] + alpha * total_next
+        j += 2
+    end while
+    if j < n then
         factor := alpha * x.values[j * x.step]
         mut total := item(0)
         first: usize = if part == upper then 0 else j + 1 end if
@@ -145,7 +194,7 @@ public multiply_symmetric_vector: (item: type is math.floating,
         diagonal_at := j * a.row_step + j * a.column_step
         into.values[j * into.step] = into.values[j * into.step]
                                      + factor * a.values[diagonal_at] + alpha * total
-    end for
+    end if
 end multiply_symmetric_vector
 
 --- `A ← α·x·xᵀ + A` on the triangle `part` of a symmetric `A`, the

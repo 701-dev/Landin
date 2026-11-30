@@ -2889,9 +2889,22 @@ class RoadmapStructure(unittest.TestCase):
             self.assertIn(POINTER, (root / "README.md").read_text())
 
     def test_a_promotion_line_is_spelled_one_way(self):
+        #  A planned item that carries no Promotion line yet, so the lines
+        #  added are the item's only ones: the first planned item may
+        #  already say `Promotion: maintainer`.
+        roadmap = real_roadmap()
+
+        def unpromoted(work):
+            at = roadmap.index("\n### %s — " % work)
+            following = roadmap.find("\n### ", at + 1)
+            block = roadmap[at:following if following >= 0 else len(roadmap)]
+            return "\nPromotion:" not in block
+
+        target = next(work for work in UNSTARTED if unpromoted(work))
+
         def promotion(*lines):
             def edit(text):
-                at = text.index("\n### %s — " % PLANNED)
+                at = text.index("\n### %s — " % target)
                 own = text.index("\nDepends on: ", at)
                 end = text.index("\n", own + 1)
                 return text[:end] + "".join("\n" + l for l in lines) + text[end:]

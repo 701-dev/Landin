@@ -1,0 +1,109 @@
+--  core/ode's fixed-step Runge–Kutta methods at f64 and f32: each of
+--  `euler`, `midpoint`, `heun`, `runge_kutta` and `three_eighths`
+--  integrates y' = -2ty² from 1 at t = 0 to t = 2, where the solution
+--  1/(1 + t²) is 1/5, and the harmonic oscillator from (1, 0) over one
+--  period, 2π, where it returns to its start, in N and 2N steps, N
+--  chosen for each method and width.  Each lands on t = 2 or 2π
+--  exactly, spends a stage's evaluation a step, and halving the step
+--  divides its error by 2^p within a quarter of an order, p its order,
+--  1, 2, 2, 4 and 4; the orders observed are recorded in
+--  compiler/tests/ode/README.md.  The program exits 42 when every check
+--  holds and otherwise with the number of the first that did not, from
+--  1.
+import core/math
+import core/ode
+
+system: (item: type is math.floating, which: usize, t: item, y: []item, slope: []mut item)
+        -> none =
+    if which == 0 then
+        slope[0] = item(-2) * t * y[0] * y[0]
+    else
+        slope[0] = y[1]
+        slope[1] = -y[0]
+    end if
+end system
+
+wide: (by: usize, t: f64, y: []f64, slope: []mut f64) -> none =
+    system(by, t, y, slope)
+end wide
+
+narrow: (by: usize, t: f32, y: []f32, slope: []mut f32) -> none =
+    system(by, t, y, slope)
+end narrow
+
+methods: [5]ode.fixed_method = [ode.euler, ode.midpoint, ode.heun, ode.runge_kutta,
+                                ode.three_eighths]
+orders: [5]f64 = [1.0, 2.0, 2.0, 4.0, 4.0]
+--  Each method's N at each width: past the start of its asymptotic order
+--  and, at f32, short of its rounding.
+steps_wide: [5]usize = [400, 100, 100, 40, 40]
+steps_narrow: [5]usize = [400, 50, 50, 16, 16]
+stages: [5]usize = [1, 2, 2, 4, 4]
+
+--  The largest error of problem `which` in `steps` steps of `kind`, the
+--  run's checks failing with `failed`.
+error_of: (item: type is math.floating,
+           f: (by: usize, t: item, y: []item, slope: []mut item) -> none,
+           kind: ode.fixed_method, which: usize, steps: usize, stage_count: usize)
+          -> (error: f64, failed: u8) =
+    error = 0.0
+    failed = 0
+    mut scratch: [10]item = zeroed
+    mut y: [2]item = [item(1), item(0)]
+    n: usize = if which == 0 then 1 else 2 end if
+    end_time := if which == 0 then item(2) else math.from_f64(item: item, x: 2.0 * math.pi) end if
+    result := ode.fixed_step(kind, f, which, item(0), end_time, steps, y[0..<n],
+                             scratch[0..<ode.fixed_scratch(kind, n)])
+    if result.reached <> end_time or result.ending <> ode.finished or result.steps <> steps
+      or result.evaluations <> steps * stage_count then
+        failed = 1
+        return
+    end if
+    if which == 0 then
+        error = math.to_f64(math.abs(y[0] - item(1) / item(5)))
+    else
+        error = math.max(math.to_f64(math.abs(y[0] - item(1))), math.to_f64(math.abs(y[1])))
+    end if
+end error_of
+
+--  Every method on both problems in `steps` and twice as many, the
+--  orders observed into `observed`; the first failed check, from 1, or 0.
+exercise: (item: type is math.floating,
+           f: (by: usize, t: item, y: []item, slope: []mut item) -> none,
+           steps: []usize, observed: []mut f64) -> (failed: u8) =
+    failed = 0
+    for m in usize(0)..<5 do
+        for which in usize(0)..<2 do
+            (error: coarse, failed: first) := error_of(f, methods[m], which, steps[m], stages[m])
+            (error: fine, failed: second) := error_of(f, methods[m], which, 2 * steps[m],
+                                                      stages[m])
+            if first <> 0 or second <> 0 then
+                failed = 1
+                return
+            end if
+            order := math.log2(coarse / fine)
+            observed[m * 2 + which] = order
+            if math.abs(order - orders[m]) > 0.25 then
+                failed = 2
+                return
+            end if
+        end for
+    end for
+end exercise
+
+run: (observed: []mut f64) -> (failed: u8) =
+    failed = exercise(f: wide, steps: steps_wide, observed: observed[0..<10])
+    if failed <> 0 then
+        return
+    end if
+    failed = exercise(f: narrow, steps: steps_narrow, observed: observed[10..<20])
+    if failed <> 0 then
+        failed = failed + 10
+    end if
+end run
+
+public main: () -> (code: i32) =
+    mut observed: [20]f64 = zeroed
+    failed := run(observed)
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

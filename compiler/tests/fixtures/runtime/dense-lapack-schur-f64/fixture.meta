@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the cases of LAPACK's nonsymmetric eigenvalue test program, dchkhs, for core/dense's blocked Hessenberg reduction, the forming of its Q and the products with it, the real Schur form by the shifted QR algorithm with and without the Schur vectors, the eigenvalues read from it and the eigenvectors of the Schur form and of the matrix, at f64 over the 21 kinds of dlatms, dlatme and dlatmr matrices, laid out by columns and by rows, every dhst01 and dget22 ratio below 20
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

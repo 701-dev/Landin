@@ -28552,6 +28552,9 @@ costs what `add` does.
 
 ### D2159 — x86-64 float slots take XMM1 to XMM7 over call-free intervals
 
+**Amended by D3737,** which offers XMM1 to XMM7 to a value on the same
+condition.
+
 **The tour said** nothing. Float slots took XMM8 to XMM13 alone, so
 mandelbrot's six slots filled them and left nothing for a constant
 D2149 would hold, while XMM1 to XMM7 went unused.
@@ -28571,6 +28574,81 @@ need the argument moves at a C call made in parallel.
 
 **Pinned by** `x86 opt/float slots below XMM8` and
 `compiler/tests/measure/baselines/`.
+
+### D3736 — x86-64 stores a float from its XMM register
+
+**The tour said** nothing. A float value was offered an XMM register only
+when every use of it was a float operation or a store to a slot, so an
+`f64` stored to an element, a field, a datum or through a pointer was
+written to a frame cell from the register it was computed in, loaded
+into `%rdx` and stored from there: n-body's `advance` wrote each velocity
+as `movsd %xmm0, -240(%rbp)`, `movq -240(%rbp), %rdx`, `movq %rdx,
+(%r12)`, about 8% of its instructions at `speed`, where arm64 stores the
+float register directly.
+
+**Chosen:** at `size` and `speed` the value a store to an element, a
+field, a datum or through a pointer writes counts as a float use, so it
+keeps its XMM register, and the store is one `movss` or `movsd` from it.
+A packed field's store, which encodes its value in `%rax`, crosses it
+there with `movd` or `movq`, as every other integer reader of a held
+float does. n-body falls from 1,495.0 M to 1,220.0 M instructions at
+x86-64-v1 `speed` without specialization, from 1,292.0 M to 1,027.0 M
+with it and from 1,820.0 M to 1,595.0 M at `size`; spectral-norm's
+`times_a` stores its sum from its register.
+
+**The alternatives:** a peephole joining the frame store, the reload and
+the store, which would leave the value's frame cell and keep it from a
+register meanwhile.
+
+**Pinned by** `x86 opt/floats stored from their XMM registers` and
+`compiler/tests/measure/baselines/`.
+
+### D3737 — x86-64 float values take XMM1 to XMM7 where no call lies
+
+**The tour said** nothing. D2159 offered XMM1 to XMM7 to a float slot
+whose interval no call lies in, and to a value only as such a slot's or
+by inheriting its left operand's, so a loop that held eight sums in
+slots and its operands in XMM8 to XMM15 had no register left for a
+product: `core/dense`'s 4 by 2 `kernel` wrote three of each round's
+products to a frame temporary and added from there.
+
+**Chosen:** at `size` and `speed` a float value that finds XMM8 to XMM15
+taken may take XMM1 to XMM7 when no call or stack switch lies from its
+operation through its last use, that use included, D2159's rule for a
+slot: only a C call's setup writes those registers. The kernel's
+products are made in XMM5.
+
+**The alternatives:** D2159's, offering them across a call, which would
+need a C call's argument moves made in parallel.
+
+**Pinned by** `x86 opt/floats stored from their XMM registers`, whose
+`dot4` holds eight sums, two loads and a product at once.
+
+### D3738 — An x86-64 float slot stored once holds its value's register
+
+**The tour said** nothing. A slot stored once whose value outlives the
+slot's last use is that value over its span, and takes the value's
+register so the store moves nothing; one stored with a value that dies
+there is offered that value's register first. Both rules were the
+general registers' alone, so a float variable such as the kernel's `a0`,
+read only through the value it was stored with, was given a register of
+its own when one was free, with a move into it, or a frame cell it was
+written to and never read from, every round.
+
+**Chosen:** at `speed`, and at `size` for a compiler temporary, a float
+slot follows both rules too, in XMM registers: it takes the stored
+value's XMM register when the value outlives its span or dies at the
+store, and otherwise the first XMM register clear over its span, XMM1 to
+XMM7 included where no call lies in it. A debugger finds the variable in
+that register over its span, as for an integer (D2157). With D3737,
+`core/dense`'s kernel round of eight multiply-adds reads and writes no
+frame cell, where it carried about twelve stores and loads.
+
+**The alternatives:** keeping a float variable's frame cell at `speed`,
+which writes every round a value nothing reads there.
+
+**Pinned by** `x86 opt/floats stored from their XMM registers`, and
+measured with `scripts/dense_timing.py`.
 
 ### D2092 — x86-64 reads float constants from a read-only pool
 
@@ -30266,6 +30344,16 @@ refusing the reference's boot layout at link time, which would refuse
 every corpus image with a constant.
 
 **Pinned by** `cortex ABI/linked firmware evidence`.
+
+### D3646 — An Xtensa image keeps each literal pool beside its code
+
+**The tour said** nothing; the link script refine derives for an Xtensa image placed `*(.literal .literal.*)` before `*(.text .text.*)`, every literal ahead of all code.
+
+**Chosen:** the derived script places `*(.literal .text .literal.* .text.*)` as one input description, as ESP-IDF's scripts do, so each object's literal pool lies in input order just before the code whose `l32r` loads from it, which reaches back at most 256 KiB. Before, an image whose code passed 256 KiB failed to link with `l32r: literal target out of range` from libgcc's objects: the QR fixtures of `core/dense` were split by width to stay under it, and the general eigenvalue fixtures at `f64` passed it at every profile. A board image is one object whose pool already came before its code, so its bytes and every board record are unchanged.
+
+**The alternatives:** splitting every large fixture further, which the general eigenvalue programs' shared code does not allow; and `-mtext-section-literals`, which would change every object refine assembles rather than the one script it derives.
+
+**Pinned by** `runtime/dense-lapack-general-eigen-f64` and `-f32` and `runtime/dense-lapack-schur-f64` and `-f32` on the esp32 and esp32s3 lanes.
 
 ### D1383 — `refine` keeps the compiler's commands and ships four of its tools beside it
 
@@ -48040,6 +48128,8 @@ forgets a join, or a second library value is as unsafe to forget.
 
 ### D3305 — A Cortex-M routine's banked float parameters move into their registers as one parallel copy
 
+**Amended by D3645.** A float parameter that arrives on the stack and is held in a register is loaded after the parallel copy, not inside the parameter loop; the parallel copy stands.
+
 **The tour said** nothing; D616 stores a banked float parameter's register to its slot at entry, before any call could clobber it, and the register allocator may hold a float slot in a register.
 
 **Chosen:** where a float parameter's slot is held in a register, its move from the argument register is one of a parallel copy, made after every parameter's store has read its incoming register: a move whose target another pending move still reads waits, and a cycle passes one value through the stack with `vpush` and `vpop`, which nothing between them addresses. The moves were made one at a time in parameter order, so a slot held in a later parameter's incoming register overwrote it first: at `size` and `speed` on the hard-float Cortex-M lanes, `special.beta_lower_inverse` began its iteration with its upper bracket equal to its guess. The other backends need nothing: a parameter on arm64 and RISC-V may hold only its own argument register, Xtensa resolves its entry as a parallel copy, and Cortex-M's core-register parameters go through their homes.
@@ -48047,6 +48137,16 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** forbidding the allocator to hold a slot in another parameter's argument register, as arm64 does, which gives up registers in every routine with many float parameters for a fault of the entry alone.
 
 **Pinned by** `runtime/float-parameters-in-registers`, whose routines hold f64, f32 and mixed parameters across a loop, one set rotated into a cycle, on the Cortex-M7 lane at `size` and `speed`, and `runtime/special-beta`.
+
+### D3645 — A Cortex-M float parameter from the stack held in a register is loaded after the parallel copy
+
+**The tour said** nothing; D3305 made the banked float parameters' moves into their registers one parallel copy, made after every parameter's store has read its incoming register.
+
+**Chosen:** a float parameter past the float argument registers, which arrives on the stack, and whose slot the allocator holds in a register, is loaded into that register after the parallel copy, reading only the stack. It was loaded inside the parameter loop, and when its register was a banked parameter's incoming one, `d7` first among the registers the allocator offers, that parameter was overwritten before its move read it: `core/dense`'s 2 by 2 eigenvector block solve, thirteen parameters with three `f64` on the stack, lost one to its smallest pivot on the Cortex-M7 at `size` and `speed`, and `dense-lapack-schur-f64` and `dense-lapack-general-eigen-f64` failed there and nowhere else. No board image changes: `environments/boards/build.py` finds every record matching.
+
+**The alternatives:** keeping a stack parameter's slot out of the argument registers, which gives up registers in every routine with many float parameters for a fault of the entry alone, as D3305 declined for the banked ones.
+
+**Pinned by** `runtime/float-parameters-from-the-stack`, nine `f64` parameters the ninth used most, which returned 1 on the Cortex-M7 lane at `size/auto` before and 42 after, and `runtime/float-parameters-in-registers`.
 
 ### D3575 — Below a = 1 the incomplete gamma and beta inverses refine the root in log x, carried in pairs
 
@@ -48847,6 +48947,96 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** compiler/tests/lapack/README.md, which records the measurement and how to repeat it.
 
+### D3636 — Eigenvalues and singular values are `core/dense`'s, beside its factorizations, written from the mathematics
+
+**The tour said** nothing about eigenvalues; the roadmap asks for the symmetric eigenproblem by tridiagonal reduction and implicit QL or divide and conquer, the singular value decomposition by bidiagonal reduction, the general eigenproblem by balancing, Hessenberg reduction and the shifted QR algorithm with its eigenvalues as `core/complex`'s numbers, eigenvectors on request, and on them the exponential, the square root, the pseudo-inverse and the rank.
+
+**Chosen:** they are routines of `core/dense`, generic over `math.floating`, written once and named for what they compute with LAPACK's name in each doc comment, as D3455 names the factorizations: `reduce_tridiagonal`, `form_tridiagonal_q`, `multiply_tridiagonal_q`, `multiply_tridiagonal_q_transposed`, `tridiagonal_eigenvalues`, `tridiagonal_eigen`, `tridiagonal_eigen_split`, `symmetric_eigenvalues` and `symmetric_eigen`; `reduce_bidiagonal`, `form_bidiagonal_q`, `form_bidiagonal_p`, `bidiagonal_svd`, `singular_values`, `singular_value_decomposition`, `pseudo_inverse`, `rank` and their `_with_cutoff` forms; `balance`, `undo_balance`, `reduce_hessenberg`, `form_hessenberg_q`, `multiply_hessenberg_q`, `multiply_hessenberg_q_transposed`, `schur`, `schur_eigenvalues`, `hessenberg_eigenvalues`, `schur_decomposition`, `schur_eigenvectors`, `eigenvectors_from_schur`, `eigenvalues`, `eigen` and `eigen_both`; `exponential` and `square_root`. Each overwrites the matrix it is given, `into`, takes the caller's `scratch` with a `_scratch` function giving its fastest length (D3457), and stops the program for a mistaken call (D2698). Eigenvalues come in ascending order from the symmetric routines and singular values in descending order, nonnegative. A general matrix's eigenvalues are `complex.number(item)`, so `core/dense` imports `core/complex`, which costs `runtime/dense-blas-level-1`'s Cortex-M0 image nothing; a complex pair comes positive imaginary part first, and its eigenvectors are two real columns, the real and the imaginary parts, as `geev` packs them, since complex matrices are left out. Nothing is ported: each routine is written from the published method its comment names, Golub and Van Loan, Pal, Walker and Kahan's root-free QL, Cuppen's divide and conquer with Gu and Eisenstat's eigenvectors, Demmel and Kahan's bidiagonal QR, Parlett and Reinsch's balancing, Francis's double shift with Ahues and Tisseur's deflation, Braman, Byers and Mathias's aggressive early deflation, Higham's exponential and square root, so `LICENSE` gains nothing for the library.
+
+**The alternatives:** a module of its own, `core/eigen`, which would repeat `core/dense`'s views and import it whole; eigenvalues as two vectors, `WR` and `WI`, which the roadmap's text rules out; and complex eigenvector storage, which waits for complex matrices.
+
+**Pinned by** `runtime/dense-eigenvalues` and the eigenvalue and singular value `dense-lapack-*` fixtures.
+
+### D3637 — An iteration that does not converge fails `dense.not_converged`, leaving what LAPACK leaves
+
+**The tour said** at [0940] that a foreseeable condition is a declared failure; LAPACK's eigensolvers report through `INFO > 0` how many eigenvalues an iteration did not find.
+
+**Chosen:** `dense.not_converged` is `core/dense`'s atom for every iteration with a bound on its steps: the tridiagonal QL and QR iterations, 30 steps an eigenvalue as `steqr`'s; the divide and conquer's leaves and its secular equation's roots, 80 steps a root; the bidiagonal QR, `6·n²` inner steps as `bdsqr`'s; and the Hessenberg QR, 30 steps a row of its block and at least 300, as `lahqr`'s. The tridiagonal iterations leave the eigenvalues found and the diagonal of the part not reduced, an off-diagonal element nonzero for each eigenvalue not found; the bidiagonal QR leaves a bidiagonal matrix of the same singular values; the general drivers write the eigenvalues found and NaN for the rows not converged, since a failure carries no index (D3456). Divide and conquer leaves nothing meaningful, as `stedc`. The atom and `dense.no_square_root` have words in `core/failure` and `hosted/system`.
+
+**The alternatives:** the count of eigenvalues not found as a result every caller reads, which LAPACK's `INFO` is and a failure cannot carry; and stopping the program, which makes a matrix a program meets a defect of the program.
+
+**Pinned by** the eigenvalue and singular value `dense-lapack-*` fixtures, which check each call succeeds where LAPACK's `INFO` is 0.
+
+### D3638 — The symmetric problem reduces either triangle as the lower one's, and divides and conquers when the scratch holds it
+
+**The tour said** nothing; `sytrd` reduces the upper triangle from its last column, its reflectors in the QL order `ormql` and `orgql` read.
+
+**Chosen:** `reduce_tridiagonal` reduces the upper triangle as the lower triangle of the transposed view, so `Q` is the product of the reflectors from the first for both and `form_tridiagonal_q` and `multiply_tridiagonal_q` are the QR machinery's; blocked in panels of 32 as `latrd`, its trailing rank-2k update through the blocked private product Cholesky's update uses, where `dense.add_symmetric_products` is a loop over the second level (register). `tridiagonal_eigen` accumulates its rotations into the caller's `vectors`, each applied to two columns as it is made, so it needs no scratch; `tridiagonal_eigen_split` sets `vectors` to the tridiagonal matrix's own eigenvectors, as `stedc`'s `'I'`, with indices in a caller's `[]mut usize` of `6·n`, leaves of 25, and its own secular-equation iteration, each step the zero of a two-pole model fitted to the function's value and both halves' derivatives, Newton's step and bisection behind it. `symmetric_eigen` is one driver for `syev`'s vectors and `syevd`'s: it divides and conquers when `scratch` holds `2·(n - 1) + 3·n² + 4·n` and `indices` `6·n`, three times as fast at n=1000, and otherwise forms `Q` and runs the QL iteration in `2·(n - 1)`. Scaling into the safe range is by powers of 2, exact. `dense.multiply_symmetric_vector` runs two columns at a time, the same sums in the same order.
+
+**The alternatives:** LAPACK's upper order, which needs `orgql` and `ormql`; `laed4`'s case analysis of the secular equation, which the two-pole step replaces with one iteration; and two vector drivers, which a caller would choose between by the scratch it has.
+
+**Pinned by** `runtime/dense-lapack-symmetric-f64`, `-f32` and `runtime/dense-lapack-symmetric-drivers-f64`, `-f32`.
+
+### D3639 — The singular value decomposition is thin or full by its views, and its cut-off is NumPy's
+
+**The tour said** nothing; `gesvd` takes `JOBU` and `JOBVT`, and `gelss` a reciprocal condition number for the rank.
+
+**Chosen:** `reduce_bidiagonal` reduces a matrix of more columns than rows as the upper reduction of its transposed view, its two scale vectors exchanged, which is LAPACK's lower storage; blocked in panels of 32 as `labrd`, the trailing update through `dense.multiply`. `form_bidiagonal_q` and `form_bidiagonal_p` take the reduced matrix's other dimension, as `orgbr` takes `K`. `bidiagonal_svd` takes the bidiagonal's `part`, records each sweep's rotations in `4·(n - 1)` of scratch and applies them after it, as `lasr`, or each as it is made with less, with its own `lartg`; values alone run the same QR, not `dqds`. `singular_value_decomposition`'s `left` is `m` by `m` or by `min(m, n)` and `right_transposed` `n` by `n` or by `min(m, n)` by `n`, either of no rows when it is not wanted, so the views say what `JOBU` and `JOBVT` say; a QR factorization comes first for values alone when `m` is at least `1.6·n`, `gesvd`'s crossover, and `JOBU = 'O'` is not offered. `pseudo_inverse` and `rank` count a singular value as zero at or below `max(m, n)` times the largest singular value times the machine epsilon, 2 to the power -52 or -23, as NumPy's `pinv` and `matrix_rank` and MATLAB's do, and `pseudo_inverse_with_cutoff` and `rank_with_cutoff` take the cut-off. Neither writes `a`.
+
+**The alternatives:** `JOBU` and `JOBVT` as atoms, which views already express; `dqds` for values alone, which at n=1000 would save 0.2 of the 1.7 seconds; and LAPACK's unit roundoff, half the cut-off every other library's users expect.
+
+**Pinned by** `runtime/dense-lapack-bidiagonal-f64`, `-f32`, `-bidiagonal-panels-f64`, `-f32`, `runtime/dense-lapack-singular-f64`, `-f32` and `runtime/dense-pseudo-inverse-f64`, `-f32`.
+
+### D3640 — The general problem balances, reduces and iterates as `geev`, the Schur form apart from its eigenvalues
+
+**The tour said** nothing; LAPACK's `gebal` packs its permutation and scales into one array, `hseqr` writes the eigenvalues as it deflates, and `geev` takes `JOBVL` and `JOBVR`.
+
+**Chosen:** `balance` returns the half-open block `low..<high` and writes its permutation to a `[]mut usize` and its scales to a vector; its search restarts after each exchange, as LAPACK before 3.12, whose `dbal.in` results 3.12's own `dgebal` misses, and it scales by 2-norms with the 0.95 test of James, Langou and Lowery. `reduce_hessenberg` is blocked in panels of 32 as `lahr2`, with no crossover. `schur` writes the quasi-triangular `T`, zeros below its subdiagonal and each 2 by 2 block standardized as `lanv2`'s, equal diagonal and off-diagonal elements of opposite sign, and updates the Schur vectors, with no eigenvalues; `schur_eigenvalues` reads them from `T`'s blocks, so `schur_decomposition`, `A = Z·T·Zᵀ` for the square root, needs only real scratch. Blocks of 75 rows and more take the small-bulge multishift QR with aggressive early deflation at `iparmq`'s defaults, its bulges three rows apart, the window's Schur form by the double shift always and its undeflated blocks unsorted; smaller ones the double shift. The drivers are three, `eigenvalues`, `eigen` of one side, `dense.right` or `dense.left`, and `eigen_both`, each vector normalized to unit 2-norm with its largest element real, as `geev`'s.
+
+**The alternatives:** an optional left view, which Landin has no form for; `gebal`'s packed record, which a driver keeps in its scratch; and vigilant deflation inside the sweep and `laqr3`'s sorting, which need a Schur form reordered, left out.
+
+**Pinned by** `runtime/dense-lapack-schur-f64`, `-f32`, `-general-eigen-f64`, `-f32`, `-schur-driver-f64`, `-f32` and `runtime/dense-lapack-balance`.
+
+### D3641 — The exponential is Higham's scaling and squaring with Padé approximants to degree 13
+
+**The tour said** nothing; the roadmap asks for the exponential by scaling and squaring.
+
+**Chosen:** `exponential(into, scratch, pivots)` takes the least degree of 3, 5, 7, 9 and 13 whose bound from Higham's 2005 paper the 1-norm meets, or divides by `2ˢ` until the norm meets degree 13's and squares the approximant `s` times, as MATLAB's `expm` before 2015 and SciPy's; at `f32` the degrees stop at 7, as the paper's single-precision table. The approximant's even and odd parts come from `A`'s even powers up to the eighth through `dense.multiply`, the solve from `factor_lu` and `solve_lu`, so it needs five matrices of scratch and `n` pivots, and a matrix with an infinite or NaN element gives NaN throughout. Its backward error is under the unit roundoff times `A`'s 1-norm.
+
+**The alternatives:** Al-Mohy and Higham's 2009 choice of `s` by norms of powers, which avoids overscaling a matrix far from normal at the cost of norm estimates; balancing first; and a Taylor series, whose degree for the same accuracy is higher.
+
+**Pinned by** `runtime/dense-exponential`, against closed forms within 2.8 of the 20 its ratio allows.
+
+### D3642 — The square root is Higham's real Schur method, and fails where no real principal root exists
+
+**The tour said** nothing; the roadmap asks for the square root.
+
+**Chosen:** `square_root(into, scratch)` finds `A = Z·T·Zᵀ` by `schur_decomposition`, the principal root of each diagonal block of `T`, the square root of a 1 by 1 block, or for a complex pair `a ± bi` the block `c·I + (T - a·I)/(2c)` with `c` the real part of the pair's root, and each block above from the Sylvester equation `Rᵢᵢ·X + X·Rⱼⱼ` equal to `Tᵢⱼ` less the products of the root's blocks between them, solved by complete pivoting on its Kronecker form of order at most 4, then `X = Z·R·Zᵀ`: Higham's 1987 algorithm, as MATLAB's and SciPy's `sqrtm`. It fails `dense.no_square_root` for a negative real eigenvalue, and for a singular Sylvester equation with a right-hand side that is not zero, as two zero eigenvalues coupled, `[0 1; 0 0]`; a zero right-hand side gives `X = 0`, so the zero matrix is its own root. It is not blocked.
+
+**The alternatives:** Denman and Beavers's iteration, which needs inverses and fails to converge on matrices the Schur method handles; a complex Schur form, left out with complex matrices; and Deadman, Higham and Ralha's blocked form, which a measured need would bring.
+
+**Pinned by** `runtime/dense-square-root`.
+
+### D3643 — The eigenvalue and singular value routines are tested by LAPACK's `TESTING/EIG`, under 20 but for value comparisons at larger orders
+
+**The tour said** nothing; the roadmap asks for LAPACK's residual and orthogonality tests for its symmetric, general and SVD paths under its threshold on every target. `sep.in` and `svd.in` give 50, `nep.in` and `ded.in` 20.
+
+**Chosen:** `dchkst` and `ddrvst` for the symmetric paths, `dchkbd` and `ddrvbd`'s `DGESVD` runs for the SVD, `dchkhs`, `ddrvev`, `ddrves` unsorted, `dchkbl` and `dchkbk` for the general path are translated into `dense-lapack-*` runtime fixtures as D3465's are, with their input files' dimensions and seeds, the seed running on from one program to the next as `dchkee`'s, and hosted cases past every block, orders 37, 70 and 80. `compiler/tests/lapack/generate` gains `dlatmr` and `dlatme`, `random_matrix` and `eigenvalue_matrix`, held to LAPACK's own by `runtime/dense-lapack-generator`, `dlatme`'s matrices within 32 units of `dlamch('P')`; each family's checks are a test-support module, `compiler/tests/lapack/symmetric`, `singular` and `nonsymmetric`, and `dqrt12` in `orthogonal` now finds singular values by `dense.singular_values`, as LAPACK's does. Every ratio is under 20 at both widths but the eigenvalue comparisons of `dchkst` and `ddrvst` at the added orders 37 and 70, which grow with `n` as LAPACK's do and reach 20: those are held under 50, `sep.in`'s. Each header names its departures: the routines left out, `stebz`, `stein`, `stemr`, `hsein`, `bdsdc`, `bdsvdx`, `gesdd` and the expert drivers, are drawn and not run. Firmware runs the orders up to 10 and a stride of the cases on the Cortex-M7 and Xtensa lanes; Cortex-M0 and the RV32 lanes record image limits.
+
+**The alternatives:** 50 everywhere, as the input files allow, which hides what 20 shows; and the added orders left out, which leaves the blocks unexercised.
+
+**Pinned by** the `dense-lapack-*` fixtures and compiler/tests/lapack/README.md.
+
+### D3644 — The eigenvalue and singular value drivers at n=1000 take four to eleven times LAPACK's time over OpenBLAS on one core
+
+**The tour said** nothing; the roadmap asks for times at n=1000 against LAPACK over OpenBLAS on one core.
+
+**Chosen:** `scripts/lapack_timing.py` builds `compiler/tests/lapack/eigen_timing.ldn` and `eigen_timing.c` beside D3466's pair and times `syev` for values, `syevd` for vectors, `gesvd` for values and for both sets of vectors and `geev` for values and right vectors against `symmetric_eigenvalues`, `symmetric_eigen`, `singular_values`, `singular_value_decomposition`, `eigenvalues` and `eigen`, each checked by a ratio under 20, the sums of eigenvalues or squared singular values against the trace or the Frobenius norm and the 1-norm of the residual `A·Z - Z·D` or `A - U·S·Vᵀ` over `A`'s times `n` and the unit roundoff, `D` and `S` the eigenvalues' and the singular values' diagonals. On an idle AMD EPYC 7302 core at a load near 3, the medians of five runs: `symmetric_eigenvalues` 0.652 s against `syev`'s 0.088 s, 7.4 times; `symmetric_eigen` by divide and conquer 1.509 s against `syevd`'s 0.194 s, 7.8 times, and by the QL iteration about 4.4 s; `singular_values` 1.750 s against 0.155 s, 11.3 times; `singular_value_decomposition` 7.689 s against 2.047 s, 3.8 times; `eigenvalues` 3.642 s against 0.577 s, 6.3 times; and `eigen` with right vectors 6.884 s against 0.855 s, 8.0 times. The same run took the factorizations at 8.2 to 10.7 times, as D3466's sweeps. The reductions' second-level halves, `symv` and `gemv` with no packing, are where the difference is.
+
+**The alternatives:** timing the reductions alone, which the streams measured and which says less than a driver's time.
+
+**Pinned by** compiler/tests/lapack/README.md, which records the measurement and how to repeat it.
+
 ### D3656 — `core/sparse` is a compressed matrix over the caller's three arrays, its indices sorted, generic over `math.floating`
 
 **The tour said** nothing about sparse matrices; the roadmap asks for compressed row and column forms built from triplets, and, by the maintainer's answer on sparse direct factorizations, a format sparse direct factorizations fit as a later addition.
@@ -49136,6 +49326,76 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** a fixture for each width, which `core/geometry` took, and which here doubles nine fixtures whose f32 halves still call the f64 soft float through `core/math`'s f32 trigonometry and `gauss_legendre`'s f64 nodes.
 
 **Pinned by** the fixtures' rows of `compiler/tests/cortex-m/corpus.json`.
+
+### D3776 — Differential equations are `core/ode`, the system a function value over slices given a context, the state advanced in place
+
+**The tour said** nothing; the roadmap asks for initial value problems, and the default for the functions of one variable's modules (D3676) makes its methods a module of their own beside `core/calculus`.
+
+**Chosen:** `core/ode` holds every method. A system of `size` equations is `f: (by: context, t: item, y: []item, slope: []mut item) -> none`, writing y' at (t, y) into `slope`, with `by` passed to every call as `calculus`'s functions take it (D3677), generic over `math.floating` and over the context. The state is the caller's slice, advanced in place; every vector the methods keep is in the caller's `scratch`, whose length `ode.stepper_scratch`, `ode.fixed_scratch` and `ode.symplectic_scratch` give, and the stiff method's pivots in a `[]mut usize` that `ode.stepper_pivots` sizes. Nothing allocates. The module's name is the maintainer's, asked in the roadmap's questions, and this is the default.
+
+**The alternatives:** a system returning its slope by value, which a system of any size cannot; `core/calculus`, which works on functions of one variable; and a stored state of the module's own, which would need an allocator.
+
+**Pinned by** `runtime/ode-adaptive` and `runtime/library-shared-ode`.
+
+### D3777 — An adaptive integration is a stepper the caller advances, its drivers `solve` and `solve_until`, and why it stopped is said rather than failed
+
+**The tour said** nothing.
+
+**Chosen:** `ode.start_stepper` makes an `ode.stepper` of a method over the caller's state and scratch, and `ode.step` advances it one step, trying as many as the tolerance refuses, true when it advanced and false once it has stopped; `ode.interpolate` gives the state anywhere in the last step. `ode.solve` drives one to `finish`, writing the state at the caller's times, and `ode.solve_until` to the first event. Every result is an `ode.run`: where it reached, why it stopped, `finished`, `event`, `step_limit` or `step_too_small`, and its steps, rejected steps and evaluations of the system, the Jacobian and the event, as `calculus`'s results count theirs. A stepper that cannot go on, the step it would try next under sixteen floats of time short of `finish`, checked before every attempt so that time and state never part, or its step limit reached, stops with its state at its last step and says so in `ending`, as `calculus.integrate` says `converged` (D3681), rather than failing, which would lose where it got to. A state that is empty, scratch too short, a start or finish that is not finite, a negative or NaN tolerance, both tolerances zero, or a largest step not above zero is a mistake and stops the program at the call; either tolerance alone may be zero, a zero component under a zero scale counting no error. `ode.interpolate` after a stop that followed a refused attempt, which overwrote the last step's dense output, stops the program too. `finish` may be before `start`.
+
+**The alternatives:** failing `ode.step_too_small`, whose payload-free atom could not say where; one routine taking an optional event and optional output, which needs a function value no generic routine can supply (D138); and a callback a step, which the stepper makes unnecessary.
+
+**Pinned by** `runtime/ode-adaptive`, `runtime/ode-stiff` and `runtime/ode-events`.
+
+### D3778 — The explicit pairs are Bogacki and Shampine's 3(2) and Dormand and Prince's 5(4), under the standard step control from Hairer's starting step
+
+**The tour said** nothing.
+
+**Chosen:** `bogacki_shampine` and `dormand_prince`, each first same as last, the step taken by the higher order and the error estimated by the difference; Bogacki and Shampine's dense output is the cubic Hermite interpolant of the step's ends, Dormand and Prince's Shampine's quartic with his optimal c6. The error is the root mean square over the components of each one's estimate over `absolute + relative·max(|y0|, |y1|)`, a step taken when it is at most 1, and the next step `h·0.9·err^(-1/(q+1))`, q the embedded order, the factor kept within [0.2, 10] and at most 1 just after a refusal. The first step, unless the control gives one, is Hairer, Nørsett and Wanner's from the sizes of y, f and f's change over a trial step. On `runtime/ode-adaptive`'s problems at f64 the pairs take exactly the steps and evaluations SciPy 1.17.1's RK23 and RK45 take, and end with the same errors.
+
+**The alternatives:** a PI controller, which Hairer's DOPRI5 uses and which changes few steps on these problems; and Dormand and Prince's 8(5,3), whose 12 stages pay only at tolerances near the width's precision.
+
+**Pinned by** `runtime/ode-adaptive`.
+
+### D3779 — The stiff method is Rodas5P over `core/dense`'s LU, its Jacobian the caller's or by differences scaled to the absolute tolerance, under Gustafsson's controller
+
+**The tour said** nothing; the roadmap asks for an implicit method over `core/dense`'s factorizations.
+
+**Chosen:** `rodas`, Steinebach's Rodas5P (BIT 63, 2023), a Rosenbrock method of order 5 with an embedded one of order 4, L-stable and stiffly accurate, in Hairer and Wanner's form: each step factors W = I/(h·gamma) - J once by `dense.factor_lu` and solves with it eight times, with the derivative of f in t for a system that depends on t, and its dense output is of order 4. Its coefficients are Steinebach's, as the Julia package OrdinaryDiffEq tabulates them to seventeen digits, checked by order 5 observed with them. `ode.step_jacobian` takes the caller's Jacobian and derivative in t; `ode.step` and the drivers difference them forward, `size` + 1 evaluations, a component's increment sqrt(eps)·max(|v|, absolute) and time's sqrt(eps)·max(|t|, 1): Hairer and Wanner's sqrt(eps·max(10^-5, |v|)) overshoots a component as small as Robertson's 10^-13, and took 10,443 steps where the analytic Jacobian takes 388. The Jacobian is formed once a step and kept through refusals. After a step the next is the lesser of the standard controller's and Gustafsson's predictive one's, which cut van der Pol's refusals from 137 to 39 at 10^-4. A W singular to the arithmetic refuses the step and shrinks it fivefold.
+
+**The alternatives:** Radau IIA of order 5, which needs complex or 3n by 3n factorizations and simplified Newton iterations with their own convergence control; BDF of variable order, whose order and step control are far larger; Hairer and Wanner's Rodas4, whose published coefficients were not at hand; and an implicit Runge–Kutta method with Newton iterations, which costs more a step than a Rosenbrock method's linear solves.
+
+**Pinned by** `runtime/ode-stiff`.
+
+### D3780 — Dense output is not error controlled, and an event is located on it by `calculus`'s Brent search a step at a time
+
+**The tour said** nothing; the roadmap asks for events located by `core/calculus`'s roots.
+
+**Chosen:** `ode.solve_until` evaluates the event function `g(by, t, y)` at the start and at each step's end, and at the first step over which it changes sign the way asked, `rising`, `falling` or `crossing`, a zero counting as below zero as for `calculus.root` (D3678), locates the time on the step's dense output by Brent's method to four floats of the time and stops there, the event terminal. Of Brent's last bracket it takes the end on the side the sign change leads to, so that a stepper started again from the event does not meet it again; an event function zero at `start` meets a `rising` change at once if it then rises, as a zero counts as below. `calculus.root` is rewritten over `calculus.start_root` and `calculus.next_root`, Brent's `zero` a step at a time by reverse communication, as `dense.estimate_norm_one` is (D3459), its evaluations unchanged, because a generic routine has no function value (D138) and `core/ode` cannot hand `calculus.root` an interpolant generic over the width. The step control holds each step's end to the tolerance, not the dense output between: on Prothero and Robinson's problem, whose ends are exact, the steps grow tenfold and the dense output strays by 1.8·10^-4 within a step, so an event wanted to a tolerance there bounds the step with `largest_step`, as Hairer and Wanner's codes, SciPy and MATLAB leave it. A sign change and its reverse within one step are not seen.
+
+**The alternatives:** a residual check of the dense output at each step's midpoint, as Rodas5Pr makes, which costs an evaluation a step and, scaled by a stiff Jacobian, forces steps far shorter than the solution needs; Brent's method written again inside `core/ode`; and events that do not stop, which a caller gets by starting again from the event.
+
+**Pinned by** `runtime/ode-events` and `runtime/calculus-roots`.
+
+### D3781 — Fixed steps are five explicit Runge–Kutta methods and two symplectic ones for separable mechanics
+
+**The tour said** nothing; the roadmap asks for fixed-step Runge–Kutta and symplectic integrators for mechanics.
+
+**Chosen:** `ode.fixed_step` takes N equal steps of `euler`, `midpoint`, `heun`, `runge_kutta` or `three_eighths`, the last landing on `finish` exactly. `ode.symplectic` integrates H(q, p) = T(p) + V(q) given `velocity`, the derivative of T in p, and `force`, minus that of V in q, by `verlet`, Störmer and Verlet's kick, drift and kick, or `forest_ruth`, Forest and Ruth's triple jump of Verlet steps, of order 4, the force at a step's end the next step's first; the system is autonomous, as a time-dependent force would not keep the energy anyway.
+
+**The alternatives:** a Butcher tableau the caller gives, which the five cover for teaching and the adaptive pairs for use; Yoshida's order-6 composition, whose coefficients are known only to fifteen digits; and symplectic Runge–Kutta methods for non-separable Hamiltonians, which are implicit.
+
+**Pinned by** `runtime/ode-fixed` and `runtime/ode-symplectic`.
+
+### D3782 — The fixtures hold every method at both widths to bounds stated in tolerances, every count pinned
+
+**The tour said** nothing; the roadmap asks for problems with known solutions within tolerance, Robertson's and van der Pol's among them, on every target, steps and evaluations recorded.
+
+**Chosen:** each `ode-*` fixture runs its checks at f64 and f32 and holds every count exactly, recorded in `compiler/tests/ode/README.md`. The tolerance bounds a step's error, not the end's, so each fixture states how many tolerances its ends may be from the solution: twenty, and six hundred for one period of Kepler's orbit, whose phase error the close pass sweeps into position. Robertson's references are the Bari test set's published values; van der Pol's from (2, -0.66) is SciPy's Radau IIA at 10^-13, LSODA agreeing within 10^-11. At f32 van der Pol's fast jump near t = 0.807 needs steps finer than f32 resolves time, and the fixture holds that `rodas` stops there with `step_too_small`. The fixed-step methods are held to their orders, observed within a quarter, at step counts each width resolves. Every `ode-*` fixture executes at every profile on the Cortex-M7 lane and on both Xtensa lanes; with both widths and the soft float each is past the 32 KiB of Cortex-M0 and the RV32 lanes, `ode-fixed` at `none/off` alone on Cortex-M0, which `compiler/tests/cortex-m/corpus.json` records with each size. `library-shared-ode`, the module's small consumer, takes fixed and symplectic steps at f32 and executes on Cortex-M0, the Cortex-M33 and both RV32 lanes at every profile. A program that uses a stepper carries every adaptive method, Rodas5P and `core/dense`'s LU among them, since the method is chosen at run time: about 50 KB on Cortex-M0, which the small consumer leaves out.
+
+**The alternatives:** a global error bounded by the tolerance itself, which no method's local control gives; and van der Pol's at a milder stiffness for f32, which would not test the stiffness the problem is chosen for.
+
+**Pinned by** the `ode-*` fixtures.
 
 ### D2754 — A float is written as the shortest text that reads back, laid out as a Landin float literal
 

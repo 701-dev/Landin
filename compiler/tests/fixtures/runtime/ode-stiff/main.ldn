@@ -1,0 +1,310 @@
+--  core/ode's stiff method at f64 and f32 on stiff problems with known
+--  solutions: Robertson's chemical kinetics to t = 40 and to t = 10^11;
+--  van der Pol's oscillator at ε = 10^-6 from (2, -0.66) to t = 2, which
+--  at f32 stops `step_too_small` in its fast jump near t = 0.807, where
+--  the steps it needs are finer than f32 resolves time;
+--  Prothero and Robinson's y' = λ(y - sin t) + cos t at λ = -10^6, whose
+--  solution from 0 is sin t, to t = 10; and the linear system whose
+--  eigenvalues are -1 and -1000, from (2, 0) to t = 1, its solution
+--  (e^-t + e^-1000t, e^-t - e^-1000t).  `rodas` solves each at two
+--  tolerances, a relative 10^-4 and 10^-8 at f64 and 10^-3 and 10^-4 at
+--  f32, the absolute tolerance the same but a millionth of it for
+--  Robertson's, once with its Jacobian by finite differences through
+--  `ode.solve` and once with the analytic one through
+--  `ode.step_jacobian`: it finishes, every component is within the
+--  problem's bound in tolerances of the solution, and its steps, rejected
+--  steps, evaluations, Jacobians and factorizations are those recorded in
+--  compiler/tests/ode/README.md, the same on every target.  The
+--  reference solutions without a closed form are the published values
+--  for Robertson's and Radau IIA's for van der Pol's, as
+--  compiler/tests/ode/answers.py prints them.  `dormand_prince`, an
+--  explicit method, given van der Pol's at 10^-4 and a thousand steps,
+--  stops at its step limit far short of t = 2.  The program exits 42 when
+--  every check holds and otherwise with the number of the first that did
+--  not, from 1.
+import core/dense
+import core/math
+import core/ode
+
+--  Each problem's system and its Jacobian, generic over the width.
+system: (item: type is math.floating, which: usize, t: item, y: []item, slope: []mut item)
+        -> none =
+    if which <= 1 then
+        slow := math.from_f64(item: item, x: 0.04)
+        slope[0] = -slow * y[0] + item(10000) * y[1] * y[2]
+        slope[2] = item(30000000) * y[1] * y[1]
+        slope[1] = -slope[0] - slope[2]
+    elsif which == 2 then
+        slope[0] = y[1]
+        slope[1] = ((item(1) - y[0] * y[0]) * y[1] - y[0]) * item(1000000)
+    elsif which == 3 then
+        slope[0] = item(-1000000) * (y[0] - math.sin(t)) + math.cos(t)
+    else
+        fast := item(-1001) / item(2)
+        slow := item(999) / item(2)
+        slope[0] = fast * y[0] + slow * y[1]
+        slope[1] = slow * y[0] + fast * y[1]
+    end if
+end system
+
+jacobian: (item: type is math.floating, which: usize, t: item, y: []item,
+           j: dense.matrix(item), time_slope: []mut item) -> none =
+    dense.fill_matrix(j, item(0))
+    for i in usize(0)..<lenof time_slope do
+        time_slope[i] = item(0)
+    end for
+    if which <= 1 then
+        slow := math.from_f64(item: item, x: 0.04)
+        dense.set_element(j, 0, 0, -slow)
+        dense.set_element(j, 0, 1, item(10000) * y[2])
+        dense.set_element(j, 0, 2, item(10000) * y[1])
+        dense.set_element(j, 1, 0, slow)
+        dense.set_element(j, 1, 1, item(-10000) * y[2] - item(60000000) * y[1])
+        dense.set_element(j, 1, 2, item(-10000) * y[1])
+        dense.set_element(j, 2, 1, item(60000000) * y[1])
+    elsif which == 2 then
+        dense.set_element(j, 0, 1, item(1))
+        dense.set_element(j, 1, 0, (item(-2) * y[0] * y[1] - item(1)) * item(1000000))
+        dense.set_element(j, 1, 1, (item(1) - y[0] * y[0]) * item(1000000))
+    elsif which == 3 then
+        dense.set_element(j, 0, 0, item(-1000000))
+        time_slope[0] = item(1000000) * math.cos(t) - math.sin(t)
+    else
+        fast := item(-1001) / item(2)
+        slow := item(999) / item(2)
+        dense.set_element(j, 0, 0, fast)
+        dense.set_element(j, 0, 1, slow)
+        dense.set_element(j, 1, 0, slow)
+        dense.set_element(j, 1, 1, fast)
+    end if
+end jacobian
+
+wide: (by: usize, t: f64, y: []f64, slope: []mut f64) -> none =
+    system(by, t, y, slope)
+end wide
+
+narrow: (by: usize, t: f32, y: []f32, slope: []mut f32) -> none =
+    system(by, t, y, slope)
+end narrow
+
+wide_jacobian: (by: usize, t: f64, y: []f64, j: dense.matrix(f64), time_slope: []mut f64)
+               -> none =
+    jacobian(by, t, y, j, time_slope)
+end wide_jacobian
+
+narrow_jacobian: (by: usize, t: f32, y: []f32, j: dense.matrix(f32), time_slope: []mut f32)
+                 -> none =
+    jacobian(by, t, y, j, time_slope)
+end narrow_jacobian
+
+problems: usize = 5
+sizes: [5]usize = [3, 3, 2, 1, 2]
+ends: [5]f64 = [40.0, 1.0e11, 2.0, 10.0, 1.0]
+starts: [15]f64 = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, -0.66, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0]
+--  The reference solutions at the ends, three a problem: Robertson's
+--  published values at 40 and 10^11, Radau IIA's for van der Pol's,
+--  sin 10, and e^-1 ± e^-1000 for the linear system, from
+--  compiler/tests/ode/answers.py.
+answers: [15]f64 = [0x1.6e80e2b37b658p-1, 0x1.3437248fdb73dp-17, 0x1.22fbd22abfe96p-2,
+                    0x1.65ea44ce00e97p-26, 0x1.774d1bbea3681p-44, 0x1.ffffff4d0aa8fp-1,
+                    0x1.b4c763a1bf7f7p+0, -0x1.c91e64fd41b18p-1, 0.0,
+                    -0x1.1689ef5f34f52p-1, 0.0, 0.0,
+                    0x1.78b56362cef38p-2, 0x1.78b56362cef38p-2, 0.0]
+--  How many tolerances a state may be from its solution.
+bound: f64 = 20.0
+
+--  The tolerance of problem `which`: the absolute one a millionth of the
+--  relative for Robertson's, whose second component is that small.
+absolute_of: (item: type is math.floating, which: usize, relative: item) -> (absolute: item) =
+    absolute = if which <= 1 then relative / item(1000000) else relative end if
+end absolute_of
+
+--  How many of the problem's tolerances `got` is from `want`.
+tolerances: (item: type is math.floating, got: item, want: item, relative: item,
+             absolute: item) -> (ratio: f64) =
+    ratio = math.to_f64(math.abs(got - want) / (absolute + relative * math.abs(want)))
+end tolerances
+
+--  Check the state `y` of problem `which` against its solution, the worst
+--  into `worst`; true when within the bound.
+holds: (item: type is math.floating, which: usize, y: []item, relative: item,
+        worst: []mut f64, index: usize) -> (yes: bool) =
+    absolute := absolute_of(which, relative)
+    mut most: f64 = 0.0
+    for i in usize(0)..<lenof y do
+        want := math.from_f64(item: item, x: answers[which * 3 + i])
+        most = math.max(most, tolerances(y[i], want, relative, absolute))
+    end for
+    worst[index] = most
+    yes = most <= bound
+end holds
+
+--  Whether a run stopped as van der Pol's does at f32: its step too
+--  small within its fast jump, between t = 0.8 and 0.81.
+stopped_in_jump: (item: type is math.floating, result: ode.run(item)) -> (yes: bool) =
+    yes = result.ending == ode.step_too_small and result.reached > item(8) / item(10)
+          and result.reached < item(81) / item(100)
+end stopped_in_jump
+
+--  Record a run's counts into `counts` from `at`.
+record: (item: type is math.floating, result: ode.run(item), counts: []mut usize, at: usize)
+        -> none =
+    counts[at] = result.steps
+    counts[at + 1] = result.rejected
+    counts[at + 2] = result.evaluations
+    counts[at + 3] = result.jacobians
+    counts[at + 4] = result.factorizations
+end record
+
+--  Every problem at `relative` both ways, five counts a run into `counts`
+--  from `at`, the worst state in tolerances into `worst` from `at / 5`;
+--  the first failed check, from 1, or 0.
+exercise: (item: type is math.floating,
+           f: (by: usize, t: item, y: []item, slope: []mut item) -> none,
+           j: (by: usize, t: item, y: []item, j: dense.matrix(item),
+               time_slope: []mut item) -> none,
+           relative: item, counts: []mut usize, worst: []mut f64, at: usize) -> (failed: u8) =
+    failed = 0
+    mut scratch: [64]item = zeroed
+    mut pivots: [3]usize = zeroed
+    none_times: [0]item = zeroed
+    mut none_states: [0]item = zeroed
+    mut next := at
+    for which in usize(0)..<problems do
+        n := sizes[which]
+        end_time := math.from_f64(item: item, x: ends[which])
+        settings := ode.tolerances(relative, absolute_of(which, relative))
+        mut y: [3]item = zeroed
+        for i in usize(0)..<n do
+            y[i] = math.from_f64(item: item, x: starts[which * 3 + i])
+        end for
+        --  At f32 van der Pol's fast jump near t = 0.807 needs steps finer
+        --  than the width resolves time there.
+        jumps := which == 2 and math.precision(item: item) < 53
+        result := ode.solve(ode.rodas, f, which, item(0), end_time, y[0..<n], settings,
+                            none_times, none_states, scratch, pivots[0..<n])
+        if jumps then
+            if not stopped_in_jump(result) then
+                failed = 6
+                return
+            end if
+        elsif result.ending <> ode.finished or result.reached <> end_time then
+            failed = 1
+            return
+        elsif not holds(which, y[0..<n], relative, worst, next / 5) then
+            failed = 2
+            return
+        end if
+        record(result, counts, next)
+        next += 5
+        for i in usize(0)..<n do
+            y[i] = math.from_f64(item: item, x: starts[which * 3 + i])
+        end for
+        mut s := ode.start_stepper(ode.rodas, item(0), end_time, y[0..<n], settings,
+                                   scratch, pivots[0..<n])
+        while ode.step_jacobian(s, f, j, which) do
+        end while
+        if jumps then
+            if not stopped_in_jump(s.counts) then
+                failed = 7
+                return
+            end if
+        elsif s.counts.ending <> ode.finished or s.time <> end_time then
+            failed = 3
+            return
+        elsif not holds(which, y[0..<n], relative, worst, next / 5) then
+            failed = 4
+            return
+        end if
+        record(s.counts, counts, next)
+        next += 5
+    end for
+end exercise
+
+--  The explicit pair on van der Pol's: the step limit, far short of 2.
+explicit_stops: (item: type is math.floating,
+                 f: (by: usize, t: item, y: []item, slope: []mut item) -> none,
+                 relative: item, counts: []mut usize, at: usize) -> (failed: u8) =
+    failed = 0
+    mut scratch: [32]item = zeroed
+    mut pivots: [0]usize = zeroed
+    none_times: [0]item = zeroed
+    mut none_states: [0]item = zeroed
+    mut y: [2]item = [item(2), math.from_f64(item: item, x: -0.66)]
+    mut settings := ode.tolerances(relative, relative)
+    settings.step_limit = 1000
+    result := ode.solve(ode.dormand_prince, f, usize(2), item(0), item(2), y, settings,
+                        none_times, none_states, scratch, pivots)
+    if result.ending <> ode.step_limit or result.reached >= item(1) / item(10)
+      or result.steps + result.rejected <> 1000 then
+        failed = 5
+        return
+    end if
+    record(result, counts, at)
+end explicit_stops
+
+--  The counts each run spent, in `exercise`'s order, at the tighter
+--  tolerance after the looser, then the explicit pair's.
+spent_wide: [105]usize = [
+    26, 1, 320, 26, 27, 26, 1, 216, 26, 27, 120, 1, 1448, 120, 121,
+    120, 1, 968, 120, 121, 202, 38, 2489, 202, 240, 202, 37, 1876, 202, 239,
+    7, 0, 71, 7, 7, 7, 0, 57, 7, 7, 11, 0, 122, 11, 11,
+    11, 0, 89, 11, 11, 155, 2, 1875, 155, 157, 155, 2, 1255, 155, 157,
+    651, 2, 7827, 651, 653, 651, 2, 5223, 651, 653, 1962, 18, 21709, 1962, 1980,
+    1962, 17, 15816, 1962, 1979, 19, 2, 205, 19, 21, 18, 2, 159, 18, 20,
+    48, 7, 578, 48, 55, 44, 1, 360, 44, 45, 865, 135, 6002, 0, 0]
+spent_narrow: [105]usize = [
+    21, 0, 253, 21, 21, 21, 1, 176, 21, 22, 191, 41, 2454, 191, 232,
+    197, 51, 1780, 197, 248, 38, 9, 486, 39, 47, 34, 8, 330, 34, 42,
+    7, 0, 71, 7, 7, 7, 0, 57, 7, 7, 11, 0, 122, 11, 11,
+    9, 0, 73, 9, 9, 28, 0, 337, 28, 28, 28, 0, 225, 28, 28,
+    325, 87, 4454, 325, 412, 335, 77, 3157, 335, 412, 60, 17, 781, 60, 77,
+    60, 18, 608, 60, 78, 7, 0, 71, 7, 7, 7, 0, 57, 7, 7,
+    12, 0, 133, 12, 12, 12, 0, 97, 12, 12, 860, 140, 6002, 0, 0]
+
+run: (counts_wide: []mut usize, counts_narrow: []mut usize, worst: []mut f64) -> (failed: u8) =
+    failed = exercise(f: wide, j: wide_jacobian, relative: f64(1.0e-4), counts: counts_wide,
+                      worst: worst, at: 0)
+    if failed == 0 then
+        failed = exercise(f: wide, j: wide_jacobian, relative: f64(1.0e-8),
+                          counts: counts_wide, worst: worst, at: 50)
+    end if
+    if failed == 0 then
+        failed = explicit_stops(f: wide, relative: f64(1.0e-4), counts: counts_wide, at: 100)
+    end if
+    if failed <> 0 then
+        return
+    end if
+    failed = exercise(f: narrow, j: narrow_jacobian, relative: f32(1.0e-3),
+                      counts: counts_narrow, worst: worst[20..<40], at: 0)
+    if failed == 0 then
+        failed = exercise(f: narrow, j: narrow_jacobian, relative: f32(1.0e-4),
+                          counts: counts_narrow, worst: worst[20..<40], at: 50)
+    end if
+    if failed == 0 then
+        failed = explicit_stops(f: narrow, relative: f32(1.0e-4), counts: counts_narrow,
+                                at: 100)
+    end if
+    if failed <> 0 then
+        failed = failed + 10
+        return
+    end if
+    for i in usize(0)..<105 do
+        if counts_wide[i] <> spent_wide[i] then
+            failed = 21
+            return
+        end if
+        if counts_narrow[i] <> spent_narrow[i] then
+            failed = 22
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    mut counts_wide: [105]usize = zeroed
+    mut counts_narrow: [105]usize = zeroed
+    mut worst: [40]f64 = zeroed
+    failed := run(counts_wide, counts_narrow, worst)
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
