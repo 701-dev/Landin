@@ -1,0 +1,741 @@
+--  The Kolmogorov-Smirnov tests: of one sample against a continuous
+--  distribution function, and of two samples against each other, each
+--  two-sided or one-sided; and the distributions of their statistics,
+--  Kolmogorov's of the two-sided statistic and Smirnov's of the
+--  one-sided, for a sample of a given size.
+import core/math
+
+--  log 2 in two parts, the first with its low 21 bits zero, so that an
+--  exponent times it is exact.
+smirnov_ln2_high: f64 = 0x1.62e42fee00000p-1
+smirnov_ln2_low: f64 = 0x1.a39ef35793c76p-33
+
+--  The sizes at which the two-sided distribution changes method, and
+--  above which the two-sample test counts no paths, as Simard and
+--  L'Ecuyer, and SciPy after them, choose.
+smirnov_small: usize = 140
+smirnov_durbin_largest: usize = 100000
+smirnov_paths_largest: usize = 10000
+
+--  The larger and the smaller of two whole numbers.
+smirnov_larger: (a: i64, b: i64) -> (value: i64) =
+    value = if a > b then a else b end if
+end smirnov_larger
+
+smirnov_smaller: (a: i64, b: i64) -> (value: i64) =
+    value = if a < b then a else b end if
+end smirnov_smaller
+
+--  A sum carried as its rounded value and the error of that rounding.
+smirnov_pair: type = struct
+    high: f64
+    low: f64
+end smirnov_pair
+
+--  `x + y`, its rounding error kept in the low part: Knuth's TwoSum.
+smirnov_add: (x: smirnov_pair, y: f64) -> (sum: smirnov_pair) =
+    s := x.high + y
+    v := s - x.high
+    e := (x.high - (s - v)) + (y - v)
+    sum = (high: s, low: x.low + e)
+end smirnov_add
+
+--  `x - y` for two pairs, as one float.
+smirnov_difference: (x: smirnov_pair, y: smirnov_pair) -> (value: f64) =
+    value = (x.high - y.high) + (x.low - y.low)
+end smirnov_difference
+
+--  `value` times 2^`power` times n!/n^n.  Up to 140 the factor is the
+--  product of i/n, kept in range by powers of 2; above, Stirling's
+--  series, log(n!/n^n) = log(2 pi n)/2 - n + 1/(12n) - 1/(360n^3) +
+--  1/(1260n^5) - 1/(1680n^7), whose next term is below 2^-60 there, and
+--  the exponent's log 2 taken in two parts so that it cancels n exactly.
+smirnov_times_ratio: (count: usize, value: f64, power: i32) -> (result: f64) =
+    n := f64(count)
+    if count <= smirnov_small then
+        mut v := value
+        mut e := power
+        for i in usize(1)..<count + 1 do
+            v = v * f64(i) / n
+            if v < 0x1.0p-500 then
+                v = math.scale(x: v, power: 500)
+                e = e - 500
+            end if
+        end for
+        result = math.scale(x: v, power: e)
+    else
+        (fraction: fraction, power: more) := math.split(value)
+        e := f64(power + more)
+        r := 1.0 / n
+        r2 := r * r
+        series := r * (1.0 / 12.0 - r2 * (1.0 / 360.0 - r2 * (1.0 / 1260.0 - r2 / 1680.0)))
+        argument := (e * smirnov_ln2_high - n) + e * smirnov_ln2_low + series
+        result = fraction * math.sqrt(math.tau * n) * math.exp(argument)
+    end if
+end smirnov_times_ratio
+
+--  How many elements Durbin's matrix of order `m` takes: two matrices,
+--  the inverse factorials and the first column and last row.
+smirnov_durbin_length: (m: usize) -> (length: usize) =
+    length = 2 * m * m + 3 * m + 1
+end smirnov_durbin_length
+
+--  How many elements Pomeranz's recursion takes for t of whole part
+--  `whole`: two rows of counts and the powers of three gaps.
+smirnov_pomeranz_length: (whole: usize) -> (length: usize) =
+    length = 5 * (2 * whole + 4)
+end smirnov_pomeranz_length
+
+--  An element of Durbin's matrix H, row `i` and column `j`: 1/(i - j +
+--  1)! on and below the diagonal above it, its first column and last row
+--  from `first` and `last`.
+smirnov_durbin_entry: (factorials: []f64, first: []f64, last: []f64, m: usize,
+                       i: usize, j: usize) -> (value: f64) =
+    if j == 0 then
+        value = first[i]
+    elsif i == m - 1 then
+        value = last[j]
+    elsif i + 1 < j then
+        value = 0.0
+    else
+        value = factorials[i + 1 - j]
+    end if
+end smirnov_durbin_entry
+
+--  `into ← a·a`, matrices of order `m` laid out by rows.
+smirnov_square: (into: []mut f64, a: []f64, m: usize) -> none =
+    for i in 0..<m do
+        for j in 0..<m do
+            mut s: f64 = 0.0
+            for l in 0..<m do
+                s += a[i * m + l] * a[l * m + j]
+            end for
+            into[i * m + j] = s
+        end for
+    end for
+end smirnov_square
+
+--  `into ← a·H`, H Durbin's matrix, zero above its first superdiagonal.
+smirnov_times_h: (into: []mut f64, a: []f64, factorials: []f64, first: []f64,
+                  last: []f64, m: usize) -> none =
+    for i in 0..<m do
+        for j in 0..<m do
+            mut s: f64 = 0.0
+            start := if j == 0 then usize(0) else j - 1 end if
+            for l in start..<m do
+                s += a[i * m + l] * smirnov_durbin_entry(factorials, first, last, m, l, j)
+            end for
+            into[i * m + j] = s
+        end for
+    end for
+end smirnov_times_h
+
+--  Divide `values` by 2^450 when an element passes 2^450, returning the
+--  power of 2 taken out; the elements are not negative.
+smirnov_rescale: (values: []mut f64) -> (power: i32) =
+    power = 0
+    mut largest: f64 = 0.0
+    for i in 0..<lenof values do
+        largest = math.max(largest, values[i])
+    end for
+    if largest > 0x1.0p450 then
+        for i in 0..<lenof values do
+            values[i] = math.scale(x: values[i], power: -450)
+        end for
+        power = 450
+    end if
+end smirnov_rescale
+
+--  P(D_n < d) by Durbin's matrix: with k = floor(nd) + 1, m = 2k - 1
+--  and h = k - nd, n!/n^n times element (k, k) of H^n, H of order m
+--  with 1/(i - j + 1)! on and below its first superdiagonal, its first
+--  column and last row less h's powers.  Marsaglia, Tsang and Wang,
+--  "Evaluating Kolmogorov's Distribution", J. Stat. Software 8(18),
+--  2003: the power by squaring, its scale kept as a power of 2.
+smirnov_durbin_below: (count: usize, d: f64, scratch: []mut f64) -> (p: f64) =
+    n := f64(count)
+    t := n * d
+    k := usize(math.floor(t)) + 1
+    m := 2 * k - 1
+    h := f64(k) - t
+    factorials := scratch[0..<m + 1]
+    first := scratch[m + 1..<2 * m + 1]
+    last := scratch[2 * m + 1..<3 * m + 1]
+    a := scratch[3 * m + 1..<3 * m + 1 + m * m]
+    b := scratch[3 * m + 1 + m * m..<3 * m + 1 + 2 * m * m]
+    factorials[0] = 1.0
+    for r in usize(1)..<m + 1 do
+        factorials[r] = factorials[r - 1] / f64(r)
+    end for
+    mut power_h: f64 = 1.0
+    mut power_g: f64 = 1.0
+    g := math.max(0.0, 2.0 * h - 1.0)
+    for i in 0..<m do
+        power_h = power_h * h
+        power_g = power_g * g
+        first[i] = (1.0 - power_h) * factorials[i + 1]
+        last[m - 1 - i] = (1.0 - power_h) * factorials[i + 1]
+    end for
+    corner := (1.0 - 2.0 * power_h + power_g) * factorials[m]
+    first[m - 1] = corner
+    last[0] = corner
+    for i in 0..<m do
+        for j in 0..<m do
+            a[i * m + j] = smirnov_durbin_entry(factorials, first, last, m, i, j)
+        end for
+    end for
+    mut top: usize = 1
+    while top <= count / 2 do
+        top = top * 2
+    end while
+    mut e: i32 = 0
+    mut in_a := true
+    mut bit := top / 2
+    while bit > 0 do
+        e = 2 * e
+        if in_a then
+            smirnov_square(b, a, m)
+            e += smirnov_rescale(b)
+        else
+            smirnov_square(a, b, m)
+            e += smirnov_rescale(a)
+        end if
+        in_a = not in_a
+        if count & bit <> 0 then
+            if in_a then
+                smirnov_times_h(b, a, factorials, first, last, m)
+                e += smirnov_rescale(b)
+            else
+                smirnov_times_h(a, b, factorials, first, last, m)
+                e += smirnov_rescale(a)
+            end if
+            in_a = not in_a
+        end if
+        bit = bit / 2
+    end while
+    centre := if in_a then a[(k - 1) * m + k - 1] else b[(k - 1) * m + k - 1] end if
+    p = smirnov_times_ratio(count, centre, e)
+end smirnov_durbin_below
+
+--  Fill `table` with g^r / r!, r from 0.
+smirnov_powers: (table: []mut f64, g: f64) -> none =
+    table[0] = 1.0
+    for r in usize(1)..<lenof table do
+        table[r] = table[r - 1] * g / f64(r)
+    end for
+end smirnov_powers
+
+--  The counts' recursion over one gap: the weight of each count `j` in
+--  [`low`, `high`] at the gap's end, from the weights `previous` of the
+--  counts from `previous_low` to `previous_high` at its start, a count
+--  rising by r across the gap with weight g^r / r! from `table`.
+smirnov_step: (into: []mut f64, low: usize, high: usize, previous: []f64,
+               previous_low: usize, previous_high: usize, table: []f64) -> none =
+    for j in low..<high + 1 do
+        mut s: f64 = 0.0
+        top := if j < previous_high then j else previous_high end if
+        if previous_low <= top then
+            for i in previous_low..<top + 1 do
+                s += previous[i - previous_low] * table[j - i]
+            end for
+        end if
+        into[j - low] = s
+    end for
+end smirnov_step
+
+--  P(D_n < d) by Pomeranz's recursion, "Exact Cumulative Distribution of
+--  the Kolmogorov-Smirnov Statistic for Small Samples", Comm. ACM 17(12),
+--  1974, as Simard and L'Ecuyer state it.  With t = nd and the sample
+--  scaled to [0, n], D_n < d holds when the count N(u) of points at or
+--  below u stays within floor(u - t) + 1 and ceil(u + t) - 1, bounds
+--  that change only where u - t or u + t is a whole number, at k + f
+--  and k + 1 - f for f the fraction of t.  Between those points the
+--  counts are multinomial, so the weights of each count at each point
+--  follow from the last point's by the gap's g^r / r!, and n!/n^n times
+--  the weight of n at n is the probability.  The points are taken from
+--  whole numbers and f, not from rounded sums, so that each bound is
+--  exact.
+smirnov_pomeranz_below: (count: usize, d: f64, scratch: []mut f64) -> (p: f64) =
+    n := f64(count)
+    t := n * d
+    whole := math.floor(t)
+    f := t - whole
+    tw := i64(whole)
+    a := math.min(f, 1.0 - f)
+    w := 2 * usize(whole) + 4
+    previous := scratch[0..<w]
+    next := scratch[w..<2 * w]
+    gap_end := scratch[2 * w..<3 * w]
+    gap_middle := scratch[3 * w..<4 * w]
+    gap_double := scratch[4 * w..<5 * w]
+    smirnov_powers(gap_end, a)
+    smirnov_powers(gap_middle, 1.0 - 2.0 * a)
+    smirnov_powers(gap_double, 2.0 * a)
+    lower_first := f <= 0.5
+    previous[0] = 1.0
+    mut previous_low: usize = 0
+    mut previous_high: usize = 0
+    mut lows: i64 = -1
+    mut highs: i64 = 0
+    last := i64(count)
+    p = 0.0
+    for step in usize(0)..<2 * count + 1 do
+        k := i64(step / 2)
+        second := step % 2 == 1
+        is_lower := (step < 2 * count) and (second <> lower_first)
+        is_upper := (step < 2 * count) and not is_lower
+        if is_lower then
+            lows = k
+        end if
+        low_bound := smirnov_larger(lows - tw + 1, 0)
+        high_bound := smirnov_smaller(highs + tw, last)
+        if low_bound > high_bound then
+            return
+        end if
+        low := usize(low_bound)
+        high := usize(high_bound)
+        if step == 2 * count then
+            smirnov_step(next, low, high, previous, previous_low, previous_high, gap_end)
+        elsif second then
+            smirnov_step(next, low, high, previous, previous_low, previous_high, gap_middle)
+        elsif step == 0 then
+            smirnov_step(next, low, high, previous, previous_low, previous_high, gap_end)
+        else
+            smirnov_step(next, low, high, previous, previous_low, previous_high, gap_double)
+        end if
+        for j in 0..<high - low + 1 do
+            previous[j] = next[j]
+        end for
+        previous_low = low
+        previous_high = high
+        if is_upper then
+            highs += 1
+        end if
+    end for
+    if previous_low <= count and count <= previous_high then
+        p = smirnov_times_ratio(count, previous[count - previous_low], 0)
+    end if
+end smirnov_pomeranz_below
+
+--  P(D_n <= d) by Pelz and Good's series, "Approximating the Lower Tail
+--  Areas of the Kolmogorov-Smirnov One-Sample Statistic", J. Royal
+--  Statist. Soc. B 38(2), 1976, in Simard and L'Ecuyer's form: K0(z) +
+--  K1(z)/sqrt(n) + K2(z)/n + K3(z)/n^(3/2) at z = d sqrt(n), each K a
+--  sum over odd m of a polynomial in z^2 and m^2 times exp(-pi^2 m^2 /
+--  (8 z^2)), and K2 and K3 a second sum over whole k of exp(-pi^2 k^2 /
+--  (2 z^2)).
+smirnov_pelz_good_below: (count: usize, d: f64) -> (p: f64) =
+    n := f64(count)
+    z := math.sqrt(n) * d
+    z2 := z * z
+    z4 := z2 * z2
+    z6 := z4 * z2
+    pi2 := math.pi * math.pi
+    pi4 := pi2 * pi2
+    pi6 := pi4 * pi2
+    w := pi2 / (8.0 * z2)
+    p = 0.0
+    if w > 708.0 then
+        return
+    end if
+    terms := usize(math.ceil(16.0 * z / math.pi)) + 1
+    mut k0: f64 = 0.0
+    mut k1: f64 = 0.0
+    mut k2: f64 = 0.0
+    mut k3: f64 = 0.0
+    mut k2_whole: f64 = 0.0
+    mut k3_whole: f64 = 0.0
+    for i in 0..<terms do
+        k := f64(terms - i)
+        m := 2.0 * k - 1.0
+        m2 := m * m
+        q := math.exp(-w * m2)
+        k0 += q
+        k1 += (pi2 * m2 / 4.0 - z2) * q
+        k2 += (6.0 * z6 + 2.0 * z4 + pi2 * (2.0 * z4 - 5.0 * z2) * m2 / 4.0
+               + pi4 * (1.0 - 2.0 * z2) * m2 * m2 / 16.0) * q
+        k3 += (pi6 * (5.0 - 30.0 * z2) * m2 * m2 * m2 / 64.0
+               + pi4 * (212.0 * z4 - 60.0 * z2) * m2 * m2 / 16.0
+               + pi2 * (135.0 * z4 - 96.0 * z6) * m2 / 4.0 - 30.0 * z6 - 90.0 * z4 * z4) * q
+        kk := k * k
+        r := math.exp(-pi2 * kk / (2.0 * z2))
+        k2_whole += kk * r
+        k3_whole += (3.0 * z2 - pi2 * kk) * kk * r
+    end for
+    s := math.sqrt(math.tau)
+    rn := math.sqrt(n)
+    a0 := k0 * s / z
+    a1 := k1 * s / (6.0 * z4)
+    a2 := k2 * s / (72.0 * z6 * z) - k2_whole * pi2 * s / (36.0 * z2 * z)
+    a3 := k3 * s / (6480.0 * z6 * z4) + k3_whole * pi2 * s / (216.0 * z6)
+    p = a0 + a1 / rn + a2 / n + a3 / (n * rn)
+end smirnov_pelz_good_below
+
+--  P(D_n^+ >= d), the one-sided statistic's upper tail, by Birnbaum and
+--  Tingey's sum, "One-sided confidence contours for probability
+--  distribution functions", Ann. Math. Statist. 22(4), 1951: d times
+--  the sum over j from 0 to floor(n(1 - d)) of C(n, j) (1 - d - j/n)^(n
+--  - j) (d + j/n)^(j - 1).  Each term's logarithm is the last's plus
+--  that of their ratio, in which every power is of a number near 1, so
+--  that each ratio is good to a few ulp; the logarithm is carried as a
+--  pair, so that its sum loses nothing, and the terms are summed scaled
+--  by the largest.
+smirnov_above_f64: (count: usize, d: f64) -> (q: f64) =
+    if math.is_nan(d) or count == 0 then
+        q = math.nan(item: f64)
+        return
+    end if
+    if d <= 0.0 then
+        q = 1.0
+        return
+    end if
+    if d >= 1.0 then
+        q = 0.0
+        return
+    end if
+    n := f64(count)
+    t := n * d
+    l := math.log1p(-d)
+    high := n * l
+    mut logarithm := smirnov_add((high: high, low: math.fma(n, l, -high)), -math.log(d))
+    mut largest := logarithm
+    mut sum: f64 = 1.0
+    mut j: usize = 1
+    mut going := true
+    while going and j <= count do
+        fj := f64(j)
+        rest := (n - fj) - t
+        if rest <= 0.0 then
+            going = false
+        else
+            before := (n - fj + 1.0) - t
+            ratio := math.log((n - fj + 1.0) / fj)
+                     + (n - fj) * math.log1p(-1.0 / before)
+                     - math.log(before / n)
+                     + (fj - 2.0) * math.log1p(1.0 / (t + fj - 1.0))
+                     + math.log((t + fj) / n)
+            logarithm = smirnov_add(logarithm, ratio)
+            if logarithm.high > largest.high then
+                sum = sum * math.exp(smirnov_difference(largest, logarithm)) + 1.0
+                largest = logarithm
+            else
+                sum += math.exp(smirnov_difference(logarithm, largest))
+            end if
+            j += 1
+        end if
+    end while
+    q = d * sum * math.exp(largest.high) * (1.0 + largest.low)
+    q = math.min(math.max(q, 0.0), 1.0)
+end smirnov_above_f64
+
+--  P(D_n >= d) for the two-sided statistic, by Simard and L'Ecuyer's
+--  choice of method, "Computing the Two-Sided Kolmogorov-Smirnov
+--  Distribution", J. Stat. Software 39(11), 2011, with SciPy's limits
+--  for the upper tail: Ruben and Gambino's closed forms for nd <= 1 and
+--  nd >= n - 1, twice the one-sided tail for d >= 1/2, where the two
+--  sides cannot both pass d, and, by n d^2: up to n = 140, Durbin's
+--  matrix below 0.754693, Pomeranz's recursion below 4 and twice the
+--  one-sided tail above; above 140, zero from 370, twice the one-sided
+--  tail from 2.2, Durbin's matrix where n d^(3/2) <= 1.4 and n <=
+--  100000, and Pelz and Good's series otherwise.
+smirnov_kolmogorov_above_f64: (count: usize, d: f64, scratch: []mut f64) -> (q: f64) =
+    if math.is_nan(d) or count == 0 then
+        q = math.nan(item: f64)
+        return
+    end if
+    if d >= 1.0 then
+        q = 0.0
+        return
+    end if
+    if d <= 0.0 then
+        q = 1.0
+        return
+    end if
+    n := f64(count)
+    t := n * d
+    nd2 := t * d
+    if t <= 0.5 then
+        q = 1.0
+    elsif t <= 1.0 then
+        mut c: f64 = 1.0
+        for i in usize(1)..<count + 1 do
+            c = c * f64(i) / n * (2.0 * t - 1.0)
+        end for
+        q = 1.0 - c
+    elsif t >= n - 1.0 then
+        q = 2.0 * math.pow(1.0 - d, n)
+    elsif d >= 0.5 then
+        q = 2.0 * smirnov_above_f64(count, d)
+    elsif count <= smirnov_small then
+        if nd2 <= 0.754693 then
+            q = 1.0 - smirnov_durbin_below(count, d, scratch)
+        elsif nd2 <= 4.0 then
+            q = 1.0 - smirnov_pomeranz_below(count, d, scratch)
+        else
+            q = 2.0 * smirnov_above_f64(count, d)
+        end if
+    elsif nd2 >= 370.0 then
+        q = 0.0
+    elsif nd2 >= 2.2 then
+        q = 2.0 * smirnov_above_f64(count, d)
+    elsif count <= smirnov_durbin_largest and n * math.pow(d, 1.5) <= 1.4 then
+        q = 1.0 - smirnov_durbin_below(count, d, scratch)
+    else
+        q = 1.0 - smirnov_pelz_good_below(count, d)
+    end if
+    q = math.min(math.max(q, 0.0), 1.0)
+end smirnov_kolmogorov_above_f64
+
+--- How many elements of scratch `statistics.kolmogorov_above` and
+--- `statistics.kolmogorov_smirnov` need for a sample of `count`: enough
+--- for Durbin's matrix and Pomeranz's recursion at the largest
+--- statistic they are used for, 1,006 at most up to 140, 1,951 at
+--- 1,000, 9,346 at 10,000 and 28,680 at 100,000, and none above.
+public kolmogorov_scratch: (count: usize) -> (length: usize) =
+    n := f64(count)
+    length = 0
+    if count <= smirnov_small then
+        durbin := usize(math.floor(math.sqrt(0.754693 * n))) + 2
+        pomeranz := usize(math.floor(2.0 * math.sqrt(n))) + 1
+        length = usize(smirnov_larger(i64(smirnov_durbin_length(2 * durbin - 1)),
+                                      i64(smirnov_pomeranz_length(pomeranz))))
+    elsif count <= smirnov_durbin_largest then
+        durbin := usize(math.floor(math.cbrt(1.96 * n))) + 2
+        length = smirnov_durbin_length(2 * durbin - 1)
+    end if
+end kolmogorov_scratch
+
+--- The probability that the two-sided Kolmogorov-Smirnov statistic D_n
+--- of a sample of `count` from a continuous distribution is at least
+--- `statistic`: the p-value of the two-sided test, exact for that
+--- `count`.  1 at or below 1/(2n), 0 from 1, NaN for a NaN `statistic`
+--- or no sample.  Simard and L'Ecuyer's choice of method, "Computing
+--- the Two-Sided Kolmogorov-Smirnov Distribution", J. Stat. Software
+--- 39(11), 2011, among Ruben and Gambino's closed forms, Durbin's
+--- matrix (Marsaglia, Tsang and Wang 2003), Pomeranz's recursion (1974),
+--- twice Birnbaum and Tingey's one-sided tail where the two sides
+--- cannot both pass `statistic` or nearly never do, and Pelz and Good's
+--- series (1976) for large `count`, with SciPy's limits between them,
+--- so that it is SciPy's `kstwo.sf`.  Computed at f64 for both widths.
+--- Within 2^-40 relative of SciPy 1.17.1 at the 150 points of the
+--- `statistics-kolmogorov-smirnov` fixture, `count` from 1 to 100,000.
+--- `scratch` is `statistics.kolmogorov_scratch(count)` long, or the
+--- program stops.
+public kolmogorov_above: (item: type is math.floating, statistic: item, count: usize,
+                          scratch: []mut f64, caller where: site) -> (p: item) =
+    require(lenof scratch >= kolmogorov_scratch(count), where: where)
+    p = item.from_f64(smirnov_kolmogorov_above_f64(count, item.to_f64(statistic), scratch))
+end kolmogorov_above
+
+--- The probability that the one-sided Kolmogorov-Smirnov statistic
+--- D_n^+, or equally D_n^-, of a sample of `count` from a continuous
+--- distribution is at least `statistic`: the p-value of a one-sided
+--- test, SciPy's `ksone.sf`.  1 at or below 0, 0 from 1, NaN for a NaN
+--- `statistic` or no sample.  Birnbaum and Tingey's exact sum, Ann.
+--- Math. Statist. 22(4), 1951, a term for each j up to n(1 - d), its
+--- logarithm carried in two parts.  Computed at f64 for both widths:
+--- within 2^-44 relative of the sum to 50 digits by mpmath where it was
+--- measured, `count` to 100,000 and the result to 10^-176.
+public smirnov_above: (item: type is math.floating, statistic: item, count: usize)
+                      -> (p: item) =
+    p = item.from_f64(smirnov_above_f64(count, item.to_f64(statistic)))
+end smirnov_above
+
+--- The one-sample Kolmogorov-Smirnov test of `sorted`, in increasing
+--- order, against the continuous distribution function `cdf`, called
+--- as `cdf(by, x)` for each value.  The statistic is D^+ = max(i/n -
+--- F(x_i)) for `greater`, D^- = max(F(x_i) - (i - 1)/n) for `less`, and
+--- the larger of the two for `two_sided`, and `p` the probability of a
+--- statistic at least as large under the null hypothesis, exact for the
+--- sample's size: `statistics.kolmogorov_above` for the two-sided test
+--- and `statistics.smirnov_above` for one side, as SciPy's `ks_1samp`
+--- with `method='exact'`.  `degrees` is NaN.  An empty sample, or a NaN
+--- value or distribution function, gives NaN throughout.  The statistic
+--- is computed at f64 from the distribution function's values, and
+--- rounded once.  Stops the program unless `sorted` is in increasing
+--- order and `scratch` is `statistics.kolmogorov_scratch(lenof sorted)`
+--- long.
+public kolmogorov_smirnov: (item: type is math.floating, context: type, sorted: []item,
+                            cdf: (by: context, x: item) -> (p: item), by: context,
+                            side: alternative, scratch: []mut f64, caller where: site)
+                           -> (result: test(item)) =
+    count := lenof sorted
+    require(lenof scratch >= kolmogorov_scratch(count), where: where)
+    for i in usize(1)..<count do
+        require(not (sorted[i] < sorted[i - 1]), where: where)
+    end for
+    missing := math.nan(item: item)
+    result = (statistic: missing, p: missing, degrees: missing)
+    if count == 0 then
+        return
+    end if
+    n := f64(count)
+    mut plus: f64 = 0.0
+    mut minus: f64 = 0.0
+    for i in 0..<count do
+        value := item.to_f64(cdf(by, sorted[i]))
+        if math.is_nan(value) then
+            return
+        end if
+        plus = math.max(plus, f64(i + 1) / n - value)
+        minus = math.max(minus, value - f64(i) / n)
+    end for
+    if side == two_sided then
+        d := math.max(plus, minus)
+        result.statistic = item.from_f64(d)
+        result.p = item.from_f64(smirnov_kolmogorov_above_f64(count, d, scratch))
+    elsif side == greater then
+        result.statistic = item.from_f64(plus)
+        result.p = item.from_f64(smirnov_above_f64(count, plus))
+    else
+        result.statistic = item.from_f64(minus)
+        result.p = item.from_f64(smirnov_above_f64(count, minus))
+    end if
+end kolmogorov_smirnov
+
+--  The effective size mn/(m + n) of two samples, which the asymptotic
+--  distributions take.
+smirnov_effective: (first: usize, second: usize) -> (size: f64) =
+    m := f64(first)
+    n := f64(second)
+    size = m * n / (m + n)
+end smirnov_effective
+
+--- How many elements of scratch `statistics.kolmogorov_smirnov_two`
+--- needs for samples of `first` and `second`: one more than the smaller
+--- where it counts paths, and otherwise what
+--- `statistics.kolmogorov_scratch` gives for their effective size,
+--- mn/(m + n) rounded.
+public kolmogorov_smirnov_two_scratch: (first: usize, second: usize) -> (length: usize) =
+    if first <= smirnov_paths_largest and second <= smirnov_paths_largest then
+        length = (if first < second then first else second end if) + 1
+    else
+        length = kolmogorov_scratch(usize(math.round_even(smirnov_effective(first, second))))
+    end if
+end kolmogorov_smirnov_two_scratch
+
+--  The share of the lattice paths from (0, 0) to the far corner that
+--  touch a point where v = `along`·o + `across`·u, for o the step count
+--  in the outer direction and u in the inner, reaches `bound` (when
+--  `above`) or -`bound` (when `below`).  `w[u]` holds, for the current
+--  o, the share of the paths to (o, u) that have touched one: 1 at such
+--  a point, and elsewhere the paths' shares from its two predecessors
+--  weighted by how many paths come through each, o/(o + u) and u/(o +
+--  u), so that every step averages numbers in [0, 1] and nothing
+--  cancels.  Hodges, "The significance probability of the Smirnov
+--  two-sample test", Arkiv för Matematik 3(43), 1958, counts the same
+--  paths.
+smirnov_paths: (w: []mut f64, outer: usize, inner: usize, along: i64, across: i64,
+                bound: i64, above: bool, below: bool) -> (share: f64) =
+    for o in 0..<outer + 1 do
+        for u in 0..<inner + 1 do
+            v := along * i64(o) + across * i64(u)
+            if (above and v >= bound) or (below and -v >= bound) then
+                w[u] = 1.0
+            elsif o == 0 and u == 0 then
+                w[u] = 0.0
+            elsif o == 0 then
+                w[u] = w[u - 1]
+            elsif u > 0 then
+                fo := f64(o)
+                fu := f64(u)
+                w[u] = (fo * w[u] + fu * w[u - 1]) / (fo + fu)
+            end if
+        end for
+    end for
+    share = w[inner]
+end smirnov_paths
+
+--- The two-sample Kolmogorov-Smirnov test of `first` and `second`, each
+--- in increasing order: whether they come from one continuous
+--- distribution.  With F and G their empirical distribution functions,
+--- the statistic is max(F - G) for `greater`, max(G - F) for `less`,
+--- and max |F - G| for `two_sided`, and `p` the probability of a
+--- statistic at least as large under the null hypothesis, as SciPy's
+--- `ks_2samp` with `method='auto'` computes it: exactly where neither
+--- sample is longer than 10,000, by the share of the lattice paths that
+--- reach the statistic (Hodges 1958), in O(mn) time; otherwise, for the
+--- effective size mn/(m + n), Kolmogorov's distribution at that size
+--- rounded for `two_sided`, and Hodges' approximation exp(-2z^2 -
+--- 2z(m + 2n)/(3 sqrt(mn(m + n)))), z the statistic times the square
+--- root of the effective size and m the larger size, for one side.  The
+--- exact p is within 2^-40 relative of SciPy 1.17.1's where measured.
+--- Ties within and between the samples are allowed; the exact p then
+--- assumes none, as SciPy's does.  `degrees` is NaN.  An empty sample,
+--- or a NaN in either, gives NaN throughout.  Stops the program unless
+--- both are in increasing order and `scratch` is
+--- `statistics.kolmogorov_smirnov_two_scratch` of their lengths long.
+public kolmogorov_smirnov_two: (item: type is math.floating, first: []item, second: []item,
+                                side: alternative, scratch: []mut f64, caller where: site)
+                               -> (result: test(item)) =
+    m := lenof first
+    n := lenof second
+    require(lenof scratch >= kolmogorov_smirnov_two_scratch(m, n), where: where)
+    mut unknown := false
+    for i in 0..<m do
+        if i > 0 then
+            require(not (first[i] < first[i - 1]), where: where)
+        end if
+        unknown = unknown or math.is_nan(first[i])
+    end for
+    for j in 0..<n do
+        if j > 0 then
+            require(not (second[j] < second[j - 1]), where: where)
+        end if
+        unknown = unknown or math.is_nan(second[j])
+    end for
+    missing := math.nan(item: item)
+    result = (statistic: missing, p: missing, degrees: missing)
+    if m == 0 or n == 0 or unknown then
+        return
+    end if
+    --  F - G after each distinct value is (n i - m j)/(mn), whole numbers
+    --  over mn, so the statistic and the paths' bound are exact.
+    mi := i64(m)
+    ni := i64(n)
+    mut i: usize = 0
+    mut j: usize = 0
+    mut plus: i64 = 0
+    mut minus: i64 = 0
+    while i < m or j < n do
+        v := if j >= n or (i < m and first[i] <= second[j]) then first[i] else second[j] end if
+        while i < m and first[i] == v do
+            i += 1
+        end while
+        while j < n and second[j] == v do
+            j += 1
+        end while
+        difference := ni * i64(i) - mi * i64(j)
+        plus = smirnov_larger(plus, difference)
+        minus = smirnov_larger(minus, -difference)
+    end while
+    bound := if side == two_sided then smirnov_larger(plus, minus)
+             elsif side == greater then plus else minus end if
+    product := f64(m) * f64(n)
+    d := f64(bound) / product
+    result.statistic = item.from_f64(d)
+    mut p: f64 = 1.0
+    if bound == 0 then
+        p = 1.0
+    elsif m <= smirnov_paths_largest and n <= smirnov_paths_largest then
+        above := side <> less
+        below := side <> greater
+        if n <= m then
+            p = smirnov_paths(scratch, m, n, ni, -mi, bound, above, below)
+        else
+            p = smirnov_paths(scratch, n, m, -mi, ni, bound, above, below)
+        end if
+    else
+        size := smirnov_effective(m, n)
+        if side == two_sided then
+            p = smirnov_kolmogorov_above_f64(usize(math.round_even(size)), d, scratch)
+        else
+            larger := f64(smirnov_larger(mi, ni))
+            smaller := f64(smirnov_smaller(mi, ni))
+            z := math.sqrt(size) * d
+            spread := (larger + 2.0 * smaller) / math.sqrt(larger * smaller * (larger + smaller))
+            p = math.exp(-2.0 * z * z - 2.0 * z * spread / 3.0)
+        end if
+    end if
+    result.p = item.from_f64(math.min(math.max(p, 0.0), 1.0))
+end kolmogorov_smirnov_two

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/statistics's linear_regression, coefficient_test and simple_regression on NIST's Longley and Norris data and a made well-conditioned set, at f64 and f32, within the stated tolerances of values computed with mpmath at 60 digits, and their edges: a singular design, as many rows as columns, two pairs and equal xs
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290
