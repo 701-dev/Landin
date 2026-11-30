@@ -143,10 +143,11 @@ public log: (item: type is math.floating, z: number(item)) -> (result: number(it
 end log
 
 --- `z` to the power `w`: `exp(w · log z)`, with `log`'s cut, and 1 for `w
---- = 0`.  Its error grows with |w · log z|, since rounding a product of that
---- size moves its parts by that many units: within 19.1 ulp of the larger
---- part at f64 and 19.3 at f32 for parts of `z` up to 4 and of `w` up to 2
---- in magnitude.  C's `cpow`.
+--- = 0`.  `log z` is formed to about twice the precision and its product
+--- with `w` exactly, so that the error does not grow with |w · log z| as a
+--- rounded product's would: within ERR_POW ulp of the larger part at f64
+--- and ERR_POW32 at f32.  A zero, infinite or NaN part of `z` or `w` takes
+--- `exp(w · log z)` as `exp`, `multiply` and `log` give it.  C's `cpow`.
 public pow: (item: type is math.floating, z: number(item), w: number(item))
             -> (result: number(item)) =
     zero: item = item(0)
@@ -154,8 +155,45 @@ public pow: (item: type is math.floating, z: number(item), w: number(item))
         result = (real: item(1), imaginary: zero)
         return
     end if
-    result = exp(multiply(w, log(z)))
+    finite := math.is_finite(z.real) and math.is_finite(z.imaginary)
+              and math.is_finite(w.real) and math.is_finite(w.imaginary)
+    if not finite or (z.real == zero and z.imaginary == zero) then
+        result = exp(multiply(w, log(z)))
+    elsif math.precision(item: item) < math.precision(item: f64) then
+        --  A narrower format's parts come from f64's, rounded once.
+        wide := pow(item: f64, z: (real: math.to_f64(z.real), imaginary: math.to_f64(z.imaginary)),
+                    w: (real: math.to_f64(w.real), imaginary: math.to_f64(w.imaginary)))
+        result = (real: math.from_f64(item: item, x: wide.real),
+                  imaginary: math.from_f64(item: item, x: wide.imaginary))
+    else
+        result = pow_pairs(z, w)
+    end if
 end pow
+
+--  z^w for finite z and w, z nonzero: with log z = L + iθ as pairs and w =
+--  a + ib, the exponent's parts a·L - b·θ and a·θ + b·L as pairs, and the
+--  result e^(re) · (cos im + i·sin im), each high part's function taken
+--  once and its low part added to first order.
+pow_pairs: (item: type is math.floating, z: number(item), w: number(item))
+           -> (result: number(item)) =
+    magnitude := log_magnitude_pair(z.real, z.imaginary)
+    angle := arg_pair(z.real, z.imaginary)
+    a := whole(w.real)
+    b := whole(w.imaginary)
+    minus_b := whole(-w.imaginary)
+    re := pair_add(pair_multiply(a, magnitude), pair_multiply(minus_b, angle))
+    im := pair_add(pair_multiply(a, angle), pair_multiply(b, magnitude))
+    one: item = item(1)
+    if not math.is_finite(re.high) or not math.is_finite(im.high) then
+        result = exp(multiply(w, log(z)))
+        return
+    end if
+    c := math.cos(im.high)
+    s := math.sin(im.high)
+    grow := one + re.low
+    result = (real: exp_times(re.high, (c - s * im.low) * grow, 0),
+              imaginary: exp_times(re.high, (s + c * im.low) * grow, 0))
+end pow_pairs
 
 --- The principal square root, with a nonnegative real part and the cut
 --- along the negative real axis: a +0 imaginary part gives the positive
