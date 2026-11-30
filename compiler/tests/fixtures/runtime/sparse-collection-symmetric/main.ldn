@@ -1,0 +1,108 @@
+--  Conjugate gradients on six symmetric positive definite matrices of
+--  the SuiteSparse Matrix Collection: HB/bcsstk01, HB/nos4, HB/bcsstk05,
+--  HB/494_bus, HB/nos6 and HB/gr_30_30, structural, finite element,
+--  power network and grid matrices of 48 to 900 rows, which
+--  scripts/sparse_matrices.py writes from the archives it pins by
+--  SHA-256.  Each is built from its lower triangle's triplets, mirrored,
+--  four by rows and two by columns, and `A·x = b` is solved for the `b`
+--  that makes `x` all ones, from `x = 0`, unpreconditioned and with
+--  Jacobi, symmetric Gauss–Seidel and IC(0).  Each solve must converge
+--  to a true residual `‖b − A·x‖₂ / ‖b‖₂` of at most 1e-8 in no more
+--  iterations than its bound, a tenth and two over the count
+--  compiler/tests/sparse/README.md records.  The program exits 42 when
+--  every case does, and otherwise with the number of the first that
+--  did not.  Firmware runs bcsstk01's and nos4's cases alone.
+import compiler/tests/sparse/cases
+import compiler/tests/sparse/collection/hb_494_bus
+import compiler/tests/sparse/collection/hb_bcsstk01
+import compiler/tests/sparse/collection/hb_bcsstk05
+import compiler/tests/sparse/collection/hb_gr_30_30
+import compiler/tests/sparse/collection/hb_nos4
+import compiler/tests/sparse/collection/hb_nos6
+import core/sparse
+
+--  Firmware runs the first matrices' cases alone, which its 20 seconds
+--  hold.
+fixed if compiler.os == freestanding then
+    every: bool = false
+else
+    every: bool = true
+end if
+
+public main: () -> (code: i32) =
+    --  bcsstk01, laid out by rows.
+    a_bcsstk01 := cases.build(hb_bcsstk01.order, true, hb_bcsstk01.rows[0..<224],
+                              hb_bcsstk01.columns[0..<224], hb_bcsstk01.values[0..<224],
+                              sparse.by_rows)
+    code = 1
+    return when not cases.passes(a_bcsstk01, cases.conjugate_gradients, cases.plain, 146)
+    code = 2
+    return when not cases.passes(a_bcsstk01, cases.conjugate_gradients, cases.jacobi, 53)
+    code = 3
+    return when not cases.passes(a_bcsstk01, cases.conjugate_gradients, cases.gauss_seidel, 29)
+    code = 4
+    return when not cases.passes(a_bcsstk01, cases.conjugate_gradients, cases.cholesky, 19)
+    --  nos4, laid out by rows.
+    a_nos4 := cases.build(hb_nos4.order, true, hb_nos4.rows[0..<347],
+                          hb_nos4.columns[0..<347], hb_nos4.values[0..<347],
+                          sparse.by_rows)
+    code = 5
+    return when not cases.passes(a_nos4, cases.conjugate_gradients, cases.plain, 94)
+    code = 6
+    return when not cases.passes(a_nos4, cases.conjugate_gradients, cases.jacobi, 86)
+    code = 7
+    return when not cases.passes(a_nos4, cases.conjugate_gradients, cases.gauss_seidel, 37)
+    code = 8
+    return when not cases.passes(a_nos4, cases.conjugate_gradients, cases.cholesky, 27)
+    code = 42
+    return when not every
+    --  bcsstk05, laid out by rows.
+    a_bcsstk05 := cases.build(hb_bcsstk05.order, true, hb_bcsstk05.rows[0..<1288],
+                              hb_bcsstk05.columns[0..<1288], hb_bcsstk05.values[0..<1288],
+                              sparse.by_rows)
+    code = 9
+    return when not cases.passes(a_bcsstk05, cases.conjugate_gradients, cases.plain, 313)
+    code = 10
+    return when not cases.passes(a_bcsstk05, cases.conjugate_gradients, cases.jacobi, 149)
+    code = 11
+    return when not cases.passes(a_bcsstk05, cases.conjugate_gradients, cases.gauss_seidel, 61)
+    code = 12
+    return when not cases.passes(a_bcsstk05, cases.conjugate_gradients, cases.cholesky, 42)
+    --  494_bus, laid out by rows.
+    a_494_bus := cases.build(hb_494_bus.order, true, hb_494_bus.rows[0..<1080],
+                             hb_494_bus.columns[0..<1080], hb_494_bus.values[0..<1080],
+                             sparse.by_rows)
+    code = 13
+    return when not cases.passes(a_494_bus, cases.conjugate_gradients, cases.plain, 1265)
+    code = 14
+    return when not cases.passes(a_494_bus, cases.conjugate_gradients, cases.jacobi, 434)
+    code = 15
+    return when not cases.passes(a_494_bus, cases.conjugate_gradients, cases.gauss_seidel, 212)
+    code = 16
+    return when not cases.passes(a_494_bus, cases.conjugate_gradients, cases.cholesky, 94)
+    --  nos6, laid out by columns.
+    a_nos6 := cases.build(hb_nos6.order, true, hb_nos6.rows[0..<1965],
+                          hb_nos6.columns[0..<1965], hb_nos6.values[0..<1965],
+                          sparse.by_columns)
+    code = 17
+    return when not cases.passes(a_nos6, cases.conjugate_gradients, cases.plain, 734)
+    code = 18
+    return when not cases.passes(a_nos6, cases.conjugate_gradients, cases.jacobi, 94)
+    code = 19
+    return when not cases.passes(a_nos6, cases.conjugate_gradients, cases.gauss_seidel, 39)
+    code = 20
+    return when not cases.passes(a_nos6, cases.conjugate_gradients, cases.cholesky, 29)
+    --  gr_30_30, laid out by columns.
+    a_gr_30_30 := cases.build(hb_gr_30_30.order, true, hb_gr_30_30.rows[0..<4322],
+                              hb_gr_30_30.columns[0..<4322], hb_gr_30_30.values[0..<4322],
+                              sparse.by_columns)
+    code = 21
+    return when not cases.passes(a_gr_30_30, cases.conjugate_gradients, cases.plain, 47)
+    code = 22
+    return when not cases.passes(a_gr_30_30, cases.conjugate_gradients, cases.jacobi, 47)
+    code = 23
+    return when not cases.passes(a_gr_30_30, cases.conjugate_gradients, cases.gauss_seidel, 33)
+    code = 24
+    return when not cases.passes(a_gr_30_30, cases.conjugate_gradients, cases.cholesky, 26)
+    code = 42
+end main

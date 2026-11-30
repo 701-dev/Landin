@@ -1,0 +1,144 @@
+--  A sparse matrix's products with dense vectors and matrices, and its
+--  triangular solves.  Each visits the stored elements once, in their
+--  order: a matrix laid out by rows forms each element of the result as
+--  a sum along its row, and one laid out by columns adds each column,
+--  scaled, into the result.
+import core/dense
+import core/math
+
+--  `into ← β·into`, and when `beta` is 0, zeros without reading it, so
+--  that a NaN there does not survive, as `core/dense`'s products do.
+scale_vector: (item: type is math.floating, into: dense.vector(item), beta: item)
+              -> none =
+    if beta == item(1) then
+        return
+    end if
+    mut to: usize = 0
+    for i in 0..<into.length do
+        into.values[to] = if beta == item(0) then item(0) else beta * into.values[to] end if
+        to += into.step
+    end for
+end scale_vector
+
+--- `y ← α·A·x + β·y`, `into` being `y`: the sparse matrix-vector
+--- product, the inner loop of every iterative solver.  When `beta` is 0
+--- `into` is not read, and when `alpha` is 0 neither `a` nor `x` is.
+--- `into` and `x` must not overlap.  Stops the program unless `a` is
+--- `into.length` by `x.length`.
+public multiply_vector: (item: type is math.floating, into: dense.vector(item),
+                         alpha: item, a: matrix(item), x: dense.vector(item),
+                         beta: item, caller where: site) -> none =
+    require(a.rows == into.length and a.columns == x.length, where: where)
+    scale_vector(into, beta)
+    if alpha == item(0) then
+        return
+    end if
+    if a.order == by_rows then
+        mut to: usize = 0
+        for i in 0..<a.rows do
+            mut total := item(0)
+            for at in a.starts[i]..<a.starts[i + 1] do
+                total = total + a.values[at] * x.values[a.indices[at] * x.step]
+            end for
+            into.values[to] = into.values[to] + alpha * total
+            to += into.step
+        end for
+    else
+        mut at_x: usize = 0
+        for j in 0..<a.columns do
+            factor := alpha * x.values[at_x]
+            for at in a.starts[j]..<a.starts[j + 1] do
+                to := a.indices[at] * into.step
+                into.values[to] = into.values[to] + factor * a.values[at]
+            end for
+            at_x += x.step
+        end for
+    end if
+end multiply_vector
+
+--- `C ← α·A·B + β·C`, `into` being `C`, for a sparse `A` and dense `B`
+--- and `C` of any layout: each stored element `A[i, k]` adds `α·A[i, k]`
+--- times row `k` of `B` to row `i` of `C`.  A dense matrix times a
+--- sparse one, `C ← α·B·A + β·C`, is the same call on the transposes,
+--- `sparse.multiply(dense.transposed(c), alpha, sparse.transposed(a),
+--- dense.transposed(b), beta)`.  When `beta` is 0 `into` is not read.
+--- Stops the program unless `A` is `C.rows` by `B.rows` and `B` has
+--- `C.columns` columns.
+public multiply: (item: type is math.floating, into: dense.matrix(item),
+                  alpha: item, a: matrix(item), b: dense.matrix(item),
+                  beta: item, caller where: site) -> none =
+    require(a.rows == into.rows and a.columns == b.rows
+            and b.columns == into.columns, where: where)
+    if beta == item(0) then
+        dense.fill_matrix(into, item(0))
+    elsif beta <> item(1) then
+        dense.scale_matrix(into, beta)
+    end if
+    if alpha == item(0) or into.columns == 0 then
+        return
+    end if
+    for line in 0..<major_count(a) do
+        for at in a.starts[line]..<a.starts[line + 1] do
+            i := if a.order == by_rows then line else a.indices[at] end if
+            k := if a.order == by_rows then a.indices[at] else line end if
+            dense.add_scaled(dense.row(into, i), alpha * a.values[at], dense.row(b, k))
+        end for
+    end for
+end multiply
+
+--- `x ← T⁻¹·x` in place, `into` being `x`, for the triangular matrix
+--- `T` that `a`'s triangle `part` holds: the elements on the other side
+--- of the diagonal are not read.  When `diagonal` is `dense.unit` the
+--- diagonal is taken to be ones and not read; when it is
+--- `dense.stored`, a diagonal element that is not stored is 0, and the
+--- solve divides by it.  The solve of `a`'s transpose is the call on
+--- `sparse.transposed(a)` with the other triangle.  Stops the program
+--- unless `a` is square and of `into`'s length.
+public solve_triangular: (item: type is math.floating, into: dense.vector(item),
+                          a: matrix(item), part: dense.triangle,
+                          diagonal: dense.diagonal_kind, caller where: site)
+                         -> none =
+    require(a.rows == a.columns and a.rows == into.length, where: where)
+    n := a.rows
+    step := into.step
+    unit := diagonal == dense.unit
+    --  The order of the lines: forward through a lower triangle laid
+    --  out by rows or by columns, backward through an upper one.
+    forward := part == dense.lower
+    for count in 0..<n do
+        line := if forward then count else n - 1 - count end if
+        first := a.starts[line]
+        last := a.starts[line + 1]
+        if a.order == by_rows then
+            --  Row `line`: its element of `x` less the row's sum over
+            --  the elements already solved, over its diagonal.
+            mut total := into.values[line * step]
+            mut pivot := item(0)
+            for at in first..<last do
+                j := a.indices[at]
+                if j == line then
+                    pivot = a.values[at]
+                elsif (j < line) == forward then
+                    total = total - a.values[at] * into.values[j * step]
+                end if
+            end for
+            into.values[line * step] = if unit then total else total / pivot end if
+        else
+            --  Column `line`: its element of `x` is solved, and then
+            --  taken from those of the column still to come.
+            mut solved := into.values[line * step]
+            if not unit then
+                at := find(a, line, line)
+                pivot := if at < stored(a) then a.values[at] else item(0) end if
+                solved = solved / pivot
+                into.values[line * step] = solved
+            end if
+            for at in first..<last do
+                i := a.indices[at]
+                if i <> line and (i > line) == forward then
+                    into.values[i * step] = into.values[i * step] - a.values[at] * solved
+                end if
+            end for
+        end if
+    end for
+end solve_triangular

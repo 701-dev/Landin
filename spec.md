@@ -48847,6 +48847,96 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** compiler/tests/lapack/README.md, which records the measurement and how to repeat it.
 
+### D3656 — `core/sparse` is a compressed matrix over the caller's three arrays, its indices sorted, generic over `math.floating`
+
+**The tour said** nothing about sparse matrices; the roadmap asks for compressed row and column forms built from triplets, and, by the maintainer's answer on sparse direct factorizations, a format sparse direct factorizations fit as a later addition.
+
+**Chosen:** `core/sparse` declares `matrix(item: type is math.floating)`: `starts`, `indices` and `values`, the caller's slices, `rows`, `columns`, and an `order` that is `sparse.by_rows` or `sparse.by_columns`. Laid out by rows, row `i`'s elements are `values[starts[i]..<starts[i + 1]]` with their columns at the same places of `indices`; by columns, the same with rows and columns exchanged. Each line's indices strictly increase, so an element is found by a binary search and two lines are merged in order, and `rows_over` and `columns_over` stop the program at a view that breaks any of that (D2698's rule). `transposed` flips the order and swaps the counts, so a matrix by rows is its transpose by columns over the same arrays, as `core/dense`'s transpose is a view (D2694). An index is a `usize`, as every count and index of `core/dense` is. The form by columns with sorted indices is the one CHOLMOD's and UMFPACK's factorizations take, and their symbolic analysis reads `starts` and `indices` alone, so a direct factorization can stand beside the iterative solvers on the same matrices. Nothing allocates: the caller's arrays are the storage, and work space is a `scratch` beside a function giving its length (D3457's rule).
+
+**The alternatives:** a matrix that owns its storage, which the library's conventions refuse (D269); coordinate or ELLPACK storage, whose products are no faster on one core and which no direct factorization takes; unsorted indices, which every preconditioner and factorization would sort again; and `u32` indices, half the memory of a hosted `usize` and no different on Cortex-M, which would make every index a conversion and bound a matrix at 4 Gi elements.
+
+**Pinned by** `runtime/sparse-matrices` and `runtime/library-shared-sparse`.
+
+### D3657 — A matrix is built from triplets by two counting sorts, duplicates summed and stored zeros kept
+
+**The tour said** nothing; the roadmap asks for matrices built from triplets.
+
+**Chosen:** `rows_from_triplets` takes the triplets' rows, columns and values as three slices in any order and writes the matrix by rows into the caller's `starts`, `indices` and `values`, with a `scratch` of `triplets_scratch(count, rows, columns)` indices: a counting sort by column, then a stable one by row, Gustavson's transposition twice, leave each row's elements in column order in time linear in the triplets and the order, and the triplets that name one element, now together, are summed into its first. A triplet whose value is 0 is stored, since a pattern is what a factorization or a preconditioner of zero fill computes on. `columns_from_triplets` is the transpose's rows seen transposed. A triplet outside the matrix, or arrays too short, stops the program.
+
+**The alternatives:** sorting the triplets in place, which takes the caller's arrays and `n log n` time; refusing duplicates, which every assembly of a finite element or a graph produces; and dropping explicit zeros, which changes a pattern the caller chose.
+
+**Pinned by** `runtime/sparse-matrices`, whose triplets are scrambled with two duplicates and a stored zero, and the `sparse-collection-*` fixtures, which build every SuiteSparse matrix both ways.
+
+### D3658 — The products and solves take `core/dense`'s vectors and matrices, its triangles and its diagonals
+
+**The tour said** nothing; the roadmap asks for the products with dense vectors and matrices.
+
+**Chosen:** `multiply_vector(into, alpha, a, x, beta)` is `y = alpha·A·x + beta·y` and `multiply(into, alpha, a, b, beta)` is `C = alpha·A·B + beta·C` for `core/dense`'s `vector` and `matrix` of any steps, with D2699's rule that `beta` 0 reads no output and `alpha` 0 no operand. A matrix by rows forms each result as a sum along its row and one by columns adds each column, scaled, into the result, so each stored element is read once in its order. A dense matrix times a sparse one is the call on the transposes, which are views on both sides. `solve_triangular(into, a, part, diagonal)` solves with the triangle `part` of `a` in place, taking `dense.lower` or `dense.upper` and `dense.stored` or `dense.unit`, `core/dense`'s atoms (one name for one idea, D2028): the elements past the diagonal are not read, a diagonal element not stored is 0, and the transpose's solve is the call on `transposed(a)` with the other triangle.
+
+**The alternatives:** sparse vectors and sparse times sparse products, which the solvers do not use and the roadmap leaves to a consumer; and atoms of `core/sparse`'s own for triangles and diagonals, a second name for each.
+
+**Pinned by** `runtime/sparse-matrices`, which checks each product and each solve in both layouts exactly against the dense matrix.
+
+### D3659 — A preconditioner is a value over the matrix and the caller's storage, the incomplete factorizations keeping the matrix's pattern
+
+**The tour said** nothing; the roadmap asks for Jacobi, symmetric Gauss–Seidel and zero-fill incomplete Cholesky and LU preconditioners.
+
+**Chosen:** `sparse.preconditioner(item)` holds which preconditioner it is, a matrix and a slice of reciprocals; `no_preconditioner`, `jacobi`, `symmetric_gauss_seidel`, `incomplete_cholesky` and `incomplete_lu` make one and `precondition(into, p, r)` applies the inverse of `M`. Jacobi keeps the diagonal's reciprocals, symmetric Gauss–Seidel those and the matrix, applied as a forward and a backward triangular solve with the diagonal between. IC(0) and ILU(0) are Saad's (2003, §10.3; ILU(0) his Algorithm 10.4 in its IKJ form) and keep the matrix's own `starts` and `indices`: they write only values, as many as the matrix stores, and each update merges two sorted lines, so they need no other storage. IC(0) reads the triangle that comes first in the matrix's layout, the lower one by rows and the upper by columns; ILU(0) of a matrix by columns factors its transpose by rows and applies `Uᵀ·Lᵀ`. A zero diagonal fails Jacobi, Gauss–Seidel and ILU(0) with `dense.singular`, and a pivot that is not positive fails IC(0) with `dense.not_positive_definite`, `core/dense`'s failures, whose words `core/failure` already gives.
+
+**The alternatives:** a preconditioner as a function value the solver calls, which would let a program bring its own but needs a generic function type over the struct that holds it; incomplete factorizations with fill or a threshold, ILU(k) and ILUT, which need storage the caller cannot size beforehand and the roadmap does not ask for; and failures of `core/sparse`'s own, a second name for each.
+
+**Pinned by** `runtime/sparse-matrices`, which applies each to a matrix whose factorization is exact and meets each failure, and the `sparse-collection-*` and `sparse-poisson-*` fixtures.
+
+### D3660 — A solver stops on the true residual relative to `norm(b)`, and reports how it ended rather than failing
+
+**The tour said** at [0940] that a foreseeable condition is represented and recovered from; the roadmap asks that each solver reach its stated residual.
+
+**Chosen:** `solve_conjugate_gradients`, `solve_bicgstab` and `solve_gmres` take the first guess in `x`, a preconditioner, a `tolerance` and a `limit` of iterations, and stop when `norm(b − A·x) <= tolerance·norm(b)`, in the Euclidean norm. The residual a method updates drifts from the true one by rounding, so when it meets the tolerance the true residual is computed, and the solver stops only if that meets it too, restarting from it otherwise. A `b` of zero is solved by `x = 0` at once. Each returns a `sparse.report`: the iterations, the true residual relative to `norm(b)`, and an outcome, `sparse.converged`, `sparse.limit_reached` or `sparse.broke_down`, the last when the method divides by zero or its residual stops being finite, as conjugate gradients do on a matrix that is not positive definite. Conjugate gradients are preconditioned symmetrically, Barrett et al.'s Figure 2.5; BiCGSTAB and GMRES on the right, so their residual is `A`'s own. Work space is `conjugate_gradients_scratch(n)`, four vectors, `bicgstab_scratch(n)`, six, and `gmres_scratch(n, restart)`, the basis and the Hessenberg matrix.
+
+**The alternatives:** a failure for a solve that did not converge, which loses the iterations and the residual a caller wants to see and makes a slow convergence an error; the updated residual as the stopping test, which can claim a residual the solution does not have; and preconditioning BiCGSTAB and GMRES on the left, whose residual would be that of the inverse of `M` times `A`.
+
+**Pinned by** `runtime/sparse-matrices`, whose reports converge in a known number of iterations, run out at one, break down on an indefinite matrix and meet a zero right-hand side.
+
+### D3661 — BiCGSTAB starts again from the true residual when the residual turns orthogonal to its shadow
+
+**The tour said** nothing; van der Vorst's method breaks down when the shadow residual times the residual is zero.
+
+**Chosen:** when `rho`, the shadow times the residual, is at most the square of the precision times the shadow's norm squared, BiCGSTAB computes the true residual and takes it as the new shadow, as Eigen's BiCGSTAB does, and goes on; only a zero in the shadow times `v`, or in `t·t`, is a breakdown. On HB/orsirr_1 with Jacobi's preconditioner `rho` falls to exactly zero after 449 iterations at a relative residual of 4.4e-7, which a replay in Python with the same order of sums reproduced; with the restart the solve converges in 465.
+
+**The alternatives:** reporting the breakdown, which gives up a solve the method can finish; and a shadow drawn at random, which makes the iterations differ between runs.
+
+**Pinned by** `runtime/sparse-collection-general`'s orsirr_1 case with Jacobi.
+
+### D3662 — GMRES is restarted, orthogonalizes by modified Gram–Schmidt and rotates its Hessenberg matrix as it grows, in place in its scratch
+
+**The tour said** nothing; the roadmap asks for restarted GMRES.
+
+**Chosen:** `solve_gmres` takes a `restart`, the cycle's length, and builds each cycle's basis of the Krylov space of `A` times the inverse of `M` by modified Gram–Schmidt, rotating each new column of the Hessenberg matrix by the cycle's plane rotations and one more whose cosine and sine come from `dense.norm_two` of the pair, which neither overflows nor underflows unless the norm does; the rotated right-hand side gives the residual's norm at each step without forming `x`. At the cycle's end `y` is found by back substitution and `x + inverse(M)·V·y` replaces `x`, and the true residual starts the next. The basis, the Hessenberg matrix, the rotations and the right-hand side are read and written in place in the scratch rather than through `core/dense`'s checked views, which kept the routine inside the 32 KiB of Cortex-M0 at `size` with every preconditioner: through the views it was 548 bytes over.
+
+**The alternatives:** classical Gram–Schmidt, which loses orthogonality; Householder's Arnoldi, twice the work; and `dense.rotation`, whose BLAS sign conventions the method does not need.
+
+**Pinned by** `runtime/sparse-collection-general` and `runtime/sparse-poisson-gmres`.
+
+### D3663 — The evidence is SuiteSparse matrices fetched by hash and written as test-support modules, each solve bounded a tenth over its recorded iterations
+
+**The tour said** nothing; the roadmap asks for each solver reaching its stated residual on a set of matrices from the SuiteSparse collection, fetched by hash, on the hosted targets.
+
+**Chosen:** `scripts/sparse_matrices.py` pins eleven matrices of the collection by URL and SHA-256 of the archive it serves, verifies each, and writes its triplets as Landin source under `compiler/tests/sparse/collection`, one module a matrix, the notation alone changed, under the collection's CC BY 4.0, whose notice and citations are the directory's NOTICE and named in `LICENSE`. Six symmetric positive definite matrices, HB/bcsstk01, nos4, bcsstk05, 494_bus, nos6 and gr_30_30, are solved by conjugate gradients with each of their preconditioners in `runtime/sparse-collection-symmetric`, and five nonsymmetric ones, HB/saylr1, Bai/pde900, HB/sherman4, Bai/cdde1 and HB/orsirr_1, by BiCGSTAB and GMRES(30) in `runtime/sparse-collection-general`, the symmetric ones four by rows and two by columns and the others three and two, each for the `b` that makes `x` all ones and to a true relative residual of 1e-8. Each case must converge within a tenth and two over the iterations `compiler/tests/sparse/README.md` records, so a change that slows a solver is seen; the cases left out are those that do not converge in ten thousand iterations, and GMRES(30) on saylr1 with Gauss–Seidel and unpreconditioned on orsirr_1, whose counts swing by thousands with the last bit of the sums. Firmware runs the first matrices' cases alone, which its 20 seconds hold.
+
+**The alternatives:** the matrices fetched when the tests run, which the gate's lanes, offline and on firmware, cannot do; generated matrices alone, which test nothing a real problem's conditioning does; and the exact iteration counts as the oracle, which hold on every target only while the arithmetic is the same to the bit.
+
+**Pinned by** `scripts/tests/test_sparse_matrices.py`, the two `sparse-collection-*` fixtures and the README's table.
+
+### D3664 — The Poisson problem on Cortex-M0 is a fixture for each solver at f32, its image within 32 KiB at `size` and `speed`
+
+**The tour said** nothing; the roadmap asks for each solver on a small Poisson problem on Cortex-M0, with iterations and times recorded.
+
+**Chosen:** `runtime/sparse-poisson-cg`, `-bicgstab` and `-gmres` assemble the five-point Laplacian of an 8 by 8 grid by rows, 64 rows and 288 stored elements, and solve Poisson's equation with a source of 1 at f32, in software on Cortex-M0, unpreconditioned and with Jacobi, symmetric Gauss–Seidel and IC(0) for conjugate gradients or ILU(0) for the others, to a residual of 1e-5, folding each solve's iterations and solution into an FNV-1a hash the host computes. One fixture for all three solvers was 40,292 bytes at `size`; one a solver is 23,844, 25,120 and 26,708 bytes at `size/auto` and executes on the reference at `size/off`, `size/auto` and `speed/auto`, and at `none/off` each is past 32 KiB, which its corpus row records. The iterations and the instructions each takes on the emulated Cortex-M0, counted by `scripts/measure.py count`, are in compiler/tests/sparse/README.md. They are not timing workloads of docs/measurement.md's firmware set, which must fit at every level of every firmware target, `none` and RV32's 32 KiB among them.
+
+**The alternatives:** f64, whose soft double and twice the storage leave no room for a solver and its preconditioners; one fixture for all three, which fits nowhere at 32 KiB; and timing workloads on the boards, which would need the routines to fit at `none` on RV32, a third smaller than they are.
+
+**Pinned by** the three `sparse-poisson-*` fixtures and their corpus rows.
+
 ### D3475 — `core/geometry` is plain structs of two, three and four elements over `math.floating`, each routine named for its size
 
 **The tour said** nothing about small vectors; the roadmap asks for vectors and matrices of two, three and four elements as plain values, with no allocator.

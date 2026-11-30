@@ -1,0 +1,125 @@
+--  The program scripts/sparse_timing.py runs: every case of the
+--  sparse-collection fixtures, each matrix built from its triplets and
+--  each preconditioner made and system solved, with a line for each
+--  case naming it and giving the iterations, the true residual and the
+--  nanoseconds the preconditioner and the solve took on the monotonic
+--  clock.  compiler/tests/sparse/README.md gives the cases' figures.
+import compiler/tests/sparse/cases
+import compiler/tests/sparse/collection/bai_cdde1
+import compiler/tests/sparse/collection/bai_pde900
+import compiler/tests/sparse/collection/hb_494_bus
+import compiler/tests/sparse/collection/hb_bcsstk01
+import compiler/tests/sparse/collection/hb_bcsstk05
+import compiler/tests/sparse/collection/hb_gr_30_30
+import compiler/tests/sparse/collection/hb_nos4
+import compiler/tests/sparse/collection/hb_nos6
+import compiler/tests/sparse/collection/hb_orsirr_1
+import compiler/tests/sparse/collection/hb_saylr1
+import compiler/tests/sparse/collection/hb_sherman4
+import core/io
+import core/sparse
+import core/text
+import core/time
+import hosted/blocking
+
+--  One case's line: the matrix, its layout, the solver, the
+--  preconditioner, and the figures.
+report: (host: blocking.host, name: []u8, a: sparse.matrix(f64), how: cases.method,
+         which: cases.choice) -> none =
+    start := time.now(host)
+    (done: _, made: made) := cases.run(a, how, which, 10000, false)
+    setup: u64 = u64(time.elapsed(start, time.now(host)))
+    mut iterations: usize = 0
+    mut residual: f64 = 0.0
+    mut solving: u64 = 0
+    mut ending: []u8 = "unmade"
+    if made then
+        begun := time.now(host)
+        (done: done, made: _) := cases.run(a, how, which, 10000, true)
+        whole: u64 = u64(time.elapsed(begun, time.now(host)))
+        solving = if whole > setup then whole - setup else 0 end if
+        iterations = done.iterations
+        residual = done.residual
+        ending = if done.outcome == sparse.converged then "converged"
+                 elsif done.outcome == sparse.limit_reached then "limit"
+                 else "broke" end if
+    end if
+    layout: []u8 = if a.order == sparse.by_rows then "rows" else "columns" end if
+    solver: []u8 = if how == cases.conjugate_gradients then "cg"
+                   elsif how == cases.bicgstab then "bicgstab" else "gmres" end if
+    preconditioner: []u8 = if which == cases.plain then "none"
+                           elsif which == cases.jacobi then "jacobi"
+                           elsif which == cases.gauss_seidel then "sgs"
+                           elsif which == cases.cholesky then "ic0" else "ilu0" end if
+    mut space: [256]u8 = zeroed
+    mut line := text.over(space[0..<256])
+    text.format(line, "{} {} {} {} {} iterations {} residual {:e} setup {} solve {}\n",
+                [any(addr name), any(addr layout), any(addr solver),
+                 any(addr preconditioner), any(addr ending), any(addr iterations),
+                 any(addr residual), any(addr setup), any(addr solving)]) else begin
+                     return
+                 end
+    io.write(host, io.out(host), text.used(line)) else begin
+        return
+    end
+end report
+
+--  Conjugate gradients with each of its preconditioners.
+symmetric_cases: (host: blocking.host, name: []u8, a: sparse.matrix(f64)) -> none =
+    report(host, name, a, cases.conjugate_gradients, cases.plain)
+    report(host, name, a, cases.conjugate_gradients, cases.jacobi)
+    report(host, name, a, cases.conjugate_gradients, cases.gauss_seidel)
+    report(host, name, a, cases.conjugate_gradients, cases.cholesky)
+end symmetric_cases
+
+--  BiCGSTAB and GMRES with each of theirs.
+general_cases: (host: blocking.host, name: []u8, a: sparse.matrix(f64)) -> none =
+    report(host, name, a, cases.bicgstab, cases.plain)
+    report(host, name, a, cases.bicgstab, cases.jacobi)
+    report(host, name, a, cases.bicgstab, cases.gauss_seidel)
+    report(host, name, a, cases.bicgstab, cases.lu)
+    report(host, name, a, cases.gmres, cases.plain)
+    report(host, name, a, cases.gmres, cases.jacobi)
+    report(host, name, a, cases.gmres, cases.gauss_seidel)
+    report(host, name, a, cases.gmres, cases.lu)
+end general_cases
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    rows := sparse.by_rows
+    columns := sparse.by_columns
+    mut a := cases.build(hb_bcsstk01.order, true, hb_bcsstk01.rows[0..<224],
+                         hb_bcsstk01.columns[0..<224], hb_bcsstk01.values[0..<224], rows)
+    symmetric_cases(host, "bcsstk01", a)
+    a = cases.build(hb_nos4.order, true, hb_nos4.rows[0..<347], hb_nos4.columns[0..<347],
+                    hb_nos4.values[0..<347], rows)
+    symmetric_cases(host, "nos4", a)
+    a = cases.build(hb_bcsstk05.order, true, hb_bcsstk05.rows[0..<1288],
+                    hb_bcsstk05.columns[0..<1288], hb_bcsstk05.values[0..<1288], rows)
+    symmetric_cases(host, "bcsstk05", a)
+    a = cases.build(hb_494_bus.order, true, hb_494_bus.rows[0..<1080], hb_494_bus.columns[0..<1080],
+                    hb_494_bus.values[0..<1080], rows)
+    symmetric_cases(host, "494_bus", a)
+    a = cases.build(hb_nos6.order, true, hb_nos6.rows[0..<1965], hb_nos6.columns[0..<1965],
+                    hb_nos6.values[0..<1965], columns)
+    symmetric_cases(host, "nos6", a)
+    a = cases.build(hb_gr_30_30.order, true, hb_gr_30_30.rows[0..<4322],
+                    hb_gr_30_30.columns[0..<4322], hb_gr_30_30.values[0..<4322], columns)
+    symmetric_cases(host, "gr_30_30", a)
+    a = cases.build(hb_saylr1.order, false, hb_saylr1.rows[0..<1128], hb_saylr1.columns[0..<1128],
+                    hb_saylr1.values[0..<1128], rows)
+    general_cases(host, "saylr1", a)
+    a = cases.build(bai_pde900.order, false, bai_pde900.rows[0..<4380],
+                    bai_pde900.columns[0..<4380], bai_pde900.values[0..<4380], rows)
+    general_cases(host, "pde900", a)
+    a = cases.build(hb_sherman4.order, false, hb_sherman4.rows[0..<3786],
+                    hb_sherman4.columns[0..<3786], hb_sherman4.values[0..<3786], rows)
+    general_cases(host, "sherman4", a)
+    a = cases.build(bai_cdde1.order, false, bai_cdde1.rows[0..<4681], bai_cdde1.columns[0..<4681],
+                    bai_cdde1.values[0..<4681], columns)
+    general_cases(host, "cdde1", a)
+    a = cases.build(hb_orsirr_1.order, false, hb_orsirr_1.rows[0..<6858],
+                    hb_orsirr_1.columns[0..<6858], hb_orsirr_1.values[0..<6858], columns)
+    general_cases(host, "orsirr_1", a)
+    code = 0
+end main

@@ -3570,6 +3570,147 @@ emulators; Cortex-M0 and the RV32 lanes record them as image limits.
 
 [Executable example](../compiler/tests/fixtures/runtime/dense-linear-systems/main.ldn)
 
+## core/sparse
+
+Sparse matrices over `f32` and `f64`, compressed by rows or by columns:
+a matrix is a view over the caller's three arrays, given as they stand
+or built from triplets. On the views are the products with
+`core/dense`'s vectors and matrices, triangular solves, the Jacobi,
+symmetric Gauss–Seidel and zero-fill incomplete Cholesky and LU
+preconditioners, and the Krylov solvers: conjugate gradients, BiCGSTAB
+and restarted GMRES. Nothing allocates.
+
+| Call | What it does |
+|---|---|
+| `sparse.rows_over`, `sparse.columns_over`, `sparse.transposed` | A matrix of the caller's `starts`, `indices` and `values` laid out by rows or by columns, and the transpose, over the same arrays. |
+| `sparse.matrix`, `sparse.layout`, `sparse.by_rows`, `sparse.by_columns` | The matrix's type, and which way it is compressed: each row's elements together, or each column's. |
+| `sparse.stored`, `sparse.major_count`, `sparse.minor_count` | How many elements a matrix stores, how many rows or columns it is compressed in, and the bound on its `indices`. |
+| `sparse.element`, `sparse.diagonal` | One element by row and column, 0 where none is stored, by a binary search; and a square matrix's diagonal written into a vector. |
+| `sparse.rows_from_triplets`, `sparse.columns_from_triplets`, `sparse.triplets_scratch` | A matrix built from triplets of row, column and value in any order, into the caller's three arrays, and the length of the scratch that takes. |
+| `sparse.multiply_vector` | `y ← α·A·x + β·y` for dense vectors `x` and `y`: the inner loop of every iterative solver. |
+| `sparse.multiply` | `C ← α·A·B + β·C` for a sparse `A` and dense `B` and `C` of any layout. |
+| `sparse.solve_triangular` | `x ← T⁻¹·x` in place for the triangle `T` of a square matrix, `dense.lower` or `dense.upper`, its diagonal `dense.stored` or `dense.unit`. |
+| `sparse.preconditioner`, `sparse.precondition` | A preconditioner `M` of a square matrix, and `z ← M⁻¹·r`. |
+| `sparse.no_preconditioner`, `sparse.jacobi`, `sparse.symmetric_gauss_seidel` | `M = I`; `M = D`, the diagonal; and `M = (D + L)·D⁻¹·(D + U)`, a sweep forward and one back. |
+| `sparse.incomplete_cholesky`, `sparse.incomplete_lu` | The incomplete factorizations of zero fill: IC(0), `M = L·Lᵀ`, of a symmetric positive definite matrix, and ILU(0), `M = L·U`, of a square one. |
+| `sparse.solve_conjugate_gradients`, `sparse.conjugate_gradients_scratch` | `A·x = b` for a symmetric positive definite `A` by preconditioned conjugate gradients, in a scratch of four vectors. |
+| `sparse.solve_bicgstab`, `sparse.bicgstab_scratch` | `A·x = b` for a nonsingular `A` by BiCGSTAB preconditioned on the right, in a scratch of six vectors. |
+| `sparse.solve_gmres`, `sparse.gmres_scratch` | `A·x = b` for a nonsingular `A` by GMRES restarted every `restart` iterations, preconditioned on the right. |
+| `sparse.report`, `sparse.outcome`, `sparse.converged`, `sparse.limit_reached`, `sparse.broke_down` | What a solve did: its iterations, the true residual it left, and how it ended. |
+
+A `sparse.matrix(f64)` is three slices, its rows and columns, and a
+layout. Laid out by rows, row `i`'s elements are
+`values[starts[i]..<starts[i + 1]]` and their columns are at the same
+places in `indices`, in increasing order with none repeated; laid out by
+columns, the same with rows and columns exchanged. The sorted indices
+let `sparse.element` find an element by a binary search and let a
+factorization merge two rows in order. The transpose is a view: a matrix
+laid out by rows is its transpose laid out by columns, over the same
+arrays. The form by columns with sorted indices is the one sparse direct
+factorizations take, so they can stand beside the iterative solvers on
+the same matrices; they are left for later.
+
+`sparse.rows_from_triplets` takes the triplets' rows, columns and values
+as three slices in any order. Triplets that name the same element are
+summed, so the matrix may store fewer elements than the triplets give,
+and a triplet whose value is 0 is kept, since the pattern is what a
+preconditioner of zero fill computes on. Two counting sorts, by column
+and then by row, leave each row's columns increasing in time linear in
+the triplets and the matrix's order.
+
+```landin
+    --  A = [2 0 1; 0 3 0; 1 0 4] from five triplets, (0, 0) given twice.
+    rows: [5]usize = [2, 0, 1, 0, 2]
+    columns: [5]usize = [0, 2, 1, 0, 2]
+    given: [5]f32 = [1.0, 1.0, 3.0, 2.0, 4.0]
+    mut starts: [4]usize = zeroed
+    mut indices: [5]usize = zeroed
+    mut values: [5]f32 = zeroed
+    mut scratch: [9]usize = zeroed
+    a := sparse.rows_from_triplets(starts[0..<4], indices[0..<5], values[0..<5], 3, 3,
+                                   rows[0..<5], columns[0..<5], given[0..<5],
+                                   scratch[0..<9])
+    return when sparse.stored(a) <> 5 or sparse.element(a, 0, 2) <> 1.0
+      or sparse.element(a, 1, 0) <> 0.0
+
+    --  A·(1, 2, 3) = (5, 6, 13), and Aᵀ·(1, 1, 1) = (3, 3, 5).
+    mut x_values: [3]f32 = [1.0, 2.0, 3.0]
+    mut y_values: [3]f32 = zeroed
+    x := dense.vector_over(x_values[0..<3])
+    y := dense.vector_over(y_values[0..<3])
+    sparse.multiply_vector(y, 1.0, a, x, 0.0)
+```
+
+The products take `core/dense`'s vectors and matrices of any steps. When
+`beta` is 0 the output is not read, and when `alpha` is 0 `multiply_vector`
+reads neither the matrix nor `x`. A dense matrix times a sparse one,
+`C ← α·B·A + β·C`, is `sparse.multiply` on the transposes, which are
+views on both sides. `sparse.solve_triangular` reads one triangle of a
+matrix and nothing past the diagonal, and the transpose's solve is the
+call on `sparse.transposed(a)` with the other triangle.
+
+A preconditioner is a value over the matrix and the storage it is given.
+Jacobi and symmetric Gauss–Seidel keep the diagonal's reciprocals, and
+fail with `dense.singular` when a diagonal element is 0 or not stored.
+IC(0) and ILU(0) keep the matrix's pattern, its own `starts` and
+`indices`, and write only `factors`, as many values as the matrix
+stores. ILU(0) does not pivot and fails with `dense.singular` at a pivot
+that is 0 or not stored; IC(0) fails with `dense.not_positive_definite`
+at a pivot that is not positive, which a positive definite matrix that
+is not an M-matrix can meet. Both failures are `core/dense`'s atoms.
+
+[A Poisson problem](../compiler/tests/fixtures/runtime/sparse-poisson-cg/main.ldn)
+makes IC(0) of its matrix and solves by conjugate gradients with it:
+
+```landin
+    factored := sparse.incomplete_cholesky(a, factors[0..<elements]) else begin
+        return
+    end
+    dense.fill(x, 0.0)
+    done = sparse.solve_conjugate_gradients(x, a, b, factored, tolerance, 200, scratch[0..<256])
+```
+
+A solver takes the first guess in `x` and leaves the solution there. It
+stops after `limit` iterations, or when the true residual, the Euclidean
+norm of `b - A·x`, is at most `tolerance` times that of `b`. The
+residual a method updates drifts from the true one by rounding, so when
+it meets the tolerance the true residual is computed, and the solver
+stops only if that meets it too and starts again from it otherwise. A
+solve that does not converge is not a failure: the `sparse.report` gives
+the iterations, the true residual relative to the norm of `b` and the
+outcome, `sparse.broke_down` when the method divides by zero or its
+residual stops being finite, as conjugate gradients do on a matrix that
+is not positive definite. BiCGSTAB starts again from the true residual
+when its residual turns orthogonal to its shadow, where the method as
+published breaks down. GMRES minimizes the residual over `restart`
+directions in each cycle: a larger `restart` converges in fewer
+iterations and takes `order` more elements of scratch for each, for the
+basis, beside the Hessenberg matrix: `sparse.gmres_scratch(order,
+restart)` in all. A matrix that is not square, operands whose lengths
+disagree or a scratch too short is a mistake in the program: it stops
+the program at the call.
+
+The evidence is eleven matrices of the SuiteSparse Matrix Collection,
+fetched by hash: each solver reaches a true relative residual of 1e-8 on
+them, unpreconditioned and with each of its preconditioners wherever the
+case converges in ten thousand iterations, on every hosted target, and
+the first matrices' cases on the Cortex-M7 and Xtensa emulators. On
+HB/orsirr_1, of order 1,030, BiCGSTAB with ILU(0) takes 31 iterations
+and 9.7 ms on one core of an AMD EPYC 7302, and unpreconditioned 1451
+iterations and 104 ms; on HB/nos6 conjugate gradients take 666
+iterations unpreconditioned and 25 with IC(0). Cortex-M0 solves a
+Poisson problem of 64 rows at `f32`, one fixture per solver so that each
+image fits its 32 KiB at `size`. [The
+measurements](../compiler/tests/sparse/README.md) give every case's
+iterations and times.
+
+Sparse direct factorizations and fill-reducing orderings, algebraic
+multigrid, sparse eigensolvers, block and hierarchical formats,
+incomplete factorizations with fill, sparse–sparse products and complex
+elements are not here.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-sparse/main.ldn)
+
 ## core/geometry
 
 Vectors and matrices of two, three and four elements, rotations and
