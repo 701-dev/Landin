@@ -1,0 +1,400 @@
+--  LAPACK's test of the symmetric eigenproblem's drivers,
+--  TESTING/EIG/ddrvst.f of Reference-LAPACK v3.12.1 with its test ratios
+--  dsyt21 and dstt21, translated for core/dense, with the parameters of
+--  TESTING/sep.in: N in 0 1 2 3 5 20, its seventeen matrix types (all of
+--  ddrvst's 18 but type 9), its five parameter sets and its seed, read
+--  as dchkee reads it, ISEED (0, 0, 0, 1) running on through each set's
+--  dchkst matrices, which this program draws without testing, before
+--  that set's ddrvst.  The NOTICE beside this file carries LAPACK's
+--  licence.
+--
+--  This program runs every case at f64 with dlamch's ulp, 2^-52;
+--  runtime/dense-lapack-symmetric-drivers-f32 is the same text run at
+--  f32 with slamch's, 2^-23.
+--
+--  For the tridiagonal types, 1 to 7: DSTEV's QL iteration,
+--  dense.tridiagonal_eigen with vectors, checked by dstt21 (results 1
+--  and 2), and dense.tridiagonal_eigenvalues against it (3); DSTEVD's
+--  divide and conquer, dense.tridiagonal_eigen_split, checked by dstt21
+--  (16 and 17), and its values again (18).  For every type, from the
+--  lower triangle and then the upper: DSYEV, dense.symmetric_eigen with
+--  the scratch of the QL iteration, checked by dsyt21 as ‖A - Z·D·Zᵀ‖ and
+--  ‖I - Z·Zᵀ‖ (25 and 26), and dense.symmetric_eigenvalues against it
+--  (27); DSYEVD, dense.symmetric_eigen with the scratch of divide and
+--  conquer, checked the same way (61 and 62), and its values (63); the
+--  upper triangle's results are 54 more, as ddrvst numbers them.  The
+--  matrices are compiler/tests/lapack/generate's, the ratios and
+--  dchkst's and ddrvst's matrices compiler/tests/lapack/symmetric's.
+--  Each matrix is given to the drivers laid out by columns with leading
+--  dimension NMAX and by rows with NMAX + 1, the triangle a driver is
+--  not to read filled with NaN.
+--
+--  Where this departs from ddrvst:
+--  1. NB is LAPACK's tuning; core/dense's block is its scratch.  For
+--     DSYEV, NB 1 runs with the drivers' minimum, the off-diagonal and
+--     the scales, so the reduction and Q's forming work a reflector at
+--     a time; NB 3 adds the scratch of panels of 3; NB 10 the scratch
+--     they are fastest with.  For DSYEVD, NB 1 runs with divide and
+--     conquer's minimum and the others with its fastest.  At sep.in's
+--     orders, all at most 25, the reduction is unblocked and the drivers
+--     divide nothing whatever their scratch, so hosted runs add the
+--     order 37 after sep.in's sets, drawn from the seed as it then
+--     stands, at NB 1, 3 and 10 in both layouts: it crosses the
+--     reduction's crossover and panel of 32, the products with Q's block
+--     of 32, and the division's leaves of 25.  The reduction's second
+--     panel and the division's second level are
+--     runtime/dense-lapack-symmetric-f64's, at 70.
+--  2. dense.symmetric_eigen is DSYEVD when its scratch holds divide and
+--     conquer and DSYEV otherwise, so the two drivers are one routine
+--     given two lengths; DSYEVD with JOBZ 'N', like DSYEV's, is
+--     dense.symmetric_eigenvalues.  DSTEV and DSTEVD are their
+--     tridiagonal routines, called directly; DSTEV's scaling of the
+--     tridiagonal matrix is the routines' own.
+--  3. Left out, as core/dense has no such routines: DSTEVX and DSTEVR
+--     (results 4 to 15 and 19 to 24), DSYEVX, DSPEV, DSPEVX, DSBEV,
+--     DSBEVX, DSPEVD, DSBEVD and DSYEVR (28 to 60 and 64 to 78, and
+--     their upper triangle's).
+--  4. No error exits: a misused core/dense routine stops the program.  A
+--     driver that fails with dense.not_converged fails its result, as
+--     ddrvst's ULPINV would.
+--  5. Firmware runs sep.in's first parameter set at orders up to 5 and
+--     every third of their matrices, drawing every matrix of that set
+--     and dchkst's before it as a hosted target does; the firmware
+--     corpora give a run 20 seconds of an emulator.
+--  6. The comparisons of two routines' eigenvalues, results 3, 18, 27
+--     and 63, measure their difference against ulp times the largest
+--     eigenvalue, unscaled by the order, so it grows with the order, as
+--     runtime/dense-lapack-symmetric-f64's header says: at the hosted
+--     37 they reach 19.  There they are held under sep.in's threshold,
+--     50, and every other ratio and order under 20.
+--
+--  The exit code is 42 when every ratio is under 20, and 9 when the
+--  storage this program holds is too small for a driver's scratch.
+--  Otherwise it is r for result r laid out by columns, and 120 + r laid
+--  out by rows.
+import compiler/tests/lapack/generate
+import compiler/tests/lapack/symmetric
+import core/dense
+import core/math
+
+--  The width this program checks.
+real: type = f64
+
+fixed if compiler.os == freestanding then
+    largest_run: usize = 5
+    stride: usize = 3
+    sets: usize = 1
+    extra_count: usize = 0
+else
+    largest_run: usize = 37
+    stride: usize = 1
+    sets: usize = 5
+    extra_count: usize = 1
+end if
+
+--  The largest order this program stores: sep.in's, and the hosted
+--  extra's.
+nmax: usize = 37
+size: usize = nmax * (nmax + 1)
+room: usize = 3 * nmax * nmax + 8 * nmax + 40000
+
+threshold: f64 = 20.0
+--  sep.in's threshold, which the hosted extras' comparisons of
+--  eigenvalues are held to: departure 6.
+file_threshold: f64 = 50.0
+orders: [6]usize = [0, 1, 2, 3, 5, 20]
+blocks: [5]usize = [1, 3, 3, 3, 10]
+--  The hosted extra, at each NB in both layouts.
+extra_orders: [1]usize = [37]
+extra_blocks: [3]usize = [1, 3, 10]
+
+--  The storage: the matrix as the generator makes it, by columns with
+--  leading dimension NMAX, and its band; the drivers' matrix in either
+--  layout; the tridiagonal's diagonal and off-diagonal and their
+--  copies; the eigenvalues; the checks' and the drivers' scratch, and
+--  the indices of the division.
+mut a_store: [size]real = zeroed
+mut v_store: [size]real = zeroed
+mut z_store: [size]real = zeroed
+mut band_store: [2 * nmax * nmax]real = zeroed
+mut d1_store: [nmax]real = zeroed
+mut d2_store: [nmax]real = zeroed
+mut d3_store: [nmax]real = zeroed
+mut d4_store: [nmax]real = zeroed
+mut ad_store: [nmax]real = zeroed
+mut ae_store: [nmax]real = zeroed
+mut values_store: [nmax]real = zeroed
+mut gen_store: [4 * nmax]real = zeroed
+mut work_store: [2 * size]real = zeroed
+mut products_store: [40000]real = zeroed
+mut scratch_store: [room]real = zeroed
+mut indices_store: [6 * nmax]usize = zeroed
+
+--  The first failure's code, 0 while none, and whether the case is one
+--  of the hosted extras.
+outcome: type = struct
+    failure: i32
+    extra: bool
+end outcome
+
+--  Record result `r`: a ratio not under the threshold, or NaN, fails.
+--  The extras' comparisons of eigenvalues take sep.in's threshold.
+judge: (inout o: outcome, ratio: real, r: i32, by_rows: bool) -> none =
+    values := r == 3 or r == 18 or r == 27 or r == 63 or r == 81 or r == 117
+    limit := if o.extra and values then file_threshold else threshold end if
+    if o.failure == 0 and (not (f64(ratio) < limit)) then
+        o.failure = r + (if by_rows then 120 else 0 end if)
+    end if
+end judge
+
+--  The layout of the matrices the drivers receive.
+view_of: (storage: []mut real, by_rows: bool, n: usize)
+         -> (m: dense.matrix(real) from storage) =
+    if by_rows then
+        m = dense.matrix_over(storage, n, n, nmax + 1, 1)
+    else
+        m = dense.matrix_over(storage, n, n, 1, nmax)
+    end if
+end view_of
+
+beside: (n: usize) -> (k: usize) =
+    k = if n > 0 then n - 1 else usize(0) end if
+end beside
+
+--  The scratch DSYEV runs with for NB at order `n`: never enough to
+--  divide and conquer.
+ql_room: (nb: usize, n: usize) -> (length: usize) =
+    length = 2 * beside(n)
+    if nb == 3 then
+        length = length + 3 * n * nb + nb * nb + nb * (nb + n)
+    elsif nb == 10 then
+        q := dense.tridiagonal_q_scratch(n)
+        reduction := dense.tridiagonal_reduction_scratch(n)
+        length = length + (if q > reduction then q else reduction end if)
+    end if
+end ql_room
+
+--  The scratch DSYEVD runs with: divide and conquer's minimum at NB 1,
+--  its fastest otherwise.
+split_room: (nb: usize, n: usize) -> (length: usize) =
+    if nb == 1 and n > 25 then
+        length = 2 * beside(n) + 3 * n * n + 4 * n
+    else
+        length = dense.symmetric_eigen_scratch(n)
+    end if
+end split_room
+
+--  Whether every scratch fits the storage at NMAX.
+fits: () -> (yes: bool) =
+    yes = ql_room(10, nmax) <= room and split_room(10, nmax) <= room
+          and dense.tridiagonal_eigen_split_scratch(nmax) <= room
+          and dense.symmetric_eigen_indices(nmax) <= 6 * nmax
+end fits
+
+vector_of: (storage: []mut real, n: usize) -> (v: dense.vector(real) from storage) =
+    v = dense.vector_over(storage[0..<n])
+end vector_of
+
+--  A copy of `a` into `into`, the strict triangle opposite `part` NaN.
+copy_triangle: (into: dense.matrix(real), a: dense.matrix(real),
+                part: dense.triangle) -> none =
+    dense.copy_matrix(into, a)
+    n := a.rows
+    for j in 0..<n do
+        for i in 0..<n do
+            if (part == dense.lower and i < j) or (part == dense.upper and i > j) then
+                dense.set_element(into, i, j, math.nan(item: real))
+            end if
+        end for
+    end for
+end copy_triangle
+
+--  The tridiagonal part of `a` into `ad` and `ae`.
+tridiagonal_of: (a: dense.matrix(real), ad: dense.vector(real),
+                 ae: dense.vector(real)) -> none =
+    dense.copy(ad, dense.diagonal(a))
+    for i in 0..<ae.length do
+        dense.set(ae, i, dense.element(a, i + 1, i))
+    end for
+end tridiagonal_of
+
+--  DSTEV's and DSTEVD's tests of a tridiagonal matrix, results 1 to 3
+--  and 16 to 18.
+tridiagonal_case: (inout o: outcome, a: dense.matrix(real), nb: usize, by_rows: bool,
+                   r: symmetric.room(real)) -> none =
+    n := a.rows
+    k := beside(n)
+    ad := vector_of(ad_store, n)
+    ae := vector_of(ae_store, k)
+    tridiagonal_of(a, ad, ae)
+    d1 := vector_of(d1_store, n)
+    d2 := vector_of(d2_store, k)
+    d3 := vector_of(d3_store, n)
+    d4 := vector_of(d4_store, k)
+    eveigs := vector_of(values_store, n)
+    z := view_of(z_store[0..<size], by_rows, n)
+    dense.copy(d1, ad)
+    dense.copy(d2, ae)
+    dense.set_identity(z)
+    t1: dense.symmetric_tridiagonal(real) = (diagonal: d1, off_diagonal: d2)
+    dense.tridiagonal_eigen(t1, z) else (problem)
+        _ = problem
+        judge(o, math.nan(item: real), 1, by_rows)
+        return
+    end
+    p := symmetric.tridiagonal_ratios(ad, ae, d1, z, r)
+    judge(o, p.first, 1, by_rows)
+    judge(o, p.second, 2, by_rows)
+    dense.copy(d3, ad)
+    dense.copy(d4, ae)
+    t3: dense.symmetric_tridiagonal(real) = (diagonal: d3, off_diagonal: d4)
+    dense.tridiagonal_eigenvalues(t3) else (problem)
+        _ = problem
+        judge(o, math.nan(item: real), 3, by_rows)
+        return
+    end
+    judge(o, symmetric.values_ratio(d1, d3), 3, by_rows)
+    dense.copy(eveigs, d3)
+    dense.copy(d1, ad)
+    dense.copy(d2, ae)
+    split := if nb == 1 and n > 25 then 2 * n * n + 4 * n
+             else dense.tridiagonal_eigen_split_scratch(n) end if
+    dense.tridiagonal_eigen_split(t1, z, scratch_store[0..<split],
+                                  indices_store[0..<6 * nmax]) else (problem)
+        _ = problem
+        judge(o, math.nan(item: real), 16, by_rows)
+        return
+    end
+    q := symmetric.tridiagonal_ratios(ad, ae, d1, z, r)
+    judge(o, q.first, 16, by_rows)
+    judge(o, q.second, 17, by_rows)
+    dense.copy(d3, ad)
+    dense.copy(d4, ae)
+    dense.tridiagonal_eigenvalues(t3) else (problem)
+        _ = problem
+        judge(o, math.nan(item: real), 18, by_rows)
+        return
+    end
+    judge(o, symmetric.values_ratio(eveigs, d3), 18, by_rows)
+end tridiagonal_case
+
+--  One driver's tests from one triangle: the vectors with `length` of
+--  scratch and `count` indices, `first` and `first + 1`, and the values
+--  alone against them, `first + 2`.
+driver_case: (inout o: outcome, a: dense.matrix(real), part: dense.triangle,
+              nb: usize, length: usize, count: usize, first: i32, by_rows: bool,
+              r: symmetric.room(real)) -> none =
+    n := a.rows
+    v := view_of(v_store[0..<size], by_rows, n)
+    d1 := vector_of(d1_store, n)
+    d3 := vector_of(d3_store, n)
+    copy_triangle(v, a, part)
+    dense.symmetric_eigen(v, part, d1, scratch_store[0..<length],
+                          indices_store[0..<count]) else (problem)
+        _ = problem
+        judge(o, math.nan(item: real), first, by_rows)
+        return
+    end
+    p := symmetric.eigen_ratios(a, d1, v, r)
+    judge(o, p.first, first, by_rows)
+    judge(o, p.second, first + 1, by_rows)
+    copy_triangle(v, a, part)
+    dense.symmetric_eigenvalues(v, part, d3, scratch_store[0..<ql_room(nb, n)]) else (problem)
+        _ = problem
+        judge(o, math.nan(item: real), first + 2, by_rows)
+        return
+    end
+    judge(o, symmetric.values_ratio(d1, d3), first + 2, by_rows)
+end driver_case
+
+--  ddrvst's tests of one matrix in one layout at NB `nb`.
+drivers_case: (inout o: outcome, n: usize, jtype: i32, nb: usize, by_rows: bool) -> none =
+    a := dense.matrix_over(a_store[0..<size], n, n, 1, nmax)
+    r: symmetric.room(real) = (work: work_store[0..<2 * size],
+                               products: products_store[0..<40000])
+    if jtype <= 7 then
+        tridiagonal_case(o, a, nb, by_rows, r)
+    end if
+    parts: [2]dense.triangle = [dense.lower, dense.upper]
+    for p in 0..<usize(2) do
+        offset: i32 = 54 * i32(p)
+        driver_case(o, a, parts[p], nb, ql_room(nb, n), 0, 25 + offset, by_rows, r)
+        driver_case(o, a, parts[p], nb, split_room(nb, n),
+                    dense.symmetric_eigen_indices(n), 61 + offset, by_rows, r)
+    end for
+end drivers_case
+
+--  ddrvst's matrix of type `jtype` at order `n`, drawn, and tested in
+--  the layouts asked for when `run`.
+one_matrix: (inout o: outcome, n: usize, jtype: i32, nb: usize, run: bool,
+             by_rows: bool, inout s: generate.seed, inout band_seed: generate.seed)
+            -> none =
+    symmetric.driver_matrix(n, jtype, s, band_seed, a_store[0..<size], nmax,
+                            band_store[0..<2 * nmax * nmax], 2 * nmax,
+                            gen_store[0..<nmax], gen_store[nmax..<4 * nmax])
+    if run then
+        drivers_case(o, n, jtype, nb, false)
+        if by_rows then
+            drivers_case(o, n, jtype, nb, true)
+        end if
+    end if
+end one_matrix
+
+--  dchkst's matrices for one parameter set, drawn and not tested.
+draw_checks: (inout s: generate.seed) -> none =
+    for jsize in 0..<lenof orders do
+        n := orders[jsize]
+        for jtype in 1..<i32(22) do
+            if symmetric.chosen(jtype) then
+                symmetric.check_matrix(n, jtype, s, a_store[0..<size], nmax,
+                                       gen_store[0..<nmax], gen_store[nmax..<4 * nmax])
+            end if
+        end for
+    end for
+end draw_checks
+
+public main: () -> (code: i32) =
+    code = 9
+    if not fits() then
+        return
+    end if
+    mut o: outcome = (failure: 0, extra: false)
+    mut s := generate.seed_of(0, 0, 0, 1)
+    mut count: usize = 0
+    for set in 0..<sets do
+        nb := blocks[set]
+        draw_checks(s)
+        mut band_seed := s
+        for jsize in 0..<lenof orders do
+            n := orders[jsize]
+            for jtype in 1..<i32(19) do
+                if symmetric.chosen(jtype) then
+                    chosen := count % stride == 0 and n <= largest_run
+                    inc count
+                    one_matrix(o, n, jtype, nb, chosen, true, s, band_seed)
+                    if o.failure <> 0 then
+                        code = o.failure
+                        return
+                    end if
+                end if
+            end for
+        end for
+    end for
+    o.extra = true
+    mut extra_band_seed := s
+    for x in 0..<extra_count do
+        n := extra_orders[x]
+        for b in 0..<lenof extra_blocks do
+            for jtype in 1..<i32(19) do
+                if symmetric.chosen(jtype) then
+                    one_matrix(o, n, jtype, extra_blocks[b], true, true, s, extra_band_seed)
+                    if o.failure <> 0 then
+                        code = o.failure
+                        return
+                    end if
+                end if
+            end for
+        end for
+    end for
+    code = 42
+end main
