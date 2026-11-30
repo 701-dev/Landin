@@ -6268,8 +6268,8 @@ generic routine whose body passed a concept entry's result to another
 incomplete beta stalled deep in its lower tail, Q(a, x) at a half-integer
 `a` and the arcsine's complement near 0 lost accuracy (D3842); and
 `compiler/tests/README.md` now states that no failure is numbered 42.
-Filed: `SR-2593` to `SR-2596`; `SR-1979` and `SR-2289` gained what the
-item met.
+Filed: `SR-2593` to `SR-2595`; `SR-1979`, `SR-2289` and `SR-1895` gained
+what the item met.
 
 ### R22.75 — Fields on meshes
 
