@@ -689,6 +689,18 @@ def known_names(root):
     return found
 
 
+def processor():
+    """The host processor's model name, as Linux names it, or `unknown`."""
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as info:
+            for line in info:
+                if line.startswith("model name"):
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return "unknown"
+
+
 def emit_both(job):
     """One request through both compilers: each result, then the key."""
     key, compilers, directory, sources, target, level, optimize, specialize, tmp = job
@@ -780,6 +792,11 @@ def modes(debug, release, root, workers=None, targets=MODE_TARGETS, shard=(1, 1)
                                      selected_level, optimize, specialize))
         listed = len(jobs)
         jobs = deal(jobs, shard)
+        #  The shards hold an even share of the work (D1374), so a shard
+        #  that takes twice as long as another ran on a slower runner; the
+        #  line says which processor it was (D3876).
+        print("modes: %d requests on %d workers, processor %s"
+              % (len(jobs), workers, processor()), file=sys.stderr, flush=True)
         for index, job in enumerate(jobs):
             scratch = Path(tmp) / str(index)
             scratch.mkdir()

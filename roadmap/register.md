@@ -84,6 +84,7 @@ Open:
 | --- | --- | --- |
 | [Q-587 — Which modules hold R22.70's functions of one variable?](questions/Q-587.md) | three modules, `core/calculus`, `core/polynomial` and `core/interpolation`, as R22.70 leaves them. | nothing; a release should not ship before it is answered, since the answer names the modules programs import. |
 | [Q-612 — Which module holds R22.72's differential equations, and by what name?](questions/Q-612.md) | the module is `core/ode`, as R22.72 leaves it. | nothing; a release should not ship before it is answered, since the answer names the module programs import. |
+| [Q-637 — A seventh build-modes shard, or a higher limit?](questions/Q-637.md) | six shards and the 45-minute limit stay as they are. The comparison now prints each shard's processor, so the next slow shard can be traced to its runner. | nothing in batch 10's content. The answer decides whether a gate-only change, a batch of one, goes ahead of or after batch 10. |
 
 Answered:
 
