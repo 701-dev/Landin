@@ -6306,7 +6306,7 @@ program in `examples.md`.
 
 ### R22.76 — Learning from data
 
-Status: planned
+Status: active
 Depends on: R22.17, R22.71, R22.74
 
 The methods most data work starts with: k-means clustering with
