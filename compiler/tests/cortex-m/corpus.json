@@ -2853,6 +2853,18 @@
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding dblat3's generator, reference computation and checks of six routines at f64, with libgcc's soft double, is past the 32 KiB profile: 48,492 bytes of flash at size/auto, over by 15,724. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every sixth case; this image limit is not runtime evidence."
     },
+    "runtime/dense-lapack-bidiagonal-f32": {
+      "mode": "execute"
+    },
+    "runtime/dense-lapack-bidiagonal-f64": {
+      "mode": "execute"
+    },
+    "runtime/dense-lapack-bidiagonal-panels-f32": {
+      "mode": "execute"
+    },
+    "runtime/dense-lapack-bidiagonal-panels-f64": {
+      "mode": "execute"
+    },
     "runtime/dense-lapack-cholesky-f32": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -2938,6 +2950,12 @@
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding dchkq3's generator, the pivoted QR factorization and its checks at f64, with libgcc's soft double, is past the 32 KiB profile: 128,976 bytes of flash at size/auto, over by 96,208, and 15,424 bytes of RAM, over by 3,136. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture's every 5th case; this image limit is not runtime evidence."
     },
+    "runtime/dense-lapack-singular-f32": {
+      "mode": "execute"
+    },
+    "runtime/dense-lapack-singular-f64": {
+      "mode": "execute"
+    },
     "runtime/dense-lapack-tridiagonal": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -2952,6 +2970,9 @@
       "mode": "execute",
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding the library page's example of the LU, Cholesky, LDLT and least-squares solves, with libgcc's soft double, is past the 32 KiB profile: 91,504 bytes of flash at size/auto, over by 58,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/dense-pseudo-inverse": {
+      "mode": "execute"
     },
     "runtime/dense-solve-small": {
       "mode": "execute",
