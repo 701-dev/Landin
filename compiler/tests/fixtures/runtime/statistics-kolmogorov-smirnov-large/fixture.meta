@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/statistics's Kolmogorov-Smirnov distributions at sizes 100,000 and 200,000 and its two-sample test on samples of 12,000 and 10,001 values, which take Durbin's matrix of order 101, Pelz and Good's series and the asymptotic distributions, at f64 and f32 within the stated tolerances of SciPy 1.17.1
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290
