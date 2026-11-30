@@ -1,0 +1,596 @@
+--  core/learn's scalings, folds, splits and scores against scikit-learn
+--  1.8.0 (NumPy 2.4.4, SciPy 1.17.1), whose answers
+--  compiler/tests/learn/answers_prepare.py prints with `prepare`.  At f64
+--  and f32: the four scalings fitted to the wine data and the standard
+--  and robust ones to the airfoil data, compared with StandardScaler,
+--  MinMaxScaler, MaxAbsScaler and RobustScaler: the centers and scales
+--  within a tolerance relative to each, three rows applied within it
+--  relative to the larger of 1 and the value, and every value undone
+--  within it relative to its magnitude and its center's.  KFold and
+--  StratifiedKFold without shuffling on iris, wine and zoo, every
+--  sample's fold exactly; train_test_split's test counts exactly, and a
+--  split's order a permutation drawn the same from the same seed.
+--  accuracy_score and confusion_matrix of a made iris prediction, exact
+--  at f64, and mean_squared_error and r2_score of a made airfoil
+--  prediction within the tolerance.  Then the edges: a constant feature
+--  scales by 1, a NaN makes its feature's scaling NaN, constant targets
+--  score 1 or 0, and no samples score NaN.  The tolerances are about 16
+--  times the largest error measured: TOLERANCES below.  The program
+--  exits 42 when every check holds and otherwise with the number of the
+--  first that did not, from 1.
+import compiler/tests/learn/datasets/airfoil
+import compiler/tests/learn/datasets/iris
+import compiler/tests/learn/datasets/wine
+import compiler/tests/learn/datasets/zoo
+import core/dense
+import core/learn
+import core/math
+import core/random
+
+--  StandardScaler on wine: centers, scales, rows [0, 77, 177] transformed.
+wine_standard: [65]f64 = [0x1.a0050ffe28baap+3, 0x1.2b0d7629a67c7p+1, 0x1.2eea06368960bp+1,
+                          0x1.37eb4a36138f4p+4, 0x1.8ef75eebdd7bbp+6, 0x1.25c63de675209p+1,
+                          0x1.03bf1bba818d8p+1, 0x1.7289d65983827p-2, 0x1.9745261566842p+0,
+                          0x1.43b7be9fe0f61p+2, 0x1.ea36d0114df03p-1, 0x1.4e4bb4fbbe2fep+1,
+                          0x1.7572564ac9593p+9, 0x1.9e7c68ad378ddp-1, 0x1.1d2f577980ea9p+0,
+                          0x1.182355e69ce34p-2, 0x1.aa4300aba2984p+1, 0x1.c7c0fc0594ceap+3,
+                          0x1.3f88cc65eec0ap-1, 0x1.fdfa20c63017dp-1, 0x1.fc53b3286fa4dp-4,
+                          0x1.2439316e1ac56p-1, 0x1.27e7e7876b7d5p+1, 0x1.d2cc3bb828a07p-3,
+                          0x1.6a7e17db1b083p-1, 0x1.3a058b4d84126p+8, 0x1.84c3ca9ed8085p+0,
+                          -0x1.1fdf34a002106p-1, 0x1.db3e5cd43577cp-3, -0x1.2b6a75545921cp+0,
+                          0x1.e9f5b13d1c431p+0, 0x1.9e34e810fcd5ap-1, 0x1.08e9e52e73cacp+0,
+                          -0x1.51b241ab2d23ep-1, 0x1.3991ff2cef0f1p+0, 0x1.01c20fd74be5ap-2,
+                          0x1.72de998b4b47ap-2, 0x1.d91141b7c8d9dp+0, 0x1.03548d92eff8fp+0,
+                          -0x1.6f050b6ee5c32p+0, 0x1.fceba86ae52e9p-2, -0x1.fefdf4cd844d2p-2,
+                          -0x1.cbaeda0452570p-2, 0x1.b8ae5706004e0p-1, -0x1.d7d18ee90ca1dp-1,
+                          -0x1.6c962941d042cp-1, 0x1.1924a82cfe929p-1, -0x1.1f76f2a76c7b6p+0,
+                          -0x1.0aaab6f508465p+0, 0x1.6eae0564f5ecbp-7, -0x1.09377e1ae09f0p-3,
+                          -0x1.928cbe43c4482p-1, 0x1.65245be82d47cp+0, 0x1.954a4f2d0be29p+0,
+                          0x1.5d7e4940144f0p+0, 0x1.80c0e3a5c50ffp+0, -0x1.0d036a6366420p-2,
+                          -0x1.922d6355be257p-2, -0x1.4638d1e695e60p+0, 0x1.98bc41f42bd44p+0,
+                          -0x1.b034745f2db2ep-2, 0x1.caaa9f4ccf753p+0, -0x1.863da9365d023p+0,
+                          -0x1.6dcf854ecc1dcp+0, -0x1.30b8dd8c5f04cp-1]
+--  MinMaxScaler on wine: centers, scales, rows [0, 77, 177] transformed.
+wine_min_max: [65]f64 = [0x1.60f5c28f5c28fp+3, 0x1.7ae147ae147aep-1, 0x1.5c28f5c28f5c3p+0,
+                         0x1.5333333333333p+3, 0x1.1800000000000p+6, 0x1.f5c28f5c28f5cp-1,
+                         0x1.5c28f5c28f5c3p-2, 0x1.0a3d70a3d70a4p-3, 0x1.a3d70a3d70a3dp-2,
+                         0x1.47ae147ae147bp+0, 0x1.eb851eb851eb8p-2, 0x1.451eb851eb852p+0,
+                         0x1.1600000000000p+8, 0x1.e666666666668p+1, 0x1.43d70a3d70a3dp+2,
+                         0x1.deb851eb851ebp+0, 0x1.3666666666666p+4, 0x1.7000000000000p+6,
+                         0x1.7333333333333p+1, 0x1.2f5c28f5c28f6p+2, 0x1.0f5c28f5c28f6p-1,
+                         0x1.95c28f5c28f5cp+1, 0x1.770a3d70a3d71p+3, 0x1.3ae147ae147aep+0,
+                         0x1.5d70a3d70a3d7p+1, 0x1.5e80000000000p+10, 0x1.af286bca1af2cp-1,
+                         0x1.8899cd6838aa1p-3, 0x1.24f66ac7df24fp-1, 0x1.07eae2f8151d0p-2,
+                         0x1.3d37a6f4de9bdp-1, 0x1.4152fab4152fbp-1, 0x1.25ce4feeb7a0ep-1,
+                         0x1.21cfb2b78c136p-2, 0x1.2fa58d532e081p-1, 0x1.7cf12591e9488p-2,
+                         0x1.d2361d2361d25p-2, 0x1.f0ff0ff0ff0fep-1, 0x1.1f681473669e8p-1,
+                         0x1.b48c20563b490p-3, 0x1.b3194be3ab012p-2, 0x1.dc680af3addc6p-2,
+                         0x1.8699127966ed8p-2, 0x1.d37a6f4de9bd6p-2, 0x1.054bead054becp-2,
+                         0x1.a76d18d808a42p-3, 0x1.21cfb2b78c135p-1, 0x1.5cdee3bc29fe6p-3,
+                         0x1.decc7354c037ep-4, 0x1.8f9c18f9c18f9p-2, 0x1.d4dd4dd4dd4ddp-2,
+                         0x1.444a7fd1415e9p-3, 0x1.a1af286bca1b0p-1, 0x1.53fbf3db92b82p-1,
+                         0x1.79d6ee340579dp-1, 0x1.6ed8699127968p-1, 0x1.21642c8590b22p-2,
+                         0x1.79d218b79d218p-2, 0x1.6aefcc26e2d5dp-4, 0x1.9f656f1826a44p-1,
+                         0x1.2fa58d532e082p-2, 0x1.59fe40a7c1179p-1, 0x1.b0e91b0e91b10p-4,
+                         0x1.ef1ef1ef1ef24p-4, 0x1.9befee7883783p-3]
+--  MaxAbsScaler on wine: centers, scales, rows [0, 77, 177] transformed.
+wine_max_abs: [65]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                         0x1.da8f5c28f5c29p+3, 0x1.7333333333333p+2, 0x1.9d70a3d70a3d7p+1,
+                         0x1.e000000000000p+4, 0x1.4400000000000p+7, 0x1.f0a3d70a3d70ap+1,
+                         0x1.451eb851eb852p+2, 0x1.51eb851eb851fp-1, 0x1.ca3d70a3d70a4p+1,
+                         0x1.a000000000000p+3, 0x1.b5c28f5c28f5cp+0, 0x1.0000000000000p+2,
+                         0x1.a400000000000p+10, 0x1.eb4905018db94p-1, 0x1.2de74862de748p-2,
+                         0x1.813058c48ea9ap-1, 0x1.0a3d70a3d70a4p-1, 0x1.9161f9add3c0dp-1,
+                         0x1.717c0a8e83f57p-1, 0x1.3468d1a3468d2p-1, 0x1.b26c9b26c9b27p-2,
+                         0x1.4782252f320e5p-1, 0x1.bc422a890ef75p-2, 0x1.37644dd913765p-1,
+                         0x1.f5c28f5c28f5cp-1, 0x1.4492492492492p-1, 0x1.98c57b148ac9fp-1,
+                         0x1.fe3c070fe3c08p-2, 0x1.617c6ef5b2540p-1, 0x1.3333333333333p-1,
+                         0x1.61f9add3c0ca4p-1, 0x1.c5f02a3a0fd5cp-2, 0x1.0a142850a1428p-2,
+                         0x1.4d9364d9364d9p-1, 0x1.0fbb5a19be365p-2, 0x1.a17a17a17a17ap-3,
+                         0x1.1f7047dc11f70p-1, 0x1.428f5c28f5c29p-1, 0x1.30c30c30c30c3p-2,
+                         0x1.e7d53081d002dp-1, 0x1.69ee58469ee58p-1, 0x1.b254032b97618p-1,
+                         0x1.a222222222222p-1, 0x1.2f684bda12f68p-1, 0x1.0e83f5717c0a9p-1,
+                         0x1.3264c993264cap-3, 0x1.b26c9b26c9b27p-1, 0x1.82252f320e4d4p-2,
+                         0x1.6a56a56a56a56p-1, 0x1.6d495b5256d49p-2, 0x1.999999999999ap-2,
+                         0x1.5555555555555p-2]
+--  RobustScaler on wine: centers, scales, rows [0, 77, 177] transformed.
+wine_robust: [65]f64 = [0x1.a19999999999ap+3, 0x1.dd70a3d70a3d8p+0, 0x1.2e147ae147ae1p+1,
+                        0x1.3800000000000p+4, 0x1.8800000000000p+6, 0x1.2d70a3d70a3d7p+1,
+                        0x1.1147ae147ae14p+1, 0x1.5c28f5c28f5c3p-2, 0x1.8e147ae147ae2p+0,
+                        0x1.2c28f5c28f5c2p+2, 0x1.ee147ae147ae1p-1, 0x1.63d70a3d70a3dp+1,
+                        0x1.50c0000000000p+9, 0x1.50a3d70a3d710p+0, 0x1.7ae147ae147aep+0,
+                        0x1.63d70a3d70a40p-2, 0x1.1333333333334p+2, 0x1.3000000000000p+4,
+                        0x1.0eb851eb851ebp+0, 0x1.ab851eb851eb8p+0, 0x1.570a3d70a3d70p-3,
+                        0x1.6666666666666p-1, 0x1.7d70a3d70a3d8p+1, 0x1.599999999999cp-2,
+                        0x1.3b851eb851eb8p+0, 0x1.e480000000000p+8, 0x1.cb6ff06d04dd5p-1,
+                        -0x1.acf914c1bad05p-4, 0x1.9c8bf8a2126c8p-3, -0x1.d05f417d05f41p-1,
+                        0x1.86bca1af286bdp+0, 0x1.aee72fcf957bfp-2, 0x1.1b97c2aec1267p-1,
+                        -0x1.6ece540f4898ep-2, 0x1.0ccccccccccccp+0, 0x1.4671655e7f242p-2,
+                        0x1.c71c71c71c720p-3, 0x1.d992f40e8a205p-1, 0x1.9db8ab31ee904p-1,
+                        -0x1.d71e2cc69201dp-1, 0x1.62983759f2298p-1, -0x1.7f14424d5a3e2p-2,
+                        -0x1.653594d653594p-2, 0x1.79435e50d7943p-1, -0x1.33712c2dfeca3p-1,
+                        -0x1.f3bc8d07aa27bp-2, 0x1.131abf0b76729p-1, -0x1.ba83a83a83a87p-1,
+                        -0x1.5e7f24149e111p-1, -0x1.e573ac901e578p-7, -0x1.b0084eedd3576p-3,
+                        -0x1.6eb2106138cd0p-2, 0x1.a4807c97d9102p-1, 0x1.82983759f2297p+0,
+                        0x1.17f14424d5a41p+0, 0x1.29aca6b29aca6p+0, -0x1.af286bca1af28p-4,
+                        -0x1.27568b323b4f8p-2, -0x1.a58e901886e5ep-1, 0x1.503d226357e18p+0,
+                        -0x1.2be2be2be2be5p-2, 0x1.836fad87bb466p+0, -0x1.0d4629b7f0d44p+0,
+                        -0x1.ea30cfb539a38p-1, -0x1.dfc4d24b8eed4p-3]
+--  StandardScaler on airfoil: centers, scales, rows [0, 751, 1502]
+--  transformed.
+airfoil_standard: [25]f64 = [0x1.68cc2da5ba2a9p+11, 0x1.b2113cab8d62fp+2, 0x1.17a69a1d1ba40p-3,
+                             0x1.96e2ce5df3ac5p+5, 0x1.6d0816fb16ba4p-7, 0x1.89f0c643c4a18p+11,
+                             0x1.7aa2597715ba2p+2, 0x1.7f03ed826948dp-4, 0x1.f229cdb2392c7p+3,
+                             0x1.aec374fa152b6p-7, -0x1.52f4a3c89bd25p-1, -0x1.257aa9a3eb83dp+0,
+                             0x1.cc9ee0488f1cfp+0, 0x1.501c866caf456p+0, -0x1.4a23d466bdcc3p-1,
+                             -0x1.52f4a3c89bd25p-1, -0x1.257aa9a3eb83dp+0, -0x1.d580eca196a43p-1,
+                             -0x1.725a41078d7c4p-1, -0x1.9308459957f25p-1, 0x1.154a46545933bp+0,
+                             0x1.7d8dac84b1ffbp+0, -0x1.7eb593fbb1bc7p-2, -0x1.725a41078d7c4p-1,
+                             0x1.961d68d2e98cbp+1]
+--  RobustScaler on airfoil: centers, scales, rows [0, 751, 1502]
+--  transformed.
+airfoil_robust: [25]f64 = [0x1.9000000000000p+10, 0x1.599999999999ap+2, 0x1.a027525460aa6p-4,
+                           0x1.3cccccccccccdp+5, 0x1.44e389d2a72c5p-8, 0x1.9000000000000p+11,
+                           0x1.f99999999999ap+2, 0x1.6c226809d4952p-3, 0x1.fb33333333332p+4,
+                           0x1.ab52134831472p-7, -0x1.0000000000000p-2, -0x1.5df984dc5abbfp-1,
+                           0x1.2492492492492p+0, 0x1.0000000000000p+0, -0x1.6844e4f5fa737p-3,
+                           -0x1.0000000000000p-2, -0x1.5df984dc5abbfp-1, -0x1.2492492492492p-2,
+                           0.0, -0x1.4718061208a6ap-2, 0x1.7800000000000p+0, 0x1.4a8819ec8e950p+0,
+                           0.0, 0.0, 0x1.d611f05e396a5p+1]
+--  Each sample's test fold.
+k_fold_iris_5: [150]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                          1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                          2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3,
+                          3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+                          4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+                          4, 4, 4, 4, 4, 4]
+k_fold_wine_5: [178]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                          1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                          2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                          2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+                          3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4,
+                          4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+                          4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+k_fold_zoo_7: [101]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                         1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3,
+                         3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5,
+                         5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
+                         6]
+stratified_iris_5: [150]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2,
+                              2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4,
+                              4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                              1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4,
+                              4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1,
+                              1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3,
+                              3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+stratified_wine_5: [178]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                              1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+                              3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                              0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2,
+                              2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+                              4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0,
+                              0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3,
+                              3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+stratified_wine_3: [178]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1,
+                              1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2,
+                              2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                              1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                              2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0,
+                              0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                              1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+stratified_zoo_5: [101]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1,
+                             1, 0, 0, 2, 1, 1, 1, 0, 1, 1, 1, 2, 1, 2, 1, 2, 1, 1, 1, 2, 2, 2, 2,
+                             1, 2, 2, 2, 2, 3, 3, 2, 2, 3, 2, 2, 2, 3, 2, 3, 0, 3, 3, 3, 3, 3, 3,
+                             3, 4, 3, 2, 3, 4, 4, 1, 3, 3, 3, 2, 3, 3, 4, 4, 4, 4, 4, 4, 4, 3, 4,
+                             4, 4, 4, 4, 4, 4, 4, 4, 4]
+stratified_zoo_3: [101]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,
+                             0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1,
+                             1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 2, 0, 1, 1, 2, 2, 2, 2,
+                             2, 2, 1, 1, 2, 2, 2, 0, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2,
+                             2, 2, 2, 2, 2, 2, 2, 2, 2]
+--  train_test_split's test counts: 150 at 0.25, 178 at 0.3, 101 at 0.2.
+test_counts: [3]u16 = [38, 54, 21]
+--  accuracy_score, then confusion_matrix by rows, of the made iris prediction.
+iris_accuracy: [1]f64 = [0x1.8bf258bf258bfp-1]
+iris_confusion: [9]u8 = [38, 11, 1, 1, 39, 10, 11, 0, 39]
+--  mean_squared_error and r2_score of the made airfoil prediction.
+airfoil_scores: [2]f64 = [0x1.c1cdaeb395a15p-1, 0x1.f68ad81e1d505p-1]
+
+--  The relative tolerances: scalings at f64 and f32, scores at f64 and
+--  f32.  TOLERANCES
+f64_scaling: f64 = 0x1.0p-41
+f32_scaling: f64 = 0x1.0p-14
+f64_scores: f64 = 0x1.0p-46
+f32_scores: f64 = 0x1.0p-16
+
+--  The worst error each group of checks met, for measuring the
+--  tolerances above: 0 and 1 the scalings, 2 and 3 the scores, at f64
+--  and f32.
+mut worst: [4]f64 = zeroed
+
+mut work_wide: [7515]f64 = zeroed
+mut scratch_wide: [1503]f64 = zeroed
+mut centers_wide: [13]f64 = zeroed
+mut scales_wide: [13]f64 = zeroed
+mut made_wide: [1503]f64 = zeroed
+mut work_narrow: [7515]f32 = zeroed
+mut scratch_narrow: [1503]f32 = zeroed
+mut centers_narrow: [13]f32 = zeroed
+mut scales_narrow: [13]f32 = zeroed
+mut made_narrow: [1503]f32 = zeroed
+mut fold_of: [178]usize = zeroed
+mut indices: [28]usize = zeroed
+mut order: [178]usize = zeroed
+mut again: [178]usize = zeroed
+mut predicted: [150]usize = zeroed
+mut counts: [9]usize = zeroed
+
+--  The storage one width's checks use.
+storage: type (item: type is math.floating) = struct
+    work: []mut item
+    scratch: []mut item
+    centers: []mut item
+    scales: []mut item
+    made: []mut item
+end storage
+
+--  Whether `got` is within `tolerance` of `want` relative to `scale`,
+--  the error kept in `worst[group]`.
+near: (item: type is math.floating, got: item, want: f64, scale: f64, tolerance: f64,
+       group: usize) -> (yes: bool) =
+    error := math.abs(math.to_f64(got) - want) / scale
+    worst[group] = math.max(worst[group], error)
+    yes = error <= tolerance
+end near
+
+--  Whether `got` is within `tolerance` of `want` relative to `want`,
+--  exactly where `want` is 0.
+close: (item: type is math.floating, got: item, want: f64, tolerance: f64, group: usize)
+       -> (yes: bool) =
+    yes = if want == 0.0 then math.to_f64(got) == 0.0
+          else near(got, want, math.abs(want), tolerance, group) end if
+end close
+
+--  Fit scaling `kind`, 0 standard, 1 min-max, 2 max-abs, 3 robust, to
+--  `data`.
+fit: (item: type is math.floating, s: storage(item), data: dense.matrix(item), kind: usize)
+     -> none =
+    c := s.centers[0..<data.columns]
+    v := s.scales[0..<data.columns]
+    if kind == 0 then
+        learn.standard_scaling(data, c, v)
+    elsif kind == 1 then
+        learn.min_max_scaling(data, c, v)
+    elsif kind == 2 then
+        learn.max_abs_scaling(data, c, v)
+    else
+        quarter := math.from_f64(item: item, x: 0.25)
+        learn.robust_scaling(data, quarter, item(3) * quarter, c, v,
+                             s.scratch[0..<learn.robust_scaling_scratch(data.rows)])
+    end if
+end fit
+
+--  Fit scaling `kind` to `source`, `rows` by `columns` laid out by rows,
+--  and compare with `answers`, laid out as the script prints them: the
+--  centers, the scales, then rows `chosen` applied.  Then undo it and
+--  compare every value with the source.
+scaling_matches: (item: type is math.floating, s: storage(item), source: []f64, rows: usize,
+                  columns: usize, kind: usize, answers: []f64, chosen: [3]usize,
+                  tolerance: f64, group: usize) -> (yes: bool) =
+    yes = false
+    for i in 0..<rows * columns do
+        s.work[i] = math.from_f64(item: item, x: source[i])
+    end for
+    data := dense.rows_over(s.work[0..<rows * columns], rows, columns)
+    fit(s, data, kind)
+    for j in 0..<columns do
+        if not (close(s.centers[j], answers[j], tolerance, group)
+                and close(s.scales[j], answers[columns + j], tolerance, group)) then
+            return
+        end if
+    end for
+    learn.apply_scaling(data, s.centers[0..<columns], s.scales[0..<columns])
+    for r in usize(0)..<3 do
+        for j in 0..<columns do
+            want := answers[(2 + r) * columns + j]
+            got := s.work[chosen[r] * columns + j]
+            if not near(got, want, math.max(1.0, math.abs(want)), tolerance, group) then
+                return
+            end if
+        end for
+    end for
+    learn.undo_scaling(data, s.centers[0..<columns], s.scales[0..<columns])
+    for i in 0..<rows * columns do
+        want := source[i]
+        center := math.to_f64(s.centers[i % columns])
+        scale := math.max(math.abs(want) + math.abs(center), 0x1.0p-1022)
+        if not near(s.work[i], want, scale, tolerance, group) then
+            return
+        end if
+    end for
+    yes = true
+end scaling_matches
+
+--  Every scaling check at one width: the first that failed, from 1, or
+--  0.
+scalings: (item: type is math.floating, s: storage(item), tolerance: f64, group: usize)
+          -> (failed: u8) =
+    failed = 0
+    wine_rows: [3]usize = [0, 77, 177]
+    airfoil_rows: [3]usize = [0, 751, 1502]
+    if not scaling_matches(s, wine.features[0..<2314], 178, 13, 0, wine_standard[0..<65],
+                           wine_rows, tolerance, group) then
+        failed = 1
+    elsif not scaling_matches(s, wine.features[0..<2314], 178, 13, 1, wine_min_max[0..<65],
+                              wine_rows, tolerance, group) then
+        failed = 2
+    elsif not scaling_matches(s, wine.features[0..<2314], 178, 13, 2, wine_max_abs[0..<65],
+                              wine_rows, tolerance, group) then
+        failed = 3
+    elsif not scaling_matches(s, wine.features[0..<2314], 178, 13, 3, wine_robust[0..<65],
+                              wine_rows, tolerance, group) then
+        failed = 4
+    elsif not scaling_matches(s, airfoil.features[0..<7515], 1503, 5, 0,
+                              airfoil_standard[0..<25], airfoil_rows, tolerance, group) then
+        failed = 5
+    elsif not scaling_matches(s, airfoil.features[0..<7515], 1503, 5, 3,
+                              airfoil_robust[0..<25], airfoil_rows, tolerance, group) then
+        failed = 6
+    end if
+end scalings
+
+--  The scalings' edges at one width, on three samples of a constant
+--  feature and a feature holding a NaN: the first check that failed,
+--  from 1, or 0.
+scaling_edges: (item: type is math.floating, s: storage(item)) -> (failed: u8) =
+    failed = 0
+    for i in usize(0)..<3 do
+        s.work[2 * i] = item(5)
+        s.work[2 * i + 1] = item(i)
+    end for
+    s.work[3] = math.nan(item: item)
+    data := dense.rows_over(s.work[0..<6], 3, 2)
+    for kind in usize(0)..<4 do
+        fit(s, data, kind)
+        --  Max-abs keeps the constant 5 and scales it to 1; the others
+        --  center it at 5 and scale it by 1.
+        center := if kind == 2 then item(0) else item(5) end if
+        scale := if kind == 2 then item(5) else item(1) end if
+        if not (s.centers[0] == center and s.scales[0] == scale
+                and math.is_nan(s.scales[1])
+                and (kind == 2 or math.is_nan(s.centers[1]))) then
+            failed = u8(kind) + 1
+            return
+        end if
+    end for
+    --  A constant feature scales to zeros and back.
+    learn.apply_scaling(data, s.centers[0..<2], s.scales[0..<2])
+    if not (s.work[0] == item(0) and s.work[4] == item(0)) then
+        failed = 5
+        return
+    end if
+    learn.undo_scaling(data, s.centers[0..<2], s.scales[0..<2])
+    if not (s.work[0] == item(5) and s.work[4] == item(5)) then
+        failed = 6
+    end if
+end scaling_edges
+
+--  Whether `fold_of`'s first `lenof want` entries are `want`.
+folds_equal: (want: []u8) -> (yes: bool) =
+    yes = true
+    for i in 0..<lenof want do
+        yes = yes and fold_of[i] == usize(want[i])
+    end for
+end folds_equal
+
+--  The folds and splits: the first check that failed, from 1, or 0.
+splits: () -> (failed: u8) =
+    failed = 0
+    learn.k_fold(fold_of[0..<150], 5)
+    if not folds_equal(k_fold_iris_5[0..<150]) then
+        failed = 1
+        return
+    end if
+    learn.k_fold(fold_of[0..<178], 5)
+    if not folds_equal(k_fold_wine_5[0..<178]) then
+        failed = 2
+        return
+    end if
+    learn.k_fold(fold_of[0..<101], 7)
+    if not folds_equal(k_fold_zoo_7[0..<101]) then
+        failed = 3
+        return
+    end if
+    learn.stratified_k_fold(iris.labels[0..<150], iris.classes, 5, fold_of[0..<150],
+                            indices[0..<learn.stratified_k_fold_scratch(iris.classes)])
+    if not folds_equal(stratified_iris_5[0..<150]) then
+        failed = 4
+        return
+    end if
+    learn.stratified_k_fold(wine.labels[0..<178], wine.classes, 5, fold_of[0..<178],
+                            indices[0..<learn.stratified_k_fold_scratch(wine.classes)])
+    if not folds_equal(stratified_wine_5[0..<178]) then
+        failed = 5
+        return
+    end if
+    learn.stratified_k_fold(wine.labels[0..<178], wine.classes, 3, fold_of[0..<178],
+                            indices[0..<learn.stratified_k_fold_scratch(wine.classes)])
+    if not folds_equal(stratified_wine_3[0..<178]) then
+        failed = 6
+        return
+    end if
+    learn.stratified_k_fold(zoo.labels[0..<101], zoo.classes, 5, fold_of[0..<101],
+                            indices[0..<learn.stratified_k_fold_scratch(zoo.classes)])
+    if not folds_equal(stratified_zoo_5[0..<101]) then
+        failed = 7
+        return
+    end if
+    learn.stratified_k_fold(zoo.labels[0..<101], zoo.classes, 3, fold_of[0..<101],
+                            indices[0..<learn.stratified_k_fold_scratch(zoo.classes)])
+    if not folds_equal(stratified_zoo_3[0..<101]) then
+        failed = 8
+        return
+    end if
+    if not (learn.test_count(150, 0.25) == usize(test_counts[0])
+            and learn.test_count(178, 0.3) == usize(test_counts[1])
+            and learn.test_count(101, 0.2) == usize(test_counts[2])) then
+        failed = 9
+        return
+    end if
+    --  A split's order is a permutation, the same from the same seed and
+    --  another from another.
+    mut source := random.new(20261130)
+    count := learn.train_test_split(order[0..<178], 0.3, source)
+    mut repeat := random.new(20261130)
+    learn.permutation(again[0..<178], repeat)
+    mut moved: usize = 0
+    for i in usize(0)..<178 do
+        fold_of[i] = 0
+        if order[i] <> again[i] then
+            failed = 10
+            return
+        end if
+        if order[i] <> i then
+            moved = moved + 1
+        end if
+    end for
+    for i in usize(0)..<178 do
+        fold_of[order[i]] = fold_of[order[i]] + 1
+    end for
+    for i in usize(0)..<178 do
+        if fold_of[i] <> 1 then
+            failed = 11
+            return
+        end if
+    end for
+    learn.permutation(again[0..<178], repeat)
+    mut same := true
+    for i in usize(0)..<178 do
+        same = same and order[i] == again[i]
+    end for
+    if count <> usize(test_counts[1]) or moved < 170 or same then
+        failed = 12
+    end if
+end splits
+
+--  The made iris prediction: label + [i % 7 == 0] + [i % 11 == 0] mod 3.
+make_prediction: () -> none =
+    for i in usize(0)..<150 do
+        mut p := iris.labels[i]
+        if i % 7 == 0 then
+            p = p + 1
+        end if
+        if i % 11 == 0 then
+            p = p + 1
+        end if
+        predicted[i] = p % 3
+    end for
+end make_prediction
+
+--  The scores at one width: the first check that failed, from 1, or 0.
+scores: (item: type is math.floating, s: storage(item), tolerance: f64, group: usize)
+        -> (failed: u8) =
+    failed = 0
+    share := learn.accuracy(predicted[0..<150], iris.labels[0..<150], item: item)
+    if not close(share, iris_accuracy[0], tolerance, group) then
+        failed = 1
+        return
+    end if
+    n := airfoil.samples
+    for i in 0..<n do
+        y := math.from_f64(item: item, x: airfoil.targets[i])
+        s.work[i] = y
+        offset := item(i32(i % 5) - 2) / item(4)
+        s.made[i] = math.from_f64(item: item, x: 0.875) * y + math.from_f64(item: item, x: 15.5)
+                    + offset
+    end for
+    error := learn.mean_squared_error(s.made[0..<n], s.work[0..<n])
+    score := learn.r_squared(s.made[0..<n], s.work[0..<n])
+    if not (close(error, airfoil_scores[0], tolerance, group)
+            and close(score, airfoil_scores[1], tolerance, group)) then
+        failed = 2
+        return
+    end if
+    --  Constant targets: 1 for the perfect prediction, else 0; fewer than
+    --  two samples, or none, NaN.
+    for i in usize(0)..<3 do
+        s.work[i] = item(2)
+        s.made[i] = item(2)
+    end for
+    if learn.r_squared(s.made[0..<3], s.work[0..<3]) <> item(1) then
+        failed = 3
+        return
+    end if
+    s.made[1] = item(3)
+    if learn.r_squared(s.made[0..<3], s.work[0..<3]) <> item(0) then
+        failed = 4
+        return
+    end if
+    if not (math.is_nan(learn.r_squared(s.made[0..<1], s.work[0..<1]))
+            and math.is_nan(learn.mean_squared_error(s.made[0..<0], s.work[0..<0]))
+            and math.is_nan(learn.accuracy(predicted[0..<0], predicted[0..<0], item: item))) then
+        failed = 5
+    end if
+end scores
+
+--  Every check: the number of the first that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    failed = 0
+    wide: storage(f64) = (work: work_wide[0..<7515], scratch: scratch_wide[0..<1503],
+                          centers: centers_wide[0..<13], scales: scales_wide[0..<13],
+                          made: made_wide[0..<1503])
+    narrow: storage(f32) = (work: work_narrow[0..<7515], scratch: scratch_narrow[0..<1503],
+                            centers: centers_narrow[0..<13], scales: scales_narrow[0..<13],
+                            made: made_narrow[0..<1503])
+    mut step := scalings(wide, f64_scaling, 0)
+    if step <> 0 then
+        failed = step
+        return
+    end if
+    step = scalings(narrow, f32_scaling, 1)
+    if step <> 0 then
+        failed = 6 + step
+        return
+    end if
+    step = scaling_edges(wide)
+    if step <> 0 then
+        failed = 12 + step
+        return
+    end if
+    step = scaling_edges(narrow)
+    if step <> 0 then
+        failed = 18 + step
+        return
+    end if
+    step = splits()
+    if step <> 0 then
+        failed = 24 + step
+        return
+    end if
+    make_prediction()
+    learn.confusion(predicted[0..<150], iris.labels[0..<150], 3, counts[0..<9])
+    for i in usize(0)..<9 do
+        if counts[i] <> usize(iris_confusion[i]) then
+            failed = 37
+            return
+        end if
+    end for
+    step = scores(wide, f64_scores, 2)
+    if step <> 0 then
+        failed = 37 + step
+        return
+    end if
+    step = scores(narrow, f32_scores, 3)
+    if step <> 0 then
+        failed = 43 + step
+        return
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
