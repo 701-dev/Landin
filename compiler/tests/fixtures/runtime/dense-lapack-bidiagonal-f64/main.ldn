@@ -8,10 +8,10 @@
 --
 --  This program runs svd.in's first two parameter sets, NB 1 with NRHS
 --  2 and NB 3 with NRHS 0, every case at f64 with dlamch('Precision'),
---  2^-52; runtime/dense-lapack-bidiagonal-panels-f64 runs the third and
---  fifth.  Each has an f32 twin, the same text run with slamch's, 2^-23.
---  They are separate programs because one takes too long under the
---  emulated lanes' time limit.
+--  2^-52; runtime/dense-lapack-bidiagonal-panels-f64-columns and -rows
+--  run the third and fifth.  Each has an f32 twin, the same text run
+--  with slamch's, 2^-23.  They are separate programs because one takes
+--  too long under the emulated lanes' time limit.
 --
 --  For each matrix, dense.reduce_bidiagonal reduces it to B = Qᵀ·A·P,
 --  dense.form_bidiagonal_q and dense.form_bidiagonal_p form Q and Pᵀ,
