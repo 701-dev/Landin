@@ -1,0 +1,215 @@
+--  The program scripts/lapack_timing.py times: core/dense's
+--  factorizations of 1000 by 1000 f64 matrices laid out by columns, each
+--  with the scratch it is fastest with, and for each one line,
+--      NAME nanoseconds T residual R
+--  with the nanoseconds the factorization alone took on the monotonic
+--  clock and the scaled residual of a solve through it,
+--  ‖A·x - b‖₁ / (‖A‖₁·‖x‖₁·n·ε).  timing.c factors the same matrices,
+--  drawn by the same generator, with LAPACK's routines and prints the
+--  same lines.
+import core/dense
+import core/io
+import core/math
+import core/text
+import core/time
+import hosted/blocking
+
+size: usize = 1000
+elements: usize = 1000000
+scratch_room: usize = 1200000
+
+mut original_values: [1000000]f64 = zeroed
+mut factor_values: [1000000]f64 = zeroed
+mut scratch_values: [1200000]f64 = zeroed
+mut b_values: [1000]f64 = zeroed
+mut x_values: [1000]f64 = zeroed
+mut kept_values: [1000]f64 = zeroed
+mut scale_values: [1000]f64 = zeroed
+mut pivots: [1000]usize = zeroed
+mut ldl_pivots: [1000]dense.ldl_pivot = zeroed
+
+--  timing.c's linear congruential sequence: draws uniform in [-1, 1).
+draw: (inout state: u64) -> (value: f64) =
+    state = state *% 6364136223846793005 +% 1442695040888963407
+    value = f64(state >> 11) / 4503599627370496.0 - 1.0
+end draw
+
+--  A general matrix, or a symmetric one, its diagonal raised by `shift`.
+generate: (a: dense.matrix(f64), symmetric: bool, shift: f64) -> none =
+    mut state: u64 = 1988
+    for j in 0..<size do
+        for i in 0..<size do
+            if not symmetric or i >= j then
+                dense.set_element(a, i, j, draw(state))
+            end if
+        end for
+    end for
+    if symmetric then
+        for j in 0..<size do
+            for i in 0..<j do
+                dense.set_element(a, i, j, dense.element(a, j, i))
+            end for
+        end for
+    end if
+    for i in 0..<size do
+        dense.set_element(a, i, i, dense.element(a, i, i) + shift)
+    end for
+end generate
+
+--  ‖A·x - b‖₁ / (‖A‖₁·‖x‖₁·n·ε) for the original A.
+residual: (a: dense.matrix(f64), x: dense.vector(f64), b: dense.vector(f64))
+          -> (ratio: f64) =
+    r := dense.vector_over(kept_values[0..<size])
+    dense.copy(r, b)
+    dense.multiply_vector(r, 1.0, a, x, -1.0)
+    epsilon: f64 = 1.0 / 9007199254740992.0
+    ratio = dense.sum_magnitudes(r)
+            / (dense.matrix_norm_one(a) * dense.sum_magnitudes(x) * f64(size) * epsilon)
+end residual
+
+report: (host: blocking.host, name: []u8, nanoseconds: u64, ratio: f64)
+        -> none ! io.io_failed =
+    mut line_space: [128]u8 = zeroed
+    mut line := text.over(line_space[0..<128])
+    --  Six decimals, as timing.c prints them.
+    micro: u64 = u64(math.round(ratio * 1000000.0))
+    whole: u64 = micro / 1000000
+    part: u64 = micro % 1000000
+    mut digits: [6]u8 = zeroed
+    mut rest := part
+    for k in 0..<usize(6) do
+        digits[5 - k] = u8(rest % 10) + u8('0')
+        rest = rest / 10
+    end for
+    fraction: []u8 = digits[0..<6]
+    text.format(line, "{} nanoseconds {} residual {}.{}\n",
+                [any(addr name), any(addr nanoseconds), any(addr whole),
+                 any(addr fraction)]) else begin
+                     fail io.io_failed
+                 end
+    try io.write(host, io.out(host), text.used(line))
+end report
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    a := dense.columns_over(original_values[0..<elements], size, size)
+    f := dense.columns_over(factor_values[0..<elements], size, size)
+    b := dense.vector_over(b_values[0..<size])
+    x := dense.vector_over(x_values[0..<size])
+    xs := dense.as_column(x)
+    scales := dense.vector_over(scale_values[0..<size])
+    dense.fill(b, 1.0)
+
+    generate(a, false, 0.0)
+    dense.copy_matrix(f, a)
+    mut room := dense.lu_scratch(size, size)
+    if room > scratch_room then
+        return
+    end if
+    mut start := time.now(host)
+    dense.factor_lu(f, pivots[0..<size], scratch_values[0..<room]) else begin
+        code = 2
+        return
+    end
+    mut taken: u64 = u64(time.elapsed(start, time.now(host)))
+    dense.copy(x, b)
+    dense.solve_lu(xs, f, pivots[0..<size])
+    report(host, "lu", taken, residual(a, x, b)) else begin
+        return
+    end
+
+    generate(a, true, f64(size))
+    dense.copy_matrix(f, a)
+    room = dense.cholesky_scratch(size)
+    if room > scratch_room then
+        return
+    end if
+    start = time.now(host)
+    dense.factor_cholesky(f, dense.lower, scratch_values[0..<room]) else begin
+        code = 3
+        return
+    end
+    taken = u64(time.elapsed(start, time.now(host)))
+    dense.copy(x, b)
+    dense.solve_cholesky(xs, f, dense.lower)
+    report(host, "cholesky", taken, residual(a, x, b)) else begin
+        return
+    end
+
+    generate(a, true, 0.0)
+    dense.copy_matrix(f, a)
+    room = dense.ldl_scratch(size)
+    if room > scratch_room then
+        return
+    end if
+    start = time.now(host)
+    dense.factor_ldl(f, dense.lower, ldl_pivots[0..<size], scratch_values[0..<room]) else begin
+        code = 4
+        return
+    end
+    taken = u64(time.elapsed(start, time.now(host)))
+    dense.copy(x, b)
+    dense.solve_ldl(xs, f, dense.lower, ldl_pivots[0..<size])
+    report(host, "ldl", taken, residual(a, x, b)) else begin
+        return
+    end
+
+    generate(a, false, 0.0)
+    dense.copy_matrix(f, a)
+    room = dense.qr_scratch(size, size)
+    if room > scratch_room or dense.multiply_q_scratch(size, 1) > scratch_room then
+        return
+    end if
+    start = time.now(host)
+    dense.factor_qr(f, scales, scratch_values[0..<room])
+    taken = u64(time.elapsed(start, time.now(host)))
+    dense.copy(x, b)
+    dense.multiply_q_transposed(xs, dense.left, f, scales,
+                                scratch_values[0..<dense.multiply_q_scratch(size, 1)])
+    dense.solve_triangular_vector(x, f, dense.upper, dense.stored)
+    report(host, "qr", taken, residual(a, x, b)) else begin
+        return
+    end
+
+    dense.copy_matrix(f, a)
+    room = dense.qr_pivoted_scratch(size, size)
+    if room > scratch_room then
+        return
+    end if
+    start = time.now(host)
+    dense.factor_qr_pivoted(f, scales, pivots[0..<size], scratch_values[0..<room])
+    taken = u64(time.elapsed(start, time.now(host)))
+    dense.copy(x, b)
+    dense.multiply_q_transposed(xs, dense.left, f, scales,
+                                scratch_values[0..<dense.multiply_q_scratch(size, 1)])
+    dense.solve_triangular_vector(x, f, dense.upper, dense.stored)
+    --  Column j of A·P is column pivots[j] of A, so x = P·y puts y's
+    --  element j at pivots[j].
+    for j in 0..<size do
+        kept_values[j] = x_values[j]
+    end for
+    for j in 0..<size do
+        x_values[pivots[j]] = kept_values[j]
+    end for
+    report(host, "qr-pivoted", taken, residual(a, x, b)) else begin
+        return
+    end
+
+    dense.copy_matrix(f, a)
+    room = dense.least_squares_scratch(size, size, 1)
+    if room > scratch_room then
+        return
+    end if
+    dense.copy(x, b)
+    start = time.now(host)
+    dense.solve_least_squares(xs, f, scales, scratch_values[0..<room]) else begin
+        code = 7
+        return
+    end
+    taken = u64(time.elapsed(start, time.now(host)))
+    report(host, "least-squares", taken, residual(a, x, b)) else begin
+        return
+    end
+    code = 0
+end main

@@ -3,7 +3,7 @@
 *The finding of R23.40, placed under `roadmap/inputs/` for R23.50, which
 builds on it. It is not edited once R23.50 is complete.*
 
-2026-11-21, over `origin/main` `d6c0b762f`, on the maintainer's build host (NixOS, AMD EPYC
+2026-11-21, over `origin/main` `7343943c0`, on the maintainer's build host (NixOS, AMD EPYC
 7302) with the pinned GNAT 16.1.0 and GPRbuild 26.0.0 from the flake's
 development shell. The arm64 builds ran in the flake's `aarch64-linux`
 shell under QEMU user emulation, through the host's binfmt registration.

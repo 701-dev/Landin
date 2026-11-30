@@ -3,6 +3,8 @@
 
     python3 scripts/session_hook.py reopened     < SessionStart input
     python3 scripts/session_hook.py background   < PreToolUse input
+    python3 scripts/session_hook.py rooted       < SessionStart or
+                                                   UserPromptSubmit input
 
 A session refresh, an account move at a usage limit, an update or a
 restart of the service that runs the agent, ends the agent's Claude Code
@@ -32,9 +34,20 @@ form, unless it is short or survives the session:
   `scripts/item.py`, whose runs and watches are detached: a lost wait
   loses nothing, since the run goes on and `--wait` attaches again.
 
-Both read the hook's JSON on standard input and say nothing about a call
-they do not concern.  docs/process.md ("Local agent feedback") gives the
-hook commands, and `scripts/agent_hook.py --install` writes them.
+`rooted` makes a session started in the wrong checkout say so before it
+works there.  On a SessionStart of source `startup` or `resume` in an
+item's worktree it names a branch other than the one `item.py start`
+recorded, and hooks main has changed since the branch left it.  On the
+first prompt of a session, the one a brief arrives in, it names a brief
+of an item (`landin-items/ITEM`) whose worktree is not the session's
+checkout: `paseo run --cwd` called from inside a Paseo agent has started
+agents in the caller's checkout.  A session in the clone's main checkout
+or any checkout no item owns, the roadmap manager's, hears nothing.
+
+All of them read the hook's JSON on standard input and say nothing about a
+call they do not concern.  The repository's `.claude/settings.json` gives
+the hook commands, and docs/process.md ("Local agent feedback") says what
+each does.
 """
 import argparse
 import datetime
@@ -116,24 +129,47 @@ def started(record):
         return None
 
 
-def item_runs(root):
-    """Runs `item.py run` keeps for the items whose worktree is ROOT, which
-    a wrapper older than the index did not list."""
+def git_out(root, *arguments):
+    """What git prints for ARGUMENTS in ROOT, or None where it fails."""
     try:
-        common = subprocess.run(["git", "-C", str(root), "rev-parse",
-                                 "--path-format=absolute", "--git-common-dir"],
-                                text=True, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, timeout=10)
+        done = subprocess.run(["git", "-C", str(root), *arguments], text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=10)
     except (OSError, subprocess.TimeoutExpired):
-        return []
-    if common.returncode != 0:
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def item_states(root, finished=False):
+    """The state of every item of ROOT's clone `item.py` keeps, finished
+    ones only where FINISHED says."""
+    common = git_out(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not common:
         return []
     found = []
-    for state in Path(common.stdout.strip()).glob("landin-items/*/state.json"):
+    for state in sorted(Path(common).glob("landin-items/*/state.json")):
         try:
             value = json.loads(state.read_text())
         except (OSError, ValueError):
             continue
+        if isinstance(value, dict) and (finished or value.get("phase") != "finished"):
+            value.setdefault("item", state.parent.name)
+            found.append(value)
+    return found
+
+
+def same(path, other):
+    try:
+        return Path(path).resolve() == Path(other).resolve()
+    except OSError:
+        return False
+
+
+def item_runs(root):
+    """Runs `item.py run` keeps for the items whose worktree is ROOT, which
+    a wrapper older than the index did not list."""
+    found = []
+    for value in item_states(root, finished=True):
         if not within(value.get("worktree", "/nonexistent"), root):
             continue
         for entry in value.get("runs", []):
@@ -208,6 +244,103 @@ def reopened(given, out=sys.stdout):
         lines.append("No detached run_logged.py run of this session or of %s is"
                      " listed in %s." % (root, run_logged.runs_directory()))
     out.write("\n".join(lines) + "\n")
+    return 0
+
+
+#  What the session's hooks run from a checkout: a branch that left main
+#  before main changed one of them runs the older hooks.
+HOOK_FILES = (".claude/settings.json", "scripts/session_hook.py",
+              "scripts/agent_env.sh")
+#  An item's state directory, as a brief names it.
+BRIEF_NAME = re.compile(r"landin-items/([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)")
+
+
+def first_prompt(given):
+    """Whether no user turn is in the transcript yet: Claude Code 2.1.331
+    writes the transcript after a session's first UserPromptSubmit hook."""
+    try:
+        with open(given.get("transcript_path") or "/nonexistent",
+                  encoding="utf-8", errors="replace") as transcript:
+            return not any('"type":"user"' in line for line in transcript)
+    except OSError:
+        return True
+
+
+def wrong_branch(root, state):
+    branch = git_out(root, "symbolic-ref", "--short", "-q", "HEAD") or "a detached HEAD"
+    if branch == state.get("branch"):
+        return None
+    return ("this worktree, %s, is item %s's, which `item.py start` put on"
+            " branch %s, and it has %s checked out: `git -C %s switch %s`, then"
+            " `python3 scripts/item.py resume %s`" % (
+                root, state["item"], state.get("branch"), branch, root,
+                state.get("branch"), state["item"]))
+
+
+def older_hooks(root):
+    """Whether main changed the hooks' files since ROOT's branch left it,
+    and the branch did not change them itself."""
+    for main in ("origin/main", "main"):
+        if git_out(root, "rev-parse", "-q", "--verify", main + "^{commit}"):
+            break
+    else:
+        return None
+    if git_out(root, "merge-base", "--is-ancestor", main, "HEAD") is not None:
+        return None
+    base = git_out(root, "merge-base", main, "HEAD")
+    if not base:
+        return None
+    theirs = git_out(root, "diff", "--name-only", base, main, "--", *HOOK_FILES)
+    ours = git_out(root, "diff", "--name-only", base, "HEAD", "--", *HOOK_FILES)
+    if not theirs or ours != "":
+        return None
+    return ("%s changed this session's hooks (%s) after this branch left it,"
+            " so the session runs the older ones: `git -C %s merge %s`, then"
+            " start a fresh session" % (main, ", ".join(theirs.split()), root, main))
+
+
+def misrooted(root, state):
+    worktree = state.get("worktree", "")
+    where = "the clone's main checkout" if git_out(
+        root, "rev-parse", "--path-format=absolute", "--git-dir") == git_out(
+        root, "rev-parse", "--path-format=absolute", "--git-common-dir") \
+        else "a checkout that is not the item's"
+    return ("this session runs in %s, %s, but its first prompt is item %s's"
+            " brief, whose worktree is %s on branch %s. Work only there: start"
+            " the agent again with that directory (`paseo run --cwd` given from"
+            " inside a Paseo agent takes the caller's directory unless"
+            " PASEO_AGENT_CWD and PASEO_WORKSPACE_ID are unset first:"
+            " `env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run --cwd %s"
+            " ...`), or run every command as `cd %s && ...` and give every file"
+            " by its path there; then `python3 scripts/item.py resume %s`" % (
+                where, root, state["item"], worktree, state.get("branch"),
+                worktree, worktree, state["item"]))
+
+
+def rooted(given, out=sys.stdout):
+    event = given.get("hook_event_name")
+    cwd = given.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+    root = checkout(cwd)
+    found = []
+    if event == "SessionStart" and given.get("source") in ("startup", "resume"):
+        for state in item_states(root):
+            if same(state.get("worktree", "/nonexistent"), root):
+                found += [said for said in (wrong_branch(root, state),
+                                            older_hooks(root)) if said]
+                break
+    elif event == "UserPromptSubmit" and first_prompt(given):
+        names = set(BRIEF_NAME.findall(str(given.get("prompt", ""))))
+        if len(names) == 1:
+            name = names.pop()
+            for state in item_states(root):
+                if state["item"] == name and state.get("worktree") and \
+                        not same(state["worktree"], root):
+                    found.append(misrooted(root, state))
+    if not found:
+        return 0
+    text = "\n".join("landin: " + said for said in found)
+    out.write(json.dumps({"systemMessage": text, "hookSpecificOutput": {
+        "hookEventName": event, "additionalContext": text}}) + "\n")
     return 0
 
 
@@ -294,7 +427,7 @@ def background(given, out=sys.stdout):
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("hook", choices=("reopened", "background"))
+    parser.add_argument("hook", choices=("reopened", "background", "rooted"))
     args = parser.parse_args(argv)
     try:
         given = json.loads(sys.stdin.read() or "{}")
@@ -303,7 +436,8 @@ def main(argv=None):
         return 0
     if not isinstance(given, dict):
         return 0
-    return (reopened if args.hook == "reopened" else background)(given)
+    return {"reopened": reopened, "background": background,
+            "rooted": rooted}[args.hook](given)
 
 
 if __name__ == "__main__":

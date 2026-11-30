@@ -231,13 +231,13 @@
    "instructions": 3481017
   },
   "rv64gc/speed-all/k-nucleotide": {
-   "instructions": 264869200
+   "instructions": 264859600
   },
   "rv64gc/speed-all/mandelbrot": {
-   "instructions": 63077385
+   "instructions": 45620853
   },
   "rv64gc/speed-all/n-body": {
-   "instructions": 3237960
+   "instructions": 3236808
   },
   "rv64gc/speed-all/pidigits": {
    "instructions": 3218558
@@ -249,7 +249,7 @@
    "instructions": 1203650
   },
   "rv64gc/speed-all/spectral-norm": {
-   "instructions": 22002866
+   "instructions": 22002386
   },
   "rv64gc/speed-all/thread": {
    "instructions": 3489161
@@ -267,13 +267,13 @@
    "instructions": 3481017
   },
   "rv64gc/speed-auto/k-nucleotide": {
-   "instructions": 264869200
+   "instructions": 264859600
   },
   "rv64gc/speed-auto/mandelbrot": {
-   "instructions": 63077385
+   "instructions": 45620853
   },
   "rv64gc/speed-auto/n-body": {
-   "instructions": 3237960
+   "instructions": 3236808
   },
   "rv64gc/speed-auto/pidigits": {
    "instructions": 3218558
@@ -285,7 +285,7 @@
    "instructions": 1203650
   },
   "rv64gc/speed-auto/spectral-norm": {
-   "instructions": 22002866
+   "instructions": 22002386
   },
   "rv64gc/speed-auto/thread": {
    "instructions": 3489161
@@ -303,13 +303,13 @@
    "instructions": 3480913
   },
   "rv64gc/speed-off/k-nucleotide": {
-   "instructions": 273049053
+   "instructions": 273039453
   },
   "rv64gc/speed-off/mandelbrot": {
-   "instructions": 63078093
+   "instructions": 45621561
   },
   "rv64gc/speed-off/n-body": {
-   "instructions": 3567363
+   "instructions": 3566211
   },
   "rv64gc/speed-off/pidigits": {
    "instructions": 3208896
@@ -321,7 +321,7 @@
    "instructions": 1204359
   },
   "rv64gc/speed-off/spectral-norm": {
-   "instructions": 22002944
+   "instructions": 22002464
   },
   "rv64gc/speed-off/thread": {
    "instructions": 3489065
@@ -555,13 +555,13 @@
    "instructions": 3481017
   },
   "rv64gc_xtheadba/speed-all/k-nucleotide": {
-   "instructions": 264868643
+   "instructions": 264859043
   },
   "rv64gc_xtheadba/speed-all/mandelbrot": {
-   "instructions": 63077379
+   "instructions": 45620847
   },
   "rv64gc_xtheadba/speed-all/n-body": {
-   "instructions": 3237950
+   "instructions": 3236798
   },
   "rv64gc_xtheadba/speed-all/pidigits": {
    "instructions": 3218374
@@ -573,7 +573,7 @@
    "instructions": 1203650
   },
   "rv64gc_xtheadba/speed-all/spectral-norm": {
-   "instructions": 22002846
+   "instructions": 22002366
   },
   "rv64gc_xtheadba/speed-all/thread": {
    "instructions": 3489161
@@ -591,13 +591,13 @@
    "instructions": 3481017
   },
   "rv64gc_xtheadba/speed-auto/k-nucleotide": {
-   "instructions": 264868643
+   "instructions": 264859043
   },
   "rv64gc_xtheadba/speed-auto/mandelbrot": {
-   "instructions": 63077379
+   "instructions": 45620847
   },
   "rv64gc_xtheadba/speed-auto/n-body": {
-   "instructions": 3237950
+   "instructions": 3236798
   },
   "rv64gc_xtheadba/speed-auto/pidigits": {
    "instructions": 3218374
@@ -609,7 +609,7 @@
    "instructions": 1203650
   },
   "rv64gc_xtheadba/speed-auto/spectral-norm": {
-   "instructions": 22002846
+   "instructions": 22002366
   },
   "rv64gc_xtheadba/speed-auto/thread": {
    "instructions": 3489161
@@ -627,13 +627,13 @@
    "instructions": 3480913
   },
   "rv64gc_xtheadba/speed-off/k-nucleotide": {
-   "instructions": 273048496
+   "instructions": 273038896
   },
   "rv64gc_xtheadba/speed-off/mandelbrot": {
-   "instructions": 63078087
+   "instructions": 45621555
   },
   "rv64gc_xtheadba/speed-off/n-body": {
-   "instructions": 3567353
+   "instructions": 3566201
   },
   "rv64gc_xtheadba/speed-off/pidigits": {
    "instructions": 3208712
@@ -645,7 +645,7 @@
    "instructions": 1204359
   },
   "rv64gc_xtheadba/speed-off/spectral-norm": {
-   "instructions": 22002924
+   "instructions": 22002444
   },
   "rv64gc_xtheadba/speed-off/thread": {
    "instructions": 3489065
@@ -879,13 +879,13 @@
    "instructions": 3481301
   },
   "rv64gc_zba/speed-all/k-nucleotide": {
-   "instructions": 264868915
+   "instructions": 264859315
   },
   "rv64gc_zba/speed-all/mandelbrot": {
-   "instructions": 63077651
+   "instructions": 45621119
   },
   "rv64gc_zba/speed-all/n-body": {
-   "instructions": 3238222
+   "instructions": 3237070
   },
   "rv64gc_zba/speed-all/pidigits": {
    "instructions": 3218646
@@ -897,7 +897,7 @@
    "instructions": 1203922
   },
   "rv64gc_zba/speed-all/spectral-norm": {
-   "instructions": 22003118
+   "instructions": 22002638
   },
   "rv64gc_zba/speed-all/thread": {
    "instructions": 3489445
@@ -915,13 +915,13 @@
    "instructions": 3481301
   },
   "rv64gc_zba/speed-auto/k-nucleotide": {
-   "instructions": 264868915
+   "instructions": 264859315
   },
   "rv64gc_zba/speed-auto/mandelbrot": {
-   "instructions": 63077651
+   "instructions": 45621119
   },
   "rv64gc_zba/speed-auto/n-body": {
-   "instructions": 3238222
+   "instructions": 3237070
   },
   "rv64gc_zba/speed-auto/pidigits": {
    "instructions": 3218646
@@ -933,7 +933,7 @@
    "instructions": 1203922
   },
   "rv64gc_zba/speed-auto/spectral-norm": {
-   "instructions": 22003118
+   "instructions": 22002638
   },
   "rv64gc_zba/speed-auto/thread": {
    "instructions": 3489445
@@ -951,13 +951,13 @@
    "instructions": 3481197
   },
   "rv64gc_zba/speed-off/k-nucleotide": {
-   "instructions": 273048768
+   "instructions": 273039168
   },
   "rv64gc_zba/speed-off/mandelbrot": {
-   "instructions": 63078359
+   "instructions": 45621827
   },
   "rv64gc_zba/speed-off/n-body": {
-   "instructions": 3567625
+   "instructions": 3566473
   },
   "rv64gc_zba/speed-off/pidigits": {
    "instructions": 3208984
@@ -969,7 +969,7 @@
    "instructions": 1204631
   },
   "rv64gc_zba/speed-off/spectral-norm": {
-   "instructions": 22003196
+   "instructions": 22002716
   },
   "rv64gc_zba/speed-off/thread": {
    "instructions": 3489349
@@ -1203,13 +1203,13 @@
    "instructions": 3481301
   },
   "rv64gc_zba_xtheadba/speed-all/k-nucleotide": {
-   "instructions": 264868915
+   "instructions": 264859315
   },
   "rv64gc_zba_xtheadba/speed-all/mandelbrot": {
-   "instructions": 63077651
+   "instructions": 45621119
   },
   "rv64gc_zba_xtheadba/speed-all/n-body": {
-   "instructions": 3238222
+   "instructions": 3237070
   },
   "rv64gc_zba_xtheadba/speed-all/pidigits": {
    "instructions": 3218646
@@ -1221,7 +1221,7 @@
    "instructions": 1203922
   },
   "rv64gc_zba_xtheadba/speed-all/spectral-norm": {
-   "instructions": 22003118
+   "instructions": 22002638
   },
   "rv64gc_zba_xtheadba/speed-all/thread": {
    "instructions": 3489445
@@ -1239,13 +1239,13 @@
    "instructions": 3481301
   },
   "rv64gc_zba_xtheadba/speed-auto/k-nucleotide": {
-   "instructions": 264868915
+   "instructions": 264859315
   },
   "rv64gc_zba_xtheadba/speed-auto/mandelbrot": {
-   "instructions": 63077651
+   "instructions": 45621119
   },
   "rv64gc_zba_xtheadba/speed-auto/n-body": {
-   "instructions": 3238222
+   "instructions": 3237070
   },
   "rv64gc_zba_xtheadba/speed-auto/pidigits": {
    "instructions": 3218646
@@ -1257,7 +1257,7 @@
    "instructions": 1203922
   },
   "rv64gc_zba_xtheadba/speed-auto/spectral-norm": {
-   "instructions": 22003118
+   "instructions": 22002638
   },
   "rv64gc_zba_xtheadba/speed-auto/thread": {
    "instructions": 3489445
@@ -1275,13 +1275,13 @@
    "instructions": 3481197
   },
   "rv64gc_zba_xtheadba/speed-off/k-nucleotide": {
-   "instructions": 273048768
+   "instructions": 273039168
   },
   "rv64gc_zba_xtheadba/speed-off/mandelbrot": {
-   "instructions": 63078359
+   "instructions": 45621827
   },
   "rv64gc_zba_xtheadba/speed-off/n-body": {
-   "instructions": 3567625
+   "instructions": 3566473
   },
   "rv64gc_zba_xtheadba/speed-off/pidigits": {
    "instructions": 3208984
@@ -1293,7 +1293,7 @@
    "instructions": 1204631
   },
   "rv64gc_zba_xtheadba/speed-off/spectral-norm": {
-   "instructions": 22003196
+   "instructions": 22002716
   },
   "rv64gc_zba_xtheadba/speed-off/thread": {
    "instructions": 3489349

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/geometry's angles at f32: axis and angle round trips through the quaternion, the matrix fixing its axis and agreeing with Rodrigues' formula, plane rotations adding, slerp exact at its ends and constant in rate far apart and close, and the perspective projection taking the view's corners to clip space's, a far plane at infinity included, each within its bound in units of epsilon
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

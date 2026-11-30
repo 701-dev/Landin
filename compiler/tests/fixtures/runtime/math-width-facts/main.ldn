@@ -1,0 +1,74 @@
+--  Each width's facts, read generically through the type parameter, are
+--  the format's own: the next value up from the largest is an infinity,
+--  half the least subnormal rounds to zero, 1 + epsilon is the next value
+--  after 1, and the exponents and precision agree with them.
+import core/math
+
+--  Whether the facts of `item` hold, computed only from the facts and
+--  arithmetic, so one routine checks both widths.
+facts_hold: (item: type is math.floating) -> (yes: bool) =
+    one: item = item(1)
+    two: item = item(2)
+    big := math.largest(item: item)
+    tiny := math.least_subnormal(item: item)
+    normal := math.least_normal(item: item)
+    epsilon := math.epsilon(item: item)
+    yes = math.is_infinite(math.next_after(big, big * two))
+          and math.is_finite(big)
+          and tiny / two == item(0)
+          and math.next_after(item(0), one) == tiny
+          and math.is_normal(normal)
+          and not math.is_normal(math.next_after(normal, item(0)))
+          and math.next_after(one, two) == one + epsilon
+          and normal == math.scale(one, math.least_exponent(item: item))
+          and epsilon == math.scale(one, 1 - math.precision(item: item))
+          and math.scale(one, math.greatest_exponent(item: item)) <= big
+          and math.is_infinite(math.scale(one, math.greatest_exponent(item: item) + 1))
+          and math.infinity(item: item) == big * two
+          and not math.is_negative(math.infinity(item: item))
+          and math.is_nan(math.nan(item: item))
+          and not math.is_negative(math.nan(item: item))
+          and math.nan(item: item) <> math.nan(item: item)
+          and not (math.nan(item: item) < one) and not (math.nan(item: item) >= one)
+end facts_hold
+
+--  The bits of a float, read through its address, so that the NaN's
+--  payload is seen as `nan` gives it.
+nan_bits_64: (x: f64) -> (bits: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    bits = view.val
+end nan_bits_64
+
+nan_bits_32: (x: f32) -> (bits: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    bits = view.val
+end nan_bits_32
+
+public main: () -> (code: i32) =
+    code = 42
+    if not facts_hold(item: f32) then
+        code = 1
+    elsif not facts_hold(item: f64) then
+        code = 2
+    elsif math.precision(item: f32) <> 24 or math.precision(item: f64) <> 53 then
+        code = 3
+    elsif math.from_f64(item: f32, x: math.pi) <> 0x1.921fb6p1 then
+        code = 4
+    elsif math.from_f64(item: f32, x: 0x1.fffffefffffffp127) <> 0x1.fffffep127 then
+        code = 5
+    elsif math.from_f64(item: f32, x: 0x1.ffffffp127) <> f32.infinity then
+        code = 6
+    elsif math.from_f64(item: f32, x: -1.0e300) <> -f32.infinity then
+        code = 7
+    elsif math.from_f64(item: f32, x: 0x1.0p-160) <> 0.0 then
+        code = 8
+    elsif math.from_f64(item: f64, x: math.pi) <> math.pi then
+        code = 9
+    elsif math.to_f64(0x1.921fb6p1) <> 0x1.921fb6p1 then
+        code = 10
+    elsif nan_bits_64(math.nan(item: f64)) <> 0x7ff8000000000000 then
+        code = 11
+    elsif nan_bits_32(math.nan(item: f32)) <> 0x7fc00000 then
+        code = 12
+    end if
+end main

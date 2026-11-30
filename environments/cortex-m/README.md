@@ -1638,7 +1638,7 @@ evidence directory's `capacity.json` and `capacity.txt` hold every
 profile's, and the gate's `cortex-m-programs` job keeps them. Its tick is
 `core/atomic`'s `sole_add` in SysTick's handler (D511). The numbers move
 with the compiler, so they are each run's, in that run's `capacity.txt`;
-the ones below are one run's, of revision 8a03d5343's compiler with
+the ones below are one run's, of revision 1ff40a18b's compiler with
 `evidence.py --control capacity --all-profiles`. At none/off the consumer
 used 22,832 bytes of flash and 3,072 of static RAM, of which the fibre
 buffer is 2,992; with the 4,096-byte main-stack reservation, painted to

@@ -418,6 +418,47 @@ class FailureWords(unittest.TestCase):
                             for why in said), said)
 
 
+    HOSTED = ("    phrase = match problem\n"
+              "        mem.out_of_memory: failure.words(mem.out_of_memory)\n"
+              "%s"
+              "        _ (rest): posix.words(rest)\n"
+              "    end match\n")
+
+    def test_hosted_words_with_every_arm_pass(self):
+        self.assertEqual(
+            faults(checker.check_failure_words,
+                   written={"core/mem/mem.ldn": FAILING_MODULE,
+                            checker.FAILURE_WORDS:
+                                self.words("mem.out_of_memory | mem.missing"),
+                            checker.HOSTED_FAILURE_WORDS: self.HOSTED % (
+                                "        mem.missing: "
+                                "failure.words(mem.missing)\n")}), [])
+
+    def test_hosted_words_missing_an_arm_are_reported(self):
+        said = reasons(checker.check_failure_words,
+                       written={"core/mem/mem.ldn": FAILING_MODULE,
+                                checker.FAILURE_WORDS:
+                                    self.words("mem.out_of_memory"
+                                               " | mem.missing"),
+                                checker.HOSTED_FAILURE_WORDS:
+                                    self.HOSTED % ""})
+        self.assertTrue(any("no arm for mem.missing" in why
+                            for why in said), said)
+
+    def test_hosted_words_with_a_stray_arm_are_reported(self):
+        said = reasons(checker.check_failure_words,
+                       written={"core/mem/mem.ldn": FAILING_MODULE,
+                                checker.FAILURE_WORDS:
+                                    self.words("mem.out_of_memory"),
+                                checker.HOSTED_FAILURE_WORDS: self.HOSTED % (
+                                    "        mem.missing: "
+                                    "failure.words(mem.ordered)\n")})
+        self.assertTrue(any("arm for mem.missing" in why
+                            and "does not hold" in why for why in said), said)
+        self.assertTrue(any("not failure.words(mem.missing)" in why
+                            for why in said), said)
+
+
 class CoreModulePlaces(unittest.TestCase):
     """A new core module is told every place it is missing from at once."""
 
@@ -1019,6 +1060,27 @@ class UntrackedNotes(unittest.TestCase):
                 checker.ROOT = saved
         self.assertEqual(found, {"NOTES.md"})
         self.assertIn(".scratch/", checker.UNTRACKED_NOTE)
+
+
+class IgnoredFilesOnALoadedHost(unittest.TestCase):
+    """`git check-ignore` too slow to answer is the host's fault, said so,
+    with a timeout a loaded host keeps; it once refused a push as if the
+    tree were wrong after 30 seconds."""
+
+    def test_a_timeout_names_the_host_and_not_the_tree(self):
+        self.assertGreaterEqual(checker.GIT_IGNORED_SECONDS, 300)
+        seen = {}
+
+        def slow(command, **options):
+            seen.update(options)
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        with mock.patch("subprocess.run", slow):
+            ignored, why = checker.git_ignored(["README.md"])
+        self.assertIsNone(ignored)
+        self.assertEqual(seen["timeout"], checker.GIT_IGNORED_SECONDS)
+        self.assertIn("the host was too slow to answer", why)
+        self.assertIn("says nothing about the tree", why)
+        self.assertIn("run check.py again", why)
 
 
 class GuideCitations(unittest.TestCase):

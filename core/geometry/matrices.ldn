@@ -1,0 +1,261 @@
+--  Matrices of two, three and four rows and columns: the identity, the
+--  transpose, products with matrices and vectors, the determinant and
+--  the inverse.
+import core/math
+
+--- A 2×2 matrix as its two columns: `x_axis` is the image of (1, 0) and
+--- `y_axis` that of (0, 1).
+public matrix2: type (item: type is math.floating) = struct
+    x_axis: vector2(item)
+    y_axis: vector2(item)
+end matrix2
+
+--- A 3×3 matrix as its three columns, the images of the three axes: a
+--- rotation, a scaling or any linear map of space.
+public matrix3: type (item: type is math.floating) = struct
+    x_axis: vector3(item)
+    y_axis: vector3(item)
+    z_axis: vector3(item)
+end matrix3
+
+--- A 4×4 matrix as its four columns: a transform of homogeneous
+--- coordinates, such as `rigid_matrix`, `affine_matrix` and
+--- `perspective` give.
+public matrix4: type (item: type is math.floating) = struct
+    x_axis: vector4(item)
+    y_axis: vector4(item)
+    z_axis: vector4(item)
+    w_axis: vector4(item)
+end matrix4
+
+--- A matrix has no inverse when its determinant is zero: `inverse2`,
+--- `inverse3`, `inverse4` and `invert_affine` fail with this.
+public singular: atom
+
+--- The 2×2 identity matrix at `item`'s width: `identity2(item: f32)`.
+public identity2: (item: type is math.floating) -> (result: matrix2(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    result = (x_axis: (x: one, y: zero), y_axis: (x: zero, y: one))
+end identity2
+
+--- The 3×3 identity matrix at `item`'s width.
+public identity3: (item: type is math.floating) -> (result: matrix3(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    result = (x_axis: (x: one, y: zero, z: zero),
+              y_axis: (x: zero, y: one, z: zero),
+              z_axis: (x: zero, y: zero, z: one))
+end identity3
+
+--- The 4×4 identity matrix at `item`'s width.
+public identity4: (item: type is math.floating) -> (result: matrix4(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    result = (x_axis: (x: one, y: zero, z: zero, w: zero),
+              y_axis: (x: zero, y: one, z: zero, w: zero),
+              z_axis: (x: zero, y: zero, z: one, w: zero),
+              w_axis: (x: zero, y: zero, z: zero, w: one))
+end identity4
+
+--- The transpose, rows made columns.  Exact.
+public transpose2: (item: type is math.floating, m: matrix2(item))
+                   -> (result: matrix2(item)) =
+    result = (x_axis: (x: m.x_axis.x, y: m.y_axis.x),
+              y_axis: (x: m.x_axis.y, y: m.y_axis.y))
+end transpose2
+
+--- The transpose, rows made columns.  Exact.
+public transpose3: (item: type is math.floating, m: matrix3(item))
+                   -> (result: matrix3(item)) =
+    result = (x_axis: (x: m.x_axis.x, y: m.y_axis.x, z: m.z_axis.x),
+              y_axis: (x: m.x_axis.y, y: m.y_axis.y, z: m.z_axis.y),
+              z_axis: (x: m.x_axis.z, y: m.y_axis.z, z: m.z_axis.z))
+end transpose3
+
+--- The transpose, rows made columns.  Exact.
+public transpose4: (item: type is math.floating, m: matrix4(item))
+                   -> (result: matrix4(item)) =
+    result = (x_axis: (x: m.x_axis.x, y: m.y_axis.x, z: m.z_axis.x, w: m.w_axis.x),
+              y_axis: (x: m.x_axis.y, y: m.y_axis.y, z: m.z_axis.y, w: m.w_axis.y),
+              z_axis: (x: m.x_axis.z, y: m.y_axis.z, z: m.z_axis.z, w: m.w_axis.z),
+              w_axis: (x: m.x_axis.w, y: m.y_axis.w, z: m.z_axis.w, w: m.w_axis.w))
+end transpose4
+
+--- `m · v`, each element a dot product of a row with `v`, within
+--- 1.5ε·|row|·|v| of the exact one.
+public multiply_vector2: (item: type is math.floating, m: matrix2(item), v: vector2(item))
+                         -> (result: vector2(item)) =
+    result = (x: m.x_axis.x * v.x + m.y_axis.x * v.y,
+              y: m.x_axis.y * v.x + m.y_axis.y * v.y)
+end multiply_vector2
+
+--- `m · v`, each element a dot product of a row with `v`, within
+--- 2ε·|row|·|v| of the exact one.
+public multiply_vector3: (item: type is math.floating, m: matrix3(item), v: vector3(item))
+                         -> (result: vector3(item)) =
+    result = (x: m.x_axis.x * v.x + m.y_axis.x * v.y + m.z_axis.x * v.z,
+              y: m.x_axis.y * v.x + m.y_axis.y * v.y + m.z_axis.y * v.z,
+              z: m.x_axis.z * v.x + m.y_axis.z * v.y + m.z_axis.z * v.z)
+end multiply_vector3
+
+--- `m · v`, each element a dot product of a row with `v`, within
+--- 2.5ε·|row|·|v| of the exact one.
+public multiply_vector4: (item: type is math.floating, m: matrix4(item), v: vector4(item))
+                         -> (result: vector4(item)) =
+    result = (x: m.x_axis.x * v.x + m.y_axis.x * v.y + m.z_axis.x * v.z + m.w_axis.x * v.w,
+              y: m.x_axis.y * v.x + m.y_axis.y * v.y + m.z_axis.y * v.z + m.w_axis.y * v.w,
+              z: m.x_axis.z * v.x + m.y_axis.z * v.y + m.z_axis.z * v.z + m.w_axis.z * v.w,
+              w: m.x_axis.w * v.x + m.y_axis.w * v.y + m.z_axis.w * v.z + m.w_axis.w * v.w)
+end multiply_vector4
+
+--- The product `a · b`, which applies `b` first and then `a`: each
+--- column is `a` times `b`'s column, as `multiply_vector2` gives it.
+public multiply_matrices2: (item: type is math.floating, a: matrix2(item), b: matrix2(item))
+                           -> (result: matrix2(item)) =
+    result = (x_axis: multiply_vector2(a, b.x_axis),
+              y_axis: multiply_vector2(a, b.y_axis))
+end multiply_matrices2
+
+--- The product `a · b`, which applies `b` first and then `a`: each
+--- column is `a` times `b`'s column, as `multiply_vector3` gives it.
+public multiply_matrices3: (item: type is math.floating, a: matrix3(item), b: matrix3(item))
+                           -> (result: matrix3(item)) =
+    result = (x_axis: multiply_vector3(a, b.x_axis),
+              y_axis: multiply_vector3(a, b.y_axis),
+              z_axis: multiply_vector3(a, b.z_axis))
+end multiply_matrices3
+
+--- The product `a · b`, which applies `b` first and then `a`: each
+--- column is `a` times `b`'s column, as `multiply_vector4` gives it.
+public multiply_matrices4: (item: type is math.floating, a: matrix4(item), b: matrix4(item))
+                           -> (result: matrix4(item)) =
+    result = (x_axis: multiply_vector4(a, b.x_axis),
+              y_axis: multiply_vector4(a, b.y_axis),
+              z_axis: multiply_vector4(a, b.z_axis),
+              w_axis: multiply_vector4(a, b.w_axis))
+end multiply_matrices4
+
+--- The determinant, within 1.5ε·(|a₁₁a₂₂| + |a₁₂a₂₁|) of the exact one.
+public determinant2: (item: type is math.floating, m: matrix2(item)) -> (result: item) =
+    result = m.x_axis.x * m.y_axis.y - m.y_axis.x * m.x_axis.y
+end determinant2
+
+--- The determinant, the triple product of the columns,
+--- `x_axis · (y_axis × z_axis)`, within 2ε·|x_axis|·|y_axis|·|z_axis|
+--- of the exact one.
+public determinant3: (item: type is math.floating, m: matrix3(item)) -> (result: item) =
+    result = dot3(m.x_axis, cross(m.y_axis, m.z_axis))
+end determinant3
+
+--- The determinant, by Laplace's expansion in the 2×2 minors of the
+--- first two rows and of the last two, within 2ε times the product of
+--- the rows' lengths of the exact one.
+public determinant4: (item: type is math.floating, m: matrix4(item)) -> (result: item) =
+    (upper: s, lower: c) := minors(m)
+    result = s.x * c.x - s.y * c.y + s.z * c.z + s.w * c.w - s.u * c.u + s.v * c.v
+end determinant4
+
+--  The six 2×2 minors of a 4×4 matrix's first two rows, and of its last
+--  two, columns taken in order: (0, 1), (0, 2), (0, 3), (1, 2), (1, 3)
+--  and (2, 3) as `x`, `y`, `z`, `w`, `u` and `v` of `upper`, and the
+--  last two rows' in the reverse order, so that the determinant pairs
+--  each upper minor with the lower one of the complementary columns.
+six: type (item: type is math.floating) = struct
+    x: item
+    y: item
+    z: item
+    w: item
+    u: item
+    v: item
+end six
+
+minors: (item: type is math.floating, m: matrix4(item))
+        -> (upper: six(item), lower: six(item)) =
+    a := m.x_axis
+    b := m.y_axis
+    c := m.z_axis
+    d := m.w_axis
+    --  Rows 0 and 1 are the `x` and `y` of each column.
+    upper = (x: a.x * b.y - a.y * b.x,
+             y: a.x * c.y - a.y * c.x,
+             z: a.x * d.y - a.y * d.x,
+             w: b.x * c.y - b.y * c.x,
+             u: b.x * d.y - b.y * d.x,
+             v: c.x * d.y - c.y * d.x)
+    --  Rows 2 and 3 are the `z` and `w`: (2, 3), (1, 3), (1, 2), (0, 3),
+    --  (0, 2) and (0, 1) of the columns.
+    lower = (x: c.z * d.w - c.w * d.z,
+             y: b.z * d.w - b.w * d.z,
+             z: b.z * c.w - b.w * c.z,
+             w: a.z * d.w - a.w * d.z,
+             u: a.z * c.w - a.w * c.z,
+             v: a.z * b.w - a.w * b.z)
+end minors
+
+--- The inverse, the adjugate over the determinant, or `singular` when
+--- the determinant is zero.  A matrix near a singular one has an inverse
+--- whose error grows with its condition number: for one whose diagonal
+--- outweighs the rest of its row, `m · inverse2(m)` is the identity
+--- within 2.5ε in each entry.
+public inverse2: (item: type is math.floating, m: matrix2(item))
+                 -> (result: matrix2(item)) ! singular =
+    det := determinant2(m)
+    fail singular when det == item(0)
+    result = (x_axis: (x: m.y_axis.y / det, y: -m.x_axis.y / det),
+              y_axis: (x: -m.y_axis.x / det, y: m.x_axis.x / det))
+end inverse2
+
+--- The inverse, the adjugate over the determinant, or `singular` when
+--- the determinant is zero: its rows are the cross products of pairs of
+--- columns.  `m · inverse3(m)` is the identity within 4ε in each entry
+--- for a matrix whose diagonal outweighs the rest of its row, and its
+--- error grows with the condition number.  A rotation's inverse is its
+--- transpose, which `transpose3` gives exactly.
+public inverse3: (item: type is math.floating, m: matrix3(item))
+                 -> (result: matrix3(item)) ! singular =
+    first := cross(m.y_axis, m.z_axis)
+    second := cross(m.z_axis, m.x_axis)
+    third := cross(m.x_axis, m.y_axis)
+    det := dot3(m.x_axis, first)
+    fail singular when det == item(0)
+    result = (x_axis: (x: first.x / det, y: second.x / det, z: third.x / det),
+              y_axis: (x: first.y / det, y: second.y / det, z: third.y / det),
+              z_axis: (x: first.z / det, y: second.z / det, z: third.z / det))
+end inverse3
+
+--- The inverse, the adjugate over the determinant from the 2×2 minors
+--- `determinant4` uses, or `singular` when the determinant is zero.
+--- `m · inverse4(m)` is the identity within 5ε in each entry for a
+--- matrix whose diagonal outweighs the rest of its row, and its error
+--- grows with the condition number.  `invert_rigid` and `invert_affine`
+--- invert those transforms more cheaply.
+public inverse4: (item: type is math.floating, m: matrix4(item))
+                 -> (result: matrix4(item)) ! singular =
+    (upper: s, lower: c) := minors(m)
+    det := s.x * c.x - s.y * c.y + s.z * c.z + s.w * c.w - s.u * c.u + s.v * c.v
+    fail singular when det == item(0)
+    a := m.x_axis
+    b := m.y_axis
+    p := m.z_axis
+    d := m.w_axis
+    --  The rows of the inverse, each the cofactors of one column of `m`:
+    --  three of its entries against the minors of the other two rows.
+    rows: matrix4(item) = (x_axis: (x: (b.y * c.x - p.y * c.y + d.y * c.z) / det,
+                                    y: (-b.x * c.x + p.x * c.y - d.x * c.z) / det,
+                                    z: (b.w * s.v - p.w * s.u + d.w * s.w) / det,
+                                    w: (-b.z * s.v + p.z * s.u - d.z * s.w) / det),
+                           y_axis: (x: (-a.y * c.x + p.y * c.w - d.y * c.u) / det,
+                                    y: (a.x * c.x - p.x * c.w + d.x * c.u) / det,
+                                    z: (-a.w * s.v + p.w * s.z - d.w * s.y) / det,
+                                    w: (a.z * s.v - p.z * s.z + d.z * s.y) / det),
+                           z_axis: (x: (a.y * c.y - b.y * c.w + d.y * c.v) / det,
+                                    y: (-a.x * c.y + b.x * c.w - d.x * c.v) / det,
+                                    z: (a.w * s.u - b.w * s.z + d.w * s.x) / det,
+                                    w: (-a.z * s.u + b.z * s.z - d.z * s.x) / det),
+                           w_axis: (x: (-a.y * c.z + b.y * c.u - p.y * c.v) / det,
+                                    y: (a.x * c.z - b.x * c.u + p.x * c.v) / det,
+                                    z: (-a.w * s.w + b.w * s.y - p.w * s.x) / det,
+                                    w: (a.z * s.w - b.z * s.y + p.z * s.x) / det))
+    result = transpose4(rows)
+end inverse4

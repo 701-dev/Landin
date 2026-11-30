@@ -5,7 +5,7 @@ exchange and trimmed to what its items cite. Nothing was cut from it but its
 pointers to the measurement files. It is not edited once the item that
 decides it is complete.*
 
-Audit of 2026-11-16 over `origin/main` 29d4f681f, read-only. It covers all
+Audit of 2026-11-16 over `origin/main` acf743491, read-only. It covers all
 206 `[NNNN]` headings of `tour.md` and `spec.md`, the grammar [1740]-[1830]
 and the 841 decisions of `spec.md`'s register. Six of the headings are
 principles or a deferred form, not constructs ([0620], [1680]-[1730]).

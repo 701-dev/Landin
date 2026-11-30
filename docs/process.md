@@ -22,7 +22,7 @@ section that would pass its budget sends its detail to the script's
 | edit/test loop | `./scripts/dev-test.sh` with the affected exact `--suite`, `--case` and `--fixture` selectors in one invocation; `./scripts/dev-test.sh --base=origin/main` prints those the gate's lane table gives for the change, `--run` runs them | checksum-safe feedback; the transcript says `FILTERED` |
 | Mac compiler host | `./scripts/dev-test.sh --host --target=linux-x86-64` | compiler checks only; every selected case passes, and no Linux workload is emitted or run |
 | another Linux architecture from this host | `./scripts/dev-test.sh --target=linux-arm64 --runner=qemu-aarch64` with the affected selectors, inside `nix develop` | a cross lane under QEMU: the emitted code's evidence, not the pinned toolchain's. The development shell has the cross driver under the name `refine` asks for; elsewhere `--toolchain=` names it, as [the lanes](../compiler/tests/README.md#lanes) say |
-| before committing an item complete | affected exact developer cases/suites and script controls, which `item.py push` runs again as the [pre-push checks](#running-an-item) the changed paths select when the batch is pushed; `python3 check.py` after documentation changes; `./highlight/test.sh --integration` when the grammar, `highlight/tree-sitter/`, a positive, runtime or ABI fixture or `core/` changed | focused feedback; the complete matrix runs once in CI |
+| before committing an item complete | affected exact developer cases/suites and script controls, which `item.py push` runs again on the batch's merged tree as the [pre-push checks](#running-an-item) the changed paths select, a fixture's layout (11 s) and the recorded reports (4.5 min, or seconds a fixture) among them; `python3 check.py` after documentation changes; `./highlight/test.sh --integration` when the grammar, `highlight/tree-sitter/`, a positive, runtime or ABI fixture or `core/` changed | focused feedback; the complete matrix runs once in CI |
 | before pushing explanatory-only prose | `python3 check.py` and review the prose against what it describes | every document invariant and the accuracy of the explanation |
 | after touching the harness | `./scripts/parallel-equivalence.sh --suite='fixture execution'` | a wider run reaches the same verdicts, byte for byte |
 | before pushing a Darwin change | focused native Mac checks, with LLDB in an appropriate security audit session when affected | native developer feedback; full host/parity/debugger coverage runs in CI |
@@ -137,7 +137,7 @@ puts the steps in order:
 | after a reopen | `item.py resume [ITEM]` | the worktree, every recorded run as running, finished or lost, the gate runs, the journal's last lines and the next step |
 | along the way | `item.py note ITEM TEXT`, `item.py run ITEM NAME --limit S [--cwd DIR] -- COMMAND` | a dated journal line; a detached `run_logged.py` run kept in the state, in the item's worktree or DIR |
 | batch | `item.py batch form NAME --integrator WHO [--target BRANCH]`, `batch add\|drop NAME MEMBER ...`, `batch route NAME [--run RUN] [JOB ...]`, `batch list [NAME]` | forms, adds to, drops from, routes a failed job of and lists [a batch](#a-batch), whose gate and boards are every member's evidence |
-| push | `item.py push ITEM [--watch] [--boards] [--no-check]` | refuses an item that does not gate alone, which [a batch](#a-batch) takes instead; refuses a stale `citations.txt`, which names the compiler sources' digest and so goes stale over a merge, and says how to regenerate it; refuses a tree the register's age check refuses, or the whole `check.py` when the push changes the roadmap; runs the pre-push checks the paths changed since the last push select, in one `dev-test.sh` invocation where it can (an `.ldn` file: the formatting case; a new fixture source: the corpus's layout case; `compiler/` or the library: the `lowering` suite; a new library module: the debugger workloads' closures; the library: `script_tests.py test_library_docs`; a merge: the whole `check.py`), refusing with the failed command and its log, `--no-check` to push regardless; notes when the measured sizes may move; pushes the head to GitHub, then to [the mirror](#integration-publication-and-ci), whose refusal it reports with the command to retry and does not count as the push failing; records the head's gate runs as `gate` does; `--boards` dispatches its boards beside the gate |
+| push | `item.py push ITEM [--watch] [--boards] [--no-check]` | refuses an item that does not gate alone, which [a batch](#a-batch) takes instead; refuses a stale `citations.txt`, which a merge can stale, saying how to remake it; refuses a tree the register's age check refuses, or the whole `check.py` when the push changes the roadmap; runs the pre-push checks the paths changed since the last push select, in one `dev-test.sh` run where it can (an `.ldn` file: the formatting case; a fixture source: the corpus's layout case; `compiler/` or the library: the `lowering` suite; `compiler/ada/` or the library, not `.md`: the recorded expectations, or `--fixture=` per changed recorded fixture; a new library module: the debugger workloads' closures; the library: `script_tests.py test_library_docs`; a merge: the whole `check.py`), refusing with the failed command, its log and the repair named, `--no-check` to push anyway; notes when the measured sizes may move; pushes the head to GitHub, then to [the mirror](#integration-publication-and-ci), whose refusal is no failed push and is reported with the command to retry; records the head's gate runs as `gate` does; `--boards` dispatches its boards beside the gate |
 | gate | `item.py gate ITEM [--main] [--watch]` | records the pushed head's runs, or main's after promotion, naming each run's branch; follows a branch's run, again when a watch ended at its limit before the run, in two detached runs, `gate_watch.py`, which returns at the first failed job so the fix starts at once, and `gate_watch.py --all`, which names every failure at the end for the push that fixes them; follows main's with `--verdict`, to its aggregate `gate` job, where the token is released; a failed boards run is named a timing failure when only timing jobs failed |
 | boards | `item.py boards ITEM [--watch] [--unmerged] [--rerun-failed] [--again]` | dispatches `scope=boards` on the pushed head, records the run and with `--watch` follows it in a detached run; a queued, running or passed one is followed or named instead (`--again` dispatches anyway); refuses while `main` is not an ancestor of the head, since promotion would refuse that tree (`--unmerged` dispatches anyway, for early board feedback); `--rerun-failed` re-runs only the failed jobs of a boards run that [failed in timing alone](#a-timing-failure-is-not-a-boards-failure) |
 | merging main | `item.py merge-main ITEM [--branch BRANCH] [--no-queue]` | a batch, or an item that gates alone, takes the [promotion token](#the-promotion-queue); an item a batch takes merges without it; either merges `origin/main`, or a window's item its integration branch, or `--branch`'s, without the token; naming any number of the item's reserved blocks the merged branch took; when every commit it brings says `Gate: explanatory` and the merged tree has the candidate's gate key, the merge says it too, so the gate reuses the candidate's pass and its boards still count; otherwise it names the commits and paths that make the tree new; exits 1 on a row the merge aged too far. Conflicts stop it with the token held. `--no-queue` is for a merge mid-work |
@@ -370,18 +370,12 @@ flake's shell exports `LANDIN_ENV_KEY`, the key the helper computes; when
 the toolchain on `PATH` is another checkout's shell, whose flake or pins
 differ, the helper says so on standard error and prints this checkout's
 file, whose tools then come first on `PATH`. Claude Code takes the file
-through a SessionStart hook in its settings, which then
-reaches every Bash command of the session and of its subagents:
-
-```json
-{"hooks": {"SessionStart": [{"matcher": "", "hooks": [{"type": "command",
-  "timeout": 180,
-  "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\"; e=\"$CLAUDE_ENV_FILE\"; [ -x \"$s\" ] && [ -n \"$e\" ] && f=$(\"$s\") && [ -n \"$f\" ] || exit 0; m=\"# landin agent_env\"; for o in \"${e%/*}\"/*-hook-[0-9]*.sh; do [ \"$o\" = \"$e\" ] || ! grep -q -e \"^$m\" -e \"^export LANDIN_ENV_KEY=\" \"$o\" 2>/dev/null || : > \"$o\"; done; : > \"$e\"; n=$(cat \"${e%/*}\"/*-hook-[0-9]*.sh \"$f\" 2>/dev/null | wc -c); if [ \"$n\" -lt 65536 ]; then { echo \"$m $(cksum < \"$f\")\"; cat \"$f\"; } > \"$e\"; else echo \"landin: the pinned environment is not loaded: with it this session's hook scripts would hold $n bytes, past the 64 KiB that leaves a command room in Linux's 128 KiB for one argument; start a fresh session\" >&2; fi; exit 0"}]},
- {"matcher": "resume|fork", "hooks": [{"type": "command", "timeout": 180,
-  "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/session_hook.py\"; [ -f \"$s\" ] && f=$(\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\" 2> /dev/null) && . \"$f\" && command -v python3 > /dev/null || exit 0; exec python3 -I \"$s\" reopened"}]}],
- "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "timeout": 60,
-  "command": "i=$(cat); case $i in *'\"run_in_background\":true'*) ;; *) exit 0 ;; esac; s=\"$CLAUDE_PROJECT_DIR/scripts/session_hook.py\"; [ -f \"$s\" ] && f=$(\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\" 2> /dev/null) && . \"$f\" && command -v python3 > /dev/null || exit 0; printf '%s' \"$i\" | python3 -I \"$s\" background"}]}]}}
-```
+through a SessionStart hook in the repository's own
+`.claude/settings.json`, which then reaches every Bash command of the
+session and of its subagents. Claude Code reads that file from the
+checkout a session starts in, a worktree or the main checkout, and each
+command finds its script through `$CLAUDE_PROJECT_DIR`, so a clone or a
+worktree cut from main is the whole installation, for a Paseo agent too.
 
 Claude Code keeps the file a hook writes, one per hook position in the
 session's directory under `~/.claude/session-env/`, across a resume, which
@@ -395,19 +389,24 @@ that holds a Landin environment, and writes nothing when the session's
 files with it would pass 64 KiB, saying so: an environment is about 23 KB,
 and the rest of the argument is Claude Code's own preamble, under 1 KB, and
 the command. A session's files therefore hold one environment, whatever the
-number of resumes. `scripts/tests/test_agent_env.py` runs the command above
-as written here, and `python3 scripts/agent_hook.py --install` writes it,
-with the two hooks after it, which the paragraphs on a reopened session
-below describe, into `~/.claude/settings.json`, where one copy serves every
-checkout and worktree and does nothing in a project without the scripts
-they name; `--check` names a copy older than this one, which can break
-every command of a session or lack a hook, so run it after these commands
-change.
-The file is the environment of the checkout the session started in; in a
-worktree whose flake or pins differ, `. "$(./scripts/agent_env.sh)"` run
-there adds that worktree's. The hook is
-local to Claude Code and is not installed by cloning the repository. In
-Codex, whose commands may each start a fresh shell, source the helper's
+number of resumes. `scripts/tests/test_agent_env.py` runs the command as
+the file gives it.
+
+Claude Code runs a command once however many settings files name it, but
+a copy that differs from the checkout's runs beside it, and an old one
+appended the environment on every resume. `python3 scripts/agent_hook.py
+--check` names every copy in `~/.claude/settings.json` or a worktree's
+`.claude/settings.local.json`, and a worktree whose checked-in hooks are
+not this checkout's, which takes them by merging main. For the user file
+it gives the one command, `python3 scripts/agent_hook.py --install`, that
+replaces a copy there with a fallback: a SessionStart hook that says
+nothing in a checkout with the hooks or outside Landin, and in a Landin
+checkout cut before them says what the session lacks and how the checkout
+takes them; `--remove` takes every Landin hook out of the file.
+
+The environment the hook loads is the one of the checkout the session
+started in; in a worktree whose flake or pins differ,
+`. "$(./scripts/agent_env.sh)"` run there adds that worktree's. In Codex, whose commands may each start a fresh shell, source the helper's
 cached exports before commands that need the pinned tools:
 
 ```sh
@@ -499,6 +498,25 @@ nor short, with the detached form. Short is a `timeout` of at most ten
 minutes, which the harness enforces, so a reopen costs at most that and a
 build, a focused case or a probe stays in the background as it was.
 
+An item's agent works in the item's worktree, on the branch `item.py
+start` recorded, from a checkout that has main's hooks; a session in the
+clone's main checkout, the roadmap manager's, works on no item. In Claude
+Code the checked-in `rooted` hook says when that does not hold, and says
+nothing otherwise: at a session's start or resume in an item's worktree,
+a branch other than the recorded one (`git switch BRANCH`, then
+`item.py resume ITEM`) or hooks main changed after the branch left it
+(merge main, then a fresh session); at the first prompt, a brief naming
+`landin-items/ITEM` whose worktree is not the session's checkout. That
+last is how `paseo run --cwd` has failed: run from inside a Paseo agent it
+takes the caller's `PASEO_AGENT_CWD` and `PASEO_WORKSPACE_ID` over
+`--cwd`, so `env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run --cwd
+WORKTREE` starts the agent where it was meant to be, as `item.py start`
+says. An agent without the hook checks the same at its start: `pwd` and
+`git branch --show-current` against its brief, and `item.py resume ITEM`.
+Claude Code's WorktreeCreate hook is no place for this: it replaces the
+creation of `claude --worktree`'s worktrees, gets only a name, and never
+sees those `item.py start` cuts from a freshly fetched main.
+
 Independent work beside a running build may edit and commit any tracked
 file the compiler is not built from: a document, a fixture, a library
 module, a script that is not the build's own. The build then ends
@@ -548,7 +566,9 @@ size`, `instructions` and `time` each take one of a small number of slots,
 locks in `~/.local/state/landin/heavy-jobs` that every worktree and clone
 of the host shares. A job that finds them all taken waits, says on standard
 error, or in a logged run's log, which processes hold them, with each one's
-directory and command, and starts when one is freed. A job started inside
+directory and command, and starts when one is freed, waiters in the
+order they began to wait; a command that cannot start, a missing program
+or `#!` interpreter, is refused first. A job started inside
 one that holds a slot, the build `dev-test.sh` makes or the suite a logged
 run starts, runs in that slot. The number is the host's setting, two by
 default: `python3 scripts/host_slots.py --set N` writes it, and `python3
@@ -1086,10 +1106,10 @@ program corpus; it is not a FreeBSD-hosted Ada compiler claim.
 | job | runner | runs |
 |---|---|---|
 | `inputs` | `ubuntu-24.04-arm` | verify a recent full pass for an identical candidate, or a full push pass of main or a branch for a declared explanatory edit; on a push to `main`, a passed board run of the same tree or an explanatory base whose boards the push takes (D1647); on a dispatch, a timed dispatch of the same key on the branch whose timing it takes (D1649); on the schedule, a passed schedule run of the same commit whose boards and timing it takes (D2775) |
-| `documents` | `ubuntu-24.04` | under the image's own Python 3.12, `check.py` over a checkout with the whole history, which the register's age rule reads, about ninety seconds, needing neither the toolchain nor a built compiler |
+| `documents` | `ubuntu-24.04` | under the image's own Python 3.12, `check.py` over a checkout with the whole history, which the register's age rule reads, about ninety seconds, needing neither the toolchain nor a built compiler; then `scripts/commit_identity.py`: every commit and tag is the maintainer's |
 | `scripts` | `ubuntu-24.04` | under the image's own Python 3.12, every `scripts/tests` module at once through `scripts/script_tests.py`, `check.py`'s controls among them in shards, every workflow through the pinned actionlint and its `run:` scripts through the pinned shellcheck, which `scripts/actionlint.py --install` fetches and verifies, and the determinism, quality and debugging controls |
 | `linux-debug-build` | `ubuntu-24.04` | build the debug executables once for the `compiler` shards, `compiler-checks`, `build-modes` and the Linux x86-64 determinism manifest |
-| `compiler` matrix | `ubuntu-24.04` | the debug compiler's complete suite in four `--shard` jobs, `compiler-1` to `compiler-4`, at `LANDIN_TEST_JOBS=8` |
+| `compiler` matrix | `ubuntu-24.04` | the debug compiler's complete suite in four `--shard` jobs, `compiler-1` to `compiler-4`, at `LANDIN_TEST_JOBS=8`, every library body checked among it (D3555) |
 | `compiler-checks` | `ubuntu-24.04` | with the same debug compiler: the default target, a required Emacs-to-`refine lsp` diagnostic smoke, the determinism closures, native report identity, the scripted server sessions through `refine lsp`, and the server under one round of mutated corpus sources |
 | `linux-release-build` | `ubuntu-24.04` | build the release executables over the object tree an earlier run left in the cache, for the `release`, `outside-user-stock`, `build-modes`, Cortex-M, Xtensa, `scaling`, FreeBSD and RV64 jobs |
 | `linux-release-clean` | `ubuntu-24.04` | build the release executables from clean, for `linux-release-compare` alone |
@@ -1097,7 +1117,7 @@ program corpus; it is not a FreeBSD-hosted Ada compiler claim.
 | `linux-release-cache` | `ubuntu-24.04` | on a push, once `linux-release-compare` has passed, save `linux-release-build`'s object tree to the cache for the next run; `gate` does not need it |
 | `release` | `ubuntu-24.04` | with the compared release compiler: the whole test program, the determinism closures, native report identity and the scripted server sessions, the compiler packaged and used outside the checkout, then object quality, the GDB sessions and the DAP session through `refine dap` over the same GDB |
 | `outside-user-stock` | `ubuntu-24.04` | the compared release compiler packaged and used outside the checkout on a stock Ubuntu with only its own GCC, installed by `scripts/apt_install.sh`, whose every attempt is bounded and which falls back from the image's mirrors to the official archive, refusing to run if the pinned driver is reachable: the first program, every `examples.md` program, the distribution's driver and a trap's report; then the user image built from the same archive, `scripts/container_image.py`, and the first program compiled and run inside it as the README says (D1667) |
-| `build-modes` matrix | `ubuntu-24.04` | the debug and the release compiler of one tree emit the positive and runtime corpora, the firmware corpus and the Cortex-M counterparts at the four standard profiles and must agree byte for byte, and a request both refuse must be one the emission manifest's refusal list or the firmware inventory records as refused there, with status 1, over Linux x86-64, Linux arm64, Cortex-M, RV32 and both Xtensa configurations; the requests are dealt to `build-modes-1` to `build-modes-4` by their keys' digests, `emit_manifest.py modes --shard=I/4`, so each job is a quarter of the work whatever target grows (D1365, D1374), within a 45-minute limit a slow runner's quarter keeps a margin to |
+| `build-modes` matrix | `ubuntu-24.04` | the debug and the release compiler of one tree emit the positive and runtime corpora, the firmware corpus and the Cortex-M counterparts at the four standard profiles and must agree byte for byte, and a request both refuse must be one the emission manifest's refusal list or the firmware inventory records as refused there, with status 1, over Linux x86-64, Linux arm64, Cortex-M, RV32 and both Xtensa configurations; the requests are dealt to `build-modes-1` to `build-modes-6` by their keys' digests, `emit_manifest.py modes --shard=I/6`, so each job is a sixth of the work whatever target grows (D1365, D1374, D3635), within a 45-minute limit a slow runner's sixth keeps a margin to |
 | `bindings` | `ubuntu-24.04` | `refine bindings`, with the debug compiler `linux-debug-build` made, against its pinned Clang |
 | `editor-grammar` | `ubuntu-24.04` | the structural grammar's integration pass with the pinned tree-sitter CLI and the flake's Neovim and Emacs, their parser and tree-sitter smokes included, then the Neovim LSP preference smoke under the same Neovim |
 | `flake` matrix | `ubuntu-24.04`, `ubuntu-24.04-arm` | on every run that does not reuse a pass, a full-scope dispatch included (D585), in four jobs: `flake-compiler` runs `nix build .#refine .#refine-bin`, evaluates every flake output of every system, enters the development shell and runs `scripts/nix_route.py` (D1707), `flake-compiler-arm64` builds the same two packages and enters the shell on the arm64 runner for `aarch64-linux` (D2976), `flake-ram-run` builds the native board RAM helper with its Rust controls and `flake-ram-run-rigpi` the Pi's |

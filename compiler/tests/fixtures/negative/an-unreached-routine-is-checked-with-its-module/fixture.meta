@@ -1,0 +1,6 @@
+class: negative
+summary: D3555 a module compiled itself checks every routine's body, so a routine nothing calls whose result is the wrong type is L0301 there, though runtime/an-unreached-routine-is-checked-with-its-module-only accepts a program importing it that does not reach it
+program: tally.ldn
+codes: L0301
+constructs: 1410
+targets: linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64

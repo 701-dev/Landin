@@ -2881,6 +2881,12 @@ def check_register(full_run):
     return sorted(set(out))
 
 
+#  `git check-ignore` answers in under a second; on a host loaded with
+#  builds it once took more than the 30 seconds this was, and the check
+#  refused a push as if the tree were wrong.  A loaded host keeps this.
+GIT_IGNORED_SECONDS = 600
+
+
 def git_ignored(paths):
     """(the paths among `paths` Git ignores, or None and why it cannot say).
 
@@ -2895,8 +2901,15 @@ def git_ignored(paths):
         ignored = subprocess.run(
             ["git", "check-ignore", "-z", "--stdin"], cwd=ROOT,
             input=b"".join(os.fsencode(p) + b"\0" for p in paths),
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
-    except (OSError, subprocess.TimeoutExpired) as error:
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=GIT_IGNORED_SECONDS)
+    except subprocess.TimeoutExpired:
+        return None, (
+            "`git check-ignore` gave no answer in %d seconds: the host was"
+            " too slow to answer, which says nothing about the tree; run"
+            " check.py again once the host is less loaded"
+            % GIT_IGNORED_SECONDS)
+    except OSError as error:
         return None, str(error)
     if ignored.returncode not in (0, 1):
         return None, os.fsdecode(ignored.stderr).strip()
@@ -11093,8 +11106,10 @@ PROCESS_SECTION_BUDGETS = {
     #  the tools took over the host's memory rules: the selection
     #  by the gate's table, the heavy-job slots and the detached scopes;
     #  and again when the hooks for a reopened session joined the block
-    #  agent_hook.py installs from, and long runs became detached runs.
-    "Local agent feedback": 22000,
+    #  agent_hook.py installs from, and long runs became detached runs;
+    #  and again when the hooks became the checked-in .claude/settings.json
+    #  and the rule for a session's checkout joined them.
+    "Local agent feedback": 22300,
     "Parallel sessions and shared resources": 14600,
     #  Raised when gate_watch.py learned --verdict.
     "Command reference": 8500,
@@ -11111,8 +11126,11 @@ PROCESS_SECTION_BUDGETS = {
     #  schedule did; and again when figures were recorded from the run
     #  that measured them (D2854), and when the records of checks too
     #  long for a gate did; and again when the batch, its failure routing
-    #  and what gates alone replaced the train.
-    "The mechanical gate": 61500,
+    #  and what gates alone replaced the train; and by a hundred bytes
+    #  when the documents job took the check of commit identities, and
+    #  again when the compiler shards' row named D3555's library-wide
+    #  check.
+    "The mechanical gate": 61700,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and
@@ -12281,6 +12299,50 @@ def check_failure_words(full_run):
         out.append((FAILURE_WORDS, line,
                     "failure.reason holds %s, which no core routine fails "
                     "with" % member))
+    out += _hosted_failure_words(listed)
+    return out
+
+
+HOSTED_FAILURE_WORDS = "hosted/system/failures.ldn"
+
+
+def _hosted_failure_words(listed):
+    """`system.words` has an arm for each atom `failure.reason` holds.
+
+    Its arms name each library atom so that the rest of the union is an
+    errno for `posix.words`; an atom with no arm is refused only in a
+    compilation that checks that body, which since D3555 a program does
+    only when it reaches it.  So the arms are held to LISTED here, in
+    both directions, each arm passing its own atom to `failure.words`.
+    """
+    path = os.path.join(ROOT, HOSTED_FAILURE_WORDS)
+    if not os.path.exists(path):
+        return []
+    with io.open(path, encoding="utf-8") as source:
+        lines = source.read().splitlines()
+    arm = re.compile(r"^\s+([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*):"
+                     r"\s*(.*)$")
+    arms, out, first = set(), [], 0
+    for n, line in enumerate(lines, 1):
+        found = arm.match(line.split("--", 1)[0].rstrip())
+        if not found:
+            continue
+        first = first or n
+        atom, value = found.groups()
+        arms.add(atom)
+        if value != "failure.words(%s)" % atom:
+            out.append((HOSTED_FAILURE_WORDS, n,
+                        "the arm for %s gives %s, not failure.words(%s)"
+                        % (atom, value, atom)))
+    for member in sorted(listed - arms):
+        out.append((HOSTED_FAILURE_WORDS, first or 1,
+                    "system.words has no arm for %s, which failure.reason "
+                    "holds, so a program passing it on is refused where the "
+                    "rest goes to posix.words" % member))
+    for member in sorted(arms - listed):
+        out.append((HOSTED_FAILURE_WORDS, first or 1,
+                    "system.words has an arm for %s, which failure.reason "
+                    "does not hold" % member))
     return out
 
 

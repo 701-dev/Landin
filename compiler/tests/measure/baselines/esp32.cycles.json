@@ -33,6 +33,86 @@
    "runs": 1,
    "checksum": "0x05b0c76f"
   },
+  "xtensa-esp32/none-all/fractional-angle-f32": {
+   "cycles": 140029,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "deee7054eef78bc0f8d610a97d6e366e1004b79df23c679669a42d9b3e9d623f",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "xtensa-esp32/none-all/fractional-angle-q15": {
+   "cycles": 185765,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "e6379ba6660c1274578cfc61d0968fa0fb01f54199fa9e687d2ed590a618c1c6",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "xtensa-esp32/none-all/fractional-angle-q31": {
+   "cycles": 188810,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "28fa0791ccfd86590e9d78a1986312becc91a5e135f9c8a62197d0b3464e5af3",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "xtensa-esp32/none-all/fractional-f32": {
+   "cycles": 721202,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "996429c46de1a33ddb4161ba1213aa69233f8cd4ac4a1d10a14069261e947bde",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "xtensa-esp32/none-all/fractional-q15": {
+   "cycles": 766206,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "709e6b087bd74ca41a11d9ff06351744131c74d9d49bb2915f18678ba47bbc23",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "xtensa-esp32/none-all/fractional-q31": {
+   "cycles": 1183107,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "d155d2ae000c38464736d1216c4718bc255ac60d37c263f009b5624650849b71",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "xtensa-esp32/none-all/fractional-sine-q15": {
+   "cycles": 108183,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "8e5c0b0e83325a2b0ab78f398285dbe7873579976909c715e0e50b68dfc1a296",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "xtensa-esp32/none-all/fractional-sine-q31": {
+   "cycles": 109417,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "43e698b468057fd7666ec60b23dd148799c60deb8e3d3ed211d46e5bddc0846d",
+   "runs": 3,
+   "checksum": "0x9558faa5"
+  },
   "xtensa-esp32/none-all/mandelbrot": {
    "cycles": 18307371,
    "unit": "cycles",
@@ -88,6 +168,86 @@
    "image": "302f788c2e549011a1dd767156b9b91b3800e5072a872dbec5a5e25732daca77",
    "runs": 1,
    "checksum": "0x05b0c76f"
+  },
+  "xtensa-esp32/none-auto/fractional-angle-f32": {
+   "cycles": 140029,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "deee7054eef78bc0f8d610a97d6e366e1004b79df23c679669a42d9b3e9d623f",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "xtensa-esp32/none-auto/fractional-angle-q15": {
+   "cycles": 185765,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "e6379ba6660c1274578cfc61d0968fa0fb01f54199fa9e687d2ed590a618c1c6",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "xtensa-esp32/none-auto/fractional-angle-q31": {
+   "cycles": 188810,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "28fa0791ccfd86590e9d78a1986312becc91a5e135f9c8a62197d0b3464e5af3",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "xtensa-esp32/none-auto/fractional-f32": {
+   "cycles": 721202,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "996429c46de1a33ddb4161ba1213aa69233f8cd4ac4a1d10a14069261e947bde",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "xtensa-esp32/none-auto/fractional-q15": {
+   "cycles": 766206,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "709e6b087bd74ca41a11d9ff06351744131c74d9d49bb2915f18678ba47bbc23",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "xtensa-esp32/none-auto/fractional-q31": {
+   "cycles": 1183107,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "d155d2ae000c38464736d1216c4718bc255ac60d37c263f009b5624650849b71",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "xtensa-esp32/none-auto/fractional-sine-q15": {
+   "cycles": 108183,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "8e5c0b0e83325a2b0ab78f398285dbe7873579976909c715e0e50b68dfc1a296",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "xtensa-esp32/none-auto/fractional-sine-q31": {
+   "cycles": 109417,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "43e698b468057fd7666ec60b23dd148799c60deb8e3d3ed211d46e5bddc0846d",
+   "runs": 3,
+   "checksum": "0x9558faa5"
   },
   "xtensa-esp32/none-auto/mandelbrot": {
    "cycles": 18307371,
@@ -145,6 +305,86 @@
    "runs": 1,
    "checksum": "0x05b0c76f"
   },
+  "xtensa-esp32/none-off/fractional-angle-f32": {
+   "cycles": 140413,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "cff46ee0dc235e2d8082f5dd77837f975116f4e3d863c9ed8378627d51850f84",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "xtensa-esp32/none-off/fractional-angle-q15": {
+   "cycles": 185765,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "682126e2f5cf3236e1d7522e28762bf27a0d8c995b044290a891cc52df074860",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "xtensa-esp32/none-off/fractional-angle-q31": {
+   "cycles": 188810,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "76082a9cc60da31c64c66b8e65aea7bc60b0ef79659210a735454fbf8ab96251",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "xtensa-esp32/none-off/fractional-f32": {
+   "cycles": 722802,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "a1503cdba39390e3d8ae27063f714bbf7c98a5b4262af1cdc04c46ec18d80689",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "xtensa-esp32/none-off/fractional-q15": {
+   "cycles": 766405,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "f12cc10eb805f3a991614aadac005a7ed5ab933cb91401cd72bd619ca7db85dc",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "xtensa-esp32/none-off/fractional-q31": {
+   "cycles": 1183114,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "fb010ee90886ef79a00cb756d8db960fa7f70bbf7010d0b477df979a070f8eb9",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "xtensa-esp32/none-off/fractional-sine-q15": {
+   "cycles": 108247,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "06ec36ab5a71f69d7d45f2d7b34bd024df9c53c7e9e2d32d6e474688f2a6f579",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "xtensa-esp32/none-off/fractional-sine-q31": {
+   "cycles": 109417,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "cf3e3e2d7db6515cd70e015dec6f476ad93a9007a1efa1031a0c2a1841c7d67b",
+   "runs": 3,
+   "checksum": "0x9558faa5"
+  },
   "xtensa-esp32/none-off/mandelbrot": {
    "cycles": 18307371,
    "unit": "cycles",
@@ -200,6 +440,86 @@
    "image": "ec8bad066ea1485dac0e41bb1eb8b04a0b5e7839dcd97d9b00545c7faa630d8d",
    "runs": 1,
    "checksum": "0x05b0c76f"
+  },
+  "xtensa-esp32/size-all/fractional-angle-f32": {
+   "cycles": 148263,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "fb32cdb215a9008f5d0680205a982c4c0fa8e55b4671a17814c051a51678adbd",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "xtensa-esp32/size-all/fractional-angle-q15": {
+   "cycles": 170152,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "7a8a88d2b912376b451a84ee0c86ea23a1e1b5652b90e66b4f24e513ddd51d56",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "xtensa-esp32/size-all/fractional-angle-q31": {
+   "cycles": 175187,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "3aa7bf7eb8ea7af3d48f970f58bb2722155331ff4dd110e08576f2dee4773dda",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "xtensa-esp32/size-all/fractional-f32": {
+   "cycles": 671292,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "554279334e714cf276bdbfda3dc6c3516588be76a1bde9d2c38f7bc7b99ba389",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "xtensa-esp32/size-all/fractional-q15": {
+   "cycles": 681275,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "1d60e3005e96cbe366035fb6352fa121ac19811c17fcf7d087bcfb39597ae7e8",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "xtensa-esp32/size-all/fractional-q31": {
+   "cycles": 1098756,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "97b7bf9c672df2def4ea3eff4cec0efe9bdee4dafa1664427105689f311d0f69",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "xtensa-esp32/size-all/fractional-sine-q15": {
+   "cycles": 99716,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "af08f94c3945589042ea54f75739367c7360d7ead5eccaa2bdf94193c9e7f7a4",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "xtensa-esp32/size-all/fractional-sine-q31": {
+   "cycles": 102102,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "05d85cab9d646fae33f42bc477de082156b1e23b5aeff60248377b03afc443f8",
+   "runs": 3,
+   "checksum": "0x9558faa5"
   },
   "xtensa-esp32/size-all/mandelbrot": {
    "cycles": 18501208,
@@ -257,6 +577,86 @@
    "runs": 1,
    "checksum": "0x05b0c76f"
   },
+  "xtensa-esp32/size-auto/fractional-angle-f32": {
+   "cycles": 148263,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "fb32cdb215a9008f5d0680205a982c4c0fa8e55b4671a17814c051a51678adbd",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "xtensa-esp32/size-auto/fractional-angle-q15": {
+   "cycles": 170152,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "7a8a88d2b912376b451a84ee0c86ea23a1e1b5652b90e66b4f24e513ddd51d56",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "xtensa-esp32/size-auto/fractional-angle-q31": {
+   "cycles": 175187,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "3aa7bf7eb8ea7af3d48f970f58bb2722155331ff4dd110e08576f2dee4773dda",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "xtensa-esp32/size-auto/fractional-f32": {
+   "cycles": 671292,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "554279334e714cf276bdbfda3dc6c3516588be76a1bde9d2c38f7bc7b99ba389",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "xtensa-esp32/size-auto/fractional-q15": {
+   "cycles": 681275,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "1d60e3005e96cbe366035fb6352fa121ac19811c17fcf7d087bcfb39597ae7e8",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "xtensa-esp32/size-auto/fractional-q31": {
+   "cycles": 1098756,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "97b7bf9c672df2def4ea3eff4cec0efe9bdee4dafa1664427105689f311d0f69",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "xtensa-esp32/size-auto/fractional-sine-q15": {
+   "cycles": 99716,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "af08f94c3945589042ea54f75739367c7360d7ead5eccaa2bdf94193c9e7f7a4",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "xtensa-esp32/size-auto/fractional-sine-q31": {
+   "cycles": 102102,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "05d85cab9d646fae33f42bc477de082156b1e23b5aeff60248377b03afc443f8",
+   "runs": 3,
+   "checksum": "0x9558faa5"
+  },
   "xtensa-esp32/size-auto/mandelbrot": {
    "cycles": 18501208,
    "unit": "cycles",
@@ -312,6 +712,86 @@
    "image": "ec8bad066ea1485dac0e41bb1eb8b04a0b5e7839dcd97d9b00545c7faa630d8d",
    "runs": 1,
    "checksum": "0x05b0c76f"
+  },
+  "xtensa-esp32/size-off/fractional-angle-f32": {
+   "cycles": 148647,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "45e44a321534db3d791ed3c40fb129fd57c18054a5a4617e40a80d11875e57a2",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "xtensa-esp32/size-off/fractional-angle-q15": {
+   "cycles": 170344,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "c8fbdd9f2d062aaa31a3457ad84ea82b74bd6ca4b82c914d714eaad6c01e36f8",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "xtensa-esp32/size-off/fractional-angle-q31": {
+   "cycles": 175379,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "d3c8a1bc66011df5f304a879d7b48774d1267c2ed79f1763fb8c227c6783fb04",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "xtensa-esp32/size-off/fractional-f32": {
+   "cycles": 672892,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "826fb6b972cf4b3a345aaa09025ba264bd38034443270e49192e6fa75e5de069",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "xtensa-esp32/size-off/fractional-q15": {
+   "cycles": 682251,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "27b6f666db73b64af1a3e9d640b3633a08c4a640a969bf1a90edbada33eec7c8",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "xtensa-esp32/size-off/fractional-q31": {
+   "cycles": 1099540,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "a860ce19c36a9109e09a442d066b59144d9cbb459e4938c4a621ba69c6f32384",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "xtensa-esp32/size-off/fractional-sine-q15": {
+   "cycles": 99908,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "46c6f21c6b2b2b4694eb944b4bf343244eb3b0dee430c5c756652d218d145160",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "xtensa-esp32/size-off/fractional-sine-q31": {
+   "cycles": 102230,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "e9d183e51f7a0b6ade30c7d7cbe3f5b8c0b3053c5000f0dc676ed8a675410fa7",
+   "runs": 3,
+   "checksum": "0x9558faa5"
   },
   "xtensa-esp32/size-off/mandelbrot": {
    "cycles": 18501208,
@@ -369,6 +849,86 @@
    "runs": 1,
    "checksum": "0x05b0c76f"
   },
+  "xtensa-esp32/speed-all/fractional-angle-f32": {
+   "cycles": 148263,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "fb32cdb215a9008f5d0680205a982c4c0fa8e55b4671a17814c051a51678adbd",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "xtensa-esp32/speed-all/fractional-angle-q15": {
+   "cycles": 166888,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "7a7c2e28f97dcab3ba5c395d1e7fa306f7ab7cf28ce95d4615518d6ad5d11382",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "xtensa-esp32/speed-all/fractional-angle-q31": {
+   "cycles": 174611,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "a6b0899029ab0701b0621f26e1f3682fc439885791359f5c04ec93b9ce70f447",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "xtensa-esp32/speed-all/fractional-f32": {
+   "cycles": 671292,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "554279334e714cf276bdbfda3dc6c3516588be76a1bde9d2c38f7bc7b99ba389",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "xtensa-esp32/speed-all/fractional-q15": {
+   "cycles": 666392,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "0a89a67afc80cd871565b8dbe9b38e481aac7501e6e6da15b7b0a66b7210f78e",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "xtensa-esp32/speed-all/fractional-q31": {
+   "cycles": 1087709,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "9f8ba2d0d8c4e247e09f4275ddf516a70eeb18e62a0673e032491a68fb1d8ba8",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "xtensa-esp32/speed-all/fractional-sine-q15": {
+   "cycles": 97412,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "f4e7261ddc7e2b508978c270d6da1bfc546a3768dd763d778e8e8e2a11860cae",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "xtensa-esp32/speed-all/fractional-sine-q31": {
+   "cycles": 101590,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "ea699a985512a6c67aff26f8c2f267ed6cd31d336bbc08683aba12e84a926c67",
+   "runs": 3,
+   "checksum": "0x9558faa5"
+  },
   "xtensa-esp32/speed-all/mandelbrot": {
    "cycles": 18500820,
    "unit": "cycles",
@@ -425,6 +985,86 @@
    "runs": 1,
    "checksum": "0x05b0c76f"
   },
+  "xtensa-esp32/speed-auto/fractional-angle-f32": {
+   "cycles": 148263,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "fb32cdb215a9008f5d0680205a982c4c0fa8e55b4671a17814c051a51678adbd",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "xtensa-esp32/speed-auto/fractional-angle-q15": {
+   "cycles": 166888,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "7a7c2e28f97dcab3ba5c395d1e7fa306f7ab7cf28ce95d4615518d6ad5d11382",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "xtensa-esp32/speed-auto/fractional-angle-q31": {
+   "cycles": 174611,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "a6b0899029ab0701b0621f26e1f3682fc439885791359f5c04ec93b9ce70f447",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "xtensa-esp32/speed-auto/fractional-f32": {
+   "cycles": 671292,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "554279334e714cf276bdbfda3dc6c3516588be76a1bde9d2c38f7bc7b99ba389",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "xtensa-esp32/speed-auto/fractional-q15": {
+   "cycles": 666392,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "0a89a67afc80cd871565b8dbe9b38e481aac7501e6e6da15b7b0a66b7210f78e",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "xtensa-esp32/speed-auto/fractional-q31": {
+   "cycles": 1087709,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "9f8ba2d0d8c4e247e09f4275ddf516a70eeb18e62a0673e032491a68fb1d8ba8",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "xtensa-esp32/speed-auto/fractional-sine-q15": {
+   "cycles": 97412,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "f4e7261ddc7e2b508978c270d6da1bfc546a3768dd763d778e8e8e2a11860cae",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "xtensa-esp32/speed-auto/fractional-sine-q31": {
+   "cycles": 101590,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "ea699a985512a6c67aff26f8c2f267ed6cd31d336bbc08683aba12e84a926c67",
+   "runs": 3,
+   "checksum": "0x9558faa5"
+  },
   "xtensa-esp32/speed-auto/mandelbrot": {
    "cycles": 18500820,
    "unit": "cycles",
@@ -480,6 +1120,86 @@
    "image": "ec8bad066ea1485dac0e41bb1eb8b04a0b5e7839dcd97d9b00545c7faa630d8d",
    "runs": 1,
    "checksum": "0x05b0c76f"
+  },
+  "xtensa-esp32/speed-off/fractional-angle-f32": {
+   "cycles": 148647,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "45e44a321534db3d791ed3c40fb129fd57c18054a5a4617e40a80d11875e57a2",
+   "runs": 3,
+   "checksum": "0xfba6d045"
+  },
+  "xtensa-esp32/speed-off/fractional-angle-q15": {
+   "cycles": 167080,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "4754f4c4e5cf7534d57a6a6beaf707a3e8e99f3b658c4a26689aab5f41aba7d0",
+   "runs": 3,
+   "checksum": "0xbbb937af"
+  },
+  "xtensa-esp32/speed-off/fractional-angle-q31": {
+   "cycles": 174803,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "8bfd017a82ffcb0a2e2391067d93880d7390c4fd1d5c968da377a3f9afe400eb",
+   "runs": 3,
+   "checksum": "0xdf105b93"
+  },
+  "xtensa-esp32/speed-off/fractional-f32": {
+   "cycles": 672892,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "826fb6b972cf4b3a345aaa09025ba264bd38034443270e49192e6fa75e5de069",
+   "runs": 3,
+   "checksum": "0x0c4b3be3"
+  },
+  "xtensa-esp32/speed-off/fractional-q15": {
+   "cycles": 667368,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "74466460c26654cab663067cec12ddf65f47ed0dee36765a5e8fa71da3c495dd",
+   "runs": 3,
+   "checksum": "0x29a73930"
+  },
+  "xtensa-esp32/speed-off/fractional-q31": {
+   "cycles": 1088493,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "65889a3f6d845ee51461b5b7d99f86d6f45e677de7ea6df61aafd5f984d07df4",
+   "runs": 3,
+   "checksum": "0x8723ed55"
+  },
+  "xtensa-esp32/speed-off/fractional-sine-q15": {
+   "cycles": 97604,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "e08d0c86fbb721869fa2892c7e6bf0efe75cce90f880317bec4efb49fb8f856f",
+   "runs": 3,
+   "checksum": "0x9dceeb28"
+  },
+  "xtensa-esp32/speed-off/fractional-sine-q31": {
+   "cycles": 101718,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram0,data:dram0,stack:dram0",
+   "image": "18549d576be5d845eae42ac28add5ad3bbb52ca8e4b035f0a57f89dfba96c2ee",
+   "runs": 3,
+   "checksum": "0x9558faa5"
   },
   "xtensa-esp32/speed-off/mandelbrot": {
    "cycles": 18500820,

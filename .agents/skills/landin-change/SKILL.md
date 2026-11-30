@@ -17,9 +17,11 @@ scripts/item.py --help` lists the steps.
 ## After any reopen, first
 
 A restart, a resume or a change of account ends the session's background
-commands, watches and Agent-tool subagents; in Claude Code the hooks
-`scripts/agent_hook.py --install` adds say so on a resume and list the
-detached runs that survived. Run `python3 scripts/item.py resume ITEM` (or without ITEM from
+commands, watches and Agent-tool subagents; in Claude Code the hooks of
+the checked-in `.claude/settings.json` say so on a resume and list the
+detached runs that survived, and say when the session runs outside its
+item's worktree or on another branch (without them, compare `pwd` and
+`git branch --show-current` with the brief). Run `python3 scripts/item.py resume ITEM` (or without ITEM from
 the item's worktree) before anything else: it prints the worktree's state,
 every recorded run as running, finished or lost, the gate runs, the
 journal's last lines and the next step. A detached run survives a reopen;
@@ -143,7 +145,11 @@ own beyond what `item.py` keeps:
 
 - `item.py start ITEM` makes the item's worktree and brief; the brief is
   the agent's whole first message. Create the agent in that worktree, one
-  item each, with the host's own rules for model and account.
+  item each, with the host's own rules for model and account. From inside
+  a Paseo agent, `paseo run --cwd` starts it in the caller's directory
+  unless `PASEO_AGENT_CWD` and `PASEO_WORKSPACE_ID` are unset first, as
+  `item.py start` prints; the checked-in hook names a brief that arrives
+  in the wrong checkout.
 - `item.py status` lists the running items; `item.py stalled` names any
   that nothing has moved for an hour, with its next step, and exits 1. An
   idle agent is not proof that its runs ended: the state says.

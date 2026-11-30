@@ -1,6 +1,6 @@
 # R19.20's input: the checker read against D24-D109
 
-*Read by R19.10 on 2026-11-20 over `4166d7848`, read-only, for Q-81 (SC-24 and
+*Read by R19.10 on 2026-11-20 over `6ce49c452`, read-only, for Q-81 (SC-24 and
 SC-25). It samples, and says what it sampled; R19.20 confirms it against
 every citation if SC-24 is taken. It is not edited once R19.20 is complete.*
 

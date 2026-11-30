@@ -1,0 +1,7 @@
+--  This program reaches tally.answer and not tally.broken, whose body is
+--  wrong, so it checks only the body it reaches (D3555).
+import tally
+
+public main: () -> (code: i32) =
+    code = tally.answer()
+end main

@@ -1,0 +1,225 @@
+--  The test matrices of LAPACK's least-squares and orthogonal
+--  factorization tests that the shared generator,
+--  compiler/tests/lapack/generate, does not make: TESTING/LIN's dqrt13
+--  and dqrt15, ddrvls's own generators, TESTING/MATGEN's dlaror, which
+--  dqrt15 uses, SRC's dlaord and the one-step form of dlascl the cases
+--  here need, and the right-hand sides dlarhs makes for the DQR path.
+--  The NOTICE beside this file carries LAPACK's licence.
+--
+--  A matrix here is a core/dense view laid out by columns, as LAPACK's
+--  is, with `row_step` 1: the generator draws each column into its
+--  storage in order.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+--  The storage of column `j` of the column-major view `a`, its `m`
+--  elements in order.
+column_storage: (item: type is math.floating, a: dense.matrix(item), j: usize)
+                -> (values: []mut item from a) =
+    first := j * a.column_step
+    values = a.values[first..<first + a.rows]
+end column_storage
+
+--- dlascl 'G' for the cases these tests give it: every element of `a`
+--- times `to / from`.  dlascl takes that one step whenever the ratio
+--- neither overflows nor underflows, which holds for every call here.
+public rescale: (item: type is math.floating, a: dense.matrix(item), from_value: item,
+                 to: item) -> none =
+    dense.scale_matrix(a, to / from_value)
+end rescale
+
+--- dlaord 'D': sort `values` into decreasing order, by insertion as
+--- dlaord does.
+public sort_decreasing: (item: type is math.floating, values: []mut item) -> none =
+    for i in usize(1)..<lenof values do
+        mut j := i
+        while j > 0 and values[j - 1] < values[j] do
+            kept := values[j]
+            values[j] = values[j - 1]
+            values[j - 1] = kept
+            j -= 1
+        end while
+    end for
+end sort_decreasing
+
+--- dqrt13: the `m` by `n` matrix `a` of ddrvls's full-rank cases, its
+--- columns drawn uniform on (-1, 1) and its diagonal pushed away from 0
+--- by its column's 1-norm, then scaled for `scale` 2 to near overflow
+--- or for 3 to near underflow; returns its 1-norm.
+public full_rank_matrix: (item: type is math.floating, scale: i32,
+                          a: dense.matrix(item), inout s: generate.seed)
+                         -> (norm: item) =
+    m := a.rows
+    n := a.columns
+    norm = item(0)
+    if m == 0 or n == 0 then
+        return
+    end if
+    for j in 0..<n do
+        generate.random_vector(generate.symmetric_uniform, s, column_storage(a, j))
+        if j < m then
+            c := dense.column(a, j)
+            at := j * a.column_step + j
+            a.values[at] = a.values[at] + math.copy_sign(dense.sum_magnitudes(c), a.values[at])
+        end if
+    end for
+    if scale <> 1 then
+        largest := dense.matrix_norm_max(a)
+        small := generate.safe_minimum(item: item) / generate.epsilon(item: item)
+        big := item(1) / small
+        if scale == 2 then
+            rescale(a, largest, big)
+        elsif scale == 3 then
+            rescale(a, largest, small)
+        end if
+    end if
+    norm = dense.matrix_norm_one(a)
+end full_rank_matrix
+
+--- dlaror 'Right', 'No initialization': `a ← a·U` for a random
+--- orthogonal `U` of order `a.columns`, the product of reflectors of
+--- growing order drawn from the normal distribution and a diagonal of
+--- random signs.  `x` holds `3·a.columns` elements and `y` `a.rows`.
+public random_orthogonal_right: (item: type is math.floating, a: dense.matrix(item),
+                                 inout s: generate.seed, x: []mut item,
+                                 y: []mut item) -> none =
+    n := a.columns
+    m := a.rows
+    one: item = item(1)
+    if n == 0 or m == 0 then
+        return
+    end if
+    for j in 0..<n do
+        x[j] = item(0)
+    end for
+    for order in usize(2)..<n + 1 do
+        start := n - order
+        for j in start..<n do
+            x[j] = generate.random_number(generate.normal, s, item: item)
+        end for
+        v := dense.vector_over(x[start..<n])
+        length := dense.norm_two(v)
+        signed := math.copy_sign(length, x[start])
+        x[start + n] = math.copy_sign(one, -x[start])
+        factor := signed * (signed + x[start])
+        require_reflector(math.abs(factor) >= item(1.0e-20))
+        x[start] = x[start] + signed
+        w := dense.vector_over(y[0..<m])
+        part := dense.block(a, 0, start, m, order)
+        dense.multiply_vector(w, one, part, v, item(0))
+        dense.add_outer(part, -(one / factor), w, v)
+    end for
+    x[2 * n - 1] = math.copy_sign(one, generate.random_number(generate.normal, s, item: item))
+    for j in 0..<n do
+        dense.scale(dense.column(a, j), x[n + j])
+    end for
+end random_orthogonal_right
+
+--  dlaror's refusal of a reflector too near zero, which a normal draw
+--  makes with probability below 10⁻¹⁹: it stops the program.
+require_reflector: (holds: bool) -> none =
+    if not holds then
+        compiler.unreachable()
+    end if
+end require_reflector
+
+--- What dqrt15 makes beside its matrix: the rank, `norm`, the sum of
+--- the singular values, and `norm_b`, the right-hand sides' 1-norm.
+public deficient: type (item: type is math.floating) = struct
+    rank: usize
+    norm: item
+    norm_b: item
+end deficient
+
+--- dqrt15: an `m` by `n` matrix `a` of rank `min(m, n)` for `rank_kind`
+--- 1, or three quarters of it for 2, with singular values `s`, 1 and
+--- the rest drawn above 0.1 and sorted decreasing, and right-hand sides
+--- `b`, `m` by `nrhs`, in its range; scaled for `scale` 2 to near
+--- overflow and for 3 to near underflow.  `work` holds
+--- `max(3·n + m, n·nrhs)` elements, and `product_scratch` is
+--- `dense.multiply`'s.
+public deficient_matrix: (item: type is math.floating, scale: i32, rank_kind: i32,
+                          a: dense.matrix(item), b: dense.matrix(item),
+                          s: []mut item, inout seed: generate.seed,
+                          work: []mut item, product_scratch: []mut item)
+                         -> (d: deficient(item)) =
+    m := a.rows
+    n := a.columns
+    nrhs := b.columns
+    mn := if m < n then m else n end if
+    zero: item = item(0)
+    one: item = item(1)
+    small := generate.safe_minimum(item: item) / generate.epsilon(item: item)
+             / generate.epsilon(item: item)
+    big := one / small
+    d = (rank: mn, norm: zero, norm_b: zero)
+    if rank_kind == 2 then
+        d.rank = 3 * mn / 4
+        for j in d.rank..<mn do
+            s[j] = zero
+        end for
+    end if
+    if d.rank > 0 then
+        s[0] = one
+        for j in usize(1)..<d.rank do
+            mut drawn := false
+            while not drawn do
+                value := generate.random_number(generate.uniform, seed, item: item)
+                if value > item(0.1) then
+                    s[j] = math.abs(value)
+                    drawn = true
+                end if
+            end while
+        end for
+        sort_decreasing(s[0..<d.rank])
+        --  A reflector of a random unit vector, applied to the
+        --  identity's first `rank` columns.
+        generate.random_vector(generate.symmetric_uniform, seed, work[0..<m])
+        u := dense.vector_over(work[0..<m])
+        dense.scale(u, one / dense.norm_two(u))
+        left := dense.block(a, 0, 0, m, d.rank)
+        generate.set_matrix(left, zero, one)
+        t := dense.vector_over(work[m..<m + d.rank])
+        dense.multiply_vector(t, one, dense.transposed(left), u, zero)
+        dense.add_outer(left, -item(2), u, t)
+        coefficients := dense.columns_over(work[0..<d.rank * nrhs], d.rank, nrhs)
+        generate.random_vector(generate.symmetric_uniform, seed, work[0..<d.rank * nrhs])
+        dense.multiply(b, one, left, coefficients, zero, product_scratch)
+        for j in 0..<d.rank do
+            dense.scale(dense.column(a, j), s[j])
+        end for
+        if d.rank < n then
+            dense.fill_matrix(dense.block(a, 0, d.rank, m, n - d.rank), zero)
+        end if
+        random_orthogonal_right(a, seed, work[0..<3 * n], work[3 * n..<3 * n + m])
+    else
+        for j in 0..<mn do
+            s[j] = zero
+        end for
+        dense.fill_matrix(a, zero)
+        dense.fill_matrix(b, zero)
+    end if
+    if scale <> 1 then
+        largest := dense.matrix_norm_max(a)
+        if largest <> zero then
+            target := if scale == 2 then big else small end if
+            rescale(a, largest, target)
+            dense.scale(dense.vector_over(s[0..<mn]), target / largest)
+            rescale(b, largest, target)
+        end if
+    end if
+    d.norm = dense.sum_magnitudes(dense.vector_over(s[0..<mn]))
+    d.norm_b = dense.matrix_norm_one(b)
+end deficient_matrix
+
+--- dlarhs for the DQR path with XTYPE 'N': `x`, `n` by `nrhs`, drawn
+--- uniform on (-1, 1) column by column, and `b ← a·x`.
+public right_sides: (item: type is math.floating, a: dense.matrix(item),
+                     x: dense.matrix(item), b: dense.matrix(item),
+                     inout s: generate.seed, product_scratch: []mut item) -> none =
+    for j in 0..<x.columns do
+        generate.random_vector(generate.symmetric_uniform, s, column_storage(x, j))
+    end for
+    dense.multiply(b, item(1), a, x, item(0), product_scratch)
+end right_sides

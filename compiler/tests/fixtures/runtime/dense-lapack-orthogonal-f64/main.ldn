@@ -1,0 +1,166 @@
+--  LAPACK's test of the reduction of an upper trapezoidal matrix to
+--  upper triangular form, the complete orthogonal factorization's
+--  second half, TESTING/LIN/dchktz.f of Reference-LAPACK v3.12.1,
+--  translated for core/dense, with the parameters of its dtest.in: M
+--  and N in 0 1 2 3 5 10 50 with M ≤ N, the three DTZ kinds, and the
+--  threshold 20.  The NOTICE beside this file carries LAPACK's licence.
+--
+--  This program runs every case at f64 with dlamch('Epsilon'), 2^-53;
+--  runtime/dense-lapack-orthogonal-f32 is the same text run at f32 with
+--  slamch's, 2^-24.  They are two programs because one holding both widths
+--  takes too long under the emulated lanes' time limit and passes, at
+--  none/off, the 256 KiB of Xtensa code an l32r's literal reaches.
+--
+--  Kind 1 is the zero matrix; kinds 2 and 3 are dlatms's of mode 2 and
+--  3, uniform singular values of condition 1/eps, reduced to upper
+--  trapezoidal form by an unblocked QR, dgeqr2, here dense.factor_qr
+--  with no scratch, and zeroed below the diagonal.  For each,
+--  dense.factor_complete_orthogonal reduces it to `[T 0]·Z`, and dqrt12
+--  checks the singular values of `T` against the ones dlatms gave
+--  (result 1), drzt01 checks ‖A - [T 0]·Z‖ with dense.multiply_z from
+--  the right (2), and drzt02 checks ‖I - Zᵀ·Z‖ with dense.multiply_z and
+--  dense.multiply_z_transposed from the left (3).  The test matrices
+--  are compiler/tests/lapack/generate's, the ratios
+--  compiler/tests/lapack/orthogonal's.  Every case is checked at f64
+--  with dlamch('Epsilon'), 2^-53, and at f32 with slamch's, 2^-24, and
+--  each runs twice, the reduced matrix laid out by columns with
+--  LAPACK's leading dimension, NMAX, and laid out by rows with
+--  NMAX + 1, from the same data.
+--
+--  Where this departs from dchktz:
+--  1. dqrt12 computes T's singular values by one-sided Jacobi rotations
+--     rather than dgebd2 and dbdsqr, as compiler/tests/lapack/orthogonal
+--     says.
+--  2. No error exits (DERRTZ): a misused core/dense routine stops the
+--     program.
+--  3. Firmware runs the cases up to 10.
+--
+--  The exit code is 42 when every ratio is under 20.  Otherwise it is
+--  10 + r at f64, or 50 + r at f32, for result r (1 to 3) laid out by
+--  columns, and 20 more laid out by rows.
+import compiler/tests/lapack/generate
+import compiler/tests/lapack/orthogonal
+import core/dense
+import core/math
+
+fixed if compiler.os == freestanding then
+    nmax: usize = 10
+else
+    nmax: usize = 50
+end if
+
+threshold: f64 = 20.0
+dimensions: [7]usize = [0, 1, 2, 3, 5, 10, 50]
+kinds: i32 = 3
+
+--  The storage of one width: the matrix as dlatms makes it and
+--  dgeqr2 reduces it, by columns with leading dimension NMAX, its
+--  singular values, the reduction and its scales, the checks' matrices
+--  and work, and dlatms's work.
+work: type (item: type is math.floating) = struct
+    a: []mut item
+    af: []mut item
+    s: []mut item
+    tau: []mut item
+    first: []mut item
+    second: []mut item
+    third: []mut item
+    values: []mut item
+    gen: []mut item
+end work
+
+size: usize = nmax * (nmax + 1)
+
+mut a_64: [size]f64 = zeroed
+mut af_64: [size]f64 = zeroed
+mut s_64: [nmax]f64 = zeroed
+mut tau_64: [nmax]f64 = zeroed
+mut first_64: [size]f64 = zeroed
+mut second_64: [size]f64 = zeroed
+mut third_64: [size]f64 = zeroed
+mut values_64: [size + nmax]f64 = zeroed
+mut gen_64: [3 * nmax]f64 = zeroed
+
+--  Whether `ratio` fails: not under the threshold, or NaN.
+fails: (item: type is math.floating, ratio: item) -> (yes: bool) =
+    yes = not (f64(ratio) < threshold)
+end fails
+
+--  One reduction and its three checks, in one layout: 0 or the failed
+--  result.
+one_case: (item: type is math.floating, w: work(item), a: dense.matrix(item),
+           by_rows: bool) -> (failure: i32) =
+    m := a.rows
+    n := a.columns
+    l: orthogonal.layout = (by_rows: by_rows, lead: if by_rows then nmax + 1 else nmax end if)
+    r: orthogonal.room(item) = (first: w.first, second: w.second, third: w.third,
+                                scratch: w.third[0..<0], products: w.third[0..<0])
+    af := orthogonal.view(w.af, l, m, n)
+    dense.copy_matrix(af, a)
+    dense.factor_complete_orthogonal(af, dense.vector_over(w.tau[0..<m]))
+    shift: i32 = if by_rows then 20 else 0 end if
+    failure = 0
+    if fails(orthogonal.singular_value_ratio(dense.block(af, 0, 0, m, m), w.s, w.values)) then
+        failure = 1 + shift
+    elsif fails(orthogonal.reduction_ratio(a, af, w.tau, l, r)) then
+        failure = 2 + shift
+    elsif fails(orthogonal.reduction_orthogonal_ratio(af, w.tau, l, r)) then
+        failure = 3 + shift
+    end if
+end one_case
+
+--  Every case at one width: 0 when all pass, otherwise the failure.
+check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
+    code = 0
+    eps := generate.epsilon(item: item)
+    mut s := generate.seed_of(1988, 1989, 1990, 1991)
+    for im in 0..<lenof dimensions do
+        m := dimensions[im]
+        for inn in 0..<lenof dimensions do
+            n := dimensions[inn]
+            if m > nmax or n > nmax or m > n then
+                continue
+            end if
+            a := dense.matrix_over(w.a[0..<size], m, n, 1, nmax)
+            for kind in 1..<kinds + 1 do
+                if kind == 1 then
+                    dense.fill_matrix(a, item(0))
+                    for i in 0..<m do
+                        w.s[i] = item(0)
+                    end for
+                else
+                    generate.test_matrix(m, n, generate.uniform, s, generate.nonsymmetric,
+                                         w.s, kind, item(1) / eps, item(1), m, n,
+                                         generate.full, w.a, nmax, w.gen)
+                    dense.factor_qr(a, dense.vector_over(w.tau[0..<m]), w.gen[0..<0])
+                    for j in 0..<n do
+                        for i in j + 1..<m do
+                            dense.set_element(a, i, j, item(0))
+                        end for
+                    end for
+                    orthogonal.sort_decreasing(w.s[0..<m])
+                end if
+                code = one_case(w, a, false)
+                if code == 0 then
+                    code = one_case(w, a, true)
+                end if
+                if code <> 0 then
+                    return
+                end if
+            end for
+        end for
+    end for
+end check_all
+
+public main: () -> (code: i32) =
+    w64: work(f64) = (a: a_64[0..<size], af: af_64[0..<size], s: s_64[0..<nmax],
+                      tau: tau_64[0..<nmax], first: first_64[0..<size],
+                      second: second_64[0..<size], third: third_64[0..<size],
+                      values: values_64[0..<size + nmax], gen: gen_64[0..<3 * nmax])
+    failed := check_all(w64)
+    if failed <> 0 then
+        code = 10 + failed
+        return
+    end if
+    code = 42
+end main

@@ -8712,210 +8712,311 @@ package body Landin.Backend.Cortex_M is
          if Plan.Result.Shape.Indirect then
             Store_Slot (Landin.IR.Nth_Parameter (Of_Unit, Item, 1));
          end if;
-         for Index in Plan.Arguments'Range loop
-            declare
-               Arg : Arm32_ABI.Location renames Plan.Arguments (Index);
-               --  A record result's destination is the first parameter
-               --  slot even when D920's C record returns in registers.
-               Slot : constant Landin.IR.Slot_Id := Landin.IR.Nth_Parameter
-                 (Of_Unit, Item, Index
-                  + (if Plan.Result.Shape.Composite then 1 else 0));
-               Aggregate : constant Boolean := Landin.IR.Is_Aggregate
-                 (Of_Unit, Item, Slot)
-                 or else Landin.IR.Is_Array (Of_Unit, Item, Slot);
-               Home : constant Landin.IR.Slot_Id :=
-                 Landin.IR.In_Place_Home (Of_Unit, Item, Slot);
-            begin
-               --  D920: a C record parameter arrives by value, in its VFP
-               --  registers or in its words of the incoming registers'
-               --  homes and the caller's outgoing area, and is copied into
-               --  its slot.
-               if Arg.Shape.Composite and then not Arg.Shape.Indirect then
-                  declare
-                     Size : constant Landin.Targets.Byte_Count :=
-                       Arg.Shape.Size;
-                     In_Core : constant Landin.Targets.Byte_Count :=
-                       Landin.Targets.Byte_Count'Min
-                         (Size, Landin.Targets.Byte_Count (Arg.Core_Count)
-                                * 4);
-                     Aligned : constant Boolean := Arg.Shape.Alignment >= 4;
-                  begin
-                     if Arg.VFP_Count > 0 then
-                        Frame_Address (Slot_Offset (Layout, Slot), "r2");
-                        C_Record_Registers (True, Arg, "r2");
-                        goto Next_Argument;
-                     end if;
-                     Frame_Address (Slot_Offset (Layout, Slot), "r0");
-                     if Arg.Core_Count > 0 then
-                        Frame_Address (Homes - Landin.Targets.Byte_Count
-                          (Arg.First_Core) * 4, "r2");
-                        Copy_Record (In_Core, Aligned);
-                     end if;
-                     if Size > In_Core then
-                        if Probe or Leaf then
-                           Emit ("mov r2, sp");
-                           Immediate ("r6", Pattern
-                             (Homes + Save_Count + Arg.Stack_At));
-                           Emit ("adds r2, r2, r6");
-                        else
-                           Emit ("mov r2, r11");
-                           Add_Offset ("r2", 24 + Arg.Stack_At);
-                        end if;
-                        Copy_Record (Size - In_Core, Aligned);
-                     end if;
-                  end;
-                  goto Next_Argument;
-               end if;
-               --  D616: a banked float parameter's register is stored to
-               --  its slot, before any call could clobber it.
-               if Arg.VFP_Count > 0 then
-                  if Slot_VFP (Slot) /= 0 then
-                     Intended := True;
-                     Emit ("vmov" & (if Landin.IR.Type_Of
-                                       (Of_Unit, Item, Slot)
-                                       = Landin.Types.F64
-                                     then ".f64 " else ".f32 ")
-                       & VFP_Name (Landin.IR.Type_Of (Of_Unit, Item, Slot),
-                                   Slot_VFP (Slot))
-                       & ", " & Arm32_ABI.VFP_Register (Arg, 1));
-                     Intended := False;
-                  else
-                     VFP_Home (True, Slot_Offset (Layout, Slot),
-                               Arm32_ABI.VFP_Register (Arg, 1));
-                  end if;
-                  goto Next_Argument;
-               end if;
-               if not Aggregate and then Home = Landin.IR.No_Slot
-                 and then Arg.Core_Count > 0
-                 and then Size_Of (Landin.IR.Type_Of (Of_Unit, Item, Slot),
-                                   Facts)
-                   in Landin.Targets.Byte_4 | Landin.Targets.Byte_8
-                 and then Sp_Above (Homes - Landin.Targets.Byte_Count
-                                      (Arg.First_Core) * 4) >= 0
-               then
-                  if Slot_Register (Slot) in 1 .. 5 | 7
-                    and then Size_Of (Landin.IR.Type_Of
-                      (Of_Unit, Item, Slot), Facts) = Landin.Targets.Byte_4
-                  then
-                     --  A held slot's own register, written as Hold does.
-                     Intended := True;
-                     Scalar_Memory (False, Landin.Targets.Byte_4, Homes
-                         - Landin.Targets.Byte_Count (Arg.First_Core) * 4,
-                       Name (Slot_Register (Slot)));
-                     Intended := False;
-                  else
-                     Scalar_Memory (False, Size_Of (Landin.IR.Type_Of
-                       (Of_Unit, Item, Slot), Facts), Homes
-                         - Landin.Targets.Byte_Count (Arg.First_Core) * 4,
-                       "r0");
-                     Store_Slot (Slot);
-                  end if;
-                  goto Next_Argument;
-               elsif not Aggregate and then Home = Landin.IR.No_Slot
-                 and then Arg.Core_Count = 0
-                 and then Sp_Known and then not (Probe or Leaf)
-                 and then Size_Of (Landin.IR.Type_Of (Of_Unit, Item, Slot),
-                                   Facts) = Landin.Targets.Byte_4
-                 and then Homes + 24 + Arg.Stack_At <= 1020
-                 and then (Homes + Arg.Stack_At) mod 4 = 0
-               then
-                  Emit ("ldr r0, [sp, #" & Trimmed
-                    (Landin.Targets.Byte_Count'Image
-                       (Homes + 24 + Arg.Stack_At)) & "]");
-                  Store_Slot (Slot);
-                  goto Next_Argument;
-               elsif Arg.Core_Count > 0 then
-                  Frame_Address (Homes - Landin.Targets.Byte_Count
-                    (Arg.First_Core) * 4);
-               else
-                  if Probe or Leaf then
-                     Emit ("mov r6, sp");
-                     --  The argument-base adjustment must not introduce a
-                     --  new callee-save register after the selection probe.
-                     Immediate ("r2", Pattern
-                       (Homes + Save_Count + Arg.Stack_At));
-                     Emit ("adds r6, r6, r2");
-                  else
-                     Emit ("mov r6, r11");
-                     Add_Offset ("r6", 24 + Arg.Stack_At);
-                  end if;
-               end if;
-               if Aggregate then
-                  declare
-                     Zero_Label : constant String := Fresh;
-                     Done_Label : constant String := Fresh;
-                     Bytes : constant Landin.Targets.Byte_Count :=
-                       Whole_Clear_Extent
-                         ((Kind => Landin.IR.Frame_Slot, Slot => Slot), 0,
-                           Landin.IR.No_Path_Steps);
-                     Alignment : constant Landin.Targets.Byte_Alignment :=
-                       Clear_Alignment
-                         ((Kind => Landin.IR.Frame_Slot, Slot => Slot), 0,
-                           Landin.IR.No_Path_Steps);
-                     --  The carrier addresses storage aligned for this
-                     --  shape (docs/ir.md), and the slot is fresh, so a
-                     --  word-aligned whole-word extent moves by words.
-                     Words : constant Boolean :=
-                       Alignment >= 4 and then Bytes mod 4 = 0;
-                  begin
-                     Emit ("ldr r2, [r6]");
-                     Frame_Address (Slot_Offset (Layout, Slot), "r0");
-                     Emit ("cmp r2, #0");
-                     Branch ("eq", Zero_Label);
-                     if Words then
-                        Copy_Words (Bytes);
-                     else
-                        Copy_Bytes (Bytes);
-                     end if;
-                     Jump (Done_Label);
-                     Put (Zero_Label & ":");
-                     if Words then
-                        Zero_Words (Bytes);
-                     else
-                        Zero_Bytes (Bytes, Alignment);
-                     end if;
-                     Put (Done_Label & ":");
-                  end;
-               else
-                  Memory (False, Size_Of
-                    (Landin.IR.Type_Of (Of_Unit, Item, Slot), Facts),
-                    "r0", "r6");
-                  Store_Slot (Slot);
-               end if;
+         --  A banked float parameter's move into its slot's register is
+         --  one of a parallel copy: another parameter may still arrive in
+         --  that register, so the moves wait until every parameter's
+         --  store has read its incoming register, and are then ordered
+         --  so that none overwrites a register a later move reads, a
+         --  cycle passing one value through the stack.  Registers are
+         --  counted in single-precision halves, s0 to s31.
+         Float_Moves : declare
+            type Float_Move is record
+               Target_Low, Target_High : Natural := 0;
+               Source_Low, Source_High : Natural := 0;
+               Double, Done, Stacked : Boolean := False;
+            end record;
+            Moves : array (1 .. 32) of Float_Move;
+            Move_Count : Natural := 0;
 
-               --  Landin.IR.In_Place's parameter is an address slot,
-               --  stored above like a scalar, through which the body reads
-               --  its caller's storage.  D97's zero carrier still clears
-               --  the parameter's own home, which the parameter then
-               --  addresses.
-               if Home /= Landin.IR.No_Slot then
-                  declare
-                     Done_Label : constant String := Fresh;
-                     Bytes : constant Landin.Targets.Byte_Count :=
-                       Whole_Clear_Extent
-                         ((Kind => Landin.IR.Frame_Slot, Slot => Home), 0,
-                           Landin.IR.No_Path_Steps);
-                     Alignment : constant Landin.Targets.Byte_Alignment :=
-                       Clear_Alignment
-                         ((Kind => Landin.IR.Frame_Slot, Slot => Home), 0,
-                           Landin.IR.No_Path_Steps);
-                  begin
-                     Emit ("cmp r0, #0");
-                     Branch ("ne", Done_Label);
-                     Frame_Address (Slot_Offset (Layout, Home), "r0");
-                     if Alignment >= 4 and then Bytes mod 4 = 0 then
-                        Zero_Words (Bytes);
+            function Name (Low : Natural; Double : Boolean) return String
+            is (if Double then "d" & Trimmed (Natural'Image (Low / 2))
+                else "s" & Trimmed (Natural'Image (Low)));
+
+            function Blocked (M : Positive) return Boolean;
+
+            --  Whether move M's target overlaps the source of a pending
+            --  move other than M, one whose value is not on the stack.
+            function Blocked (M : Positive) return Boolean is
+            begin
+               for Other in 1 .. Move_Count loop
+                  if Other /= M and then not Moves (Other).Done
+                    and then not Moves (Other).Stacked
+                    and then Moves (M).Target_Low
+                      <= Moves (Other).Source_High
+                    and then Moves (Other).Source_Low
+                      <= Moves (M).Target_High
+                  then
+                     return True;
+                  end if;
+               end loop;
+               return False;
+            end Blocked;
+         begin
+            for Index in Plan.Arguments'Range loop
+               declare
+                  Arg : Arm32_ABI.Location renames Plan.Arguments (Index);
+                  --  A record result's destination is the first parameter
+                  --  slot even when D920's C record returns in registers.
+                  Slot : constant Landin.IR.Slot_Id := Landin.IR.Nth_Parameter
+                    (Of_Unit, Item, Index
+                     + (if Plan.Result.Shape.Composite then 1 else 0));
+                  Aggregate : constant Boolean := Landin.IR.Is_Aggregate
+                    (Of_Unit, Item, Slot)
+                    or else Landin.IR.Is_Array (Of_Unit, Item, Slot);
+                  Home : constant Landin.IR.Slot_Id :=
+                    Landin.IR.In_Place_Home (Of_Unit, Item, Slot);
+               begin
+                  --  D920: a C record parameter arrives by value, in its VFP
+                  --  registers or in its words of the incoming registers'
+                  --  homes and the caller's outgoing area, and is copied into
+                  --  its slot.
+                  if Arg.Shape.Composite and then not Arg.Shape.Indirect then
+                     declare
+                        Size : constant Landin.Targets.Byte_Count :=
+                          Arg.Shape.Size;
+                        In_Core : constant Landin.Targets.Byte_Count :=
+                          Landin.Targets.Byte_Count'Min
+                            (Size, Landin.Targets.Byte_Count (Arg.Core_Count)
+                                   * 4);
+                        Aligned : constant Boolean := Arg.Shape.Alignment >= 4;
+                     begin
+                        if Arg.VFP_Count > 0 then
+                           Frame_Address (Slot_Offset (Layout, Slot), "r2");
+                           C_Record_Registers (True, Arg, "r2");
+                           goto Next_Argument;
+                        end if;
+                        Frame_Address (Slot_Offset (Layout, Slot), "r0");
+                        if Arg.Core_Count > 0 then
+                           Frame_Address (Homes - Landin.Targets.Byte_Count
+                             (Arg.First_Core) * 4, "r2");
+                           Copy_Record (In_Core, Aligned);
+                        end if;
+                        if Size > In_Core then
+                           if Probe or Leaf then
+                              Emit ("mov r2, sp");
+                              Immediate ("r6", Pattern
+                                (Homes + Save_Count + Arg.Stack_At));
+                              Emit ("adds r2, r2, r6");
+                           else
+                              Emit ("mov r2, r11");
+                              Add_Offset ("r2", 24 + Arg.Stack_At);
+                           end if;
+                           Copy_Record (Size - In_Core, Aligned);
+                        end if;
+                     end;
+                     goto Next_Argument;
+                  end if;
+                  --  D616: a banked float parameter's register is stored to
+                  --  its slot, before any call could clobber it.
+                  if Arg.VFP_Count > 0 then
+                     if Slot_VFP (Slot) /= 0 then
+                        declare
+                           Double : constant Boolean := Landin.IR.Type_Of
+                             (Of_Unit, Item, Slot) = Landin.Types.F64;
+                           Held_Low : constant Natural :=
+                             2 * (Slot_VFP (Slot) - 1);
+                           Width : constant Natural :=
+                             (if Double then 1 else 0);
+                        begin
+                           if Move_Count = Moves'Last then
+                              raise Compiler_Defect with
+                                "more banked float parameters than registers";
+                           end if;
+                           Move_Count := Move_Count + 1;
+                           Moves (Move_Count) :=
+                             (Target_Low => Held_Low,
+                              Target_High => Held_Low + Width,
+                              Source_Low => Arg.First_VFP,
+                              Source_High => Arg.First_VFP + Width,
+                              Double => Double, Done => False,
+                              Stacked => False);
+                        end;
                      else
-                        Zero_Bytes (Bytes, Alignment);
+                        VFP_Home (True, Slot_Offset (Layout, Slot),
+                                  Arm32_ABI.VFP_Register (Arg, 1));
                      end if;
-                     Frame_Address (Slot_Offset (Layout, Home), "r0");
+                     goto Next_Argument;
+                  end if;
+                  if not Aggregate and then Home = Landin.IR.No_Slot
+                    and then Arg.Core_Count > 0
+                    and then Size_Of (Landin.IR.Type_Of (Of_Unit, Item, Slot),
+                                      Facts)
+                      in Landin.Targets.Byte_4 | Landin.Targets.Byte_8
+                    and then Sp_Above (Homes - Landin.Targets.Byte_Count
+                                         (Arg.First_Core) * 4) >= 0
+                  then
+                     if Slot_Register (Slot) in 1 .. 5 | 7
+                       and then Size_Of (Landin.IR.Type_Of
+                         (Of_Unit, Item, Slot), Facts) = Landin.Targets.Byte_4
+                     then
+                        --  A held slot's own register, written as Hold does.
+                        Intended := True;
+                        Scalar_Memory (False, Landin.Targets.Byte_4, Homes
+                            - Landin.Targets.Byte_Count (Arg.First_Core) * 4,
+                          Name (Slot_Register (Slot)));
+                        Intended := False;
+                     else
+                        Scalar_Memory (False, Size_Of (Landin.IR.Type_Of
+                          (Of_Unit, Item, Slot), Facts), Homes
+                            - Landin.Targets.Byte_Count (Arg.First_Core) * 4,
+                          "r0");
+                        Store_Slot (Slot);
+                     end if;
+                     goto Next_Argument;
+                  elsif not Aggregate and then Home = Landin.IR.No_Slot
+                    and then Arg.Core_Count = 0
+                    and then Sp_Known and then not (Probe or Leaf)
+                    and then Size_Of (Landin.IR.Type_Of (Of_Unit, Item, Slot),
+                                      Facts) = Landin.Targets.Byte_4
+                    and then Homes + 24 + Arg.Stack_At <= 1020
+                    and then (Homes + Arg.Stack_At) mod 4 = 0
+                  then
+                     Emit ("ldr r0, [sp, #" & Trimmed
+                       (Landin.Targets.Byte_Count'Image
+                          (Homes + 24 + Arg.Stack_At)) & "]");
                      Store_Slot (Slot);
-                     Put (Done_Label & ":");
-                  end;
-               end if;
-               <<Next_Argument>>
+                     goto Next_Argument;
+                  elsif Arg.Core_Count > 0 then
+                     Frame_Address (Homes - Landin.Targets.Byte_Count
+                       (Arg.First_Core) * 4);
+                  else
+                     if Probe or Leaf then
+                        Emit ("mov r6, sp");
+                        --  The argument-base adjustment must not introduce a
+                        --  new callee-save register after the selection probe.
+                        Immediate ("r2", Pattern
+                          (Homes + Save_Count + Arg.Stack_At));
+                        Emit ("adds r6, r6, r2");
+                     else
+                        Emit ("mov r6, r11");
+                        Add_Offset ("r6", 24 + Arg.Stack_At);
+                     end if;
+                  end if;
+                  if Aggregate then
+                     declare
+                        Zero_Label : constant String := Fresh;
+                        Done_Label : constant String := Fresh;
+                        Bytes : constant Landin.Targets.Byte_Count :=
+                          Whole_Clear_Extent
+                            ((Kind => Landin.IR.Frame_Slot, Slot => Slot), 0,
+                              Landin.IR.No_Path_Steps);
+                        Alignment : constant Landin.Targets.Byte_Alignment :=
+                          Clear_Alignment
+                            ((Kind => Landin.IR.Frame_Slot, Slot => Slot), 0,
+                              Landin.IR.No_Path_Steps);
+                        --  The carrier addresses storage aligned for this
+                        --  shape (docs/ir.md), and the slot is fresh, so a
+                        --  word-aligned whole-word extent moves by words.
+                        Words : constant Boolean :=
+                          Alignment >= 4 and then Bytes mod 4 = 0;
+                     begin
+                        Emit ("ldr r2, [r6]");
+                        Frame_Address (Slot_Offset (Layout, Slot), "r0");
+                        Emit ("cmp r2, #0");
+                        Branch ("eq", Zero_Label);
+                        if Words then
+                           Copy_Words (Bytes);
+                        else
+                           Copy_Bytes (Bytes);
+                        end if;
+                        Jump (Done_Label);
+                        Put (Zero_Label & ":");
+                        if Words then
+                           Zero_Words (Bytes);
+                        else
+                           Zero_Bytes (Bytes, Alignment);
+                        end if;
+                        Put (Done_Label & ":");
+                     end;
+                  else
+                     Memory (False, Size_Of
+                       (Landin.IR.Type_Of (Of_Unit, Item, Slot), Facts),
+                       "r0", "r6");
+                     Store_Slot (Slot);
+                  end if;
+
+                  --  Landin.IR.In_Place's parameter is an address slot,
+                  --  stored above like a scalar, through which the body reads
+                  --  its caller's storage.  D97's zero carrier still clears
+                  --  the parameter's own home, which the parameter then
+                  --  addresses.
+                  if Home /= Landin.IR.No_Slot then
+                     declare
+                        Done_Label : constant String := Fresh;
+                        Bytes : constant Landin.Targets.Byte_Count :=
+                          Whole_Clear_Extent
+                            ((Kind => Landin.IR.Frame_Slot, Slot => Home), 0,
+                              Landin.IR.No_Path_Steps);
+                        Alignment : constant Landin.Targets.Byte_Alignment :=
+                          Clear_Alignment
+                            ((Kind => Landin.IR.Frame_Slot, Slot => Home), 0,
+                              Landin.IR.No_Path_Steps);
+                     begin
+                        Emit ("cmp r0, #0");
+                        Branch ("ne", Done_Label);
+                        Frame_Address (Slot_Offset (Layout, Home), "r0");
+                        if Alignment >= 4 and then Bytes mod 4 = 0 then
+                           Zero_Words (Bytes);
+                        else
+                           Zero_Bytes (Bytes, Alignment);
+                        end if;
+                        Frame_Address (Slot_Offset (Layout, Home), "r0");
+                        Store_Slot (Slot);
+                        Put (Done_Label & ":");
+                     end;
+                  end if;
+                  <<Next_Argument>>
+               end;
+            end loop;
+            declare
+               Remaining : Natural := Move_Count;
+               Progress : Boolean;
+            begin
+               while Remaining > 0 loop
+                  Progress := False;
+                  for M in 1 .. Move_Count loop
+                     if not Moves (M).Done and then not Blocked (M) then
+                        Intended := True;
+                        if Moves (M).Stacked then
+                           Emit ("vpop {" & Name (Moves (M).Target_Low,
+                                                 Moves (M).Double) & "}");
+                        elsif Moves (M).Target_Low /= Moves (M).Source_Low
+                        then
+                           Emit ("vmov" & (if Moves (M).Double
+                                           then ".f64 " else ".f32 ")
+                             & Name (Moves (M).Target_Low, Moves (M).Double)
+                             & ", "
+                             & Name (Moves (M).Source_Low, Moves (M).Double));
+                        end if;
+                        Intended := False;
+                        Moves (M).Done := True;
+                        Remaining := Remaining - 1;
+                        Progress := True;
+                     end if;
+                  end loop;
+                  if not Progress then
+                     --  A cycle: the first pending move's value waits on
+                     --  the stack, which nothing between here and its
+                     --  pop addresses.
+                     for M in 1 .. Move_Count loop
+                        if Moves (M).Stacked and then not Moves (M).Done
+                        then
+                           raise Compiler_Defect with
+                             "two float parameter cycles at once";
+                        end if;
+                     end loop;
+                     for M in 1 .. Move_Count loop
+                        if not Moves (M).Done then
+                           Emit ("vpush {" & Name (Moves (M).Source_Low,
+                                                  Moves (M).Double) & "}");
+                           Moves (M).Stacked := True;
+                           exit;
+                        end if;
+                     end loop;
+                  end if;
+               end loop;
             end;
-         end loop;
+         end Float_Moves;
          if Probe then
             Put (Body_Marker);
          end if;

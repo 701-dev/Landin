@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the cases of LAPACK's test of the Cholesky factorization, dchkpo, for core/dense's factor_cholesky, solve_cholesky, invert_cholesky and condition_cholesky over dlatms's positive definite matrices at f32, both triangles, laid out by columns and by rows, every dpot01, dpot02, dpot03, dget04 and dget06 ratio below 20 and the zeroed columns reported
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/geometry's rigid and affine transforms at f64: composed with the inverse the identity, composition moving a point as the two in turn, the 4x4 matrix moving it as the transform, exactly through project for an affine one, the matrix's inverse the inverse's matrix, and a singular linear part refused, each within its bound in units of epsilon
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

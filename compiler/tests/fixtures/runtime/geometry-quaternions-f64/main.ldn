@@ -1,0 +1,213 @@
+import core/geometry
+import core/math
+
+--  The identities of core/geometry's rotations as quaternions and
+--  matrices at f64, over random rotations, each a random
+--  quaternion normalized, and random vectors with elements in [-1, 1):
+--  a rotation's matrix is orthonormal with determinant 1 and its inverse
+--  is its transpose; the matrix's quaternion is the rotation's, up to
+--  sign; rotating by the quaternion is rotating by the matrix and keeps
+--  lengths; a product of quaternions rotates as the two rotations in
+--  turn, and the conjugate undoes a rotation; the rotation between two
+--  directions takes the one to the other, nearly opposite and exactly
+--  opposite ones included; and normalized interpolation starts and ends
+--  at its end points.
+
+fixed if compiler.os == freestanding then
+    count: usize = 40
+else
+    count: usize = 20000
+end if
+
+--  The identities, by number.
+orthonormal: usize = 0
+determinant_one: usize = 1
+inverse_is_transpose: usize = 2
+matrix_round_trip: usize = 3
+rotate_matches_matrix: usize = 4
+rotate_keeps_length: usize = 5
+product_composes: usize = 6
+conjugate_undoes: usize = 7
+between_arrives: usize = 8
+between_opposite: usize = 9
+scaled_matrix: usize = 10
+nlerp_ends: usize = 11
+identities: usize = 12
+
+--  The bound of each, in its unit: the worst of a million cases on
+--  the host, from scripts/geometry_measure.py, and a quarter more.
+bounds: [12]f64 = [10.0, 10.0, 10.0, 2.5, 8.5, 7.5, 9.0, 12.0, 11.0, 12.0, 7.5, 2.0]
+
+--  The worst residual of each identity so far, in its unit; a NaN
+--  residual is counted as infinitely bad.
+mut worst: [12]f64 = zeroed
+mut exact_failures: usize = 0
+
+note: (item: type is math.floating, which: usize, residual: item, unit: item) -> none =
+    ratio := residual / unit
+    mut wide := f64(ratio)
+    if math.is_nan(ratio) then
+        wide = 1.0e300
+    end if
+    if wide > worst[which] then
+        worst[which] = wide
+    end if
+end note
+
+--  An exact identity that failed.
+miss: () -> none =
+    exact_failures = exact_failures + 1
+end miss
+
+mut state: u32 = 0x9e3779b9
+
+--  A uniform value in [-1, 1) from a 32-bit xorshift generator, the
+--  top 24 bits of its state as a fraction, which either width holds
+--  exactly.
+uniform: (item: type is math.floating) -> (value: item) =
+    mut s := state
+    s = s ^ (s << 13)
+    s = s ^ (s >> 17)
+    s = s ^ (s << 5)
+    state = s
+    value = item(i32(s >> 8)) / item(8388608) - item(1)
+end uniform
+
+--  Whether every identity stayed within its bound.
+within: () -> (yes: bool) =
+    yes = exact_failures == 0
+    for k in 0..<identities do
+        yes = yes and worst[k] <= bounds[k]
+    end for
+end within
+
+public main: () -> (code: i32) =
+    code = 1
+    run(item: f64, eps: 0x1.0p-52)
+    if within() then
+        code = 42
+    end if
+end main
+
+vector: (item: type is math.floating) -> (v: geometry.vector3(item)) =
+    v = (x: uniform(item: item), y: uniform(item: item), z: uniform(item: item))
+end vector
+
+--  A random rotation: a random quaternion of length at least a tenth,
+--  normalized.
+rotation: (item: type is math.floating) -> (q: geometry.quaternion(item)) =
+    loop do
+        raw: geometry.quaternion(item) = (w: uniform(item: item), x: uniform(item: item),
+                                          y: uniform(item: item), z: uniform(item: item))
+        if geometry.quaternion_length(raw) >= item(0.1) then
+            q = (geometry.normalize_quaternion(raw) else raw)
+            return
+        end if
+    end loop
+end rotation
+
+apart: (item: type is math.floating, a: geometry.vector3(item), b: geometry.vector3(item))
+       -> (result: item) =
+    result = math.max(math.abs(a.x - b.x), math.max(math.abs(a.y - b.y), math.abs(a.z - b.z)))
+end apart
+
+apart3: (item: type is math.floating, a: geometry.matrix3(item), b: geometry.matrix3(item))
+        -> (result: item) =
+    result = math.max(apart(a.x_axis, b.x_axis), math.max(apart(a.y_axis, b.y_axis), apart(a.z_axis, b.z_axis)))
+end apart3
+
+--  The distance between two quaternions as rotations: the nearer of `b`
+--  and `-b` to `a`.
+turned_apart: (item: type is math.floating, a: geometry.quaternion(item), b: geometry.quaternion(item))
+              -> (result: item) =
+    plus := math.max(math.max(math.abs(a.w - b.w), math.abs(a.x - b.x)),
+                     math.max(math.abs(a.y - b.y), math.abs(a.z - b.z)))
+    minus := math.max(math.max(math.abs(a.w + b.w), math.abs(a.x + b.x)),
+                      math.max(math.abs(a.y + b.y), math.abs(a.z + b.z)))
+    result = math.min(plus, minus)
+end turned_apart
+
+matrices: (item: type is math.floating, eps: item, q: geometry.quaternion(item)) -> none =
+    r := geometry.matrix_from_quaternion(q)
+    t := geometry.transpose3(r)
+    identity := geometry.identity3(item: item)
+    note(orthonormal, apart3(geometry.multiply_matrices3(t, r), identity), eps)
+    note(determinant_one, math.abs(geometry.determinant3(r) - item(1)), eps)
+    inverse := geometry.inverse3(r) else begin
+        miss()
+        return
+    end
+    note(inverse_is_transpose, apart3(inverse, t), eps)
+    note(matrix_round_trip, turned_apart(geometry.quaternion_from_matrix(r), q), eps)
+    scaled: geometry.quaternion(item) = (w: q.w * item(2.5), x: q.x * item(2.5),
+                                         y: q.y * item(2.5), z: q.z * item(2.5))
+    note(scaled_matrix, apart3(geometry.matrix_from_quaternion(scaled), r), eps)
+end matrices
+
+rotations: (item: type is math.floating, eps: item, q: geometry.quaternion(item)) -> none =
+    v := vector(item: item)
+    size := geometry.length3(v)
+    r := geometry.matrix_from_quaternion(q)
+    turned := geometry.rotate(q, v)
+    note(rotate_matches_matrix, apart(turned, geometry.multiply_vector3(r, v)), eps * size)
+    note(rotate_keeps_length, math.abs(geometry.length3(turned) - size), eps * size)
+    other := rotation(item: item)
+    note(product_composes, apart(geometry.rotate(geometry.multiply_quaternions(other, q), v),
+                                 geometry.rotate(other, turned)), eps * size)
+    note(conjugate_undoes, apart(geometry.rotate(geometry.conjugate(q), turned), v), eps * size)
+    zero: item = item(0)
+    one: item = item(1)
+    first := geometry.nlerp(q, other, zero)
+    last := geometry.nlerp(q, other, one)
+    note(nlerp_ends, math.max(turned_apart(first, q), turned_apart(last, other)), eps)
+end rotations
+
+--  `rotation_between` takes `start`'s direction to `finish`'s.
+arrives: (item: type is math.floating, eps: item, which: usize,
+          start: geometry.vector3(item), finish: geometry.vector3(item)) -> none =
+    q := geometry.rotation_between(start, finish) else begin
+        miss()
+        return
+    end
+    b := geometry.scale3(finish, item(1) / geometry.length3(finish))
+    moved := geometry.rotate(q, start)
+    there := geometry.scale3(moved, item(1) / geometry.length3(start))
+    note(which, apart(there, b), eps)
+end arrives
+
+betweens: (item: type is math.floating, eps: item) -> none =
+    start := vector(item: item)
+    finish := vector(item: item)
+    arrives(eps, between_arrives, start, finish)
+    --  Nearly opposite and exactly opposite.
+    small: item = item(0.0001)
+    nudge := geometry.scale3(vector(item: item), small)
+    arrives(eps, between_opposite, start, geometry.add3(geometry.negate3(start), nudge))
+    arrives(eps, between_opposite, start, geometry.negate3(start))
+end betweens
+
+--  A zero direction has no rotation to or from it.
+zero_refused: (item: type is math.floating) -> (yes: bool) =
+    zero: item = item(0)
+    yes = false
+    nothing: geometry.vector3(item) = (x: zero, y: zero, z: zero)
+    some: geometry.vector3(item) = (x: item(1), y: zero, z: zero)
+    q := geometry.rotation_between(some, nothing) else (problem)
+        yes = problem == geometry.zero_length
+        return
+    end
+    _ = q
+end zero_refused
+
+run: (item: type is math.floating, eps: item) -> none =
+    for k in 0..<count do
+        _ = k
+        q := rotation(item: item)
+        matrices(eps, q)
+        rotations(eps, q)
+        betweens(item: item, eps: eps)
+    end for
+    if not zero_refused(item: item) then
+        miss()
+    end if
+end run

@@ -29,7 +29,12 @@ notices when copying the corresponding material:
   * The routines of core/math ported from FreeBSD's msun: Sun
     Microsystems' notice, which asks only that it stay with the source;
     preserved in core/math/math.ldn, whose files name the msun files
-    they port.
+    they port, and in core/special/special.ldn for the sine and cosine
+    kernels it copies.
+  * The routines of core/special ported from Boost.Math: the Boost
+    Software License 1.0, which asks only that the notice stay with the
+    source; in core/special/LICENSE.boost, each file naming the Boost
+    sources it ports and keeping their copyright lines.
   * The tables of core/unicode, generated from the Unicode Character
     Database: Unicode License V3; notice in core/unicode/LICENSE.unicode,
     named in the header of core/unicode/tables.ldn.
@@ -47,6 +52,13 @@ notices when copying the corresponding material:
     LAPACK's modified BSD licence; notice in each fixture's NOTICE under
     compiler/tests/fixtures/runtime/. They are tests, linked into no
     program; core/dense ports nothing.
+  * The test programs of the dense-lapack-* runtime fixtures and the
+    test-support modules compiler/tests/lapack/generate and
+    compiler/tests/lapack/orthogonal, translated from TESTING/LIN and
+    TESTING/MATGEN of Reference-LAPACK 3.12.1: LAPACK's modified BSD
+    licence; notice in each fixture's NOTICE under
+    compiler/tests/fixtures/runtime/ and in each module's directory. They
+    are tests, linked into no program; core/dense ports nothing.
   * Tree-sitter support headers (alloc.h, array.h and parser.h): MIT;
     notice in highlight/tree-sitter/src/tree_sitter/LICENSE.
     highlight/tree-sitter/README.md records their pinned upstream sources.

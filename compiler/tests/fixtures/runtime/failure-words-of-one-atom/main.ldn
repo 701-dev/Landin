@@ -1,0 +1,14 @@
+--  A small program that asks for one atom's words, which imports every
+--  module that declares a library atom through core/failure: D3555 checks
+--  only the bodies it reaches, so its compile does not grow with them.
+import core/failure
+import core/io
+import core/mem
+import hosted/blocking
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    io.write(host, io.out(host), failure.words(mem.not_found)) else none
+    io.write(host, io.out(host), "\n") else none
+    code = 0
+end main

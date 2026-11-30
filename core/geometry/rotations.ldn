@@ -1,0 +1,315 @@
+--  Rotations: of the plane by an angle, and of space as a matrix, a
+--  quaternion or an axis and angle, with the conversions between them,
+--  the rotation taking one direction to another, and interpolation.
+--  Angles are in radians, and a positive angle turns anticlockwise
+--  looking down the axis toward the origin: the right-hand rule.
+import core/math
+
+--- A quaternion `w + x·i + y·j + z·k`.  One of length 1 is a rotation of
+--- space, and so is its negation, the same rotation: `w` is
+--- cos(θ/2) and `(x, y, z)` the axis times sin(θ/2).  The identity
+--- rotation is `(w: 1.0, x: 0.0, y: 0.0, z: 0.0)`.
+public quaternion: type (item: type is math.floating) = struct
+    w: item
+    x: item
+    y: item
+    z: item
+end quaternion
+
+--- A rotation by `angle` radians about `axis`, a vector of length 1,
+--- by the right-hand rule.
+public axis_angle: type (item: type is math.floating) = struct
+    axis: vector3(item)
+    angle: item
+end axis_angle
+
+--- The rotation of the plane by `angle` radians anticlockwise:
+--- `[cos -sin; sin cos]`.  `rotation2(a)` times `rotation2(b)` is
+--- `rotation2(a + b)` within 1.5ε·(1 + |a| + |b|) in each entry.
+public rotation2: (item: type is math.floating, angle: item) -> (result: matrix2(item)) =
+    c := math.cos(angle)
+    s := math.sin(angle)
+    result = (x_axis: (x: c, y: s), y_axis: (x: -s, y: c))
+end rotation2
+
+--- The identity rotation at `item`'s width, `1 + 0i + 0j + 0k`.
+public identity_quaternion: (item: type is math.floating)
+                            -> (result: quaternion(item)) =
+    zero: item = item(0)
+    result = (w: item(1), x: zero, y: zero, z: zero)
+end identity_quaternion
+
+--- The Hamilton product `a · b`, the rotation `b` followed by `a`, each
+--- part within 2.5ε·|a|·|b| of the exact one.  Rotating by it is
+--- rotating by `b` and then by `a` within 9ε·|v|.
+public multiply_quaternions: (item: type is math.floating, a: quaternion(item),
+                              b: quaternion(item)) -> (result: quaternion(item)) =
+    result = (w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+              x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+              y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+              z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w)
+end multiply_quaternions
+
+--- The conjugate `w - x·i - y·j - z·k`: for a rotation, its inverse,
+--- which takes a rotated vector back within 12ε·|v|.  Exact.
+public conjugate: (item: type is math.floating, q: quaternion(item))
+                  -> (result: quaternion(item)) =
+    result = (w: q.w, x: -q.x, y: -q.y, z: -q.z)
+end conjugate
+
+--- `q`'s length, `sqrt(w² + x² + y² + z²)`, as `length4` gives it.
+public quaternion_length: (item: type is math.floating, q: quaternion(item))
+                          -> (result: item) =
+    result = math.sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z)
+end quaternion_length
+
+--- `q / |q|`, the rotation `q` stands for, its length within 2ε of 1,
+--- or `zero_length` when `|q|` is zero.  Products of rotations drift from
+--- length 1 by some ε each, and this brings them back.
+public normalize_quaternion: (item: type is math.floating, q: quaternion(item))
+                             -> (result: quaternion(item)) ! zero_length =
+    size := quaternion_length(q)
+    fail zero_length when size == item(0)
+    result = (w: q.w / size, x: q.x / size, y: q.y / size, z: q.z / size)
+end normalize_quaternion
+
+--- `v` rotated by the rotation `q` of length 1, `q·v·q*`, as
+--- `v + w·t + u × t` with `u = (x, y, z)` and `t = 2·(u × v)`: within
+--- 8.5ε·|v| of the rotation by `matrix_from_quaternion(q)`, its length
+--- within 7.5ε·|v| of `|v|`.  Rotating many vectors by one rotation is
+--- cheaper through `matrix_from_quaternion`.
+public rotate: (item: type is math.floating, q: quaternion(item), v: vector3(item))
+               -> (result: vector3(item)) =
+    u: vector3(item) = (x: q.x, y: q.y, z: q.z)
+    t := scale3(cross(u, v), item(2))
+    result = add3(add3(v, scale3(t, q.w)), cross(u, t))
+end rotate
+
+--- The rotation matrix of `q`, which need not have length 1: `q`'s
+--- rotation, scaled by `2 / |q|²` as Shoemake's "Animating rotation with
+--- quaternion curves" (SIGGRAPH 1985) gives it: its columns are
+--- orthonormal within 10ε, its determinant 1 within 10ε, and its inverse
+--- its transpose within 10ε in each entry.  A quaternion of another
+--- length gives the same matrix within 7.5ε.
+public matrix_from_quaternion: (item: type is math.floating, q: quaternion(item))
+                               -> (result: matrix3(item)) =
+    one: item = item(1)
+    s := item(2) / (q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z)
+    xs := q.x * s
+    ys := q.y * s
+    zs := q.z * s
+    wx := q.w * xs
+    wy := q.w * ys
+    wz := q.w * zs
+    xx := q.x * xs
+    xy := q.x * ys
+    xz := q.x * zs
+    yy := q.y * ys
+    yz := q.y * zs
+    zz := q.z * zs
+    result = (x_axis: (x: one - (yy + zz), y: xy + wz, z: xz - wy),
+              y_axis: (x: xy - wz, y: one - (xx + zz), z: yz + wx),
+              z_axis: (x: xz + wy, y: yz - wx, z: one - (xx + yy)))
+end matrix_from_quaternion
+
+--- The quaternion of the rotation matrix `m`, with `w` at least zero,
+--- by Shepperd's method ("Quaternion from rotation matrix", Journal of
+--- Guidance and Control 1, 1978): the square root is taken of the
+--- largest of the four sums of the diagonal, so that nothing it divides
+--- by is small.  A rotation's matrix from `matrix_from_quaternion`
+--- gives the quaternion back within 2.5ε in each part, up to its sign.
+public quaternion_from_matrix: (item: type is math.floating, m: matrix3(item))
+                               -> (result: quaternion(item)) =
+    one: item = item(1)
+    quarter: item = item(0.25)
+    a := m.x_axis.x
+    b := m.y_axis.y
+    c := m.z_axis.z
+    trace := a + b + c
+    mut q: quaternion(item) = identity_quaternion(item: item)
+    if trace >= a and trace >= b and trace >= c then
+        s := item(2) * math.sqrt(one + trace)
+        q = (w: quarter * s,
+             x: (m.y_axis.z - m.z_axis.y) / s,
+             y: (m.z_axis.x - m.x_axis.z) / s,
+             z: (m.x_axis.y - m.y_axis.x) / s)
+    elsif a >= b and a >= c then
+        s := item(2) * math.sqrt(one + a - b - c)
+        q = (w: (m.y_axis.z - m.z_axis.y) / s,
+             x: quarter * s,
+             y: (m.y_axis.x + m.x_axis.y) / s,
+             z: (m.z_axis.x + m.x_axis.z) / s)
+    elsif b >= c then
+        s := item(2) * math.sqrt(one + b - a - c)
+        q = (w: (m.z_axis.x - m.x_axis.z) / s,
+             x: (m.y_axis.x + m.x_axis.y) / s,
+             y: quarter * s,
+             z: (m.z_axis.y + m.y_axis.z) / s)
+    else
+        s := item(2) * math.sqrt(one + c - a - b)
+        q = (w: (m.x_axis.y - m.y_axis.x) / s,
+             x: (m.z_axis.x + m.x_axis.z) / s,
+             y: (m.z_axis.y + m.y_axis.z) / s,
+             z: quarter * s)
+    end if
+    if q.w < item(0) then
+        q = (w: -q.w, x: -q.x, y: -q.y, z: -q.z)
+    end if
+    result = q
+end quaternion_from_matrix
+
+--- The quaternion of `r`'s rotation, `cos(θ/2) + sin(θ/2)·axis`, for an
+--- axis of length 1.  Through `axis_angle_from_quaternion` and back it
+--- is the same within 2ε in each part.
+public quaternion_from_axis_angle: (item: type is math.floating, r: axis_angle(item))
+                                   -> (result: quaternion(item)) =
+    half := r.angle / item(2)
+    s := math.sin(half)
+    result = (w: math.cos(half), x: r.axis.x * s, y: r.axis.y * s, z: r.axis.z * s)
+end quaternion_from_axis_angle
+
+--- The axis and angle of the rotation `q`, which need not have length 1:
+--- an angle in [0, π] and an axis of length 1, the angle twice the
+--- arctangent of `|(x, y, z)|` over `|w|`, accurate near 0 and near π
+--- alike.  The identity rotation, whose axis is any, gives the x axis
+--- and angle 0.  The angle of `quaternion_from_axis_angle(r)` comes back
+--- within 4ε·θ and the axis within 2ε / sin(θ/2) in each element.
+public axis_angle_from_quaternion: (item: type is math.floating, q: quaternion(item))
+                                   -> (result: axis_angle(item)) =
+    zero: item = item(0)
+    mut u: vector3(item) = (x: q.x, y: q.y, z: q.z)
+    mut w := q.w
+    if math.is_negative(w) then
+        u = negate3(u)
+        w = -w
+    end if
+    size := length3(u)
+    if size == zero then
+        result = (axis: (x: item(1), y: zero, z: zero), angle: zero)
+    else
+        result = (axis: scale3(u, item(1) / size),
+                  angle: item(2) * math.atan2(size, w))
+    end if
+end axis_angle_from_quaternion
+
+--- The rotation matrix of `r`, through its quaternion: it leaves the
+--- axis where it is within 2.5ε and turns `v` as Rodrigues' formula
+--- does within 6ε·|v|, besides what `matrix_from_quaternion` states.
+public matrix_from_axis_angle: (item: type is math.floating, r: axis_angle(item))
+                               -> (result: matrix3(item)) =
+    result = matrix_from_quaternion(quaternion_from_axis_angle(r))
+end matrix_from_axis_angle
+
+--- The axis and angle of the rotation matrix `m`, through its quaternion:
+--- the angle of `matrix_from_axis_angle(r)` comes back within
+--- 2.5ε·(1 + θ).
+public axis_angle_from_matrix: (item: type is math.floating, m: matrix3(item))
+                               -> (result: axis_angle(item)) =
+    result = axis_angle_from_quaternion(quaternion_from_matrix(m))
+end axis_angle_from_matrix
+
+--  A unit vector perpendicular to `v`, which is not zero: `v` crossed
+--  with the axis it is least along.
+perpendicular: (item: type is math.floating, v: vector3(item)) -> (result: vector3(item)) =
+    zero: item = item(0)
+    ax := math.abs(v.x)
+    ay := math.abs(v.y)
+    az := math.abs(v.z)
+    mut p: vector3(item) = (x: zero, y: -v.z, z: v.y)
+    if ay <= ax and ay <= az then
+        p = (x: v.z, y: zero, z: -v.x)
+    elsif az < ax and az < ay then
+        p = (x: -v.y, y: v.x, z: zero)
+    end if
+    result = scale3(p, item(1) / length3(p))
+end perpendicular
+
+--  The rotation taking `a` to `b`, for nonzero `a` and `b` with
+--  `a · b` at least zero: half the angle's quaternion, `|a||b| + a · b`
+--  and `a × b` normalized, which is well-conditioned there.
+half_turn_between: (item: type is math.floating, a: vector3(item), b: vector3(item))
+                   -> (result: quaternion(item)) =
+    u := cross(a, b)
+    w := length3(a) * length3(b) + dot3(a, b)
+    q: quaternion(item) = (w: w, x: u.x, y: u.y, z: u.z)
+    size := quaternion_length(q)
+    result = (w: q.w / size, x: q.x / size, y: q.y / size, z: q.z / size)
+end half_turn_between
+
+--- The shortest rotation taking the direction of `start` to that of `finish`,
+--- about their cross product, or `zero_length` when either is zero.
+--- Directions nearly opposite turn by a half turn about a perpendicular
+--- of `start` first and then by the small rotation left, so no ratio of
+--- two small numbers decides the axis.  It takes `start`'s direction to
+--- within 11ε of `finish`'s, and within 12ε when they are nearly or
+--- exactly opposite.
+public rotation_between: (item: type is math.floating, start: vector3(item), finish: vector3(item))
+                         -> (result: quaternion(item)) ! zero_length =
+    zero: item = item(0)
+    fail zero_length when length3(start) == zero or length3(finish) == zero
+    if dot3(start, finish) >= zero then
+        result = half_turn_between(start, finish)
+    else
+        p := perpendicular(start)
+        half: quaternion(item) = (w: zero, x: p.x, y: p.y, z: p.z)
+        rest := half_turn_between(negate3(start), finish)
+        result = multiply_quaternions(rest, half)
+    end if
+end rotation_between
+
+--- The rotation `t` of the way from `a` to `b` along the shorter arc,
+--- turning at a constant rate: Shoemake's spherical interpolation, its
+--- angle from the arctangent of `|a - b|` over `|a + b|` rather than an
+--- arccosine, so that it stays accurate when `a` and `b` are close: `a`
+--- exactly at t = 0 and, up to sign, `b` exactly at t = 1; both of
+--- length 1.  Its result has length 1 within 4ε, and its angle from `a`
+--- is `t` times the angle from `a` to `b` within 2.5ε·(1 + that angle),
+--- 3ε for rotations a thousandth of a radian apart.
+public slerp: (item: type is math.floating, a: quaternion(item), b: quaternion(item), t: item)
+              -> (result: quaternion(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    mut c := b
+    if a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z < zero then
+        c = (w: -b.w, x: -b.x, y: -b.y, z: -b.z)
+    end if
+    difference: vector4(item) = (x: a.x - c.x, y: a.y - c.y, z: a.z - c.z, w: a.w - c.w)
+    sum: vector4(item) = (x: a.x + c.x, y: a.y + c.y, z: a.z + c.z, w: a.w + c.w)
+    --  The angle between `a` and `c` as vectors of four elements, half
+    --  that of the rotation from one to the other.
+    angle := item(2) * math.atan2(length4(difference), length4(sum))
+    if angle == zero then
+        result = a
+        return
+    end if
+    s := math.sin(angle)
+    first := math.sin((one - t) * angle) / s
+    second := math.sin(t * angle) / s
+    result = (w: first * a.w + second * c.w,
+              x: first * a.x + second * c.x,
+              y: first * a.y + second * c.y,
+              z: first * a.z + second * c.z)
+end slerp
+
+--- The normalized linear interpolation of `a` and `b` along the shorter
+--- arc: `lerp4` of the two, normalized.  It is cheaper than `slerp` and
+--- follows the same arc, but not at a constant rate, which matters little
+--- for steps under a tenth of a turn.  Both of length 1; `a` at t = 0
+--- and `b` at t = 1 within 2ε, up to sign.
+public nlerp: (item: type is math.floating, a: quaternion(item), b: quaternion(item), t: item)
+              -> (result: quaternion(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    mut sign := one
+    if a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z < zero then
+        sign = -one
+    end if
+    first := one - t
+    second := sign * t
+    q: quaternion(item) = (w: first * a.w + second * b.w,
+                           x: first * a.x + second * b.x,
+                           y: first * a.y + second * b.y,
+                           z: first * a.z + second * b.z)
+    size := quaternion_length(q)
+    result = (w: q.w / size, x: q.x / size, y: q.y / size, z: q.z / size)
+end nlerp

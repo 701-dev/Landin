@@ -58,6 +58,7 @@ several of the tasks together.
 | Change the case of text | `text.utf8_over(buffer)` makes a builder, `unicode.append_upper(into, source)`, `append_lower` or `append_title` writes the text, and `text.utf8_used(into)` lends it | [core/unicode](../core/unicode) |
 | Count characters as a reader does | `for cluster in unicode.graphemes(source) do`, counting the items | [core/unicode](../core/unicode) |
 | Compare text ignoring case | `unicode.append_folded(into, source)` for each text, `unicode.append_nfc` over each result where accents may be spelled apart, then `text.equal` | [core/unicode](../core/unicode) |
+| Turn a point in space by a rotation | `q := geometry.quaternion_from_axis_angle(turn)` for an `axis_angle` `turn`, then `geometry.rotate(q, point)`; `geometry.matrix_from_quaternion(q)` and `geometry.multiply_vector3(m, point)` for many points | [core/geometry](../core/geometry) |
 | Decode bytes in another encoding to text | `encoding.decoder_new(encoding.windows_1252, encoding.replacing)`, `text.utf8_over(buffer)` for a builder, `encoding.decode(decoding, into, bytes, true)`, and `text.utf8_used(into)` lends the text | [core/encoding](../core/encoding) |
 | Encode text in another encoding | `encoding.encoder_new(japanese.shift_jis, encoding.refusing)`, `text.over(buffer)` for a builder, `encoding.encode(encoder, into, source, true)`, and `text.used(into)` lends the bytes | [core/encoding](../core/encoding) |
 
@@ -244,7 +245,8 @@ The library covers:
   deterministic generator;
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
-- the elementary mathematical functions of `f32` and `f64`, `core/math`;
+- the elementary mathematical functions of `f32` and `f64`, `core/math`,
+  and the special functions after them, `core/special`;
 - Unicode's properties, case mapping, normalization and the boundaries
   of characters, words and sentences, `core/unicode`;
 - text converted between UTF-8 and the encodings of the WHATWG Encoding
@@ -254,6 +256,9 @@ The library covers:
 - a command line parsed against the program's table of options and
   arguments, with its usage and help, `core/args`;
 - complex numbers over `f32` and `f64`, `core/complex`;
+- vectors and matrices of two to four elements, rotations as matrices,
+  quaternions and an axis and angle, rigid and affine transforms and a
+  perspective projection, `core/geometry`;
 - blocking TCP and UDP sockets over IPv4 and IPv6, their options,
   resolving a host name, connecting by name and Unix-domain sockets;
 - threads started as a group the function joins, `hosted/thread`;
@@ -1435,7 +1440,7 @@ values for `encoding.decoder_new` and `encoding.encoder_new`.
 Their tables are generated from ICU's; a program links
 those of the values it names.
 
-[Executable example](../compiler/tests/fixtures/runtime/encoding-gb18030/main.ldn)
+[Executable example](../compiler/tests/fixtures/runtime/encoding-gb18030-1/main.ldn)
 
 ## core/encoding/japanese
 
@@ -2781,7 +2786,7 @@ checked for both.
 
 Words for a person for every failure atom a `core` module raises: a short English phrase each.
 
-`failure.words(problem)` gives the phrase for any of the 29 atoms in
+`failure.words(problem)` gives the phrase for any of the 41 atoms in
 `failure.reason`, every atom a `core` module fails with. So a call's
 `else (problem)` passes its failure straight on, whatever subset it
 declares.
@@ -3085,6 +3090,8 @@ result is, which is the target's own.
 | `math.classify`, `math.is_nan`, `math.is_infinite`, `math.is_finite`, `math.is_normal`, `math.is_negative` | What kind of value a float holds, and its sign bit. |
 | `math.abs`, `math.copy_sign`, `math.next_after`, `math.scale`, `math.split`, `math.whole_and_fraction`, `math.min`, `math.max` | The representation: magnitude, sign, the next float, a power of two, the fraction and exponent, the whole and fractional parts, and the lesser or greater, NaN ignored. |
 | `math.pi`, `math.tau`, `math.e`, `math.ln_2`, `math.ln_10`, `math.log2_e`, `math.log10_e`, `math.sqrt_2`, `math.sqrt_half` | The constants, as `f64`. |
+| `math.largest`, `math.least_normal`, `math.least_subnormal`, `math.epsilon`, `math.precision`, `math.least_exponent`, `math.greatest_exponent`, `math.infinity`, `math.nan` | The width's facts, for generic code: `math.epsilon(item: item)`; its positive infinity, and a positive quiet NaN with no payload. |
+| `math.to_f64`, `math.from_f64` | A value widened to `f64` exactly, and an `f64` rounded once to the width, an infinity where it overflows: a constant written once for both widths. |
 
 Every call takes either width: `math.sin(x)` is the `f32` sine when `x`
 is an `f32`. A float literal alone is an `f32` [0210], so `math.sqrt(2.0)`
@@ -3095,11 +3102,11 @@ real number.
 Each routine's error is stated in its doc comment in units in the last
 place of the exact result: zero for the exact routines, the square root
 and `fma`, which are correctly rounded; below one for most of the others;
-and up to 4.2 for the hyperbolic functions, `erfc`, `log_gamma`, `atan2`
-and `hypot` at `f32`, whose methods are msun's and carry its error.
-`log_gamma` loses its relative accuracy near the points below -2 where it
-is zero. The `math-*` fixtures check each bound on every target against
-MPFR's correctly rounded values, and
+and up to 4.2 for the hyperbolic functions, `erfc`, `atan2` and `hypot`
+at `f32`, whose methods are msun's and carry its error.
+`log_gamma` is the `f64` routine rounded once at `f32`. The `math-*`
+fixtures check each bound on every target against MPFR's correctly
+rounded values, and
 [the measurements](../compiler/tests/math/README.md) give each routine's
 largest error.
 
@@ -3118,6 +3125,41 @@ argument; [the measurements](../compiler/tests/math/README.md#size-on-cortex-m0)
 give each fixture's figures.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-math/main.ldn)
+
+## core/special
+
+The special functions statistics, physics and engineering reach for after
+`core/math`'s, over `f32` and `f64`, a module of their own so that a
+program of the elementary functions alone does not carry them, and the
+same bits on every target as `core/math`'s are.
+
+| Call | What it does |
+|---|---|
+| `special.inverse_erf`, `special.inverse_erfc`, `special.digamma`, `special.log_beta` | The inverses of `erf` and `erfc`, the derivative of `log_gamma`, and the logarithm of the beta function. |
+| `special.gamma_lower`, `special.gamma_upper`, `special.gamma_lower_inverse`, `special.gamma_upper_inverse` | The regularized incomplete gamma functions P(a, x) and Q(a, x) = 1 - P(a, x), and the `x` each reaches a given value at: the chi-squared and Poisson distributions' tails. |
+| `special.beta_lower`, `special.beta_upper`, `special.beta_lower_inverse`, `special.beta_upper_inverse` | The regularized incomplete beta function I_x(a, b) and its complement, and their inverses in `x`: the binomial, F and Student's t distributions' tails. |
+| `special.exponential_integral` | Ei(x), the principal value of the integral of e^t / t up to `x`; E1(x) is `-exponential_integral(-x)`. |
+| `special.bessel_j`, `special.bessel_y`, `special.bessel_i`, `special.bessel_k` | The Bessel functions of the first and second kind and their modified forms, of any real order. |
+
+Every call takes either width, as `core/math`'s do, and computes at
+`f64`, so each `f32` result is the `f64` one rounded once, correctly
+rounded but for the rare result within a sliver of a midpoint. The `f64`
+errors are a few ulp where the function is well conditioned and grow with
+a large parameter, `a` for the incomplete gamma and beta functions and
+the order for the Bessel functions, as each doc comment states with its
+domain. Near the zeros of J, Y and digamma the error is counted in units
+of the function's envelope rather than of its value. The `special-*`
+fixtures check each bound on every target against the correctly rounded
+values of Arb, or of MPFR for `digamma` and `exponential_integral`, and
+[the measurements](../compiler/tests/math/README.md#the-special-functions-against-arb)
+give each routine's largest error and its fixture's size. Most of them
+exceed Cortex-M0's 32 KiB of flash with the soft double they need; the
+inverse error functions, digamma and the exponential integral fit.
+
+The routines port Boost.Math, under its licence, which asks only that the
+notice stay with the source, in `core/special/LICENSE.boost`.
+
+[Executable example](../compiler/tests/fixtures/runtime/special-digamma/main.ldn)
 
 ## core/complex
 
@@ -3181,6 +3223,76 @@ libgcc's soft float. Those fixtures run on the Cortex-M7 emulator lane
 instead, and on the hosted targets.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-complex/main.ldn)
+
+## core/fractional
+
+Fixed-point fractions in the Q15 and Q31 formats that firmware signal
+processing uses on a core without a float unit: saturating arithmetic,
+conversion to and from floats, the elementary functions, dot products and
+FIR filters. Everything is integer arithmetic, so a result is the same
+bits on every target.
+
+| Call | What it does |
+|---|---|
+| `fractional.add`, `fractional.subtract`, `fractional.negate`, `fractional.abs` | The sum, difference, negation and magnitude, saturated: the negation and the magnitude of -1 are the largest value. |
+| `fractional.multiply`, `fractional.divide` | The product and the quotient, rounded and saturated. Division by zero gives the end of the range on the dividend's side, and zero for 0/0. |
+| `fractional.shift` | `x · 2^power`: saturated when `power` is positive, rounded when it is negative. |
+| `fractional.from_f32`, `fractional.from_f64` | The fraction nearest a float, saturated; NaN gives zero. `item:` names the format: `fractional.from_f64(item: fractional.q31, x: 0.25)`. |
+| `fractional.to_f32`, `fractional.to_f64` | A fraction as a float. Exact, except a q31 as an `f32`, which is rounded to nearest. |
+| `fractional.widen`, `fractional.narrow` | A q15 as a q31, exact, and a q31 as a q15, rounded and saturated. |
+| `fractional.sqrt` | The square root; that of a negative fraction is zero. |
+| `fractional.reciprocal`, `fractional.exp`, `fractional.log` | `1 / x`, e to the power `x`, and the natural logarithm, each as a `fractional.scaled`. |
+| `fractional.sin`, `fractional.cos`, `fractional.tan` | The trigonometric functions of an angle in half-turns. `tan` is saturated: past a quarter-turn either way it is at an end of the range. |
+| `fractional.atan`, `fractional.atan2` | The angle whose tangent is `x`, from -1/4 to 1/4, and the angle of the point (x, y), both in half-turns. |
+| `fractional.dot` | The sum of `x[i] · y[i]`, summed exactly, then rounded once and saturated. |
+| `fractional.fir` | One block of a finite impulse response filter: `output[n] = Σ taps[k] · input[n - k]`. |
+
+A `fractional.q15` is a `distinct i16` whose integer n stands for n / 2^15,
+and a `fractional.q31` a `distinct i32` standing for n / 2^31, so each
+holds the values from -1 up to just below 1. `fractional.q15(16384)` is
+one half, and `i16(x)` gives the integer back. Comparison works on both.
+`+` does not: write `fractional.add(x, y)`, which saturates where the
+integer sum would trap. Every routine takes either format, so
+`fractional.multiply(half, half)` is the q15 product when `half` is a
+q15. The module is named `fractional` because `fixed` is a keyword.
+
+No routine traps on its values. A result between two values rounds once
+to the nearer, a tie upward, toward +1. A result past the range is the
+nearest end of it. A call whose mathematics has no value still returns
+one, which its row above and its doc comment state.
+
+An angle is counted in half-turns: the fraction x is the angle x·π, so -1
+to 1 is one whole turn, and adding two angles' integers with `+%` wraps
+as the angles do. `fractional.sin(fractional.q15(16384))` is the sine of
+a quarter-turn, the largest value. `atan2` gives -1 for a half-turn
+either way, the one the format holds, and zero for the point (0, 0).
+
+A result that can leave -1 to 1 comes as a `fractional.scaled(item)`: a
+`fraction` whose magnitude is at least one half and a `power`, the value
+being fraction · 2^power. `fractional.shift(r.fraction, r.power)` brings
+it back into the format, saturated. The reciprocal of zero is the largest
+fraction at a power one past any other reciprocal's, and the logarithm of
+zero or of a negative fraction is -1 at a power one past any other
+logarithm's.
+
+`fir`'s `state` holds the inputs before the block: the last
+`lenof taps - 1` of them, oldest first, and zeros before the first block.
+The call leaves it holding this block's last inputs, ready for the next.
+`output` has `input`'s length and is other storage than `input`. A `dot`
+of two lengths, or a `fir` whose lengths disagree, stops the program at
+the call.
+
+The arithmetic, the conversions, `dot`, `fir`, the square root and the
+reciprocal are exact operations rounded once, so each is within half a
+unit of the last place. Every q15 result of `sin`, `cos`, `tan`, `atan`,
+`exp` and `log` is correctly rounded, checked for every input, and
+`atan2`'s is within 0.501 units. Their q31 results are within the units
+each doc comment states, from 0.9 for `log` to 3.4 for `tan` near a
+magnitude of one, which the `fractional-*` fixtures hold against MPFR's
+values on every target. Nothing is ported, nothing keeps state, and nothing
+allocates.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-fractional/main.ldn)
 
 ## core/big
 
@@ -3304,8 +3416,9 @@ how they are written.
 Dense vectors and matrices over `f32` and `f64`, as linear algebra sees
 them: a vector or a matrix is a view over the caller's storage, and every
 routine computes on views without allocating. On the views are the
-element-wise operations, reductions and norms, and the products of the
-BLAS's three levels.
+element-wise operations, reductions and norms, the products of the
+BLAS's three levels, and on those the factorizations LAPACK solves
+linear systems and least-squares problems with.
 
 | Call | What it does |
 |---|---|
@@ -3388,6 +3501,161 @@ Banded and packed storage, complex elements, extended-precision
 accumulation and arrays of more than two dimensions are not here.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-dense/main.ldn)
+
+### Linear systems and least squares
+
+| Call | What it does |
+|---|---|
+| `dense.factor_lu`, `dense.lu_scratch` | `A = P·L·U` with partial pivoting, in place, `getrf`; `pivots[i]` is the row exchanged with row `i`. |
+| `dense.solve_lu`, `dense.solve_lu_transposed` | `X ← A⁻¹·B` or `A⁻ᵀ·B` through the factors, `getrs`. |
+| `dense.determinant_lu`, `dense.condition_lu` | The determinant, and the reciprocal of the condition number in the 1- or ∞-norm, estimated, `gecon`. |
+| `dense.invert_lu`, `dense.lu_inverse_scratch`, `dense.invert_triangular` | `A⁻¹` from its factors, `getri`, and a triangular matrix's inverse, `trtri`. |
+| `dense.factor_cholesky`, `dense.cholesky_scratch`, `dense.solve_cholesky` | `A = L·Lᵀ`, or `Uᵀ·U`, of a symmetric positive definite `A` from one triangle, `potrf` and `potrs`. |
+| `dense.invert_cholesky`, `dense.condition_cholesky`, `dense.determinant_cholesky` | Its inverse, `potri`, condition estimate, `pocon`, and determinant. |
+| `dense.factor_ldl`, `dense.ldl_scratch`, `dense.ldl_pivot`, `dense.solve_ldl` | `A = L·D·Lᵀ` of a symmetric indefinite `A` with Bunch and Kaufman's pivoting, `D` of 1 by 1 and 2 by 2 blocks, `sytrf` and `sytrs`. |
+| `dense.invert_ldl`, `dense.condition_ldl`, `dense.determinant_ldl` | Its inverse, `sytri`, condition estimate, `sycon`, and determinant. |
+| `dense.factor_qr`, `dense.qr_scratch`, `dense.multiply_q`, `dense.multiply_q_transposed`, `dense.multiply_q_scratch`, `dense.form_q`, `dense.form_q_scratch` | `A = Q·R` by Householder reflections, `geqrf`; `Q` or `Qᵀ` applied to a matrix, `ormqr`; `Q`'s leading columns formed, `orgqr`. |
+| `dense.make_reflector`, `dense.apply_reflector` | One Householder reflection, made and applied: `larfg` and `larf`. |
+| `dense.factor_qr_pivoted`, `dense.qr_pivoted_scratch` | `A·P = Q·R` with column pivoting, `geqp3`. |
+| `dense.factor_complete_orthogonal`, `dense.multiply_z`, `dense.multiply_z_transposed` | `[R₁₁ R₁₂] = [T 0]·Z` for the leading rows of a pivoted `R`, `tzrzf`, and `Z` applied, `ormrz`. |
+| `dense.solve_least_squares`, `dense.least_squares_scratch` | The least-squares solution of an overdetermined system of full rank, or the minimum-norm one of an underdetermined system, `gels`. |
+| `dense.solve_least_squares_rank`, `dense.least_squares_rank_scratch` | The minimum-norm least-squares solution of any system, its rank found against a threshold, `gelsy`. |
+| `dense.tridiagonal`, `dense.factor_tridiagonal`, `dense.solve_tridiagonal_lu`, `dense.solve_tridiagonal_lu_transposed`, `dense.condition_tridiagonal`, `dense.solve_tridiagonal` | A tridiagonal matrix of three vectors, its LU factorization with partial pivoting, solves and condition estimate, and the one-call solve: `gttrf`, `gttrs`, `gtcon` and `gtsv`. |
+| `dense.symmetric_tridiagonal`, `dense.factor_tridiagonal_definite`, `dense.solve_tridiagonal_definite`, `dense.condition_tridiagonal_definite` | A symmetric positive definite tridiagonal matrix's `L·D·Lᵀ`, solve and condition number: `pttrf`, `pttrs` and `ptcon`. |
+| `dense.norm_estimate`, `dense.start_norm_estimate`, `dense.estimate_norm_one`, `dense.norm_estimate_scratch` | Higham's estimate of a matrix's 1-norm from its products alone, which every condition estimate uses. |
+| `dense.singular`, `dense.not_positive_definite`, `dense.norm_kind` | The two failures, and the norm a condition estimate is of, `dense.one_norm` or `dense.infinity_norm`. |
+
+A factorization works in place: `factor_lu(a, pivots, scratch)` leaves
+`L` and `U` in `a`, the pivots in caller storage, and the solves read
+them. A matrix that is singular, a zero pivot, fails with
+`dense.singular` after the factorization is complete, as LAPACK's
+`INFO` reports it, and one that is not positive definite fails
+`factor_cholesky` with `dense.not_positive_definite` at the column where
+it stops.
+
+Each routine that needs work space takes `scratch`, and the function
+beside it, `lu_scratch(rows, columns)` and the rest, gives the length it
+is fastest with. A shorter scratch factors in narrower blocks, and the
+routines whose blocks are all the work they need factor without one, a
+column or a reflector at a time; the condition estimates and the
+pivoted QR need a few vectors and stop the program without them. The
+blocked routines factor a panel and update the rest of the matrix with
+`dense.multiply`, as LAPACK does with the BLAS: LU in blocks of 64
+columns with a recursive panel, Cholesky and LDLᵀ in blocks of 48, the
+QR forms in blocks of 32 with the compact WY representation. At n=1000
+each takes eight to ten times the time LAPACK over OpenBLAS takes on one
+core, about the product's own ratio, since most of the time is in it;
+[the timing](../compiler/tests/lapack/README.md) says how it is measured.
+
+A triangle is the view's own, as in the products: the upper triangle of
+a symmetric matrix factors as `Uᵀ·U` and `Uᵀ·D·U`, the lower one's
+algorithm on the transposed view. A transposed least-squares problem is
+`solve_least_squares` on `dense.transposed(a)`; `factors` is left
+holding the QR factorization of `A`, or of `Aᵀ` when `A` has more
+columns than rows, and `scales` its reflectors' factors.
+`solve_least_squares_rank` takes the rank to be the largest leading
+block of the pivoted `R` whose estimated condition number is under
+`1 / threshold`, returns it, and gives the solution of least norm.
+Banded and packed forms beyond tridiagonal, constrained and generalized
+least squares, equilibration, iterative refinement, updating a
+factorization and complex matrices are not here, nor the singular value
+decomposition.
+
+The `dense-lapack-*` fixtures translate LAPACK's own test programs for
+these routines, `TESTING/LIN`'s `dchkge`, `dchkpo`, `dchksy`, `dchkqr`,
+`dchkq3`, `dchktz`, `dchkgt`, `dchkpt` and `ddrvls`, over its matrix
+generator, and hold every scaled residual and test ratio under 20 at
+both widths, on every hosted target and on the Cortex-M7 and Xtensa
+emulators; Cortex-M0 and the RV32 lanes record them as image limits.
+
+[Executable example](../compiler/tests/fixtures/runtime/dense-linear-systems/main.ldn)
+
+## core/geometry
+
+Vectors and matrices of two, three and four elements, rotations and
+transforms of space, and a perspective projection, over `f32` and `f64`.
+It is what graphics, robotics and a firmware program fusing an inertial
+sensor's readings reach for. Every value is a plain struct the caller
+holds, so nothing allocates. Landin has no overloading, so a routine's
+name ends in the size it works on: `add3` adds two `vector3`s.
+
+| Call | What it does |
+|---|---|
+| `geometry.add2`, `subtract2`, `negate2`, `scale2`, and the same for 3 and 4 | Element-wise arithmetic, each element rounded once. |
+| `geometry.dot2`, `length2`, `distance2`, `normalize2`, and the same for 3 and 4 | The dot product; the Euclidean length; the distance between two points; and the vector of length 1 in a direction, which fails with `geometry.zero_length` for a zero vector. |
+| `geometry.lerp2`, `lerp3`, `lerp4` | The point a fraction `t` of the way between two, exact at either end. |
+| `geometry.cross`, `geometry.cross2` | The right-handed cross product of two `vector3`s, and the plane's cross product, a scalar. |
+| `geometry.identity2`, `transpose2`, `multiply_vector2`, `multiply_matrices2`, `determinant2`, `inverse2`, and the same for 3 and 4 | Matrices: the identity, the transpose, m·v, a·b, the determinant, and the inverse, which fails with `geometry.singular` when the determinant is zero. |
+| `geometry.rotation2` | The rotation of the plane by an angle. |
+| `geometry.identity_quaternion`, `multiply_quaternions`, `conjugate`, `quaternion_length`, `normalize_quaternion` | Quaternions. A rotation of space is a quaternion of length 1. A product is the two rotations in turn, and the conjugate undoes a rotation. |
+| `geometry.rotate` | A vector rotated by a quaternion. |
+| `geometry.matrix_from_quaternion`, `quaternion_from_matrix`, `quaternion_from_axis_angle`, `axis_angle_from_quaternion`, `matrix_from_axis_angle`, `axis_angle_from_matrix` | The conversions between the three forms of a rotation. |
+| `geometry.rotation_between` | The shortest rotation taking one direction to another, opposite directions included. |
+| `geometry.slerp`, `geometry.nlerp` | Interpolation between two rotations along the shorter arc. `slerp` moves at a constant rate. `nlerp` interpolates linearly and normalizes, which is cheaper. |
+| `geometry.identity_rigid`, `apply_rigid`, `compose_rigid`, `invert_rigid`, `rigid_matrix` | Rigid transforms, each a rotation and a translation: a pose, a robot's link or a camera's placement. |
+| `geometry.identity_affine`, `apply_affine`, `compose_affine`, `invert_affine`, `affine_matrix`, `affine_from_rigid` | Affine transforms, each any linear map and a translation. |
+| `geometry.perspective`, `geometry.project` | The perspective projection's 4×4 matrix, and a point taken through a 4×4 matrix and divided by its fourth element. |
+
+A vector is a struct of `x` and `y`, with `z` in a `vector3` and `w` as
+well in a `vector4`, made with a struct literal:
+`v: geometry.vector3(f32) = (x: 1.0, y: 2.0, z: 3.0)`. A matrix is a
+struct of its columns, `x_axis` and `y_axis`, with `z_axis` in a
+`matrix3` and `w_axis` as well in a `matrix4`.
+Each column is the image of that axis, so a rotation's columns are the
+rotated axes, and `m.y_axis.x` is the entry in the first row and second
+column. Vectors are columns, multiplied on the right.
+`multiply_matrices3(a, b)` applies `b` first, and so do
+`compose_rigid(a, b)` and `multiply_quaternions(a, b)`.
+
+A quaternion is `(w, x, y, z)`, where `w` is its real part. An
+`axis_angle` is an `axis` of length 1 and an `angle` in radians. A
+positive angle turns anticlockwise looking down the axis toward the
+origin: the right-hand rule.
+
+Each conversion has one answer. `quaternion_from_matrix` gives `w` at
+least zero. `axis_angle_from_quaternion` gives an angle in [0, π], and
+the x axis for the identity. `matrix_from_quaternion` accepts a
+quaternion that has drifted from length 1 and gives its rotation.
+
+`perspective(field, aspect, near, far)` takes a camera at the origin
+looking down -z with y up. `field` is the vertical field of view in
+radians, and `aspect` is the width over the height. The matrix maps the
+near plane to depth 0 and the far plane to depth 1, the depth range of
+Vulkan, Direct3D, Metal and WebGPU. Vulkan's y points down, so a Vulkan
+program negates the matrix's `y_axis.y`. A `far` of +infinity gives the
+limit as the far plane recedes.
+
+Nothing is scaled against overflow. A length overflows where its sum of
+squares does, past about 1.3e154 at `f64` and 1.8e19 at `f32`. Only an
+exact zero length or determinant is refused. A matrix close to a singular
+one has an inverse, and that inverse's error grows with the matrix's
+condition number.
+
+Each routine states its error in its doc comment as a multiple of ε
+times the magnitude the error is relative to. ε is the distance from 1
+to the next float at that width. The `geometry-*` fixtures check, on
+every target the gate runs, that the identities those bounds imply hold.
+Among them: a rotation's inverse is its transpose, its quaternion
+survives the round trips, and a transform composed with its inverse is
+the identity.
+
+Cortex-M0 has 32 KiB of flash and soft float. Take a program that rotates,
+transforms and inverts, with the checks of a fixture beside it. At `f32`
+it needs 16 to 22 KB at `size/auto` and fits at every profile. At `f64`
+the same work needs 24 to 32 KB and fits at the size and speed profiles,
+but not at `none/off`. An axis and angle, `slerp`, `rotation2` and
+`perspective` call `core/math`'s sine, cosine, tangent and arctangent.
+With them a program is past 32 KiB at either width, because the `f32`
+routines reduce their argument in `f64` and so bring the double soft float
+too. The fixtures that check them run on the Cortex-M7 emulator lane and
+the hosted targets instead.
+
+Euler angles, a look-at view and affine transforms of the plane are left
+out; each is a few lines over these. Computational geometry, dual
+quaternions and camera models beyond the perspective projection are left
+out too.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-geometry/main.ldn)
 
 ## core/line
 

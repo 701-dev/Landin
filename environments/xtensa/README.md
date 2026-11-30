@@ -74,7 +74,13 @@ python3 environments/xtensa/backend.py \
 Repeat with `--chip esp32s3` and a new output path. The source wrapper
 initializes a separate status cell to `-999`, records `main()`'s result,
 then enters its own nonreturning completion loop. QEMU's remote protocol
-checks the stop PC, that status cell and the compiler's trap cells. Normal
+checks the stop PC, that status cell and the compiler's trap cells. The
+oracle finds a guest parked in that loop or in the firmware's stopped loop
+by interrupting it every 50 milliseconds and reading its PC, and sets no
+breakpoint there: QEMU runs every page holding a breakpoint one instruction
+per translated block, and a completion loop sharing its page with libgcc's
+soft float made `runtime/special-beta` ten times slower, past its limit.
+Each observation counts those `looks` in its `guest_clock`. Normal
 corpus images use the emitted assembly unchanged. Separate negative controls
 exercise an illegal instruction, a debug break, an early debugger stop and
 a premature firmware stop; the latter two cannot count as completion even
@@ -120,8 +126,8 @@ slows a guest without failing it: the heaviest fixture,
 alone and 16 beside two or four busy threads per hardware thread, when it
 takes 32 and 70 wall seconds. A guest that waits for an interrupt is not
 kept waiting, so it is bounded too. Each observation records its
-`guest_clock`: the clock's kind, its seconds, the wall seconds and the
-limit. On a host without schedstat the clock is the wall clock and says so.
+`guest_clock`: the clock's kind, its seconds, the wall seconds, the
+limit and the looks. On a host without schedstat the clock is the wall clock and says so.
 
 A guest that ran and did not stop within its time is a `guest timed out`
 failure, which retains its stop/register evidence in `timeout-remote.json`

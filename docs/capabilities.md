@@ -339,7 +339,10 @@ The README has [the commands in brief](../README.md#refine-in-brief);
 
 - `refine check program.ldn ...` runs the frontend, lowering and
   verification on the named sources as one whole program, without writing
-  an artifact. It takes every option that says which program is compiled,
+  an artifact. A program checks the body of every routine it can reach and
+  of every routine of its entry module, and leaves an imported routine it
+  cannot reach to its own module's check, which checks every body as any
+  compilation without `main` does (D3555). It takes every option that says which program is compiled,
   `--link`, `--firmware-entry` and `--build-report` among them.
   `--option NAME=VALUE` overrides a build option the program declares, and
   `--build-mode debug|release` sets the built-in `compiler.build_mode`,
@@ -1015,7 +1018,7 @@ injector as arguments, as providers.
   `fma`, exponentials, logarithms and powers, the trigonometric and
   hyperbolic functions and their inverses, `erf`, `erfc`, `gamma` and
   `log_gamma`, rounding, remainders, classification and the
-  representation, and the constants. It is written in Landin, from msun,
+  representation, the constants and each width's facts. It is written in Landin, from msun,
   so a result is the same on every target, Cortex-M0's soft float
   included; the square root and `fma` are the float unit's instructions
   where there is one (D2551, D2552), the square root as
@@ -1024,6 +1027,12 @@ injector as arguments, as providers.
   checked against MPFR on every target, and measured on every input of
   each one-argument `f32` routine, on a host and recorded against the
   code it checked, whose freshness the gate reports (D2553, D2874).
+- **Special functions.** `core/special` has the incomplete gamma and
+  beta functions and their inverses, `log_beta`, `digamma`, the inverse
+  error functions, the exponential integral and the Bessel functions J,
+  Y, I and K of real order, each generic over `f32` and `f64` and
+  computed at `f64`, ported from Boost.Math, each routine's error stated
+  and checked against Arb or MPFR on every target (D3295-D3304).
 - **Unicode text.** `core/unicode` follows Unicode 18.0.0, its tables
   generated from a pinned copy of the Unicode Character Database: a
   scalar's general category, combining class and six binary properties;
@@ -1121,6 +1130,21 @@ injector as arguments, as providers.
   runs (D2636). On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
   at `f32`; the larger functions pass 32 KiB and run on the Cortex-M7
   emulator lane instead.
+- **Fixed point.** `core/fractional` has the Q15 and Q31 fractions
+  firmware signal processing uses on a core without a float unit,
+  `fractional.q15` and `fractional.q31`, distinct integers whose routines
+  are generic over both (D3375): saturating arithmetic, rounded once with a
+  tie upward and never trapping (D3376), conversion to and from `f32` and
+  `f64`, the square root, the reciprocal, `exp` and `log`, the last three
+  as a fraction and a power of two (D3378), `sin`, `cos`, `tan`, `atan`
+  and `atan2` in half-turns (D3377), and dot products and FIR filters that
+  sum exactly (D3379). A q15 result of a one-argument function is
+  correctly rounded, checked against MPFR for every input, `atan2`'s is
+  within 0.501 units, and a q31 one is within the units its doc comment
+  states, from 0.9 to 3.4, all of them in 32-bit integers (D3380). On
+  Cortex-M0 a q15 sine takes about a quarter of soft float's
+  instructions; firmware workloads at q15, q31 and soft-float f32 time
+  the same signal work and trigonometry on every board (D3381).
 - **Dense vectors and matrices.** `core/dense` has `dense.vector` and
   `dense.matrix`, views over the caller's storage generic over `f32` and
   `f64`, with a step for rows and one for columns, so either layout, a
@@ -1135,7 +1159,47 @@ injector as arguments, as providers.
   and on the Cortex-M7 and Xtensa emulators; past 32 KiB, they are image
   limits on Cortex-M0 and RV32. The `f64` product at n=1000 takes 8.2
   times OpenBLAS's time on one core, without vector instructions (D2703).
-  Banded and packed storage and complex elements are not covered.
+  On the products stand LAPACK's linear equations and least squares,
+  blocked over the matrix product (D3455, D3458): LU with partial
+  pivoting, Cholesky, the symmetric indefinite LDLᵀ with Bunch and
+  Kaufman's pivoting, QR by Householder reflections with and without
+  column pivoting and the complete orthogonal factorization, with their
+  solves for many right-hand sides, determinants, inverses and condition
+  estimates by Higham's 1-norm estimator (D3459); least squares of full
+  rank and minimum-norm solutions of any rank (D3463); and general and
+  positive definite tridiagonal systems (D3462). A singular or indefinite
+  matrix fails with `dense.singular` or `dense.not_positive_definite`
+  (D3456), and work space is the caller's scratch (D3457). LAPACK's own
+  test programs for these families, translated over its matrix generator,
+  hold every ratio under 20 at both widths on every hosted target and on
+  the Cortex-M7 and Xtensa emulators (D3465); at n=1000 each factorization
+  takes eight to ten times LAPACK's time over OpenBLAS on one core, about
+  the product's own ratio (D3466). Banded and packed storage beyond
+  tridiagonal, equilibration, refinement, factorization updates, the
+  singular value decomposition and complex elements are not covered.
+- **Small vectors, rotations and transforms.** `core/geometry` has
+  vectors and matrices of two, three and four elements as plain structs
+  over `f32` and `f64`, each routine named for its size, `add3`,
+  `inverse4` (D3475); a matrix is its columns and multiplies a vector on
+  the right (D3476). On them are the element-wise arithmetic, dot and
+  cross products, lengths and normalization, interpolation, the
+  transpose, products, determinants and inverses; rotations of the plane,
+  and of space as matrices, quaternions and an axis and angle, with the
+  conversions between them, each giving one canonical answer, and the
+  rotation between two directions (D3477); spherical and normalized
+  linear interpolation (D3478); rigid and affine transforms with their
+  composition, inverses and 4×4 matrices; and a perspective projection to
+  depth [0, 1], its far plane at infinity if wanted (D3479). Nothing
+  allocates, nothing is rescaled against overflow, and only an exact zero
+  length or determinant is refused (D3480). Each routine states its error
+  in units of epsilon, and the `geometry-*` fixtures hold the identities those
+  bounds imply, a rotation's inverse its transpose and a quaternion's
+  round trips among them, on every target the gate runs (D3481).
+  On Cortex-M0 a program using every routine but those that take or
+  give an angle fits at `f32` at every profile, and at `f64` at the size and speed
+  profiles; the angles' sine and cosine take a program past 32 KiB
+  (D3482). Computational geometry, dual quaternions, Euler angles and
+  camera models beyond the perspective projection are not covered.
 - **Big numbers.** `core/big` has integers and rationals of any size over
   the caller's allocator, and `core/big/limbs` the natural numbers in
   caller-supplied slices of `u32` limbs beneath them, which allocates

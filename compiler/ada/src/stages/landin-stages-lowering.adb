@@ -17861,6 +17861,14 @@ package body Landin.Stages.Lowering is
                 in Res.Module_Function | Res.Module_Binding
               and then not Retained (Id)
             then
+               --  D3555: checking left alone only what this walk cannot
+               --  reach, so a body it reaches was checked.
+               if Landin.Checking.Body_Unchecked (Types.all, Id) then
+                  raise Landin.Compiler_Defect with
+                    "lowering reached a routine whose body was not checked: "
+                    & Landin.Source.Names.Spelling
+                        (Spellings.all, Res.Name_Of (Meanings.all, Id));
+               end if;
                Retained (Id) := True;
                Pending.Append (Pending_Walk'(Declaration => Id, others => <>));
                if not Naked_Definitions.Is_Empty

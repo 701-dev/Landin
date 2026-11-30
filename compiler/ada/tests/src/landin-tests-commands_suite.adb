@@ -1,3 +1,5 @@
+with Ada.Containers.Indefinite_Ordered_Sets;
+with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with GNAT.SHA256;
@@ -13,7 +15,11 @@ with Landin.Splits.Bindings;
 with Landin.Splits.Site;
 with Landin.Splits.Svd;
 with Landin.Platform.Native;
+with Landin.Modules.Availability;
+with Landin.Targets;
+with Landin.Targets.Selection;
 with Landin.Testing.Fakes;
+with Landin.Testing.Lanes;
 
 package body Landin.Tests.Commands_Suite is
    package US renames Ada.Strings.Unbounded;
@@ -2107,6 +2113,138 @@ package body Landin.Tests.Commands_Suite is
       end;
    end Library_Directory_Option;
 
+   --  D3555: a program checks only the imported bodies it can reach, so
+   --  the library is held to every body here.  One compilation with no
+   --  `main`, which checks every body, imports every library module the
+   --  lane's target admits (D267), and the native Linux x86-64 lane checks
+   --  rv32 and xtensa too, which have no lane of their own.  It reads the
+   --  checkout's library and writes its one source through the real
+   --  filesystem, a deliberate exception: what is checked is the checkout.
+   procedure Every_Library_Module_Checks_Whole
+     (Item : in out Landin.Testing.Context);
+
+   procedure Every_Library_Module_Checks_Whole
+     (Item : in out Landin.Testing.Context)
+   is
+      package Name_Sets is new Ada.Containers.Indefinite_Ordered_Sets
+        (Element_Type => String);
+      Library : constant String := "../..";
+      Modules : Name_Sets.Set;
+      Host  : Landin.Platform.Native.Native_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Meter : Landin.Platform.Unmetered;
+      Scratch : US.Unbounded_String;
+      Made : Landin.Platform.Write_Status;
+      use type Landin.Platform.Write_Status;
+
+      --  Every directory under Logical that holds a source is a module.
+      procedure Collect (Logical : String);
+
+      procedure Collect (Logical : String) is
+         use Ada.Directories;
+         Search : Search_Type;
+         Found  : Directory_Entry_Type;
+      begin
+         Start_Search (Search, Library & "/" & Logical, "");
+         while More_Entries (Search) loop
+            Get_Next_Entry (Search, Found);
+            declare
+               Name : constant String := Simple_Name (Found);
+            begin
+               if Kind (Found) = Directory then
+                  if Name /= "." and then Name /= ".." then
+                     Collect (Logical & "/" & Name);
+                  end if;
+               elsif Kind (Found) = Ordinary_File
+                 and then Extension (Name) = "ldn"
+                 and then Logical'Length > 0
+                 and then Ada.Strings.Fixed.Index (Logical, "/") > 0
+               then
+                  Modules.Include (Logical);
+               end if;
+            end;
+         end loop;
+         End_Search (Search);
+      end Collect;
+
+      --  Check every module NAME admits but WITHOUT, at LEVEL when one is
+      --  given: a device description of one core is refused at another's
+      --  level (L0513), so xtensa is checked at each of its levels.
+      procedure Check_Target
+        (Name : String; Level : String := ""; Without : String := "");
+
+      procedure Check_Target
+        (Name : String; Level : String := ""; Without : String := "") is
+         Facts : constant Landin.Targets.Target_Facts :=
+           Landin.Targets.Selection.Described (Name);
+         Source : US.Unbounded_String;
+         Path : constant String := US.To_String (Scratch) & "/library.ldn";
+         Wrote : Landin.Platform.Write_Status;
+         Count : Natural := 0;
+      begin
+         US.Append
+           (Source,
+            "--  Every library module " & Name & " admits." & ASCII.LF);
+         for Logical of Modules loop
+            if Landin.Modules.Availability.Permitted (Logical, Facts)
+              and then Logical /= Without
+            then
+               US.Append (Source, "import " & Logical & ASCII.LF);
+               Count := Count + 1;
+            end if;
+         end loop;
+         Host.Write_File (Path, US.To_String (Source), Wrote);
+         if Wrote /= Landin.Platform.Write_Ok then
+            Landin.Testing.Fail (Item, Path & " cannot be written");
+            return;
+         end if;
+         declare
+            Result : constant Landin.Driver.Outcome :=
+              Landin.Commands.Execute
+                ((if Level = ""
+                  then ["check", "--target=" & Name, "--library=" & Library,
+                        "--diagnostics=short", Path]
+                  else ["check", "--target=" & Name, "--level=" & Level,
+                        "--library=" & Library, "--diagnostics=short",
+                        Path]),
+                 Host, Tools, Meter);
+         begin
+            Landin.Testing.Check
+              (Item, Result.Status = 0 and then Count >= 20,
+               "every body of the" & Count'Image & " library modules "
+               & Name & (if Level = "" then "" else " at " & Level)
+               & " admits checks, with no `main` to reach from: "
+               & US.To_String (Result.Report));
+         end;
+      end Check_Target;
+   begin
+      Collect ("core");
+      Collect ("hosted");
+      Collect ("platform");
+      Landin.Testing.Check
+        (Item, Natural (Modules.Length) >= 60,
+         "the library's modules were read, and"
+         & Modules.Length'Image & " were");
+      Host.Make_Private_Directory ("landin-library-", Scratch, Made);
+      if Made /= Landin.Platform.Write_Ok then
+         Landin.Testing.Fail (Item, "no private directory could be made");
+         return;
+      end if;
+      Check_Target (Landin.Testing.Lanes.Target_Name);
+      if Landin.Testing.Lanes.Target_Name = "linux-x86-64" then
+         Check_Target ("rv32");
+         Check_Target
+           ("xtensa", Without => "platform/xtensa/reference_lx7");
+         Check_Target
+           ("xtensa", "xtensa-esp32s3", "platform/xtensa/reference");
+      end if;
+      declare
+         Removed : Landin.Platform.Remove_Status;
+      begin
+         Host.Remove_Tree (US.To_String (Scratch), Removed);
+      end;
+   end Every_Library_Module_Checks_Whole;
+
    --  `refine help reference` is recorded in
    --  compiler/tests/commands.reference, which check.py holds the front page's
    --  command table and docs/capabilities.md to, so a command or option
@@ -2813,6 +2951,9 @@ package body Landin.Tests.Commands_Suite is
          Reference_Is_Recorded'Access);
       Landin.Testing.Register
         (Into, "commands", "the dispatcher", Dispatcher'Access);
+      Landin.Testing.Register
+        (Into, "commands", "every library module checks whole",
+         Every_Library_Module_Checks_Whole'Access);
       Landin.Testing.Register
         (Into, "commands", "a split answers its own surface",
          Split_Surface'Access);

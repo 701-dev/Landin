@@ -38,7 +38,7 @@ programs that start threads, the fastest of those ran, with its pool held
 to one thread where it reads a setting, and every run was pinned to one
 core. The game no longer carries Zig, so Zig is left out. Landin was built
 with `--optimize speed` at its default level, static and without a C
-library, by a release `refine` of `main` at `fa067937b`. Each figure is
+library, by a release `refine` of `main` at `0e8f33eca`. Each figure is
 the median of three runs, interleaved, or one run when the first took
 over a minute; a run over 900 seconds would have been stopped.
 
@@ -160,7 +160,7 @@ at the correctness size to the Benchmarks Game's own file.
 
 | language | version and flags | checks |
 |---|---|---|
-| Landin | `refine` built from `main` at `ba9c4cc4`, `--optimize speed`, the x86-64-v1 baseline, static, no C library | on |
+| Landin | `refine` built from `main` at `2c5e6b70`, `--optimize speed`, the x86-64-v1 baseline, static, no C library | on |
 | C | gcc 15.2.0, `-O3 -march=native -fomit-frame-pointer` | none |
 | Ada | GNAT 16.1.0, `-O3 -gnatNp -march=native` | off |
 | Rust | rustc 1.95.0, `-C opt-level=3 -C target-cpu=native -C codegen-units=1` | on |
@@ -308,7 +308,7 @@ Time in seconds, with the multiple of C's in parentheses:
 | | fannkuch-redux 12 | mandelbrot 16000 | fasta 25,000,000 | reverse-complement | binary-trees 21 | geometric mean |
 |---|---|---|---|---|---|---|
 | 0.2.10 | 41.8 (1.06) | 20.1 (1.07) | 3.74 (1.23) | 0.953 (1.26) | 42.9 (2.84) | 1.38 |
-| main at 58368d890 | 42.2 (1.07) | 20.0 (1.06) | 3.57 (1.18) | 0.946 (1.25) | 36.1 (2.39) | 1.32 |
+| main at 93e34ad1a | 42.2 (1.07) | 20.0 (1.06) | 3.57 (1.18) | 0.946 (1.25) | 36.1 (2.39) | 1.32 |
 | C | 39.4 | 18.8 | 3.03 | 0.756 | 15.1 | |
 
 Reverse-complement read fasta 25,000,000's output. Binary-trees is the
@@ -321,7 +321,7 @@ Allocated bytes of each image, with `.text` in parentheses:
 | | fannkuch-redux | mandelbrot | fasta | reverse-complement | binary-trees |
 |---|---|---|---|---|---|
 | 0.2.10 | 43,463 (29,286) | 58,865 (41,062) | 38,456 (26,150) | 63,881 (44,716) | 58,177 (40,422) |
-| main at 58368d890 | 43,015 (28,838) | 58,829 (41,126) | 38,456 (26,150) | 65,573 (46,508) | 58,077 (40,422) |
+| main at 93e34ad1a | 43,015 (28,838) | 58,829 (41,126) | 38,456 (26,150) | 65,573 (46,508) | 58,077 (40,422) |
 | C | 4,744 (1,718) | 3,066 (745) | 5,690 (2,295) | 4,249 (1,212) | 4,789 (1,969) |
 
 C's figures leave out its C library, which it loads at run time; Landin's
@@ -333,7 +333,7 @@ a warm-up on the shared host. These are not comparable with the compile-time
 table above, which used a different setup.
 
 Binary-trees took 2.39 times C's time, where the "after" table above,
-measured at `a4f9138d8` in October, had 2.22. 0.2.9, measured on the same
+measured at `9b951b821` in October, had 2.22. 0.2.9, measured on the same
 day, gave 2.73 and 0.2.10 2.84, so what widened the gap came before 0.2.9;
 its cause has not been found.
 
@@ -348,7 +348,7 @@ binary-trees`, on core 15 of the same host, its load average 1.8 to 3.3:
 
 | | binary-trees 21 | peak resident memory |
 |---|---|---|
-| main at c543c5a43, a region | 32.4 (2.18) | 385 MB |
+| main at 90b2c8f02, a region | 32.4 (2.18) | 385 MB |
 | the zone | 12.8 (0.85) | 128 MB |
 | C | 14.9 and 15.1 | 258 MB |
 

@@ -12,7 +12,7 @@ feature-complete pre-v1 slice, last at commit `335b0814`. The second, R8 to
 R16, took it to an editor, more hosted targets, the microcontrollers people
 buy, a library split along the capability line, concurrency and the start
 of measured optimization; its text is in the history, last at commit
-`d27308107`. Its R16 continues here. Its R15,
+`96806bc3e`. Its R16 continues here. Its R15,
 Windows, was never started; its three items are retired and its content is
 rewritten as R21 for today's library, second Io and threads.
 
@@ -95,7 +95,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -292,7 +292,7 @@ Every push holds each allocated section of 1,566 configurations' images,
 every target, level and profile, to committed baselines exactly, and the
 instructions of 468 under QEMU, RV64's and Cortex-M's; the schedule and
 any dispatch time the hosted workloads in pairs on one processor and the
-firmware set by each board's counter. The candidate `25159f4a8` passed its
+firmware set by each board's counter. The candidate `47ab0511b` passed its
 [gate](https://github.com/701-dev/Landin/actions/runs/44255590398) and
 [boards](https://github.com/701-dev/Landin/actions/runs/44259826354),
 timing included, and
@@ -306,7 +306,7 @@ the same and on wall time, 126 of 126 pairs on x86-64, 84 of 84 on arm64 and
 62 of 66 on Darwin. Its board legs never ran, since `board-bundles` refuses
 a changed image on record drift first; a named rig run timed it on the
 ESP32 and STM32H753, 108 of 108 configurations failing by 1.26 to 12.1
-times where `a9e880430` passed all 108. On the demonstration branches
+times where `658f60630` passed all 108. On the demonstration branches
 Darwin's host suite fails before its size step. `compiler/tests/measure/
 pilot.json` records the cost, three jobs a push and three a timed run, and
 the noise studies are under `compiler/tests/measure/noise/`: none in size
@@ -1505,7 +1505,7 @@ relro padding grows only as far as its text shrank. `SR-1918` and
 count's check now pin its absence. The candidate passed its
 [gate](https://github.com/701-dev/Landin/actions/runs/45953123499).
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R16.45 — A call's failure tested once
 
@@ -1643,6 +1643,88 @@ completed and deleted, and `SR-1739` deleted with its remainder in
 `SR-2248`.
 Landed in batch-5 on gate 46204219065 and boards 46204223768, whose
 figures the batch recorded.
+
+### R16.48 — A slot gives up its register across a loop that does not use it
+
+Status: complete
+Depends on: R16.10
+
+Since R16.47, RV64 mandelbrot runs 34% more instructions at speed, the
+rv64gc speed-off count 46,972,891 becoming 63,078,093 in all twelve RV64
+speed configurations. D3216 copies `in_set`'s loop into `pack_row`'s
+inner loop, and the RISC-V allocator places each of `pack_row`'s slots
+in a register over its whole interval before values take what is left:
+x19 to x25 stay held across the copied loop, which uses one of them, so
+the copy's temporaries go to the frame and each round runs 61
+instructions where `in_set`'s own loop ran 43. A slot placed in a
+register then gives it up across a loop that does not use the slot,
+saved before the loop and restored after it, so the values in that loop
+can have it. This is the first of the continuous items taken next.
+It takes `SR-2360`'s first route, as Q-527's answer has it.
+
+Exit evidence: RV64 mandelbrot at speed at or below 47.0M instructions
+with D3216's copy kept; no other recorded instruction count, size or
+cycle figure above its base's.
+
+Done: at `speed` a RISC-V slot held over its interval gives its register
+up across a loop whose values went to the frame and which uses no part of
+it, stored at the block before the loop and loaded back at the one way
+out, when placing the routine again that way costs less frame traffic
+(D3535). RV64 mandelbrot at `speed` runs 45,621,561 instructions at
+rv64gc speed-off, from 63,078,093, in all twelve `speed`
+configurations, its `.text` 48 bytes smaller; D3216's copy is kept, and
+no other RV64 instruction count or size, nor any RV32 size, moved. A
+first cost model, which weighed a gap's save and reload where they run,
+cost n-body 16 instructions through `energy`'s short inner loop; a gap
+is now weighed as if it ran every round of its loop. `SR-2360`'s
+completion, mandelbrot at or below its 46,972,891 of before R16.47 with
+`in_set` copied, is met, and the row is deleted.
+Landed in batch-7 on gate 46337339644 and boards 46337347489, which recorded the figures it
+moved, the RV32 boards' `fractional-f32` cycles, 0.8% to 1.7% fewer
+on the ESP32-C3, the ESP32-C5 and the RP2350's Hazard3.
+
+### R16.49 — `f64` values in rv64gc's float registers
+
+Status: planned
+Depends on: R16.10
+
+The RISC-V backend holds every value, `f64` included, in the seventeen
+integer registers D1503 offers, and moves each operand to a float
+register for the operation and back: three of each operation's four
+instructions in mandelbrot's loop are `fmv.d.x` and `fmv.x.d`, and float
+values compete with integers for the integer file. Where the target has
+the D extension, `f64` and `f32` values are allocated in its float
+registers, which touches selection, allocation, the calling
+convention's float arguments and results, and the debug descriptions of
+a value held there: `SR-2360`'s second route, which Q-527's answer makes
+an item of its own. Taken after R16.48.
+
+Exit evidence: rv64gc's float workloads, mandelbrot, n-body and
+spectral-norm among them, measured in instructions against the item's
+base and lower; RV32's images unchanged where they have no D extension;
+a GDB stop showing an `f64` held in a float register; no other
+combination over its own.
+
+### R16.50 — x86-64 floats kept in their registers
+
+Status: planned
+Depends on: R16.10
+
+SR-1978's scalar costs on x86-64 at speed: `core/dense`'s `kernel` in
+`products.ldn` stores each element it loads from the packed operands to
+its frame slot though nothing reads it there, and writes a product to a
+frame temporary and adds from it, about twelve needless stores and loads
+in each round of eight multiply-adds; and an `f64` stored through a
+pointer goes through the frame and a general register, as n-body's
+`advance` writes each velocity, about 8% of its instructions at speed,
+where arm64 stores the float register directly. Vector instructions are
+not this item's. Taken after R16.49.
+
+Exit evidence: the kernel's round keeping its loads and products in
+registers, the product timed with `scripts/dense_timing.py` before and
+after; an `f64` stored from its float register, n-body's and
+spectral-norm's instructions measured before and after; no other
+combination over its own.
 
 ### The continuous items
 
@@ -2228,7 +2310,7 @@ Every existing invocation works or is refused with its new form; every
 split command ships in the archive and the flake and keeps its controls;
 DAP sessions are scripted in the gate.
 
-Claimed after R18.71, on main `9dcc76831`: every item's completing commit
+Claimed after R18.71, on main `d9edfcf5c`: every item's completing commit
 passed its gate, its boards dispatch and main's gate. R18.40 refuses the
 bare-source form, naming the command to write. R18.70's old forms pass
 through the dispatcher with their controls, and R18.72 dispatches `refine
@@ -2569,9 +2651,9 @@ removed form is refused with its replacement named, and `refine fix`
 rewrites the mechanical ones. The corpus, the library and the examples are
 rewritten, and the prototypes reread.
 
-Claimed after R19.90, on `r19-integration` at `b437817bc`, the window's
+Claimed after R19.90, on `r19-integration` at `9e6d3eb8e`, the window's
 one promotion to main: every item's completing commit passed its gate on
-that branch, and the integrated tree, with main `cfc977b79` merged in,
+that branch, and the integrated tree, with main `3205f785f` merged in,
 passed the full
 [pass](https://github.com/701-dev/Landin/actions/runs/45022600141), a
 [boards dispatch](https://github.com/701-dev/Landin/actions/runs/45025032992)
@@ -2921,7 +3003,7 @@ R20's breaking window: the list reached main in one promotion, so main
 never carries half of it; every removed name refused with its replacement;
 prototypes 3 and 4 reread against the result.
 
-Claimed after R20.61, on `r20-integration` at `ada37f058`, the window's
+Claimed after R20.61, on `r20-integration` at `e436f8716`, the window's
 one promotion to main, with R16.28's and R16.29's work that landed on the
 branch: every item's work passed a complete gate on that branch, R20.11's
 and R20.20's on the later head that contained them, their own runs having
@@ -2929,8 +3011,8 @@ been cancelled by a sibling's landing. The window's first boards dispatch
 failed its wall-time jobs: `scripts/measure.py` built the base's images,
 main's, from the candidate's fixtures, which name what main's library
 lacks; R16.30's fix, each side building from its own checkout, was taken
-onto the branch as `ada37f058`. That integrated tree, of which main
-`b6a53edb7` is an ancestor, passed the full
+onto the branch as `e436f8716`. That integrated tree, of which main
+`3f5f2b835` is an ancestor, passed the full
 [pass](https://github.com/701-dev/Landin/actions/runs/45142838943) and a
 [boards dispatch](https://github.com/701-dev/Landin/actions/runs/45142854548). Every name the breaking list removes is
 refused as L0696 naming its successor, from the one table
@@ -3274,10 +3356,10 @@ guest under KVM on the maintainer's arm64 host, 20 processors in 8 GiB:
 `environments/freebsd/gnat.py --runner-ssh`, new, built the pinned GNAT
 16.1.0 and GPRbuild 26.0.0 there in ten minutes (archive key
 `b07aa20481369ea7`, 104 MB); `compiler/tests/freebsd/host.py` built
-`refine` at a535c1593 and ran the complete local native suite, 1,295 of
+`refine` at 82c1473a3 and ran the complete local native suite, 1,295 of
 1,295 cases in 17 minutes, fixture execution compiling, linking and
 running the hosted corpus with that `refine`; and its release leg at
-1bdd0677 packaged `landin-0.2.11-aarch64-freebsd.tar.gz` (sha256
+b03be6e7 packaged `landin-0.2.11-aarch64-freebsd.tar.gz` (sha256
 `81c05fff…f53177999`), whose `refine` loads only `libthr` and `libc` and
 ran with the GNAT moved away. No release publishes that archive until
 Q-279 is answered. Findings fixed: the test program's native FreeBSD
@@ -3355,7 +3437,7 @@ built and tested on FreeBSD x86-64 in the gate and on FreeBSD arm64 in
 R21.61's recorded run; and the Windows gaps R21.70 names closed by its
 exit evidence.
 
-Claimed after R21.70, on main `fac832822`. R21 declared no window, so
+Claimed after R21.70, on main `ab882b954`. R21 declared no window, so
 each item reached main by its own promotion after its candidate's complete
 pass and boards dispatch, and main's gate passed after each. That tree
 passed the full
@@ -3528,7 +3610,7 @@ Filed: `SR-1948`, generic float code naming no width's facts, and
 
 ### R22.12 — Special functions
 
-Status: planned
+Status: complete
 Depends on: R22.10
 
 The functions statistics, physics and engineering reach for after the
@@ -3536,21 +3618,76 @@ elementary ones: the incomplete gamma and beta functions and their
 inverses, the logarithm of the beta function, the digamma function, the
 inverse error function, the exponential integral, and the Bessel
 functions of the first and second kind and their modified forms for real
-order and argument. R22.74's distributions stand on them. SR-1897's
+order and argument. R22.74's distributions stand on them. `SR-1897`'s
 `math.log_gamma` below -2, on which the incomplete gamma and beta
-stand, and SR-1948's facts of a width, which generic code over
+stand, and `SR-1948`'s facts of a width, which generic code over
 `math.floating` cannot name, are scheduled here by the register sweep of
 2026-11-26. Since it adds to `core/math`'s public names, it also names a
-positive infinity and a quiet NaN for each floating type, SR-2144
+positive infinity and a quiet NaN for each floating type, `SR-2144`
 (the register sweep of 2026-11-28b), documented with sign and payload.
+[Q-497](roadmap/questions/Q-497.md) asked whether `core/math` may port
+Boost.Math's routines under the Boost Software License; the maintainer
+agreed. [Q-498](roadmap/questions/Q-498.md)
+asked whether the special functions stay a module of their own,
+`core/special`; the maintainer chose it.
 
 Leaves out: elliptic integrals and functions, hypergeometric and Airy
 functions, the zeta function, spherical harmonics, and complex arguments.
 
 Exit evidence: each function within its stated error of MPFR's or
 another higher-precision reference's values over its stated domain, on
-every target; SR-2144's constants round-tripped through `is_nan` and
+every target; `SR-2144`'s constants round-tripped through `is_nan` and
 comparison by a fixture.
+
+Done: `core/special`, a module of its own beside `core/math` (D3304,
+Q-498's answer), holds `log_beta`, `gamma_lower`, `gamma_upper` and
+their inverses, `beta_lower`, `beta_upper` and their inverses, `digamma`,
+`inverse_erf`, `inverse_erfc`, `exponential_integral` and `bessel_j`,
+`bessel_y`, `bessel_i` and `bessel_k` of any real order, each computed at
+`f64` for both widths, so every `f32` result is the `f64` one rounded
+once (D3295). They port Boost.Math, whose licence asks only a notice kept
+with the source (D3298, as Q-497's answer allows), and depart from it wherever
+`f64` lost what Boost's promotion to `long double` kept: pairs through the
+incomplete functions' prefixes and sums, exact phases and scales through
+the Bessel functions (D3299-D3301, D3303). The oracle gained Arb beside
+MPFR, an inverse found by bisecting the format's floats, and an envelope
+where a function has zeros (D3296). At `f64` the measured errors are 2.8
+to 4.5 ulp for digamma, the inverse error functions and Ei, a few ulp for
+the incomplete functions near their peaks, growing with |a - x| to 30, 21
+where min(a, b) < 1, and 23 to 51 ulp for the Bessel functions over
+|order| <= 100 (`SR-2289`); every `f32` result measured is correctly
+rounded. `log_gamma` below -1 shifts to (1, 2) by an exact product and
+expands about each zero, within 3.3 ulp for every finite `x` where it was
+10^5 near the zeros, and its `f32` routine is the `f64` one rounded once,
+correctly rounded on all but two of the 2^32 inputs (D3302, settling
+`SR-1897`). `core/math` names each width's facts and `from_f64`
+writes a constant once for both, which `core/complex` now reads in place
+of its `pick`, with an infinity and a quiet NaN of each width (D3297,
+settling `SR-1948` and `SR-2144`). Seven `special-*` fixtures, one per
+family with both widths' tables, `math-width-facts`, and
+`log_gamma`'s two redrawn pin it; past Cortex-M0's 32 KiB they are image
+limits that the Cortex-M7 lane executes, and RV32's lanes no longer hold
+`log_gamma` (`SR-2291`). Batch 6's gate found the Cortex-M backend moving
+banked float parameters into their registers one at a time, so that a
+slot held in a later parameter's incoming register overwrote it, which
+`beta_lower_inverse` met on the Cortex-M7 at `size` and `speed`; the
+moves are now one parallel copy (D3305, `float-parameters-in-registers`).
+It found too that checking the special functions in every program of
+`core/math` took `build-modes` past its limit, which their own module
+ends (`SR-2292`). Filed: `SR-2288`, the exhaustive
+record stale for nine routines before this item and for `log_gamma` by
+it, and `SR-2290`, the oracle's limits that measurement met.
+Landed in batch-6 on gate 46282370497 and boards 46282380994. The
+batch's gates found the complex and width-facts fixtures past
+Cortex-M0's and RV32's flash at `none/off`, `complex-divide-f32` 244
+bytes past it once core/math's width facts linked soft double into f32
+images, the beta inverses' register moves on the M7, and its 26
+fixtures' compiling taking `build-modes` past its 45 minutes. Each was
+fixed on the batch's branch, the fixtures folding to seven under
+`core/special`. Its `core/math` adds 24 bytes of `.data.rel.ro` to
+n-body and spectral-norm on every hosted target. On FreeBSD that takes
+`speed-off/spectral-norm`'s `.relro_padding` across a page, 3.5% that is
+alignment and not code.
 
 ### R22.13 — Big integers and rationals
 
@@ -3612,7 +3749,7 @@ command.
 
 ### R22.14 — Fixed-point arithmetic
 
-Status: planned
+Status: complete
 Depends on: R22.10
 
 For targets without a float unit, the Q15 and Q31 formats firmware signal
@@ -3626,6 +3763,47 @@ Leaves out: other Qm.n formats and fixed-point matrix factorizations.
 Exit evidence: each operation within its stated error of an exact or
 MPFR reference on every target; its cycles against the same routine in
 soft float recorded on Cortex-M0 on the rig.
+
+Done: `core/fractional` holds Q15 and Q31 as `distinct i16` and
+`distinct i32`, every routine generic over `fractional.format`, named so
+because `fixed` is a keyword (D3375). Every result is rounded once, a tie
+upward, and saturated, and nothing traps (D3376); angles are half-turns,
+a half-turn written -1 (D3377); `exp`, `log` and the reciprocal give a
+fraction and a power of two, the logarithm keeping its relative precision
+near zero (D3378); `dot` and `fir` sum exactly and round once, the
+filter's state the caller's slice (D3379). The elementary functions sum
+their series in 32-bit fractions from 16-bit products (D3380): every q15
+result of a one-argument function is correctly rounded, checked by
+`scripts/fractional_oracle.py measure` against MPFR for every q15 input,
+`atan2`'s within 0.501 units, and q31 results within 1.6 units for `sin`
+and `cos`, 3.4 for `tan`, 1.1 for `atan` and `atan2`, 1 for `exp` and 0.9
+for `log` over a million random inputs; the
+arithmetic, conversions, square root, reciprocal, dot product and filter
+gave the exact result for every input tried. A first version in 60-bit
+fractions was correctly rounded at q31 too but cost 26,000 instructions a
+sine on Cortex-M0 against soft float's 3,200, each 64-bit product there a
+call with a 64-bit division to check it; the 32-bit one costs 832 at
+q15. The seven `fractional-*` fixtures and `library-shared-fractional`
+pin the routines on every target, firmware lanes included, and the
+timing workloads (D3381) time the same work on every board, the RP2040's
+Cortex-M0+ among them, split so that each fits 32 KiB at every level on
+every firmware target, as Jan asked when one holding everything did not
+fit RV32 at `none`. On the Cortex-M0 reference at `speed/auto` the block
+of filter, dot product, square root, `exp` and `log` takes 0.56 M
+instructions at q15 and 0.83 M at q31 against 0.86 M in soft float, and
+64 `atan2`s 0.15 M at either width against 0.29 M; 64 sines take 0.08 M at
+either width, with no soft-float workload, since `math.sin` alone passes
+RV32's 32 KiB at `none`, so its cost is the emulator's, 3,157
+instructions a call against 832 at q15.
+Their size, instruction and cycle baselines are new keys, recorded from
+the batch's gate and boards. Filed: `SR-2340`, a distinct scalar crossing
+every call as an aggregate under D213, most of a q15 multiply's 229
+instructions; and `SR-1979` met again, an `if` expression inside a
+conversion typed by its literal arm and refused at its typed one.
+Landed in batch-6 on gate 46282370497 and boards 46282380994, whose
+figures and cycles for its eight workloads the batch recorded. In the
+batch its oracle took `--refine` from `lane_refine`, and its timing
+workloads were split so that the angle and the sine are measured again.
 
 ### R22.15 — Dense vectors and matrices
 
@@ -3702,7 +3880,7 @@ cancellation race and `SR-1940`'s stack-switch step, and boards run
 
 ### R22.16 — Linear systems and least squares
 
-Status: planned
+Status: complete
 Depends on: R22.15
 
 The factorizations and what they solve: LU with partial pivoting,
@@ -3723,6 +3901,58 @@ Exit evidence: LAPACK's scaled residual tests for these families, such as
 `norm(A - LU) / (n norm(A) eps)`, under its threshold of 20 over its generator's matrix
 kinds, on every target; n=1000 timed against LAPACK over OpenBLAS on one
 core.
+
+Done: `core/dense` holds the factorizations beside the products, in
+place over the caller's views and written from the published methods
+(D3455): LU with partial pivoting, its solves, determinant, inverse,
+triangular inverse and condition estimate; Cholesky and the symmetric
+indefinite LDLᵀ with Bunch and Kaufman's pivoting, each with its solve,
+inverse, condition estimate and determinant, the upper triangle factored
+as the lower one's transpose, `Uᵀ·U` and `Uᵀ·D·U` (D3460), the 2 by 2
+blocks recorded by `ldl_pivot` (D3461); QR by Householder reflections,
+`Q` applied and formed, QR with column pivoting, every column free
+(D3464), and the complete orthogonal factorization; least squares of
+full rank, overdetermined or of least norm, and of any rank by
+incremental condition estimation, a transposed problem being a
+transposed view (D3463); general and positive definite tridiagonal
+systems as three vectors (D3462). A singular or indefinite matrix fails
+with `dense.singular` or `dense.not_positive_definite`, LU, LDLᵀ and
+the tridiagonal factorization complete, Cholesky stopped where it fails
+(D3456); work space is the caller's scratch, a shorter one cutting
+narrower blocks (D3457); every condition estimate stands on Higham's
+1-norm estimator by reverse communication (D3459). LU is blocked in 64
+columns over a recursive panel, Cholesky and LDLᵀ in 48, the QR forms
+in 32 by the compact WY representation, each by a sweep at n=1000, the
+trailing update through `dense.multiply`; the complete orthogonal
+factorization is unblocked (D3458). LAPACK 3.12.1's `dchkge`,
+`dchkpo`, `dchksy`, `dchkqr`, `dchkq3`, `dchktz`, `dchkgt`, `dchkpt`
+and `ddrvls` are translated into eighteen `dense-lapack-*` fixtures over
+one translation of its matrix generator, `compiler/tests/lapack/generate`,
+which `runtime/dense-lapack-generator` holds to LAPACK's own numbers;
+every ratio is under 20 at both widths, where `dtest.in`'s threshold is
+30, laid out by columns and by rows, on every hosted target and in a
+stride on the Cortex-M7 and Xtensa emulators, Cortex-M0 and the RV32
+lanes recording image limits (D3465); refinement and the SVD drivers are
+not translated, and each header names its departures. LAPACK's licence
+is in each fixture's and module's NOTICE and named in `LICENSE`.
+`runtime/dense-linear-systems` is the library page's example.
+`scripts/lapack_timing.py` times the factorizations at n=1000 against
+LAPACK over OpenBLAS on one core: each takes about eight to ten
+times LAPACK's time, the product's own ratio, by the sweeps that chose
+the blocks, and 6.0 to 13.4 times in the integrated tree's one run on a
+loaded host (D3466). Found and
+fixed: `hosted/system`'s `system.words` named every library atom but
+none of `core/dense`'s once they were added, which `check.py` does not
+hold and which only a program reaching it refused. Filed: `SR-2380`, every
+program asking for an atom's words now checks `core/dense` too; SR-2381,
+Xtensa images past 256 KiB of code do not link; SR-2382, a two-line
+call's bare `else` divides an `if` arm without L0110.
+Landed in batch-7 on gate 46337339644 and boards 46337347489. Its 456 `build-modes`
+requests, about six seconds each on the merged tree against under one for
+the corpus's others, left the four shards' slowest no margin under their
+45 minutes, so `main` took the comparison to six shards first (D3635), in
+which the batch's took 17.5 to 29.9 minutes; R22.52 retired `SR-2380`
+in the same batch.
 
 ### R22.17 — Eigenvalues and singular values
 
@@ -3748,7 +3978,7 @@ times at n=1000 recorded against LAPACK over OpenBLAS on one core.
 
 ### R22.18 — Small vectors, rotations and transforms
 
-Status: planned
+Status: complete
 Depends on: R22.10
 
 Vectors and matrices of two, three and four elements as plain values,
@@ -3764,6 +3994,36 @@ dual quaternions and camera models beyond the perspective projection.
 Exit evidence: the identities pinned within stated error on every
 target, a rotation's inverse its transpose and a quaternion's round trip
 among them; image size on Cortex-M0 measured.
+
+Done: `core/geometry` holds `vector2` to `vector4` and `matrix2` to
+`matrix4`, plain structs over `math.floating`, each routine named for
+its size (D3475); a matrix is its columns, multiplying a vector on the
+right (D3476). Quaternions, an axis and angle and plane rotations
+convert to and from matrices with one canonical answer each, Shepperd's
+method from a matrix and an arctangent for the angle, and
+`rotation_between` turns opposite directions by a half turn first
+(D3477); `slerp` takes the shorter arc and finds its angle by an
+arctangent, `nlerp` beside it (D3478); rigid and affine transforms
+compose, invert and give their 4×4 matrices; `perspective` maps to
+depth [0, 1], its far plane at infinity if wanted (D3479). Nothing
+allocates or rescales against overflow, and only an exact zero length
+or determinant is refused (D3480). Each routine states its error in
+units of epsilon, and ten `geometry-*` fixtures, one per family and width,
+hold 43 identities within those bounds, a rotation's inverse its
+transpose and a quaternion's round trips through a matrix and an axis
+and angle among them, with `runtime/library-shared-geometry`'s exact
+results; `scripts/geometry_measure.py` runs a fixture's checks over a
+million inputs on the host, from which the bounds were set (D3481).
+Cortex-M0's images were measured: every `f32` family but the angles'
+fits at every profile, 16.1 to 21.6 KB at `size/auto`, the `f64`
+vectors' too, the other `f64` families at the size and speed profiles,
+and the angles', whose `f32` sine and cosine reduce in `f64`
+(`SR-1950`, restated), at none, 44.4 KB at `f32`; the Cortex-M7 lane
+executes them (D3482). Filed: `SR-2390`, RV32's images of float code
+1.5 to 1.8 times Cortex-M0's.
+Landed in batch-7 on gate 46337339644 and boards 46337347489, beside R22.16's `core/dense`
+and R16.48's RISC-V change, after which one RV32 limit's reason quotes
+the size R16.48 gives.
 
 ### R22.19 — Sparse matrices and iterative solvers
 
@@ -3876,7 +4136,7 @@ D2551's assembly block, about 16% of n-body's instructions, the
 measurement D2551 left its builtin open for; and `SR-2093`, x86-64
 storing an `f64` through the frame and a general register, about 8%.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.22 — k-nucleotide ported
 
@@ -3909,7 +4169,7 @@ rather than inlined, 17, and the storage's length and view 9; the calls
 are `R551-12`'s evidence entries D339 never copies, where the
 measurement is added.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.23 — pidigits ported
 
@@ -4087,7 +4347,7 @@ module's to its end. `SR-1871` stays open with a `Kept:` line: switching
 the Pico 2's cores needs the rig and the port's boot image. Q-346 and
 Q-347 are answered.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.28 — What Windows still lacks after R21.70
 
@@ -4130,7 +4390,7 @@ session again, three attempts at most (D2970). The friction items the
 Windows VM's build met were already settled by R21.70; SR-2113 records
 a probe branch's delete failing at the sr.ht mirror.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.29 — Release archives that say where they run
 
@@ -4165,7 +4425,7 @@ held no Debian package since D2572, so `SR-1894` is retired by D2977 in
 its place. `SR-1820` and `SR-1516` are taken; SR-1850 keeps the
 formula's `depends_on macos: :tahoe`, which is the tap's.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.30 — Text and Unicode
 
@@ -4240,7 +4500,7 @@ number names its generator` and `an assembly operand links`, and
 beside the item, stays open: its notes need the inferred type each
 inference path decides, not a note's words.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.32 — Defects the library work met
 
@@ -4288,7 +4548,7 @@ profiles in one piece, six hung ten-minute accepts past the job's hour.
 Filed from findings handed to the item or met on the way: `SR-2143` to
 `SR-2146`.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.33 — Boards reused on identical images
 
@@ -4396,7 +4656,7 @@ it. Q-364 answered. Rows filed: SR-2062, the `link.exe` exit of gate
 45932328693, and SR-2063, `network-receive-timeout` on FreeBSD in gate
 45953203349 attempt 1.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.35 — Checks too long for a gate, by record
 
@@ -4449,7 +4709,7 @@ runs hashed. Filed: `SR-2072`, a detached run stopped when the host ended
 the agents' sessions. Activations read and not met: `SR-1118`, `SR-1859`,
 `SR-1917`, `SR-1919`, `SR-1991`, which match a changed file's path alone.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.36 — Failure causes recorded, and the selection in shadow
 
@@ -4541,11 +4801,16 @@ their time. Since a push's gate changes, SR-2236 is taken too (the
 register sweep of 2026-11-28b): a new measured workload's figures,
 unrecorded off `main` and refused by `main`'s gate, cost a second push
 and complete gate; the item records them from the run it promotes on,
-or `docs/measurement.md` states the cost and its route.
+or `docs/measurement.md` states the cost and its route. Recording from
+a run takes SR-2361 too (the register sweep of 2026-11-29b, batch 6
+having recorded its gate's figures): the comparison and the record step
+name each moved key's direction, percent and the member whose change
+moved it, and a rise past a stated bound is recorded only with its key
+and reason in the commit.
 Placed here so that no phase gate waits for it; it depends on R22.36
 alone.
 
-Exit evidence: SR-2032 settled either way; SR-2236's completion; controls that a selected
+Exit evidence: SR-2032 settled either way; SR-2236's and SR-2361's completions; controls that a selected
 pass is enough for a branch and for main's push, and that a phase-gate claim refuses a commit no
 complete gate covered; the search command's tests; the first
 scheduled complete gate; a week of landings on the selected gate with
@@ -4666,7 +4931,7 @@ standard's indexes: Big5, EUC-KR, EUC-JP's JIS X 0212, KOI8-U,
 windows-874, windows-1253, windows-1255, windows-1256 and windows-1257
 map some sequences otherwise, each listed in
 `scripts/encoding_differences.json` and expected by the fixtures, and
-labels are left out pending Q-483 (D3241). `scripts/encoding_tables.py`
+labels are left out, as Q-483's answer keeps them (D3241). `scripts/encoding_tables.py`
 lays the tables out as byte literals of 16-bit entries, an encoder
 searching pointers ordered through the decoder's table (D3237). A
 decoder or encoder is a value each piece of input continues, every call
@@ -4753,7 +5018,7 @@ as long as a view `take` lent was used (L0315), which shaped D3035; and
 a parameter spelled as the module type it hides, `order: order`, was
 refused as naming no type, now as hiding it (D3039).
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.42 — Random draws programs use
 
@@ -4786,7 +5051,7 @@ records `refine run`'s refusal of a program argument given without `--`,
 and `SR-2164` `item.py gate --watch` declining to follow a run again
 after its watch reached its limit.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.43 — Sockets by name, with their options
 
@@ -4857,7 +5122,7 @@ none; the lowering now stores it through the result as it loads it,
 `scripts/static_check.py` compiles a `--link=libc` fixture whose program
 another fixture holds from its directory, as the harness does.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.44 — Command-line arguments parsed
 
@@ -4907,9 +5172,9 @@ plugin loader, directory listing and tree copy read their arguments
 through it, and the Benchmarks Game programs keep reading their number as
 the programs they are measured against do (D3098). A table cannot say
 that two arguments come together, which the tree copy checks by hand,
-`SR-2183`. Gate run 45993916766 and boards run 45993929218 passed on 1714f568b.
+`SR-2183`. Gate run 45993916766 and boards run 45993929218 passed on f4d94936a.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.45 — Text's everyday calls
 
@@ -4986,7 +5251,7 @@ way: `docs/library.md` named the scalar walk's `done` and `width`, renamed
 by D2030 and D2031, and a narrow integer had no append. `SR-1939`'s and
 `SR-2012`'s refusals were met again and recorded in their rows.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.46 — The complete gate belongs to a batch
 
@@ -5188,7 +5453,13 @@ gate 45932328693 lost one, "the link exited 1" with nothing from the
 linker, and passed on its rerun, SR-2062; the lane keeps a failed link's
 whole output and status, retries the one link, and the record names
 its cause or an outside signature with the evidence that it is the
-runner's. A retry runs on branch and batch pushes
+runner's. The timed pair's retry takes SR-2339 (the register sweep of
+2026-11-29): `speed-off/k-nucleotide` failed `measure-time-linux-x86-64`
+twice when the base's own image moved against its earlier figure, so a
+pair over the tolerance whose base side moved against its own earlier
+figure or the run's median is timed again on a fresh interleave, or
+reported as the runner's noise, with a test fed batch 5's figures.
+A retry runs on branch and batch pushes
 only, the maintainer's answer to `Q-513`: on `main`'s gate and the
 scheduled complete gate the first failure fails the job, as today.
 `SR-2217` stays open: its completion is LLDB's cause found and its retry
@@ -5200,7 +5471,8 @@ passes on its retry and is named, that a part failing on every retry
 fails the job, and that the count past its noise rate is reported as a
 regression; the measured noise rate each lane keeps; every emulated
 program's wall time in its lane's evidence; the firmware limits in
-`compiler/tests/README.md`; a failed Microsoft link's output kept; the re-run job minutes over
+`compiler/tests/README.md`; a failed Microsoft link's output kept;
+SR-2339's completion; the re-run job minutes over
 the first week, named runs; process.md's gate reference saying the
 retries.
 
@@ -5256,7 +5528,7 @@ consumer is outsized at `none/off` in the freestanding lane, and
 
 ### R22.51 — The two defects a host shows, checked before a push
 
-Status: planned
+Status: complete
 Depends on: none
 
 Two defects a developer's host shows in minutes failed 15 jobs over the
@@ -5275,11 +5547,11 @@ recorded files; the item measures what each costs on a developer's host
 and says it. A batch's push runs the step on the merged tree, so the
 same checks run there before its gate. A failure names the repair,
 `refine fmt` or `dev-test.sh --record=` with the fixture. Two rows the
-step meets are taken with it (the register sweep of 2026-11-28b): SR-2333,
+step meets are taken with it (the register sweep of 2026-11-28b): `SR-2333`,
 since its checks wait for a heavy-job slot, where batch 4's pre-push run
 waited an hour behind long jobs, so a waiter takes a freed slot in the
 order it began to wait or the step's short checks run without one, and a
-command that cannot start is refused before it waits; and SR-2235,
+command that cannot start is refused before it waits; and `SR-2235`,
 `check.py`'s 30-second `git check-ignore` timeout, which refuses a push on
 a loaded host as if the tree were wrong, so the timeout is one a loaded
 host keeps or the refusal says the host was too slow. Placed here so
@@ -5290,7 +5562,125 @@ the layout case, that a change to the compiler or to a fixture's
 recorded files selects the recorded-output check and one to a document
 does not, and that a failure refuses the push with its repair; both
 checks' measured local cost; process.md's loop saying what the step
-runs; SR-2333's and SR-2235's completions, each with a `test_*.py` case.
+runs; `SR-2333`'s and `SR-2235`'s completions, each with a `test_*.py` case.
+
+Done: `item.py push`'s pre-push step selects `formatting/the corpus is
+formatted` for a changed fixture source as well as an added one, and
+`fixture execution/recorded expectations hold` for a change to
+`compiler/ada/` or the library other than a Markdown file; a change only
+to fixtures selects `--fixture=` for each changed one whose
+`fixture.meta` names an `expect` file, the whole case past twenty. On
+this host, loaded about 20, the layout case took 11 s and the recorded
+case 265 s on one worker, two fixtures alone 16 s, the test program's
+build aside. A failed check's refusal repeats the repairs its log names,
+`refine fmt FILE` for each unformatted source and the one `dev-test.sh
+--record=` command, which the last fifteen lines it quoted could miss. A
+batch's push runs the step on its merged tree's changes against its
+target. `host_slots.py`'s waiters take freed slots in the order they
+began to wait, each holding a locked ticket a dead waiter's leaves
+unheld, and say how many wait before them, which settles `SR-2333`;
+`run_logged.py` refuses a command that cannot start before it waits,
+naming a missing program or `#!` interpreter and the way to run it, and
+`item.py run` says that refusal rather than raising a traceback.
+`check.py` gives `git check-ignore` 600 seconds and, past them, says the
+host was too slow to answer and nothing about the tree, which settles
+`SR-2235`. `test_item.py`, `test_host_slots.py`, `test_run_logged.py`
+and `test_check_controls.py` hold each. `SR-1871`, which this item aged
+past the register's limit without touching `timing.py`, is kept.
+Landed in batch-6 on gate 46282370497 and boards 46282380994, whose
+figures the batch recorded.
+
+### R22.52 — Checking only what a program reaches
+
+Status: complete
+Depends on: none
+
+Checking a small program costs what its imports declare, whether it
+uses it or not, since D296 lowers only what a program reaches but still
+checks every declaration. `core/failure` imports every module that
+declares a failure atom, so that `failure.words` has its phrase (D388),
+and `hosted/system/failures.ldn` imports them again, so a program that
+asks for any atom's words checks every such module whole: R22.16's
+`core/dense` took a twelve-line program calling `failure.words` from
+3.71 s and 86 MB to 5.49 s and 114 MB with the debug refine
+(`SR-2380`), and R22.12's growth of `core/math` took `runtime/math-sqrt`
+from 1.5 s to 2.8 s, by R22.12's own measurement with the debug refine.
+The build-modes comparison, which compiles the
+corpora with the debug refine, then ran out its 45-minute limit in two
+of its four shards in batch 6's first gate, run 46224901491, the other
+two taking 42 and 27 minutes. Each library item adds to it.
+
+A program's compilation then checks the body of every routine it
+reaches, as D296 reaches them, and every routine of its entry module;
+the body of an imported module's routine the program does not reach is
+checked when that module is itself compiled or tested, as D771 leaves a
+generic routine's body to its instances. What stays checked in every
+program is everything a reached routine's meaning depends on: every
+reached module's declarations other than routine bodies, its types,
+signatures, constants, bindings, atoms and conformances, so that the
+rules over the whole program, a conformance collision among them, hold as
+before; and every refusal a reached call makes. The library's own
+consistency is held by a check that compiles each library module whole
+on every push, named in `docs/process.md`'s lane table. The item first
+measures where the small programs' time goes with the stage report
+(D1381), and if checking unreached bodies is not most of it, says so and
+takes the larger part instead, or `SR-2380`'s other route, phrases a
+module declares beside its own atoms so that `core/failure` need not
+import them; whichever it takes, `check.py` holds
+`hosted/system/failures.ldn`'s match to `core/failure`'s set. It amends
+D296's sentence that every declaration is still checked, in `spec.md`.
+Placed here, beside the gate-cost items, because R16's basis measures the
+code the compiler emits and R22.80's the library's code at run time, and
+neither measures compile time; it depends on no other item.
+
+Exit evidence: the checking time and peak memory of named small
+programs, the twelve-line `failure.words` program, a program importing
+`core/math` and a hello-world over `core/io`, each a fixture, measured
+with the debug refine, median of five, against the item's base and
+lower; the build-modes jobs' minutes in the gate of the batch that
+lands it against batch 6's; a negative fixture whose error lies in an
+unreached routine of an imported module, refused when that module is
+compiled itself and not when a program that does not reach it is; and
+no change to the emitted corpora.
+
+Done: a program checks the body of every routine of its entry module and
+of every imported routine it can reach, and leaves the rest to its own
+module's compilation, which, like any compilation without `main`, checks
+every body (D3555, amending D296). Profiled with `perf`, body checking
+was the largest part, two fifths of a hello-world's whole run and three
+fifths of its checking stage; what is reached is found from the
+resolver's bindings before checking, a conformance's providers once its
+concept and types are used, and lowering refuses as a compiler defect any
+reached routine left unchecked, which the build-modes comparison found
+twice before the rule took aliases and D1358's witnesses. Over the item's
+base, median of five on the build host with the debug `refine`, in
+processor seconds, `runtime/failure-words-of-one-atom` checks in 1.94
+against 3.70, `runtime/first-program` in 1.94 against 3.68,
+`runtime/example-failure-words` in 2.29 against 3.79 and
+`runtime/library-shared-math` in 1.76 against 1.82; the release `refine`
+takes 0.24 against 0.36. Peak memory moves by under 2%, since parsing and
+resolving every source sets it. The build-modes comparison of every
+request took 17 minutes against the base's 22 on that host.
+`negative/an-unreached-routine-is-checked-with-its-module` and
+`runtime/an-unreached-routine-is-checked-with-its-module-only` pin the
+refusal, and `commands/every library module checks whole` checks every
+library body on each lane's target and on rv32 and both Xtensa levels.
+The emission manifests of the base and the item over every target agree
+but for `positive/from-c`, whose D1262 trap no longer compares calls in
+bodies nothing reaches, which the maintainer accepted in answering
+Q-562. `check.py` holds `hosted/system/failures.ldn`'s arms to
+`failure.reason`; with that and the checking it asked, `SR-2380` is
+retired. The build-modes jobs' minutes
+against batch 6's are the gate's to report.
+Landed in batch-7 on gate 46337339644 and boards 46337347489. Its shorter trap chains took
+`runtime/library-shared-args`'s Cortex-M image at `none/off` under
+32 KiB, 288 bytes over before, and the AN505 then ran it past its 4 KiB
+stack; `compiler/tests/cortex-m/corpus.json` records that limit. The same
+chains moved the routines after them in arm64's pidigits image, and the
+first boards run timed `armv8-a/speed-auto/pidigits` at 1.40 times the
+base on a GitHub arm64 runner, with the same instruction count, and on
+both core types of an arm64 host of the project's 0.99 and 1.00:
+placement, which the next run's timing passed.
 
 ### R22.60 — Regular expressions
 
@@ -5368,7 +5758,7 @@ under `loop` with its test first and last, `while`, a list declared
 outside and a deferred release; `negative/for-source-held-in-outer-loop`
 still refuses the release inside the body and one while a kept element
 views the list. Gate run 44525120865 (attempt 2; attempt 1's Darwin
-artifact upload failed on DNS) and boards run 44535495255 on f968ab7f3.
+artifact upload failed on DNS) and boards run 44535495255 on db3f1a3ef.
 
 ### R22.62 — regex-redux ported
 
@@ -5396,7 +5786,7 @@ the lazy DFA from where it stopped (D2834, pinned by
 s for Python's `re`; the rest is the DFA's own speed, which R22.80
 measures.
 Landed in batch-1, with every other item of it, on gate 46067889013
-and boards 46067909961, whose figures cb8ebf901 records.
+and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.63 — The ten programs measured
 
@@ -5716,14 +6106,14 @@ it, and assembles each into one two-platform index before the approval,
 then pushes and attests them after the release is public, tagged with the
 version alone (Q-65's default); a `rehearse` dispatch runs all of it on
 any ref and publishes nothing (D1669). Rehearsal run 44823357861 on
-bddf062e7 is the run whose push is withheld; its two predecessors found
+c0cf27628 is the run whose push is withheld; its two predecessors found
 that an untagged commit's compiler is `refine dev` and that podman could
 not push a list made from loaded archives, now assembled with skopeo. It
 also measured that GDB in the user image stops at `main` without
 `--cap-add=SYS_PTRACE`, which then only leaves the address-randomisation
 warning in place, so the README says that instead. `docs/process.md`
 writes the whole release recipe down in a section of its own, image step
-and published-image checks included. Gate run 44823246775 on bddf062e7.
+and published-image checks included. Gate run 44823246775 on c0cf27628.
 
 ### R23.20 — Nix installs the prebuilt compiler
 
@@ -5759,7 +6149,7 @@ and version, runs the first program through `nix run`, and refuses a
 packages, and `test_nix_route` holds its refusals. The release recipe's
 flake step runs it on the branch that moves the hashes and checks
 `nix run github:701-dev/Landin -- version` once that is on `main`. Gate
-run 44873069309 and boards run 44875115933 on the merged tree 9e62c8b88.
+run 44873069309 and boards run 44875115933 on the merged tree ee4d03e55.
 
 ### R23.30 — A one-line install script
 
@@ -5805,7 +6195,7 @@ release's assets, and the documented command. Met on the way and fixed:
 the links check would race the Pages deployment on the push that
 publishes the script, so `lychee.toml` leaves that one address to the
 render and the recipe. Q-65 is answered too: version tags only. Gate run
-44896732794 and boards run 44898787764 on the merged tree fcd9ada74.
+44896732794 and boards run 44898787764 on the merged tree 366a121d2.
 
 ### R23.40 — Whether a static Linux `refine` can be built
 
@@ -5902,7 +6292,7 @@ symbol, now in the README; `SR-1517`, `package.sh` refusing another
 architecture's executable first; and `SR-1515`, the static build being
 the release mode `test.sh` runs; and `package.sh` writing gzip under any
 suffix, now refused. Gate run 44944750687 and boards run 44947292024 on
-65efe1ccb, and release rehearsal 44944776550, which built and checked both
+8e552c427, and release rehearsal 44944776550, which built and checked both
 archives of each Linux architecture.
 
 ### R23 gate
@@ -5910,10 +6300,10 @@ Every route in the installing documentation and exercised by the gate or,
 where only a release can, by the release workflow; the release recipe
 written in `docs/process.md` with each route's step.
 
-Claimed after R23.50, on main `42fb0001f`, as Q-142 answered: every
+Claimed after R23.50, on main `77cedfc27`, as Q-142 answered: every
 item's completing commit passed its gate and boards dispatch. The full
 [pass](https://github.com/701-dev/Landin/actions/runs/44944750687) on
-`65efe1ccb`, which main's gate reused, exercised five of the README's six
+`8e552c427`, which main's gate reused, exercised five of the README's six
 routes: the install script through `install_check.py` in `release`,
 `arm64-release` and both `darwin-host-release` shards; the release archive
 as the packaged compiler, with `static_check.py` in `release` and

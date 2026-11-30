@@ -1,0 +1,14 @@
+--  A module with a routine whose body is wrong: `broken` gives a `bool`
+--  where its result is an `i32`.  The module refuses it when it is
+--  compiled itself (negative/an-unreached-routine-is-checked-with-its-module),
+--  and a program that never reaches `broken` is not refused for it (D3555).
+
+--- Forty-two, which the program returns.
+public answer: () -> (value: i32) =
+    value = 42
+end answer
+
+--- Nothing calls this.
+public broken: () -> (value: i32) =
+    value = true
+end broken

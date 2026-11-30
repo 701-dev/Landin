@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Small shared core/geometry consumer gives exact f32 results for a cross product, a dot product and a length, a 3x3 inverse and determinant, a quarter turn's matrix from an unnormalized quaternion, a half turn's rotation of a vector, a rigid transform and its inverse, the identity's quaternion from its matrix, and refuses a zero vector and a singular matrix
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64, cortex-m0
+constructs: 0170, 0290

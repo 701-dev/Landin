@@ -10,7 +10,7 @@
  ],
  "host": "NixOS, Linux 6.18, AMD EPYC 7302, 32 threads, in nix develop; QEMU 11.1's user mode for arm64 and RV64",
  "date": "2026-11-27",
- "commit": "94fd734ee0d65fc9738339e05b5defc0416f6764",
+ "commit": "780a1bd7388abca48be23b2e82b330b7d5ddaf6a",
  "program": "compiler/tests/math/evaluate.ldn",
  "options": [
   "--optimize",

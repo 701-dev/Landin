@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: Float parameters held in registers across a loop keep their own values when the registers chosen for them are other parameters' incoming ones, at f64, at f32 and mixed, a cycle among them included
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0170, 0290

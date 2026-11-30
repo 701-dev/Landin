@@ -1,0 +1,186 @@
+import core/geometry
+import core/math
+
+--  The identities of core/geometry's vectors at f32, over
+--  random vectors with elements in [-1, 1): Lagrange's identity,
+--  |a × b|² + (a · b)² = |a|²·|b|², the cross product's perpendicularity
+--  and its plane form, the lengths of normalized vectors, and exactly at
+--  every size: a difference the sum with the negation, twice a vector its
+--  sum with itself, a distance the length of the difference, and
+--  interpolation's end points.  Each residual is counted in units of ε
+--  times the magnitude it is relative to, and every one must stay within
+--  its bound.
+
+fixed if compiler.os == freestanding then
+    count: usize = 400
+else
+    count: usize = 20000
+end if
+
+--  The identities, by number.
+lagrange: usize = 0
+perpendicular: usize = 1
+normalized_2: usize = 2
+normalized_3: usize = 3
+normalized_4: usize = 4
+identities: usize = 5
+
+--  The bound of each, in its unit: the worst of a million cases on
+--  the host, from scripts/geometry_measure.py, and a quarter more.
+bounds: [5]f64 = [5.0, 1.5, 2.0, 2.0, 2.0]
+
+--  The worst residual of each identity so far, in its unit; a NaN
+--  residual is counted as infinitely bad.
+mut worst: [5]f64 = zeroed
+mut exact_failures: usize = 0
+
+note: (item: type is math.floating, which: usize, residual: item, unit: item) -> none =
+    ratio := residual / unit
+    mut wide := f64(ratio)
+    if math.is_nan(ratio) then
+        wide = 1.0e300
+    end if
+    if wide > worst[which] then
+        worst[which] = wide
+    end if
+end note
+
+--  An exact identity that failed.
+miss: () -> none =
+    exact_failures = exact_failures + 1
+end miss
+
+mut state: u32 = 0x9e3779b9
+
+--  A uniform value in [-1, 1) from a 32-bit xorshift generator, the
+--  top 24 bits of its state as a fraction, which either width holds
+--  exactly.
+uniform: (item: type is math.floating) -> (value: item) =
+    mut s := state
+    s = s ^ (s << 13)
+    s = s ^ (s >> 17)
+    s = s ^ (s << 5)
+    state = s
+    value = item(i32(s >> 8)) / item(8388608) - item(1)
+end uniform
+
+--  Whether every identity stayed within its bound.
+within: () -> (yes: bool) =
+    yes = exact_failures == 0
+    for k in 0..<identities do
+        yes = yes and worst[k] <= bounds[k]
+    end for
+end within
+
+public main: () -> (code: i32) =
+    code = 1
+    run(item: f32, eps: 0x1.0p-23)
+    if within() then
+        code = 42
+    end if
+end main
+
+same: (item: type is math.floating, a: geometry.vector3(item), b: geometry.vector3(item))
+      -> (yes: bool) =
+    yes = a.x == b.x and a.y == b.y and a.z == b.z
+end same
+
+same2: (item: type is math.floating, a: geometry.vector2(item), b: geometry.vector2(item))
+       -> (yes: bool) =
+    yes = a.x == b.x and a.y == b.y
+end same2
+
+same4: (item: type is math.floating, a: geometry.vector4(item), b: geometry.vector4(item))
+       -> (yes: bool) =
+    yes = a.x == b.x and a.y == b.y and a.z == b.z and a.w == b.w
+end same4
+
+--  The identities IEEE arithmetic makes exact, at each size.
+exact: (item: type is math.floating, a: geometry.vector3(item), b: geometry.vector3(item))
+       -> (yes: bool) =
+    two: item = item(2)
+    zero: item = item(0)
+    one: item = item(1)
+    p: geometry.vector2(item) = (x: a.x, y: a.y)
+    q: geometry.vector2(item) = (x: b.x, y: b.y)
+    r: geometry.vector4(item) = (x: a.x, y: a.y, z: a.z, w: b.z)
+    s: geometry.vector4(item) = (x: b.x, y: b.y, z: b.z, w: a.z)
+    yes = same2(geometry.subtract2(p, q), geometry.add2(p, geometry.negate2(q)))
+          and same(geometry.subtract3(a, b), geometry.add3(a, geometry.negate3(b)))
+          and same4(geometry.subtract4(r, s), geometry.add4(r, geometry.negate4(s)))
+          and same2(geometry.scale2(p, two), geometry.add2(p, p))
+          and same(geometry.scale3(a, two), geometry.add3(a, a))
+          and same4(geometry.scale4(r, two), geometry.add4(r, r))
+          and geometry.distance2(p, q) == geometry.length2(geometry.subtract2(p, q))
+          and geometry.distance3(a, b) == geometry.length3(geometry.subtract3(a, b))
+          and geometry.distance4(r, s) == geometry.length4(geometry.subtract4(r, s))
+          and same2(geometry.lerp2(p, q, zero), p) and same2(geometry.lerp2(p, q, one), q)
+          and same4(geometry.lerp4(r, s, zero), r) and same4(geometry.lerp4(r, s, one), s)
+end exact
+
+one_case: (item: type is math.floating, eps: item) -> none =
+    one: item = item(1)
+    zero: item = item(0)
+    a: geometry.vector3(item) = (x: uniform(item: item), y: uniform(item: item), z: uniform(item: item))
+    b: geometry.vector3(item) = (x: uniform(item: item), y: uniform(item: item), z: uniform(item: item))
+    aa := geometry.dot3(a, a)
+    bb := geometry.dot3(b, b)
+    c := geometry.cross(a, b)
+    d := geometry.dot3(a, b)
+    note(lagrange, math.abs(geometry.dot3(c, c) + d * d - aa * bb), eps * aa * bb)
+    la := math.sqrt(aa)
+    lb := math.sqrt(bb)
+    note(perpendicular, math.max(math.abs(geometry.dot3(c, a)) / la,
+                                 math.abs(geometry.dot3(c, b)) / lb), eps * la * lb)
+    n3 := geometry.normalize3(a) else begin
+        miss()
+        return
+    end
+    note(normalized_3, math.abs(geometry.length3(n3) - one), eps)
+    p: geometry.vector2(item) = (x: a.x, y: a.y)
+    q: geometry.vector2(item) = (x: b.x, y: b.y)
+    n2 := geometry.normalize2(p) else begin
+        miss()
+        return
+    end
+    note(normalized_2, math.abs(geometry.length2(n2) - one), eps)
+    r: geometry.vector4(item) = (x: a.x, y: a.y, z: a.z, w: b.x)
+    n4 := geometry.normalize4(r) else begin
+        miss()
+        return
+    end
+    note(normalized_4, math.abs(geometry.length4(n4) - one), eps)
+    --  The plane's cross product is the z of the cross product in space,
+    --  and interpolation starts and stops exactly at its end points.
+    pa: geometry.vector3(item) = (x: p.x, y: p.y, z: zero)
+    qa: geometry.vector3(item) = (x: q.x, y: q.y, z: zero)
+    flat := geometry.cross(pa, qa)
+    start := geometry.lerp3(a, b, zero)
+    finish := geometry.lerp3(a, b, one)
+    if geometry.cross2(p, q) <> flat.z or not same(start, a) or not same(finish, b)
+      or not exact(a, b) then
+        miss()
+    end if
+end one_case
+
+--  A zero vector has no direction.
+zero_has_none: (item: type is math.floating) -> (yes: bool) =
+    zero: item = item(0)
+    yes = false
+    v: geometry.vector3(item) = (x: zero, y: zero, z: zero)
+    n := geometry.normalize3(v) else (problem)
+        yes = problem == geometry.zero_length
+        return
+    end
+    _ = n
+end zero_has_none
+
+run: (item: type is math.floating, eps: item) -> none =
+    for k in 0..<count do
+        _ = k
+        one_case(item: item, eps: eps)
+    end for
+    if not zero_has_none(item: item) then
+        miss()
+    end if
+end run

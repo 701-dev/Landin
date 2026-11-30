@@ -140,7 +140,7 @@ jobs:
             windows-arm64-emit windows-arm64-runtime windows-arm64-microsoft \
             windows-arm64-debugger \
             measure-size build-modes-1 build-modes-2 \
-            build-modes-3 build-modes-4 rv64-qemu-1 rv64-qemu-2 outside-user-stock \
+            build-modes-3 build-modes-4 build-modes-5 build-modes-6 rv64-qemu-1 rv64-qemu-2 outside-user-stock \
             linux-release-clean linux-release-compare \
             'determinism / manifest (x86_64-linux 1)' \
             'determinism / manifest (x86_64-linux 2)' \
@@ -192,6 +192,12 @@ jobs:
 
       - name: check.py
         run: python3 check.py
+
+      #  Every commit and tag of the history just checked out is the
+      #  maintainer's, and names no assistant: a hook holds that on one
+      #  host only (scripts/commit_identity.py).
+      - name: Commit identities
+        run: python3 scripts/commit_identity.py
 
   #  The Python suites no other job runs: every scripts/tests module,
   #  check.py's controls among them, and the determinism, quality and
@@ -785,16 +791,19 @@ jobs:
   #  standard profiles, and must emit the same bytes.  Emission needs no
   #  assembler; the debug compiler is most of the cost.
   #
-  #  Every mode target's requests, dealt round four shards (D1365).  Split
-  #  by target, one part took 29.7 minutes of its 30 on a slow runner,
-  #  twice the time the same part took on a fast one; a third of the work
-  #  took about ten minutes on a fast runner and twenty on the slowest, so
-  #  a shard is a quarter.
+  #  Every mode target's requests, dealt round six shards (D1365, D3635).
+  #  Split by target, one part took 29.7 minutes of its 30 on a slow
+  #  runner, twice the time the same part took on a fast one; a third of
+  #  the work took about ten minutes on a fast runner and twenty on the
+  #  slowest.
   #
-  #  A quarter takes 17 to 24 minutes on a normal runner and up to 1.7
+  #  A quarter took 17 to 24 minutes on a normal runner and up to 1.7
   #  times that on a slow one, so 30 minutes cancelled build-modes-1 in
-  #  three batch gates running (46067889013, 46090199366, 46110029730);
-  #  45 is the slowest shard seen times that ratio, with a margin.
+  #  three batch gates running (46067889013, 46090199366, 46110029730),
+  #  and 45 was the slowest shard seen times that ratio, with a margin.
+  #  Batch 6's quarters took 26 to 42.75 minutes of those 45 (46282370497)
+  #  and batch 7 adds 720 requests of 2.4 to 6 seconds each, so a shard is
+  #  a sixth, under the same limit.
   build-modes:
     name: build-modes-${{ matrix.shard }}
     needs: [inputs, linux-debug-build, linux-release-build]
@@ -804,7 +813,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       LANDIN_BUILD_REUSE: 'yes'
     steps:
@@ -834,12 +843,12 @@ jobs:
           ./scripts/build.sh -q
           LANDIN_BUILD_MODE=release ./scripts/build.sh -q
 
-      - name: Both builds emit the same bytes, shard ${{ matrix.shard }} of 4
+      - name: Both builds emit the same bytes, shard ${{ matrix.shard }} of 6
         run: >-
           python3 scripts/emit_manifest.py modes
           compiler/ada/build/linux-amd64/debug/bin/refine
           compiler/ada/build/linux-amd64/release/bin/refine
-          . --shard=${{ matrix.shard }}/4
+          . --shard=${{ matrix.shard }}/6
 
   #  refine bindings, with the debug compiler, against its pinned Clang,
   #  including the byte-for-byte regeneration of the committed fixture.

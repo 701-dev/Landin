@@ -23,7 +23,13 @@ test that runs one job at a time anyway.
 
 A job that finds every slot taken waits, says so once on standard error
 with every holder's process, working directory and command, says so
-again when the holders change, and starts when a slot is freed.  A job
+again when the holders change, and starts when a slot is freed.  The
+waiters take freed slots in the order they began to wait: each holds a
+`flock` on a ticket `waiter-TIME-PID` in the directory while it waits,
+and takes a slot only when no ticket older than its own is held, so a
+short job that has waited is not passed by jobs that came after it.  A
+ticket whose waiter died holds no lock and is removed by the next waiter
+that finds it.  A job
 started by a job that holds a slot -- the test program's build inside
 `dev-test.sh`, a suite inside `run_logged.py` -- runs in its caller's slot:
 the holder's pid is in `$LANDIN_HEAVY_SLOT`, which its children inherit.
@@ -134,6 +140,54 @@ def _forget(where):
         pass
 
 
+def _ticket(where):
+    """A new waiter's ticket, locked: (its path, its descriptor)."""
+    name = "waiter-%020d-%d" % (time.time_ns(), os.getpid())
+    staged = where / (".%s" % name)
+    fd = os.open(staged, os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    #  Named only once locked, so no waiter sees it unheld and removes it.
+    os.replace(staged, where / name)
+    return where / name, fd
+
+
+def _drop_ticket(path, fd):
+    try:
+        path.unlink()
+    except OSError:
+        pass
+    os.close(fd)
+
+
+def waiting_before(where, mine):
+    """The live tickets older than MINE (every live one, without MINE);
+    a ticket no waiter holds is removed."""
+    out = []
+    try:
+        tickets = sorted(where.glob("waiter-*"))
+    except OSError:
+        return out
+    for ticket in tickets:
+        if mine is not None and ticket.name >= mine.name:
+            break
+        try:
+            fd = os.open(ticket, os.O_RDWR)
+        except OSError:
+            continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            out.append(ticket)
+        else:
+            try:
+                ticket.unlink()
+            except OSError:
+                pass
+        finally:
+            os.close(fd)
+    return out
+
+
 def describe(found):
     return "; ".join("%s: pid %d, %s" % (slot, pid, text.replace("\n", ", "))
                      for slot, pid, text in found) or "no holder is recorded"
@@ -160,9 +214,23 @@ def hold(command=None, say=None, give_up=None):
             % (where, error))
         return None
     command = command or " ".join(sys.argv)
+    try:
+        ticket = _ticket(where)
+    except OSError as error:
+        say("landin: waiting without a place in the order: no ticket in %s:"
+            " %s" % (where, error))
+        return _take(where, slots, command, say, give_up, None)
+    try:
+        return _take(where, slots, command, say, give_up, ticket)
+    finally:
+        _drop_ticket(*ticket)
+
+
+def _take(where, slots, command, say, give_up, ticket):
     shown = None
     while True:
-        for number in range(slots):
+        ahead = waiting_before(where, ticket[0]) if ticket else []
+        for number in range(slots if not ahead else 0):
             name = "slot-%d" % number
             fd = os.open(where / name, os.O_CREAT | os.O_RDWR, 0o600)
             try:
@@ -180,13 +248,15 @@ def hold(command=None, say=None, give_up=None):
                 say("landin: took heavy-job %s" % name)
             return name
         found = holders(where)
-        if found != shown:
+        if (found, len(ahead)) != shown:
             say("landin: waiting for one of the host's %d heavy-job slots"
-                " (%s; the number is %s), held by %s"
+                " (%s; the number is %s), held by %s%s"
                 % (slots, where, "$%s" % COUNT if os.environ.get(COUNT)
                    else "the file slots there" if (where / "slots").exists()
-                   else "the default", describe(found)))
-            shown = found
+                   else "the default", describe(found),
+                   "; %d waiting before this one, which take freed slots"
+                   " first" % len(ahead) if ahead else ""))
+            shown = (found, len(ahead))
         if give_up is not None and give_up():
             return None
         time.sleep(POLL)

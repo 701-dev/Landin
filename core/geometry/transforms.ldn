@@ -1,0 +1,157 @@
+--  Transforms of space: rigid ones, a rotation and a translation, which
+--  keep lengths and angles; affine ones, any linear map and a
+--  translation; the 4×4 matrices of both, and the perspective
+--  projection that takes a camera's view to clip space.
+import core/math
+
+--- A rigid transform, a rotation and then a translation: it takes the
+--- point `p` to `rotate(rotation, p) + translation`.  The rotation is a
+--- quaternion of length 1.  A robot's link, a body's pose and a camera's
+--- placement are each one.
+public rigid: type (item: type is math.floating) = struct
+    rotation: quaternion(item)
+    translation: vector3(item)
+end rigid
+
+--- An affine transform, a linear map and then a translation: it takes
+--- the point `p` to `linear · p + translation`, and a direction `d` to
+--- `linear · d`.  Scalings and shears are affine, and so is every rigid
+--- transform.
+public affine: type (item: type is math.floating) = struct
+    linear: matrix3(item)
+    translation: vector3(item)
+end affine
+
+--- The rigid transform that leaves every point where it is.
+public identity_rigid: (item: type is math.floating) -> (result: rigid(item)) =
+    zero: item = item(0)
+    result = (rotation: identity_quaternion(item: item),
+              translation: (x: zero, y: zero, z: zero))
+end identity_rigid
+
+--- The point `p` moved by `t`: rotated, then translated.
+public apply_rigid: (item: type is math.floating, t: rigid(item), p: vector3(item))
+                    -> (result: vector3(item)) =
+    result = add3(rotate(t.rotation, p), t.translation)
+end apply_rigid
+
+--- The transform that applies `b` and then `a`: its rotation is the
+--- product of theirs and its translation `a` applied to `b`'s.  It moves
+--- a point `p` as the two in turn do within 4.5ε·s, where `s` is the sum
+--- of the lengths of `p` and of both translations.
+public compose_rigid: (item: type is math.floating, a: rigid(item), b: rigid(item))
+                      -> (result: rigid(item)) =
+    result = (rotation: multiply_quaternions(a.rotation, b.rotation),
+              translation: apply_rigid(a, b.translation))
+end compose_rigid
+
+--- The transform that undoes `t`: the conjugate rotation, and the
+--- translation rotated back and negated.  Composed with `t` either way it
+--- leaves a point `p` where it was within 7.5ε·(|p| + |translation|).
+public invert_rigid: (item: type is math.floating, t: rigid(item)) -> (result: rigid(item)) =
+    back := conjugate(t.rotation)
+    result = (rotation: back, translation: negate3(rotate(back, t.translation)))
+end invert_rigid
+
+--- `t` as an affine transform, its rotation a matrix, which moves a point
+--- `p` as `t` does within 5ε·(|p| + |translation|).
+public affine_from_rigid: (item: type is math.floating, t: rigid(item))
+                          -> (result: affine(item)) =
+    result = (linear: matrix_from_quaternion(t.rotation), translation: t.translation)
+end affine_from_rigid
+
+--- The affine transform that leaves every point where it is.
+public identity_affine: (item: type is math.floating) -> (result: affine(item)) =
+    zero: item = item(0)
+    result = (linear: identity3(item: item), translation: (x: zero, y: zero, z: zero))
+end identity_affine
+
+--- The point `p` moved by `t`: mapped by its linear part, then
+--- translated.
+public apply_affine: (item: type is math.floating, t: affine(item), p: vector3(item))
+                     -> (result: vector3(item)) =
+    result = add3(multiply_vector3(t.linear, p), t.translation)
+end apply_affine
+
+--- The transform that applies `b` and then `a`, which moves a point as
+--- the two in turn do within 13.5ε·s, where `s` is the sum of the lengths
+--- of the point, of its image and of both translations, for linear parts
+--- whose diagonals outweigh the rest of their rows.
+public compose_affine: (item: type is math.floating, a: affine(item), b: affine(item))
+                       -> (result: affine(item)) =
+    result = (linear: multiply_matrices3(a.linear, b.linear),
+              translation: apply_affine(a, b.translation))
+end compose_affine
+
+--- The transform that undoes `t`, its linear part's inverse and the
+--- translation mapped back and negated, or `singular` when the linear
+--- part has no inverse.  For a linear part whose diagonal outweighs the
+--- rest of its rows, it takes a moved point back within 3.5ε·(|p| +
+--- |translation|); the error grows with the linear part's condition.
+public invert_affine: (item: type is math.floating, t: affine(item))
+                      -> (result: affine(item)) ! singular =
+    back := try inverse3(t.linear)
+    result = (linear: back, translation: negate3(multiply_vector3(back, t.translation)))
+end invert_affine
+
+--- `t` as the 4×4 matrix of homogeneous coordinates: its linear part in
+--- the upper left, its translation in the last column and `(0, 0, 0, 1)`
+--- in the last row.
+public affine_matrix: (item: type is math.floating, t: affine(item))
+                      -> (result: matrix4(item)) =
+    zero: item = item(0)
+    m := t.linear
+    v := t.translation
+    result = (x_axis: (x: m.x_axis.x, y: m.x_axis.y, z: m.x_axis.z, w: zero),
+              y_axis: (x: m.y_axis.x, y: m.y_axis.y, z: m.y_axis.z, w: zero),
+              z_axis: (x: m.z_axis.x, y: m.z_axis.y, z: m.z_axis.z, w: zero),
+              w_axis: (x: v.x, y: v.y, z: v.z, w: item(1)))
+end affine_matrix
+
+--- `t` as the 4×4 matrix of homogeneous coordinates, as `affine_matrix`
+--- gives it for `t`'s affine form, which moves a point through `project`
+--- as `t` does within 5ε·(|p| + |translation|).
+public rigid_matrix: (item: type is math.floating, t: rigid(item))
+                     -> (result: matrix4(item)) =
+    result = affine_matrix(affine_from_rigid(t))
+end rigid_matrix
+
+--- The point `p` through the 4×4 matrix `m` and the perspective division:
+--- `m · (p, 1)`, its first three elements divided by its fourth, which
+--- for an affine transform's matrix is exactly 1, so the point comes out
+--- as `apply_affine` gives it, bit for bit.  A point `perspective` maps
+--- inside its view lands in [-1, 1] across and up and in [0, 1] in
+--- depth.
+public project: (item: type is math.floating, m: matrix4(item), p: vector3(item))
+                -> (result: vector3(item)) =
+    point: vector4(item) = (x: p.x, y: p.y, z: p.z, w: item(1))
+    h := multiply_vector4(m, point)
+    result = (x: h.x / h.w, y: h.y / h.w, z: h.z / h.w)
+end project
+
+--- The perspective projection of a camera at the origin looking down
+--- -z with y up, its view `field` radians high from bottom to top and
+--- `aspect` times as wide as high, between the planes `near` and `far`
+--- units away, `0 < near < far`.  It takes the view's near plane to
+--- depth 0 and its far one to 1, the depth range of Vulkan, Direct3D,
+--- Metal and WebGPU, and the view's edges to -1 and 1 across and up;
+--- Vulkan's y points down, so a Vulkan program negates `y_axis.y`.
+--- `far` may be +infinity, which gives the limit as the far plane
+--- recedes.  `project` divides by the fourth element; the corners of the
+--- near and far planes come out within 2.5ε of clip space's.
+public perspective: (item: type is math.floating, field: item, aspect: item,
+                     near: item, far: item) -> (result: matrix4(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    focal := one / math.tan(field / item(2))
+    mut depth := -one
+    mut offset := -near
+    if not math.is_infinite(far) then
+        depth = far / (near - far)
+        offset = near * depth
+    end if
+    result = (x_axis: (x: focal / aspect, y: zero, z: zero, w: zero),
+              y_axis: (x: zero, y: focal, z: zero, w: zero),
+              z_axis: (x: zero, y: zero, z: depth, w: -one),
+              w_axis: (x: zero, y: zero, z: offset, w: zero))
+end perspective

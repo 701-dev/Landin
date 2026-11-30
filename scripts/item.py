@@ -568,6 +568,29 @@ def mark_active(worktree, item, entry):
     return changed
 
 
+def launch_notes(worktree):
+    """What `start` says about the session an item's agent runs in: the
+    checked-in hooks a worktree cut before them lacks, and the directory
+    to give the agent."""
+    try:
+        hooks = (Path(worktree) / ".claude" / "settings.json").read_text(
+            encoding="utf-8")
+    except OSError:
+        hooks = ""
+    notes = []
+    if "session_hook.py" not in hooks:
+        notes.append(
+            "%s has no checked-in session hooks (.claude/settings.json): its"
+            " branch left main before them; `git -C %s merge origin/main`"
+            " gives them" % (worktree, worktree))
+    notes.append(
+        "start its agent in %s; from inside a Paseo agent, `env -u"
+        " PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run --cwd %s ...`,"
+        " since without that paseo run starts it in the caller's directory"
+        % (worktree, worktree))
+    return notes
+
+
 def start(arguments):
     item = arguments.item
     cwd = REPOSITORY[0]
@@ -684,6 +707,8 @@ def start(arguments):
     if target != MAIN:
         print("it lands on %s, its phase's breaking window" % target)
     print("brief: %s" % (item_directory(item, cwd) / "brief.md"))
+    for note in launch_notes(worktree):
+        print(note)
     if reservation:
         print("reserved: D%d-D%d, SR-%d-%d, Q-%d-%d" % (
             *reservation["D"], *reservation["SR"], *reservation["Q"]))
@@ -729,10 +754,16 @@ def run(arguments):
     directory.parent.mkdir(parents=True, exist_ok=True)
     #  A watch only waits, and takes none of the host's heavy-job slots.
     light = ["--light"] if getattr(arguments, "light", False) else []
-    subprocess.run([sys.executable, str(ROOT / "scripts/run_logged.py"),
-                    "--output", str(directory), "--detach", "--limit",
-                    str(arguments.limit), *light, "--", *command],
-                   cwd=where, check=True)
+    started = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/run_logged.py"), "--output",
+         str(directory), "--detach", "--limit", str(arguments.limit), *light,
+         "--", *command], cwd=where, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True)
+    if started.returncode != 0:
+        said = (started.stderr.strip().splitlines() or ["it said nothing"])[-1]
+        raise Refused("the run %s was not started: %s" % (
+            arguments.name, said.removeprefix("run_logged.py: error: ")))
+    print(started.stdout, end="")
     state["runs"].append({"name": arguments.name, "directory": str(directory),
                           "command": shlex.join(command), "cwd": str(where),
                           "started": stamp()})
@@ -1591,10 +1622,19 @@ def register_problem(worktree, since=None):
 LIBRARY_ROOTS = ("core/", "hosted/", "platform/")
 COMPILER_ROOTS = ("compiler/",) + LIBRARY_ROOTS
 FORMAT_CASE = "formatting/core and the examples are formatted"
-#  A new fixture's sources are held to `refine fmt`'s layout; a push that
-#  added one once did not select it.
+#  A fixture's sources are held to `refine fmt`'s layout; a push that
+#  added one, and later one that changed one, failed seven gate jobs on it.
 CORPUS_CASE = "formatting/the corpus is formatted"
 FIXTURE_ROOT = "compiler/tests/fixtures/"
+#  Every recorded fixture's report against its recording: a compiler
+#  change that moved one and did not record it failed eight gate jobs.
+#  A change that reaches the compiler or the library selects the case; one
+#  only to fixtures selects those of them that record a report, each with
+#  `--fixture=`, which runs the case for that fixture alone.
+RECORDED_CASE = "fixture execution/recorded expectations hold"
+REACHES_REPORTS = ("compiler/ada/",) + LIBRARY_ROOTS
+#  More changed recorded fixtures than this select the whole case.
+RECORDED_FIXTURES_AT_MOST = 20
 CLOSURE_CASE = ("fixture execution/debugger workload inventories are their"
                 " closures")
 #  Paths whose change moves emitted sizes or instruction counts.
@@ -1632,18 +1672,20 @@ def prepush_checks(worktree, since, roadmap_checked=False):
     if any(path.endswith(".ldn") for path in paths):
         selectors.append("--case=" + FORMAT_CASE)
     if any(path.startswith(FIXTURE_ROOT) and path.endswith(".ldn")
-           for path in added):
+           for path in paths):
         selectors.append("--case=" + CORPUS_CASE)
     if any(path.startswith(COMPILER_ROOTS) for path in paths):
         selectors.append("--suite=lowering")
+    selectors += recorded_selectors(worktree, paths)
     if any(path.startswith(LIBRARY_ROOTS) and path.endswith(".ldn")
            for path in added):
         selectors.append("--case=" + CLOSURE_CASE)
     checks = []
     if selectors:
-        checks.append(("the formatting, the recorded lowering and the"
-                       " debugger workloads' closures, as the changed paths"
-                       " select", ["./scripts/dev-test.sh", *selectors]))
+        checks.append(("the formatting, the recorded lowering and reports"
+                       " and the debugger workloads' closures, as the"
+                       " changed paths select",
+                       ["./scripts/dev-test.sh", *selectors]))
     if any(path.startswith(LIBRARY_ROOTS) for path in paths):
         checks.append(("the library's per-target comments",
                        [sys.executable, "scripts/script_tests.py",
@@ -1654,6 +1696,59 @@ def prepush_checks(worktree, since, roadmap_checked=False):
         checks.append(("the whole check.py, after a merge",
                        [sys.executable, "check.py"]))
     return checks
+
+
+def recorded_fixture(worktree, path):
+    """CLASS/NAME of the recorded fixture PATH is in, or None: one whose
+    fixture.meta names an `expect` file."""
+    if not path.startswith(FIXTURE_ROOT):
+        return None
+    parts = path[len(FIXTURE_ROOT):].split("/")
+    if len(parts) < 3:
+        return None
+    meta = Path(worktree) / FIXTURE_ROOT / parts[0] / parts[1] / "fixture.meta"
+    try:
+        lines = meta.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    if not any(line.partition(":")[0].strip() == "expect" for line in lines):
+        return None
+    return parts[0] + "/" + parts[1]
+
+
+def recorded_selectors(worktree, paths):
+    """The selectors that hold the reports the change to PATHS can move."""
+    if any(path.startswith(REACHES_REPORTS) and not path.endswith(".md")
+           for path in paths):
+        return ["--case=" + RECORDED_CASE]
+    fixtures = sorted({fixture for fixture in (
+        recorded_fixture(worktree, path) for path in paths) if fixture})
+    if len(fixtures) > RECORDED_FIXTURES_AT_MOST:
+        return ["--case=" + RECORDED_CASE]
+    return ["--fixture=" + fixture for fixture in fixtures]
+
+
+#  What a failed check's log says to do, kept out of the tail it may not
+#  reach: the formatting cases name each file and `refine fmt`, and the
+#  recorded case one `--record=` command for every report that moved.
+REPAIR_LINES = (re.compile(r"\S+ is formatted; run refine fmt on it"),
+                re.compile(r"\./scripts/dev-test\.sh( --record=\S+)+"))
+
+
+def repairs(text):
+    """The repairs a failed check's log names, each once, in order."""
+    out = []
+    for line in text.splitlines():
+        for pattern in REPAIR_LINES:
+            found = pattern.search(line)
+            if not found:
+                continue
+            repair = found.group(0)
+            if repair.endswith("run refine fmt on it"):
+                repair = "refine fmt %s" % repair.split(" is formatted")[0]
+            if repair not in out:
+                out.append(repair)
+    return out
 
 
 def run_prepush(item, worktree, checks):
@@ -1670,14 +1765,18 @@ def run_prepush(item, worktree, checks):
                                     stdout=out, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL)
         if result.returncode != 0:
-            tail = log.read_text(encoding="utf-8",
-                                 errors="replace").splitlines()[-15:]
+            text = log.read_text(encoding="utf-8", errors="replace")
+            tail = text.splitlines()[-15:]
+            named = repairs(text)
             raise Refused(
                 "the pre-push check of %s failed (exit %d): %s\n%s\nits"
-                " log: %s\nnothing was pushed; fix it, or push with"
+                " log: %s\n%snothing was pushed; fix it, or push with"
                 " --no-check when the failure is not the change's"
                 % (what, result.returncode, shlex.join(command),
-                   "\n".join("  " + line for line in tail), log,))
+                   "\n".join("  " + line for line in tail), log,
+                   "the repair it names, once the differences are read:\n%s\n"
+                   % "\n".join("  " + each for each in named)
+                   if named else ""))
 
 
 def baseline_warning(worktree, since):

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/geometry's matrices at f32 over random matrices: the determinant of a product the product of the determinants at every size, a matrix times its inverse the identity and the inverse's inverse the matrix, the transpose of a product exactly the transposes' product reversed, and singular matrices refused, each within its bound in units of epsilon
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64, cortex-m0
+constructs: 0170, 0290
