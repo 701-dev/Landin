@@ -28705,7 +28705,7 @@ trap over constants and private slots the loop never stores, is made at
 the end of that predecessor and kept in a new private slot. A loop moves
 values only while its live-in slots and the moved values fit a budget
 of the target's: 4 integer and 13 float on x86-64 (D2159), 12 and 16 on arm64,
-10 and 8 on RV64. x86-64 moves no float out of a loop that calls, since
+10 and 8 on RV64 (16 since D3696). x86-64 moves no float out of a loop that calls, since
 no XMM register survives a call; RV64 also moves a nonzero constant the
 loop compares with, since its branches compare two registers. Firmware
 targets are left alone. Mandelbrot executes 9.0% fewer instructions on
@@ -29884,6 +29884,65 @@ not use, which pays the saves where no value needed the register.
 
 **Pinned by** `backend/RISC-V slots give registers up across loops`, the
 RV64 lane and `compiler/tests/measure/baselines/`.
+
+### D3696 — rv64gc holds `f64` and `f32` values in its float registers
+
+**The tour said** nothing. D1503 offered every slot and value an integer
+register, `f64` and `f32` included, so each float operation moved its
+operands into f16 and f17 with `fmv.d.x`, computed there and moved the
+result back with `fmv.x.d`: three of each operation's four instructions
+in mandelbrot's loop, and float values took the integer registers the
+loops' integer slots wanted, the pressure D3535 relieved by giving slots'
+registers up.
+
+**Chosen:** at XLEN 64, where every level has D, a float slot or value is
+offered the float registers LP64D does not preserve that selection does
+not use, ft0-ft7, ft8-ft11 and fa0-fa5, before the integer ones; an
+integer location is offered integer registers alone. A float register is
+numbered 32 above its own, as DWARF numbers it, so D1503's record of the
+registers each position writes, its placement and its check hold both
+files in one 64-bit set, a call writing the float registers the
+convention does not preserve as well. A float operation reads an operand
+where it is held, else loads it into f16 or f17 from its home with `fld`
+or from an integer register with `fmv.d.x`, and writes its result into
+the register its value is held in, else into f16; a negation is `fneg`
+there. A load or store of a held float, from a frame cell, a field, an
+element, a datum or through a pointer, is `fld` or `fsd` on its own
+register, and a float zero is `fmv.d.x` from `zero`. Wherever an integer
+register is read, a call's argument or result among them, a float's bits
+cross with `fmv.x.d`; an integer register holds an `f32` zero-extended,
+as a load from its cell leaves it, and a float register holds it
+NaN-boxed, as `flw` leaves it. No move changes a float's bits. The
+language's calling convention still carries floats in integer registers
+(D673), and a gap's save and reload (D3535) is `fsd` and `fld`. RISC-V's
+debugging information names a slot held in a float register with
+`DW_OP_regx`. RV32's levels have no float unit, and its images are
+unchanged. With the float registers D2149's float budget for an RV64
+loop rises from 8 to 16.
+
+At rv64gc with specialization off, the instructions executed under QEMU
+fall at `speed` from 45,621,561 to 19,119,156 for mandelbrot, 0.42 of
+what they were, from 3,566,211 to 2,584,938 for n-body, 0.72, and from
+22,002,464 to 17,200,218 for spectral-norm, 0.78; at `size` to 0.56, 0.72
+and 0.90, and at `none`, whose floats keep their homes and load them with
+`fld`, to 0.85, 0.92 and 0.95. fasta falls to 0.92 at `speed`, and no
+RV64 count or `.text` rises in any configuration; the five workloads
+whose images change lose 1.1% of their `.text` together at `none`, 1.7%
+at `size` and 2.1% at `speed`. mandelbrot's float loop now leaves the
+integer registers to its slots, and D3535 gives none up there.
+
+**The alternatives:** the callee-saved fs0-fs11 too, which would carry a
+float across a call at the cost of a save, where n-body, spectral-norm and
+mandelbrot hold their floats over no call; carrying the language's float
+arguments and results in fa0-fa7, a change of D673's convention that
+every caller and the debugger's description of a parameter would follow,
+for one `fmv` at each end; and keeping floats in the integer file and
+only fusing an operation's moves, which leaves the integer registers'
+pressure where it was.
+
+**Pinned by** `backend/RISC-V holds floats in float registers`, the RV64
+GDB sessions (`compiler/tests/rv64/check.py`), the RV64 lane and
+`compiler/tests/measure/baselines/`.
 
 ### D2308 — Thumb-2 and RV32 start a loop's head on a word where nothing falls into it
 
