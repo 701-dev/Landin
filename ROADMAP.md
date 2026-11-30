@@ -1762,6 +1762,9 @@ x86-64 instruction count or `.text` rose. `SR-1978` keeps the vector
 instructions, `SR-1650` is kept, `SR-2523` gains x86-64's address
 forming, and `SR-2543` records the inlined square root's argument that
 still passes through the frame.
+Landed in batch-9 on gate 46412540247 and boards 46412555779, which
+recorded the 252 size figures it moved, all on x86-64 and `.text`
+falling: n-body's `speed-off` by 768 bytes on Linux.
 
 ### The continuous items
 
@@ -4063,6 +4066,10 @@ SR-2494, the timing scripts do not check that their core is idle; and
 SR-2495, a code block in a later subsection of a module's library page
 fails the site's check without saying why. Met again: SR-1979 and
 SR-2173; SR-2292's activation measured.
+Landed in batch-9 on gate 46412540247 and boards 46412555779, the
+ESP32 and ESP32-S3 legs under `SR-2381`'s link script among them, with
+every board image matching its record; the batch's routed fix made the
+promotion-line control take a planned item that carries no Promotion line.
 
 ### R22.18 — Small vectors, rotations and transforms
 
@@ -6099,6 +6106,10 @@ refusing every step, an event restarted from its own state met again
 and a scratch length misstated; each is fixed, the restart held by
 `ode-events`. Filed: nothing;
 naming a routine `fixed` is merged into `SR-2173`.
+Landed in batch-9 on gate 46412540247 and boards 46412555779; the
+batch's routed fix took `core/ode` out of the debugger workloads'
+recorded closures, which reach `core/calculus` only through
+`core/failure`.
 
 ### R22.73 — Fourier transforms and signals
 
