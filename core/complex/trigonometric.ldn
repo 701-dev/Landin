@@ -82,13 +82,15 @@ public cosh: (item: type is math.floating, z: number(item)) -> (result: number(i
     end if
 end cosh
 
---- The hyperbolic tangent, by Kahan's form, which cancels nowhere: with
---- t = tan y, β = 1 + t², s = sinh x and ρ = √(1 + s²), it is
---- `(β·ρ·s + i·t) / (1 + β·s²)`, and past |x| = 22 (12 at f32) the real
---- part is ±1 and the imaginary 4·t/β · e^(-2|x|).  Each part within 5.36
---- ulp at f64 and 6.10 at f32, `sinh`'s error counted twice in s².  Annex
---- G's special values: ±1 with a signed zero for an infinite real part.
---- C's `ctanh`.
+--- The hyperbolic tangent, from Kahan's form: with t = tan y, β = 1 + t²
+--- and E = e^(2|x|) - 1, it is `(β·E·(E + 2) + i·4·(1 + E)·t) / (4·(1 + E)
+--- + β·E²)`, the real part signed as x, and where |t| > 1 the same with
+--- u = 1/t, numerator and denominator times u².  The parts come from one
+--- `expm1`, so its error cancels between them rather than counting twice
+--- as `sinh`'s would in sinh² x.  Past |x| = 26 (12 at f32) the real part
+--- is ±1 and the imaginary 2·sin 2y · e^(-2|x|).  Each part within ERR_TANH
+--- ulp.  Annex G's special values: ±1 with a signed zero for an infinite
+--- real part.  C's `ctanh`.
 public tanh: (item: type is math.floating, z: number(item)) -> (result: number(item)) =
     x := z.real
     y := z.imaginary
@@ -103,20 +105,106 @@ public tanh: (item: type is math.floating, z: number(item)) -> (result: number(i
         result = (real: x, imaginary: if y == zero then y else x end if)
     elsif not math.is_finite(y) then
         result = (real: y - y, imaginary: y - y)
+    elsif y == zero then
+        result = (real: math.tanh(x), imaginary: y)
     elsif math.abs(x) > far(item: item) then
-        t := math.tan(y)
-        four: item = item(4)
+        --  sin y · cos y as sin 2y / 2, 2y exact but where it overflows.
+        twice := two(item: item) * y
+        product := if math.is_finite(twice) then math.scale(math.sin(twice), -1)
+                   else math.sin(y) * math.cos(y) end if
         e := math.exp(-two(item: item) * math.abs(x))
-        result = (real: math.copy_sign(one, x), imaginary: four * (t / (one + t * t)) * e)
+        result = (real: math.copy_sign(one, x), imaginary: item(4) * product * e)
+    elsif math.precision(item: item) < math.precision(item: f64) then
+        --  A narrower format's parts come from f64's, rounded once.
+        wide: number(f64) = (real: math.to_f64(x), imaginary: math.to_f64(y))
+        held := tanh(item: f64, z: wide)
+        result = (real: math.from_f64(item: item, x: held.real),
+                  imaginary: math.from_f64(item: item, x: held.imaginary))
     else
-        t := math.tan(y)
-        beta := one + t * t
-        s := math.sinh(x)
-        rho := math.sqrt(one + s * s)
-        denominator := one + beta * s * s
-        result = (real: beta * rho * s / denominator, imaginary: t / denominator)
+        result = tanh_parts(x, y)
     end if
 end tanh
+
+--  tanh(x + iy) for finite x and y, |x| at most `far`, y nonzero: with
+--  E = e^(2|x|) - 1, sinh² x = E²/(4·(1 + E)) and sinh x·cosh x = E·(E +
+--  2)/(4·(1 + E)), so the parts are `(E·(E + 2) + i·2·(1 + E)·sin 2y) / (E² +
+--  4·(1 + E)·cos² y)`, the real part signed as x.  E comes from one `expm1`,
+--  so that its error cancels between numerator and denominator rather than
+--  counting twice as `sinh`'s would in sinh² x, and the denominator adds
+--  two nonnegative terms.
+tanh_parts: (item: type is math.floating, x: item, y: item) -> (result: number(item)) =
+    one: item = item(1)
+    two_: item = item(2)
+    big := math.expm1(two_ * math.abs(x))
+    twice := two_ * y
+    mut sine := math.sin(twice)
+    if not math.is_finite(twice) then
+        sine = two_ * math.sin(y) * math.cos(y)
+    end if
+    --  4·cos² y as high + low, from y's remainder r after the nearest
+    --  multiple of π/2: sin² r = r²·(sin r / r)², r² from r to twice the
+    --  precision, is cos² y in an odd quadrant and 1 - cos² y in an even
+    --  one, where it is at most 1/2, so that nothing cancels.
+    (quadrant: quadrant, high: near, low: far_part) := math.reduce_half_pi(math.to_f64(y))
+    r := math.from_f64(item: item, x: near)
+    r_low := math.from_f64(item: item, x: far_part)
+    r_square := r * r
+    r_error := math.fma(r, r, -r_square) + two_ * r * r_low
+    ratio := sine_square_ratio(r_square)
+    sine_square := r_square * ratio
+    sine_square_error := math.fma(r_square, ratio, -sine_square) + r_error * ratio
+    mut high := item(4) * sine_square
+    mut low := item(4) * sine_square_error
+    if quadrant & 1 == 0 then
+        (sum: sum, error: error) := two_sum(one, -sine_square)
+        high = item(4) * sum
+        low = item(4) * (error - sine_square_error)
+    end if
+    --  The denominator E² + (1 + E)·4·cos² y and both numerators to about
+    --  twice the precision, so that only E's error, sin 2y's and the last
+    --  rounding of each part are left.
+    square := big * big
+    square_error := math.fma(big, big, -square)
+    grown := big * high
+    grown_error := math.fma(big, high, -grown)
+    (sum: first, error: first_error) := two_sum(square, high)
+    (sum: denominator, error: second_error) := two_sum(first, grown)
+    denominator_low := first_error + second_error + square_error + grown_error + low + big * low
+    (sum: numerator, error: numerator_low) := two_sum(two_ * big, square)
+    real := divide_pair(numerator, numerator_low + square_error, denominator, denominator_low)
+    product := two_ * big * sine
+    product_error := math.fma(two_ * big, sine, -product)
+    (sum: upper, error: upper_low) := two_sum(two_ * sine, product)
+    result = (real: math.copy_sign(real, x),
+              imaginary: divide_pair(upper, upper_low + product_error, denominator, denominator_low))
+end tanh_parts
+
+--  (sin r / r)² for s = r², |r| at most π/4: the series of sin² r over r²,
+--  1 - s/3 + 2s²/45 - ..., its terms past s^11 below f64's last place.
+sine_square_ratio: (item: type is math.floating, s: item) -> (result: item) =
+    mut sum := math.from_f64(item: item, x: -0x1.f2cf01972f578p-57)
+    sum = math.fma(sum, s, math.from_f64(item: item, x: 0x1.0ce396db7f853p-49))
+    sum = math.fma(sum, s, math.from_f64(item: item, x: -0x1.e542ba4020225p-43))
+    sum = math.fma(sum, s, math.from_f64(item: item, x: 0x1.6827863b97d97p-36))
+    sum = math.fma(sum, s, math.from_f64(item: item, x: -0x1.ae7f3e733b81fp-30))
+    sum = math.fma(sum, s, math.from_f64(item: item, x: 0x1.93974a8c07c9dp-24))
+    sum = math.fma(sum, s, math.from_f64(item: item, x: -0x1.1eed8eff8d898p-18))
+    sum = math.fma(sum, s, math.from_f64(item: item, x: 0x1.27e4fb7789f5cp-13))
+    sum = math.fma(sum, s, math.from_f64(item: item, x: -0x1.a01a01a01a01ap-9))
+    sum = math.fma(sum, s, math.from_f64(item: item, x: 0x1.6c16c16c16c17p-5))
+    sum = math.fma(sum, s, math.from_f64(item: item, x: -0x1.5555555555555p-2))
+    result = math.fma(sum, s, item(1))
+end sine_square_ratio
+
+--  (a + a_low) / (b + b_low) rounded once but for a few units in the last
+--  place of the correction: the quotient of the high parts, corrected by
+--  its remainder, which a fused multiply-add gives exactly.
+divide_pair: (item: type is math.floating, a: item, a_low: item, b: item, b_low: item)
+             -> (result: item) =
+    q := a / b
+    remainder := math.fma(-q, b, a) + (a_low - q * b_low)
+    result = q + remainder / b
+end divide_pair
 
 two: (item: type is math.floating) -> (value: item) =
     value = item(2)
