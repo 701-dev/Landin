@@ -198,10 +198,12 @@ to MPC's correctly rounded values the same way, with these differences:
   are rounded and measured each against the same part of MPC's result,
   in units in its own last place, and a case passes only when both are
   within the bound. `pow`'s table is measured in units of the larger
-  part instead, since its error grows with |w·log z| and an exact zero
-  part beside a rounded one, as `(-2)^0.5` has, has no finite error of
-  its own; its domains keep the parts of `z` within 4 and of `w` within
-  2.
+  part instead, since a part much smaller than the other, or an exact
+  zero part beside a rounded one, as `(-2)^0.5` has, has no small error
+  of its own; its domains keep the parts of `z` within 4 and of `w`
+  within 2, and `measure complex.pow 64 --domain uniform:-100:100
+  --domain2 uniform:-100:100 --domain3 uniform:-1000:1000 --domain4
+  uniform:-1000:1000` shows the error does not grow with |w·log z|.
 - **A part beside NaN by magnitude.** Annex G leaves the sign of nearly
   every zero or infinity beside a NaN part unspecified, so such a part is
   compared by magnitude alone, in the fixtures and in `measure`.
@@ -219,7 +221,8 @@ to MPC's correctly rounded values the same way, with these differences:
 
 The largest error of a million random inputs per routine and width, in
 units in the last place of a part, as each routine's doc comment states
-it:
+it. f32's `pow`, `tan` and `tanh` round each part once from f64's, and a
+million random inputs were all correctly rounded:
 
 | routine | f64 | f32 |
 |---|---:|---:|
@@ -231,14 +234,14 @@ it:
 | `from_polar` | 1.53 | 1.46 |
 | `exp` | 2.10 | 2.03 |
 | `log` | 1.47 | 1.45 |
-| `pow`, of the larger part | 19.07 | 19.23 |
+| `pow`, of the larger part | 3.44 | 0.50 |
 | `sqrt` | 2.00 | 2.00 |
 | `sin` | 2.72 | 3.04 |
 | `cos` | 2.84 | 2.73 |
-| `tan` | 5.94 | 5.66 |
+| `tan` | 2.32 | 0.50 |
 | `sinh` | 2.63 | 2.73 |
 | `cosh` | 2.84 | 2.81 |
-| `tanh` | 5.36 | 6.10 |
+| `tanh` | 2.28 | 0.50 |
 | `asin` | 3.05 | 3.22 |
 | `acos`, `acosh` | 3.30 | 3.40 |
 | `atan` | 3.44 | 3.52 |

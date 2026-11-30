@@ -2054,7 +2054,7 @@
     {
      "fn": "complex.pow",
      "width": 64,
-     "bound": 20,
+     "bound": 4,
      "random": 24,
      "hard": 12,
      "pool": 20000,
@@ -2735,7 +2735,7 @@
     {
      "fn": "complex.pow",
      "width": 32,
-     "bound": 20,
+     "bound": 1,
      "random": 24,
      "hard": 12,
      "pool": 20000,

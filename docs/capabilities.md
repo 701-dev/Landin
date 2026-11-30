@@ -1127,7 +1127,11 @@ injector as arguments, as providers.
   C's Annex G (D2635). Nothing is ported: each routine is written from the
   mathematics and published methods (D2637). Each routine's error is
   stated for each part and checked against MPC on every target the gate
-  runs (D2636). On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
+  runs (D2636): `tan` and `tanh` within 2.3 units at `f64`, from one
+  `expm1` and a cosine squared beside its poles through
+  `math.reduce_half_pi` (D3816), and `pow` within 3.5 of the larger part
+  whatever |w·log z|, its logarithm taken to twice the precision (D3817);
+  at `f32` these three round the `f64` result once. On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
   at `f32`; the larger functions pass 32 KiB and run on the Cortex-M7
   emulator lane instead.
 - **Fixed point.** `core/fractional` has the Q15 and Q31 fractions
@@ -1145,6 +1149,25 @@ injector as arguments, as providers.
   Cortex-M0 a q15 sine takes about a quarter of soft float's
   instructions; firmware workloads at q15, q31 and soft-float f32 time
   the same signal work and trigonometry on every board (D3381).
+- **Fourier transforms.** `core/fourier` transforms complex data of any
+  length in place, forward and inverse, the inverse divided by n,
+  through a plan made once in storage the caller gives and used with work
+  space the caller gives (D3818): Stockham's mixed-radix passes where the
+  length's prime factors are at most 31 and Bluestein's method otherwise,
+  from tables whose angles are reduced exactly in whole numbers, so that
+  the relative error grows with log n (D3819). Real data are transformed
+  into half their spectrum and back, and both kinds in two dimensions
+  (D3820); the cosine transforms of types II and III are scaled as FFTW's
+  (D3821); and real sequences are convolved and correlated directly or by
+  transform (D3822). In Q15 and Q31 a power-of-two length is transformed
+  in place, each pass halving its results with one rounding (D3823).
+  Fixtures hold every transform against a direct one summed to twice
+  f64's precision, within 1.5 units of the last place times log2 n, and the
+  fixed-point one within 0.5·log2 n + 1 units, on every target; firmware
+  workloads time a 256-point transform at q15 and q31 on every board
+  (D3824). Transforms in more than two dimensions, wavelets,
+  the other cosine and sine transforms and number-theoretic transforms
+  are not covered.
 - **Dense vectors and matrices.** `core/dense` has `dense.vector` and
   `dense.matrix`, views over the caller's storage generic over `f32` and
   `f64`, with a step for rows and one for columns, so either layout, a
@@ -1222,6 +1245,30 @@ injector as arguments, as providers.
   Cortex-M0's 32 KiB and run on the Cortex-M7 lane, the modules' small
   consumers on Cortex-M0 (D3687). Cubature in several dimensions, rational
   and minimax approximation and symbolic differentiation are not covered.
+- **Filters.** `core/filter` writes ten window shapes, from rectangular
+  to Kaiser's, symmetric for a filter's taps or periodic for spectral
+  analysis, with Kaiser's beta and tap count for an attenuation (D3825,
+  D3827, D3828). It filters
+  a block by an FIR filter's taps or by an IIR filter given as a cascade
+  of second-order sections in direct form II transposed, the caller's
+  state carrying the signal across blocks, and gives the frequency
+  response of either at a frequency (D3830, D3833). It designs lowpass, highpass,
+  bandpass and bandstop filters two ways: FIR by the window method, as
+  scipy.signal.firwin does, and Butterworth of any order by the bilinear
+  transform, as second-order sections each of unit gain at its reference
+  frequency (D3829, D3831). A frequency is a fraction of the Nyquist
+  frequency, from 0 to 1 (D3826). The same sections run in Q15 and Q31 over `core/fractional`,
+  each section's coefficients scaled by a power of two and its products
+  summed exactly and rounded once, so the result is the same bits on
+  every target; the Q15 and Q31 FIR filter is `fractional.fir` (D3832). Each
+  float routine is generic over `f32` and `f64`, nothing allocates, and
+  the fixtures hold windows, designed taps and sections, filter outputs
+  and responses against scipy's on every target, and the fractional
+  sections against exact integer references (D3834); a mistaken operand
+  stops the program at the call (D3835). Adaptive filters, the other
+  IIR families, Chebyshev, elliptic and Bessel, FIR design by the
+  Parks–McClellan method or by least squares, and filters in more than
+  one dimension are not covered.
 - **Optimization.** `core/optimize` finds the least value of a function
   of many variables by BFGS with its whole inverse Hessian, by the
   limited-memory BFGS of Byrd, Lu, Nocedal and Zhu, which keeps the

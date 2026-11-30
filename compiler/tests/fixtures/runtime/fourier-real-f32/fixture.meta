@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/fourier's real transform and the complex and real transforms in two dimensions at f32, with their inverses, within 1.5 units of the last place times log2 n in relative error of direct transforms summed to twice f64's precision
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

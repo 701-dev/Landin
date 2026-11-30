@@ -1,0 +1,170 @@
+--  core/filter's windows against scipy.signal.get_window at both widths:
+--  every shape's symmetric window of 11 points and periodic one of 8, each
+--  value within 2^-50 at f64 and 2^-20 at f32 of scipy's, absolutely, and
+--  a symmetric window's halves the same bits; a window of one point is 1;
+--  Kaiser's beta within 2^-48 at f64 and 2^-20 at f32 relative, and the
+--  taps of kaiserord exactly.  The tables are compiler/tests/filter/
+--  references.py's.  The program exits 42 when every check holds and
+--  otherwise with the number of the first that did not, from 1.
+import core/filter
+import core/math
+
+--  Each shape's symmetric window of 11 points, then its periodic one of 8,
+--  in `shapes`' order, from scipy.signal.get_window.
+windows: [190]f64 = [0x1.0p+0, 0x1.0p+0, 0x1.0p+0,
+                     0x1.0p+0, 0x1.0p+0, 0x1.0p+0,
+                     0x1.0p+0, 0x1.0p+0, 0x1.0p+0,
+                     0x1.0p+0, 0x1.0p+0, 0x1.0p+0,
+                     0x1.0p+0, 0x1.0p+0, 0x1.0p+0,
+                     0x1.0p+0, 0x1.0p+0, 0x1.0p+0,
+                     0x1.0p+0, 0.0, 0x1.999999999999ap-3,
+                     0x1.999999999999ap-2, 0x1.3333333333333p-1, 0x1.999999999999ap-1,
+                     0x1.0p+0, 0x1.999999999999ap-1, 0x1.3333333333334p-1,
+                     0x1.9999999999998p-2, 0x1.9999999999998p-3, 0.0,
+                     0.0, 0x1.0p-2, 0x1.0p-1,
+                     0x1.8p-1, 0x1.0p+0, 0x1.8p-1,
+                     0x1.0p-1, 0x1.0p-2, 0.0,
+                     0x1.8722191a02d64p-4, 0x1.61c8864680b59p-2, 0x1.4f1bbcdcbfa54p-1,
+                     0x1.cf1bbcdcbfa54p-1, 0x1.0p+0, 0x1.cf1bbcdcbfa54p-1,
+                     0x1.4f1bbcdcbfa54p-1, 0x1.61c8864680b59p-2, 0x1.8722191a02d64p-4,
+                     0.0, 0.0, 0x1.2bec333018868p-3,
+                     0x1.0p-1, 0x1.b504f333f9de6p-1, 0x1.0p+0,
+                     0x1.b504f333f9de6p-1, 0x1.0p-1, 0x1.2bec333018868p-3,
+                     0x1.47ae147ae148p-4, 0x1.57c2e29634816p-3, 0x1.976690036c2c4p-2,
+                     0x1.5d427a8da612fp-1, 0x1.d30509e9cf08bp-1, 0x1.0p+0,
+                     0x1.d30509e9cf08bp-1, 0x1.5d427a8da612fp-1, 0x1.976690036c2c4p-2,
+                     0x1.57c2e29634816p-3, 0x1.47ae147ae148p-4, 0x1.47ae147ae148p-4,
+                     0x1.b7c4d2eecee24p-3, 0x1.147ae147ae148p-1, 0x1.bb048dd3a8708p-1,
+                     0x1.0p+0, 0x1.bb048dd3a8708p-1, 0x1.147ae147ae148p-1,
+                     0x1.b7c4d2eecee24p-3, -0x1.0p-56, 0x1.496c7c1737f72p-5,
+                     0x1.9b2d607a9b3ecp-3, 0x1.0502d1d8261a2p-1, 0x1.b2ce417af2c9ep-1,
+                     0x1.fffffffffffffp-1, 0x1.b2ce417af2c9ep-1, 0x1.0502d1d8261a2p-1,
+                     0x1.9b2d607a9b3ecp-3, 0x1.496c7c1737f72p-5, -0x1.0p-56,
+                     -0x1.0p-56, 0x1.102a51e54fc53p-4, 0x1.5c28f5c28f5c3p-2,
+                     0x1.8c0f30a49db57p-1, 0x1.fffffffffffffp-1, 0x1.8c0f30a49db57p-1,
+                     0x1.5c28f5c28f5c3p-2, 0x1.102a51e54fc53p-4, 0x1.f75104d551ep-15,
+                     0x1.67de78d5296fep-7, 0x1.a5ef601da14b4p-4, 0x1.8b27729fbd1b1p-2,
+                     0x1.9671588d755f3p-1, 0x1.0p+0, 0x1.9671588d755f3p-1,
+                     0x1.8b27729fbd1b1p-2, 0x1.a5ef601da14b4p-4, 0x1.67de78d5296fep-7,
+                     0x1.f75104d551ep-15, 0x1.f75104d551ep-15, 0x1.641eb5495eddap-6,
+                     0x1.bd60e94ee3931p-3, 0x1.643b334b77987p-1, 0x1.0p+0,
+                     0x1.643b334b77987p-1, 0x1.bd60e94ee3931p-3, 0x1.641eb5495eddap-6,
+                     -0x1.b98104662ffbp-12, -0x1.ff176c49618ap-7, -0x1.155b8a223f33ep-4,
+                     0x1.bed46b00ab191p-5, 0x1.36b7f26055fdep-1, 0x1.0000000ce288fp+0,
+                     0x1.36b7f26055fdep-1, 0x1.bed46b00ab191p-5, -0x1.155b8a223f33ep-4,
+                     -0x1.ff176c49618ap-7, -0x1.b98104662ffbp-12, -0x1.b98104662ffbp-12,
+                     -0x1.b84625d58ad0dp-6, -0x1.c0677935f6dcfp-5, 0x1.c6cb6b4a2b179p-2,
+                     0x1.0000000ce288fp+0, 0x1.c6cb6b4a2b179p-2, -0x1.c0677935f6dcfp-5,
+                     -0x1.b84625d58ad0dp-6, 0.0, 0x1.61c8864680b59p-2,
+                     0x1.cf1bbcdcbfa54p-1, 0x1.0p+0, 0x1.0p+0,
+                     0x1.0p+0, 0x1.0p+0, 0x1.0p+0,
+                     0x1.cf1bbcdcbfa52p-1, 0x1.61c8864680b57p-2, 0.0,
+                     0.0, 0x1.0p-1, 0x1.0p+0,
+                     0x1.0p+0, 0x1.0p+0, 0x1.0p+0,
+                     0x1.0p+0, 0x1.0p-1, 0x1.152aaa3bf81ccp-3,
+                     0x1.1cb5cf620ef1fp-2, 0x1.f26f2ef268c13p-2, 0x1.73c9ce7c81bcep-1,
+                     0x1.d8a2b4ac44685p-1, 0x1.0p+0, 0x1.d8a2b4ac44685p-1,
+                     0x1.73c9ce7c81bcep-1, 0x1.f26f2ef268c13p-2, 0x1.1cb5cf620ef1fp-2,
+                     0x1.152aaa3bf81ccp-3, 0x1.1cb5cf620ef1fp-2, 0x1.f26f2ef268c13p-2,
+                     0x1.73c9ce7c81bcep-1, 0x1.d8a2b4ac44685p-1, 0x1.0p+0,
+                     0x1.d8a2b4ac44685p-1, 0x1.73c9ce7c81bcep-1, 0x1.f26f2ef268c13p-2,
+                     0x1.034547dd02151p-17, 0x1.3af1eabf20e2ep-8, 0x1.17286121e3815p-4,
+                     0x1.4cabd3b2caa45p-2, 0x1.85e48f595a9b7p-1, 0x1.0p+0,
+                     0x1.85e48f595a9b7p-1, 0x1.4cabd3b2caa45p-2, 0x1.17286121e3815p-4,
+                     0x1.3af1eabf20e2ep-8, 0x1.034547dd02151p-17, 0x1.034547dd02151p-17,
+                     0x1.61ea92f601655p-7, 0x1.51c7f77c9c0aap-3, 0x1.4db11be5cd7cep-1,
+                     0x1.0p+0, 0x1.4db11be5cd7cep-1, 0x1.51c7f77c9c0aap-3,
+                     0x1.61ea92f601655p-7]
+--  Kaiser's beta at 15, 30, 60 and 120 dB, from scipy.signal.kaiser_beta.
+betas: [4]f64 = [0.0, 0x1.0eed903e40228p+1, 0x1.69cf0307f23cdp+2,
+                 0x1.887d028a1dfb9p+3]
+--  scipy.signal.kaiserord's taps for (60 dB, 0.1), (30, 0.05), (90, 0.25) and
+--  (8, 1).
+lengths: [4]usize = [74, 63, 47, 2]
+
+shapes: [10]filter.shape = [filter.rectangular, filter.bartlett, filter.hann, filter.hamming,
+                            filter.blackman, filter.blackman_harris, filter.flat_top,
+                            filter.tukey, filter.gaussian, filter.kaiser]
+parameters: [10]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 2.5, 14.0]
+attenuations: [4]f64 = [15.0, 30.0, 60.0, 120.0]
+order_attenuations: [4]f64 = [60.0, 30.0, 90.0, 8.0]
+order_widths: [4]f64 = [0.1, 0.05, 0.25, 1.0]
+
+--  The largest absolute difference from the tables of every window, or
+--  2 when a symmetric window's halves differ.
+window_error: (item: type is math.floating) -> (worst: f64) =
+    worst = 0.0
+    mut at: usize = 0
+    for s in usize(0)..<10 do
+        parameter := math.from_f64(item: item, x: parameters[s])
+        mut symmetric: [11]item = zeroed
+        filter.window(values: symmetric, kind: shapes[s], parameter: parameter, periodic: false)
+        for i in usize(0)..<11 do
+            if symmetric[i] <> symmetric[10 - i] then
+                worst = 2.0
+                return
+            end if
+            error := math.abs(math.to_f64(item: item, x: symmetric[i]) - windows[at])
+            worst = math.max(worst, error)
+            inc at
+        end for
+        mut periodic: [8]item = zeroed
+        filter.window(values: periodic, kind: shapes[s], parameter: parameter, periodic: true)
+        for i in usize(0)..<8 do
+            error := math.abs(math.to_f64(item: item, x: periodic[i]) - windows[at])
+            worst = math.max(worst, error)
+            inc at
+        end for
+    end for
+end window_error
+
+--  The largest error of Kaiser's beta relative to the largest of 1 and
+--  the value.
+beta_error: (item: type is math.floating) -> (worst: f64) =
+    worst = 0.0
+    for i in usize(0)..<4 do
+        beta := filter.kaiser_beta(attenuation: math.from_f64(item: item, x: attenuations[i]))
+        error := math.abs(math.to_f64(item: item, x: beta) - betas[i])
+        worst = math.max(worst, error / math.max(betas[i], 1.0))
+    end for
+end beta_error
+
+--  Whether kaiser_length gives kaiserord's taps, and a window of one point
+--  is 1.
+counts_hold: (item: type is math.floating) -> (yes: bool) =
+    yes = false
+    for i in usize(0)..<4 do
+        attenuation := math.from_f64(item: item, x: order_attenuations[i])
+        width := math.from_f64(item: item, x: order_widths[i])
+        taps := filter.kaiser_length(attenuation: attenuation, width: width)
+        return when taps <> lengths[i]
+    end for
+    mut one: [1]item = zeroed
+    filter.window(values: one, kind: filter.hann, parameter: item(0), periodic: false)
+    return when one[0] <> item(1)
+    filter.window(values: one, kind: filter.kaiser, parameter: item(5), periodic: true)
+    yes = one[0] == item(1)
+end counts_hold
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    failed = 0
+    if not (window_error(item: f64) <= math.scale(x: f64(1.0), power: -50)) then
+        failed = 1
+    elsif not (window_error(item: f32) <= math.scale(x: f64(1.0), power: -20)) then
+        failed = 2
+    elsif not (beta_error(item: f64) <= math.scale(x: f64(1.0), power: -48)) then
+        failed = 3
+    elsif not (beta_error(item: f32) <= math.scale(x: f64(1.0), power: -20)) then
+        failed = 4
+    elsif not counts_hold(item: f64) then
+        failed = 5
+    elsif not counts_hold(item: f32) then
+        failed = 6
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

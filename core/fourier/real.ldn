@@ -1,0 +1,157 @@
+--  Transforms of real data, whose spectra are conjugate symmetric, so
+--  that only their first n/2 + 1 values are kept.
+import core/complex
+import core/math
+
+--- A transform of real data of one length, prepared by `prepare_real`.
+--- An even length is transformed as a complex transform of half that
+--- length of the even and odd samples, and `turns` holds the half turn's
+--- e^(-2πi·k/n) that separates them; an odd one as a complex transform
+--- of the whole length.
+public real_plan: type (item: type is math.floating) = struct
+    length: usize
+    inner: plan(item)
+    turns: []mut complex.number(item)
+end real_plan
+
+--- The complex numbers of storage `prepare_real` needs for real data of
+--- `length`: for an even length, `storage_length(length / 2)` and
+--- `length / 2` more; for an odd one, `storage_length(length)`.
+public real_storage_length: (length: usize) -> (count: usize) =
+    if length % 2 == 0 then
+        count = storage_length(length / 2) + length / 2
+    else
+        count = storage_length(length)
+    end if
+end real_storage_length
+
+--- The complex numbers of work space a real transform of `length` needs:
+--- for an even length, `work_length(length / 2)` and `length / 2` more;
+--- for an odd one, `work_length(length)` and `length` more.
+public real_work_length: (length: usize) -> (count: usize) =
+    if length % 2 == 0 then
+        count = work_length(length / 2) + length / 2
+    else
+        count = work_length(length) + length
+    end if
+end real_work_length
+
+--- A plan for transforms of real data of `length`, at least 1, its tables
+--- made in `storage`, of at least `real_storage_length(length)` complex
+--- numbers, with `work`, of at least `real_work_length(length)`.
+public prepare_real: (item: type is math.floating, length: usize,
+                      storage: []mut complex.number(item), work: []mut complex.number(item),
+                      caller where: site) -> (p: real_plan(item) from storage) =
+    require(length > 0 and lenof storage >= real_storage_length(length)
+            and lenof work >= real_work_length(length), where: where)
+    if length % 2 == 1 then
+        inner := prepare(item: item, length: length, storage: storage, work: work)
+        p = (length: length, inner: inner, turns: storage[0..<0])
+        return
+    end if
+    half := length / 2
+    used := storage_length(half)
+    inner := prepare(item: item, length: half, storage: storage[0..<used], work: work)
+    turns := storage[used..<used + half]
+    for k in 0..<half do
+        turns[k] = turn(item: item, index: u64(k), count: u64(length))
+    end for
+    p = (length: length, inner: inner, turns: turns)
+end prepare_real
+
+--- The transform of the real `input`, of the plan's length n, into
+--- `output`, its first n/2 + 1 values (n/2 rounded down): `output[k] =
+--- Σ input[j]·e^(-2πi·jk/n)`.  The others are the conjugates of these,
+--- `X[n - k]` that of `X[k]`.  `work` holds at least `real_work_length(n)`.
+public forward_real: (item: type is math.floating, p: real_plan(item), input: []item,
+                      output: []mut complex.number(item), work: []mut complex.number(item),
+                      caller where: site) -> none =
+    n := p.length
+    require(lenof input == n and lenof output == n / 2 + 1
+            and lenof work >= real_work_length(n), where: where)
+    zero: item = item(0)
+    if n % 2 == 1 then
+        held := work[0..<n]
+        for j in 0..<n do
+            held[j] = (real: input[j], imaginary: zero)
+        end for
+        transform(p.inner, held, work[n..<lenof work])
+        for k in 0..<n / 2 + 1 do
+            output[k] = held[k]
+        end for
+        return
+    end if
+    --  z[j] = x[2j] + i·x[2j + 1], Z its transform of length h = n/2;
+    --  then with E[k] = (Z[k] + conj Z[h - k])/2 and O[k] = (Z[k] - conj
+    --  Z[h - k])/(2i), X[k] = E[k] + e^(-2πi·k/n)·O[k].
+    h := n / 2
+    held := work[0..<h]
+    for j in 0..<h do
+        held[j] = (real: input[2 * j], imaginary: input[2 * j + 1])
+    end for
+    transform(p.inner, held, work[h..<lenof work])
+    first := held[0]
+    output[0] = (real: first.real + first.imaginary, imaginary: zero)
+    output[h] = (real: first.real - first.imaginary, imaginary: zero)
+    half: item = item(0.5)
+    for k in 1..<h do
+        a := held[k]
+        b := conjugate_of(held[h - k])
+        even: complex.number(item) = (real: half * (a.real + b.real),
+                                      imaginary: half * (a.imaginary + b.imaginary))
+        --  (a - b)/(2i) = -i·(a - b)/2
+        odd: complex.number(item) = (real: half * (a.imaginary - b.imaginary),
+                                     imaginary: -half * (a.real - b.real))
+        output[k] = plus(even, times(odd, p.turns[k]))
+    end for
+end forward_real
+
+--- The inverse of `forward_real`: from the first n/2 + 1 values of a
+--- conjugate-symmetric spectrum `input`, the real `output` of the plan's
+--- length n, `output[j] = (1/n)·Σ X[k]·e^(2πi·jk/n)` over the whole
+--- spectrum.  The imaginary parts of `input[0]`, and of `input[n/2]` for
+--- an even n, are taken as zero, as a real signal's are.
+public inverse_real: (item: type is math.floating, p: real_plan(item),
+                      input: []complex.number(item), output: []mut item,
+                      work: []mut complex.number(item), caller where: site) -> none =
+    n := p.length
+    require(lenof output == n and lenof input == n / 2 + 1
+            and lenof work >= real_work_length(n), where: where)
+    zero: item = item(0)
+    scale := item(n)
+    if n % 2 == 1 then
+        --  The whole spectrum, conjugated for the forward transform:
+        --  conj X[k] for k up to n/2, and X[n - k] past it.
+        held := work[0..<n]
+        held[0] = (real: input[0].real, imaginary: zero)
+        for k in 1..<n / 2 + 1 do
+            held[k] = conjugate_of(input[k])
+            held[n - k] = input[k]
+        end for
+        transform(p.inner, held, work[n..<lenof work])
+        for j in 0..<n do
+            output[j] = held[j].real / scale
+        end for
+        return
+    end if
+    --  Z[k] = E[k] + i·O[k], E[k] = (X[k] + conj X[h - k])/2 and O[k] =
+    --  (X[k] - conj X[h - k])·e^(2πi·k/n)/2; z is Z's inverse, and x[2j] and
+    --  x[2j + 1] its parts.  The halves are left to the final division.
+    h := n / 2
+    held := work[0..<h]
+    for k in 0..<h do
+        a: complex.number(item) = if k == 0 then (real: input[0].real, imaginary: zero) else input[k] end if
+        last := input[h - k]
+        b: complex.number(item) = if k == 0 then (real: input[h].real, imaginary: zero)
+                                  else conjugate_of(last) end if
+        even := plus(a, b)
+        odd := times(minus(a, b), conjugate_of(p.turns[k]))
+        --  E + i·O, conjugated for the forward transform.
+        held[k] = (real: even.real - odd.imaginary, imaginary: -(even.imaginary + odd.real))
+    end for
+    transform(p.inner, held, work[h..<lenof work])
+    for j in 0..<h do
+        output[2 * j] = held[j].real / scale
+        output[2 * j + 1] = -held[j].imaginary / scale
+    end for
+end inverse_real

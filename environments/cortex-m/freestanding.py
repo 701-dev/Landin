@@ -19,8 +19,8 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
 MODULES = tuple('core/'+name for name in
-                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'calculus', 'cmp', 'complex', 'dense', 'diag', 'encoding', 'failure', 'fault',
-                 'fibre', 'fractional', 'geometry',
+                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'calculus', 'cmp', 'complex', 'dense', 'diag', 'encoding', 'failure', 'fault', 'filter',
+                 'fibre', 'fourier', 'fractional', 'geometry',
                  'interpolation', 'io', 'iter', 'line', 'locale', 'map', 'math', 'mem', 'net', 'optimize', 'panic',
                  'ode', 'polynomial', 'pool', 'random',
                  'regex', 'region', 'sort', 'sparse', 'special', 'spill', 'text', 'time', 'tree', 'unicode',
