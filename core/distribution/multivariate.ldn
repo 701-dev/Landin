@@ -1,0 +1,122 @@
+--  The multivariate normal distribution, described by its mean and the
+--  Cholesky factor of its covariance: the factor, the density and its
+--  logarithm, and draws.  No distribution function: the probability of
+--  a box under a correlated normal is an integral over the box, which
+--  these routines leave out.
+import core/dense
+import core/math
+import core/random
+
+--- Replace the covariance matrix `covariance`, symmetric positive
+--- definite and read from its lower triangle, by the lower triangular L
+--- with L·Lᵀ = covariance, by `dense.factor_cholesky`, the triangle above
+--- the diagonal neither read nor written.  The factor is what
+--- `multivariate_normal_density`, `multivariate_normal_log_density` and
+--- `multivariate_normal_draw` take, so a covariance is factored once for
+--- any number of densities and draws.  Fails with
+--- `dense.not_positive_definite` when it is not positive definite, or
+--- holds a NaN, the matrix then partly overwritten as
+--- `dense.factor_cholesky` says.  Stops the program when `covariance` is
+--- not square.
+public multivariate_normal_factor: (item: type is math.floating, covariance: dense.matrix(item),
+                                    caller where: site) -> none ! dense.not_positive_definite =
+    require(covariance.rows == covariance.columns, where: where)
+    --  No scratch: the factorization of a covariance is unblocked.
+    try dense.factor_cholesky(covariance, dense.lower, covariance.values[0..<0])
+end multivariate_normal_factor
+
+--  The element of `m` at row `i` and column `j`, at f64.
+multivariate_at: (item: type is math.floating, m: dense.matrix(item), i: usize, j: usize)
+                 -> (value: f64) =
+    value = item.to_f64(m.values[i * m.row_step + j * m.column_step])
+end multivariate_at
+
+--  Element `i` of `v`, at f64.
+multivariate_of: (item: type is math.floating, v: dense.vector(item), i: usize)
+                 -> (value: f64) =
+    value = item.to_f64(v.values[i * v.step])
+end multivariate_of
+
+--  The logarithm of the density at f64: z = L⁻¹(x - mean) by forward
+--  substitution into `scratch`, whose first `order` elements it writes.
+multivariate_log_density_f64: (item: type is math.floating, x: dense.vector(item),
+                               mean: dense.vector(item), factor: dense.matrix(item),
+                               scratch: []mut item) -> (result: f64) =
+    order := factor.rows
+    mut squares: f64 = 0.0
+    mut logs: f64 = 0.0
+    for i in 0..<order do
+        mut sum: f64 = multivariate_of(x, i) - multivariate_of(mean, i)
+        for j in 0..<i do
+            sum = sum - multivariate_at(factor, i, j) * item.to_f64(scratch[j])
+        end for
+        pivot := multivariate_at(factor, i, i)
+        z := sum / pivot
+        scratch[i] = item.from_f64(z)
+        squares = squares + z * z
+        logs = logs + math.log(pivot)
+    end for
+    log_two_pi: f64 = 0x1.d67f1c864beb5p+0
+    result = 0.0 - 0.5 * f64(order) * log_two_pi - logs - 0.5 * squares
+end multivariate_log_density_f64
+
+--- The natural logarithm of the density at `x` of the normal
+--- distribution of mean `mean` whose covariance's Cholesky factor
+--- `multivariate_normal_factor` left in the lower triangle of `factor`:
+--- -(d log 2π)/2 - Σ log L_ii - |z|²/2, z = L⁻¹(x - mean) by forward
+--- substitution, its elements kept in `scratch`.  It sums at f64 for
+--- both widths and rounds once, and is finite where the density
+--- underflows.  A NaN in `x` or `mean` gives NaN, and a dimension of
+--- zero gives 0.  Stops the program when `factor` is not square, `x` or
+--- `mean` is not as long as its order, or `scratch` is shorter.
+public multivariate_normal_log_density: (item: type is math.floating, x: dense.vector(item),
+                                         mean: dense.vector(item), factor: dense.matrix(item),
+                                         scratch: []mut item, caller where: site)
+                                        -> (result: item) =
+    order := factor.rows
+    require(factor.columns == order and x.length == order and mean.length == order
+            and lenof scratch >= order, where: where)
+    result = item.from_f64(multivariate_log_density_f64(x, mean, factor, scratch))
+end multivariate_normal_log_density
+
+--- The density at `x` of the normal distribution of mean `mean` whose
+--- covariance's Cholesky factor is in the lower triangle of `factor`:
+--- the exponential of `multivariate_normal_log_density` taken at f64,
+--- 0 where it underflows.  It stops the program where that does.
+public multivariate_normal_density: (item: type is math.floating, x: dense.vector(item),
+                                     mean: dense.vector(item), factor: dense.matrix(item),
+                                     scratch: []mut item, caller where: site)
+                                    -> (result: item) =
+    order := factor.rows
+    require(factor.columns == order and x.length == order and mean.length == order
+            and lenof scratch >= order, where: where)
+    result = item.from_f64(math.exp(multivariate_log_density_f64(x, mean, factor, scratch)))
+end multivariate_normal_density
+
+--- Fill `into` with a draw from the normal distribution of mean `mean`
+--- whose covariance's Cholesky factor is in the lower triangle of
+--- `factor`: mean + L·z, z a vector of `random.normal` draws, at f64 and
+--- rounded once, the elements of `into` holding z until each is
+--- overwritten, from the last up, so no scratch is needed.  The same
+--- seed gives the same draw on every target.  Stops the program when
+--- `factor` is not square, or `mean` and `into` not as long as its
+--- order.
+public multivariate_normal_draw: (item: type is math.floating, inout source: random.generator,
+                                  mean: dense.vector(item), factor: dense.matrix(item),
+                                  into: dense.vector(item), caller where: site) -> none =
+    order := factor.rows
+    require(factor.columns == order and mean.length == order and into.length == order,
+            where: where)
+    for i in 0..<order do
+        into.values[i * into.step] = item.from_f64(random.normal(source))
+    end for
+    mut i: usize = order
+    while i > 0 do
+        dec i
+        mut sum: f64 = multivariate_of(mean, i)
+        for j in 0..i do
+            sum = sum + multivariate_at(factor, i, j) * multivariate_of(into, j)
+        end for
+        into.values[i * into.step] = item.from_f64(sum)
+    end while
+end multivariate_normal_draw
