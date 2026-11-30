@@ -6009,7 +6009,7 @@ target; steps and evaluations recorded.
 
 ### R22.73 — Fourier transforms and signals
 
-Status: active
+Status: complete
 Depends on: R22.11, R22.14
 
 The fast Fourier transform of any length, by mixed radix and Bluestein's
@@ -6029,6 +6029,42 @@ Exit evidence: transforms against a direct transform computed in higher
 precision, error growing with log n, on every target; filters against
 reference responses; the Q15 transform's cycles on Cortex-M0 recorded on
 the rig.
+
+Done: SR-1949 first. `core/complex`'s `tanh` and `tan` take both parts
+from one `expm1`, and cos² y from y's remainder after π/2, which
+`math.reduce_half_pi` now gives to twice f64's precision: 2.28 and 2.32
+units at f64, from 5.36 and 5.94 (D3816). `pow` takes `log z` to twice
+the precision, 3.44 units of the larger part however large |w·log z|,
+from 19.07 (D3817); at f32 the three round f64's result once, and a
+million random inputs were all correctly rounded. `core/fourier` holds
+the transforms: a plan made once in the caller's storage and used with
+the caller's work space, the inverse divided by n (D3818); Stockham's
+passes for lengths of prime factors to 31 and Bluestein's method
+otherwise, from tables whose angles are reduced in whole numbers and
+summed from their own series, so firmware links no general sine (D3819);
+real data into half the spectrum, and both kinds in two dimensions
+(D3820); the cosine transforms of types II and III as FFTW scales them
+(D3821); convolution and correlation of real sequences, directly and by
+transform (D3822); and Q15 and Q31 transforms of a power-of-two length,
+each pass halving with one rounding, through a concept the module
+declares (D3823). Its fixtures compute their own direct transform to
+twice f64's precision and hold every error within 1.5 to 2 units times
+log₂ n, the fixed-point ones within 0.5·log₂ n + 1 units;
+`firmware-fourier-q15` and `-q31` join the timing workloads, with no f32
+one, past RV32's 32 KiB at `none` (D3824). `core/filter`, the stream's module, as
+`core/signal` would bind `signal` beside `core/io/signal` (D3825), holds
+ten windows with Kaiser's formulas (D3827, D3828), FIR filtering and
+cascades of sections in direct form II transposed (D3830), responses
+with exactly reduced angles (D3833), windowed-sinc designs as SciPy's
+`firwin` (D3829), Butterworth's of any order with each section of unit
+gain (D3831), and Q15 and Q31 sections in direct form I with a shift of
+their own (D3832), frequencies as fractions of Nyquist (D3826), against
+SciPy's values in eight fixtures (D3834) and stopping a program on a
+mistaken operand (D3835). Fixed on the way: `scripts/add_fixture.py`
+wrote corpus.json with escaped non-ASCII, rewriting another row's dash;
+two timing workloads' doc comments began `fractional.q15he hash`.
+Filed: `SR-2583`, two concepts on one parameter refused as a list never
+closed; `SR-1979` met again.
 
 ### R22.74 — Statistics and probability
 

@@ -49175,7 +49175,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** radix 2 alone with Bluestein for every other length, which costs a factor of six or more for lengths such as 360 or 1000; a recursive decimation, which needs a bit-reversal or a second buffer anyway; Rader's algorithm for prime lengths, which still needs an arbitrary-length convolution; and tables from `math.cos` and `math.sin` of a rounded angle, whose image does not fit firmware.
 
-**Pinned by** `runtime/fourier-complex-f64` and `-f32`, which try every length from 1 to 36 and others to 512, five of them Bluestein's, against a direct transform summed to twice f64's precision, within 1.5 units times log2 n.
+**Pinned by** `runtime/fourier-complex-f64` and `-f32`, which try every length from 1 to 36 and others to 128, four of them Bluestein's, and `runtime/fourier-real-f64` and `-f32`, to 256, against a direct transform summed to twice f64's precision, within 1.5 units times log2 n.
 
 ### D3820 — Real data take half their spectrum, and two dimensions are rows and then columns
 
