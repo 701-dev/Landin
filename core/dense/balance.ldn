@@ -1,0 +1,291 @@
+--  Balancing a general matrix before its eigenvalues are found, and
+--  undoing the balance on its eigenvectors.
+--
+--  Balancing is Parlett and Reinsch's, "Balancing a matrix for
+--  calculation of eigenvalues and eigenvectors", Numer. Math. 13 (1969),
+--  in two steps.  The first permutes rows and columns alike, so that the
+--  eigenvalues a row or a column of zeros already shows move to the ends
+--  of the diagonal and the matrix is upper triangular outside one square
+--  block, rows and columns `low` up to `high`.  The second scales that
+--  block's rows and columns by powers of 2, a similarity that rounds
+--  nothing, until each row and its column have about the same norm,
+--  which makes the eigenvalues' computed error, proportional to the
+--  norm, smaller.  The norms are 2-norms, as James, Langou and Lowery,
+--  "On matrix balancing and eigenvector computation" (2014), found
+--  better than Parlett and Reinsch's 1-norms, and a step is taken only
+--  when it reduces the sum of the two norms by a twentieth.
+import core/math
+
+--  The base the scaling multiplies by.
+balance_radix: f64 = 2.0
+
+--  Swap rows and columns `i` and `j` of `a`: the columns over the rows
+--  before `high`, and the rows over the columns from `low`, which is all
+--  a permutation of the leading block changes.
+exchange: (item: type is math.floating, a: matrix(item), i: usize, j: usize,
+           low: usize, high: usize) -> none =
+    if i == j then
+        return
+    end if
+    swap(segment(column(a, i), 0, high), segment(column(a, j), 0, high))
+    n := a.columns
+    swap(segment(row(a, i), low, n - low), segment(row(a, j), low, n - low))
+end exchange
+
+--  Whether row `i`'s elements in columns `first` up to `last`, but for
+--  its diagonal, are all zero.
+row_isolated: (item: type is math.floating, a: matrix(item), i: usize,
+               first: usize, last: usize) -> (yes: bool) =
+    yes = true
+    for j in first..<last do
+        if j <> i and a.values[i * a.row_step + j * a.column_step] <> item(0) then
+            yes = false
+            return
+        end if
+    end for
+end row_isolated
+
+--  Whether column `j`'s elements in rows `first` up to `last`, but for
+--  its diagonal, are all zero.
+column_isolated: (item: type is math.floating, a: matrix(item), j: usize,
+                  first: usize, last: usize) -> (yes: bool) =
+    row_isolated(transposed(a), j, first, last)
+end column_isolated
+
+--  The bounds of the block the permutations leave.
+bounds: type = struct
+    low: usize
+    high: usize
+end bounds
+
+--  The permutation step: rows isolating an eigenvalue go to the bottom,
+--  then columns isolating one to the left, until no row or column of the
+--  block that remains isolates one.  Each search starts again from the
+--  end after an exchange, as LAPACK's gebal did before 3.12 and as the
+--  results in its test data dbal.in were made; 3.12's goes on from the
+--  row or column after it, and orders some permutations otherwise.
+--  `record[k]`, for `k` outside the block, is the index row and column
+--  `k` were exchanged with, as a number.
+permute_to_isolate: (item: type is math.floating, a: matrix(item),
+                     record: vector(item)) -> (b: bounds) =
+    n := a.rows
+    mut low: usize = 0
+    mut high := n
+    mut found := true
+    while found and high > 1 do
+        found = false
+        mut i := high
+        while i > 0 do
+            dec i
+            if row_isolated(a, i, 0, high) then
+                record.values[(high - 1) * record.step] = item(i)
+                exchange(a, i, high - 1, 0, high)
+                dec high
+                found = true
+                break
+            end if
+        end while
+    end while
+    found = true
+    while found and low + 1 < high do
+        found = false
+        mut j := low
+        while j < high do
+            if column_isolated(a, j, low, high) then
+                record.values[low * record.step] = item(j)
+                exchange(a, j, low, low, high)
+                inc low
+                found = true
+                break
+            end if
+            inc j
+        end while
+    end while
+    b = (low: low, high: high)
+end permute_to_isolate
+
+--  The scaling step over the block `low` up to `high`: each row and
+--  column in turn scaled by the power of 2 that brings their 2-norms
+--  closest, while that reduces their sum by more than a twentieth and
+--  keeps the factors and the elements within range; `record[k]` takes
+--  the product of row `k`'s factors.
+scale_to_balance: (item: type is math.floating, a: matrix(item), low: usize,
+                   high: usize, record: vector(item)) -> none =
+    n := a.rows
+    one: item = item(1)
+    radix: item = item(balance_radix)
+    least := least_normal_of(item: item) / (item(2) * roundoff_of(item: item))
+    greatest := one / least
+    least_step := least * radix
+    greatest_step := one / least_step
+    count := high - low
+    mut changed := true
+    while changed do
+        changed = false
+        for i in low..<high do
+            mut c := norm_two(segment(column(a, i), low, count))
+            mut r := norm_two(segment(row(a, i), low, count))
+            whole_column := segment(column(a, i), 0, high)
+            whole_row := segment(row(a, i), low, n - low)
+            mut ca := math.abs(get(whole_column, largest_magnitude(whole_column)))
+            mut ra := math.abs(get(whole_row, largest_magnitude(whole_row)))
+            if c == item(0) or r == item(0) then
+                continue
+            end if
+            --  A NaN would never balance: leave the matrix as it is.
+            if math.is_nan(c + ca + r + ra) then
+                return
+            end if
+            before := c + r
+            mut f := one
+            mut g := r / radix
+            while c < g and math.max(f, math.max(c, ca)) < greatest_step
+              and math.min(r, math.min(g, ra)) > least_step do
+                f = f * radix
+                c = c * radix
+                ca = ca * radix
+                r = r / radix
+                g = g / radix
+                ra = ra / radix
+            end while
+            g = c / radix
+            while g >= r and math.max(r, ra) < greatest_step
+              and math.min(math.min(f, c), math.min(g, ca)) > least_step do
+                f = f / radix
+                c = c / radix
+                g = g / radix
+                ca = ca / radix
+                r = r * radix
+                ra = ra * radix
+            end while
+            if c + r >= item(0.95) * before then
+                continue
+            end if
+            s := record.values[i * record.step]
+            if f < one and s < one and f * s <= least then
+                continue
+            end if
+            if f > one and s > one and s >= greatest / f then
+                continue
+            end if
+            record.values[i * record.step] = s * f
+            changed = true
+            scale(whole_row, one / f)
+            scale(whole_column, f)
+        end for
+    end while
+end scale_to_balance
+
+--  Balance `a`, permuting and then scaling, with the record of both in
+--  `record`, as LAPACK's gebal 'B' keeps it: the exchanges outside the
+--  block, the scale factors within it.
+balance_recorded: (item: type is math.floating, a: matrix(item),
+                   record: vector(item), scaling: bool) -> (b: bounds) =
+    b = permute_to_isolate(a, record)
+    fill(segment(record, b.low, b.high - b.low), item(1))
+    if scaling then
+        scale_to_balance(a, b.low, b.high, record)
+    end if
+end balance_recorded
+
+--  Split `record` into `permutation`, every index its own but those the
+--  permutation step exchanged, and `scales`, 1 outside the block.
+split_record: (item: type is math.floating, record: vector(item), low: usize,
+               high: usize, permutation: []mut usize, scales: vector(item))
+              -> none =
+    for k in 0..<record.length do
+        at := k * record.step
+        if k < low or k >= high then
+            permutation[k] = usize(record.values[at])
+            scales.values[k * scales.step] = item(1)
+        else
+            permutation[k] = k
+            scales.values[k * scales.step] = record.values[at]
+        end if
+    end for
+end split_record
+
+--- Balance the square matrix `into` in place, LAPACK's gebal with JOB
+--- 'B', and give the bounds of the block that remains: `low` and `high`
+--- are such that `into` is upper triangular outside rows and columns
+--- `low` up to `high`, so its diagonal there holds eigenvalues already,
+--- and within the block the rows and columns are scaled so that each
+--- row's 2-norm is close to its column's.  The result is `D⁻¹·Pᵀ·A·P·D`
+--- for a permutation `P` and a diagonal `D` of powers of 2: the same
+--- eigenvalues, found more accurately, and eigenvectors that
+--- `dense.undo_balance` takes back to `A`'s.  `permutation[k]` is the
+--- index row and column `k` were exchanged with, `k` itself for those
+--- within the block and those left in place, and `scales[k]` is `D`'s
+--- element `k`, 1 outside the block.  A NaN in the block stops the
+--- scaling, the matrix left as far as it went.  Stops the program when
+--- `into` is not square, or `permutation` or `scales` is not its order
+--- long.
+public balance: (item: type is math.floating, into: matrix(item),
+                 permutation: []mut usize, scales: vector(item),
+                 caller where: site) -> (low: usize, high: usize) =
+    n := into.rows
+    require(into.columns == n and lenof permutation == n and scales.length == n,
+            where: where)
+    b := balance_recorded(into, scales, true)
+    split_record(scales, b.low, b.high, permutation, scales)
+    low = b.low
+    high = b.high
+end balance
+
+--  Undo the exchanges on the rows of `v`: those that isolated columns,
+--  from the last made, then those that isolated rows, from the last
+--  made, so that `v ← P·v`.
+unpermute: (item: type is math.floating, v: matrix(item), low: usize,
+            high: usize, permutation: []usize) -> none =
+    n := v.rows
+    mut step: usize = 0
+    while step < low do
+        k := low - 1 - step
+        other := permutation[k]
+        if other <> k then
+            swap(row(v, k), row(v, other))
+        end if
+        inc step
+    end while
+    for k in high..<n do
+        other := permutation[k]
+        if other <> k then
+            swap(row(v, k), row(v, other))
+        end if
+    end for
+end unpermute
+
+--  `undo_balance` over a record as `balance_recorded` keeps it.
+undo_recorded: (item: type is math.floating, v: matrix(item), which: side,
+                low: usize, high: usize, record: vector(item)) -> none =
+    for k in low..<high do
+        s := record.values[k * record.step]
+        scale(row(v, k), if which == right then s else item(1) / s end if)
+    end for
+    unpermute_recorded(v, low, high, record)
+end undo_recorded
+
+--- Take eigenvectors of the matrix `dense.balance` made back to the
+--- original matrix's, in place, LAPACK's gebak with JOB 'B': the right
+--- eigenvectors, `A·x = λ·x`, when `which` is `right`, become `P·D·x`,
+--- and the left ones, `yᴴ·A = λ·yᴴ`, when it is `left`, `P·D⁻¹·y`.
+--- `into` holds the vectors in its columns, as many as it has; `low`,
+--- `high`, `permutation` and `scales` are what `dense.balance` gave.
+--- Stops the program when `into`'s rows, `permutation` and `scales`
+--- differ in length or the bounds pass them.
+public undo_balance: (item: type is math.floating, into: matrix(item),
+                      which: side, low: usize, high: usize,
+                      permutation: []usize, scales: vector(item),
+                      caller where: site) -> none =
+    n := into.rows
+    require(lenof permutation == n and scales.length == n and low <= high
+            and high <= n, where: where)
+    if into.columns == 0 then
+        return
+    end if
+    for k in low..<high do
+        s := scales.values[k * scales.step]
+        scale(row(into, k), if which == right then s else item(1) / s end if)
+    end for
+    unpermute(into, low, high, permutation)
+end undo_balance
