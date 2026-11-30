@@ -3569,6 +3569,15 @@
     "runtime/firmware-fannkuch-redux": {
       "mode": "execute"
     },
+    "runtime/firmware-fourier-f32": {
+      "mode": "execute"
+    },
+    "runtime/firmware-fourier-q15": {
+      "mode": "execute"
+    },
+    "runtime/firmware-fourier-q31": {
+      "mode": "execute"
+    },
     "runtime/firmware-fractional-angle-f32": {
       "mode": "execute"
     },

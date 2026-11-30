@@ -1,0 +1,59 @@
+--  The transform timing workload in f32 in software where there is no float unit, which the boards time against
+--  its q15 and q31 counterparts: a 256-point plan prepared, then the forward
+--  and inverse transforms of 256 samples.  The samples are drawn from one
+--  linear congruential generator, the same in all three.  Every result is
+--  folded into a 32-bit FNV-1a hash left in `checksum` for a debugger to
+--  read after the run, and the status says whether it is the one the
+--  host computes.
+import core/complex
+import core/fourier
+
+--- The hash of every result, which a debugger reads by its symbol.
+mut checksum: u32 = 0
+
+expected: u32 = 0x942d41f9
+
+mut data: [256]complex.number(f32) = zeroed
+mut storage: [256]complex.number(f32) = zeroed
+mut work: [256]complex.number(f32) = zeroed
+
+--  The next sample in [-1, 1): the high 16 bits of a linear congruential
+--  generator, as a q15's integer.
+draw: (inout state: u32) -> (value: i32) =
+    state = state *% 1664525 +% 1013904223
+    value = i32(state >> 16) - 0x8000
+end draw
+
+--  FNV-1a, 32 bits: fold a word into the hash, low byte first.
+fold: (inout hash: u32, word: u32) -> none =
+    for k in 0..<u32(4) do
+        hash = (hash ^ ((word >> (8 * k)) & 0xff)) *% 16777619
+    end for
+end fold
+
+as_word: (x: f32) -> (word: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    word = view.val
+end as_word
+
+public main: () -> (code: i32) =
+    mut source: u32 = 0x2214
+    for i in 0..<lenof data do
+        --  Parts of at most a half, so that no magnitude reaches 1.
+        data[i] = (real: f32(draw(source) / 2) * f32(0.000030517578125), imaginary: f32(draw(source) / 2) * f32(0.000030517578125))
+    end for
+    plan := fourier.prepare(item: f32, length: 256, storage: storage, work: work)
+    fourier.forward(plan, data, work)
+    mut hash: u32 = 0x811c9dc5
+    for i in 0..<lenof data do
+        fold(hash, as_word(data[i].real))
+        fold(hash, as_word(data[i].imaginary))
+    end for
+    fourier.inverse(plan, data, work)
+    for i in 0..<lenof data do
+        fold(hash, as_word(data[i].real))
+        fold(hash, as_word(data[i].imaginary))
+    end for
+    checksum = hash
+    code = if hash == expected then 42 else 1 end if
+end main

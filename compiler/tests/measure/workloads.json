@@ -170,6 +170,21 @@
    "name": "fractional-angle-f32",
    "fixture": "runtime/firmware-fractional-angle-f32",
    "checksum": "checksum"
+  },
+  {
+   "name": "fourier-q15",
+   "fixture": "runtime/firmware-fourier-q15",
+   "checksum": "checksum"
+  },
+  {
+   "name": "fourier-q31",
+   "fixture": "runtime/firmware-fourier-q31",
+   "checksum": "checksum"
+  },
+  {
+   "name": "fourier-f32",
+   "fixture": "runtime/firmware-fourier-f32",
+   "checksum": "checksum"
   }
  ]
 }
