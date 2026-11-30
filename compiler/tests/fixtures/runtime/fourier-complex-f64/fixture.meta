@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/fourier's complex transform and its inverse at f64, mixed-radix and Bluestein lengths from 1 to 512, within 1.5 units of the last place times log2 n in relative error of a direct transform summed to twice f64's precision
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

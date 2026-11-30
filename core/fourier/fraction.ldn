@@ -126,7 +126,7 @@ end round_q15
 --  since a + t can reach (1 + √2)·2^30, and rounded once.  The twiddle of index 0 is 1, which the format does not hold,
 --  so there t is b itself.
 passes_q15: (data: []mut fraction_number(fractional.q15),
-              turns: []fraction_number(fractional.q15), inverse: bool) -> none =
+             turns: []fraction_number(fractional.q15), inverse: bool) -> none =
     n := lenof data
     reverse_bits(data)
     mut half: usize = 1
@@ -172,7 +172,7 @@ end round_q31
 --  2^62, is halved before the sum, so that a + t stays within an i64,
 --  which moves a result by at most 2^-31 of a unit beside its rounding.
 passes_q31: (data: []mut fraction_number(fractional.q31),
-              turns: []fraction_number(fractional.q31), inverse: bool) -> none =
+             turns: []fraction_number(fractional.q31), inverse: bool) -> none =
     n := lenof data
     reverse_bits(data)
     mut half: usize = 1

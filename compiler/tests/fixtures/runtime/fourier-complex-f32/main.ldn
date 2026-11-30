@@ -1,0 +1,208 @@
+--  core/fourier's complex transform at f32, against a direct transform
+--  summed to about twice f64's precision with each e^(-2πi·jk/n) reduced
+--  exactly: every length from 1 to 36, and 39, 40, 48, 60, 64, 81, 96,
+--  100, 125, 128, 210, 243, 256 and 512, by the mixed-radix passes, and
+--  37, 61, 97, 127 and 251 by Bluestein's method, of pseudo-random data
+--  with parts in [-1, 1).  The relative error of the whole transform,
+--  ‖X - X_ref‖/‖X_ref‖, stays within 1.5 units of the format's last place
+--  times log₂ n, and so does that of the inverse transform of the result
+--  against the data; a length of 1 is exact.  The program exits 42 when
+--  every check holds and otherwise with the number of the first length
+--  that did not, from 1.
+import core/complex
+import core/fourier
+import core/math
+
+--  Numbers to about twice f64's precision, `high + low`, for the
+--  reference transforms: Knuth's exact sum and the fused multiply-add's
+--  exact product, written here rather than taken from the library, so
+--  that the check does not lean on what it checks.
+pair: type = struct
+    high: f64
+    low: f64
+end pair
+
+quick: (a: f64, b: f64) -> (r: pair) =
+    s := a + b
+    r = (high: s, low: b - (s - a))
+end quick
+
+add: (a: pair, b: pair) -> (r: pair) =
+    s := a.high + b.high
+    v := s - a.high
+    e := (a.high - (s - v)) + (b.high - v)
+    r = quick(s, e + a.low + b.low)
+end add
+
+multiply: (a: pair, b: pair) -> (r: pair) =
+    p := a.high * b.high
+    e := math.fma(a.high, b.high, -p) + (a.high * b.low + a.low * b.high)
+    r = quick(p, e)
+end multiply
+
+whole: (a: f64) -> (r: pair) =
+    r = (high: a, low: 0.0)
+end whole
+
+negative: (a: pair) -> (r: pair) =
+    r = (high: -a.high, low: -a.low)
+end negative
+
+--  cos and sin of 2π·a/b to about twice f64's precision, the angle folded
+--  into [0, π/4] in whole numbers and each summed from its Taylor series.
+cosine_sine: (index: u64, count: u64) -> (c: pair, s: pair) =
+    mut a := index % count
+    mut b := count
+    mut conjugate := false
+    if 2 * a > b then
+        a = b - a
+        conjugate = true
+    end if
+    mut reflect := false
+    if 4 * a > b then
+        a = b - 2 * a
+        b = 2 * b
+        reflect = true
+    end if
+    mut swap := false
+    if 8 * a > b then
+        a = b - 4 * a
+        b = 4 * b
+        swap = true
+    end if
+    q := f64(a) / f64(b)
+    fraction := quick(q, math.fma(-q, f64(b), f64(a)) / f64(b))
+    two_pi: pair = (high: 0x1.921fb54442d18p+2, low: 0x1.1a62633145c07p-52)
+    angle := multiply(fraction, two_pi)
+    square := multiply(angle, angle)
+    --  Both series to the term in angle^30, below 2^-110 at π/4.
+    mut cs := whole(1.0)
+    mut ss := whole(1.0)
+    mut k: u64 = 15
+    while k >= 1 do
+        --  cs = 1 - square/((2k-1)(2k))·cs, ss = 1 - square/((2k)(2k+1))·ss
+        dc := f64((2 * k - 1) * (2 * k))
+        ds := f64((2 * k) * (2 * k + 1))
+        tc := multiply(square, cs)
+        ts := multiply(square, ss)
+        cs = add(whole(1.0), negative(quick(tc.high / dc, (math.fma(-(tc.high / dc), dc, tc.high) + tc.low) / dc)))
+        ss = add(whole(1.0), negative(quick(ts.high / ds, (math.fma(-(ts.high / ds), ds, ts.high) + ts.low) / ds)))
+        k = k - 1
+    end while
+    mut co := cs
+    mut si := multiply(angle, ss)
+    if swap then
+        t := co
+        co = si
+        si = t
+    end if
+    if reflect then
+        co = negative(co)
+    end if
+    if conjugate then
+        si = negative(si)
+    end if
+    c = co
+    s = si
+end cosine_sine
+
+--  A linear congruential generator's top 53 bits, as a float in [-1, 1).
+mut seed: u64 = 0x853c49e6748fea9b
+next: () -> (x: f64) =
+    seed = seed *% 6364136223846793005 +% 1442695040888963407
+    x = f64(seed >> 11) * 0x1.0p-52 - 1.0
+end next
+
+--  Large arrays in module storage, which a firmware stack cannot hold.
+mut data: [512]complex.number(f32) = zeroed
+mut kept: [512]complex.number(f32) = zeroed
+mut reference_high: [512]complex.number(f64) = zeroed
+mut reference_low: [512]complex.number(f64) = zeroed
+mut storage: [1280]complex.number(f32) = zeroed
+mut cosines: [512]pair = zeroed
+mut sines: [512]pair = zeroed
+mut work: [1024]complex.number(f32) = zeroed
+
+--  The direct transform of `kept` into the reference.
+direct: (n: usize) -> none =
+    for t in 0..<n do
+        (c: c, s: s) := cosine_sine(u64(t), u64(n))
+        cosines[t] = c
+        sines[t] = s
+    end for
+    for k in 0..<n do
+        mut real := whole(0.0)
+        mut imaginary := whole(0.0)
+        for j in 0..<n do
+            t := usize(u64(j) * u64(k) % u64(n))
+            c := cosines[t]
+            s := sines[t]
+            --  (x + iy)·(c - is)
+            x := whole(f64(kept[j].real))
+            y := whole(f64(kept[j].imaginary))
+            real = add(real, add(multiply(x, c), multiply(y, s)))
+            imaginary = add(imaginary, add(multiply(y, c), negative(multiply(x, s))))
+        end for
+        reference_high[k] = (real: real.high, imaginary: imaginary.high)
+        reference_low[k] = (real: real.low, imaginary: imaginary.low)
+    end for
+end direct
+
+--  ‖data - reference‖/‖reference‖ in units of the format's epsilon.
+error_of: (n: usize, unit: f64) -> (units: f64) =
+    mut difference: f64 = 0.0
+    mut norm: f64 = 0.0
+    for k in 0..<n do
+        dr := (f64(data[k].real) - reference_high[k].real) - reference_low[k].real
+        di := (f64(data[k].imaginary) - reference_high[k].imaginary) - reference_low[k].imaginary
+        difference = difference + dr * dr + di * di
+        norm = norm + reference_high[k].real * reference_high[k].real
+               + reference_high[k].imaginary * reference_high[k].imaginary
+    end for
+    units = math.sqrt(difference / norm) / unit
+end error_of
+
+--  log₂ n, at least 1.
+log_2: (n: usize) -> (bits: f64) =
+    mut b: f64 = 0.0
+    mut m := n
+    while m > 1 do
+        m = (m + 1) / 2
+        b = b + 1.0
+    end while
+    bits = math.max(b, 1.0)
+end log_2
+
+check: (n: usize, unit: f64) -> (ok: bool) =
+    for j in 0..<n do
+        data[j] = (real: f32(next()), imaginary: f32(next()))
+        kept[j] = data[j]
+    end for
+    direct(n)
+    p := fourier.prepare(item: f32, length: n, storage: storage, work: work)
+    fourier.forward(p, data[0..<n], work)
+    forward_error := error_of(n, unit)
+    fourier.inverse(p, data[0..<n], work)
+    for k in 0..<n do
+        reference_high[k] = (real: f64(kept[k].real), imaginary: f64(kept[k].imaginary))
+        reference_low[k] = (real: 0.0, imaginary: 0.0)
+    end for
+    inverse_error := error_of(n, unit)
+    limit: f64 = if n == 1 then 0.0 else 1.5 * log_2(n) end if
+    ok = forward_error <= limit and inverse_error <= limit
+end check
+
+public main: () -> (code: i32) =
+    lengths: [55]usize = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+                          19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 36, 48,
+                          60, 64, 81, 96, 100, 125, 128, 210, 243, 256, 512,
+                          37, 61, 97, 127, 251, 33, 34, 35, 39, 40]
+    unit: f64 = 0x1.0p-24
+    for index in usize(0)..<55 do
+        if not check(lengths[index], unit) then
+            code = i32(index) + 1
+            return
+        end if
+    end for
+    code = 42
+end main

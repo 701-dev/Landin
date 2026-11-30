@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Small shared core/fourier consumer transforms a tone at f32 forward and back, a real impulse, convolves two short sequences directly and transforms a Q15 constant, with no function of core/math's
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0170, 0290

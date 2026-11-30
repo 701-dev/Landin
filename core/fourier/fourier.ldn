@@ -121,7 +121,9 @@ end work_length
 
 --  e^(-2πi·index/count) for index below count, from the f64 sine and
 --  cosine of an argument reduced exactly to [0, π/4] by the symmetries of
---  the circle, each part rounded once to the format.
+--  the circle, each part rounded once to the format.  The reduction is
+--  in whole numbers, so the sine and cosine need no reduction of their
+--  own, and a firmware image takes no general sine.
 turn: (item: type is math.floating, index: u64, count: u64) -> (result: complex.number(item)) =
     --  The angle is a/b of a whole turn, kept as whole numbers while it
     --  is folded: past half a turn by conjugation, past a quarter by
@@ -146,8 +148,9 @@ turn: (item: type is math.floating, index: u64, count: u64) -> (result: complex.
         swap = true
     end if
     angle := f64(a) / f64(b) * 0x1.921fb54442d18p+2
-    mut c := math.cos(angle)
-    mut s := math.sin(angle)
+    (c: cosine, s: sine) := octant_cosine_sine(angle)
+    mut c := cosine
+    mut s := sine
     if swap then
         t := c
         c = s
@@ -161,6 +164,23 @@ turn: (item: type is math.floating, index: u64, count: u64) -> (result: complex.
     end if
     result = (real: math.from_f64(item: item, x: c), imaginary: math.from_f64(item: item, x: -s))
 end turn
+
+--  cos θ and sin θ for θ in [0, π/4], within an ulp: their Taylor series
+--  to the terms in θ^22 and θ^23, below 2^-70 of the first there, summed
+--  by Horner's rule from the far end.
+octant_cosine_sine: (angle: f64) -> (c: f64, s: f64) =
+    square := angle * angle
+    mut cs: f64 = 1.0
+    mut ss: f64 = 1.0
+    mut k: u64 = 11
+    while k >= 1 do
+        cs = 1.0 - square * cs / f64((2 * k - 1) * (2 * k))
+        ss = 1.0 - square * ss / f64((2 * k) * (2 * k + 1))
+        k = k - 1
+    end while
+    c = cs
+    s = angle * ss
+end octant_cosine_sine
 
 --- A plan for transforms of `length`, at least 1, its tables made in
 --- `storage`, of at least `storage_length(length)` complex numbers, with
