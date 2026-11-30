@@ -4043,9 +4043,11 @@ general eigenvalue fixtures on the Cortex-M7 at `size` and `speed`
 code, so the general eigenvalue images past 256 KiB did not link: each
 literal pool now lies beside its code (D3646), no board record moving.
 Filed: SR-2493, `core/dense`'s matrix-vector products and symmetric
-rank-k updates are unpacked loops, where the reductions lose most; and
-SR-2494, the timing scripts do not check that their core is idle. Met
-again: SR-1979 and SR-2173.
+rank-k updates are unpacked loops, where the reductions lose most;
+SR-2494, the timing scripts do not check that their core is idle; and
+SR-2495, a code block in a later subsection of a module's library page
+fails the site's check without saying why. Met again: SR-1979 and
+SR-2173; SR-2292's activation measured.
 
 ### R22.18 — Small vectors, rotations and transforms
 
