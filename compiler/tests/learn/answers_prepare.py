@@ -120,18 +120,18 @@ def prepare(data):
             ('robust', RobustScaler(), lambda s: (s.center_, s.scale_))]
     for name, scaler, parts in fits:
         t = scaler.fit_transform(wine)
-        centers, scales = parts(scaler)
-        out.append('--  %s on wine: centers, scales, rows %s transformed.\n'
+        centres, scales = parts(scaler)
+        out.append('--  %s on wine: centres, scales, rows %s transformed.\n'
                    % (type(scaler).__name__, wine_rows))
         out.append(floats('wine_%s' % name,
-                          np.concatenate([centers, scales, t[wine_rows].ravel()])))
+                          np.concatenate([centres, scales, t[wine_rows].ravel()])))
     for name, scaler, parts in [fits[0], fits[3]]:
         t = scaler.fit_transform(airfoil)
-        centers, scales = parts(scaler)
-        out.append('--  %s on airfoil: centers, scales, rows %s\n--  transformed.\n'
+        centres, scales = parts(scaler)
+        out.append('--  %s on airfoil: centres, scales, rows %s\n--  transformed.\n'
                    % (type(scaler).__name__, airfoil_rows))
         out.append(floats('airfoil_%s' % name,
-                          np.concatenate([centers, scales, t[airfoil_rows].ravel()])))
+                          np.concatenate([centres, scales, t[airfoil_rows].ravel()])))
     out.append('--  Each sample\'s test fold.\n')
     for name, folds in [('iris', 5), ('wine', 5), ('zoo', 7)]:
         x, y, _ = data[name]

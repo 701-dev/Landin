@@ -4,8 +4,8 @@
 --  split into training and test samples; and the scores that compare
 --  predictions with the truth.
 --
---  A scaling is two slices as long as a sample is wide, `centers` and
---  `scales`: applying it maps feature j's x to (x - centers[j]) /
+--  A scaling is two slices as long as a sample is wide, `centres` and
+--  `scales`: applying it maps feature j's x to (x - centres[j]) /
 --  scales[j], and undoing it maps back.  Each fit writes them and
 --  nothing else, so one pair of slices serves every kind.  A split is a
 --  slice with an entry per sample: `fold_of[i]` is the fold that holds
@@ -28,36 +28,36 @@ prepare_at: (item: type is math.floating, m: dense.matrix(item), row: usize, col
 end prepare_at
 
 --  Stop the program at the caller unless the scaling slices fit `data`.
-prepare_shape: (item: type is math.floating, data: dense.matrix(item), centers: []item,
+prepare_shape: (item: type is math.floating, data: dense.matrix(item), centres: []item,
                 scales: []item, caller where: site) -> none =
-    require(data.rows >= 1 and lenof centers == data.columns and lenof scales == data.columns,
+    require(data.rows >= 1 and lenof centres == data.columns and lenof scales == data.columns,
             where: where)
 end prepare_shape
 
 --- Fit a standard scaling to `data`, rows the samples: for each feature
---- `centers` receives its mean and `scales` its population standard
+--- `centres` receives its mean and `scales` its population standard
 --- deviation, the root of Σ(x - mean)²/n, as scikit-learn's
 --- StandardScaler.  The mean is the sum over n, summed by Neumaier's
 --- compensated sum (1974), and the deviation is found in two passes,
 --- the second corrected for the residual mean it sees, as Chan, Golub
 --- and LeVeque's corrected two-pass algorithm ("Algorithms for
 --- computing the sample variance", The American Statistician 37, 1983).
---- A feature whose values are all equal has that value as its center
+--- A feature whose values are all equal has that value as its centre
 --- and a scale of 1, so that scaling maps it to zero; scikit-learn
 --- does the same, but also takes a variance within the rounding of zero
 --- for zero, which this does not.  A NaN in a
---- feature makes its center and scale NaN (scikit-learn ignores NaNs
---- instead); an infinity makes its scale NaN.  `centers` and `scales`
+--- feature makes its centre and scale NaN (scikit-learn ignores NaNs
+--- instead); an infinity makes its scale NaN.  `centres` and `scales`
 --- are as long as `data` is wide, and `data` has a row at least.
---- Against StandardScaler on the wine and airfoil data the centers,
+--- Against StandardScaler on the wine and airfoil data the centres,
 --- scales and scaled values agree within 2^-45 relative at f64, where
 --- scikit-learn's own airfoil means are 1.3e-14 from the exactly
 --- rounded ones, and within 2^-18 at f32, as the learn-prepare fixture
 --- measures.
 public standard_scaling: (item: type is math.floating, data: dense.matrix(item),
-                          centers: []mut item, scales: []mut item, caller where: site)
+                          centres: []mut item, scales: []mut item, caller where: site)
                          -> none =
-    prepare_shape(data, centers, scales, where: where)
+    prepare_shape(data, centres, scales, where: where)
     n := data.rows
     count := item(n)
     for j in 0..<data.columns do
@@ -77,7 +77,7 @@ public standard_scaling: (item: type is math.floating, data: dense.matrix(item),
             same = same and x == first
         end for
         if same then
-            centers[j] = first
+            centres[j] = first
             scales[j] = item(1)
         else
             mean := if math.is_finite(sum) then (sum + compensation) / count
@@ -90,7 +90,7 @@ public standard_scaling: (item: type is math.floating, data: dense.matrix(item),
                 squares = squares + d * d
             end for
             variance := (squares - residual * residual / count) / count
-            centers[j] = mean
+            centres[j] = mean
             scales[j] = if variance == item(0) then item(1)
                         elsif variance > item(0) then math.sqrt(variance)
                         else prepare_nan(item: item) end if
@@ -99,23 +99,23 @@ public standard_scaling: (item: type is math.floating, data: dense.matrix(item),
 end standard_scaling
 
 --- Fit a min-max scaling to `data`, rows the samples: for each feature
---- `centers` receives its least value and `scales` its range, the
+--- `centres` receives its least value and `scales` its range, the
 --- greatest less the least, so that scaling maps the data onto [0, 1],
 --- as scikit-learn's MinMaxScaler with its default `feature_range`.  A
 --- feature whose range is zero has a scale of 1, so that scaling maps it
 --- to zero; scikit-learn also takes a range below 10 ε for zero, which
 --- this does not.  Only the range [0, 1] is offered: another is an
---- affine map of it.  A NaN in a feature makes its center and scale NaN
---- (scikit-learn ignores NaNs instead).  `centers` and `scales` are as
---- long as `data` is wide, and `data` has a row at least.  The centers
+--- affine map of it.  A NaN in a feature makes its centre and scale NaN
+--- (scikit-learn ignores NaNs instead).  `centres` and `scales` are as
+--- long as `data` is wide, and `data` has a row at least.  The centres
 --- and scales are exact; scikit-learn applies the scaling as x · (1 /
 --- range) - least / range, which rounds differently from (x - least) /
 --- range in the last bit or two.  The learn-prepare fixture holds it to
 --- MinMaxScaler on the wine data.
 public min_max_scaling: (item: type is math.floating, data: dense.matrix(item),
-                         centers: []mut item, scales: []mut item, caller where: site)
+                         centres: []mut item, scales: []mut item, caller where: site)
                         -> none =
-    prepare_shape(data, centers, scales, where: where)
+    prepare_shape(data, centres, scales, where: where)
     for j in 0..<data.columns do
         mut least := data.values[prepare_at(data, 0, j)]
         mut most := least
@@ -131,30 +131,30 @@ public min_max_scaling: (item: type is math.floating, data: dense.matrix(item),
             end if
         end for
         if missing or math.is_nan(least) then
-            centers[j] = prepare_nan(item: item)
-            scales[j] = centers[j]
+            centres[j] = prepare_nan(item: item)
+            scales[j] = centres[j]
         else
             spread := most - least
-            centers[j] = least
+            centres[j] = least
             scales[j] = if spread == item(0) then item(1) else spread end if
         end if
     end for
 end min_max_scaling
 
 --- Fit a max-abs scaling to `data`, rows the samples: for each feature
---- `centers` receives 0 and `scales` its greatest magnitude, so that
+--- `centres` receives 0 and `scales` its greatest magnitude, so that
 --- scaling maps the data into [-1, 1] and keeps zeros zero, as
 --- scikit-learn's MaxAbsScaler.  A feature that is all zeros has a scale
 --- of 1; scikit-learn also takes a magnitude below 10 ε for zero, which
 --- this does not.  A NaN in a feature makes its scale NaN
---- (scikit-learn ignores NaNs instead).  `centers` and `scales` are as
+--- (scikit-learn ignores NaNs instead).  `centres` and `scales` are as
 --- long as `data` is wide, and `data` has a row at least.  The scales
 --- are exact; the learn-prepare fixture holds them to MaxAbsScaler on
 --- the wine data.
 public max_abs_scaling: (item: type is math.floating, data: dense.matrix(item),
-                         centers: []mut item, scales: []mut item, caller where: site)
+                         centres: []mut item, scales: []mut item, caller where: site)
                         -> none =
-    prepare_shape(data, centers, scales, where: where)
+    prepare_shape(data, centres, scales, where: where)
     for j in 0..<data.columns do
         mut most := item(0)
         mut missing := false
@@ -166,7 +166,7 @@ public max_abs_scaling: (item: type is math.floating, data: dense.matrix(item),
                 most = math.abs(x)
             end if
         end for
-        centers[j] = item(0)
+        centres[j] = item(0)
         scales[j] = if missing then prepare_nan(item: item)
                     elsif most == item(0) then item(1)
                     else most end if
@@ -180,7 +180,7 @@ public robust_scaling_scratch: (rows: usize) -> (length: usize) =
 end robust_scaling_scratch
 
 --- Fit a robust scaling to `data`, rows the samples: for each feature
---- `centers` receives its median and `scales` the distance between its
+--- `centres` receives its median and `scales` the distance between its
 --- quantiles at `lower` and `upper`, the interquartile range for 0.25
 --- and 0.75, as scikit-learn's RobustScaler with `quantile_range`
 --- (100 `lower`, 100 `upper`).  The quantiles are Hyndman and Fan's
@@ -191,17 +191,17 @@ end robust_scaling_scratch
 --- it as their mean, which can differ in the last bit.  A feature whose
 --- range between the quantiles is zero has a scale of 1; scikit-learn
 --- also takes a range below 10 ε for zero, which this does not.  A NaN
---- in a feature makes its center and scale NaN (scikit-learn ignores
+--- in a feature makes its centre and scale NaN (scikit-learn ignores
 --- NaNs instead).  `lower` and `upper` satisfy 0 <= lower <= upper <=
---- 1; `centers` and `scales` are as long as `data` is wide, and `data`
+--- 1; `centres` and `scales` are as long as `data` is wide, and `data`
 --- has a row at least.  Against RobustScaler on the wine and airfoil
---- data the centers, scales and scaled values agree within 2^-45
+--- data the centres, scales and scaled values agree within 2^-45
 --- relative at f64 and 2^-18 at f32, as the learn-prepare fixture
 --- measures.
 public robust_scaling: (item: type is math.floating, data: dense.matrix(item), lower: item,
-                        upper: item, centers: []mut item, scales: []mut item,
+                        upper: item, centres: []mut item, scales: []mut item,
                         scratch: []mut item, caller where: site) -> none =
-    prepare_shape(data, centers, scales, where: where)
+    prepare_shape(data, centres, scales, where: where)
     require(lower >= item(0) and lower <= upper and upper <= item(1)
             and lenof scratch >= robust_scaling_scratch(data.rows), where: where)
     n := data.rows
@@ -211,39 +211,39 @@ public robust_scaling: (item: type is math.floating, data: dense.matrix(item), l
             values[i] = data.values[prepare_at(data, i, j)]
         end for
         sort.sort(values)
-        centers[j] = statistics.median(values)
+        centres[j] = statistics.median(values)
         spread := statistics.quantile(values, upper) - statistics.quantile(values, lower)
         scales[j] = if spread == item(0) then item(1) else spread end if
     end for
 end robust_scaling
 
---- Apply the scaling `centers` and `scales` to `data` in place: element
---- x of feature j becomes (x - centers[j]) / scales[j].  Any of the
---- fits above writes a scaling; `centers` and `scales` are as long as
+--- Apply the scaling `centres` and `scales` to `data` in place: element
+--- x of feature j becomes (x - centres[j]) / scales[j].  Any of the
+--- fits above writes a scaling; `centres` and `scales` are as long as
 --- `data` is wide.  NaNs and infinities pass through as the arithmetic
 --- takes them.
-public apply_scaling: (item: type is math.floating, data: dense.matrix(item), centers: []item,
+public apply_scaling: (item: type is math.floating, data: dense.matrix(item), centres: []item,
                        scales: []item, caller where: site) -> none =
-    require(lenof centers == data.columns and lenof scales == data.columns, where: where)
+    require(lenof centres == data.columns and lenof scales == data.columns, where: where)
     for i in 0..<data.rows do
         for j in 0..<data.columns do
             at := prepare_at(data, i, j)
-            data.values[at] = (data.values[at] - centers[j]) / scales[j]
+            data.values[at] = (data.values[at] - centres[j]) / scales[j]
         end for
     end for
 end apply_scaling
 
---- Undo the scaling `centers` and `scales` on `data` in place: element
---- x of feature j becomes x · scales[j] + centers[j], as scikit-learn's
+--- Undo the scaling `centres` and `scales` on `data` in place: element
+--- x of feature j becomes x · scales[j] + centres[j], as scikit-learn's
 --- `inverse_transform`.  Applying and then undoing returns each value to
---- within an ulp or two of its magnitude and the center's.
-public undo_scaling: (item: type is math.floating, data: dense.matrix(item), centers: []item,
+--- within an ulp or two of its magnitude and the centre's.
+public undo_scaling: (item: type is math.floating, data: dense.matrix(item), centres: []item,
                       scales: []item, caller where: site) -> none =
-    require(lenof centers == data.columns and lenof scales == data.columns, where: where)
+    require(lenof centres == data.columns and lenof scales == data.columns, where: where)
     for i in 0..<data.rows do
         for j in 0..<data.columns do
             at := prepare_at(data, i, j)
-            data.values[at] = data.values[at] * scales[j] + centers[j]
+            data.values[at] = data.values[at] * scales[j] + centres[j]
         end for
     end for
 end undo_scaling

@@ -3,10 +3,10 @@
 --  compiler/tests/learn/answers_prepare.py prints with `prepare`.  At f64
 --  and f32: the four scalings fitted to the wine data and the standard
 --  and robust ones to the airfoil data, compared with StandardScaler,
---  MinMaxScaler, MaxAbsScaler and RobustScaler: the centers and scales
+--  MinMaxScaler, MaxAbsScaler and RobustScaler: the centres and scales
 --  within a tolerance relative to each, three rows applied within it
 --  relative to the larger of 1 and the value, and every value undone
---  within it relative to its magnitude and its center's.  KFold and
+--  within it relative to its magnitude and its centre's.  KFold and
 --  StratifiedKFold without shuffling on iris, wine and zoo, every
 --  sample's fold exactly; train_test_split's test counts exactly, and a
 --  split's order a permutation drawn the same from the same seed.
@@ -27,7 +27,7 @@ import core/learn
 import core/math
 import core/random
 
---  StandardScaler on wine: centers, scales, rows [0, 77, 177] transformed.
+--  StandardScaler on wine: centres, scales, rows [0, 77, 177] transformed.
 wine_standard: [65]f64 = [0x1.a0050ffe28baap+3, 0x1.2b0d7629a67c7p+1, 0x1.2eea06368960bp+1,
                           0x1.37eb4a36138f4p+4, 0x1.8ef75eebdd7bbp+6, 0x1.25c63de675209p+1,
                           0x1.03bf1bba818d8p+1, 0x1.7289d65983827p-2, 0x1.9745261566842p+0,
@@ -50,7 +50,7 @@ wine_standard: [65]f64 = [0x1.a0050ffe28baap+3, 0x1.2b0d7629a67c7p+1, 0x1.2eea06
                           -0x1.922d6355be257p-2, -0x1.4638d1e695e60p+0, 0x1.98bc41f42bd44p+0,
                           -0x1.b034745f2db2ep-2, 0x1.caaa9f4ccf753p+0, -0x1.863da9365d023p+0,
                           -0x1.6dcf854ecc1dcp+0, -0x1.30b8dd8c5f04cp-1]
---  MinMaxScaler on wine: centers, scales, rows [0, 77, 177] transformed.
+--  MinMaxScaler on wine: centres, scales, rows [0, 77, 177] transformed.
 wine_min_max: [65]f64 = [0x1.60f5c28f5c28fp+3, 0x1.7ae147ae147aep-1, 0x1.5c28f5c28f5c3p+0,
                          0x1.5333333333333p+3, 0x1.1800000000000p+6, 0x1.f5c28f5c28f5cp-1,
                          0x1.5c28f5c28f5c3p-2, 0x1.0a3d70a3d70a4p-3, 0x1.a3d70a3d70a3dp-2,
@@ -73,7 +73,7 @@ wine_min_max: [65]f64 = [0x1.60f5c28f5c28fp+3, 0x1.7ae147ae147aep-1, 0x1.5c28f5c
                          0x1.79d218b79d218p-2, 0x1.6aefcc26e2d5dp-4, 0x1.9f656f1826a44p-1,
                          0x1.2fa58d532e082p-2, 0x1.59fe40a7c1179p-1, 0x1.b0e91b0e91b10p-4,
                          0x1.ef1ef1ef1ef24p-4, 0x1.9befee7883783p-3]
---  MaxAbsScaler on wine: centers, scales, rows [0, 77, 177] transformed.
+--  MaxAbsScaler on wine: centres, scales, rows [0, 77, 177] transformed.
 wine_max_abs: [65]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
                          0x1.da8f5c28f5c29p+3, 0x1.7333333333333p+2, 0x1.9d70a3d70a3d7p+1,
                          0x1.e000000000000p+4, 0x1.4400000000000p+7, 0x1.f0a3d70a3d70ap+1,
@@ -93,7 +93,7 @@ wine_max_abs: [65]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 
                          0x1.3264c993264cap-3, 0x1.b26c9b26c9b27p-1, 0x1.82252f320e4d4p-2,
                          0x1.6a56a56a56a56p-1, 0x1.6d495b5256d49p-2, 0x1.999999999999ap-2,
                          0x1.5555555555555p-2]
---  RobustScaler on wine: centers, scales, rows [0, 77, 177] transformed.
+--  RobustScaler on wine: centres, scales, rows [0, 77, 177] transformed.
 wine_robust: [65]f64 = [0x1.a19999999999ap+3, 0x1.dd70a3d70a3d8p+0, 0x1.2e147ae147ae1p+1,
                         0x1.3800000000000p+4, 0x1.8800000000000p+6, 0x1.2d70a3d70a3d7p+1,
                         0x1.1147ae147ae14p+1, 0x1.5c28f5c28f5c3p-2, 0x1.8e147ae147ae2p+0,
@@ -116,7 +116,7 @@ wine_robust: [65]f64 = [0x1.a19999999999ap+3, 0x1.dd70a3d70a3d8p+0, 0x1.2e147ae1
                         -0x1.27568b323b4f8p-2, -0x1.a58e901886e5ep-1, 0x1.503d226357e18p+0,
                         -0x1.2be2be2be2be5p-2, 0x1.836fad87bb466p+0, -0x1.0d4629b7f0d44p+0,
                         -0x1.ea30cfb539a38p-1, -0x1.dfc4d24b8eed4p-3]
---  StandardScaler on airfoil: centers, scales, rows [0, 751, 1502]
+--  StandardScaler on airfoil: centres, scales, rows [0, 751, 1502]
 --  transformed.
 airfoil_standard: [25]f64 = [0x1.68cc2da5ba2a9p+11, 0x1.b2113cab8d62fp+2, 0x1.17a69a1d1ba40p-3,
                              0x1.96e2ce5df3ac5p+5, 0x1.6d0816fb16ba4p-7, 0x1.89f0c643c4a18p+11,
@@ -127,7 +127,7 @@ airfoil_standard: [25]f64 = [0x1.68cc2da5ba2a9p+11, 0x1.b2113cab8d62fp+2, 0x1.17
                              -0x1.725a41078d7c4p-1, -0x1.9308459957f25p-1, 0x1.154a46545933bp+0,
                              0x1.7d8dac84b1ffbp+0, -0x1.7eb593fbb1bc7p-2, -0x1.725a41078d7c4p-1,
                              0x1.961d68d2e98cbp+1]
---  RobustScaler on airfoil: centers, scales, rows [0, 751, 1502]
+--  RobustScaler on airfoil: centres, scales, rows [0, 751, 1502]
 --  transformed.
 airfoil_robust: [25]f64 = [0x1.9000000000000p+10, 0x1.599999999999ap+2, 0x1.a027525460aa6p-4,
                            0x1.3cccccccccccdp+5, 0x1.44e389d2a72c5p-8, 0x1.9000000000000p+11,
@@ -213,12 +213,12 @@ mut worst: [4]f64 = zeroed
 
 mut work_wide: [7515]f64 = zeroed
 mut scratch_wide: [1503]f64 = zeroed
-mut centers_wide: [13]f64 = zeroed
+mut centres_wide: [13]f64 = zeroed
 mut scales_wide: [13]f64 = zeroed
 mut made_wide: [1503]f64 = zeroed
 mut work_narrow: [7515]f32 = zeroed
 mut scratch_narrow: [1503]f32 = zeroed
-mut centers_narrow: [13]f32 = zeroed
+mut centres_narrow: [13]f32 = zeroed
 mut scales_narrow: [13]f32 = zeroed
 mut made_narrow: [1503]f32 = zeroed
 mut fold_of: [178]usize = zeroed
@@ -232,7 +232,7 @@ mut counts: [9]usize = zeroed
 storage: type (item: type is math.floating) = struct
     work: []mut item
     scratch: []mut item
-    centers: []mut item
+    centres: []mut item
     scales: []mut item
     made: []mut item
 end storage
@@ -258,7 +258,7 @@ end close
 --  `data`.
 fit: (item: type is math.floating, s: storage(item), data: dense.matrix(item), kind: usize)
      -> none =
-    c := s.centers[0..<data.columns]
+    c := s.centres[0..<data.columns]
     v := s.scales[0..<data.columns]
     if kind == 0 then
         learn.standard_scaling(data, c, v)
@@ -275,7 +275,7 @@ end fit
 
 --  Fit scaling `kind` to `source`, `rows` by `columns` laid out by rows,
 --  and compare with `answers`, laid out as the script prints them: the
---  centers, the scales, then rows `chosen` applied.  Then undo it and
+--  centres, the scales, then rows `chosen` applied.  Then undo it and
 --  compare every value with the source.
 scaling_matches: (item: type is math.floating, s: storage(item), source: []f64, rows: usize,
                   columns: usize, kind: usize, answers: []f64, chosen: [3]usize,
@@ -287,12 +287,12 @@ scaling_matches: (item: type is math.floating, s: storage(item), source: []f64, 
     data := dense.rows_over(s.work[0..<rows * columns], rows, columns)
     fit(s, data, kind)
     for j in 0..<columns do
-        if not (close(s.centers[j], answers[j], tolerance, group)
+        if not (close(s.centres[j], answers[j], tolerance, group)
                 and close(s.scales[j], answers[columns + j], tolerance, group)) then
             return
         end if
     end for
-    learn.apply_scaling(data, s.centers[0..<columns], s.scales[0..<columns])
+    learn.apply_scaling(data, s.centres[0..<columns], s.scales[0..<columns])
     for r in usize(0)..<3 do
         for j in 0..<columns do
             want := answers[(2 + r) * columns + j]
@@ -302,11 +302,11 @@ scaling_matches: (item: type is math.floating, s: storage(item), source: []f64, 
             end if
         end for
     end for
-    learn.undo_scaling(data, s.centers[0..<columns], s.scales[0..<columns])
+    learn.undo_scaling(data, s.centres[0..<columns], s.scales[0..<columns])
     for i in 0..<rows * columns do
         want := source[i]
-        center := math.to_f64(s.centers[i % columns])
-        scale := math.max(math.abs(want) + math.abs(center), 0x1.0p-1022)
+        centre := math.to_f64(s.centres[i % columns])
+        scale := math.max(math.abs(want) + math.abs(centre), 0x1.0p-1022)
         if not near(s.work[i], want, scale, tolerance, group) then
             return
         end if
@@ -356,23 +356,23 @@ scaling_edges: (item: type is math.floating, s: storage(item)) -> (failed: u8) =
     for kind in usize(0)..<4 do
         fit(s, data, kind)
         --  Max-abs keeps the constant 5 and scales it to 1; the others
-        --  center it at 5 and scale it by 1.
-        center := if kind == 2 then item(0) else item(5) end if
+        --  centre it at 5 and scale it by 1.
+        centre := if kind == 2 then item(0) else item(5) end if
         scale := if kind == 2 then item(5) else item(1) end if
-        if not (s.centers[0] == center and s.scales[0] == scale
+        if not (s.centres[0] == centre and s.scales[0] == scale
                 and math.is_nan(s.scales[1])
-                and (kind == 2 or math.is_nan(s.centers[1]))) then
+                and (kind == 2 or math.is_nan(s.centres[1]))) then
             failed = u8(kind) + 1
             return
         end if
     end for
     --  A constant feature scales to zeros and back.
-    learn.apply_scaling(data, s.centers[0..<2], s.scales[0..<2])
+    learn.apply_scaling(data, s.centres[0..<2], s.scales[0..<2])
     if not (s.work[0] == item(0) and s.work[4] == item(0)) then
         failed = 5
         return
     end if
-    learn.undo_scaling(data, s.centers[0..<2], s.scales[0..<2])
+    learn.undo_scaling(data, s.centres[0..<2], s.scales[0..<2])
     if not (s.work[0] == item(5) and s.work[4] == item(5)) then
         failed = 6
     end if
@@ -540,10 +540,10 @@ end scores
 run: () -> (failed: u8) =
     failed = 0
     wide: storage(f64) = (work: work_wide[0..<7515], scratch: scratch_wide[0..<1503],
-                          centers: centers_wide[0..<13], scales: scales_wide[0..<13],
+                          centres: centres_wide[0..<13], scales: scales_wide[0..<13],
                           made: made_wide[0..<1503])
     narrow: storage(f32) = (work: work_narrow[0..<7515], scratch: scratch_narrow[0..<1503],
-                            centers: centers_narrow[0..<13], scales: scales_narrow[0..<13],
+                            centres: centres_narrow[0..<13], scales: scales_narrow[0..<13],
                             made: made_narrow[0..<1503])
     mut step := scalings(wide, f64_scaling, 0)
     if step <> 0 then
