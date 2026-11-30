@@ -2,9 +2,10 @@
 """Reference values the filter-* runtime fixtures embed.
 
 Computed outside the program with scipy.signal, numpy and mpmath, whose
-versions README.md names, and printed as the Landin tables the fixtures
-hold, every float a hex f64.  Run it under the environment README.md
-gives; `python3 references.py NAME` prints one fixture's tables.
+versions compiler/tests/filter/README.md names, and printed as the Landin
+tables the fixtures hold, every float a hex f64.  Run it under the
+environment that README gives; `python3 references.py NAME` prints one
+fixture's tables.
 """
 import sys
 
