@@ -124,10 +124,11 @@ end exponential_draw
 --- `scale`, mean `shape` times `scale`, by Marsaglia and Tsang's method
 --- ("A simple method for generating gamma variables", 2000): a cubed
 --- transform of a normal draw kept or drawn again by a squeeze and a
---- logarithmic test, about 1.02 normal draws each for shapes of 1 and
---- more, and below 1 the method's draw at shape + 1 times u^(1/shape).
---- A small shape's draw underflows to 0 when it is below the least
---- f64.  NaN unless both are positive and finite.
+--- logarithmic test, which keeps at least 95% of its normal draws for
+--- shapes of 1 and more, as the authors show; below 1 the method's draw
+--- at shape + 1 times u^(1/shape).  A small shape's draw underflows to 0
+--- when it is below the least f64.  NaN unless both are positive and
+--- finite.
 public gamma_draw: (item: type is math.floating, inout source: random.generator, shape: item,
                     scale: item) -> (value: item) =
     a := item.to_f64(shape)
@@ -310,9 +311,8 @@ end draws_binomial_rejection
 --- `chance`, it draws by inversion where n·p is below 10, the masses
 --- from (1 - p)^n by their ratios, and otherwise by Hörmann's BTRS
 --- ("The generation of binomial random variates", 1993), transformed
---- rejection, about 1.15 pairs of uniforms each at any n·p from 10;
---- where `chance` is above 1/2 it draws the failures.  `no_count`
---- unless `chance` is in [0, 1].
+--- rejection; where `chance` is above 1/2 it draws the failures.
+--- `no_count` unless `chance` is in [0, 1].
 public binomial_draw: (item: type is math.floating, inout source: random.generator,
                        trials: u64, chance: item) -> (value: u64) =
     c := item.to_f64(chance)
@@ -392,9 +392,8 @@ end draws_poisson_f64
 --- A draw from the Poisson distribution of mean `mean`.  Below a mean of
 --- 10 by inversion, the masses from e^-m by their ratios; from 10 by
 --- Hörmann's PTRS ("The transformed rejection method for generating
---- Poisson random variables", 1993), transformed rejection, about 1.1
---- pairs of uniforms each.  `no_count` unless `mean` is at least 0 and
---- below 2^62.
+--- Poisson random variables", 1993), transformed rejection.  `no_count`
+--- unless `mean` is at least 0 and below 2^62.
 public poisson_draw: (item: type is math.floating, inout source: random.generator, mean: item)
                      -> (value: u64) =
     m := item.to_f64(mean)
