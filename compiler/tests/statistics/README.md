@@ -182,4 +182,4 @@ at (1000, 0.03). Ours follows SciPy's to 2^-40.
 | fixture | what it holds |
 |---|---|
 | `runtime/library-shared-statistics` | streaming and two-pass moments of eight readings near 1000, their lower quartile and their histogram, at f32 |
-| `runtime/library-shared-distribution` | the uniform and exponential distributions' functions at points where they are exact or nearly so, and draws from a fixed seed inside their support, at f32 |
+| `runtime/library-shared-distribution` | the uniform distribution's functions at points where they are exact, its quantiles undoing them, and draws from a fixed seed inside its support, at f32, small enough for Cortex-M0 |

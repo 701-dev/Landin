@@ -3393,29 +3393,26 @@ one order, after the point or the probability:
 import core/distribution
 import core/random
 
---  core/distribution at f32: the uniform distribution on [2, 6] and the
---  exponential of rate 2 at points where their functions are exact or
---  nearly so, a quantile undoing a distribution function, and a hundred
---  draws of each from a fixed seed inside their support.  The program
---  exits 42 when every check holds, and otherwise with the number of the
---  first that did not, from 1.
+--  core/distribution at f32, small enough for Cortex-M0: the uniform
+--  distribution on [2, 6] at points where its functions are exact, each
+--  quantile undoing its distribution function, and a hundred draws from a
+--  fixed seed inside its support.  The program exits 42 when every check
+--  holds, and otherwise with the number of the first that did not, from 1.
 low: f32 = 2.0
 high: f32 = 6.0
-rate: f32 = 2.0
-
---  Whether `x` is within `by` of `y`.
-near: (x: f32, y: f32, by: f32) -> (yes: bool) =
-    yes = x - y <= by and y - x <= by
-end near
 
 --  The first check that failed, from 1, or 0.
 exercise: () -> (failed: u8) =
     failed = 0
     if distribution.uniform_density(f32(3.0), low, high) <> f32(0.25)
       or distribution.uniform_below(f32(3.0), low, high) <> f32(0.25)
-      or distribution.uniform_above(f32(3.0), low, high) <> f32(0.75)
-      or distribution.uniform_quantile(f32(0.5), low, high) <> f32(4.0) then
+      or distribution.uniform_above(f32(3.0), low, high) <> f32(0.75) then
         failed = 1
+        return
+    end if
+    if distribution.uniform_quantile(f32(0.25), low, high) <> f32(3.0)
+      or distribution.uniform_quantile_above(f32(0.75), low, high) <> f32(3.0) then
+        failed = 2
         return
     end if
 ```
