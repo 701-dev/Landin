@@ -6113,6 +6113,9 @@ step, and the hybrid method taking Broyden's update from a non-finite
 trial; each is fixed and held by `optimize-edges`. `scripts/add_fixture.py`
 wrote `compiler/tests/cortex-m/corpus.json` back with every other row's
 dashes and accents escaped; it keeps them now.
+Landed in batch-10 on gate 46508791043 and boards 46508820201, its
+twelve fixtures' build-mode requests in the seventh shard's deal, the
+slowest shard 40.9 minutes of 45.
 
 ### R22.72 — Differential equations
 
@@ -6222,6 +6225,10 @@ with escaped non-ASCII, rewriting another row's dash; two timing
 workloads' doc comments began `fractional.q15he hash`. Filed: `SR-2583`,
 two concepts on one parameter refused as a list never closed; `SR-1979`
 met again.
+Landed in batch-10 on gate 46508791043 and boards 46508820201, which
+recorded `fourier-q15` and `fourier-q31` on every board, 144 cycle
+configurations and 1548 size and instruction figures; the batch's routed
+fix named `compiler/tests/filter/README.md` by its path.
 
 ### R22.74 — Statistics and probability
 
@@ -6270,6 +6277,10 @@ incomplete beta stalled deep in its lower tail, Q(a, x) at a half-integer
 `compiler/tests/README.md` now states that no failure is numbered 42.
 Filed: `SR-2593` to `SR-2595`; `SR-1979`, `SR-2289` and `SR-1895` gained
 what the item met.
+Landed in batch-10 on gate 46508791043 and boards 46508820201; the
+batch's routed fix kept the conformance freeze where it was and typed an
+entry selected before its providers by the concept's signature, so two
+recorded refusals stayed as they were.
 
 ### R22.75 — Fields on meshes
 
