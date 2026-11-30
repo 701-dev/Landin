@@ -1174,9 +1174,31 @@ injector as arguments, as providers.
   hold every ratio under 20 at both widths on every hosted target and on
   the Cortex-M7 and Xtensa emulators (D3465); at n=1000 each factorization
   takes eight to ten times LAPACK's time over OpenBLAS on one core, about
-  the product's own ratio (D3466). Banded and packed storage beyond
-  tridiagonal, equilibration, refinement, factorization updates, the
-  singular value decomposition and complex elements are not covered.
+  the product's own ratio (D3466). On those stand the eigenvalues and
+  singular values (D3636): the symmetric eigenproblem by tridiagonal
+  reduction from either triangle, the root-free and implicit QL and QR
+  iterations and divide and conquer, its vector driver dividing and
+  conquering when the scratch holds it (D3638); the singular value
+  decomposition by bidiagonal reduction and Demmel and Kahan's QR, thin
+  or full by its views, with the pseudo-inverse and the rank at NumPy's
+  cut-off (D3639); and the general eigenproblem by balancing, Hessenberg
+  reduction and the real Schur form, the double-shift QR or for blocks of
+  75 and more the multishift QR with aggressive early deflation, its
+  eigenvalues `core/complex`'s numbers and its eigenvectors on request,
+  right, left or both (D3640). An iteration past its bound fails with
+  `dense.not_converged` (D3637). On them the exponential by Higham's
+  scaling and squaring (D3641) and the principal square root by his real
+  Schur method, which fails with `dense.no_square_root` where no real
+  one exists (D3642). LAPACK's `TESTING/EIG` programs for the three
+  paths, translated over its generators, hold every ratio under 20 at
+  both widths but the symmetric value comparisons at the larger orders
+  added, under `sep.in`'s 50, on every hosted target and on the
+  Cortex-M7 and Xtensa emulators (D3643); at n=1000 the drivers take 3.8
+  to 11.3 times LAPACK's time over OpenBLAS on one core (D3644). Banded
+  and packed storage beyond tridiagonal, equilibration, refinement,
+  factorization updates, generalized and banded eigenproblems, selecting
+  eigenvalues by range, reordering a Schur form, other functions of a
+  matrix and complex elements are not covered.
 - **Small vectors, rotations and transforms.** `core/geometry` has
   vectors and matrices of two, three and four elements as plain structs
   over `f32` and `f64`, each routine named for its size, `add3`,

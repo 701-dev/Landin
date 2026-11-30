@@ -1,0 +1,257 @@
+--  The second program scripts/lapack_timing.py times: core/dense's
+--  eigenvalue and singular value drivers on 1000 by 1000 f64 matrices
+--  laid out by columns, each with the scratch it is fastest with, and for
+--  each one line,
+--      NAME nanoseconds T residual R
+--  with the nanoseconds the driver alone took on the monotonic clock and
+--  a ratio that says its answer is right, under 20: for values alone the
+--  sum of the eigenvalues against the trace, or of the squared singular
+--  values against the squared Frobenius norm, `|Σ - t| / (n·ε·t')` with
+--  `t'` the norm it is measured against; with vectors the residual
+--  `‖A·Z - Z·Λ‖₁ / (n·ε·‖A‖₁)`, or `‖A - U·Σ·Vᵀ‖₁ / (n·ε·‖A‖₁)`.
+--  eigen_timing.c runs LAPACK's drivers on the same matrices, drawn by
+--  timing.ldn's generator, and prints the same lines.
+import core/complex
+import core/dense
+import core/io
+import core/math
+import core/text
+import core/time
+import hosted/blocking
+
+size: usize = 1000
+elements: usize = 1000000
+scratch_room: usize = 4200000
+
+mut original_values: [1000000]f64 = zeroed
+mut factor_values: [1000000]f64 = zeroed
+mut vector_values: [1000000]f64 = zeroed
+mut product_values: [1000000]f64 = zeroed
+mut scratch_values: [4200000]f64 = zeroed
+mut lambda_values: [1000]f64 = zeroed
+mut indices: [8000]usize = zeroed
+mut eigenvalues: [1000]complex.number(f64) = zeroed
+
+epsilon: f64 = 1.0 / 9007199254740992.0
+
+--  timing.ldn's linear congruential sequence: draws uniform in [-1, 1).
+draw: (inout state: u64) -> (value: f64) =
+    state = state *% 6364136223846793005 +% 1442695040888963407
+    value = f64(state >> 11) / 4503599627370496.0 - 1.0
+end draw
+
+--  A general matrix, or a symmetric one, as timing.ldn draws them.
+generate: (a: dense.matrix(f64), symmetric: bool) -> none =
+    mut state: u64 = 1988
+    for j in 0..<size do
+        for i in 0..<size do
+            if not symmetric or i >= j then
+                dense.set_element(a, i, j, draw(state))
+            end if
+        end for
+    end for
+    if symmetric then
+        for j in 0..<size do
+            for i in 0..<j do
+                dense.set_element(a, i, j, dense.element(a, j, i))
+            end for
+        end for
+    end if
+end generate
+
+trace: (a: dense.matrix(f64)) -> (total: f64) =
+    total = dense.sum(dense.diagonal(a))
+end trace
+
+--  ‖A·Z - Z·Λ‖₁ / (n·ε·‖A‖₁), Λ the real diagonal in `lambda_values`.
+symmetric_residual: (a: dense.matrix(f64), z: dense.matrix(f64)) -> (ratio: f64) =
+    p := dense.columns_over(product_values[0..<elements], size, size)
+    room := dense.product_scratch(size, size, size)
+    dense.multiply(p, 1.0, a, z, 0.0, scratch_values[0..<room])
+    for j in 0..<size do
+        dense.add_scaled(dense.column(p, j), -lambda_values[j], dense.column(z, j))
+    end for
+    ratio = dense.matrix_norm_one(p) / (f64(size) * epsilon * dense.matrix_norm_one(a))
+end symmetric_residual
+
+--  The same for a general A, its real eigenvectors packed as LAPACK
+--  packs them: a complex pair λ = a ± bi is the two columns v, w with
+--  A·v = a·v - b·w and A·w = b·v + a·w.
+general_residual: (a: dense.matrix(f64), z: dense.matrix(f64)) -> (ratio: f64) =
+    p := dense.columns_over(product_values[0..<elements], size, size)
+    room := dense.product_scratch(size, size, size)
+    dense.multiply(p, 1.0, a, z, 0.0, scratch_values[0..<room])
+    mut j: usize = 0
+    while j < size do
+        lambda := eigenvalues[j]
+        if lambda.imaginary == 0.0 then
+            dense.add_scaled(dense.column(p, j), -lambda.real, dense.column(z, j))
+            j += 1
+        else
+            re := lambda.real
+            im := lambda.imaginary
+            v := dense.column(z, j)
+            w := dense.column(z, j + 1)
+            pv := dense.column(p, j)
+            pw := dense.column(p, j + 1)
+            dense.add_scaled(pv, -re, v)
+            dense.add_scaled(pv, im, w)
+            dense.add_scaled(pw, -im, v)
+            dense.add_scaled(pw, -re, w)
+            j += 2
+        end if
+    end while
+    ratio = dense.matrix_norm_one(p) / (f64(size) * epsilon * dense.matrix_norm_one(a))
+end general_residual
+
+report: (host: blocking.host, name: []u8, nanoseconds: u64, ratio: f64)
+        -> none ! io.io_failed =
+    mut line_space: [128]u8 = zeroed
+    mut line := text.over(line_space[0..<128])
+    --  Six decimals, as eigen_timing.c prints them.
+    micro: u64 = u64(math.round(ratio * 1000000.0))
+    whole: u64 = micro / 1000000
+    part: u64 = micro % 1000000
+    mut digits: [6]u8 = zeroed
+    mut rest := part
+    for k in 0..<usize(6) do
+        digits[5 - k] = u8(rest % 10) + u8('0')
+        rest = rest / 10
+    end for
+    fraction: []u8 = digits[0..<6]
+    text.format(line, "{} nanoseconds {} residual {}.{}\n",
+                [any(addr name), any(addr nanoseconds), any(addr whole),
+                 any(addr fraction)]) else begin
+                     fail io.io_failed
+                 end
+    try io.write(host, io.out(host), text.used(line))
+end report
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    a := dense.columns_over(original_values[0..<elements], size, size)
+    f := dense.columns_over(factor_values[0..<elements], size, size)
+    z := dense.columns_over(vector_values[0..<elements], size, size)
+    lambda := dense.vector_over(lambda_values[0..<size])
+
+    --  The symmetric eigenvalues alone, syev 'N'.
+    generate(a, true)
+    dense.copy_matrix(f, a)
+    mut room := dense.symmetric_eigenvalues_scratch(size)
+    if room > scratch_room then
+        return
+    end if
+    mut start := time.now(host)
+    dense.symmetric_eigenvalues(f, dense.lower, lambda, scratch_values[0..<room]) else begin
+        code = 2
+        return
+    end
+    mut taken: u64 = u64(time.elapsed(start, time.now(host)))
+    report(host, "symmetric-values", taken,
+           math.abs(dense.sum(lambda) - trace(a))
+           / (f64(size) * epsilon * dense.matrix_norm_one(a))) else begin
+               return
+           end
+
+    --  With the eigenvectors, syevd 'V'.
+    dense.copy_matrix(z, a)
+    room = dense.symmetric_eigen_scratch(size)
+    if room > scratch_room or dense.symmetric_eigen_indices(size) > 8000 then
+        return
+    end if
+    start = time.now(host)
+    dense.symmetric_eigen(z, dense.lower, lambda, scratch_values[0..<room],
+                          indices[0..<dense.symmetric_eigen_indices(size)]) else begin
+                              code = 3
+                              return
+                          end
+    taken = u64(time.elapsed(start, time.now(host)))
+    report(host, "symmetric-vectors", taken, symmetric_residual(a, z)) else begin
+        return
+    end
+
+    --  The singular values alone, gesvd 'N' 'N'.
+    generate(a, false)
+    dense.copy_matrix(f, a)
+    room = dense.singular_values_scratch(size, size)
+    if room > scratch_room then
+        return
+    end if
+    start = time.now(host)
+    dense.singular_values(f, lambda, scratch_values[0..<room]) else begin
+        code = 4
+        return
+    end
+    taken = u64(time.elapsed(start, time.now(host)))
+    frobenius := dense.matrix_norm_frobenius(a)
+    report(host, "singular-values", taken,
+           math.abs(dense.dot(lambda, lambda) - frobenius * frobenius)
+           / (f64(size) * epsilon * frobenius * frobenius)) else begin
+               return
+           end
+
+    --  With the vectors, gesvd 'S' 'S': U in z, Vᵀ in the product's place.
+    dense.copy_matrix(f, a)
+    vt := dense.columns_over(product_values[0..<elements], size, size)
+    room = dense.singular_value_decomposition_scratch(size, size)
+    if room > scratch_room then
+        return
+    end if
+    start = time.now(host)
+    dense.singular_value_decomposition(f, lambda, z, vt, scratch_values[0..<room]) else begin
+        code = 5
+        return
+    end
+    taken = u64(time.elapsed(start, time.now(host)))
+    --  A - U·Σ·Vᵀ: Σ scales U's columns in place, then one product.
+    for j in 0..<size do
+        dense.scale(dense.column(z, j), lambda_values[j])
+    end for
+    dense.copy_matrix(f, a)
+    dense.multiply(f, -1.0, z, vt, 1.0,
+                   scratch_values[0..<dense.product_scratch(size, size, size)])
+    report(host, "singular-vectors", taken,
+           dense.matrix_norm_one(f) / (f64(size) * epsilon * dense.matrix_norm_one(a))) else begin
+               return
+           end
+
+    --  The general eigenvalues alone, geev 'N' 'N'.
+    dense.copy_matrix(f, a)
+    room = dense.eigenvalues_scratch(size)
+    if room > scratch_room then
+        return
+    end if
+    start = time.now(host)
+    dense.eigenvalues(f, eigenvalues[0..<size], scratch_values[0..<room]) else begin
+        code = 6
+        return
+    end
+    taken = u64(time.elapsed(start, time.now(host)))
+    mut total: f64 = 0.0
+    for j in 0..<size do
+        total = total + eigenvalues[j].real
+    end for
+    report(host, "general-values", taken,
+           math.abs(total - trace(a))
+           / (f64(size) * epsilon * dense.matrix_norm_one(a))) else begin
+               return
+           end
+
+    --  With the right eigenvectors, geev 'N' 'V'.
+    dense.copy_matrix(f, a)
+    room = dense.eigen_scratch(size)
+    if room > scratch_room then
+        return
+    end if
+    start = time.now(host)
+    dense.eigen(f, eigenvalues[0..<size], z, dense.right, scratch_values[0..<room]) else begin
+        code = 7
+        return
+    end
+    taken = u64(time.elapsed(start, time.now(host)))
+    report(host, "general-vectors", taken, general_residual(a, z)) else begin
+        return
+    end
+    code = 0
+end main

@@ -3543,8 +3543,8 @@ blocked routines factor a panel and update the rest of the matrix with
 `dense.multiply`, as LAPACK does with the BLAS: LU in blocks of 64
 columns with a recursive panel, Cholesky and LDLᵀ in blocks of 48, the
 QR forms in blocks of 32 with the compact WY representation. At n=1000
-each takes eight to ten times the time LAPACK over OpenBLAS takes on one
-core, about the product's own ratio, since most of the time is in it;
+each takes eight to eleven times the time LAPACK over OpenBLAS takes on
+one core, about the product's own ratio, since most of the time is in it;
 [the timing](../compiler/tests/lapack/README.md) says how it is measured.
 
 A triangle is the view's own, as in the products: the upper triangle of
@@ -3558,8 +3558,7 @@ block of the pivoted `R` whose estimated condition number is under
 `1 / threshold`, returns it, and gives the solution of least norm.
 Banded and packed forms beyond tridiagonal, constrained and generalized
 least squares, equilibration, iterative refinement, updating a
-factorization and complex matrices are not here, nor the singular value
-decomposition.
+factorization and complex matrices are not here.
 
 The `dense-lapack-*` fixtures translate LAPACK's own test programs for
 these routines, `TESTING/LIN`'s `dchkge`, `dchkpo`, `dchksy`, `dchkqr`,
@@ -3569,6 +3568,108 @@ both widths, on every hosted target and on the Cortex-M7 and Xtensa
 emulators; Cortex-M0 and the RV32 lanes record them as image limits.
 
 [Executable example](../compiler/tests/fixtures/runtime/dense-linear-systems/main.ldn)
+
+### Eigenvalues, singular values and functions of a matrix
+
+| Call | What it does |
+|---|---|
+| `dense.reduce_tridiagonal`, `dense.tridiagonal_reduction_scratch`, `dense.form_tridiagonal_q`, `dense.tridiagonal_q_scratch`, `dense.multiply_tridiagonal_q`, `dense.multiply_tridiagonal_q_transposed`, `dense.multiply_tridiagonal_q_scratch` | `A = Q·T·Qᵀ`, a symmetric matrix to tridiagonal form from either triangle, `sytrd`; `Q` formed, `orgtr`; `Q` or `Qᵀ` applied to a matrix, `ormtr`. |
+| `dense.tridiagonal_eigenvalues`, `dense.tridiagonal_eigen`, `dense.tridiagonal_eigen_split`, `dense.tridiagonal_eigen_split_scratch`, `dense.tridiagonal_eigen_split_indices` | The eigenvalues of a `dense.symmetric_tridiagonal` by the root-free QL and QR iteration, `sterf`; with eigenvectors by the implicit one, its rotations accumulated into the caller's vectors, `steqr`; and by divide and conquer, `stedc`. |
+| `dense.symmetric_eigenvalues`, `dense.symmetric_eigenvalues_scratch` | A symmetric matrix's eigenvalues, ascending, `syev`. |
+| `dense.symmetric_eigen`, `dense.symmetric_eigen_scratch`, `dense.symmetric_eigen_indices` | Its eigenvalues and eigenvectors, the vectors overwriting the matrix: by divide and conquer, `syevd`, when the scratch and the indices hold it, and otherwise by the QL iteration, `syev`. |
+| `dense.reduce_bidiagonal`, `dense.bidiagonal_reduction_scratch`, `dense.form_bidiagonal_q`, `dense.form_bidiagonal_p`, `dense.bidiagonal_vectors_scratch` | `A = Q·B·Pᵀ`, a matrix to bidiagonal form, `gebrd`, and `Q` or `Pᵀ` formed, `orgbr`. |
+| `dense.bidiagonal_svd`, `dense.bidiagonal_svd_scratch` | The singular values and vectors of an upper or lower bidiagonal matrix by Demmel and Kahan's QR iteration, `bdsqr`. |
+| `dense.singular_values`, `dense.singular_values_scratch`, `dense.singular_value_decomposition`, `dense.singular_value_decomposition_scratch` | A matrix's singular values, descending and nonnegative, and `A = U·Σ·Vᵀ`, `gesvd`. |
+| `dense.pseudo_inverse`, `dense.pseudo_inverse_with_cutoff`, `dense.pseudo_inverse_scratch`, `dense.rank`, `dense.rank_with_cutoff`, `dense.rank_scratch` | Moore and Penrose's pseudo-inverse and the rank, from the singular values above a cut-off. |
+| `dense.balance`, `dense.undo_balance` | A general matrix permuted and then scaled by powers of 2, `gebal`, and the balancing undone on eigenvectors, `gebak`. |
+| `dense.reduce_hessenberg`, `dense.hessenberg_scratch`, `dense.form_hessenberg_q`, `dense.multiply_hessenberg_q`, `dense.multiply_hessenberg_q_transposed` | `A = Q·H·Qᵀ`, a general matrix to Hessenberg form, `gehrd`; `Q` formed, `orghr`; `Q` or `Qᵀ` applied to a matrix, `ormhr`. |
+| `dense.schur`, `dense.schur_scratch`, `dense.schur_eigenvalues`, `dense.hessenberg_eigenvalues` | The real Schur form `T` of a Hessenberg matrix, with the Schur vectors updated, `hseqr`; the eigenvalues read from `T`'s blocks; and the eigenvalues alone. |
+| `dense.schur_decomposition`, `dense.schur_decomposition_scratch` | `A = Z·T·Zᵀ` of a general matrix, `gees` without sorting. |
+| `dense.schur_eigenvectors`, `dense.schur_eigenvectors_scratch`, `dense.eigenvectors_from_schur` | The eigenvectors of `T`, or those of `A`, transformed back by `Z`: `trevc3`. |
+| `dense.eigenvalues`, `dense.eigenvalues_scratch`, `dense.eigen`, `dense.eigen_scratch`, `dense.eigen_both` | A general matrix's eigenvalues, with the eigenvectors of one side, or of both: `geev`. |
+| `dense.exponential`, `dense.exponential_scratch` | `e^A` by Higham's scaling and squaring, as MATLAB's `expm` and SciPy's. |
+| `dense.square_root`, `dense.square_root_scratch` | The principal square root by Higham's real Schur method, as `sqrtm`. |
+| `dense.not_converged`, `dense.no_square_root` | The two failures. |
+
+Every routine overwrites the matrix it is given, except `rank` and the
+pseudo-inverse, which do not write `a`. Each takes `scratch` from the
+caller, and the function beside it gives the length it is fastest with.
+A shorter scratch works in narrower blocks or falls back to the slower
+method, as `symmetric_eigen` does to the QL iteration, down to the
+minimum each routine documents. An iteration that passes its bound fails
+with `dense.not_converged`: 30 steps for each eigenvalue in the QL and QR
+iterations, `6·n²` inner steps in the bidiagonal QR, 30 for each row and
+at least 300 in the Hessenberg QR, and 80 in the secular equation of
+divide and conquer.
+
+```landin
+    --  The symmetric [2 1 0; 1 2 1; 0 1 2] has the eigenvalues 2 - √2, 2
+    --  and 2 + √2, in ascending order; its eigenvectors overwrite it.
+    s := dense.rows_over(s_values[0..<9], 3, 3)
+    lambda := dense.vector_over(lambda_values[0..<3])
+    dense.symmetric_eigen(s, dense.lower, lambda,
+                          scratch[0..<dense.symmetric_eigen_scratch(3)],
+                          indices[0..<dense.symmetric_eigen_indices(3)]) else begin
+                              return
+                          end
+```
+
+`singular_value_decomposition` gives the thin or the full form by the
+shapes of its views: for an `m` by `n` matrix and `k` the lesser of the
+two, `left` is `m` by `m` or `m` by `k` and `right_transposed` is `n` by
+`n` or `k` by `n`, and either is a view of no rows when it is not
+wanted. `rank` and `pseudo_inverse` count a singular value at or below
+`max(m, n)·σ₁·ε` as zero, `ε` the machine epsilon, 2⁻⁵² at `f64`, which
+is NumPy's and MATLAB's cut-off; the `_with_cutoff` forms take the
+cut-off instead. `balance` writes its permutation and its scales into
+caller storage and returns `low` and `high`, the block `low..<high` that
+the scaling worked on, and `undo_balance` takes `which`, `dense.right` or
+`dense.left`, for the side its eigenvectors are of.
+
+An eigenvalue of a general matrix is a `complex.number(item)` of
+`core/complex`, and of a conjugate pair the one with the positive
+imaginary part comes first. The eigenvectors are real columns, as LAPACK
+packs them: a complex pair's vector is two consecutive columns, its real
+and its imaginary part. Each vector has a 2-norm of one and its largest
+element real. `eigen` gives the vectors of one side, `which`, and
+`eigen_both` those of both. The 2 by 2 blocks of a Schur form are
+standard: their diagonal elements are equal and their off-diagonal ones
+of opposite sign. `schur` works on blocks of 75 rows and more by the
+multishift QR with aggressive early deflation, and on smaller ones by
+Francis's double shift.
+
+`exponential` uses Padé approximants of degree 3 to 13, to 7 at `f32`,
+and takes `pivots`, `n` long, beside its scratch. Its backward error is
+within the unit roundoff of `‖A‖₁`, an infinite or NaN element gives NaN
+throughout, and it never fails. `square_root` gives the root whose
+eigenvalues have positive real parts, and fails with
+`dense.no_square_root` for a matrix with a negative real eigenvalue or
+with a nilpotent coupling such as `[0 1; 0 0]`; the zero matrix is its
+own root.
+
+The routines are blocked as LAPACK's are, the reductions in panels of 32
+through `dense.multiply`. At n=1000 on one core the drivers take four to
+eleven times the time LAPACK over OpenBLAS takes: 7.8 times for a
+symmetric matrix's eigenvectors by divide and conquer, 8.0 for a general
+one's, 3.8 for the singular vectors and 11.3 for the singular values
+alone. Most of the difference is in the reductions' matrix-vector
+products; [the timing](../compiler/tests/lapack/README.md) says how it
+is measured.
+Generalized problems over a pair of matrices and the generalized
+singular value decomposition, banded and sparse eigensolvers, selecting
+eigenvalues by range, reordering a Schur form, the CS decomposition,
+other functions of a matrix and complex matrices are not here.
+
+The `dense-lapack-*` fixtures translate LAPACK's own test programs for
+these routines, `TESTING/EIG`'s `dchkst`, `ddrvst`, `dchkbd`, `ddrvbd`,
+`dchkhs`, `ddrvev`, `ddrves`, `dchkbl` and `dchkbk`, over its matrix
+generators. They hold every test ratio under 20 at both widths, except
+the symmetric eigenvalue comparisons at the larger orders the fixtures
+add, which they hold under 50 as LAPACK's `sep.in` allows, on every
+hosted target and on the Cortex-M7 and Xtensa emulators; Cortex-M0 and
+the RV32 lanes record them as image limits.
+
+[Executable example](../compiler/tests/fixtures/runtime/dense-eigenvalues/main.ldn)
 
 ## core/geometry
 

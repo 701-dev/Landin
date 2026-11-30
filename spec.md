@@ -30208,6 +30208,16 @@ every corpus image with a constant.
 
 **Pinned by** `cortex ABI/linked firmware evidence`.
 
+### D3646 — An Xtensa image keeps each literal pool beside its code
+
+**The tour said** nothing; the link script refine derives for an Xtensa image placed `*(.literal .literal.*)` before `*(.text .text.*)`, every literal ahead of all code.
+
+**Chosen:** the derived script places `*(.literal .text .literal.* .text.*)` as one input description, as ESP-IDF's scripts do, so each object's literal pool lies in input order just before the code whose `l32r` loads from it, which reaches back at most 256 KiB. Before, an image whose code passed 256 KiB failed to link with `l32r: literal target out of range` from libgcc's objects: R22.16 split its QR fixtures by width to stay under it, and R22.17's general eigenvalue fixtures at `f64` passed it at every profile. A board image is one object whose pool already came before its code, so its bytes and every board record are unchanged.
+
+**The alternatives:** splitting every large fixture further, which the general eigenvalue programs' shared code does not allow; and `-mtext-section-literals`, which would change every object refine assembles rather than the one script it derives.
+
+**Pinned by** `runtime/dense-lapack-general-eigen-f64` and `-f32` and `runtime/dense-lapack-schur-f64` and `-f32` on the esp32 and esp32s3 lanes.
+
 ### D1383 — `refine` keeps the compiler's commands and ships four of its tools beside it
 
 **The tour said** nothing; [what refine does today] listed thirteen commands of one executable.
@@ -47981,6 +47991,8 @@ forgets a join, or a second library value is as unsafe to forget.
 
 ### D3305 — A Cortex-M routine's banked float parameters move into their registers as one parallel copy
 
+**Amended by D3645.** A float parameter that arrives on the stack and is held in a register is loaded after the parallel copy, not inside the parameter loop; the parallel copy stands.
+
 **The tour said** nothing; D616 stores a banked float parameter's register to its slot at entry, before any call could clobber it, and the register allocator may hold a float slot in a register.
 
 **Chosen:** where a float parameter's slot is held in a register, its move from the argument register is one of a parallel copy, made after every parameter's store has read its incoming register: a move whose target another pending move still reads waits, and a cycle passes one value through the stack with `vpush` and `vpop`, which nothing between them addresses. The moves were made one at a time in parameter order, so a slot held in a later parameter's incoming register overwrote it first: at `size` and `speed` on the hard-float Cortex-M lanes, `special.beta_lower_inverse` began its iteration with its upper bracket equal to its guess. The other backends need nothing: a parameter on arm64 and RISC-V may hold only its own argument register, Xtensa resolves its entry as a parallel copy, and Cortex-M's core-register parameters go through their homes.
@@ -47988,6 +48000,16 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** forbidding the allocator to hold a slot in another parameter's argument register, as arm64 does, which gives up registers in every routine with many float parameters for a fault of the entry alone.
 
 **Pinned by** `runtime/float-parameters-in-registers`, whose routines hold f64, f32 and mixed parameters across a loop, one set rotated into a cycle, on the Cortex-M7 lane at `size` and `speed`, and `runtime/special-beta`.
+
+### D3645 — A Cortex-M float parameter from the stack held in a register is loaded after the parallel copy
+
+**The tour said** nothing; D3305 made the banked float parameters' moves into their registers one parallel copy, made after every parameter's store has read its incoming register.
+
+**Chosen:** a float parameter past the float argument registers, which arrives on the stack, and whose slot the allocator holds in a register, is loaded into that register after the parallel copy, reading only the stack. It was loaded inside the parameter loop, and when its register was a banked parameter's incoming one, `d7` first among the registers the allocator offers, that parameter was overwritten before its move read it: R22.17's 2 by 2 eigenvector block solve, thirteen parameters with three `f64` on the stack, lost one to its smallest pivot on the Cortex-M7 at `size` and `speed`, and `dense-lapack-schur-f64` and `dense-lapack-general-eigen-f64` failed there and nowhere else. No board image changes: `environments/boards/build.py` finds every record matching.
+
+**The alternatives:** keeping a stack parameter's slot out of the argument registers, which gives up registers in every routine with many float parameters for a fault of the entry alone, as D3305 declined for the banked ones.
+
+**Pinned by** `runtime/float-parameters-from-the-stack`, nine `f64` parameters the ninth used most, which returned 1 on the Cortex-M7 lane at `size/auto` before and 42 after, and `runtime/float-parameters-in-registers`.
 
 ### D3575 — Below a = 1 the incomplete gamma and beta inverses refine the root in log x, carried in pairs
 
@@ -48785,6 +48807,96 @@ forgets a join, or a second library value is as unsafe to forget.
 **Chosen:** `scripts/lapack_timing.py` builds `compiler/tests/lapack/timing.ldn` at `--optimize speed` and `timing.c` against the pinned nixpkgs's OpenBLAS, whose LAPACK takes 64-bit integers, factors the same 1000 by 1000 `f64` matrices with each, checks each by a solve's scaled residual under 20, and reports the medians of interleaved runs on one pinned core. The sweeps that chose the blocks, on an AMD EPYC 7302 core at a load near 10, measured LU at 8.4 times LAPACK's `dgetrf`, Cholesky at 9.3 to 9.6, LDLᵀ at 8.6 to 8.7, QR at 8.8, pivoted QR at 9.7 and least squares at 8.2, and the rank-deficient solve at 9.3 times `gelsy`: each about `dense.multiply`'s own 8.2 (D2703), since most of each factorization's time is in the product's kernel. The script's run on the integrated tree, on a host loaded near 40, gave 6.0 to 13.4.
 
 **The alternatives:** timing the factorization with its solve, which at n=1000 the solve hardly changes; and a checksum of the factors, which differs between correct factorizations.
+
+**Pinned by** compiler/tests/lapack/README.md, which records the measurement and how to repeat it.
+
+### D3636 — Eigenvalues and singular values are `core/dense`'s, beside its factorizations, written from the mathematics
+
+**The tour said** nothing about eigenvalues; the roadmap asks for the symmetric eigenproblem by tridiagonal reduction and implicit QL or divide and conquer, the singular value decomposition by bidiagonal reduction, the general eigenproblem by balancing, Hessenberg reduction and the shifted QR algorithm with its eigenvalues as `core/complex`'s numbers, eigenvectors on request, and on them the exponential, the square root, the pseudo-inverse and the rank.
+
+**Chosen:** they are routines of `core/dense`, generic over `math.floating`, written once and named for what they compute with LAPACK's name in each doc comment, as D3455 names the factorizations: `reduce_tridiagonal`, `form_tridiagonal_q`, `multiply_tridiagonal_q`, `multiply_tridiagonal_q_transposed`, `tridiagonal_eigenvalues`, `tridiagonal_eigen`, `tridiagonal_eigen_split`, `symmetric_eigenvalues` and `symmetric_eigen`; `reduce_bidiagonal`, `form_bidiagonal_q`, `form_bidiagonal_p`, `bidiagonal_svd`, `singular_values`, `singular_value_decomposition`, `pseudo_inverse`, `rank` and their `_with_cutoff` forms; `balance`, `undo_balance`, `reduce_hessenberg`, `form_hessenberg_q`, `multiply_hessenberg_q`, `multiply_hessenberg_q_transposed`, `schur`, `schur_eigenvalues`, `hessenberg_eigenvalues`, `schur_decomposition`, `schur_eigenvectors`, `eigenvectors_from_schur`, `eigenvalues`, `eigen` and `eigen_both`; `exponential` and `square_root`. Each overwrites the matrix it is given, `into`, takes the caller's `scratch` with a `_scratch` function giving its fastest length (D3457), and stops the program for a mistaken call (D2698). Eigenvalues come in ascending order from the symmetric routines and singular values in descending order, nonnegative. A general matrix's eigenvalues are `complex.number(item)`, so `core/dense` imports `core/complex`, which costs `runtime/dense-blas-level-1`'s Cortex-M0 image nothing; a complex pair comes positive imaginary part first, and its eigenvectors are two real columns, the real and the imaginary parts, as `geev` packs them, since complex matrices are left out (Q-67). Nothing is ported: each routine is written from the published method its comment names, Golub and Van Loan, Pal, Walker and Kahan's root-free QL, Cuppen's divide and conquer with Gu and Eisenstat's eigenvectors, Demmel and Kahan's bidiagonal QR, Parlett and Reinsch's balancing, Francis's double shift with Ahues and Tisseur's deflation, Braman, Byers and Mathias's aggressive early deflation, Higham's exponential and square root, so `LICENSE` gains nothing for the library.
+
+**The alternatives:** a module of its own, `core/eigen`, which would repeat `core/dense`'s views and import it whole; eigenvalues as two vectors, `WR` and `WI`, which the roadmap's text rules out; and complex eigenvector storage, which waits for complex matrices.
+
+**Pinned by** `runtime/dense-eigenvalues` and the `dense-lapack-*` fixtures of R22.17.
+
+### D3637 — An iteration that does not converge fails `dense.not_converged`, leaving what LAPACK leaves
+
+**The tour said** at [0940] that a foreseeable condition is a declared failure; LAPACK's eigensolvers report through `INFO > 0` how many eigenvalues an iteration did not find.
+
+**Chosen:** `dense.not_converged` is `core/dense`'s atom for every iteration with a bound on its steps: the tridiagonal QL and QR iterations, 30 steps an eigenvalue as `steqr`'s; the divide and conquer's leaves and its secular equation's roots, 80 steps a root; the bidiagonal QR, `6·n²` inner steps as `bdsqr`'s; and the Hessenberg QR, 30 steps a row of its block and at least 300, as `lahqr`'s. The tridiagonal iterations leave the eigenvalues found and the diagonal of the part not reduced, an off-diagonal element nonzero for each eigenvalue not found; the bidiagonal QR leaves a bidiagonal matrix of the same singular values; the general drivers write the eigenvalues found and NaN for the rows not converged, since a failure carries no index (D3456). Divide and conquer leaves nothing meaningful, as `stedc`. The atom and `dense.no_square_root` have words in `core/failure` and `hosted/system`.
+
+**The alternatives:** the count of eigenvalues not found as a result every caller reads, which LAPACK's `INFO` is and a failure cannot carry; and stopping the program, which makes a matrix a program meets a defect of the program.
+
+**Pinned by** the `dense-lapack-*` fixtures of R22.17, which check each call succeeds where LAPACK's `INFO` is 0.
+
+### D3638 — The symmetric problem reduces either triangle as the lower one's, and divides and conquers when the scratch holds it
+
+**The tour said** nothing; `sytrd` reduces the upper triangle from its last column, its reflectors in the QL order `ormql` and `orgql` read.
+
+**Chosen:** `reduce_tridiagonal` reduces the upper triangle as the lower triangle of the transposed view, so `Q = H₀·…·Hₙ₋₂` for both and `form_tridiagonal_q` and `multiply_tridiagonal_q` are the QR machinery's; blocked in panels of 32 as `latrd`, its trailing rank-2k update through the blocked private product Cholesky's update uses, where `dense.add_symmetric_products` is a loop over the second level (register). `tridiagonal_eigen` accumulates its rotations into the caller's `vectors`, each applied to two columns as it is made, so it needs no scratch; `tridiagonal_eigen_split` sets `vectors` to the tridiagonal matrix's own eigenvectors, as `stedc`'s `'I'`, with indices in a caller's `[]mut usize` of `6·n`, leaves of 25, and its own secular-equation iteration, each step the zero of a two-pole model fitted to the function's value and both halves' derivatives, Newton's step and bisection behind it. `symmetric_eigen` is one driver for `syev`'s vectors and `syevd`'s: it divides and conquers when `scratch` holds `2·(n - 1) + 3·n² + 4·n` and `indices` `6·n`, three times as fast at n=1000, and otherwise forms `Q` and runs the QL iteration in `2·(n - 1)`. Scaling into the safe range is by powers of 2, exact. `dense.multiply_symmetric_vector` runs two columns at a time, the same sums in the same order.
+
+**The alternatives:** LAPACK's upper order, which needs `orgql` and `ormql`; `laed4`'s case analysis of the secular equation, which the two-pole step replaces with one iteration; and two vector drivers, which a caller would choose between by the scratch it has.
+
+**Pinned by** `runtime/dense-lapack-symmetric-f64`, `-f32` and `runtime/dense-lapack-symmetric-drivers-f64`, `-f32`.
+
+### D3639 — The singular value decomposition is thin or full by its views, and its cut-off is NumPy's
+
+**The tour said** nothing; `gesvd` takes `JOBU` and `JOBVT`, and `gelss` a reciprocal condition number for the rank.
+
+**Chosen:** `reduce_bidiagonal` reduces a matrix of more columns than rows as the upper reduction of its transposed view, its two scale vectors exchanged, which is LAPACK's lower storage; blocked in panels of 32 as `labrd`, the trailing update through `dense.multiply`. `form_bidiagonal_q` and `form_bidiagonal_p` take the reduced matrix's other dimension, as `orgbr` takes `K`. `bidiagonal_svd` takes the bidiagonal's `part`, records each sweep's rotations in `4·(n - 1)` of scratch and applies them after it, as `lasr`, or each as it is made with less, with its own `lartg`; values alone run the same QR, not `dqds`. `singular_value_decomposition`'s `left` is `m` by `m` or by `min(m, n)` and `right_transposed` `n` by `n` or by `min(m, n)` by `n`, either of no rows when it is not wanted, so the views say what `JOBU` and `JOBVT` say; a QR factorization comes first for values alone when `m ≥ 1.6·n`, `gesvd`'s crossover, and `JOBU = 'O'` is not offered. `pseudo_inverse` and `rank` count a singular value as zero at or below `max(m, n)·σ₁·ε`, ε the machine epsilon `2⁻⁵²` or `2⁻²³`, as NumPy's `pinv` and `matrix_rank` and MATLAB's do, and `pseudo_inverse_with_cutoff` and `rank_with_cutoff` take the cut-off. Neither writes `a`.
+
+**The alternatives:** `JOBU` and `JOBVT` as atoms, which views already express; `dqds` for values alone, which at n=1000 would save 0.2 of the 1.7 seconds; and LAPACK's `2⁻⁵³`, half the cut-off every other library's users expect.
+
+**Pinned by** `runtime/dense-lapack-bidiagonal-f64`, `-f32`, `-bidiagonal-panels-f64`, `-f32`, `runtime/dense-lapack-singular-f64`, `-f32` and `runtime/dense-pseudo-inverse-f64`, `-f32`.
+
+### D3640 — The general problem balances, reduces and iterates as `geev`, the Schur form apart from its eigenvalues
+
+**The tour said** nothing; LAPACK's `gebal` packs its permutation and scales into one array, `hseqr` writes the eigenvalues as it deflates, and `geev` takes `JOBVL` and `JOBVR`.
+
+**Chosen:** `balance` returns the half-open block `low..<high` and writes its permutation to a `[]mut usize` and its scales to a vector; its search restarts after each exchange, as LAPACK before 3.12, whose `dbal.in` results 3.12's own `dgebal` misses, and it scales by 2-norms with the 0.95 test of James, Langou and Lowery. `reduce_hessenberg` is blocked in panels of 32 as `lahr2`, with no crossover. `schur` writes the quasi-triangular `T`, zeros below its subdiagonal and each 2 by 2 block standardized as `lanv2`'s, equal diagonal and off-diagonal elements of opposite sign, and updates the Schur vectors, with no eigenvalues; `schur_eigenvalues` reads them from `T`'s blocks, so `schur_decomposition`, `A = Z·T·Zᵀ` for the square root, needs only real scratch. Blocks of 75 rows and more take the small-bulge multishift QR with aggressive early deflation at `iparmq`'s defaults, its bulges three rows apart, the window's Schur form by the double shift always and its undeflated blocks unsorted; smaller ones the double shift. The drivers are three, `eigenvalues`, `eigen` of one side, `dense.right` or `dense.left`, and `eigen_both`, each vector normalized to unit 2-norm with its largest element real, as `geev`'s.
+
+**The alternatives:** an optional left view, which Landin has no form for; `gebal`'s packed record, which a driver keeps in its scratch; and vigilant deflation inside the sweep and `laqr3`'s sorting, which need a Schur form reordered, left out.
+
+**Pinned by** `runtime/dense-lapack-schur-f64`, `-f32`, `-general-eigen-f64`, `-f32`, `-schur-driver-f64`, `-f32` and `runtime/dense-lapack-balance`.
+
+### D3641 — The exponential is Higham's scaling and squaring with Padé approximants to degree 13
+
+**The tour said** nothing; the roadmap asks for the exponential by scaling and squaring.
+
+**Chosen:** `exponential(into, scratch, pivots)` takes the least degree of 3, 5, 7, 9 and 13 whose bound θₘ from Higham's 2005 paper the 1-norm meets, or divides by `2ˢ` until the norm meets θ₁₃ and squares the approximant `s` times, as MATLAB's `expm` before 2015 and SciPy's; at `f32` the degrees stop at 7, as the paper's single-precision table. The approximant's even and odd parts come from `A²`, `A⁴`, `A⁶` and `A⁸` through `dense.multiply`, the solve from `factor_lu` and `solve_lu`, so it needs five matrices of scratch and `n` pivots, and a matrix with an infinite or NaN element gives NaN throughout. Its backward error is under the unit roundoff of `‖A‖₁`.
+
+**The alternatives:** Al-Mohy and Higham's 2009 choice of `s` by norms of powers, which avoids overscaling a matrix far from normal at the cost of norm estimates; balancing first; and a Taylor series, whose degree for the same accuracy is higher.
+
+**Pinned by** `runtime/dense-exponential`, against closed forms within 2.8 of the 20 its ratio allows.
+
+### D3642 — The square root is Higham's real Schur method, and fails where no real principal root exists
+
+**The tour said** nothing; the roadmap asks for the square root.
+
+**Chosen:** `square_root(into, scratch)` finds `A = Z·T·Zᵀ` by `schur_decomposition`, the principal root of each diagonal block of `T`, `√t` or `α·I + (T - θ·I)/(2α)` for a complex pair `θ ± iμ`, and each block above from the Sylvester equation `Rᵢᵢ·X + X·Rⱼⱼ = Tᵢⱼ - Σ Rᵢₖ·Rₖⱼ`, solved by complete pivoting on its Kronecker form of order at most 4, then `X = Z·R·Zᵀ`: Higham's 1987 algorithm, as MATLAB's and SciPy's `sqrtm`. It fails `dense.no_square_root` for a negative real eigenvalue, and for a singular Sylvester equation with a right-hand side that is not zero, as two zero eigenvalues coupled, `[0 1; 0 0]`; a zero right-hand side gives `X = 0`, so the zero matrix is its own root. It is not blocked.
+
+**The alternatives:** Denman and Beavers's iteration, which needs inverses and fails to converge on matrices the Schur method handles; a complex Schur form, left out with complex matrices; and Deadman, Higham and Ralha's blocked form, which a measured need would bring.
+
+**Pinned by** `runtime/dense-square-root`.
+
+### D3643 — The eigenvalue and singular value routines are tested by LAPACK's `TESTING/EIG`, under 20 but for value comparisons at larger orders
+
+**The tour said** nothing; the roadmap asks for LAPACK's residual and orthogonality tests for its symmetric, general and SVD paths under its threshold on every target. `sep.in` and `svd.in` give 50, `nep.in` and `ded.in` 20.
+
+**Chosen:** `dchkst` and `ddrvst` for the symmetric paths, `dchkbd` and `ddrvbd`'s `DGESVD` runs for the SVD, `dchkhs`, `ddrvev`, `ddrves` unsorted, `dchkbl` and `dchkbk` for the general path are translated into `dense-lapack-*` runtime fixtures as D3465's are, with their input files' dimensions and seeds, the seed running on from one program to the next as `dchkee`'s, and hosted cases past every block, orders 37, 70 and 80. `compiler/tests/lapack/generate` gains `dlatmr` and `dlatme`, `random_matrix` and `eigenvalue_matrix`, held to LAPACK's own by `runtime/dense-lapack-generator`, `dlatme`'s matrices within 32 units of `dlamch('P')`; each family's checks are a test-support module, `compiler/tests/lapack/symmetric`, `singular` and `nonsymmetric`, and `dqrt12` in `orthogonal` now finds singular values by `dense.singular_values`, as LAPACK's does. Every ratio is under 20 at both widths but the eigenvalue comparisons of `dchkst` and `ddrvst` at the added orders 37 and 70, which grow with `n` as LAPACK's do and reach 20: those are held under 50, `sep.in`'s. Each header names its departures: the routines left out, `stebz`, `stein`, `stemr`, `hsein`, `bdsdc`, `bdsvdx`, `gesdd` and the expert drivers, are drawn and not run. Firmware runs the orders up to 10 and a stride of the cases on the Cortex-M7 and Xtensa lanes; Cortex-M0 and the RV32 lanes record image limits.
+
+**The alternatives:** 50 everywhere, as the input files allow, which hides what 20 shows; and the added orders left out, which leaves the blocks unexercised.
+
+**Pinned by** the `dense-lapack-*` fixtures and compiler/tests/lapack/README.md.
+
+### D3644 — The eigenvalue and singular value drivers at n=1000 take four to eleven times LAPACK's time over OpenBLAS on one core
+
+**The tour said** nothing; the roadmap asks for times at n=1000 against LAPACK over OpenBLAS on one core.
+
+**Chosen:** `scripts/lapack_timing.py` builds `compiler/tests/lapack/eigen_timing.ldn` and `eigen_timing.c` beside D3466's pair and times `syev` for values, `syevd` for vectors, `gesvd` for values and for both sets of vectors and `geev` for values and right vectors against `symmetric_eigenvalues`, `symmetric_eigen`, `singular_values`, `singular_value_decomposition`, `eigenvalues` and `eigen`, each checked by a ratio under 20, the sums of eigenvalues or squared singular values against the trace or the Frobenius norm and the residual `‖A·Z - Z·Λ‖₁` or `‖A - U·Σ·Vᵀ‖₁` over `n·ε·‖A‖₁`. On an idle AMD EPYC 7302 core at a load near 3, the medians of five runs: `symmetric_eigenvalues` 0.652 s against `syev`'s 0.088 s, 7.4 times; `symmetric_eigen` by divide and conquer 1.509 s against `syevd`'s 0.194 s, 7.8 times, and by the QL iteration about 4.4 s; `singular_values` 1.750 s against 0.155 s, 11.3 times; `singular_value_decomposition` 7.689 s against 2.047 s, 3.8 times; `eigenvalues` 3.642 s against 0.577 s, 6.3 times; and `eigen` with right vectors 6.884 s against 0.855 s, 8.0 times. The same run took the factorizations at 8.2 to 10.7 times, as D3466's sweeps. The reductions' second-level halves, `symv` and `gemv` with no packing, are where the difference is.
+
+**The alternatives:** timing the reductions alone, which the streams measured and which says less than a driver's time.
 
 **Pinned by** compiler/tests/lapack/README.md, which records the measurement and how to repeat it.
 
