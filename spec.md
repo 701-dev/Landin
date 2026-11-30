@@ -49018,7 +49018,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** `JOBU` and `JOBVT` as atoms, which views already express; `dqds` for values alone, which at n=1000 would save 0.2 of the 1.7 seconds; and LAPACK's unit roundoff, half the cut-off every other library's users expect.
 
-**Pinned by** `runtime/dense-lapack-bidiagonal-f64`, `-f32`, `-bidiagonal-panels-f64`, `-f32`, `runtime/dense-lapack-singular-f64`, `-f32` and `runtime/dense-pseudo-inverse-f64`, `-f32`.
+**Pinned by** `runtime/dense-lapack-bidiagonal-f64`, `-f32`, `-bidiagonal-panels-f64`, `-f32`, `runtime/dense-lapack-singular-f64-columns`, `-f64-rows`, `-f32-columns`, `-f32-rows` and `runtime/dense-pseudo-inverse-f64`, `-f32`.
 
 ### D3640 — The general problem balances, reduces and iterates as `geev`, the Schur form apart from its eigenvalues
 

@@ -5,9 +5,11 @@
 --  five parameter sets, its seed, and the threshold 20.  The NOTICE
 --  beside this file carries LAPACK's licence.
 --
---  This program runs every case at f32 with slamch('Precision'), 2^-23;
---  runtime/dense-lapack-singular-f64 is the same text run at f64 with
---  dlamch's, 2^-52.
+--  This program runs every case at f32 with slamch('Precision'), 2^-23,
+--  laid out by columns; runtime/dense-lapack-singular-f32-rows is the
+--  same text laid out by rows, and
+--  runtime/dense-lapack-singular-f64-columns and -rows are the same at
+--  f64 with dlamch's, 2^-52.
 --
 --  For each matrix and each of ddrvbd's four work space lengths,
 --  dense.singular_value_decomposition finds the whole of U and Vᵀ,
@@ -15,14 +17,16 @@
 --  4); then, at the fastest length, every pairing of none, the first
 --  min(m, n) and all of U's columns with the same of Vᵀ's rows but all
 --  with all, and the values alone, each checked against the first by
---  dort03 (5 and 6) and by its values (7).  Every case runs twice, on
---  the routine's matrices laid out by columns with LAPACK's leading
---  dimension and by rows with one more, from the same data.  The test
---  matrices are
---  compiler/tests/lapack/generate's, drawn in ddrvbd's order by
---  compiler/tests/lapack/singular, which also draws dchkbd's matrices
---  before each parameter set's, as dchkee's one seed runs on through
---  both programs; the ratios are compiler/tests/lapack/singular's.
+--  dort03 (5 and 6) and by its values (7).  Every case runs on the
+--  routine's matrices laid out by columns with LAPACK's leading
+--  dimension in the -columns programs, and by rows with one more in the
+--  -rows ones, from the same data: one program running both took the
+--  FreeBSD arm64 guest past its 60 seconds at none/off on a slow
+--  runner.  The test matrices are compiler/tests/lapack/generate's,
+--  drawn in ddrvbd's order by compiler/tests/lapack/singular, which
+--  also draws dchkbd's matrices before each parameter set's, as
+--  dchkee's one seed runs on through both programs; the ratios are
+--  compiler/tests/lapack/singular's.
 --
 --  Where this departs from ddrvbd:
 --  1. LWORK's four lengths, from the least to all of it, become
@@ -73,6 +77,8 @@ else
 end if
 
 threshold: f64 = 20.0
+--  The layout of every case: by rows, or by columns.
+layout_by_rows: bool = false
 --  Which of svd.in's parameter sets this program runs; the others it
 --  draws.
 runs: [5]bool = [true, false, false, false, false]
@@ -255,8 +261,7 @@ one_size: (item: type is math.floating, w: work(item), inout o: outcome, m: usiz
             continue
         end if
         for iws in usize(1)..<5 do
-            one_case(w, o, m, n, iws, false)
-            one_case(w, o, m, n, iws, true)
+            one_case(w, o, m, n, iws, layout_by_rows)
             if o.failure <> 0 then
                 return
             end if
