@@ -1,0 +1,46 @@
+import core/distribution
+import core/random
+
+--  core/distribution at f32, small enough for Cortex-M0: the uniform
+--  distribution on [2, 6] at points where its functions are exact, each
+--  quantile undoing its distribution function, and a hundred draws from a
+--  fixed seed inside its support.  The program exits 42 when every check
+--  holds, and otherwise with the number of the first that did not, from 1.
+low: f32 = 2.0
+high: f32 = 6.0
+
+--  The first check that failed, from 1, or 0.
+exercise: () -> (failed: u8) =
+    failed = 0
+    if distribution.uniform_density(f32(3.0), low, high) <> f32(0.25)
+      or distribution.uniform_below(f32(3.0), low, high) <> f32(0.25)
+      or distribution.uniform_above(f32(3.0), low, high) <> f32(0.75) then
+        failed = 1
+        return
+    end if
+    if distribution.uniform_quantile(f32(0.25), low, high) <> f32(3.0)
+      or distribution.uniform_quantile_above(f32(0.75), low, high) <> f32(3.0) then
+        failed = 2
+        return
+    end if
+    if distribution.uniform_density(f32(7.0), low, high) <> f32(0.0)
+      or distribution.uniform_below(f32(1.0), low, high) <> f32(0.0) then
+        failed = 3
+        return
+    end if
+    mut source := random.new(7)
+    mut left: u32 = 100
+    while left > 0 do
+        dec left
+        u := distribution.uniform_draw(item: f32, source: source, low: low, high: high)
+        if u < low or u >= high then
+            failed = 4
+            return
+        end if
+    end while
+end exercise
+
+public main: () -> (code: i32) =
+    failed := exercise()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

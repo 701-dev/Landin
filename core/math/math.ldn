@@ -462,6 +462,30 @@ public tan: (item: type is floating, x: item) -> (result: item) =
     result = item.tan(x)
 end tan
 
+--- `x` less the nearest multiple n·π/2 of π/2, which `sin`, `cos` and
+--- `tan` reduce their argument to: `high + low` lies in [-π/4, π/4] and
+--- is x - n·π/2 to about twice f64's precision, `high` that sum rounded,
+--- and `quadrant` is n mod 4, from 0 to 3.  |x| at most π/4 gives x
+--- itself, and an infinity or NaN gives NaN in both parts.  For a caller
+--- that needs more than one rounded sine or cosine: sin² of a small
+--- remainder, or a sum the next step would cancel.
+public reduce_half_pi: (x: f64) -> (quadrant: i32, high: f64, low: f64) =
+    if abs(x) <= 0x1.921fb54442d18p-1 then
+        quadrant = 0
+        high = x
+        low = 0.0
+    elsif not is_finite(x) then
+        quadrant = 0
+        high = x - x
+        low = high
+    else
+        (n: n, high: reduced, low: rest) := rem_pio2_f64(x)
+        quadrant = n & 3
+        high = reduced
+        low = rest
+    end if
+end reduce_half_pi
+
 --- The arcsine of `x`, in [-π/2, π/2]; NaN outside [-1, 1].  Within 0.85
 --- ulp at f64 and 0.68 at f32.  C's `asin`.
 public asin: (item: type is floating, x: item) -> (result: item) =

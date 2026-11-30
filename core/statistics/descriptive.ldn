@@ -1,0 +1,524 @@
+--  Descriptive statistics: the mean and the central moments to the
+--  fourth, kept by a streaming accumulator or computed in two passes;
+--  covariance and correlation of paired data, likewise; quantiles and
+--  the median of sorted data; and the equal-width histogram.  The
+--  arithmetic is the data's own width, by methods that stay accurate
+--  on data far from zero, where the textbook one-pass formula
+--  Σx² - (Σx)²/n loses every digit.
+import core/math
+
+--- The count, mean and central sums of a stream of values: `m2`, `m3`
+--- and `m4` are Σ(x - mean)^k for k = 2, 3, 4.  `zeroed` is the empty
+--- accumulator, `mut m: statistics.moments(f64) = zeroed`, to which
+--- `add` adds a value and `combine` another accumulator; `moments_of`
+--- computes one from a slice in two passes.  Read it through `mean`,
+--- `variance` and the other accessors, which define the edge cases;
+--- the fields of an empty accumulator are zero.
+public moments: type (item: type is math.floating) = struct
+    count: u64
+    mean: item
+    m2: item
+    m3: item
+    m4: item
+end moments
+
+--- The count, means and central sums of a stream of pairs (x, y):
+--- `m2_x` and `m2_y` are Σ(x - mean_x)² and Σ(y - mean_y)², and `c_xy`
+--- is Σ(x - mean_x)(y - mean_y).  `zeroed` is the empty accumulator;
+--- `add_pair` adds a pair, `combine_pairs` another accumulator, and
+--- `pairs_of` computes one from two slices in two passes.  Read it
+--- through `covariance`, `population_covariance` and `correlation`.
+public pairs: type (item: type is math.floating) = struct
+    count: u64
+    mean_x: item
+    mean_y: item
+    m2_x: item
+    m2_y: item
+    c_xy: item
+end pairs
+
+--- What a histogram did not count in its bins: values below its lower
+--- end, values above its upper end, and NaNs.
+public outside: type = struct
+    below: u64
+    above: u64
+    missing: u64
+end outside
+
+--  The mean `mean` moved `share` of the way to `x`, the update of a
+--  running mean; where either is not finite their sum, which is the
+--  infinity or the NaN the mean of data holding them is.
+descriptive_toward: (item: type is math.floating, mean: item, x: item, share: item)
+                    -> (result: item) =
+    result = if math.is_finite(mean) and math.is_finite(x) then mean + (x - mean) * share
+             else mean + x end if
+end descriptive_toward
+
+--  NaN at the data's width.
+descriptive_nan: (item: type is math.floating) -> (value: item) =
+    value = item.nan()
+end descriptive_nan
+
+--- Add `x` to the accumulator `m`: Welford's update of the mean and the
+--- second central sum, extended to the third and fourth by Pébay's
+--- formulas for one added value ("Formulas for robust, one-pass
+--- parallel computation of covariances and arbitrary-order statistical
+--- moments", Sandia report SAND2008-6212, 2008).
+--- Each update rounds the mean to the width, so after n values the
+--- central sums carry a relative error of order n ε κ, κ = 1 +
+--- |mean|/(standard deviation), the problem's condition number; the
+--- statistics-moments fixture measures it.  A NaN or an infinity among
+--- the values makes the mean NaN or that infinity, as their sum would,
+--- and the central sums NaN.
+public add: (item: type is math.floating, inout m: moments(item), x: item) -> none =
+    m.count = m.count + 1
+    if not math.is_finite(x) or not math.is_finite(m.mean) then
+        m.mean = m.mean + x
+        m.m2 = descriptive_nan(item: item)
+        m.m3 = m.m2
+        m.m4 = m.m2
+        return
+    end if
+    n := item(m.count)
+    delta := x - m.mean
+    share := delta / n
+    share_squared := share * share
+    term := delta * share * (n - item(1))
+    m.mean = m.mean + share
+    m.m4 = m.m4 + term * share_squared * (n * n - item(3) * n + item(3))
+           + item(6) * share_squared * m.m2 - item(4) * share * m.m3
+    m.m3 = m.m3 + term * share * (n - item(2)) - item(3) * share * m.m2
+    m.m2 = m.m2 + term
+end add
+
+--- Add the accumulator `other` to `m`, so that `m` holds the moments of
+--- both streams together: Chan, Golub and LeVeque's pairwise update of
+--- the second central sum ("Updating formulae and a pairwise algorithm
+--- for computing sample variances", Stanford report STAN-CS-79-773,
+--- 1979) and Pébay's of the third and fourth (SAND2008-6212), the
+--- counts' ratios formed first so that no count is raised to a power.
+--- Either may be empty.  Combining the halves of a stream agrees with
+--- adding the whole within the error `add` states.
+public combine: (item: type is math.floating, inout m: moments(item), other: moments(item))
+                -> none =
+    if other.count == 0 then
+        return
+    end if
+    if m.count == 0 then
+        m = other
+        return
+    end if
+    count := m.count + other.count
+    if not math.is_finite(m.mean) or not math.is_finite(other.mean) then
+        m.count = count
+        m.mean = m.mean + other.mean
+        m.m2 = descriptive_nan(item: item)
+        m.m3 = m.m2
+        m.m4 = m.m2
+        return
+    end if
+    n := item(count)
+    na := item(m.count)
+    nb := item(other.count)
+    fa := na / n
+    fb := nb / n
+    delta := other.mean - m.mean
+    delta_squared := delta * delta
+    m4 := m.m4 + other.m4
+          + delta_squared * delta_squared * na * fb * (fa * fa - fa * fb + fb * fb)
+          + item(6) * delta_squared * (fa * fa * other.m2 + fb * fb * m.m2)
+          + item(4) * delta * (fa * other.m3 - fb * m.m3)
+    m3 := m.m3 + other.m3 + delta_squared * delta * na * fb * (fa - fb)
+          + item(3) * delta * (fa * other.m2 - fb * m.m2)
+    m.m2 = m.m2 + other.m2 + delta_squared * na * fb
+    m.m3 = m3
+    m.m4 = m4
+    m.mean = m.mean + delta * fb
+    m.count = count
+end combine
+
+--  The mean of `values` by Neumaier's compensated sum: the sum itself
+--  where it is not finite, and the values' common value where all are
+--  equal, so that constant data have no deviation at all.
+descriptive_mean: (item: type is math.floating, values: []item) -> (mean: item) =
+    mut sum := item(0)
+    mut compensation := item(0)
+    mut same := true
+    for x in values do
+        total := sum + x
+        if math.abs(sum) >= math.abs(x) then
+            compensation = compensation + ((sum - total) + x)
+        else
+            compensation = compensation + ((x - total) + sum)
+        end if
+        sum = total
+        same = same and x == values[0]
+    end for
+    mean = if not math.is_finite(sum) then sum
+           elsif same then values[0]
+           else (sum + compensation) / item(lenof values) end if
+end descriptive_mean
+
+--- The moments of `values` in two passes, the more accurate way when
+--- the data are all at hand: the mean by Neumaier's compensated sum
+--- (1974), then the central sums about it, each corrected for the
+--- residual mean the second pass finds, Σ(x - mean)/n, as Chan, Golub
+--- and LeVeque's corrected two-pass algorithm does for the second
+--- ("Algorithms for computing the sample variance: analysis and
+--- recommendations", The American Statistician 37, 1983).  The relative
+--- error of the central sums is of order n ε plus (n ε κ)², κ as for
+--- `add`.  Constant data give central sums of exactly zero.  A NaN or an
+--- infinity among the values gives the moments `add` would, and so do
+--- finite values whose sum overflows the width.  Empty `values` give the
+--- empty accumulator.
+public moments_of: (item: type is math.floating, values: []item) -> (m: moments(item)) =
+    m = zeroed
+    if lenof values == 0 then
+        return
+    end if
+    m.count = u64(lenof values)
+    n := item(m.count)
+    mean := descriptive_mean(values)
+    if not math.is_finite(mean) then
+        m.mean = mean
+        m.m2 = descriptive_nan(item: item)
+        m.m3 = m.m2
+        m.m4 = m.m2
+        return
+    end if
+    mut s1 := item(0)
+    mut s2 := item(0)
+    mut s3 := item(0)
+    mut s4 := item(0)
+    for x in values do
+        d := x - mean
+        d2 := d * d
+        s1 = s1 + d
+        s2 = s2 + d2
+        s3 = s3 + d2 * d
+        s4 = s4 + d2 * d2
+    end for
+    --  Recentre the sums on mean + shift, by the binomial expansion of
+    --  Σ(d - shift)^k with Σd = n shift.
+    shift := s1 / n
+    shift_squared := shift * shift
+    m.mean = mean + shift
+    m.m2 = s2 - s1 * shift
+    m.m3 = s3 - item(3) * shift * s2 + item(2) * n * shift_squared * shift
+    m.m4 = s4 - item(4) * shift * s3 + item(6) * shift_squared * s2
+           - item(3) * n * shift_squared * shift_squared
+end moments_of
+
+--- The mean of the values `m` holds; NaN when it holds none.
+public mean: (item: type is math.floating, m: moments(item)) -> (result: item) =
+    result = if m.count == 0 then descriptive_nan(item: item) else m.mean end if
+end mean
+
+--- The sample variance, m2/(n - 1), unbiased for independent draws;
+--- NaN for fewer than two values.
+public variance: (item: type is math.floating, m: moments(item)) -> (result: item) =
+    result = if m.count < 2 then descriptive_nan(item: item)
+             else m.m2 / item(m.count - 1) end if
+end variance
+
+--- The population variance, m2/n, the data's own second central
+--- moment; NaN for none, 0 for one value.
+public population_variance: (item: type is math.floating, m: moments(item))
+                            -> (result: item) =
+    result = if m.count == 0 then descriptive_nan(item: item)
+             else m.m2 / item(m.count) end if
+end population_variance
+
+--- The sample standard deviation, the square root of `variance`; NaN
+--- for fewer than two values.
+public deviation: (item: type is math.floating, m: moments(item)) -> (result: item) =
+    result = math.sqrt(variance(m))
+end deviation
+
+--- The skewness g1 = √n m3 / m2^(3/2), the third central moment over the
+--- second's power 3/2, as SciPy's `skew` with its default bias=True;
+--- NaN where m2 is zero, which constant data give, and for no values.
+public skewness: (item: type is math.floating, m: moments(item)) -> (result: item) =
+    if m.count == 0 or not (m.m2 <> item(0)) then
+        result = descriptive_nan(item: item)
+        return
+    end if
+    n := item(m.count)
+    spread := m.m2 / n
+    result = m.m3 / n / (spread * math.sqrt(spread))
+end skewness
+
+--- The excess kurtosis g2 = n m4 / m2² - 3, the fourth central moment
+--- over the square of the second, less the normal distribution's 3, as
+--- SciPy's `kurtosis` with its defaults; NaN where m2 is zero and for
+--- no values.
+public kurtosis: (item: type is math.floating, m: moments(item)) -> (result: item) =
+    if m.count == 0 or not (m.m2 <> item(0)) then
+        result = descriptive_nan(item: item)
+        return
+    end if
+    n := item(m.count)
+    spread := m.m2 / n
+    result = m.m4 / n / (spread * spread) - item(3)
+end kurtosis
+
+--- The adjusted Fisher-Pearson skewness G1 = g1 √(n(n - 1)) / (n - 2),
+--- the skewness of a sample corrected for its size, as SciPy's `skew`
+--- with bias=False and spreadsheets' SKEW; NaN for fewer than three
+--- values and where `skewness` is.
+public adjusted_skewness: (item: type is math.floating, m: moments(item))
+                          -> (result: item) =
+    if m.count < 3 then
+        result = descriptive_nan(item: item)
+        return
+    end if
+    n := item(m.count)
+    result = skewness(m) * math.sqrt(n * (n - item(1))) / (n - item(2))
+end adjusted_skewness
+
+--- The adjusted excess kurtosis G2 = ((n + 1) g2 + 6)(n - 1) / ((n -
+--- 2)(n - 3)), unbiased for normal samples, as SciPy's `kurtosis` with
+--- bias=False and spreadsheets' KURT; NaN for fewer than four values and
+--- where `kurtosis` is.
+public adjusted_kurtosis: (item: type is math.floating, m: moments(item))
+                          -> (result: item) =
+    if m.count < 4 then
+        result = descriptive_nan(item: item)
+        return
+    end if
+    n := item(m.count)
+    result = ((n + item(1)) * kurtosis(m) + item(6)) * (n - item(1))
+             / ((n - item(2)) * (n - item(3)))
+end adjusted_kurtosis
+
+--- Add the pair (`x`, `y`) to the accumulator `p`: Welford's update for
+--- the two means and the sums of squares, and its counterpart for the
+--- co-moment, c_xy += (x - old mean_x)(y - new mean_y) (Pébay,
+--- SAND2008-6212).  The error is `add`'s, κ the larger of
+--- the two variables'.  A NaN or an infinity in either variable makes
+--- that variable's mean NaN or that infinity and every central sum NaN;
+--- the other variable's mean stays its mean.
+public add_pair: (item: type is math.floating, inout p: pairs(item), x: item, y: item)
+                 -> none =
+    p.count = p.count + 1
+    if not (math.is_finite(x) and math.is_finite(y) and math.is_finite(p.mean_x)
+            and math.is_finite(p.mean_y)) then
+        p.mean_x = descriptive_toward(p.mean_x, x, item(1) / item(p.count))
+        p.mean_y = descriptive_toward(p.mean_y, y, item(1) / item(p.count))
+        p.m2_x = descriptive_nan(item: item)
+        p.m2_y = p.m2_x
+        p.c_xy = p.m2_x
+        return
+    end if
+    n := item(p.count)
+    dx := x - p.mean_x
+    dy := y - p.mean_y
+    p.mean_x = p.mean_x + dx / n
+    p.mean_y = p.mean_y + dy / n
+    p.m2_x = p.m2_x + dx * (x - p.mean_x)
+    p.m2_y = p.m2_y + dy * (y - p.mean_y)
+    p.c_xy = p.c_xy + dx * (y - p.mean_y)
+end add_pair
+
+--- Add the accumulator `other` to `p`: Chan, Golub and LeVeque's
+--- pairwise update, c_xy = c_a + c_b + δx δy na nb / n, and its square
+--- for the sums of squares.  Either may be empty.
+public combine_pairs: (item: type is math.floating, inout p: pairs(item),
+                       other: pairs(item)) -> none =
+    if other.count == 0 then
+        return
+    end if
+    if p.count == 0 then
+        p = other
+        return
+    end if
+    count := p.count + other.count
+    if not (math.is_finite(p.mean_x) and math.is_finite(p.mean_y)
+            and math.is_finite(other.mean_x) and math.is_finite(other.mean_y)) then
+        share := item(other.count) / item(count)
+        p.count = count
+        p.mean_x = descriptive_toward(p.mean_x, other.mean_x, share)
+        p.mean_y = descriptive_toward(p.mean_y, other.mean_y, share)
+        p.m2_x = descriptive_nan(item: item)
+        p.m2_y = p.m2_x
+        p.c_xy = p.m2_x
+        return
+    end if
+    na := item(p.count)
+    fb := item(other.count) / item(count)
+    dx := other.mean_x - p.mean_x
+    dy := other.mean_y - p.mean_y
+    weight := na * fb
+    p.m2_x = p.m2_x + other.m2_x + dx * dx * weight
+    p.m2_y = p.m2_y + other.m2_y + dy * dy * weight
+    p.c_xy = p.c_xy + other.c_xy + dx * dy * weight
+    p.mean_x = p.mean_x + dx * fb
+    p.mean_y = p.mean_y + dy * fb
+    p.count = count
+end combine_pairs
+
+--- The pairs (`xs[i]`, `ys[i]`) accumulated in two passes: the means by
+--- compensated sums, then the central sums about them, corrected for
+--- the residual means as `moments_of` corrects its own.  Stops the
+--- program when the slices' lengths differ.  Empty slices give the
+--- empty accumulator.
+public pairs_of: (item: type is math.floating, xs: []item, ys: []item,
+                  caller where: site) -> (p: pairs(item)) =
+    require(lenof xs == lenof ys, where: where)
+    p = zeroed
+    count := lenof xs
+    if count == 0 then
+        return
+    end if
+    p.count = u64(count)
+    mean_x := descriptive_mean(xs)
+    mean_y := descriptive_mean(ys)
+    if not (math.is_finite(mean_x) and math.is_finite(mean_y)) then
+        p.mean_x = mean_x
+        p.mean_y = mean_y
+        p.m2_x = descriptive_nan(item: item)
+        p.m2_y = p.m2_x
+        p.c_xy = p.m2_x
+        return
+    end if
+    n := item(p.count)
+    mut sx := item(0)
+    mut sy := item(0)
+    mut sxx := item(0)
+    mut syy := item(0)
+    mut sxy := item(0)
+    for i in 0..<count do
+        dx := xs[i] - mean_x
+        dy := ys[i] - mean_y
+        sx = sx + dx
+        sy = sy + dy
+        sxx = sxx + dx * dx
+        syy = syy + dy * dy
+        sxy = sxy + dx * dy
+    end for
+    p.mean_x = mean_x + sx / n
+    p.mean_y = mean_y + sy / n
+    p.m2_x = sxx - sx * sx / n
+    p.m2_y = syy - sy * sy / n
+    p.c_xy = sxy - sx * sy / n
+end pairs_of
+
+--- The sample covariance, c_xy/(n - 1); NaN for fewer than two pairs.
+public covariance: (item: type is math.floating, p: pairs(item)) -> (result: item) =
+    result = if p.count < 2 then descriptive_nan(item: item)
+             else p.c_xy / item(p.count - 1) end if
+end covariance
+
+--- The population covariance, c_xy/n; NaN for no pairs, 0 for one.
+public population_covariance: (item: type is math.floating, p: pairs(item))
+                              -> (result: item) =
+    result = if p.count == 0 then descriptive_nan(item: item)
+             else p.c_xy / item(p.count) end if
+end population_covariance
+
+--- Pearson's correlation coefficient r = c_xy / √(m2_x m2_y), each
+--- square root taken alone so that the product cannot overflow, and the
+--- result held to [-1, 1] as SciPy's `pearsonr` holds it; NaN for fewer
+--- than two pairs and where either variable is constant, as SciPy
+--- gives.  Exactly correlated data give ±1 within two ulp.
+public correlation: (item: type is math.floating, p: pairs(item)) -> (result: item) =
+    if p.count < 2 or not (p.m2_x > item(0) and p.m2_y > item(0)) then
+        result = descriptive_nan(item: item)
+        return
+    end if
+    r := p.c_xy / (math.sqrt(p.m2_x) * math.sqrt(p.m2_y))
+    result = if math.is_nan(r) then r else math.max(item(-1), math.min(item(1), r)) end if
+end correlation
+
+--- The quantile at `p` of `sorted`, data sorted ascending: Hyndman and
+--- Fan's definition 7 ("Sample quantiles in statistical packages", The
+--- American Statistician 50, 1996), the default of R and NumPy, which
+--- interpolates linearly between the order statistics x[j] and x[j+1]
+--- about h = (n - 1) p, counting from 0.  h is formed at f64, and the
+--- interpolation a + (b - a) t, or b - (b - a)(1 - t) where t >= 1/2,
+--- in the data's width, as NumPy's method 'linear' does, so the result
+--- is NumPy's to an ulp, and exactly in every case measured.  (NumPy
+--- forms h at f32 for f32 data, so there its result can differ by more,
+--- where (n - 1) p is not exact at f32.)  NaN for empty `sorted` and for
+--- `p` outside [0, 1] or NaN; NaN where `sorted` holds a NaN, which
+--- `sort.sort`'s total order places at one end, as NumPy gives.
+public quantile: (item: type is math.floating, sorted: []item, p: item) -> (result: item) =
+    count := lenof sorted
+    chance := item.to_f64(p)
+    if count == 0 or not (chance >= 0.0 and chance <= 1.0) then
+        result = descriptive_nan(item: item)
+        return
+    end if
+    if math.is_nan(sorted[0]) or math.is_nan(sorted[count - 1]) then
+        result = descriptive_nan(item: item)
+        return
+    end if
+    h := f64(count - 1) * chance
+    below := math.floor(h)
+    j := usize(below)
+    t := item.from_f64(h - below)
+    if j + 1 >= count then
+        result = sorted[count - 1]
+        return
+    end if
+    a := sorted[j]
+    b := sorted[j + 1]
+    difference := b - a
+    result = if a == b then a
+             elsif t >= item(1) / item(2) then b - difference * (item(1) - t)
+             else a + difference * t end if
+end quantile
+
+--- The median of `sorted`, data sorted ascending: its middle value, or
+--- the midpoint of the two middle values, `quantile` at 1/2.  NaN where
+--- `quantile` is.
+public median: (item: type is math.floating, sorted: []item) -> (result: item) =
+    result = quantile(sorted, item(1) / item(2))
+end median
+
+--- Count `values` into `lenof counts` bins of equal width over [`lower`,
+--- `upper`], writing each bin's count to `counts`: bin i holds the
+--- values from lower + i w, w = (upper - lower) / bins, up to but not
+--- including the next edge, and the last bin also holds `upper` itself,
+--- as `numpy.histogram` bins.  The edges are lower + i w computed at f64
+--- and rounded once to the width, the last `upper`, as NumPy computes
+--- them, and a value is placed by comparing it with them, so a value
+--- equal to an edge is always in the bin it begins and the counts are
+--- NumPy's exactly.
+--- Returns the values below `lower`, those above `upper` and the NaNs,
+--- which no bin counts.  Stops the program unless `lower` is below
+--- `upper`, both and their distance finite, and `counts` is not empty.
+public histogram: (item: type is math.floating, values: []item, lower: item, upper: item,
+                   counts: []mut u64, caller where: site) -> (rest: outside) =
+    bins := lenof counts
+    require(lower < upper and math.is_finite(upper - lower) and bins > 0, where: where)
+    rest = zeroed
+    for c in counts do
+        c = 0
+    end for
+    width := (upper - lower) / item(bins)
+    start := item.to_f64(lower)
+    step := (item.to_f64(upper) - start) / f64(bins)
+    last := bins - 1
+    for x in values do
+        if math.is_nan(x) then
+            rest.missing = rest.missing + 1
+        elsif x < lower then
+            rest.below = rest.below + 1
+        elsif x > upper then
+            rest.above = rest.above + 1
+        else
+            guess := item.to_f64(math.floor((x - lower) / width))
+            mut i: usize = if guess >= f64(last) then last
+                           elsif guess > 0.0 then usize(guess)
+                           else 0 end if
+            while i > 0 and x < item.from_f64(f64(i) * step + start) do
+                dec i
+            end while
+            while i < last and x >= item.from_f64(f64(i + 1) * step + start) do
+                inc i
+            end while
+            counts[i] = counts[i] + 1
+        end if
+    end for
+end histogram

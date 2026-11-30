@@ -1,0 +1,194 @@
+--  Nelder and Mead's simplex search, which compares values and needs no
+--  derivatives.
+import core/math
+
+--- How many elements of scratch `optimize.nelder_mead` needs for a
+--- function of `variables` variables: the simplex's `n + 1` points and
+--- values and three more points.
+public nelder_mead_scratch: (variables: usize) -> (length: usize) =
+    length = (variables + 1) * (variables + 1) + 3 * variables
+end nelder_mead_scratch
+
+--  Point `i` of the simplex, `n` long, in `points`.
+vertex: (item: type is math.floating, points: []mut item, n: usize, i: usize)
+        -> (v: []mut item from points) =
+    v = points[i * n..<(i + 1) * n]
+end vertex
+
+--  A value as the search ranks it: NaN as +∞, worse than every number,
+--  so a point where `f` is not a number is never kept as the best.
+ranked: (item: type is math.floating, value: item) -> (rank: item) =
+    rank = if math.is_nan(value) then math.infinity(item: item) else value end if
+end ranked
+
+--  `into ← c + t·(v − c)`.
+toward: (item: type is math.floating, into: []mut item, c: []item, v: []item, t: item)
+        -> none =
+    for i in 0..<lenof into do
+        into[i] = c[i] + t * (v[i] - c[i])
+    end for
+end toward
+
+--- The least value of `f` near `x` by Nelder and Mead's simplex search, as
+--- Lagarias, Reeds, Wright and Wright, "Convergence properties of the
+--- Nelder–Mead simplex method in low dimensions", SIAM J. Optim. 9(1), 1998,
+--- set it out, with the coefficients Gao and Han, "Implementing the
+--- Nelder–Mead simplex algorithm with adaptive parameters", Comput. Optim.
+--- Appl. 51, 2012, give for `n` variables: reflection 1, expansion `1 + 2/n`,
+--- contraction `3/4 − 1/(2n)` and shrinking `1 − 1/n`, which are the classic
+--- 1, 2, ½ and ½ for two.  The first simplex is `x` and `x` moved along each
+--- axis by `step·max(|xᵢ|, 1)`.  `f` is always passed an empty gradient, and a
+--- value that is NaN ranks as +∞.  One variable takes the coefficients of
+--- two.  `x` is the first point and is left holding the best.  Converges when
+--- every point of the simplex is within `tolerance` of the best in each
+--- element and its value within `tolerance` of the best value; stalls when a
+--- shrink leaves the simplex as it was; stops after `limit` evaluations,
+--- checked between iterations, so the first simplex's `n + 1` and one
+--- iteration's, a shrink's `n` among them, can pass it.  An iteration is one
+--- reflection and what follows it.  Stops the program unless `scratch` is
+--- `optimize.nelder_mead_scratch(lenof x)` long, `step` is finite and not 0,
+--- and `tolerance` is not negative or NaN.
+public nelder_mead: (item: type is math.floating, context: type,
+                     f: (by: context, x: []item, gradient: []mut item) -> (value: item),
+                     by: context, x: []mut item, step: item, tolerance: item,
+                     limit: usize, scratch: []mut item, caller where: site)
+                    -> (done: result(item)) =
+    n := lenof x
+    require(lenof scratch >= nelder_mead_scratch(n) and usable(tolerance)
+            and math.is_finite(step) and step <> item(0), where: where)
+    points := scratch[0..<(n + 1) * n]
+    values := scratch[(n + 1) * n..<(n + 1) * (n + 1)]
+    at := (n + 1) * (n + 1)
+    centre := scratch[at..<at + n]
+    tried := scratch[at + n..<at + 2 * n]
+    further := scratch[at + 2 * n..<at + 3 * n]
+    nothing := x[0..<0]
+    --  Gao and Han's coefficients are for two variables or more; one
+    --  takes the classic ones, which theirs are at two.
+    count := item(if n < 2 then usize(2) else n end if)
+    expand := item(1) + item(2) / count
+    contract := item(3) / item(4) - item(1) / (item(2) * count)
+    shrink := item(1) - item(1) / count
+    for i in 0..<n + 1 do
+        v := vertex(points, n, i)
+        copy_into(v, x)
+        if i > 0 then
+            v[i - 1] = x[i - 1] + step * math.max(math.abs(x[i - 1]), item(1))
+        end if
+        values[i] = ranked(f(by, v, nothing))
+    end for
+    done = (value: values[0], evaluations: n + 1, iterations: 0, outcome: limit_reached)
+    while true do
+        --  Order the points by value, best first, by insertion: a point
+        --  that ties keeps its place, Lagarias et al.'s rule.
+        for i in 1..<n + 1 do
+            mut j := i
+            while j > 0 and values[j] < values[j - 1] do
+                kept := values[j]
+                values[j] = values[j - 1]
+                values[j - 1] = kept
+                a := vertex(points, n, j)
+                b := vertex(points, n, j - 1)
+                for k in 0..<n do
+                    held := a[k]
+                    a[k] = b[k]
+                    b[k] = held
+                end for
+                dec j
+            end while
+        end for
+        best := vertex(points, n, 0)
+        mut spread := item(0)
+        mut width := item(0)
+        for i in 1..<n + 1 do
+            spread = math.max(spread, math.abs(values[i] - values[0]))
+            v := vertex(points, n, i)
+            for k in 0..<n do
+                width = math.max(width, math.abs(v[k] - best[k]))
+            end for
+        end for
+        if spread <= tolerance and width <= tolerance then
+            done.outcome = converged
+            break
+        end if
+        if done.evaluations >= limit then
+            done.outcome = limit_reached
+            break
+        end if
+        worst := vertex(points, n, n)
+        for k in 0..<n do
+            mut total := item(0)
+            for i in 0..<n do
+                total = total + points[i * n + k]
+            end for
+            centre[k] = total / count
+        end for
+        toward(tried, centre, worst, item(-1))
+        reflected := ranked(f(by, tried, nothing))
+        inc done.evaluations
+        inc done.iterations
+        --  The point that replaces the worst, `tried` or `further`, and
+        --  its value; none when the step shrinks the simplex instead.
+        mut keep_further := false
+        mut kept := reflected
+        mut shrinking := false
+        if reflected < values[n - 1] then
+            if reflected < values[0] then
+                toward(further, centre, worst, -expand)
+                expanded := ranked(f(by, further, nothing))
+                inc done.evaluations
+                if expanded < reflected then
+                    keep_further = true
+                    kept = expanded
+                end if
+            end if
+        else
+            --  Contract outside when the reflection beat the worst, inside
+            --  otherwise.
+            outside := reflected < values[n]
+            toward(further, centre, worst, if outside then -contract else contract end if)
+            contracted := ranked(f(by, further, nothing))
+            inc done.evaluations
+            if (outside and contracted <= reflected)
+              or (not outside and contracted < values[n]) then
+                keep_further = true
+                kept = contracted
+            else
+                shrinking = true
+            end if
+        end if
+        if not shrinking then
+            copy_into(worst, if keep_further then further else tried end if)
+            values[n] = kept
+        end if
+        if shrinking then
+            mut changed := false
+            for i in 1..<n + 1 do
+                v := vertex(points, n, i)
+                for k in 0..<n do
+                    moved := best[k] + shrink * (v[k] - best[k])
+                    if moved <> v[k] then
+                        changed = true
+                    end if
+                    v[k] = moved
+                end for
+                values[i] = ranked(f(by, v, nothing))
+                inc done.evaluations
+            end for
+            if not changed then
+                done.outcome = stalled
+                break
+            end if
+        end if
+    end while
+    --  The best point, which the loop's last ordering may not have put
+    --  first when it ended on a step.
+    mut least: usize = 0
+    for i in 1..<n + 1 do
+        if values[i] < values[least] then
+            least = i
+        end if
+    end for
+    copy_into(x, vertex(points, n, least))
+    done.value = values[least]
+end nelder_mead

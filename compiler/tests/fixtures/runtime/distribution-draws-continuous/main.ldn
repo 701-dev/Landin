@@ -1,0 +1,356 @@
+--  core/distribution's draws from the ten continuous families, each at
+--  two or three parameter sets and its own seed, among them the shapes
+--  below 1 where the gamma draw takes Marsaglia and Tsang's boost, the
+--  small shapes the beta and F draws take through logarithms, and
+--  heavy tails.  At f64 each set's 600 draws pass a chi-squared test
+--  of fit over ten bins of equal probability at p = 0.001, and, where
+--  the moments are finite, their mean and variance are within four
+--  standard errors of the family's; the bins' edges, the critical value,
+--  the moments and the standard errors are computed outside the program
+--  by compiler/tests/statistics/answers_draws.py with SciPy 1.17.1.  The
+--  statistics are computed here.  Each set's first three draws are
+--  pinned as Linux x86-64 drew them, so a change to a method shows, and
+--  a digest of every draw's bits is the same on every target.  At f32
+--  each draw is the f64 one from the same seed rounded once.  A
+--  parameter outside its domain gives NaN and draws nothing.  The
+--  program exits 42 when every check holds and otherwise with the
+--  number of the first that did not: 50 + 8 times the set + the check
+--  for a set's checks.
+import core/distribution
+import core/math
+import core/random
+
+--  The sets, by family as `draw` numbers them:
+--   0: uniform(-2.0, 3.0)
+--   1: uniform(10.0, 10.5)
+--   2: normal(0.0, 1.0)
+--   3: normal(-3.0, 0.25)
+--   4: log_normal(0.0, 0.5)
+--   5: log_normal(1.0, 0.25)
+--   6: exponential(1.0)
+--   7: exponential(4.0)
+--   8: gamma(0.1, 1.0)
+--   9: gamma(0.5, 3.0)
+--  10: gamma(1.0, 2.0)
+--  11: gamma(5.5, 0.5)
+--  12: beta(0.05, 0.05)
+--  13: beta(0.5, 3.0)
+--  14: beta(2.0, 5.0)
+--  15: chi_squared(1.0)
+--  16: chi_squared(7.0)
+--  17: student_t(1.5)
+--  18: student_t(10.0)
+--  19: f(0.5, 0.5)
+--  20: f(3.0, 12.0)
+--  21: weibull(0.5, 1.0)
+--  22: weibull(2.0, 3.0)
+sets: usize = 23
+families: [23]u8 = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 5, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9]
+firsts: [23]f64 = [-0x1.0000000000000p+1, 0x1.4000000000000p+3, 0x0.0p+0, -0x1.8000000000000p+1,
+                   0x0.0p+0, 0x1.0000000000000p+0, 0x1.0000000000000p+0, 0x1.0000000000000p+2,
+                   0x1.999999999999ap-4, 0x1.0000000000000p-1, 0x1.0000000000000p+0,
+                   0x1.6000000000000p+2, 0x1.999999999999ap-5, 0x1.0000000000000p-1,
+                   0x1.0000000000000p+1, 0x1.0000000000000p+0, 0x1.c000000000000p+2,
+                   0x1.8000000000000p+0, 0x1.4000000000000p+3, 0x1.0000000000000p-1,
+                   0x1.8000000000000p+1, 0x1.0000000000000p-1, 0x1.0000000000000p+1]
+seconds: [23]f64 = [0x1.8000000000000p+1, 0x1.5000000000000p+3, 0x1.0000000000000p+0,
+                    0x1.0000000000000p-2, 0x1.0000000000000p-1, 0x1.0000000000000p-2, 0x0.0p+0,
+                    0x0.0p+0, 0x1.0000000000000p+0, 0x1.8000000000000p+1, 0x1.0000000000000p+1,
+                    0x1.0000000000000p-1, 0x1.999999999999ap-5, 0x1.8000000000000p+1,
+                    0x1.4000000000000p+2, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+                    0x1.0000000000000p-1, 0x1.8000000000000p+3, 0x1.0000000000000p+0,
+                    0x1.8000000000000p+1]
+
+--  The draws in each set.
+draws: usize = 600
+
+--  Each set's nine bin edges: the family's quantiles at 1/10, ...,
+--  9/10, so each of the ten bins holds a tenth of the probability.
+edges: [207]f64 = [-0x1.8000000000000p+0, -0x1.0000000000000p+0, -0x1.0000000000000p-1, 0x0.0p+0,
+                   0x1.0000000000000p-1, 0x1.0000000000000p+0, 0x1.8000000000000p+0,
+                   0x1.0000000000000p+1, 0x1.4000000000000p+1, 0x1.419999999999ap+3,
+                   0x1.4333333333333p+3, 0x1.44ccccccccccdp+3, 0x1.4666666666666p+3,
+                   0x1.4800000000000p+3, 0x1.499999999999ap+3, 0x1.4b33333333333p+3,
+                   0x1.4cccccccccccdp+3, 0x1.4e66666666666p+3, -0x1.4813c36e26d32p+0,
+                   -0x1.aee8fa73a1333p-1, -0x1.0c7e39582c5fcp-1, -0x1.036d6c4a04b59p-2, 0x0.0p+0,
+                   0x1.036d6c4a04b59p-2, 0x1.0c7e39582c5fap-1, 0x1.aee8fa73a1334p-1,
+                   0x1.4813c36e26d32p+0, -0x1.a902786dc4da6p+1, -0x1.9aee8fa73a133p+1,
+                   -0x1.90c7e39582c60p+1, -0x1.881b6b625025bp+1, -0x1.8000000000000p+1,
+                   -0x1.77e4949dafda5p+1, -0x1.6f381c6a7d3a0p+1, -0x1.65117058c5ecdp+1,
+                   -0x1.56fd87923b25ap+1, 0x1.0dc3ad2fc40acp-1, 0x1.5022a88b87c8fp-1,
+                   0x1.89e9271d9e05bp-1, 0x1.c315371349299p-1, 0x1.0000000000000p+0,
+                   0x1.22926702f47ccp+0, 0x1.4cbed4038f997p+0, 0x1.85f028ab04db0p+0,
+                   0x1.e5e03a875b742p+0, 0x1.f91de2157d8b2p+0, 0x1.19eba2eae627cp+1,
+                   0x1.31304be1a82a1p+1, 0x1.469607d432ed0p+1, 0x1.5bf0a8b145769p+1,
+                   0x1.72b0b9d8faee2p+1, 0x1.8cae21013529fp+1, 0x1.ad6b8840d3258p+1,
+                   0x1.df58057a310a3p+1, 0x1.af8e8210a415ep-4, 0x1.c8ff7c79a9a22p-3,
+                   0x1.6d3c324e13f50p-2, 0x1.058aefa811452p-1, 0x1.62e42fefa39efp-1,
+                   0x1.d5240f0e0e077p-1, 0x1.34378fcbda720p+0, 0x1.9c041f7ed8d34p+0,
+                   0x1.26bb1bbb55516p+1, 0x1.af8e8210a415ep-6, 0x1.c8ff7c79a9a22p-5,
+                   0x1.6d3c324e13f50p-4, 0x1.058aefa811452p-3, 0x1.62e42fefa39efp-3,
+                   0x1.d5240f0e0e077p-3, 0x1.34378fcbda720p-2, 0x1.9c041f7ed8d34p-2,
+                   0x1.26bb1bbb55516p-1, 0x1.0b187223ca988p-34, 0x1.0b187320e1ce1p-24,
+                   0x1.e150fa341df99p-19, 0x1.0b1c6790af481p-14, 0x1.371b9b196206ap-11,
+                   0x1.e2eda6cf4244dp-9, 0x1.1d89646892eb1p-6, 0x1.1c3890f305e96p-4,
+                   0x1.108ad1bff588cp-2, 0x1.8412f5ddbdeb3p-6, 0x1.8a59e3d4bf8d4p-4,
+                   0x1.c81b05f35d396p-3, 0x1.a664c973aad26p-2, 0x1.5d6423e92c600p-1,
+                   0x1.0fff4f05410cap+0, 0x1.9c7d957214abap+0, 0x1.3b55fcbca4464p+1,
+                   0x1.03bb6f98f7ad6p+2, 0x1.af8e8210a4162p-3, 0x1.c8ff7c79a9a21p-2,
+                   0x1.6d3c324e13f4fp-1, 0x1.058aefa811453p+0, 0x1.62e42fefa39f1p+0,
+                   0x1.d5240f0e0e077p+0, 0x1.34378fcbda720p+1, 0x1.9c041f7ed8d34p+1,
+                   0x1.26bb1bbb55516p+2, 0x1.64fa6d0e14432p+0, 0x1.bf466d445ce7cp+0,
+                   0x1.04bb55349127ap+1, 0x1.2797d799e6effp+1, 0x1.4ae974cb30614p+1,
+                   0x1.70f4661968ce4p+1, 0x1.9cc1e3d113465p+1, 0x1.d43498c876f15p+1,
+                   0x1.14666f54cc8c5p+2, 0x1.5de7c3226f7dap-47, 0x1.5de7c2ec58d26p-27,
+                   0x1.1c0e1609f7734p-15, 0x1.5a8e67f086fa8p-7, 0x1.0000000000000p-1,
+                   0x1.fa95c6603de41p-1, 0x1.fffb8fc7a7d82p-1, 0x1.ffffffa8860f4p-1,
+                   0x1.fffffffffffa9p-1, 0x1.763fce051dbb4p-9, 0x1.7a9e125bd9494p-7,
+                   0x1.b28a878af5c5fp-6, 0x1.8dcdaaa373a64p-5, 0x1.43b7dcde7907dp-4,
+                   0x1.eca37c9da18b3p-4, 0x1.698cd3c9c56e5p-3, 0x1.06ef54871e7b3p-2,
+                   0x1.8b84d3ade1ecfp-2, 0x1.7b452a8cbea12p-4, 0x1.1e79c42bb1074p-3,
+                   0x1.745560dce9cd1p-3, 0x1.c7d9e02c0d07bp-3, 0x1.0ecbf9f6bafd2p-2,
+                   0x1.3cdf0000f23eap-2, 0x1.71019b3c2d57dp-2, 0x1.b096157df6aadp-2,
+                   0x1.05482dce82224p-1, 0x1.02b74e93d3f22p-6, 0x1.06e697e32a5e3p-4,
+                   0x1.301203f7937b9p-3, 0x1.1998864d1c8c4p-2, 0x1.d1dada8c3b2abp-2,
+                   0x1.6aa9beb1ac10ep-1, 0x1.12fe63a1631d1p+0, 0x1.a472a650db085p+0,
+                   0x1.5a4f3f769f91dp+1, 0x1.6aa33f5b0b4c3p+1, 0x1.e941d82251e80p+1,
+                   0x1.2af713fccbb17p+2, 0x1.5f9128f25e747p+2, 0x1.9621c547d6c1ap+2,
+                   0x1.d22012e841b56p+2, 0x1.0c4510baa4d6ap+3, 0x1.39b439228196dp+3,
+                   0x1.808b9063bf17bp+3, -0x1.19239556370eap+1, -0x1.2742e34d26815p+0,
+                   -0x1.4db82332ea527p-1, -0x1.33f699a60a311p-2, 0x0.0p+0, 0x1.33f699a60a311p-2,
+                   0x1.4db82332ea525p-1, 0x1.2742e34d26818p+0, 0x1.19239556370ebp+1,
+                   -0x1.5f476d56acd2fp+0, -0x1.c213de21d5c9bp-1, -0x1.154329c0a3be6p-1,
+                   -0x1.0a6de45655d54p-2, 0x0.0p+0, 0x1.0a6de45655d54p-2, 0x1.154329c0a3be6p-1,
+                   0x1.c213de21d5c9bp-1, 0x1.5f476d56acd30p+0, 0x1.35ec578c35e66p-10,
+                   0x1.3821430775706p-6, 0x1.9769cb1b0e9a1p-4, 0x1.5e0f1bed01eb8p-2,
+                   0x1.0000000000000p+0, 0x1.766da45fee3f9p+1, 0x1.41b7b243701f2p+3,
+                   0x1.a3ed7d134574cp+5, 0x1.a6eaebf395be2p+9, 0x1.88aab3df6d521p-3,
+                   0x1.578d8c192afbcp-2, 0x1.ef00887c866d2p-2, 0x1.4afa93ab27911p-1,
+                   0x1.abad36f9036d1p-1, 0x1.10d01ea2675b4p+0, 0x1.5dce11603cbbcp+0,
+                   0x1.cddf5e52e4073p+0, 0x1.4d81d731f0bc8p+1, 0x1.6bc094a44a865p-7,
+                   0x1.97e79535519bdp-5, 0x1.048a5acd21b25p-3, 0x1.0b349813f4c4dp-2,
+                   0x1.ebfbdff82c58ep-2, 0x1.adde921ede1efp-1, 0x1.7315be119fff9p+0,
+                   0x1.4b8ea2b8a4df6p+1, 0x1.53524c73cea6ap+2, 0x1.f29319bbdb35cp-1,
+                   0x1.6ac9d47a2cc68p+0, 0x1.caaac250c676ep+0, 0x1.1273e65f6f5bap+1,
+                   0x1.3fb372d0959f5p+1, 0x1.6f939ce2cb65bp+1, 0x1.a558bf2bfd1c8p+1,
+                   0x1.e728045d94614p+1, 0x1.23589409144b4p+2]
+
+--  The chi-squared distribution's quantile at 0.999 for nine degrees of
+--  freedom: the test of fit fails at p = 0.001.
+critical: f64 = 0x1.be08de0833f3cp+4
+
+--  Each set's mean, variance, and four standard errors of the sample's
+--  mean and variance, from the family's second and fourth moments; -1
+--  where a moment is infinite and the check is not made.
+moments: [92]f64 = [0x1.0000000000000p-1, 0x1.0aaaaaaaaaaaap+1, 0x1.e2b7dddfefa65p-3,
+                    0x1.3797e10309329p-2, 0x1.4800000000000p+3, 0x1.5555555555555p-6,
+                    0x1.822cb17ff2eb8p-6, 0x1.8ed6e2933ef91p-9, 0x0.0p+0, 0x1.0000000000000p+0,
+                    0x1.4e6fdf33cf032p-3, 0x1.d8f7208e6b82ep-3, -0x1.8000000000000p+1,
+                    0x1.0000000000000p-4, 0x1.4e6fdf33cf032p-5, 0x1.d8f7208e6b82ep-7,
+                    0x1.2216045b6f5cdp+0, 0x1.7572d477e1453p-2, 0x1.93eef0fd43106p-4,
+                    0x1.56c7c75020422p-3, 0x1.66fc20f0338a6p+1, 0x1.03bb47e31e7aep-1,
+                    0x1.dc6662a0cd65bp-4, 0x1.2a83976d8caadp-3, 0x1.0000000000000p+0,
+                    0x1.0000000000000p+0, 0x1.4e6fdf33cf032p-3, 0x1.d8f7208e6b82ep-2,
+                    0x1.0000000000000p-2, 0x1.0000000000000p-4, 0x1.4e6fdf33cf032p-5,
+                    0x1.d8f7208e6b82ep-6, 0x1.999999999999ap-4, 0x1.999999999999ap-4,
+                    0x1.a70876aee57c4p-5, 0x1.0756014377bf3p-3, 0x1.8000000000000p+0,
+                    0x1.2000000000000p+2, 0x1.62b9586ad0a22p-2, 0x1.5ff11aae624a0p+1,
+                    0x1.0000000000000p+1, 0x1.0000000000000p+2, 0x1.4e6fdf33cf032p-2,
+                    0x1.d8f7208e6b82ep+0, 0x1.6000000000000p+1, 0x1.6000000000000p+0,
+                    0x1.88298239c9a9ap-3, 0x1.943b42971b69ap-2, 0x1.0000000000000p-1,
+                    0x1.d1745d1745d17p-3, 0x1.3edf87e83b17fp-4, 0x1.34e602fbcf487p-7,
+                    0x1.2492492492492p-3, 0x1.bdd2b899406f7p-6, 0x1.b957a649159f7p-6,
+                    0x1.2b3ecf26ee9fbp-7, 0x1.2492492492492p-2, 0x1.a1f58d0fac688p-6,
+                    0x1.ab53f2c255c1cp-6, 0x1.7655093c1ebdfp-8, 0x1.0000000000000p+0,
+                    0x1.0000000000000p+1, 0x1.d8f7208e6b82ep-3, 0x1.38d6509b0208ep+0,
+                    0x1.c000000000000p+2, 0x1.c000000000000p+3, 0x1.38d6509b0208ep-1,
+                    0x1.19fcd424338a2p+2, 0x0.0p+0, 0x0.0p+0, -0x1.0000000000000p+0,
+                    -0x1.0000000000000p+0, 0x0.0p+0, 0x1.4000000000000p+0, 0x1.75e9746a0b098p-3,
+                    0x1.6a09e667f3bcdp-2, 0x0.0p+0, 0x0.0p+0, -0x1.0000000000000p+0,
+                    -0x1.0000000000000p+0, 0x1.3333333333333p+0, 0x1.8f5c28f5c28f6p+0,
+                    0x1.a1b63090d0a31p-3, 0x1.6c99fd728d064p+0, 0x1.0000000000000p+1,
+                    0x1.4000000000000p+4, 0x1.75e9746a0b098p-1, 0x1.e69fdfdc476f5p+4,
+                    0x1.544fa6d47b390p+1, 0x1.ee71504cd3518p+0, 0x1.d0c902db81772p-3,
+                    0x1.e3ec8516bc230p-2]
+
+--  Each set's first three draws at f64, as Linux x86-64 drew them.
+pinned: [69]f64 = [0x1.e237fe958c7a6p+0, -0x1.b11ff51abd8a0p+0, 0x1.4ef6ea9ea5100p+0,
+                   0x1.4586f70befa22p+3, 0x1.426a95a8e2d13p+3, 0x1.481b55c29fac8p+3,
+                   0x1.5c99c967281f0p-5, -0x1.9b04ab05ae819p-2, -0x1.4b985d96ad756p-1,
+                   -0x1.6a788a2d57e7ep+1, -0x1.9cb40b4842316p+1, -0x1.827ba212e257cp+1,
+                   0x1.3ff1b3c1a62fap-1, 0x1.373390bf9cfb7p+0, 0x1.2c0fdd8ab1abcp+0,
+                   0x1.b14593014beb5p+1, 0x1.b521627623b14p+0, 0x1.652c433fc28e1p+1,
+                   0x1.450333f79d734p+0, 0x1.48aa1692e2144p+1, 0x1.0d64d9cdc8342p+1,
+                   0x1.cafb72547dba8p-2, 0x1.934e519ba2a08p-5, 0x1.0f48bcb6270aep-10,
+                   0x1.f2fe593e56209p-5, 0x1.36a9afe7100bep-5, 0x1.2c1bfb32317a2p-4,
+                   0x1.eed972fe656cbp-5, 0x1.8c07e1576a63ap-5, 0x1.4fb832365623dp-6,
+                   0x1.829d4910cd107p+0, 0x1.182a4252b3d31p-1, 0x1.d8e32a31bd391p+0,
+                   0x1.6a52841ea7e5ep+1, 0x1.118e6c7e4cc8cp+2, 0x1.2235de8f6508fp+2,
+                   0x1.46a4cb35b349fp-69, 0x1.0000000000000p+0, 0x1.0daa770fa6077p-31,
+                   0x1.34aef385a4103p-10, 0x1.28056653a3219p-1, 0x1.cae17403afb38p-3,
+                   0x1.2fa96519fa7a9p-1, 0x1.0feff2b55d9f6p-3, 0x1.199fbc5df261cp-2,
+                   0x1.098ebfd02e12ep-3, 0x1.eae678c3fe6b5p-3, 0x1.29c682d37f30fp+0,
+                   0x1.368204ae2f3ffp+3, 0x1.0586a11f07815p+3, 0x1.a118ff140584dp+2,
+                   0x1.ee33142c57ed2p-2, 0x1.1d6afacbe4091p+0, -0x1.2939175aa9c03p+0,
+                   0x1.2af73d702369cp+0, 0x1.2a652a69e540dp-2, 0x1.40a251ac86c20p+0,
+                   0x1.10ee07593d4acp-10, 0x1.d02a5f65a167fp+4, 0x1.e474e32b35c96p-6,
+                   0x1.f55ae56d2305ap-1, 0x1.e06dc3f942d9ep-2, 0x1.68c836e6f8efep+1,
+                   0x1.47e8ff5a41ddfp+2, 0x1.f3b99ca1173dfp-8, 0x1.00ad335b2bafdp-2,
+                   0x1.3fe2c229d49e9p+0, 0x1.217764090834fp+2, 0x1.5b38dfa312a48p+0]
+
+--  A 64-bit FNV-1a digest of the bits of every f64 draw of every set,
+--  as Linux x86-64 drew them: the same on every target.
+expected_digest: u64 = 0x2bdb2b85da1d376c
+
+--  A draw from family `family` with parameters `a` and `b`.
+draw: (item: type is math.floating, family: u8, inout source: random.generator, a: item,
+       b: item) -> (value: item) =
+    value = if family == 0 then distribution.uniform_draw(source, low: a, high: b)
+            elsif family == 1 then distribution.normal_draw(source, mean: a, deviation: b)
+            elsif family == 2 then distribution.log_normal_draw(source, mean: a, deviation: b)
+            elsif family == 3 then distribution.exponential_draw(source, rate: a)
+            elsif family == 4 then distribution.gamma_draw(source, shape: a, scale: b)
+            elsif family == 5 then distribution.beta_draw(source, a: a, b: b)
+            elsif family == 6 then distribution.chi_squared_draw(source, degrees: a)
+            elsif family == 7 then distribution.student_t_draw(source, degrees: a)
+            elsif family == 8 then distribution.f_draw(source, numerator: a, denominator: b)
+            else distribution.weibull_draw(source, shape: a, scale: b) end if
+end draw
+
+--  A float's bits, read through its address, as docs/from-c.md shows.
+bits_64: (x: f64) -> (bits: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    bits = view.val
+end bits_64
+
+--  The digest's step: each byte of `bits`, least significant first.
+fold: (inout hash: u64, bits: u64) -> none =
+    for shift in u64(0)..<8 do
+        hash = (hash ^ ((bits >> (shift * 8)) & 0xff)) *% 0x100000001b3
+    end for
+end fold
+
+--  Set `set`'s checks at f64, folding its draws into `hash`: the pinned
+--  draws, the test of fit, the mean and the variance.  The first check
+--  that failed, from 1, or 0.
+check_set: (set: usize, inout hash: u64) -> (failed: u8) =
+    failed = 0
+    mut source := random.new(u64(1000 + set))
+    mut counts: [10]u32 = zeroed
+    mut mean: f64 = 0.0
+    mut squares: f64 = 0.0
+    for count in usize(0)..<draws do
+        x := draw(item: f64, family: families[set], source: source, a: firsts[set],
+                  b: seconds[set])
+        fold(hash, bits_64(x))
+        if count < 3 and bits_64(x) <> bits_64(pinned[set * 3 + count]) then
+            failed = 1
+            return
+        end if
+        mut bin: usize = 0
+        while bin < 9 and x > edges[set * 9 + bin] do
+            inc bin
+        end while
+        counts[bin] += 1
+        --  Welford's running mean and sum of squared deviations.
+        delta := x - mean
+        mean = mean + delta / f64(count + 1)
+        squares = squares + delta * (x - mean)
+    end for
+    expected := f64(draws) / 10.0
+    mut statistic: f64 = 0.0
+    for observed in counts do
+        d := f64(observed) - expected
+        statistic = statistic + d * d / expected
+    end for
+    if not (statistic <= critical) then
+        failed = 2
+        return
+    end if
+    m := moments[set * 4]
+    v := moments[set * 4 + 1]
+    if moments[set * 4 + 2] >= 0.0 and not (math.abs(mean - m) <= moments[set * 4 + 2]) then
+        failed = 3
+        return
+    end if
+    variance := squares / f64(draws - 1)
+    if moments[set * 4 + 3] >= 0.0 and not (math.abs(variance - v) <= moments[set * 4 + 3]) then
+        failed = 4
+        return
+    end if
+end check_set
+
+--  Whether set `set`'s first fifty draws at f32 are the f64 draws from
+--  the same seed and the same parameters, rounded once.
+narrow_matches: (set: usize) -> (yes: bool) =
+    yes = false
+    mut wide := random.new(u64(1000 + set))
+    mut narrow := random.new(u64(1000 + set))
+    a := math.from_f64(item: f32, x: firsts[set])
+    b := math.from_f64(item: f32, x: seconds[set])
+    for count in usize(0)..<50 do
+        _ = count
+        x := draw(item: f64, family: families[set], source: wide, a: f32.to_f64(a),
+                  b: f32.to_f64(b))
+        y := draw(item: f32, family: families[set], source: narrow, a: a, b: b)
+        return when math.from_f64(item: f32, x: x) <> y
+    end for
+    yes = true
+end narrow_matches
+
+--  Whether a parameter outside its domain gives NaN and leaves the
+--  generator as it was, at both widths.
+refuses: (item: type is math.floating) -> (yes: bool) =
+    yes = false
+    mut source := random.new(7)
+    mut fresh := random.new(7)
+    one := item(1)
+    zero := item(0)
+    return when not math.is_nan(distribution.uniform_draw(source, low: one, high: one))
+    return when not math.is_nan(distribution.normal_draw(source, mean: zero, deviation: zero))
+    return when not math.is_nan(distribution.log_normal_draw(source, mean: zero,
+                                                             deviation: zero - one))
+    return when not math.is_nan(distribution.exponential_draw(source, rate: zero))
+    return when not math.is_nan(distribution.gamma_draw(source, shape: zero, scale: one))
+    endless := math.infinity(item: item)
+    return when not math.is_nan(distribution.beta_draw(source, a: one, b: endless))
+    return when not math.is_nan(distribution.chi_squared_draw(source, degrees: zero - one))
+    return when not math.is_nan(distribution.student_t_draw(source, degrees: math.nan(item: item)))
+    return when not math.is_nan(distribution.f_draw(source, numerator: one, denominator: zero))
+    return when not math.is_nan(distribution.weibull_draw(source, shape: one, scale: zero))
+    yes = random.next(source) == random.next(fresh)
+end refuses
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    failed = 0
+    mut hash: u64 = 0xcbf29ce484222325
+    for set in usize(0)..<sets do
+        found := check_set(set, hash)
+        if found <> 0 then
+            failed = u8(50 + set * 8) + found
+            return
+        end if
+        if not narrow_matches(set) then
+            failed = u8(50 + set * 8) + 5
+            return
+        end if
+    end for
+    if hash <> expected_digest then
+        failed = 1
+        return
+    end if
+    if not refuses(item: f64) then
+        failed = 2
+        return
+    end if
+    if not refuses(item: f32) then
+        failed = 3
+        return
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

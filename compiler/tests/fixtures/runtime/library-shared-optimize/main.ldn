@@ -1,0 +1,48 @@
+import core/dense
+import core/optimize
+
+--  core/optimize at f32: Nelder and Mead's simplex search finds the
+--  least of a quadratic of two variables, and the simplex method the
+--  optimum of a linear program of two rows, (x, y) = (2, 6) for the
+--  Wyndor glass problem's last two rows.
+--  Nelder–Mead never asks for the gradient, so `bowl` writes none.
+bowl: (by: f32, x: []f32, gradient: []mut f32) -> (value: f32) =
+    a := x[0] - f32(1.0)
+    b := x[1] + f32(0.5)
+    value = a * a + by * b * b
+end bowl
+
+near: (a: f32, b: f32) -> (yes: bool) =
+    yes = a - b < f32(0.0001) and b - a < f32(0.0001)
+end near
+
+exercise: () -> (ok: bool) =
+    ok = false
+    mut scratch: [15]f32 = zeroed
+    mut x: [2]f32 = [f32(-1.0), f32(2.0)]
+    found := optimize.nelder_mead(f: bowl, by: f32(4.0), x: x, step: f32(0.5),
+                                  tolerance: f32(0.00001), limit: 400, scratch: scratch)
+    return when found.outcome <> optimize.converged
+    return when not (near(x[0], f32(1.0)) and near(x[1], f32(-0.5)))
+    costs: [2]f32 = [f32(-3.0), f32(-5.0)]
+    mut rows: [4]f32 = [f32(0.0), f32(2.0), f32(3.0), f32(2.0)]
+    relations: [2]optimize.relation = [optimize.at_most, optimize.at_most]
+    bounds: [2]f32 = [f32(12.0), f32(18.0)]
+    mut tableau: [28]f32 = zeroed
+    mut basis: [2]usize = zeroed
+    mut point: [2]f32 = zeroed
+    best := optimize.linear_program(costs: costs, constraints: dense.rows_over(rows, 2, 2),
+                                    relations: relations, bounds: bounds, x: point,
+                                    tolerance: f32(0.00001), limit: 10, scratch: tableau,
+                                    indices: basis)
+    return when best.outcome <> optimize.optimal
+    ok = near(point[0], f32(2.0)) and near(point[1], f32(6.0)) and near(best.value, f32(-36.0))
+end exercise
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := exercise()
+    if ok then
+        code = 42
+    end if
+end main

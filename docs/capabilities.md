@@ -1127,7 +1127,11 @@ injector as arguments, as providers.
   C's Annex G (D2635). Nothing is ported: each routine is written from the
   mathematics and published methods (D2637). Each routine's error is
   stated for each part and checked against MPC on every target the gate
-  runs (D2636). On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
+  runs (D2636): `tan` and `tanh` within 2.3 units at `f64`, from one
+  `expm1` and a cosine squared beside its poles through
+  `math.reduce_half_pi` (D3816), and `pow` within 3.5 of the larger part
+  whatever |w·log z|, its logarithm taken to twice the precision (D3817);
+  at `f32` these three round the `f64` result once. On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
   at `f32`; the larger functions pass 32 KiB and run on the Cortex-M7
   emulator lane instead.
 - **Fixed point.** `core/fractional` has the Q15 and Q31 fractions
@@ -1145,6 +1149,25 @@ injector as arguments, as providers.
   Cortex-M0 a q15 sine takes about a quarter of soft float's
   instructions; firmware workloads at q15, q31 and soft-float f32 time
   the same signal work and trigonometry on every board (D3381).
+- **Fourier transforms.** `core/fourier` transforms complex data of any
+  length in place, forward and inverse, the inverse divided by n,
+  through a plan made once in storage the caller gives and used with work
+  space the caller gives (D3818): Stockham's mixed-radix passes where the
+  length's prime factors are at most 31 and Bluestein's method otherwise,
+  from tables whose angles are reduced exactly in whole numbers, so that
+  the relative error grows with log n (D3819). Real data are transformed
+  into half their spectrum and back, and both kinds in two dimensions
+  (D3820); the cosine transforms of types II and III are scaled as FFTW's
+  (D3821); and real sequences are convolved and correlated directly or by
+  transform (D3822). In Q15 and Q31 a power-of-two length is transformed
+  in place, each pass halving its results with one rounding (D3823).
+  Fixtures hold every transform against a direct one summed to twice
+  f64's precision, within 1.5 units of the last place times log2 n, and the
+  fixed-point one within 0.5·log2 n + 1 units, on every target; firmware
+  workloads time a 256-point transform at q15 and q31 on every board
+  (D3824). Transforms in more than two dimensions, wavelets,
+  the other cosine and sine transforms and number-theoretic transforms
+  are not covered.
 - **Dense vectors and matrices.** `core/dense` has `dense.vector` and
   `dense.matrix`, views over the caller's storage generic over `f32` and
   `f64`, with a step for rows and one for columns, so either layout, a
@@ -1222,6 +1245,60 @@ injector as arguments, as providers.
   Cortex-M0's 32 KiB and run on the Cortex-M7 lane, the modules' small
   consumers on Cortex-M0 (D3687). Cubature in several dimensions, rational
   and minimax approximation and symbolic differentiation are not covered.
+- **Filters.** `core/filter` writes ten window shapes, from rectangular
+  to Kaiser's, symmetric for a filter's taps or periodic for spectral
+  analysis, with Kaiser's beta and tap count for an attenuation (D3825,
+  D3827, D3828). It filters
+  a block by an FIR filter's taps or by an IIR filter given as a cascade
+  of second-order sections in direct form II transposed, the caller's
+  state carrying the signal across blocks, and gives the frequency
+  response of either at a frequency (D3830, D3833). It designs lowpass, highpass,
+  bandpass and bandstop filters two ways: FIR by the window method, as
+  scipy.signal.firwin does, and Butterworth of any order by the bilinear
+  transform, as second-order sections each of unit gain at its reference
+  frequency (D3829, D3831). A frequency is a fraction of the Nyquist
+  frequency, from 0 to 1 (D3826). The same sections run in Q15 and Q31 over `core/fractional`,
+  each section's coefficients scaled by a power of two and its products
+  summed exactly and rounded once, so the result is the same bits on
+  every target; the Q15 and Q31 FIR filter is `fractional.fir` (D3832). Each
+  float routine is generic over `f32` and `f64`, nothing allocates, and
+  the fixtures hold windows, designed taps and sections, filter outputs
+  and responses against scipy's on every target, and the fractional
+  sections against exact integer references (D3834); a mistaken operand
+  stops the program at the call (D3835). Adaptive filters, the other
+  IIR families, Chebyshev, elliptic and Bessel, FIR design by the
+  Parks–McClellan method or by least squares, and filters in more than
+  one dimension are not covered.
+- **Optimization.** `core/optimize` finds the least value of a function
+  of many variables by BFGS with its whole inverse Hessian, by the
+  limited-memory BFGS of Byrd, Lu, Nocedal and Zhu, which keeps the
+  variables within bounds (D3760), by nonlinear conjugate gradients with
+  Fletcher–Reeves's, Polak–Ribière's or Hager–Zhang's beta (D3761), each
+  with a line search for the strong Wolfe conditions of at most 40
+  evaluations (D3759), and by Nelder and Mead's simplex search with Gao
+  and Han's coefficients, which needs no derivatives (D3762). The least
+  sum of squares is by Gauss–Newton's method with a line search or by
+  Levenberg and Marquardt's with Nielsen's damping and Moré's scaling
+  (D3763); a system of nonlinear equations by Newton's method with a line
+  search or by Powell's hybrid method, a dogleg with Broyden's updates
+  (D3764); and a linear program, the least of cᵀx over x >= 0 with rows at
+  most, equal to or at least their bounds, by the two-phase simplex
+  method, which does not cycle (D3765). The function writes its gradient
+  or Jacobian when the argument for it is not empty, NLopt's convention,
+  and forward or central differences stand in for one it does not have
+  (D3757). No method fails: each says whether it `converged`, `stalled`
+  or reached its `limit`, leaves the best point it found, and counts its
+  evaluations, the differences' included; a linear program ends
+  `optimal`, `infeasible`, `unbounded` or at its limit of pivots (D3758).
+  It is one module, each routine generic over `f32` and `f64`, with work
+  space the caller's scratch (D3756). The methods are held run by run to
+  the 35 test problems of Moré, Garbow and Hillstrom, with how each
+  ended, the minimum it reached and its evaluations; the fixtures are
+  past Cortex-M0's 32 KiB and run on the Cortex-M7 and Xtensa lanes, the
+  module's small consumer on Cortex-M0 (D3766). General nonlinear
+  constraints, integer and mixed-integer programming, global and
+  stochastic methods, automatic differentiation, and conic and
+  semidefinite programming are not covered.
 - **Differential equations.** `core/ode` solves initial value problems
   of a system given as a function value over slices with a context, its
   state advanced in place in the caller's scratch (D3776): by a stepper
@@ -1241,6 +1318,40 @@ injector as arguments, as providers.
   a stated number of tolerances, every count recorded, on every target at
   f64 and f32 (D3782). Boundary value problems, delay, stochastic and
   differential-algebraic equations are not covered.
+- **Statistics and probability.** Two modules: `core/distribution` for
+  what a family's parameters determine and `core/statistics` for what
+  data determine (D3852). `core/distribution` has the uniform, normal,
+  log-normal, exponential, gamma, chi-squared, beta, Student's t, F and
+  Weibull families, each with its density and log-density (D3839), its
+  distribution function from below and from above, and the quantiles of
+  both, found in each tail directly (D3841); the densities of large shapes
+  take Loader's saddle-point form (D3840), and a rounded argument is
+  corrected to first order (D3842). The binomial, Poisson, geometric and
+  negative binomial families have masses in that form, tails by
+  `core/special`'s functions and searched quantiles over `u64` counts,
+  with `distribution.no_count` where a count does not exist (D3843). The
+  multivariate normal has its density and draws from its covariance's
+  Cholesky factor (D3844). Every family draws from `core/random`'s
+  generator at f64 by a published method, the same values from a seed on
+  every target (D3845). Each routine computes at f64 for both widths and
+  rounds once, and a parameter outside its domain gives NaN (D3853).
+  `core/statistics` has streaming and two-pass moments and covariances in
+  accumulators whose empty value is `zeroed` (D3836), with SciPy's edge
+  values and adjusted skewness and kurtosis (D3837); quantiles of sorted
+  data and histograms, NumPy's exactly (D3838); the one-sample, paired,
+  pooled and Welch t-tests and the chi-squared tests of fit and of
+  independence, held to SciPy's definitions at 40 digits (D3846); the
+  Mann–Whitney, Wilcoxon, Kruskal–Wallis and Spearman rank tests in the
+  caller's scratch (D3847), with SciPy's asymptotic p-values and
+  Mann–Whitney's exact one (D3848); the Kolmogorov–Smirnov tests of one
+  sample, exact for its size, with their distributions public (D3849),
+  and of two samples, exact up to 10,000 values each (D3851); and
+  least-squares regression by Householder QR with standard errors, R² and
+  F, beside the straight line through pairs (D3850). The exact
+  small-sample distributions of the Wilcoxon, Kruskal–Wallis and Spearman
+  statistics, the multivariate normal's distribution function, weighted
+  statistics, quantiles of unsorted data and F with infinite degrees are
+  not covered.
 - **Sparse matrices and iterative solvers.** `core/sparse` has
   `sparse.matrix`, a view over the caller's `starts`, `indices` and
   `values` generic over `f32` and `f64`, compressed by rows or by columns

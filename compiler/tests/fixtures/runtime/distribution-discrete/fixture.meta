@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/distribution's binomial, Poisson, geometric and negative binomial masses, log masses and both tails at 28 cases, far tails included, are within their stated tolerance of mpmath's 40-digit values at f64 and f32, 80 quantiles from below and above are the least counts an exact search finds, and the domains' edges give NaN, no_count or the certain outcome
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

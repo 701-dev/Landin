@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/fourier's fixed-point transform and its inverse in q15, every power of two from 1 to 256, within 0.5 log2 n + 1 units of a direct transform divided by n in f64, a constant near one unsaturated
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0150, 0290, 0570, 0650

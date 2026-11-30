@@ -1,0 +1,207 @@
+--  The transform in Q15 and Q31, for firmware without a float unit: a
+--  power-of-two length, in place, by radix-2 passes in decimation in
+--  time after the bit-reversed permutation, each pass halving its
+--  results, so that nothing overflows and the forward transform gives
+--  the spectrum divided by n.
+import core/fractional
+
+--- A complex number of Q15 or Q31 parts: `fraction_number(fractional.q15)`.
+public fraction_number: type (item: type is fraction_format) = struct
+    real: item
+    imaginary: item
+end fraction_number
+
+--- The formats the fixed-point transform takes, `fractional.q15` and
+--- `fractional.q31`; the entries are each width's own routines, which
+--- back the generic ones below.
+public fraction_format: type = concept (item: type)
+    turn: (index: usize, count: usize) -> (result: fraction_number(item))
+    passes: (data: []mut fraction_number(item), turns: []fraction_number(item),
+             inverse: bool) -> none
+end fraction_format
+
+fractional.q15 is fraction_format (turn: turn_q15, passes: passes_q15)
+fractional.q31 is fraction_format (turn: turn_q31, passes: passes_q31)
+
+--- A fixed-point transform of one power-of-two length, prepared by
+--- `prepare_fraction`, its table of e^(-2πi·k/n) for k below n/2 the
+--- storage it was prepared in.
+public fraction_plan: type (item: type is fraction_format) = struct
+    length: usize
+    turns: []mut fraction_number(item)
+end fraction_plan
+
+--- The numbers of storage `prepare_fraction` needs for `length`: half
+--- of it, and one for a length of 1.
+public fraction_storage_length: (length: usize) -> (count: usize) =
+    count = if length < 2 then 1 else length / 2 end if
+end fraction_storage_length
+
+--- A plan for fixed-point transforms of `length`, a power of two from 1
+--- to 65536, its table made in `storage`, of at least
+--- `fraction_storage_length(length)` numbers: e^(-2πi·k/n) for k below
+--- n/2, each part `fractional.cos` and `fractional.sin` of the angle -2k/n
+--- half-turns, which is exact in either format, so each part is
+--- correctly rounded but for the cosine of 0, 1, which neither format
+--- holds and the passes never multiply by.
+public prepare_fraction: (item: type is fraction_format, length: usize,
+                          storage: []mut fraction_number(item), caller where: site)
+                         -> (p: fraction_plan(item) from storage) =
+    require(length > 0 and length <= 65536 and length & (length - 1) == 0
+            and lenof storage >= fraction_storage_length(length), where: where)
+    count := fraction_storage_length(length)
+    turns := storage[0..<count]
+    for k in 0..<count do
+        turns[k] = item.turn(k, length)
+    end for
+    p = (length: length, turns: turns)
+end prepare_fraction
+
+--- The forward transform of `data`, of the plan's length n, in place,
+--- divided by n: `data[k]` becomes `(1/n)·Σ data[j]·e^(-2πi·jk/n)`.  Each
+--- of the log₂ n passes rounds each of its results once, to nearest with
+--- a tie upward, so the error grows with log n: within 0.5·log₂ n units of
+--- the last place and the twiddles' own, as the `fourier-fraction-*`
+--- fixtures pin against a direct transform in f64.  Nothing saturates
+--- while every input's magnitude, √(re² + im²), stays below 1 by more
+--- than that error.
+public forward_fraction: (item: type is fraction_format, p: fraction_plan(item),
+                          data: []mut fraction_number(item), caller where: site) -> none =
+    require(lenof data == p.length, where: where)
+    item.passes(data, p.turns[0..<lenof p.turns], false)
+end forward_fraction
+
+--- The inverse transform of `data`, of the plan's length n, in place:
+--- `data[j]` becomes `(1/n)·Σ data[k]·e^(2πi·jk/n)`, which undoes the
+--- transform without its division, so that `inverse_fraction` after
+--- `forward_fraction` gives the data divided by n.  Rounded as
+--- `forward_fraction` is.
+public inverse_fraction: (item: type is fraction_format, p: fraction_plan(item),
+                          data: []mut fraction_number(item), caller where: site) -> none =
+    require(lenof data == p.length, where: where)
+    item.passes(data, p.turns[0..<lenof p.turns], true)
+end inverse_fraction
+
+turn_q15: (index: usize, count: usize) -> (result: fraction_number(fractional.q15)) =
+    --  -2·index/count half-turns, in units of 2^-15.
+    units := -i32(u32(index * 65536 / count))
+    angle := fractional.q15(i16(units))
+    result = (real: fractional.cos(angle), imaginary: fractional.sin(angle))
+end turn_q15
+
+turn_q31: (index: usize, count: usize) -> (result: fraction_number(fractional.q31)) =
+    units := -i64(u64(index) * 0x100000000 / u64(count))
+    angle := fractional.q31(i32(units))
+    result = (real: fractional.cos(angle), imaginary: fractional.sin(angle))
+end turn_q31
+
+--  Put `data` in bit-reversed order of its index.
+reverse_bits: (item: type is fraction_format, data: []mut fraction_number(item)) -> none =
+    n := lenof data
+    mut j: usize = 0
+    for i in 0..<n do
+        if i < j then
+            held := data[i]
+            data[i] = data[j]
+            data[j] = held
+        end if
+        mut bit := n / 2
+        while bit > 0 and j & bit <> 0 do
+            j = j ^ bit
+            bit = bit / 2
+        end while
+        j = j | bit
+    end for
+end reverse_bits
+
+--  v / 2^16 rounded to nearest, a tie upward, and saturated to a q15.
+round_q15: (v: i64) -> (result: fractional.q15) =
+    r := (v + 0x8000) >> 16
+    held: i64 = if r > 0x7fff then 0x7fff elsif r < -0x8000 then -0x8000 else r end if
+    result = fractional.q15(i16(held))
+end round_q15
+
+--  Each pass combines pairs half apart: with t = w·b, a' = (a + t)/2 and
+--  b' = (a - t)/2, each part summed exactly in units of 2^-30, in an i64,
+--  since a + t can reach (1 + √2)·2^30, and rounded once.  The twiddle
+--  of index 0 is 1, which the format does not hold, so there t is b
+--  itself.
+passes_q15: (data: []mut fraction_number(fractional.q15),
+             turns: []fraction_number(fractional.q15), inverse: bool) -> none =
+    n := lenof data
+    reverse_bits(data)
+    mut half: usize = 1
+    while half < n do
+        step := n / (2 * half)
+        mut start: usize = 0
+        while start < n do
+            for j in 0..<half do
+                a := data[start + j]
+                b := data[start + j + half]
+                ar := i32(i16(a.real)) << 15
+                ai := i32(i16(a.imaginary)) << 15
+                br := i32(i16(b.real))
+                bi := i32(i16(b.imaginary))
+                mut tr := br << 15
+                mut ti := bi << 15
+                if j <> 0 then
+                    w := turns[j * step]
+                    wr := i32(i16(w.real))
+                    wi := if inverse then -i32(i16(w.imaginary)) else i32(i16(w.imaginary)) end if
+                    tr = wr * br - wi * bi
+                    ti = wr * bi + wi * br
+                end if
+                data[start + j] = (real: round_q15(i64(ar) + i64(tr)),
+                                   imaginary: round_q15(i64(ai) + i64(ti)))
+                data[start + j + half] = (real: round_q15(i64(ar) - i64(tr)),
+                                          imaginary: round_q15(i64(ai) - i64(ti)))
+            end for
+            start = start + 2 * half
+        end while
+        half = half * 2
+    end while
+end passes_q15
+
+--  v / 2^31 rounded to nearest, a tie upward, and saturated to a q31.
+round_q31: (v: i64) -> (result: fractional.q31) =
+    r := (v + 0x40000000) >> 31
+    held: i64 = if r > 0x7fffffff then 0x7fffffff elsif r < -0x80000000 then -0x80000000 else r end if
+    result = fractional.q31(i32(held))
+end round_q31
+
+--  As `passes_q15`, in units of 2^-61: a product of two q31s, at most
+--  2^62, is halved before the sum, so that a + t stays within an i64,
+--  which moves a result by at most 2^-31 of a unit beside its rounding.
+passes_q31: (data: []mut fraction_number(fractional.q31),
+             turns: []fraction_number(fractional.q31), inverse: bool) -> none =
+    n := lenof data
+    reverse_bits(data)
+    mut half: usize = 1
+    while half < n do
+        step := n / (2 * half)
+        mut start: usize = 0
+        while start < n do
+            for j in 0..<half do
+                a := data[start + j]
+                b := data[start + j + half]
+                ar := i64(i32(a.real)) << 30
+                ai := i64(i32(a.imaginary)) << 30
+                br := i64(i32(b.real))
+                bi := i64(i32(b.imaginary))
+                mut tr := br << 30
+                mut ti := bi << 30
+                if j <> 0 then
+                    w := turns[j * step]
+                    wr := i64(i32(w.real))
+                    wi := if inverse then -i64(i32(w.imaginary)) else i64(i32(w.imaginary)) end if
+                    tr = (wr * br - wi * bi) >> 1
+                    ti = (wr * bi + wi * br) >> 1
+                end if
+                data[start + j] = (real: round_q31(ar + tr), imaginary: round_q31(ai + ti))
+                data[start + j + half] = (real: round_q31(ar - tr), imaginary: round_q31(ai - ti))
+            end for
+            start = start + 2 * half
+        end while
+        half = half * 2
+    end while
+end passes_q31

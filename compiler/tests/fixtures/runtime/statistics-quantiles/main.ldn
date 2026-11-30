@@ -1,0 +1,201 @@
+--  core/statistics's quantiles, medians and histograms at f64 and f32,
+--  against NumPy 2.4.4 as compiler/tests/statistics/answers_descriptive.py
+--  computes them.  Thirteen values, sorted by core/sort, then the first
+--  twelve: the type-7 quantile at eleven chances from 0 to 1, each
+--  NumPy's `quantile(method='linear')` (at f32, as `quantiles_f32`
+--  says), and the medians NumPy's `median`: all are exactly NumPy's,
+--  though the check allows an ulp.  The histograms
+--  count the same values as `numpy.histogram` exactly, in 4 and in 5
+--  bins over [0, 10], with values on the edges, at `upper` itself,
+--  below, above, infinite and NaN, and the tenths 0, 0.1, ..., 1 in ten
+--  bins over [0, 1], whose rounded edges move some of them a bin up at
+--  f64 and others at f32.  Then the edges: chances outside [0, 1] and
+--  NaN, no data, one value and a NaN among the data.  The program exits
+--  42 when every check holds and otherwise with the number of the first
+--  that did not, from 1; the f32 checks add 100.
+import core/math
+import core/sort
+import core/statistics
+
+chances: [11]f64 = [0x0.0p+0, 0x1.47ae147ae147bp-7, 0x1.999999999999ap-4, 0x1.0p-2,
+                    0x1.5555555555555p-2, 0x1.0p-1, 0x1.3333333333333p-1, 0x1.8p-1,
+                    0x1.ccccccccccccdp-1, 0x1.fae147ae147aep-1, 0x1.0p+0]
+
+--  The data, in no order.
+data: [13]f64 = [3.0, -1.25, 100.0, 0.0, 2.5, 0.7, 10.0, -3.5, 0.1, 2.5, 1.0, 7.75, 0.0]
+
+--  NumPy's quantiles at each chance, of the thirteen then of the first
+--  twelve sorted, at f64; and at f32 widened, NumPy's of the f32 data
+--  and chance at f64 rounded to f32, since NumPy forms the index (n - 1)
+--  p at f32 for f32 data, and core/statistics at f64: 12 times f32(1/3)
+--  is 4 at f32, NumPy's 0.1 where the quantile at the chance as stored
+--  is 20 ulp above it.
+quantiles_f64: [22]f64 = [-0x1.c000000000000p+1, -0x1.9d70a3d70a3d7p+1, -0x1.ffffffffffffep-1,
+                          0x0.0p+0, 0x1.999999999999ap-4, 0x1.0000000000000p+0,
+                          0x1.4000000000000p+1, 0x1.8000000000000p+1, 0x1.319999999999ap+3,
+                          0x1.64cccccccccc6p+6, 0x1.9000000000000p+6, -0x1.c000000000000p+1,
+                          -0x1.a051eb851eb85p+1, -0x1.2000000000000p+0, 0x0.0p+0,
+                          0x1.1111111111110p-4, 0x1.b333333333333p-1, 0x1.e666666666664p+0,
+                          0x1.5000000000000p+1, 0x1.d19999999999cp+2, 0x1.38147ae147ae2p+3,
+                          0x1.4000000000000p+3]
+quantiles_f32: [22]f64 = [-0x1.c000000000000p+1, -0x1.9d70a40000000p+1, -0x1.0000000000000p+0,
+                          0x0.0p+0, 0x1.9999ae0000000p-4, 0x1.0000000000000p+0,
+                          0x1.4000000000000p+1, 0x1.8000000000000p+1, 0x1.3199980000000p+3,
+                          0x1.64ccd00000000p+6, 0x1.9000000000000p+6, -0x1.c000000000000p+1,
+                          -0x1.a051ec0000000p+1, -0x1.2000000000000p+0, 0x0.0p+0,
+                          0x1.1111140000000p-4, 0x1.b333340000000p-1, 0x1.e6666c0000000p+0,
+                          0x1.5000000000000p+1, 0x1.d199940000000p+2, 0x1.38147c0000000p+3,
+                          0x1.4000000000000p+3]
+
+--  The values the histograms count, and numpy.histogram's counts of
+--  them in 4 and in 5 bins over [0, 10]: 2 below, 2 above, 1 NaN.
+counted: [19]f64 = [0.0, 1.0, 2.0, 2.5, 4.0, 5.0, 6.0, 7.5, 8.0, 9.99, 10.0, -0.5, 10.5,
+                    0.0, 3.0, 6.0, 6.0, 0.0, 0.0]
+quarters: [4]u64 = [3, 3, 4, 4]
+fifths: [5]u64 = [2, 3, 2, 4, 3]
+
+--  numpy.histogram's counts of the tenths and of 0.1 + 0.2 and 0.7 in
+--  ten bins over [0, 1] at each width.
+tenths_f64: [10]u64 = [1, 1, 2, 1, 1, 2, 2, 0, 1, 2]
+tenths_f32: [10]u64 = [1, 1, 1, 2, 1, 1, 1, 2, 1, 2]
+
+mut sorted_f64: [13]f64 = zeroed
+mut sorted_f32: [13]f32 = zeroed
+mut values_f64: [19]f64 = zeroed
+mut values_f32: [19]f32 = zeroed
+
+--  Whether `found` is `wanted`, or within one ulp of it.
+close: (item: type is math.floating, found: item, wanted: f64) -> (yes: bool) =
+    w := math.from_f64(item: item, x: wanted)
+    yes = found == w or math.next_after(found, toward: w) == w
+end close
+
+--  Whether `counts` are `wanted`.
+same: (counts: []u64, wanted: []u64) -> (yes: bool) =
+    yes = lenof counts == lenof wanted
+    for c, i in counts do
+        yes = yes and c == wanted[i]
+    end for
+end same
+
+--  The quantiles and medians; the first failure, from 1, or 0.
+quantiles: (item: type is math.floating, sorted: []mut item, answers: []f64) -> (failed: u8) =
+    failed = 0
+    for x, i in sorted do
+        x = math.from_f64(item: item, x: data[i])
+    end for
+    sort.sort(sorted)
+    twelve := sorted[0..<12]
+    for c, i in chances do
+        p := math.from_f64(item: item, x: c)
+        if not close(statistics.quantile(sorted, p), answers[i]) then
+            failed = 1
+            return
+        end if
+        if not close(statistics.quantile(twelve, p), answers[i + 11]) then
+            failed = 2
+            return
+        end if
+    end for
+    if not close(statistics.median(sorted), answers[5])
+      or not close(statistics.median(twelve), answers[16]) then
+        failed = 3
+    end if
+end quantiles
+
+--  The histograms; the first failure, from 11, or 0.
+histograms: (item: type is math.floating, values: []mut item, tenths: []u64)
+            -> (failed: u8) =
+    failed = 0
+    for x, i in values do
+        x = math.from_f64(item: item, x: counted[i])
+    end for
+    values[13] = item.nan()
+    values[17] = math.infinity(item: item)
+    values[18] = -math.infinity(item: item)
+    lower := item(0)
+    upper := item(10)
+    mut counts: [5]u64 = [9, 9, 9, 9, 9]
+    rest := statistics.histogram(values, lower, upper, counts[0..<4])
+    if not same(counts[0..<4], quarters) or counts[4] <> 9 then
+        failed = 11
+        return
+    end if
+    if rest.below <> 2 or rest.above <> 2 or rest.missing <> 1 then
+        failed = 12
+        return
+    end if
+    again := statistics.histogram(values, lower, upper, counts)
+    if not same(counts, fifths) or again.below <> 2 or again.above <> 2
+      or again.missing <> 1 then
+        failed = 13
+        return
+    end if
+    mut points: [13]item = zeroed
+    for x, i in points[0..<11] do
+        x = math.from_f64(item: item, x: f64(i) / 10.0)
+    end for
+    points[11] = math.from_f64(item: item, x: 0x1.3333333333334p-2)
+    points[12] = math.from_f64(item: item, x: 0.7)
+    mut bins: [10]u64 = zeroed
+    outside := statistics.histogram(points, item(0), item(1), bins)
+    if not same(bins, tenths) or outside.below <> 0 or outside.above <> 0
+      or outside.missing <> 0 then
+        failed = 14
+        return
+    end if
+    mut one: [1]u64 = zeroed
+    single := statistics.histogram(points, item(0), item(1), one)
+    if one[0] <> 13 or single.below <> 0 then
+        failed = 15
+    end if
+end histograms
+
+--  The edges; the first failure, from 21, or 0.
+edges: (item: type is math.floating, sorted: []item) -> (failed: u8) =
+    failed = 0
+    half := item(1) / item(2)
+    tenth := math.from_f64(item: item, x: 0.1)
+    lone: [1]item = [tenth]
+    holed: [3]item = [item(1), item(2), item.nan()]
+    checks: [9]bool = [math.is_nan(statistics.quantile(sorted, item(-1) / item(10))),
+                       math.is_nan(statistics.quantile(sorted, item(11) / item(10))),
+                       math.is_nan(statistics.quantile(sorted, item.nan())),
+                       math.is_nan(statistics.quantile(item: item, sorted: [], p: half))
+                       and math.is_nan(statistics.median(item: item, sorted: [])),
+                       statistics.quantile(lone, item(0)) == tenth
+                       and statistics.quantile(lone, item(1)) == tenth
+                       and statistics.median(lone) == tenth,
+                       math.is_nan(statistics.median(holed))
+                       and math.is_nan(statistics.quantile(holed, item(0))),
+                       statistics.quantile(sorted, item(0)) == sorted[0],
+                       statistics.quantile(sorted, item(1)) == sorted[12],
+                       statistics.quantile(sorted, -item(0)) == sorted[0]]
+    for holds, i in checks do
+        if not holds then
+            failed = u8(i) + 21
+            return
+        end if
+    end for
+end edges
+
+--  Every check at one width; the first failure, from 1, or 0.
+run: (item: type is math.floating, sorted: []mut item, values: []mut item,
+      answers: []f64, tenths: []u64) -> (failed: u8) =
+    failed = quantiles(sorted, answers)
+    return when failed <> 0
+    failed = histograms(values, tenths)
+    return when failed <> 0
+    failed = edges(item: item, sorted: sorted)
+end run
+
+public main: () -> (code: i32) =
+    mut failed := run(sorted_f64, values_f64, quantiles_f64, tenths_f64)
+    if failed == 0 then
+        failed = run(sorted_f32, values_f32, quantiles_f32, tenths_f32)
+        if failed <> 0 then
+            failed = failed + 100
+        end if
+    end if
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

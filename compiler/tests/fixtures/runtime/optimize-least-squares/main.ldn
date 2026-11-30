@@ -1,0 +1,163 @@
+--  core/optimize's Gauss–Newton and Levenberg–Marquardt methods on the
+--  35 problems of Moré, Garbow and Hillstrom as least squares, from
+--  their standard starts at f64, each Jacobian given, to `Jᵀ·f` of
+--  10⁻¹⁰ and at most 3000 evaluations.  Each run is held to: how it
+--  ended, the minimum of compiler/tests/optimize/runs it reached, if
+--  any, within 10⁻⁸ of `F*` relative and 10⁻¹² absolute, and its
+--  evaluations, each as compiler/tests/optimize/README.md records it,
+--  the same on every target.  The program exits 42 when every run is as
+--  recorded and otherwise with the number of the first check that
+--  failed, from 1.
+import compiler/tests/optimize/problems
+import compiler/tests/optimize/runs
+import core/dense
+import core/math
+import core/optimize
+
+--  The objective's work space and the methods' scratch, in the module's
+--  storage rather than on a firmware lane's stack.
+mut wide_work: [runs.objective_work]f64 = zeroed
+mut wide_scratch: [6656]f64 = zeroed
+
+wide: (by: usize, x: []f64, gradient: []mut f64) -> (value: f64) =
+    value = runs.objective(item: f64, which: by, x: x, gradient: gradient, work: wide_work)
+end wide
+
+wide_fit: (by: usize, x: []f64, residuals: []mut f64, jacobian: dense.matrix(f64)) -> none =
+    runs.fit(item: f64, which: by, x: x, residuals: residuals, jacobian: jacobian)
+end wide_fit
+
+runs_count: usize = 70
+
+--  Every target makes every run.
+stride: usize = 1
+
+--  Each run's problem, method and derivatives: 0 given, 1 forward and 2
+--  central differences.  The methods are Gauss–Newton's and Levenberg
+--  and Marquardt's.
+run_problems: [70]usize = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8,
+                           9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16,
+                           17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22, 23, 23, 24, 24,
+                           25, 25, 26, 26, 27, 27, 28, 28, 29, 29, 30, 30, 31, 31, 32, 32,
+                           33, 33, 34, 34, 35, 35]
+run_methods: [70]u8 = [6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7,
+                       6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7,
+                       6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7,
+                       6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 7,
+                       6, 7, 6, 7, 6, 7]
+run_sources: [70]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                       0, 0, 0, 0, 0, 0]
+
+--  Run method `method` on problem `which` from its standard start,
+--  with derivatives `source`.
+run_one: (item: type is math.floating,
+          f: (by: usize, x: []item, gradient: []mut item) -> (value: item),
+          fit: (by: usize, x: []item, residuals: []mut item, jacobian: dense.matrix(item))
+               -> none,
+          which: usize, method: u8, source: optimize.derivative_source, tolerance: item,
+          limit: usize, x: []mut item, scratch: []mut item, indices: []mut usize)
+         -> (done: optimize.result(item)) =
+    n := problems.variables(which)
+    m := problems.residual_count(which)
+    point := x[0..<n]
+    problems.start(item: item, which: which, x: point)
+    unbounded := x[0..<0]
+    done = if method == 6 then
+               optimize.gauss_newton(f: fit, by: which, x: point, residuals: m,
+                                     derivatives: source, tolerance: tolerance, limit: limit,
+                                     scratch: scratch, indices: indices)
+           else
+               optimize.levenberg_marquardt(f: fit, by: which, x: point, residuals: m,
+                                            derivatives: source, tolerance: tolerance,
+                                            limit: limit, scratch: scratch) end if
+end run_one
+
+--  Make every run at one width, writing how each ended, 0 converged, 1
+--  stalled and 2 out of evaluations, the minimum it reached, 0 none, and
+--  its evaluations.
+exercise: (item: type is math.floating,
+           f: (by: usize, x: []item, gradient: []mut item) -> (value: item),
+           fit: (by: usize, x: []item, residuals: []mut item, jacobian: dense.matrix(item))
+                -> none,
+           tolerance: item, relative: item, absolute: item, limit: usize,
+           scratch: []mut item, ends: []mut u8, reaches: []mut u8, counts: []mut usize)
+          -> none =
+    mut x: [12]item = zeroed
+    mut indices: [60]usize = zeroed
+    for k in usize(0)..<runs_count do
+        if k % stride <> 0 then
+            continue
+        end if
+        which := run_problems[k]
+        code := run_sources[k]
+        source: optimize.derivative_source = if code == 0 then optimize.given
+                                             elsif code == 1 then optimize.forward
+                                             else optimize.central end if
+        found := run_one(f, fit, which, run_methods[k], source, tolerance, limit, x,
+                         scratch, indices)
+        ends[k] = if found.outcome == optimize.converged then 0
+                  elsif found.outcome == optimize.stalled then 1 else 2 end if
+        reaches[k] = runs.reached(item: item, which: which, value: found.value,
+                                  relative: relative, absolute: absolute)
+        counts[k] = found.evaluations
+    end for
+end exercise
+
+--  How each run ended, the minimum it reached and its evaluations, at
+--  each width, as compiler/tests/optimize/README.md records them.
+ended_wide: [70]u8 = [0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 2, 0, 0, 0,
+                      0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0,
+                      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1]
+reached_wide: [70]u8 = [1, 1, 0, 2, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1,
+                        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1,
+                        1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1]
+spent_wide: [70]usize = [27, 21, 446, 29, 96, 74, 30, 24, 10, 13, 183, 29,
+                         13, 15, 7, 9, 3, 4, 22, 156, 3000, 183, 7, 7,
+                         15, 15, 130, 53, 43, 16, 2418, 410, 25, 25, 434, 45,
+                         25, 19, 13, 14, 27, 21, 15, 15, 105, 82, 3000, 97,
+                         11, 14, 15, 26, 14, 8, 4, 7, 4, 4, 6, 6,
+                         7, 7, 2, 4, 2, 7, 2, 12, 3000, 64]
+
+--  Whether every run at one width ended, reached and spent as recorded.
+holds: (ends: []u8, reaches: []u8, counts: []usize, ended: []u8, reached: []u8,
+        spent: []usize) -> (failed: u8) =
+    failed = 0
+    for k in usize(0)..<runs_count do
+        if k % stride <> 0 then
+            continue
+        end if
+        if ends[k] <> ended[k] then
+            failed = 1
+            return
+        end if
+        if reaches[k] <> reached[k] then
+            failed = 2
+            return
+        end if
+        if counts[k] <> spent[k] then
+            failed = 3
+            return
+        end if
+    end for
+end holds
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    mut ends: [70]u8 = zeroed
+    mut reaches: [70]u8 = zeroed
+    mut counts: [70]usize = zeroed
+    failed = 0
+    exercise(f: wide, fit: wide_fit, tolerance: f64(1.0e-10), relative: f64(1.0e-8),
+             absolute: f64(1.0e-12), limit: 3000, scratch: wide_scratch,
+             ends: ends, reaches: reaches, counts: counts)
+    failed = holds(ends, reaches, counts, ended_wide, reached_wide, spent_wide)
+    return when failed <> 0
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

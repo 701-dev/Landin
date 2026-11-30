@@ -851,6 +851,13 @@ class BuildModes(unittest.TestCase):
         self.assertIn("shard 2 of 3, 20 of 68 requests: sources 5  requests 20",
                       said[1])
 
+    def test_a_run_names_its_processor(self):
+        #  A slow shard is a slow runner, which this line names (D3876).
+        result = modes(self.SAME, self.SAME, options=["--shard=2/3", "--jobs=3"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stderr,
+                         r"modes: 20 requests on 3 workers, processor \S")
+
     def test_a_shard_is_one_of_n(self):
         for given in ("0/3", "4/3", "1/0", "1", "a/b"):
             with self.subTest(shard=given):

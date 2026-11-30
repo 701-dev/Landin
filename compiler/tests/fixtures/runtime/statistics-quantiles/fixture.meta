@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/statistics's type-7 quantiles and medians of sorted data are NumPy's quantile(method='linear') within an ulp and its histograms numpy.histogram's counts exactly, with values on the edges, at the upper end, outside the range and NaN, at f64 and f32, and the empty, single and NaN cases are defined
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

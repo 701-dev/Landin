@@ -1,0 +1,362 @@
+--  The design of filters: windowed-sinc FIR filters and Butterworth IIR
+--  filters as second-order sections.
+import core/complex
+import core/math
+
+--  c·sinc(c·m) = sin(π·c·m)/(π·m) for the half-integer m = m2/2: c at
+--  m = 0, and the unit impulse when c is 1, whose sine is zero at every
+--  other whole m.  The angle is reduced exactly modulo 2π.
+band_edge: (item: type is math.floating, c: item, m2: i64) -> (value: item) =
+    pi := math.from_f64(item: item, x: math.pi)
+    zero: item = item(0)
+    if m2 == 0 then
+        value = c
+    elsif c == zero then
+        value = zero
+    elsif c == item(1) and m2 % 2 == 0 then
+        value = zero
+    else
+        m := item(m2) / item(2)
+        t := half_turns(a: c, b: m)
+        value = math.sin(pi * t) / (pi * m)
+    end if
+end band_edge
+
+--  The windowed-sinc taps passing [`lower`, `upper`], or stopping it when
+--  `stop` is true, scaled to unit gain at the frequency scipy.signal.
+--  firwin scales at: 0 when the passband holds it, 1 when the passband
+--  holds that, and otherwise the passband's centre.
+windowed: (item: type is math.floating, taps: []mut item, lower: item, upper: item, stop: bool,
+           kind: shape, parameter: item, caller where: site) -> none =
+    check_shape(kind: kind, parameter: parameter, where: where)
+    count := lenof taps
+    d := count - 1
+    zero: item = item(0)
+    one: item = item(1)
+    for i in usize(0)..<count do
+        m2 := i64(2 * i) - i64(d)
+        mut h := band_edge(item: item, c: upper, m2: m2) - band_edge(item: item, c: lower, m2: m2)
+        if stop then
+            h = band_edge(item: item, c: one, m2: m2) - h
+        end if
+        j := if 2 * i <= d then i else d - i end if
+        w := if d == 0 then one
+             else weight(item: item, kind: kind, parameter: parameter, j: j, d: d) end if
+        taps[i] = h * w
+    end for
+    centre := if stop or lower == zero then zero
+              elsif upper == one then one
+              else (lower + upper) / item(2) end if
+    pi := math.from_f64(item: item, x: math.pi)
+    mut gain := zero
+    for i in usize(0)..<count do
+        m2 := i64(2 * i) - i64(d)
+        t := half_turns(a: item(m2) / item(2), b: centre)
+        gain = gain + taps[i] * math.cos(pi * t)
+    end for
+    require(gain <> zero and math.is_finite(gain), where: where)
+    for i in usize(0)..<count do
+        taps[i] = taps[i] / gain
+    end for
+end windowed
+
+--- A lowpass FIR filter of `lenof taps` taps by the window method: the
+--- ideal response, 1 below `cutoff` and 0 above, truncated to the taps,
+--- tapered by the window `kind` with its `parameter` as `filter.window`
+--- takes them, and scaled to a gain of exactly 1 at frequency 0, as
+--- scipy.signal.firwin gives.  `cutoff` is a fraction of the Nyquist
+--- frequency, the response's half-amplitude point.  The taps are
+--- symmetric, so the filter delays every frequency by
+--- (`lenof taps` - 1)/2 samples.  Each tap is within a few floats of the
+--- design's exact value: the fixtures hold them within 2^-50 at f64 and
+--- 2^-20 at f32 of scipy's, relative to the largest.  Stops the program
+--- unless `taps` is not empty and `cutoff` lies strictly between 0 and 1,
+--- when `parameter` does not suit `kind`, as `filter.window` says, and when
+--- the windowed taps have no gain to scale, as two taps of a window that
+--- is zero at its ends have.
+public windowed_lowpass: (item: type is math.floating, taps: []mut item, cutoff: item,
+                          kind: shape, parameter: item, caller where: site) -> none =
+    require(lenof taps > 0 and cutoff > item(0) and cutoff < item(1), where: where)
+    windowed(taps: taps, lower: item(0), upper: cutoff, stop: false, kind: kind,
+             parameter: parameter, where: where)
+end windowed_lowpass
+
+--- A highpass FIR filter by the window method, passing above `cutoff`
+--- and scaled to a gain of 1 at the Nyquist frequency, as `windowed_
+--- lowpass` designs a lowpass one.  A symmetric filter of an even number
+--- of taps has a zero at the Nyquist frequency, so the program stops
+--- unless `lenof taps` is odd, as it does unless `cutoff` lies strictly
+--- between 0 and 1.
+public windowed_highpass: (item: type is math.floating, taps: []mut item, cutoff: item,
+                           kind: shape, parameter: item, caller where: site) -> none =
+    require(lenof taps % 2 == 1 and cutoff > item(0) and cutoff < item(1), where: where)
+    windowed(taps: taps, lower: cutoff, upper: item(1), stop: false, kind: kind,
+             parameter: parameter, where: where)
+end windowed_highpass
+
+--- A bandpass FIR filter by the window method, passing from `lower` to
+--- `upper` and scaled to a gain of 1 at their mean, as `windowed_lowpass`
+--- designs a lowpass one.  Stops the program unless `taps` is not empty
+--- and 0 < `lower` < `upper` < 1.
+public windowed_bandpass: (item: type is math.floating, taps: []mut item, lower: item,
+                           upper: item, kind: shape, parameter: item, caller where: site)
+                          -> none =
+    require(lenof taps > 0 and lower > item(0) and lower < upper and upper < item(1),
+            where: where)
+    windowed(taps: taps, lower: lower, upper: upper, stop: false, kind: kind,
+             parameter: parameter, where: where)
+end windowed_bandpass
+
+--- A bandstop FIR filter by the window method, stopping from `lower` to
+--- `upper` and scaled to a gain of 1 at frequency 0, as `windowed_
+--- lowpass` designs a lowpass one.  Stops the program unless `lenof
+--- taps` is odd, since the filter passes the Nyquist frequency, and
+--- 0 < `lower` < `upper` < 1.
+public windowed_bandstop: (item: type is math.floating, taps: []mut item, lower: item,
+                           upper: item, kind: shape, parameter: item, caller where: site)
+                          -> none =
+    require(lenof taps % 2 == 1 and lower > item(0) and lower < upper and upper < item(1),
+            where: where)
+    windowed(taps: taps, lower: lower, upper: upper, stop: true, kind: kind,
+             parameter: parameter, where: where)
+end windowed_bandstop
+
+--- How many sections a Butterworth filter of `order` has: (`order` +
+--- 1)/2 for a lowpass or highpass one, and `order` for a bandpass or
+--- bandstop one, `band` true, whose order is that of its lowpass
+--- prototype, as scipy.signal.butter counts it.
+public butterworth_sections: (order: usize, band: bool) -> (count: usize) =
+    count = if band then order else (order + 1) / 2 end if
+end butterworth_sections
+
+--  The four forms a Butterworth design takes.
+response: type = low | high | pass | stop
+low: atom
+high: atom
+pass: atom
+stop: atom
+
+--  The digital section of the analog section with denominator
+--  s² + αs + β by the bilinear transform s = (1 - z^-1)/(1 + z^-1), its
+--  numerator `form`'s scaled to a gain of 1 at its reference frequency:
+--  0 for `low` and `stop`, the Nyquist frequency for `high`, and the
+--  band's centre, at the analog frequency `centre`, for `pass`.  Each
+--  gain is the analog section's at the frequency the transform maps
+--  there, in closed form, so no sum cancels near a pole.
+quadratic: (item: type is math.floating, alpha: item, beta: item, form: response, centre: item)
+           -> (result: section(item)) =
+    one: item = item(1)
+    two: item = item(2)
+    n0 := one + alpha + beta
+    a1 := two * (beta - one) / n0
+    a2 := (one - alpha + beta) / n0
+    mut g := one
+    match form
+        low: begin
+            g = beta / n0
+            result = (b0: g, b1: two * g, b2: g, a1: a1, a2: a2)
+        end
+        high: begin
+            g = one / n0
+            result = (b0: g, b1: -two * g, b2: g, a1: a1, a2: a2)
+        end
+        pass: begin
+            w2 := centre * centre
+            g = math.hypot(beta - w2, alpha * centre) / centre / n0
+            result = (b0: g, b1: item(0), b2: -g, a1: a1, a2: a2)
+        end
+        stop: begin
+            w2 := centre * centre
+            g = beta / w2 / n0
+            result = (b0: g * (one + w2), b1: g * two * (w2 - one), b2: g * (one + w2),
+                      a1: a1, a2: a2)
+        end
+    end match
+end quadratic
+
+--  The first-order section of the analog lowpass Ω/(s + Ω) or highpass
+--  s/(s + Ω).
+linear: (item: type is math.floating, omega: item, form: response) -> (result: section(item)) =
+    one: item = item(1)
+    zero: item = item(0)
+    a1 := (omega - one) / (omega + one)
+    if form == low then
+        g := omega / (one + omega)
+        result = (b0: g, b1: g, b2: zero, a1: a1, a2: zero)
+    else
+        g := one / (one + omega)
+        result = (b0: g, b1: -g, b2: zero, a1: a1, a2: zero)
+    end if
+end linear
+
+--  The magnitude of a section's largest pole.
+pole_radius: (item: type is math.floating, s: section(item)) -> (radius: item) =
+    disc := s.a1 * s.a1 - item(4) * s.a2
+    radius = if disc < item(0) then math.sqrt(s.a2)
+             else (math.abs(s.a1) + math.sqrt(disc)) / item(2) end if
+end pole_radius
+
+--  Order the sections by their largest pole's magnitude, ascending, as
+--  scipy.signal.zpk2sos does, so the section nearest instability comes
+--  last; equal ones keep their order.
+order_sections: (item: type is math.floating, sections: []mut section(item)) -> none =
+    for i in usize(1)..<lenof sections do
+        held := sections[i]
+        r := pole_radius(item: item, s: held)
+        mut j := i
+        while j > 0 and pole_radius(item: item, s: sections[j - 1]) > r do
+            sections[j] = sections[j - 1]
+            j = j - 1
+        end while
+        sections[j] = held
+    end for
+end order_sections
+
+--  The analog prototype's pole pair k, at angle φ = π(2k + 1)/(2N) from
+--  the imaginary axis: -sin φ ± i·cos φ.
+prototype: (item: type is math.floating, k: usize, order: usize) -> (sine: item, cosine: item) =
+    pi := math.from_f64(item: item, x: math.pi)
+    phi := pi * item(2 * k + 1) / item(2 * order)
+    sine = math.sin(phi)
+    cosine = math.cos(phi)
+end prototype
+
+--  A lowpass or highpass design with the prewarped cutoff Ω.
+butterworth_edge: (item: type is math.floating, sections: []mut section(item), order: usize,
+                   omega: item, form: response) -> none =
+    mut n: usize = 0
+    if order % 2 == 1 then
+        sections[0] = linear(item: item, omega: omega, form: form)
+        n = 1
+    end if
+    for k in usize(0)..<order / 2 do
+        (sine: sine, cosine: cosine) := prototype(item: item, k: k, order: order)
+        sections[n] = quadratic(item: item, alpha: item(2) * omega * sine, beta: omega * omega,
+                                form: form, centre: item(0))
+        inc n
+    end for
+    order_sections(item: item, sections: sections)
+end butterworth_edge
+
+--  A bandpass or bandstop design between the prewarped edges: each
+--  prototype pole p becomes the two roots of s² - q·s + W², q = Bp for a
+--  bandpass and Bp̄ for a bandstop, B the band's width and W² the
+--  product of its edges, and each root with its conjugate is a section.
+butterworth_band: (item: type is math.floating, sections: []mut section(item), order: usize,
+                   low_edge: item, high_edge: item, form: response) -> none =
+    two: item = item(2)
+    width := high_edge - low_edge
+    w2 := low_edge * high_edge
+    centre := math.sqrt(w2)
+    mut n: usize = 0
+    if order % 2 == 1 then
+        sections[0] = quadratic(item: item, alpha: width, beta: w2, form: form, centre: centre)
+        n = 1
+    end if
+    for k in usize(0)..<order / 2 do
+        (sine: sine, cosine: cosine) := prototype(item: item, k: k, order: order)
+        q: complex.number(item) =
+            (real: -width * sine,
+             imaginary: if form == pass then width * cosine else -width * cosine end if)
+        square := complex.multiply(q, q)
+        discriminant: complex.number(item) = (real: square.real - item(4) * w2,
+                                              imaginary: square.imaginary)
+        root := complex.sqrt(discriminant)
+        for side in usize(0)..<2 do
+            s: complex.number(item) =
+                if side == 0 then (real: (q.real + root.real) / two,
+                                   imaginary: (q.imaginary + root.imaginary) / two)
+                else (real: (q.real - root.real) / two,
+                      imaginary: (q.imaginary - root.imaginary) / two) end if
+            sections[n] = quadratic(item: item, alpha: -two * s.real,
+                                    beta: s.real * s.real + s.imaginary * s.imaginary,
+                                    form: form, centre: centre)
+            inc n
+        end for
+    end for
+    order_sections(item: item, sections: sections)
+end butterworth_band
+
+--  tan(π·f/2), the analog frequency the bilinear transform maps to the
+--  digital frequency `f`: prewarping.
+prewarp: (item: type is math.floating, f: item) -> (omega: item) =
+    pi := math.from_f64(item: item, x: math.pi)
+    omega = math.tan(pi * f / item(2))
+end prewarp
+
+--- A Butterworth lowpass filter of `order`, maximally flat, its gain
+--- 1/√2 at `cutoff`, a fraction of the Nyquist frequency: the analog
+--- prototype's poles scaled to the prewarped cutoff tan(π·cutoff/2) and
+--- mapped by the bilinear transform, written into `sections`,
+--- `filter.butterworth_sections(order, false)` long, as
+--- scipy.signal.butter(order, cutoff, output='sos') designs it.  Each
+--- section has a gain of 1 at frequency 0, rather than scipy's whole
+--- gain in the first, so a section's coefficients keep their scale for
+--- `filter.to_fractional`; the sections ascend by their poles'
+--- magnitude, as scipy orders them, so an odd order's first-order
+--- section comes first.  Each coefficient is within a few floats of the
+--- exact design's: the fixtures hold them within 2^-49 at f64 and 2^-21
+--- at f32 of the design computed from scipy's poles, relative to the
+--- larger of 1 and the coefficient.  Stops the program unless `order` is
+--- at least 1, `sections` that long and 0 < `cutoff` < 1, and unless the
+--- prewarped cutoff's square is a normal float, which a cutoff within
+--- about 10^-19 of 0 at f32, or 10^-153 at f64, or as near 1, is not.
+public butterworth_lowpass: (item: type is math.floating, sections: []mut section(item),
+                             order: usize, cutoff: item, caller where: site) -> none =
+    require(order >= 1 and lenof sections == order / 2 + order % 2
+            and cutoff > item(0) and cutoff < item(1), where: where)
+    omega := prewarp(item: item, f: cutoff)
+    require(math.is_normal(omega * omega), where: where)
+    butterworth_edge(item: item, sections: sections, order: order, omega: omega, form: low)
+end butterworth_lowpass
+
+--- A Butterworth highpass filter of `order`, its gain 1/√2 at `cutoff`
+--- and each section's 1 at the Nyquist frequency, as
+--- `butterworth_lowpass` designs a lowpass one.
+public butterworth_highpass: (item: type is math.floating, sections: []mut section(item),
+                              order: usize, cutoff: item, caller where: site) -> none =
+    require(order >= 1 and lenof sections == order / 2 + order % 2
+            and cutoff > item(0) and cutoff < item(1), where: where)
+    omega := prewarp(item: item, f: cutoff)
+    require(math.is_normal(omega * omega), where: where)
+    butterworth_edge(item: item, sections: sections, order: order, omega: omega, form: high)
+end butterworth_highpass
+
+--- A Butterworth bandpass filter whose lowpass prototype has `order`, so
+--- 2·`order` poles in `order` sections, `filter.butterworth_sections(
+--- order, true)` long: its gain 1/√2 at `lower` and `upper` and each
+--- section's 1 at the band's centre, the frequency whose prewarped value
+--- is the geometric mean of the edges', as `butterworth_lowpass` designs
+--- a lowpass one.  Stops the program unless 0 < `lower` < `upper` < 1
+--- and the prewarped edges' products are normal floats with the upper
+--- edge's above the lower's, which edges very near 0 or 1, or too near
+--- each other to differ in the width, are not.
+public butterworth_bandpass: (item: type is math.floating, sections: []mut section(item),
+                              order: usize, lower: item, upper: item, caller where: site)
+                             -> none =
+    require(order >= 1 and lenof sections == order and lower > item(0) and lower < upper
+            and upper < item(1), where: where)
+    low_edge := prewarp(item: item, f: lower)
+    high_edge := prewarp(item: item, f: upper)
+    require(high_edge > low_edge and math.is_normal(low_edge * high_edge)
+            and math.is_normal(high_edge * high_edge), where: where)
+    butterworth_band(item: item, sections: sections, order: order, low_edge: low_edge,
+                     high_edge: high_edge, form: pass)
+end butterworth_bandpass
+
+--- A Butterworth bandstop filter whose lowpass prototype has `order`,
+--- in `order` sections: its gain 1/√2 at `lower` and `upper`, zero at the
+--- band's centre, and each section's 1 at frequency 0, as
+--- `butterworth_bandpass` designs a bandpass one.
+public butterworth_bandstop: (item: type is math.floating, sections: []mut section(item),
+                              order: usize, lower: item, upper: item, caller where: site)
+                             -> none =
+    require(order >= 1 and lenof sections == order and lower > item(0) and lower < upper
+            and upper < item(1), where: where)
+    low_edge := prewarp(item: item, f: lower)
+    high_edge := prewarp(item: item, f: upper)
+    require(high_edge > low_edge and math.is_normal(low_edge * high_edge)
+            and math.is_normal(high_edge * high_edge), where: where)
+    butterworth_band(item: item, sections: sections, order: order, low_edge: low_edge,
+                     high_edge: high_edge, form: stop)
+end butterworth_bandstop

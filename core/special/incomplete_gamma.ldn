@@ -435,8 +435,16 @@ igamma_finite_q: (a: f64, x: f64) -> (result: f64) =
 end igamma_finite_q
 
 --  Q(a, x) for a half integer a (gamma.hpp's finite_half_gamma_q).
+--  erfc(sqrt(x)) magnifies the rounding of sqrt(x) by about 2x, so its
+--  remainder's first-order term is added, as igamma_temme does.
 igamma_finite_half_q: (a: f64, x: f64) -> (result: f64) =
-    result = math.erfc(math.sqrt(x))
+    t := math.sqrt(x)
+    result = math.erfc(t)
+    if t > 0.0 and result <> 0.0 then
+        tt := two_product_f64(t, t)
+        t_low := ((x - tt.high) - tt.low) / (2.0 * t)
+        result = result - t_low * 0x1.20dd750429b6dp0 * math.exp(-x)
+    end if
     if result <> 0.0 and a > 1.0 then
         mut term: f64 = math.exp(-x) / math.sqrt(math.pi * x)
         term = term * x

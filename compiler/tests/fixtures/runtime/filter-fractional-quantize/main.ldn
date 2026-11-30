@@ -1,0 +1,97 @@
+--  core/filter's to_fractional at q15 and q31: the float sections of
+--  three Butterworth designs, each coefficient and shift exactly the one
+--  references.py computes, the least shift that brings every coefficient
+--  into the format's range and each coefficient rounded to nearest with a
+--  tie upward and saturated; and a section whose coefficients are powers
+--  of two, 2 among them, shifted until 2 fits below 1.  The tables are
+--  compiler/tests/filter/references.py's.  The program exits 42 when
+--  every check holds and otherwise with the number of the first that did
+--  not, from 1.
+import core/filter
+import core/fractional
+
+--  The sections of a lowpass of order 4 at 0.25, a bandpass of 2 from 0.2
+--  to 0.5 and a highpass of 3 at 0.6, as `sections` holds them.
+floats: [30]f64 = [0x1.6ad22fe2cabb2p-4, 0x1.6ad22fe2cabb2p-3, 0x1.6ad22fe2cabb2p-4,
+                   -0x1.b5f6b7c4abb4cp-1, 0x1.ad7f3ed844493p-3, 0x1.d818c9e03ef61p-4,
+                   0x1.d818c9e03ef61p-3, 0x1.d818c9e03ef61p-4, -0x1.1cef86471a6d3p+0,
+                   0x1.25eb717e54556p-1, 0x1.b48a9a33ce79ap-2, 0.0,
+                   -0x1.b48a9a33ce79ap-2, -0x1.6ca1a00756c99p-3, 0x1.cda36d9e52119p-2,
+                   0x1.3aeb319e6e84ep-2, 0.0, -0x1.3aeb319e6e84ep-2,
+                   -0x1.38d6afe82f0fp+0, 0x1.352859a41a402p-1, 0x1.aee83c1138c1cp-2,
+                   -0x1.aee83c1138c1cp-2, 0.0, 0x1.445f0fbb1cf8fp-3,
+                   0.0, 0x1.df88d034d6e4p-3, -0x1.df88d034d6e4p-2,
+                   0x1.df88d034d6e4p-3, 0x1.ace89c0251b6ap-2, 0x1.6bfa3c6bff7e9p-2]
+--  Each section's five coefficients as fractions of 2^15 and its shift.
+quantized_q15: [36]i64 = [2903, 5805, 2903, -28030, 6872, 0,
+                          1888, 3777, 1888, -18236, 9405, 1,
+                          13969, 0, -13969, -5834, 14772, 0,
+                          5039, 0, -5039, -20022, 9893, 1,
+                          13789, -13789, 0, 5190, 0, 0,
+                          7673, -15345, 7673, 13725, 11647, 0]
+--  Each section's five coefficients as fractions of 2^31 and its shift.
+quantized_q31: [36]i64 = [190222719, 380445438, 190222719, -1836953073, 450360302, 0,
+                          123757352, 247514703, 123757352, -1195106706, 616394288, 1,
+                          915493702, 0, -915493702, -382343680, 968125876, 0,
+                          330216218, 0, -330216218, -1312140282, 648350517, 1,
+                          903677826, -903677826, 0, 340127996, 0, 0,
+                          502828291, -1005656583, 502828291, 899486592, 763316109, 0]
+--  0.5, 2 and -1, which need a shift of 2: 2 at a shift of 1 would be 1,
+--  past the format.
+powers: [1]filter.section(f64) = [(b0: 0.5, b1: 0.0, b2: 0.0, a1: 2.0, a2: -1.0)]
+
+--  The float sections, in `floats`' order.
+sections: () -> (result: [6]filter.section(f64)) =
+    result = zeroed
+    for i in usize(0)..<6 do
+        at := 5 * i
+        result[i] = (b0: floats[at], b1: floats[at + 1], b2: floats[at + 2], a1: floats[at + 3],
+                     a2: floats[at + 4])
+    end for
+end sections
+
+--  Whether to_fractional brings `floats` to `quantized_q15`, and the
+--  powers of two to a shift of 2.
+narrow: () -> (ok: bool) =
+    ok = false
+    real := sections()
+    mut into: [6]filter.fractional_section(fractional.q15) = zeroed
+    filter.to_fractional(sections: real, into: into)
+    for i in usize(0)..<6 do
+        s := into[i]
+        got: [6]i64 = [i64(i16(s.b0)), i64(i16(s.b1)), i64(i16(s.b2)), i64(i16(s.a1)),
+                       i64(i16(s.a2)), i64(s.shift)]
+        for k in usize(0)..<6 do
+            return when got[k] <> quantized_q15[6 * i + k]
+        end for
+    end for
+    mut scaled: [1]filter.fractional_section(fractional.q15) = zeroed
+    filter.to_fractional(sections: powers, into: scaled)
+    p := scaled[0]
+    ok = p.shift == 2 and i16(p.b0) == 4096 and i16(p.a1) == 16384 and i16(p.a2) == -8192
+end narrow
+
+--  The same at q31.
+wide: () -> (ok: bool) =
+    ok = false
+    real := sections()
+    mut into: [6]filter.fractional_section(fractional.q31) = zeroed
+    filter.to_fractional(sections: real, into: into)
+    for i in usize(0)..<6 do
+        s := into[i]
+        got: [6]i64 = [i64(i32(s.b0)), i64(i32(s.b1)), i64(i32(s.b2)), i64(i32(s.a1)),
+                       i64(i32(s.a2)), i64(s.shift)]
+        for k in usize(0)..<6 do
+            return when got[k] <> quantized_q31[6 * i + k]
+        end for
+    end for
+    mut scaled: [1]filter.fractional_section(fractional.q31) = zeroed
+    filter.to_fractional(sections: powers, into: scaled)
+    p := scaled[0]
+    ok = p.shift == 2 and i32(p.b0) == 268435456 and i32(p.a1) == 1073741824
+         and i32(p.a2) == -536870912
+end wide
+
+public main: () -> (code: i32) =
+    code = if not narrow() then 1 elsif not wide() then 2 else 42 end if
+end main
