@@ -572,7 +572,9 @@ run records and what the gate checks for each target.
   splines, minimization, least squares, nonlinear equations and linear
   programs, ordinary differential equations, stiff ones and events among
   them, statistics with the common distributions, their draws, the
-  standard tests and linear regression, digital filters with their
+  standard tests and linear regression, learning from data by clustering,
+  principal components, nearest neighbours, regression, naive Bayes and
+  decision trees, digital filters with their
   windows, FIR and IIR filtering and the design of both, sparse matrices and their iterative solvers, small vectors,
   rotations and transforms, Unicode text, numbers written for CLDR's locales,
   integers and rationals of any size, regular

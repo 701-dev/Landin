@@ -3657,6 +3657,131 @@ quantiles of unsorted data.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-statistics/main.ldn)
 
+## core/learn
+
+Learning from data: clustering, principal components, nearest
+neighbours, linear, ridge and logistic regression, naive Bayes and
+decision trees, with the scalings, cross-validation splits and scores
+they are used with, over `f32` and `f64`. Each routine is written from
+the published method and follows scikit-learn's definition, so a result
+can be checked against the reference most readers have.
+
+| Call | What it does |
+|---|---|
+| `learn.standard_scaling`, `learn.min_max_scaling`, `learn.max_abs_scaling` | Fit a scaling to the data: one centre and one scale a feature, written to the caller's slices. The mean and population deviation; the least value and the range, onto [0, 1]; 0 and the greatest magnitude. A constant feature gets a scale of 1. |
+| `learn.robust_scaling`, `learn.robust_scaling_scratch` | The median and the distance between two quantiles, the interquartile range for 0.25 and 0.75, and the length of its scratch. |
+| `learn.apply_scaling`, `learn.undo_scaling` | Map each value x of feature j to (x - centres[j]) / scales[j] in place, and back. |
+| `learn.k_fold`, `learn.stratified_k_fold`, `learn.stratified_k_fold_scratch` | Write each sample's test fold: contiguous folds, or folds that keep each class's share, the assignments scikit-learn makes without shuffling. And the length of the second's scratch. |
+| `learn.permutation`, `learn.train_test_split`, `learn.test_count` | An order of the samples drawn from `core/random`'s generator; the same with the count of its first entries that are the test set; and that count, the ceiling of the fraction times the samples. |
+| `learn.accuracy`, `learn.confusion` | The share of predicted classes that are right, and the counts by true and predicted class, `classes` by `classes` laid out by rows. |
+| `learn.mean_squared_error`, `learn.r_squared` | The mean squared difference between predictions and targets, and the coefficient of determination, with scikit-learn's values for constant targets. |
+| `learn.kmeans`, `learn.kmeans_scratch`, `learn.clustering` | K-means by Lloyd's iterations from the centres the caller gives, until none changes a sample's cluster or a limit of iterations. It writes each sample's cluster and the final centres and returns the `inertia`, the `iterations` and whether they `converged`. An empty cluster takes the sample farthest from its centre. |
+| `learn.kmeans_plus_plus`, `learn.kmeans_plus_plus_scratch` | Choose k starting centres among the samples by greedy k-means++, the best of 2 + floor(ln k) draws a centre, and say which samples they are. |
+| `learn.nearest_centres` | Assign samples to the nearest of fitted centres, the smaller index on a tie, and return their inertia. |
+| `learn.principal_components`, `learn.principal_components_scratch` | The feature means and the first q principal components, with their variances over n - 1, shares of the total variance and singular values, by `core/dense`'s singular value decomposition of a centred copy. Each component is signed so its largest element is positive. Fails `dense.not_converged`. |
+| `learn.project` | The coordinates of samples along components after subtracting the means: the scores. |
+| `learn.build_kd_tree`, `learn.kd_tree`, `learn.kd_tree_nodes` | A k-d tree over the samples in the caller's arrays, each node halving its samples at the median of the feature of widest spread, down to leaves of a given size; and the length of its arrays. The tree reads the data and copies none. |
+| `learn.nearest`, `learn.within`, `learn.kd_tree_scratch`, `learn.search_cost` | The k nearest samples to a point by Euclidean distance, nearest first, a tie going to the smaller row; and the count of samples within a radius, with the smallest of their rows. `nearest` returns the `nodes` it entered and the `points` whose distance it computed. |
+| `learn.nearest_brute` | The same k nearest by computing every distance. The tree's answer is exactly this one. |
+| `learn.nearest_class`, `learn.nearest_mean` | The majority class of a list of neighbours, the smallest on a tie, and the mean of their targets: k-nearest-neighbour classification and regression with uniform weights. |
+| `learn.fit_least_squares`, `learn.least_squares_scratch`, `learn.linear_fit` | Least squares of targets on the features with an intercept, by QR with column pivoting of the centred data. It writes the coefficients and returns the `intercept` and the `rank`; data of lower rank get the solution of least norm. |
+| `learn.fit_ridge`, `learn.ridge_scratch` | The same fit with `alpha` times the coefficients' squared norm added, the intercept not penalized, by Cholesky on the centred normal equations. |
+| `learn.predict_linear` | The predictions of either: each sample's product with the coefficients, plus the intercept. |
+| `learn.fit_logistic`, `learn.logistic_scratch`, `learn.logistic_rows`, `learn.logistic_fit` | Logistic regression with an L2 penalty, binary for two classes and multinomial by the softmax for more, by Newton's method with the Hessian factored by Cholesky. It returns the objective's `value`, the `iterations` and whether the gradient `converged` to the tolerance. `logistic_rows` is the number of coefficient rows: 1 for two classes, else one a class. |
+| `learn.logistic_probabilities`, `learn.predict_logistic` | Each sample's class probabilities under a fitted model, and its most probable class, the smaller on a tie. |
+| `learn.gaussian_bayes`, `learn.gaussian_bayes_fit` | A Gaussian naive Bayes model, each class's means, variances and prior, in the caller's storage, and its fit. The fit adds `smoothing` times the largest feature variance to every variance and returns that amount. |
+| `learn.gaussian_bayes_log_posteriors`, `learn.gaussian_bayes_classify` | The normalized log-probability of every class for every sample, and the most probable class, the first of equals. |
+| `learn.categorical_bayes`, `learn.categorical_bayes_fit`, `learn.categorical_bayes_length`, `learn.categories_of` | The same for features that are whole numbers from 0: a table of log-probabilities by class and category for each feature, fitted with additive smoothing `alpha`; the table's length; and the number of categories the data show, one more than each feature's greatest value. |
+| `learn.categorical_bayes_log_posteriors`, `learn.categorical_bayes_classify` | The log-probabilities and the most probable class under that model. |
+| `learn.decision_tree_classifier`, `learn.decision_tree_measure`, `learn.gini`, `learn.entropy` | Grow a CART classification tree: each node splits on the feature and threshold that most reduce Gini's impurity or the entropy, the threshold midway between two consecutive values, a tie going to the first feature and then the first threshold. |
+| `learn.decision_tree_regressor` | Grow a regression tree the same way by the squared error about each node's mean. |
+| `learn.decision_tree`, `learn.decision_tree_limits`, `learn.decision_tree_size` | The tree as the caller's arrays, one element a node: its `feature`, `threshold`, `left` and `right` children, 0 for a leaf, the training `samples` that reached it, its `impurity` and `width` values, the class shares or the mean target. The limits: the `depth`, the fewest samples a node is `split` with and the fewest a `leaf` keeps. What growing returns: `nodes`, `leaves` and `depth`. |
+| `learn.decision_tree_nodes`, `learn.decision_tree_scratch`, `learn.decision_tree_indices` | The most nodes a tree of so many samples under the limits can have, and the lengths of the scratch and of the indices growing it takes. |
+| `learn.decision_tree_leaf`, `learn.decision_tree_class`, `learn.decision_tree_proportions`, `learn.decision_tree_value` | The leaf a sample reaches, going left where its feature is at most the threshold; and that leaf's most frequent class, its class shares, or its mean target. |
+
+```landin
+import core/dense
+import core/learn
+
+--  core/learn at f32: eight points in two groups, scaled to zero mean and
+--  unit deviation, clustered by k-means from two of them, and a new point
+--  given the class of its three nearest neighbours.  The program exits 42
+--  when every check holds, and otherwise with the number of the first
+--  that did not, from 1.
+mut points: [16]f32 = [
+    1.0, 2.0, 1.5, 1.8, 1.2, 2.4, 0.8, 2.2, 6.0, 7.0, 6.5, 7.4, 5.8, 6.6, 6.2, 7.2
+]
+classes: [8]usize = [0, 0, 0, 0, 1, 1, 1, 1]
+mut centres: [4]f32 = zeroed
+mut scales: [2]f32 = zeroed
+mut middle: [4]f32 = zeroed
+mut labels: [8]usize = zeroed
+mut work: [14]f32 = zeroed
+
+--  The first check that failed, from 1, or 0.
+exercise: () -> (failed: u8) =
+    data := dense.rows_over(points[0..<16], 8, 2)
+    learn.standard_scaling(data, centres[0..<2], scales[0..<2])
+    learn.apply_scaling(data, centres[0..<2], scales[0..<2])
+    --  Start from the first and the last point.
+    middle[0] = points[0]
+    middle[1] = points[1]
+    middle[2] = points[14]
+    middle[3] = points[15]
+    found := learn.kmeans(data, dense.rows_over(middle[0..<4], 2, 2), labels[0..<8], 10,
+                          work[0..<14])
+    mut point: [2]f32 = [1.4, 2.1]
+    learn.apply_scaling(dense.rows_over(point[0..<2], 1, 2), centres[0..<2], scales[0..<2])
+    mut nearest: [3]usize = zeroed
+    mut distances: [3]f32 = zeroed
+    learn.nearest_brute(data, point[0..<2], nearest[0..<3], distances[0..<3])
+    mut counts: [2]usize = zeroed
+    class := learn.nearest_class(classes[0..<8], nearest[0..<3], counts[0..<2])
+    failed = if centres[0] <> f32(3.625) or centres[1] <> f32(4.575) then 1
+             elsif not found.converged or found.iterations > 3 then 2
+             elsif labels[0] <> 0 or labels[3] <> 0 or labels[4] <> 1 or labels[7] <> 1 then 3
+             elsif nearest[0] <> 1 or class <> 0 or counts[0] <> 3 then 4
+             else 0 end if
+end exercise
+```
+
+The data are a `dense.matrix` of samples by features, one sample a row,
+a view over the caller's values as `dense.rows_over` makes one. Classes
+are counted from 0 in a `[]usize`, and a target is a value of the
+data's width. A model is slices and matrices the caller owns, so it is
+stored and passed like any other data.
+
+The `learn-*` fixtures hold every routine against scikit-learn 1.8.0 on
+the Iris, Wine, Airfoil Self-Noise and Zoo datasets, at both widths and
+on every target. Folds, cluster labels, iteration counts, predicted
+classes and the trees' nodes are scikit-learn's exactly. Fitted numbers
+are within 2^-40 relative at `f64` and 2^-11 at `f32`, most much
+closer. Two things can differ. Where distances or splits tie,
+scikit-learn's choice is arbitrary or drawn at random, and these
+routines take the smaller row or the first feature. And what is drawn,
+k-means++ centres and permutations, comes from `core/random`, not
+NumPy, so it matches in distribution only: give `kmeans` scikit-learn's
+starting centres to reproduce its clustering. A NaN in the data is not
+skipped or taken as missing as scikit-learn takes one: it makes a
+feature's scaling and the Gaussian model's variances NaN, and k-means
+and the trees need data without one.
+
+Nothing allocates. A routine that needs work space takes `scratch`, and
+some an `indices` slice, of the length the companion named beside it
+gives. `kmeans` runs once from the centres it is given: for several
+starts, seed and fit again and keep the least inertia. `fit_logistic`'s
+Hessian takes the square of (features + 1) times the model's rows
+elements, which suits tens of features. A model sized for other data, slices of unequal
+length, a class not below the count given and scratch too short stop
+the program, reported at the call.
+
+Left out: neural networks, support vector machines, ensembles such as
+forests and boosting, Gaussian mixtures, kernel methods and
+reinforcement learning; the lasso and the elastic net; shuffled
+stratified folds; and distances other than the Euclidean.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-learn/main.ldn)
+
 ## core/ode
 
 Initial value problems of ordinary differential equations over `f32` and

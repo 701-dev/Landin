@@ -4542,6 +4542,30 @@
         }
       }
     },
+    "runtime/learn-bayes": {
+      "mode": "execute"
+    },
+    "runtime/learn-components": {
+      "mode": "execute"
+    },
+    "runtime/learn-kmeans": {
+      "mode": "execute"
+    },
+    "runtime/learn-linear": {
+      "mode": "execute"
+    },
+    "runtime/learn-logistic": {
+      "mode": "execute"
+    },
+    "runtime/learn-neighbours": {
+      "mode": "execute"
+    },
+    "runtime/learn-prepare": {
+      "mode": "execute"
+    },
+    "runtime/learn-trees": {
+      "mode": "execute"
+    },
     "runtime/lenof-array-literal-is-compile-time": {
       "mode": "execute"
     },
@@ -4743,6 +4767,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-iter": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-learn": {
       "mode": "execute"
     },
     "runtime/library-shared-line": {
