@@ -2,7 +2,8 @@
 --  `dense-lapack-*` runtime fixtures that translate them: a translation
 --  of Reference-LAPACK 3.12.1's random number generator (SRC's dlaruv
 --  and dlarnv, TESTING/MATGEN's dlaran and dlarnd), its matrix generator
---  (dlatm1, dlagge, dlagsy, dlarot and dlatms, with SRC's dlartg), the
+--  (dlatm1, dlagge, dlagsy, dlarot and dlatms, with SRC's dlartg, and
+--  the eigenvalue programs' dlatmr with dlatm2), the
 --  table of matrix kinds the test paths draw from (TESTING/LIN's
 --  dlatb4), and the pieces of the test ratios every family shares
 --  (dlamch's constants, dlange's and dlansy's norms, dget04 and dget06).

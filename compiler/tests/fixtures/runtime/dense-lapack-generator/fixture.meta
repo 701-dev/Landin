@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the LAPACK test-matrix generator the dense-lapack fixtures share, compiler/tests/lapack/generate, against Reference-LAPACK 3.12.1 itself at f64 and f32: dlaruv's, dlarnv's, dlaran's and dlarnd's numbers and seeds exactly, and dlatms's values and matrices for dlatb4's kinds of DGE, DGT, DPO, DPT, DSY and DQR within 8 units of dlamch('P') of their largest element
+summary: the LAPACK test-matrix generator the dense-lapack fixtures share, compiler/tests/lapack/generate, against Reference-LAPACK 3.12.1 itself at f64 and f32: dlaruv's, dlarnv's, dlaran's and dlarnd's numbers and seeds exactly, and dlatms's values and matrices for dlatb4's kinds of DGE, DGT, DPO, DPT, DSY and DQR and dlatmr's for the eigenvalue and singular value programs' forms within 8 units of dlamch('P') of their largest element
 program: main.ldn
 root: ../../../../..
 status: 42

@@ -512,14 +512,7 @@ public test_matrix: (item: type is math.floating, m: usize, n: usize,
     require(i64(lda) >= most(1, minlda) and lenof a >= lda * n, where: where)
     require(lenof d >= usize(mnmin) and lenof work >= 3 * (if m > n then m else n end if),
             where: where)
-    --  dlatms's ISEED: each word modulo 4096, the last odd.
-    s.first = (if s.first < 0 then -s.first else s.first end if) % 4096
-    s.second = (if s.second < 0 then -s.second else s.second end if) % 4096
-    s.third = (if s.third < 0 then -s.third else s.third end if) % 4096
-    s.fourth = (if s.fourth < 0 then -s.fourth else s.fourth end if) % 4096
-    if s.fourth % 2 <> 1 then
-        s.fourth += 1
-    end if
+    seed_in_range(s)
     diagonal_values(mode, cond, irsign, which, s, d, usize(mnmin))
     count := usize(mnmin)
     topdwn := math.abs(d[0]) <= math.abs(d[count - 1])
