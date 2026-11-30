@@ -6621,7 +6621,7 @@
     "runtime/special-beta": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding log_beta and the incomplete beta functions and their inverses, with their series, continued fraction, BGRAT, binomial sum, pair arithmetic and the incomplete gamma functions they call, computed at f64 for both widths, and libgcc's soft float, is past the 32 KiB profile: 215,984 bytes of flash at size/auto, over by 183,216. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding log_beta and the incomplete beta functions and their inverses, with their series, continued fraction, BGRAT, binomial sum, pair arithmetic and the incomplete gamma functions they call, computed at f64 for both widths, and libgcc's soft float, is past the 32 KiB profile: 216,480 bytes of flash at size/auto, over by 183,712. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/special-digamma": {
       "mode": "execute",
