@@ -49017,6 +49017,126 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** the `geometry-*` rows of `compiler/tests/cortex-m/corpus.json`, which the corpus lanes hold to their sizes.
 
+### D3676 — The functions of one variable are three modules: `core/calculus`, `core/polynomial` and `core/interpolation`
+
+**The tour said** nothing; the roadmap names the methods and not their module, and since D3555 a program checks only the routines it reaches, so a module's size costs no program that imports it for one routine.
+
+**Chosen:** what is done to a function the program computes, its roots, minima, derivative and integrals, is `core/calculus`; what is done to coefficients, polynomials' arithmetic and roots and Chebyshev series, is `core/polynomial`, which alone imports `core/complex`, for its roots; and what is done to tabulated data is `core/interpolation`. Each is generic over `math.floating` and written once. The modules are the maintainer's to name, asked in the roadmap's questions, and this is the default.
+
+**The alternatives:** one `core/numeric` holding every numerical method the roadmap plans, whose name says nothing a reader can find a routine by; and a module for each family of methods, `core/roots` and `core/quadrature` among them, five modules for one item.
+
+**Pinned by** the `library-shared-calculus`, `library-shared-polynomial` and `library-shared-interpolation` runtime fixtures.
+
+### D3677 — A function is a function value given a context, and every result says how many times it was evaluated
+
+**The tour said** nothing; `sort.sort_by` takes its comparison as a function value with a context passed to every call, and a generic routine has no standalone function value (D138).
+
+**Chosen:** every routine that evaluates a function takes `f: (by: context, x: item) -> (value: item)` and `by: context`, generic over both, and `calculus.newton` takes one returning `value` and `slope`. A caller with a generic function writes one concrete wrapper per width. Every such routine's result carries `evaluations`, the number of calls to `f`, since that is what a method costs when `f` is dear, and the fixtures hold those counts exactly, the same on every target since the arithmetic is.
+
+**The alternatives:** reverse communication, as D3459's estimator, which returns to the caller for each evaluation and makes an adaptive integral's state the caller's to keep; and an `any` concept of one entry, which erases the context into a pointer the caller must keep alive and adds a dispatch per evaluation.
+
+**Pinned by** the `calculus-*` fixtures' tables of evaluations.
+
+### D3678 — A root is sought in a bracket, a bracket without a sign change fails, and the stopping width is twice the tolerance and four floats
+
+**The tour said** nothing.
+
+**Chosen:** `bisection`, `root`, Brent's `zero`, and `newton`, safeguarded as Numerical Recipes' rtsafe, each take `lower` and `upper` in either order and fail `calculus.not_bracketed`, `core/failure`'s "root not bracketed", unless `f` differs in sign at them, a zero counting as negative, or is zero at one, which is then the root. Each stops when its bracket or step is within twice `tolerance` plus four floats of the point, Brent's own test with his macheps taken as four floats, or `f` is exactly zero. A tolerance of zero asks for the width's precision. The root is returned with `f` there. Ends, or a distance between them, that are not finite, and a tolerance that is negative or NaN, stop the program at the call, as for the minimizers: past them no stopping test can be met, and the review of the item found each looping. A NaN from `f` counts as negative, as a zero does at the ends, and `newton` never steps by a NaN value or slope.
+
+**The alternatives:** an unbracketed Newton or secant method, which can diverge or find a root outside the interval the caller meant; returning NaN for a bracket that is none, which a caller could mistake for a failed function; and a relative tolerance argument, which Brent's floats already supply.
+
+**Pinned by** `runtime/calculus-roots`.
+
+### D3679 — A minimum is sought in an interval, to the square root of the width's precision
+
+**The tour said** nothing.
+
+**Chosen:** `golden_section` narrows its interval by the golden ratio each evaluation until it is within twice `tolerance` and four floats of the best point; `minimum` is Brent's `localmin`, its tolerance the square root of epsilon relative and a third of `tolerance` absolute, so that neither evaluates `f` closer than that to a point already tried. A smooth function is flat at its minimum, so the place found is good to about the square root of epsilon of its scale, its value to epsilon. `lower` above `upper` is a mistake and stops the program.
+
+**The alternatives:** bracketing a minimum from one point by expanding steps, which a caller with an interval does not need and line searches over many variables will do for themselves.
+
+**Pinned by** `runtime/calculus-minima`.
+
+### D3680 — The derivative is Ridders' extrapolation from the caller's step, ten differences at most
+
+**The tour said** nothing.
+
+**Chosen:** `calculus.derivative` takes central differences over `step` and steps 1.4 times shorter, ten at most, extrapolated by Neville's tableau to a zero step, and returns the best entry and its error estimate, stopping once the next column grows the error twofold. On the fixture's six smooth functions from a step of 0.1 it is within 2^-44 relative at f64 and 2^-18 at f32, in 8 to 18 evaluations.
+
+**The alternatives:** one central difference with a step chosen from epsilon^(1/3), which gives about two thirds of the digits; and complex-step or automatic differentiation, which need the function over another type and which the roadmap leaves out.
+
+**Pinned by** `runtime/calculus-derivative`.
+
+### D3681 — An integral is QUADPACK's qag over the 15-point Kronrod rule, its intervals in the caller's scratch, an infinite interval by qagi's substitution, and a tolerance not met is said and not failed
+
+**The tour said** nothing; the roadmap's numerical methods take their work space from the caller.
+
+**Chosen:** `calculus.integrate` applies the 15-point Kronrod rule and its embedded 7-point Gauss rule to each interval, estimates the error by qk15's heuristic, never below 50 epsilon times the integral of |f|, and halves the interval of largest error until the errors sum to the larger of `absolute` and `relative` times the integral. The intervals are four elements each of `scratch`, `integrate_scratch(n)` long for n; when it is full, or the worst interval cannot be halved, the result has `converged` false, its value and error beside it. An interval of no width is 0 without an evaluation, and a negative or NaN tolerance, or a finite interval whose width overflows, stops the program. A half-infinite or infinite interval is integrated over t in (0, 1] by x = a ± (1 - t)/t, both signs for the whole line. `gauss_legendre` computes any order's nodes at f64 by Newton's method on the recurrence from Tricomi's estimates, and `gauss` applies a rule. The Kronrod constants are qk15's, checked to integrate degree 22 exactly.
+
+**The alternatives:** qags's extrapolation by Wynn's epsilon algorithm, with which an end singularity needs fewer evaluations than the 1965 `runtime/calculus-integrals` records for 1/sqrt(x), and which a later item can add over the same intervals; Gauss–Kronrod rules of 21 or 61 points, more evaluations for each smooth interval; a failure for a tolerance not met, which loses the estimate a caller may still want; and tanh-sinh quadrature, which needs the function at points nearer the ends than a float can say.
+
+**Pinned by** `runtime/calculus-integrals`.
+
+### D3682 — A polynomial is a slice of coefficients, lowest first, and a result is written into a slice of the stated length
+
+**The tour said** nothing; `core/dense` writes into the caller's views and stops a program whose shapes disagree.
+
+**Chosen:** `[c0, c1, c2]` is c0 + c1·x + c2·x²; `degree` is the last coefficient that is not zero. `add` and `subtract` write as many as the longer operand, `multiply` `lenof a + lenof b - 1`, `divide` a quotient `lenof a - lenof b + 1` long and a remainder `lenof b - 1` long, the divisor's last coefficient its leading one, `derivative` one fewer and `integral` one more with the constant given. A length other than the stated one, an empty operand where one is needed and a divisor whose last coefficient is zero stop the program at the call.
+
+**The alternatives:** a polynomial type holding its degree, which a caller's slice of a table would have to be copied into; highest power first, as MATLAB writes it, against the index being the power; and an allocator, which every result's known length makes needless.
+
+**Pinned by** `runtime/polynomial-arithmetic`.
+
+### D3683 — A polynomial's roots are the Aberth–Ehrlich iteration's, evaluated reversed outside the unit circle
+
+**The tour said** nothing; the roadmap asks for all the roots as `core/complex`'s numbers.
+
+**Chosen:** `polynomial.roots` writes each root, with its multiplicity, into `into`: the roots at zero of zero low coefficients exactly, a linear one by division, and the rest by Aberth–Ehrlich, updated in turn from estimates on a circle whose radius is a power of two near |c0/cn|^(1/n), spaced by a turn whose cosine and sine are a Taylor series, so that the routine calls none of `core/math`'s trigonometric, exponential or logarithmic functions. Outside the unit circle the polynomial and its derivative are evaluated reversed at 1/z, which neither overflows nor loses small coefficients. An estimate stops when |p| is within epsilon of the sum of |c_i||z|^i, its rounding error, or its correction is below a float; at most 100 sweeps, `converged` saying whether all stopped, and false while an estimate that is not a root has a zero derivative. The complex arithmetic is plain, the quotient Smith's, not `core/complex`'s Annex G routines, which no finite iterate needs.
+
+**The alternatives:** the companion matrix's eigenvalues, which wait on the library's eigenvalue routines and take O(n³); Jenkins–Traub, more code for the same accuracy; Laguerre's method with deflation, whose deflated polynomials lose the later roots' accuracy; and polishing each root afterwards, which the iteration on the undeflated polynomial makes needless.
+
+**Pinned by** `runtime/polynomial-roots` and `runtime/library-shared-polynomial`.
+
+### D3684 — A Chebyshev series counts its first coefficient once and is fitted at the first kind's points
+
+**The tour said** nothing.
+
+**Chosen:** a series is the sum of c_k T_k(y) over its slice, y the point mapped onto [-1, 1], with c_0 counted once, so `chebyshev_evaluate`'s Clenshaw sum takes the slice as it is. `chebyshev_fit` evaluates `f` at the n zeros of T_n, writing the values into the caller's `scratch`, and takes the discrete cosine sums with their arguments reduced exactly; `chebyshev_derivative` and `chebyshev_integral` write the series one shorter and one longer, the integral zero at `lower`.
+
+**The alternatives:** Numerical Recipes' convention, c_0 halved at evaluation, which every caller would have to remember; and the second kind's points, which share endpoints with the interval but whose coefficients alias differently and whose fit does not interpolate at the ends of a series one shorter.
+
+**Pinned by** `runtime/polynomial-chebyshev`.
+
+### D3685 — Every piecewise cubic is its slope at each node, and one routine evaluates them all
+
+**The tour said** nothing.
+
+**Chosen:** `natural_spline`, `clamped_spline`, `not_a_knot_spline` and `monotone` each write the slope at every node into the caller's slice, the spline's slopes from de Boor's tridiagonal system solved by elimination over the caller's scratch, and `interpolation.cubic` evaluates the cubic Hermite interpolant of the values and slopes, continuing the end interval's cubic past either end. Through three nodes the not-a-knot spline is their parabola, through two their line. `monotone` is Fritsch and Butland's weighted harmonic mean of the secants, zero where they change sign, with Moler's shape-preserving end slopes, as MATLAB's `pchip`. A table, `linear` over any ascending nodes by bisection and `linear_even` over evenly spaced ones by division, continues its end line too.
+
+**The alternatives:** a spline as its second derivatives, which `monotone`'s form cannot share and an evaluator would have to tell apart; a spline type holding its nodes, which a caller's tables would be copied into; and refusing a point outside the nodes, which a caller extrapolating on purpose would have to route around.
+
+**Pinned by** `runtime/interpolation-splines` and `runtime/library-shared-interpolation`.
+
+### D3686 — The barycentric weights are scaled by 4 over the nodes' span, and the Chebyshev points come with theirs in closed form
+
+**The tour said** nothing.
+
+**Chosen:** `barycentric_weights` computes the reciprocal of the product of x_j - x_k over every other node with each difference multiplied by 4 over the nodes' span, Berrut and Trefethen's capacity scaling, which leaves the interpolant unchanged and keeps the products finite for a few hundred nodes; `chebyshev_points` gives the second kind's points ascending with their weights, alternating and halved at the ends; `barycentric` evaluates the second barycentric formula, a node's value itself at a node.
+
+**The alternatives:** Newton's divided differences, which cost the same to build but whose evaluation is not stable at Chebyshev points of high degree; and weights normalized afterwards, which do not stop the products overflowing first.
+
+**Pinned by** `runtime/interpolation-polynomial`.
+
+### D3687 — The functions of one variable's fixtures hold both widths and are image limits on Cortex-M0, their small consumers not
+
+**The tour said** nothing; the roadmap asks for each method on every target, and D3482 split `core/geometry`'s fixtures by width to fit Cortex-M0.
+
+**Chosen:** each `calculus-*`, `polynomial-*` and `interpolation-*` fixture holds the same checks at f32 and f64, its evaluation tables both widths', and calls `core/math`'s routines for its test functions, so at every profile, `polynomial-arithmetic` at `none/off` alone, its image is past Cortex-M0's 32 KiB with the soft float, which `compiler/tests/cortex-m/corpus.json` records with each size; the Cortex-M7 corpus lane and the Xtensa lanes execute them. Each module's `library-shared-*` consumer, at f32 and calling none of `core/math`'s routines, executes on Cortex-M0 at every profile.
+
+**The alternatives:** a fixture for each width, which `core/geometry` took, and which here doubles nine fixtures whose f32 halves still call the f64 soft float through `core/math`'s f32 trigonometry and `gauss_legendre`'s f64 nodes.
+
+**Pinned by** the fixtures' rows of `compiler/tests/cortex-m/corpus.json`.
+
 ### D2754 — A float is written as the shortest text that reads back, laid out as a Landin float literal
 
 **The tour said** at [0210] that a float literal always has a point, and nothing about writing a float as text; `core/text` wrote only integers.

@@ -5907,7 +5907,7 @@ batch's checks found two links to the renamed headings, in
 
 ### R22.70 — Functions of one variable
 
-Status: planned
+Status: complete
 Depends on: R22.11
 
 Roots by bisection, Brent's method and bracketed Newton; minimization by
@@ -5916,13 +5916,49 @@ quadrature by Gauss–Legendre and adaptive Gauss–Kronrod rules, over
 infinite intervals by substitution; interpolation by barycentric
 polynomials, cubic and monotone splines and tables; polynomials, their
 arithmetic and all their roots as R22.11's complex numbers; Chebyshev
-approximation.
+approximation. [Q-587](roadmap/questions/Q-587.md) asks which modules
+hold them.
 
 Leaves out: cubature in several dimensions, rational and minimax
 approximation, and symbolic differentiation.
 
 Exit evidence: each method on test problems with known answers within
 its stated tolerance on every target, its function evaluations recorded.
+
+Done: three modules hold the methods, by what each works on (D3676,
+Q-587's default): `core/calculus` a function the program computes,
+given as a function value with a context, every result counting its
+evaluations (D3677); `core/polynomial` coefficients; `core/interpolation`
+tabulated data. Nothing is ported, each routine written from the method
+its comment names and generic over `math.floating`. `calculus.root` is
+Brent's `zero`, beside `bisection` and `newton` kept within its bracket,
+each stopping at twice its tolerance and four floats and failing
+`calculus.not_bracketed`, which `core/failure` words, when the bracket
+keeps its sign (D3678); `minimum` is Brent's `localmin`, beside
+`golden_section` (D3679); `derivative` is Ridders' extrapolation (D3680);
+`gauss_legendre` gives any order's rule at f64 and `integrate` is
+QUADPACK's qag over the 15-point Kronrod rule in the caller's scratch,
+qagi's substitution for infinite intervals, saying `converged` rather
+than failing (D3681). Polynomials are slices lowest first written into
+slices of stated length (D3682), their roots the Aberth–Ehrlich
+iteration's, evaluated reversed outside the unit circle and calling no
+trigonometric routine (D3683), and Chebyshev series are fitted at the
+first kind's points (D3684). The splines and the monotone cubic are
+their slopes, which `interpolation.cubic` evaluates (D3685), beside
+barycentric interpolation and linear tables (D3686). Nine fixtures hold
+each method to its stated tolerance on test problems whose answers are
+closed forms or mpmath's to 40 digits, both widths, with every
+evaluation count pinned and recorded in `compiler/tests/calculus/`: roots
+and minima to full precision and to a tolerance, ten integrals finite,
+singular and infinite, Wilkinson's polynomial and a triple root among
+eight polynomials, and splines reproducing cubics. They are past
+Cortex-M0's 32 KiB and execute on the Cortex-M7 and both Xtensa lanes,
+and the three `library-shared-*` consumers execute on Cortex-M0 (D3687).
+On the M7 the roots fixture trapped converting an error of 2.9·10^10 floats
+to a 32-bit `usize`, the fixture's mistake, fixed in it.
+Filed: `SR-2513`, L0321's help setting "the exponent" as code, and
+`SR-2514`, a firmware conversion trap shown only as a HardFault address;
+`SR-2534` takes a background `run_logged.py --wait` ending at 270 seconds.
 
 ### R22.71 — Optimization
 

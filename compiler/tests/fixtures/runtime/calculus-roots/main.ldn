@@ -1,0 +1,172 @@
+--  core/calculus's root finders on seven test problems with known roots,
+--  at f64 and f32: bisection, Brent's method and bracketed Newton, each
+--  to full precision and to a tolerance of 2^-20.  Every root found is
+--  within twice the stopping width the routine states, and eight floats
+--  of the root for the function's own rounding, of the root computed to
+--  40 digits with mpmath; and the evaluations each spent are the ones
+--  recorded in compiler/tests/calculus/README.md, the same on every
+--  target.  A bracket over which the function keeps its sign fails with
+--  `calculus.not_bracketed`.  The program exits 42 when every check holds
+--  and otherwise with the number of the first that did not, from 1.
+import core/calculus
+import core/math
+
+--  Each problem's function, generic over the width.
+problem: (item: type is math.floating, which: usize, x: item) -> (value: item) =
+    one: item = item(1)
+    value = if which == 0 then (x * x - item(2)) * x - item(5)
+            elsif which == 1 then math.cos(x) - x
+            elsif which == 2 then math.exp(x) - item(2)
+            elsif which == 3 then (x - one) * (x - one) * (x - one)
+            elsif which == 4 then power_ten(x) - one
+            elsif which == 5 then math.sin(x) - x / item(2)
+            else x * x - math.scale(x: one, power: -40) end if
+end problem
+
+--  Its derivative.
+slope_of: (item: type is math.floating, which: usize, x: item) -> (slope: item) =
+    one: item = item(1)
+    slope = if which == 0 then item(3) * x * x - item(2)
+            elsif which == 1 then -math.sin(x) - one
+            elsif which == 2 then math.exp(x)
+            elsif which == 3 then item(3) * (x - one) * (x - one)
+            elsif which == 4 then item(10) * power_ten(x) / x
+            elsif which == 5 then math.cos(x) - one / item(2)
+            else item(2) * x end if
+end slope_of
+
+power_ten: (item: type is math.floating, x: item) -> (value: item) =
+    square := x * x
+    fourth := square * square
+    value = fourth * fourth * square
+end power_ten
+
+wide: (by: usize, x: f64) -> (value: f64) =
+    value = problem(item: f64, which: by, x: x)
+end wide
+
+wide_both: (by: usize, x: f64) -> (value: f64, slope: f64) =
+    value = problem(item: f64, which: by, x: x)
+    slope = slope_of(item: f64, which: by, x: x)
+end wide_both
+
+narrow: (by: usize, x: f32) -> (value: f32) =
+    value = problem(item: f32, which: by, x: x)
+end narrow
+
+narrow_both: (by: usize, x: f32) -> (value: f32, slope: f32) =
+    value = problem(item: f32, which: by, x: x)
+    slope = slope_of(item: f32, which: by, x: x)
+end narrow_both
+
+problems: usize = 7
+
+--  Each problem's bracket and its root to 40 digits, rounded to f64.
+lowers: [7]f64 = [2.0, 0.0, 0.0, 0.0, 0.0, 0x1.921fb54442d18p+0, 0.0]
+uppers: [7]f64 = [3.0, 1.0, 2.0, 3.0, 1.5, 0x1.921fb54442d18p+1, 1.0]
+--  2.0945514815423265915, the real root of x³ - 2x - 5; 0.7390851332151606417,
+--  the fixed point of cos; ln 2; 1, a triple root; 1; 1.8954942670339809471;
+--  and 2^-20.
+answers: [7]f64 = [0x1.0c1a4350819e3p+1, 0x1.7a695dd83ce2ep-1, 0x1.62e42fefa39efp-1,
+                   1.0, 1.0, 0x1.e53f1cbeaa9bcp+0, 0x1.0p-20]
+
+--  Whether `found` is within the stopping width about the root, twice
+--  4ε|x| + `tolerance`, and eight floats of the root more.
+close: (item: type is math.floating, found: item, answer: item, tolerance: item) -> (yes: bool) =
+    epsilon := math.epsilon(item: item)
+    yes = math.abs(found - answer) <= item(16) * epsilon * math.abs(answer) + item(2) * tolerance
+end close
+
+--  Run every method on every problem at both tolerances, writing each
+--  count of evaluations to `counts`, three methods by two tolerances by
+--  seven problems; return the first check that failed, from 1, or 0.
+exercise: (item: type is math.floating,
+           f: (by: usize, x: item) -> (value: item),
+           g: (by: usize, x: item) -> (value: item, slope: item),
+           counts: []mut usize) -> (failed: u8) =
+    failed = 0
+    mut at: usize = 0
+    for round in usize(0)..<2 do
+        tolerance := if round == 0 then item(0) else math.scale(x: item(1), power: -20) end if
+        for which in usize(0)..<problems do
+            lower := math.from_f64(item: item, x: lowers[which])
+            upper := math.from_f64(item: item, x: uppers[which])
+            answer := math.from_f64(item: item, x: answers[which])
+            a := calculus.bisection(f: f, by: which, lower: lower, upper: upper,
+                                    tolerance: tolerance) else begin
+                                        failed = 1
+                                        return
+                                    end
+            b := calculus.root(f: f, by: which, lower: upper, upper: lower,
+                               tolerance: tolerance) else begin
+                                   failed = 2
+                                   return
+                               end
+            c := calculus.newton(f: g, by: which, lower: lower, upper: upper,
+                                 tolerance: tolerance) else begin
+                                     failed = 3
+                                     return
+                                 end
+            if not close(a.at, answer, tolerance) then
+                failed = 4
+                return
+            end if
+            if not close(b.at, answer, tolerance) then
+                failed = 5
+                return
+            end if
+            if not close(c.at, answer, tolerance) then
+                failed = 6
+                return
+            end if
+            counts[at] = a.evaluations
+            counts[at + 1] = b.evaluations
+            counts[at + 2] = c.evaluations
+            at += 3
+        end for
+    end for
+    --  cos x - x keeps its sign over [1, 2].
+    _ = calculus.root(f: f, by: usize(1), lower: item(1), upper: item(2),
+                      tolerance: item(0)) else (problem)
+        match problem
+            calculus.not_bracketed: failed = 0
+        end match
+        return
+    end
+    failed = 7
+end exercise
+
+--  The evaluations each method spent, in `exercise`'s order.
+spent_wide: [42]usize = [51, 8, 9, 53, 9, 7, 52, 10, 8, 54, 152, 85, 53, 12, 11, 52, 9, 8, 22, 40, 27,
+                         22, 7, 8, 22, 7, 7, 23, 8, 7, 24, 62, 34, 23, 11, 10, 23, 8, 8, 22, 3, 22]
+spent_narrow: [42]usize = [22, 7, 8, 24, 6, 6, 24, 9, 8, 25, 64, 36, 24, 10, 10, 23, 8, 8, 22, 40, 26,
+                           21, 7, 8, 22, 6, 6, 23, 8, 7, 23, 60, 33, 22, 10, 10, 22, 8, 8, 22, 3, 22]
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    mut counts: [42]usize = zeroed
+    failed = exercise(f: wide, g: wide_both, counts: counts)
+    return when failed <> 0
+    for i in usize(0)..<42 do
+        if counts[i] <> spent_wide[i] then
+            failed = 8
+            return
+        end if
+    end for
+    failed = exercise(f: narrow, g: narrow_both, counts: counts)
+    if failed <> 0 then
+        failed = failed + 10
+        return
+    end if
+    for i in usize(0)..<42 do
+        if counts[i] <> spent_narrow[i] then
+            failed = 18
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

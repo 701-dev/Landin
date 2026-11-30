@@ -1,0 +1,108 @@
+--  core/polynomial's Chebyshev series at f64 and f32.  The fit of x³ on
+--  [-1, 1] by four terms is (3T₁ + T₃)/4 to within four ε; the fit of
+--  e^x on [0, 2] by sixteen terms, its derivative and its integral from
+--  0 are within the bounds below of e^x, e and e² - 1 computed to 40
+--  digits with mpmath; and the fit of Runge's 1/(1 + 25x²) on [-1, 1] by
+--  64 terms is within 10^-5 of it at 0.3 and its integral within that
+--  of (2/5) atan 5.  Each fit evaluates the function once a term.  The
+--  program exits 42 when every check holds and otherwise with the number
+--  of the first that did not, from 1.
+import core/math
+import core/polynomial
+
+--  Each function, generic over the width.
+problem: (item: type is math.floating, which: usize, x: item) -> (value: item) =
+    value = if which == 0 then x * x * x
+            elsif which == 1 then math.exp(x)
+            else item(1) / (item(1) + item(25) * x * x) end if
+end problem
+
+wide: (by: usize, x: f64) -> (value: f64) =
+    value = problem(item: f64, which: by, x: x)
+end wide
+
+narrow: (by: usize, x: f32) -> (value: f32) =
+    value = problem(item: f32, which: by, x: x)
+end narrow
+
+--  To 40 digits, rounded to f64: e^0.3, e^1.7, e, e² - 1, Runge's
+--  function at 0.3, and its integral over [-1, 1].
+at_low: f64 = 0x1.599058c8c1a96p+0
+at_high: f64 = 0x1.5e552770df8a7p+2
+slope_at_one: f64 = 0x1.5bf0a8b145769p+1
+area: f64 = 0x1.98e64b8d4ddaep+2
+runge_at: f64 = 0x1.3b13b13b13b14p-2
+runge_area: f64 = 0x1.1945c10eaa045p-1
+
+--  Whether `got` is within `bound` of `want`, relative where it is above 1.
+near: (item: type is math.floating, got: item, want: f64, bound: item) -> (yes: bool) =
+    expected := math.from_f64(item: item, x: want)
+    yes = math.abs(got - expected) <= bound * math.max(math.abs(expected), item(1))
+end near
+
+--  The first check that failed, from 1, or 0.
+exercise: (item: type is math.floating, f: (by: usize, x: item) -> (value: item),
+           bound: item) -> (failed: u8) =
+    failed = 0
+    epsilon := math.epsilon(item: item)
+    mut cubic: [4]item = zeroed
+    mut scratch: [64]item = zeroed
+    n := polynomial.chebyshev_fit(cubic, f, usize(0), item(-1), item(1), scratch[0..<4])
+    quarter := item(1) / item(4)
+    if n <> 4 or math.abs(cubic[0]) > item(4) * epsilon
+      or math.abs(cubic[1] - item(3) * quarter) > item(4) * epsilon
+      or math.abs(cubic[2]) > item(4) * epsilon
+      or math.abs(cubic[3] - quarter) > item(4) * epsilon then
+        failed = 1
+        return
+    end if
+    mut series: [16]item = zeroed
+    m := polynomial.chebyshev_fit(series, f, usize(1), item(0), item(2), scratch[0..<16])
+    low := math.from_f64(item: item, x: 0.3)
+    high := math.from_f64(item: item, x: 1.7)
+    if m <> 16
+      or not near(polynomial.chebyshev_evaluate(series, item(0), item(2), low), at_low, bound)
+      or not near(polynomial.chebyshev_evaluate(series, item(0), item(2), high), at_high, bound) then
+        failed = 2
+        return
+    end if
+    mut derived: [15]item = zeroed
+    polynomial.chebyshev_derivative(derived, series, item(0), item(2))
+    if not near(polynomial.chebyshev_evaluate(derived, item(0), item(2), item(1)),
+                slope_at_one, item(4) * bound) then
+        failed = 3
+        return
+    end if
+    mut integrated: [17]item = zeroed
+    polynomial.chebyshev_integral(integrated, series, item(0), item(2))
+    if not near(polynomial.chebyshev_evaluate(integrated, item(0), item(2), item(2)), area, bound)
+      or polynomial.chebyshev_evaluate(integrated, item(0), item(2), item(0)) <> item(0) then
+        failed = 4
+        return
+    end if
+    mut runge: [64]item = zeroed
+    k := polynomial.chebyshev_fit(runge, f, usize(2), item(-1), item(1), scratch)
+    tolerance := math.from_f64(item: item, x: 1.0e-5)
+    if k <> 64 or not near(polynomial.chebyshev_evaluate(runge, item(-1), item(1), low),
+                           runge_at, tolerance) then
+        failed = 5
+        return
+    end if
+    mut runge_integrated: [65]item = zeroed
+    polynomial.chebyshev_integral(runge_integrated, runge, item(-1), item(1))
+    if not near(polynomial.chebyshev_evaluate(runge_integrated, item(-1), item(1), item(1)),
+                runge_area, tolerance) then
+        failed = 6
+    end if
+end exercise
+
+public main: () -> (code: i32) =
+    mut failed := exercise(f: wide, bound: math.scale(x: f64(1), power: -48))
+    if failed == 0 then
+        failed = exercise(f: narrow, bound: math.scale(x: f32(1), power: -20))
+        if failed <> 0 then
+            failed = failed + 10
+        end if
+    end if
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

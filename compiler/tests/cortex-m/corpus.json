@@ -1993,6 +1993,26 @@
     "runtime/c-packed-record-fields": {
       "mode": "execute"
     },
+    "runtime/calculus-derivative": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' derivatives of six functions, with core/math's exponential, sine, logarithm and arctangent they call, and libgcc's soft float, is past the 32 KiB profile: 49,328 bytes of flash at size/auto, over by 16,560. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/calculus-integrals": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' Gauss–Legendre rules, computed at f64, and adaptive integrals of ten integrands, with core/math's square root, exponential, sine and logarithm they call, and libgcc's soft float, is past the 32 KiB profile: 65,680 bytes of flash at size/auto, over by 32,912. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/calculus-minima": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' minimizers on five test problems, with core/math's exponential and cosine the problems call, and libgcc's soft float, is past the 32 KiB profile: 51,848 bytes of flash at size/auto, over by 19,080. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/calculus-roots": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' root finders on seven test problems, with core/math's exponential, sine and cosine the problems call, and libgcc's soft float, is past the 32 KiB profile: 53,792 bytes of flash at size/auto, over by 21,024. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
     "runtime/caller-is-an-ordinary-name": {
       "mode": "execute"
     },
@@ -4156,6 +4176,16 @@
     "runtime/integer-to-float-conversions": {
       "mode": "execute"
     },
+    "runtime/interpolation-polynomial": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' barycentric interpolants, with core/math's cosine the Chebyshev points call and the exponential they interpolate, and libgcc's soft float, is past the 32 KiB profile: 49,376 bytes of flash at size/auto, over by 16,608. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/interpolation-splines": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' tables and splines, with core/math's sine they interpolate, and libgcc's soft float, is past the 32 KiB profile: 66,704 bytes of flash at size/auto, over by 33,936. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
     "runtime/io-handle-beside-erased-view": {
       "mode": "execute"
     },
@@ -4317,6 +4347,19 @@
     "runtime/library-shared-cache": {
       "mode": "execute"
     },
+    "runtime/library-shared-calculus": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 36564 of this lane's 32 KiB, over by 3796."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 38628 of this lane's 32 KiB, over by 5860."
+        }
+      }
+    },
     "runtime/library-shared-cmp": {
       "mode": "execute"
     },
@@ -4367,6 +4410,9 @@
     "runtime/library-shared-geometry": {
       "mode": "execute"
     },
+    "runtime/library-shared-interpolation": {
+      "mode": "execute"
+    },
     "runtime/library-shared-io": {
       "mode": "execute"
     },
@@ -4394,6 +4440,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-panic": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-polynomial": {
       "mode": "execute"
     },
     "runtime/library-shared-pool": {
@@ -5334,6 +5383,21 @@
       "counterpart": "pointer-unions",
       "mode": "execute",
       "reason": "Cortex-M0 32-bit layout/ABI or explicit Cortex architecture branch; exact source differences are retained in counterparts.json."
+    },
+    "runtime/polynomial-arithmetic": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image holding both widths' polynomial arithmetic, and libgcc's soft float, takes 37,728 bytes of flash, over the 32 KiB profile by 4,960: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto, speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/polynomial-chebyshev": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' Chebyshev fits, with core/math's cosine the fits call and the exponential they fit, and libgcc's soft float, is past the 32 KiB profile: 49,000 bytes of flash at size/auto, over by 16,232. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/polynomial-roots": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' complex root finding on eight polynomials, and libgcc's soft float, is past the 32 KiB profile: 40,248 bytes of flash at size/auto, over by 7,480. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/posix-accounts": {
       "codes": [

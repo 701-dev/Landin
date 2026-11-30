@@ -256,6 +256,10 @@ The library covers:
 - a command line parsed against the program's table of options and
   arguments, with its usage and help, `core/args`;
 - complex numbers over `f32` and `f64`, `core/complex`;
+- the roots, minima, derivatives and integrals of a function of one
+  variable, `core/calculus`; polynomials, their roots and Chebyshev series,
+  `core/polynomial`; and interpolation by polynomials, splines and tables,
+  `core/interpolation`;
 - vectors and matrices of two to four elements, rotations as matrices,
   quaternions and an axis and angle, rigid and affine transforms and a
   perspective projection, `core/geometry`;
@@ -3223,6 +3227,130 @@ libgcc's soft float. Those fixtures run on the Cortex-M7 emulator lane
 instead, and on the hosted targets.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-complex/main.ldn)
+
+## core/calculus
+
+What is done to a function of one variable that the program computes:
+its roots, its minima, its derivative and its integral, over `f32` and
+`f64`. The function is a function value given a context, as
+`sort.sort_by`'s comparison is: `f(by, x)` returns the function at `x`,
+and `by` carries whatever data it needs.
+
+| Call | What it does |
+|---|---|
+| `calculus.root` | A root in a bracket, an interval over whose ends `f` changes sign, by Brent's method: inverse quadratic interpolation where it makes progress and bisection where it does not. The one to reach for. |
+| `calculus.bisection` | A root in a bracket by halving it, one bit an evaluation. |
+| `calculus.newton` | A root in a bracket by Newton's method, where `f` gives its derivative too, falling back to bisection wherever a step would leave the bracket. |
+| `calculus.minimum` | A minimum in an interval by Brent's method: parabolic interpolation, and golden section where that does not make progress. |
+| `calculus.golden_section` | A minimum in an interval by golden section search alone. |
+| `calculus.derivative` | The derivative at a point by Ridders' extrapolation of central differences, with an estimate of its error. |
+| `calculus.gauss_legendre`, `calculus.gauss` | The nodes and weights of the Gauss–Legendre rule of any order, and the integral by a rule. |
+| `calculus.integrate`, `calculus.integrate_scratch` | The integral over a finite, half-infinite or infinite interval by adaptive Gauss–Kronrod quadrature to an absolute or relative tolerance, in the intervals of the caller's scratch. |
+| `calculus.point`, `calculus.estimate`, `calculus.integral` | What the routines return: the place and value found, an estimate with its error, and an integral with its error and whether it met the tolerance, each with the number of times `f` was evaluated. |
+| `calculus.not_bracketed` | The failure of a root finder whose interval does not change sign. |
+
+```landin
+import core/calculus
+
+--  core/calculus at f32 with no function of core/math's: Brent's root of
+--  x² - 2 within its stopping width, a bracket without a sign change
+--  refused, and the 15-point Kronrod rule integrating x⁴ exactly on one
+--  interval.
+square_less_two: (by: f32, x: f32) -> (value: f32) =
+    value = x * x - by
+end square_less_two
+
+fourth: (by: f32, x: f32) -> (value: f32) =
+    value = x * x * x * x
+end fourth
+
+exercise: () -> (ok: bool) =
+    ok = false
+    found := calculus.root(f: square_less_two, by: f32(2.0), lower: f32(1.0), upper: f32(2.0),
+                           tolerance: f32(0.0)) else begin
+                               return
+                           end
+    error := found.at - f32(1.4142135)
+    return when error > f32(0.000001) or error < f32(-0.000001)
+```
+
+A root is located to the routine's stopping width: twice the caller's
+`tolerance` and four floats of the root, or wherever `f` is exactly zero.
+How close that is to the true root depends on how accurately `f` is
+computed where it crosses zero. A minimum's place is good only to about
+the square root of the width's precision, where a smooth function is
+flat; its value is good to the width. Every result says how many times
+`f` was evaluated, which is what a method costs when `f` is dear. The
+`calculus-*` fixtures hold each method to its stated tolerance on test
+problems with known answers on every target, and
+[the measurements](../compiler/tests/calculus/README.md) record the
+evaluations each spent.
+
+`integrate` returns its estimate with `converged` false, rather than
+failing, when the scratch runs out of intervals or an interval cannot be
+halved further. Its error bound is QUADPACK's estimate, which holds for a
+function smooth on the scale of the intervals; an integrable singularity
+at an end still converges, more slowly, and the whole line is integrated
+by substitution, so `f` must fall faster than 1/x.
+
+Nothing is ported: each routine is written from the published method its
+doc comment names. Nothing allocates, and nothing keeps state.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-calculus/main.ldn)
+
+## core/polynomial
+
+Polynomials in one variable over `f32` and `f64`, each the caller's slice
+of coefficients, lowest power first: `[c0, c1, c2]` is c0 + c1·x + c2·x².
+Their values, arithmetic, derivatives, integrals and complex roots, and
+Chebyshev series, which approximate a function on an interval.
+
+| Call | What it does |
+|---|---|
+| `polynomial.evaluate`, `polynomial.evaluate_with_slope`, `polynomial.degree` | The value at a point by Horner's rule, the value and the derivative, and the index of the last coefficient that is not zero. |
+| `polynomial.add`, `polynomial.subtract`, `polynomial.multiply`, `polynomial.divide` | The arithmetic, each into a slice of the caller's of the length the routine states; `divide` gives the quotient and the remainder. |
+| `polynomial.derivative`, `polynomial.integral` | The derivative, one coefficient shorter, and the antiderivative with a given constant, one longer. |
+| `polynomial.roots`, `polynomial.found` | Every root, as `core/complex`'s numbers, by the Aberth–Ehrlich iteration, and how many it found, with the evaluations it spent and whether it converged. |
+| `polynomial.chebyshev_fit` | The Chebyshev series of n terms interpolating a function, given as `calculus`'s routines take it, at the Chebyshev points of an interval. |
+| `polynomial.chebyshev_evaluate`, `polynomial.chebyshev_derivative`, `polynomial.chebyshev_integral` | The series' value by Clenshaw's recurrence, and the series of its derivative and of its integral. |
+
+A slice of the wrong length is a mistake in the calling program and stops
+it, reported at the call. `roots` finds each root as accurately as its
+condition allows: a simple, well-separated root to a few floats, a root
+of multiplicity m to about the m-th root of the width's precision, and
+Wilkinson's ill-conditioned roots of degree 10 to about 10^-10 at `f64`.
+A real polynomial's complex roots come in conjugate pairs to that
+accuracy. A Chebyshev series fitted to a smooth function converges as
+fast as the function is smooth, and of all polynomials of its degree it
+is within a small factor of the best approximation. The
+`polynomial-*` fixtures hold each routine to its stated bound on every
+target.
+
+[Executable example](../compiler/tests/fixtures/runtime/polynomial-roots/main.ldn)
+
+## core/interpolation
+
+A function known by its values at nodes, evaluated between them, over
+`f32` and `f64`. The nodes are the caller's ascending slice `x`, the
+values `y`.
+
+| Call | What it does |
+|---|---|
+| `interpolation.linear`, `interpolation.linear_even`, `interpolation.locate` | A table, linear between its nodes: over any ascending nodes, found by bisection, or over evenly spaced ones, found by division; and the interval that holds a point. |
+| `interpolation.barycentric_weights`, `interpolation.chebyshev_points`, `interpolation.barycentric` | The polynomial through every node, in barycentric form: the weights of any nodes, the Chebyshev points of an interval with their weights, and the value at a point. |
+| `interpolation.natural_spline`, `interpolation.clamped_spline`, `interpolation.not_a_knot_spline` | The cubic spline through the data, with its second derivative zero at the ends, with given end slopes, or with no end condition. |
+| `interpolation.monotone` | The monotone cubic, which rises, falls or stays flat wherever the data do and never overshoots them. |
+| `interpolation.cubic` | The piecewise cubic with given values and slopes at the nodes, which evaluates any of the four above. |
+
+Each spline routine and `monotone` writes the slope at every node into
+the caller's slice, so one routine, `cubic`, evaluates them all. Past
+either end, a table and a cubic continue their end interval. At evenly
+spaced nodes a polynomial through many points oscillates without bound;
+at Chebyshev points it converges for any smooth function, and the
+barycentric form evaluates it stably. The `interpolation-*` fixtures
+hold each routine to its stated bound on every target.
+
+[Executable example](../compiler/tests/fixtures/runtime/interpolation-splines/main.ldn)
 
 ## core/fractional
 
