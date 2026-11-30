@@ -4554,7 +4554,17 @@
       "mode": "execute"
     },
     "runtime/library-shared-distribution": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 45584 of this lane's 32 KiB, over by 12816."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48744 of this lane's 32 KiB, over by 15976."
+        }
+      }
     },
     "runtime/library-shared-encoding": {
       "mode": "execute"
