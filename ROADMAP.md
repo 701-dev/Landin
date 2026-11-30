@@ -5839,7 +5839,7 @@ batch's checks found two links to the renamed headings, in
 
 ### R22.70 — Functions of one variable
 
-Status: planned
+Status: active
 Depends on: R22.11
 
 Roots by bisection, Brent's method and bracketed Newton; minimization by
