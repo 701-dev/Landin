@@ -6043,7 +6043,7 @@ minutes by a paired sample against `main`.
 
 ### R22.71 — Optimization
 
-Status: planned
+Status: complete
 Depends on: R22.16, R22.70
 
 Minimizing a function of many variables with line searches: BFGS,
@@ -6061,6 +6061,58 @@ and conic and semidefinite programming.
 Exit evidence: the Moré–Garbow–Hillstrom problems and a set of small
 linear programs solved to stated tolerances on every target, evaluations
 recorded.
+
+Done: one module, `core/optimize`, holds every method, a module of its
+own beside R22.70's as Q-587's default has it (D3756), each routine
+written from the published method its comment names and generic over
+`math.floating`. A minimizer's function writes its gradient when its
+gradient argument is not empty, NLopt's convention, a least squares or
+systems function its Jacobian when that has rows, and `derivatives`
+says whether the routine asks for them or takes forward or central
+differences, counted in its evaluations (D3757). Every method reports
+`converged`, `stalled` or `limit_reached` with its evaluations and
+never fails, a linear program `optimal`, `infeasible` or `unbounded`, so
+`core/failure` gains no atom (D3758). BFGS, the limited-memory BFGS and
+conjugate gradients share a line search for the strong Wolfe conditions
+by Nocedal and Wright's Algorithms 3.5 and 3.6, at most 40 evaluations
+(D3759); the limited-memory method is Byrd, Lu, Nocedal and Zhu's with
+bounds (D3760); conjugate gradients take Fletcher–Reeves's,
+Polak–Ribière's or Hager–Zhang's beta (D3761); Nelder–Mead takes Gao and
+Han's adaptive coefficients (D3762); Gauss–Newton solves each step by
+QR of least norm and Levenberg–Marquardt is Nielsen's damping with
+Moré's scaling (D3763); Newton's method for a system falls back to
+steepest descent and Powell's hybrid method is MINPACK hybrj's dogleg
+with Broyden's updates (D3764); and a linear program is the two-phase
+dense simplex method with Bland's rule after a degenerate pivot (D3765).
+`compiler/tests/optimize/problems` holds the 35 Moré–Garbow–Hillstrom
+problems with analytic Jacobians, held at each start to an independent
+mpmath definition, and `minima.py` refines every minimum the methods
+reach to 30 digits. Seven `optimize-*` fixtures run the methods on
+every problem, at f64, at f32 and with differences, and hold each run's
+outcome, the minimum it reached and its evaluations exactly, recorded in
+compiler/tests/optimize/README.md: BFGS, Nelder–Mead and
+Levenberg–Marquardt bring all 35 to a minimum, the others 27 to 33,
+and the systems' methods 12 and 14 of the fourteen square problems
+(D3766). The fixtures keep their work space in module storage, so the
+firmware lanes' stacks hold them; past Cortex-M0's 32 KiB they record
+image limits and execute on the Cortex-M7 and both Xtensa lanes, the
+slower ones in a stride of their runs on Xtensa, and
+`library-shared-optimize`, Nelder–Mead and a linear program at f32,
+executes on Cortex-M0. `optimize-bounds` holds the bounded method to four closed-form
+constrained minima and `optimize-linear-programs` the simplex method to
+eleven programs, Beale's cycling example and a Klee–Minty cube among
+them, against optima found by enumerating vertices exactly. Found and
+fixed on the way: a line search narrowing toward a step of zero spent a
+whole budget of 20000 evaluations in one search, now ended by the width
+test and the 40-evaluation limit; and Newton's method stalled on Brown's
+almost-linear function where its step stopped descending, now falling
+back to steepest descent. A review of the routines found Nelder–Mead
+reporting a NaN value converged and collapsing its simplex in one
+variable, differences stepping past bounds closer together than the
+step, and the hybrid method taking Broyden's update from a non-finite
+trial; each is fixed and held by `optimize-edges`. `scripts/add_fixture.py`
+wrote `compiler/tests/cortex-m/corpus.json` back with every other row's
+dashes and accents escaped; it keeps them now.
 
 ### R22.72 — Differential equations
 

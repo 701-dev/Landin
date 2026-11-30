@@ -1,0 +1,195 @@
+--  core/optimize's limited-memory BFGS and Levenberg–Marquardt methods
+--  on the 35 problems of Moré, Garbow and Hillstrom from their standard
+--  starts at f64 with no derivatives given, each gradient and Jacobian
+--  by forward and by central differences, to a gradient of 10⁻⁶ and at
+--  most 3000 evaluations, the differences' included.  Each run is held
+--  to: how it ended, the minimum of compiler/tests/optimize/runs it
+--  reached, if any, within 10⁻⁶ of `F*` relative and 10⁻⁸ absolute, and
+--  its evaluations, each as compiler/tests/optimize/README.md records
+--  it, the same on every target.  The program exits 42 when every run
+--  is as recorded and otherwise with the number of the first check that
+--  failed, from 1.
+import compiler/tests/optimize/problems
+import compiler/tests/optimize/runs
+import core/dense
+import core/math
+import core/optimize
+
+--  The objective's work space and the methods' scratch, in the module's
+--  storage rather than on a firmware lane's stack.
+mut wide_work: [runs.objective_work]f64 = zeroed
+mut wide_scratch: [6656]f64 = zeroed
+
+wide: (by: usize, x: []f64, gradient: []mut f64) -> (value: f64) =
+    value = runs.objective(item: f64, which: by, x: x, gradient: gradient, work: wide_work)
+end wide
+
+wide_fit: (by: usize, x: []f64, residuals: []mut f64, jacobian: dense.matrix(f64)) -> none =
+    runs.fit(item: f64, which: by, x: x, residuals: residuals, jacobian: jacobian)
+end wide_fit
+
+runs_count: usize = 140
+
+--  Which runs a target makes: every one on a hosted target, and every
+--  fourth run from the first on the firmware lanes, whose emulators
+--  give a fixture 20 seconds, as the dense-lapack fixtures stride.
+fixed if compiler.os == freestanding then
+    stride: usize = 4
+else
+    stride: usize = 1
+end if
+
+--  Each run's problem, method and derivatives: 0 given, 1 forward and 2
+--  central differences.  The methods are the limited-memory BFGS and
+--  Levenberg and Marquardt's.
+run_problems: [140]usize = [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4,
+                            5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8,
+                            9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12,
+                            13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15, 16, 16, 16, 16,
+                            17, 17, 17, 17, 18, 18, 18, 18, 19, 19, 19, 19, 20, 20, 20, 20,
+                            21, 21, 21, 21, 22, 22, 22, 22, 23, 23, 23, 23, 24, 24, 24, 24,
+                            25, 25, 25, 25, 26, 26, 26, 26, 27, 27, 27, 27, 28, 28, 28, 28,
+                            29, 29, 29, 29, 30, 30, 30, 30, 31, 31, 31, 31, 32, 32, 32, 32,
+                            33, 33, 33, 33, 34, 34, 34, 34, 35, 35, 35, 35]
+run_methods: [140]u8 = [1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7,
+                        1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7,
+                        1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7,
+                        1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7,
+                        1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7,
+                        1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7,
+                        1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7,
+                        1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7,
+                        1, 1, 7, 7, 1, 1, 7, 7, 1, 1, 7, 7]
+run_sources: [140]u8 = [1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2,
+                        1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2,
+                        1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2,
+                        1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2,
+                        1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2,
+                        1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2,
+                        1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2,
+                        1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2,
+                        1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2]
+
+--  Run method `method` on problem `which` from its standard start,
+--  with derivatives `source`.
+run_one: (item: type is math.floating,
+          f: (by: usize, x: []item, gradient: []mut item) -> (value: item),
+          fit: (by: usize, x: []item, residuals: []mut item, jacobian: dense.matrix(item))
+               -> none,
+          which: usize, method: u8, source: optimize.derivative_source, tolerance: item,
+          limit: usize, x: []mut item, scratch: []mut item, indices: []mut usize)
+         -> (done: optimize.result(item)) =
+    n := problems.variables(which)
+    m := problems.residual_count(which)
+    point := x[0..<n]
+    problems.start(item: item, which: which, x: point)
+    unbounded := x[0..<0]
+    done = if method == 1 then
+               optimize.limited_memory_bfgs(f: f, by: which, x: point, lower: unbounded,
+                                            upper: unbounded, history: 5, derivatives: source,
+                                            tolerance: tolerance, limit: limit,
+                                            scratch: scratch, indices: indices)
+           else
+               optimize.levenberg_marquardt(f: fit, by: which, x: point, residuals: m,
+                                            derivatives: source, tolerance: tolerance,
+                                            limit: limit, scratch: scratch) end if
+end run_one
+
+--  Make every run at one width, writing how each ended, 0 converged, 1
+--  stalled and 2 out of evaluations, the minimum it reached, 0 none, and
+--  its evaluations.
+exercise: (item: type is math.floating,
+           f: (by: usize, x: []item, gradient: []mut item) -> (value: item),
+           fit: (by: usize, x: []item, residuals: []mut item, jacobian: dense.matrix(item))
+                -> none,
+           tolerance: item, relative: item, absolute: item, limit: usize,
+           scratch: []mut item, ends: []mut u8, reaches: []mut u8, counts: []mut usize)
+          -> none =
+    mut x: [12]item = zeroed
+    mut indices: [60]usize = zeroed
+    for k in usize(0)..<runs_count do
+        if k % stride <> 0 then
+            continue
+        end if
+        which := run_problems[k]
+        code := run_sources[k]
+        source: optimize.derivative_source = if code == 0 then optimize.given
+                                             elsif code == 1 then optimize.forward
+                                             else optimize.central end if
+        found := run_one(f, fit, which, run_methods[k], source, tolerance, limit, x,
+                         scratch, indices)
+        ends[k] = if found.outcome == optimize.converged then 0
+                  elsif found.outcome == optimize.stalled then 1 else 2 end if
+        reaches[k] = runs.reached(item: item, which: which, value: found.value,
+                                  relative: relative, absolute: absolute)
+        counts[k] = found.evaluations
+    end for
+end exercise
+
+--  How each run ended, the minimum it reached and its evaluations, at
+--  each width, as compiler/tests/optimize/README.md records them.
+ended_wide: [140]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1,
+                       1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                       0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 0, 0, 0, 0, 0, 0,
+                       0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0,
+                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                       0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+reached_wide: [140]u8 = [1, 1, 1, 1, 2, 2, 2, 2, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1,
+                         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 1, 1,
+                         1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                         1, 1, 1, 1, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+spent_wide: [140]usize = [138, 220, 51, 83, 63, 115, 56, 83, 177, 720, 214, 356,
+                          318, 200, 57, 91, 48, 80, 27, 43, 429, 270, 63, 97,
+                          524, 231, 47, 80, 108, 189, 28, 49, 32, 56, 12, 21,
+                          1856, 2450, 591, 1028, 376, 644, 690, 1200, 152, 266, 24, 42,
+                          520, 387, 55, 99, 900, 1026, 224, 396, 230, 405, 42, 74,
+                          955, 1035, 1646, 3004, 3000, 3003, 133, 243, 336, 650, 239, 423,
+                          2376, 3013, 134, 255, 889, 1417, 70, 130, 3003, 1764, 179, 339,
+                          2782, 1825, 143, 275, 792, 1512, 665, 1265, 1738, 3003, 973, 1853,
+                          220, 420, 132, 252, 352, 672, 169, 319, 209, 399, 77, 147,
+                          858, 1638, 55, 105, 77, 147, 33, 63, 286, 546, 55, 105,
+                          165, 315, 66, 126, 24, 33, 18, 33, 246, 33, 24, 44,
+                          606, 33, 24, 44, 288, 527, 233, 433]
+
+--  Whether every run at one width ended, reached and spent as recorded.
+holds: (ends: []u8, reaches: []u8, counts: []usize, ended: []u8, reached: []u8,
+        spent: []usize) -> (failed: u8) =
+    failed = 0
+    for k in usize(0)..<runs_count do
+        if k % stride <> 0 then
+            continue
+        end if
+        if ends[k] <> ended[k] then
+            failed = 1
+            return
+        end if
+        if reaches[k] <> reached[k] then
+            failed = 2
+            return
+        end if
+        if counts[k] <> spent[k] then
+            failed = 3
+            return
+        end if
+    end for
+end holds
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    mut ends: [140]u8 = zeroed
+    mut reaches: [140]u8 = zeroed
+    mut counts: [140]usize = zeroed
+    failed = 0
+    exercise(f: wide, fit: wide_fit, tolerance: f64(1.0e-6), relative: f64(1.0e-6),
+             absolute: f64(1.0e-8), limit: 3000, scratch: wide_scratch,
+             ends: ends, reaches: reaches, counts: counts)
+    failed = holds(ends, reaches, counts, ended_wide, reached_wide, spent_wide)
+    return when failed <> 0
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

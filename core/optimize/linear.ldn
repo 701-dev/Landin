@@ -1,0 +1,279 @@
+--  Dense linear programs by the simplex method: the least of `cᵀ·x` over
+--  `x ≥ 0` with each row of `A·x` at most, equal to or at least its
+--  bound.
+import core/dense
+import core/math
+
+--- How a row `aᵢᵀ·x` of a linear program stands to its bound `bᵢ`:
+--- `at_most`, `aᵢᵀ·x ≤ bᵢ`; `equal`; or `at_least`, `aᵢᵀ·x ≥ bᵢ`.
+public relation: type = at_most | equal | at_least
+--- The row is at most its bound.
+public at_most: atom
+--- The row equals its bound.
+public equal: atom
+--- The row is at least its bound.
+public at_least: atom
+
+--- How a linear program ended: it has an `optimal` point, which the
+--- routine found; no point meets its rows, `infeasible`; its objective
+--- decreases without bound over the points that do, `unbounded`; or the
+--- pivots ran out first, `limit_reached`.
+public program_outcome: type = optimal | infeasible | unbounded | limit_reached
+--- The point found is optimal.
+public optimal: atom
+--- No point meets every row.
+public infeasible: atom
+--- The objective has no least value over the points that meet the rows.
+public unbounded: atom
+
+--- What `optimize.linear_program` found: `value`, `cᵀ·x` at the point it
+--- leaves in `x`; `iterations`, the pivots it made in both phases; and
+--- its `outcome`.
+public program_result: type (item: type is math.floating) = struct
+    value: item
+    iterations: usize
+    outcome: program_outcome
+end program_result
+
+--- How many elements of scratch `optimize.linear_program` needs for
+--- `variables` variables and `constraints` rows: the tableau, a row for
+--- each constraint and two for the objectives, and a column for each
+--- variable, for a slack and an artificial variable of each row, and for
+--- the bounds.
+public linear_program_scratch: (variables: usize, constraints: usize) -> (length: usize) =
+    length = (constraints + 2) * (variables + 2 * constraints + 1)
+end linear_program_scratch
+
+--- How many indices `optimize.linear_program` needs for `constraints`
+--- rows: the basis, one for each.
+public linear_program_indices: (constraints: usize) -> (length: usize) =
+    length = constraints
+end linear_program_indices
+
+--  The tableau, `rows` by `columns` by rows over the scratch.
+tableau: type (item: type is math.floating) = struct
+    values: []mut item
+    columns: usize
+end tableau
+
+at: (item: type is math.floating, t: tableau(item), row: usize, column: usize)
+    -> (value: item) =
+    value = t.values[row * t.columns + column]
+end at
+
+put: (item: type is math.floating, t: tableau(item), row: usize, column: usize,
+      value: item) -> none =
+    t.values[row * t.columns + column] = value
+end put
+
+--  Pivot on the element in row `r` and column `s`: row `r` divided by
+--  it, and its multiples taken from every other row, the objectives'
+--  included, so column `s` becomes row `r`'s unit column.
+pivot: (item: type is math.floating, t: tableau(item), rows: usize, r: usize, s: usize)
+       -> none =
+    p := at(t, r, s)
+    for j in 0..<t.columns do
+        put(t, r, j, at(t, r, j) / p)
+    end for
+    put(t, r, s, item(1))
+    for i in 0..<rows do
+        if i <> r then
+            factor := at(t, i, s)
+            if factor <> item(0) then
+                for j in 0..<t.columns do
+                    put(t, i, j, at(t, i, j) - factor * at(t, r, j))
+                end for
+                put(t, i, s, item(0))
+            end if
+        end if
+    end for
+end pivot
+
+--  How a phase of the simplex method ended.
+phase_end: type = struct
+    pivots: usize
+    bounded: bool
+    finished: bool
+end phase_end
+
+--  Run the simplex method on the tableau with the objective in row
+--  `objective`, entering only the first `allowed` columns, until no
+--  reduced cost is below `−tolerance`, the entering column has no element
+--  above `tolerance`, or `limit` pivots are made.  The entering column is
+--  the one of most negative reduced cost, Dantzig's rule, except after a
+--  pivot that did not move, when it is the first of negative reduced
+--  cost, Bland's rule, which with the leaving row of least ratio and then
+--  of least basic column cannot cycle.
+simplex_phase: (item: type is math.floating, t: tableau(item), m: usize, objective: usize,
+                allowed: usize, basis: []mut usize, tolerance: item, limit: usize)
+               -> (ended: phase_end) =
+    rhs := t.columns - 1
+    ended = (pivots: 0, bounded: true, finished: false)
+    mut bland := false
+    while true do
+        mut entering := allowed
+        mut most := -tolerance
+        for j in 0..<allowed do
+            cost := at(t, objective, j)
+            if cost < most then
+                entering = j
+                most = cost
+                if bland then
+                    break
+                end if
+            end if
+        end for
+        if entering == allowed then
+            ended.finished = true
+            return
+        end if
+        if ended.pivots >= limit then
+            return
+        end if
+        mut leaving := m
+        mut least := item(0)
+        for i in 0..<m do
+            a := at(t, i, entering)
+            if a > tolerance then
+                ratio := at(t, i, rhs) / a
+                if leaving == m or ratio < least
+                  or (ratio == least and basis[i] < basis[leaving]) then
+                    leaving = i
+                    least = ratio
+                end if
+            end if
+        end for
+        if leaving == m then
+            ended.bounded = false
+            ended.finished = true
+            return
+        end if
+        bland = least <= tolerance
+        pivot(t, m + 2, leaving, entering)
+        basis[leaving] = entering
+        inc ended.pivots
+    end while
+end simplex_phase
+
+--- The least of `costs ᵀ·x` over `x ≥ 0` with each row `i` of
+--- `constraints·x` standing to `bounds[i]` as `relations[i]` says, by
+--- the simplex method in two phases on a dense tableau, Dantzig's
+--- method as Chvátal, "Linear Programming" (1983), chapters 2 to 8, sets
+--- it out: a row whose bound is negative is negated, the `at_most` rows
+--- start with their slack variables basic and every other with an
+--- artificial one, the first phase minimizes the artificial variables'
+--- sum to find a point that meets every row, and the second minimizes
+--- `costs ᵀ·x` from it.  The entering variable is the one of most
+--- negative reduced cost, Bland's rule's least index after a pivot that
+--- did not move, so the method does not cycle.  An element or reduced
+--- cost within `tolerance` of 0 counts as 0, and the first phase's sum
+--- above `tolerance` times the bounds' largest magnitude, or 1, makes the
+--- program `infeasible`; a tolerance near `n·ε` times the size of the
+--- data's elements suits data of one scale.  `x` is written with the
+--- optimal point, or the point the method stopped at.  Stops after
+--- `limit` pivots.  Stops the program unless `constraints` is `lenof
+--- relations` by `lenof costs`, `bounds` as long as `relations`, `x` as
+--- long as `costs`, `scratch` `optimize.linear_program_scratch(n, m)`
+--- long, `indices` `optimize.linear_program_indices(m)`, and
+--- `tolerance` not negative or NaN.
+public linear_program: (item: type is math.floating, costs: []item,
+                        constraints: dense.matrix(item), relations: []relation,
+                        bounds: []item, x: []mut item, tolerance: item, limit: usize,
+                        scratch: []mut item, indices: []mut usize, caller where: site)
+                       -> (done: program_result(item)) =
+    n := lenof costs
+    m := lenof relations
+    require(constraints.rows == m and constraints.columns == n and lenof bounds == m
+            and lenof x == n and usable(tolerance)
+            and lenof scratch >= linear_program_scratch(n, m)
+            and lenof indices >= linear_program_indices(m), where: where)
+    columns := n + 2 * m + 1
+    rows := m + 2
+    t: tableau(item) = (values: scratch[0..<rows * columns], columns: columns)
+    basis := indices[0..<m]
+    rhs := columns - 1
+    first := m + 1
+    for k in 0..<rows * columns do
+        t.values[k] = item(0)
+    end for
+    mut largest_bound := item(1)
+    mut artificial := false
+    for i in 0..<m do
+        sign := if bounds[i] < item(0) then -item(1) else item(1) end if
+        largest_bound = math.max(largest_bound, math.abs(bounds[i]))
+        for j in 0..<n do
+            put(t, i, j, sign * dense.element(constraints, i, j))
+        end for
+        put(t, i, rhs, sign * bounds[i])
+        kind: relation = relations[i]
+        slack := if kind == at_most then sign elsif kind == at_least then -sign
+                 else item(0) end if
+        put(t, i, n + i, slack)
+        if slack > item(0) then
+            basis[i] = n + i
+        else
+            artificial = true
+            put(t, i, n + m + i, item(1))
+            basis[i] = n + m + i
+            --  The first phase's reduced costs: minus the sum of the rows
+            --  whose artificial variable is basic.
+            for j in 0..<n + m do
+                put(t, first, j, at(t, first, j) - at(t, i, j))
+            end for
+            put(t, first, rhs, at(t, first, rhs) - at(t, i, rhs))
+        end if
+    end for
+    for j in 0..<n do
+        put(t, m, j, costs[j])
+    end for
+    done = (value: item(0), iterations: 0, outcome: limit_reached)
+    mut finished := true
+    if artificial then
+        ended := simplex_phase(t, m, first, n + m, basis, tolerance, limit)
+        done.iterations = ended.pivots
+        finished = ended.finished
+        if finished and -at(t, first, rhs) > tolerance * largest_bound then
+            done.outcome = infeasible
+            finished = false
+        elsif finished then
+            --  Pivot every artificial variable still basic, at 0, out of
+            --  the basis where its row has an element in another column;
+            --  a row without one is redundant, and its artificial
+            --  variable stays at 0 since the second phase never enters it.
+            for i in 0..<m do
+                if basis[i] >= n + m then
+                    mut column := n + m
+                    mut size := tolerance
+                    for j in 0..<n + m do
+                        if math.abs(at(t, i, j)) > size then
+                            column = j
+                            size = math.abs(at(t, i, j))
+                        end if
+                    end for
+                    if column < n + m then
+                        pivot(t, rows, i, column)
+                        basis[i] = column
+                        inc done.iterations
+                    end if
+                end if
+            end for
+        end if
+    end if
+    if finished then
+        rest := if limit > done.iterations then limit - done.iterations else 0 end if
+        ended := simplex_phase(t, m, m, n + m, basis, tolerance, rest)
+        done.iterations += ended.pivots
+        if ended.finished then
+            done.outcome = if ended.bounded then optimal else unbounded end if
+        end if
+    end if
+    for j in 0..<n do
+        x[j] = item(0)
+    end for
+    for i in 0..<m do
+        if basis[i] < n then
+            x[basis[i]] = at(t, i, rhs)
+        end if
+    end for
+    done.value = inner(costs, x)
+end linear_program

@@ -569,7 +569,8 @@ run records and what the gate checks for each target.
   eigenvalues and singular values, and a matrix's exponential and square
   root, roots, minima, derivatives and integrals of a function of one
   variable, polynomials and their roots, interpolation by polynomials and
-  splines, ordinary differential equations, stiff ones and events among
+  splines, minimization, least squares, nonlinear equations and linear
+  programs, ordinary differential equations, stiff ones and events among
   them, digital filters with their windows, FIR and IIR filtering and the
   design of both, sparse matrices and their iterative solvers, small vectors,
   rotations and transforms, Unicode text, numbers written for CLDR's locales,

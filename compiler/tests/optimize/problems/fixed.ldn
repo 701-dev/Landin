@@ -1,0 +1,366 @@
+--  Problems 1 to 19, the paper's problems of fixed n, with the data the
+--  fitting problems among them read.
+import core/dense
+import core/math
+
+--  Bard (8): y_i, i = 1 to 15.
+bard_y: [15]f64 = [0.14, 0.18, 0.22, 0.25, 0.29, 0.32, 0.35, 0.39, 0.37, 0.58, 0.73, 0.96,
+                   1.34, 2.10, 4.39]
+
+--  Gaussian (9): y_i, i = 1 to 15.
+gaussian_y: [15]f64 = [0.0009, 0.0044, 0.0175, 0.0540, 0.1295, 0.2420, 0.3521, 0.3989,
+                       0.3521, 0.2420, 0.1295, 0.0540, 0.0175, 0.0044, 0.0009]
+
+--  Meyer (10): y_i, i = 1 to 16.
+meyer_y: [16]f64 = [34780.0, 28610.0, 23650.0, 19630.0, 16370.0, 13720.0, 11540.0, 9744.0,
+                    8261.0, 7030.0, 6005.0, 5147.0, 4427.0, 3820.0, 3307.0, 2872.0]
+
+--  Kowalik and Osborne (15): y_i and u_i, i = 1 to 11.
+kowalik_y: [11]f64 = [0.1957, 0.1947, 0.1735, 0.1600, 0.0844, 0.0627, 0.0456, 0.0342,
+                      0.0323, 0.0235, 0.0246]
+kowalik_u: [11]f64 = [4.0, 2.0, 1.0, 0.5, 0.25, 0.167, 0.125, 0.1, 0.0833, 0.0714, 0.0625]
+
+--  Osborne 1 (17): y_i, i = 1 to 33.
+osborne_1_y: [33]f64 = [0.844, 0.908, 0.932, 0.936, 0.925, 0.908, 0.881, 0.850, 0.818,
+                        0.784, 0.751, 0.718, 0.685, 0.658, 0.628, 0.603, 0.580, 0.558,
+                        0.538, 0.522, 0.506, 0.490, 0.478, 0.467, 0.457, 0.448, 0.438,
+                        0.431, 0.424, 0.420, 0.414, 0.411, 0.406]
+
+--  Osborne 2 (19): y_i, i = 1 to 65, and the starting point.
+osborne_2_y: [65]f64 = [1.366, 1.191, 1.112, 1.013, 0.991, 0.885, 0.831, 0.847, 0.786,
+                        0.725, 0.746, 0.679, 0.608, 0.655, 0.616, 0.606, 0.602, 0.626,
+                        0.651, 0.724, 0.649, 0.649, 0.694, 0.644, 0.624, 0.661, 0.612,
+                        0.558, 0.533, 0.495, 0.500, 0.423, 0.395, 0.375, 0.372, 0.391,
+                        0.396, 0.405, 0.428, 0.429, 0.523, 0.562, 0.607, 0.653, 0.672,
+                        0.708, 0.633, 0.668, 0.645, 0.632, 0.591, 0.559, 0.597, 0.625,
+                        0.739, 0.710, 0.729, 0.720, 0.636, 0.581, 0.428, 0.292, 0.162,
+                        0.098, 0.054]
+osborne_2_start: [11]f64 = [1.3, 0.65, 0.65, 0.7, 0.6, 3.0, 5.0, 7.0, 2.0, 4.5, 5.5]
+
+--  A data table's element i at the width.
+datum: (item: type is math.floating, table: []f64, i: usize) -> (value: item) =
+    value = math.from_f64(item: item, x: table[i])
+end datum
+
+--  Rosenbrock (1), and the pair of residuals from `k` of the extended
+--  Rosenbrock function (21): f_{k+1} = 10 (x_{k+2} - x_{k+1}^2),
+--  f_{k+2} = 1 - x_{k+1}.
+rosenbrock_pair: (item: type is math.floating, x: []item, r: []mut item,
+                  jacobian: dense.matrix(item), k: usize) -> none =
+    r[k] = item(10) * (x[k + 1] - x[k] * x[k])
+    r[k + 1] = item(1) - x[k]
+    put(jacobian, k, k, -item(20) * x[k])
+    put(jacobian, k, k + 1, item(10))
+    put(jacobian, k + 1, k, -item(1))
+end rosenbrock_pair
+
+--  Freudenstein and Roth (2).
+freudenstein_roth: (item: type is math.floating, x: []item, r: []mut item,
+                    jacobian: dense.matrix(item)) -> none =
+    a := x[0]
+    b := x[1]
+    r[0] = -item(13) + a + ((item(5) - b) * b - item(2)) * b
+    r[1] = -item(29) + a + ((b + item(1)) * b - item(14)) * b
+    put(jacobian, usize(0), usize(0), item(1))
+    put(jacobian, usize(0), usize(1), (item(10) - item(3) * b) * b - item(2))
+    put(jacobian, usize(1), usize(0), item(1))
+    put(jacobian, usize(1), usize(1), (item(3) * b + item(2)) * b - item(14))
+end freudenstein_roth
+
+--  Powell badly scaled (3).
+powell_badly_scaled: (item: type is math.floating, x: []item, r: []mut item,
+                      jacobian: dense.matrix(item)) -> none =
+    e0 := math.exp(-x[0])
+    e1 := math.exp(-x[1])
+    r[0] = item(10000) * x[0] * x[1] - item(1)
+    r[1] = e0 + e1 - item(1.0001)
+    put(jacobian, usize(0), usize(0), item(10000) * x[1])
+    put(jacobian, usize(0), usize(1), item(10000) * x[0])
+    put(jacobian, usize(1), usize(0), -e0)
+    put(jacobian, usize(1), usize(1), -e1)
+end powell_badly_scaled
+
+--  Brown badly scaled (4).
+brown_badly_scaled: (item: type is math.floating, x: []item, r: []mut item,
+                     jacobian: dense.matrix(item)) -> none =
+    r[0] = x[0] - item(1000000)
+    r[1] = x[1] - item(0.000002)
+    r[2] = x[0] * x[1] - item(2)
+    put(jacobian, usize(0), usize(0), item(1))
+    put(jacobian, usize(1), usize(1), item(1))
+    put(jacobian, usize(2), usize(0), x[1])
+    put(jacobian, usize(2), usize(1), x[0])
+end brown_badly_scaled
+
+--  Beale (5): f_i = y_i - x_1 (1 - x_2^i), y = 1.5, 2.25, 2.625.
+beale: (item: type is math.floating, x: []item, r: []mut item,
+        jacobian: dense.matrix(item)) -> none =
+    mut power := item(1)
+    for i in usize(0)..<3 do
+        y := if i == 0 then item(1.5) elsif i == 1 then item(2.25) else item(2.625) end if
+        --  power is x_2^i, counting i from 0 here.
+        put(jacobian, i, usize(1), x[0] * item(i + 1) * power)
+        power = power * x[1]
+        r[i] = y - x[0] * (item(1) - power)
+        put(jacobian, i, usize(0), power - item(1))
+    end for
+end beale
+
+--  Jennrich and Sampson (6), m = 10: f_i = 2 + 2i - (e^(i x_1) + e^(i x_2)).
+jennrich_sampson: (item: type is math.floating, x: []item, r: []mut item,
+                   jacobian: dense.matrix(item)) -> none =
+    for i in usize(0)..<10 do
+        k := item(i + 1)
+        a := math.exp(k * x[0])
+        b := math.exp(k * x[1])
+        r[i] = item(2) + item(2) * k - (a + b)
+        put(jacobian, i, usize(0), -k * a)
+        put(jacobian, i, usize(1), -k * b)
+    end for
+end jennrich_sampson
+
+--  Helical valley (7).  θ(x_1, x_2) = arctan(x_2/x_1)/(2π), plus 1/2
+--  when x_1 < 0, as the paper gives it; where it leaves x_1 = 0 open,
+--  θ is the limit from x_1 > 0, ±1/4.
+helical_valley: (item: type is math.floating, x: []item, r: []mut item,
+                 jacobian: dense.matrix(item)) -> none =
+    two_pi := math.from_f64(item: item, x: math.tau)
+    theta := if x[0] > item(0) then math.atan(x[1] / x[0]) / two_pi
+             elsif x[0] < item(0) then math.atan(x[1] / x[0]) / two_pi + item(0.5)
+             elsif x[1] >= item(0) then item(0.25)
+             else -item(0.25) end if
+    squared := x[0] * x[0] + x[1] * x[1]
+    radius := math.sqrt(squared)
+    r[0] = item(10) * (x[2] - item(10) * theta)
+    r[1] = item(10) * (radius - item(1))
+    r[2] = x[2]
+    put(jacobian, usize(0), usize(0), item(100) * x[1] / (two_pi * squared))
+    put(jacobian, usize(0), usize(1), -item(100) * x[0] / (two_pi * squared))
+    put(jacobian, usize(0), usize(2), item(10))
+    put(jacobian, usize(1), usize(0), item(10) * x[0] / radius)
+    put(jacobian, usize(1), usize(1), item(10) * x[1] / radius)
+    put(jacobian, usize(2), usize(2), item(1))
+end helical_valley
+
+--  Bard (8): f_i = y_i - (x_1 + u_i / (v_i x_2 + w_i x_3)), u_i = i,
+--  v_i = 16 - i, w_i = min(u_i, v_i).
+bard: (item: type is math.floating, x: []item, r: []mut item,
+       jacobian: dense.matrix(item)) -> none =
+    for i in usize(0)..<15 do
+        u := item(i + 1)
+        v := item(15 - i)
+        w := if i + 1 < 15 - i then u else v end if
+        d := v * x[1] + w * x[2]
+        r[i] = datum(item: item, table: bard_y, i: i) - (x[0] + u / d)
+        put(jacobian, i, usize(0), -item(1))
+        put(jacobian, i, usize(1), u * v / (d * d))
+        put(jacobian, i, usize(2), u * w / (d * d))
+    end for
+end bard
+
+--  Gaussian (9): f_i = x_1 e^(-x_2 (t_i - x_3)^2 / 2) - y_i,
+--  t_i = (8 - i)/2.
+gaussian: (item: type is math.floating, x: []item, r: []mut item,
+           jacobian: dense.matrix(item)) -> none =
+    for i in usize(0)..<15 do
+        t := (item(7) - item(i)) / item(2)
+        s := t - x[2]
+        e := math.exp(-x[1] * s * s / item(2))
+        r[i] = x[0] * e - datum(item: item, table: gaussian_y, i: i)
+        put(jacobian, i, usize(0), e)
+        put(jacobian, i, usize(1), -x[0] * e * s * s / item(2))
+        put(jacobian, i, usize(2), x[0] * e * x[1] * s)
+    end for
+end gaussian
+
+--  Meyer (10): f_i = x_1 e^(x_2 / (t_i + x_3)) - y_i, t_i = 45 + 5i.
+meyer: (item: type is math.floating, x: []item, r: []mut item,
+        jacobian: dense.matrix(item)) -> none =
+    for i in usize(0)..<16 do
+        d := item(50 + 5 * i) + x[2]
+        e := math.exp(x[1] / d)
+        r[i] = x[0] * e - datum(item: item, table: meyer_y, i: i)
+        put(jacobian, i, usize(0), e)
+        put(jacobian, i, usize(1), x[0] * e / d)
+        put(jacobian, i, usize(2), -x[0] * e * x[1] / (d * d))
+    end for
+end meyer
+
+--  Gulf research and development (11), m = 10:
+--  f_i = e^(-|y_i - x_2|^x_3 / x_1) - t_i, t_i = i/100,
+--  y_i = 25 + (-50 ln t_i)^(2/3).
+gulf: (item: type is math.floating, x: []item, r: []mut item,
+       jacobian: dense.matrix(item)) -> none =
+    for i in usize(0)..<10 do
+        t := item(i + 1) / item(100)
+        y := item(25) + math.pow(-item(50) * math.log(t), item(2) / item(3))
+        d := y - x[1]
+        a := math.abs(d)
+        p := math.pow(a, x[2])
+        e := math.exp(-p / x[0])
+        r[i] = e - t
+        put(jacobian, i, usize(0), e * p / (x[0] * x[0]))
+        if a > item(0) then
+            put(jacobian, i, usize(1), e * x[2] * p / (x[0] * d))
+            put(jacobian, i, usize(2), -e * p * math.log(a) / x[0])
+        end if
+    end for
+end gulf
+
+--  Box three-dimensional (12), m = 10:
+--  f_i = e^(-t_i x_1) - e^(-t_i x_2) - x_3 (e^(-t_i) - e^(-10 t_i)),
+--  t_i = i/10.
+box_3d: (item: type is math.floating, x: []item, r: []mut item,
+         jacobian: dense.matrix(item)) -> none =
+    for i in usize(0)..<10 do
+        t := item(i + 1) / item(10)
+        a := math.exp(-t * x[0])
+        b := math.exp(-t * x[1])
+        c := math.exp(-t) - math.exp(-item(10) * t)
+        r[i] = a - b - x[2] * c
+        put(jacobian, i, usize(0), -t * a)
+        put(jacobian, i, usize(1), t * b)
+        put(jacobian, i, usize(2), -c)
+    end for
+end box_3d
+
+--  Powell singular (13), and the four residuals from `k` of the
+--  extended Powell singular function (22).
+powell_quartet: (item: type is math.floating, x: []item, r: []mut item,
+                 jacobian: dense.matrix(item), k: usize) -> none =
+    root_5 := math.sqrt(item(5))
+    root_10 := math.sqrt(item(10))
+    a := x[k + 1] - item(2) * x[k + 2]
+    b := x[k] - x[k + 3]
+    r[k] = x[k] + item(10) * x[k + 1]
+    r[k + 1] = root_5 * (x[k + 2] - x[k + 3])
+    r[k + 2] = a * a
+    r[k + 3] = root_10 * b * b
+    put(jacobian, k, k, item(1))
+    put(jacobian, k, k + 1, item(10))
+    put(jacobian, k + 1, k + 2, root_5)
+    put(jacobian, k + 1, k + 3, -root_5)
+    put(jacobian, k + 2, k + 1, item(2) * a)
+    put(jacobian, k + 2, k + 2, -item(4) * a)
+    put(jacobian, k + 3, k, item(2) * root_10 * b)
+    put(jacobian, k + 3, k + 3, -item(2) * root_10 * b)
+end powell_quartet
+
+--  Wood (14).
+wood: (item: type is math.floating, x: []item, r: []mut item,
+       jacobian: dense.matrix(item)) -> none =
+    root_90 := math.sqrt(item(90))
+    root_10 := math.sqrt(item(10))
+    r[0] = item(10) * (x[1] - x[0] * x[0])
+    r[1] = item(1) - x[0]
+    r[2] = root_90 * (x[3] - x[2] * x[2])
+    r[3] = item(1) - x[2]
+    r[4] = root_10 * (x[1] + x[3] - item(2))
+    r[5] = (x[1] - x[3]) / root_10
+    put(jacobian, usize(0), usize(0), -item(20) * x[0])
+    put(jacobian, usize(0), usize(1), item(10))
+    put(jacobian, usize(1), usize(0), -item(1))
+    put(jacobian, usize(2), usize(2), -item(2) * root_90 * x[2])
+    put(jacobian, usize(2), usize(3), root_90)
+    put(jacobian, usize(3), usize(2), -item(1))
+    put(jacobian, usize(4), usize(1), root_10)
+    put(jacobian, usize(4), usize(3), root_10)
+    put(jacobian, usize(5), usize(1), item(1) / root_10)
+    put(jacobian, usize(5), usize(3), -item(1) / root_10)
+end wood
+
+--  Kowalik and Osborne (15):
+--  f_i = y_i - x_1 (u_i^2 + u_i x_2) / (u_i^2 + u_i x_3 + x_4).
+kowalik_osborne: (item: type is math.floating, x: []item, r: []mut item,
+                  jacobian: dense.matrix(item)) -> none =
+    for i in usize(0)..<11 do
+        u := datum(item: item, table: kowalik_u, i: i)
+        top := u * (u + x[1])
+        bottom := u * (u + x[2]) + x[3]
+        r[i] = datum(item: item, table: kowalik_y, i: i) - x[0] * top / bottom
+        put(jacobian, i, usize(0), -top / bottom)
+        put(jacobian, i, usize(1), -x[0] * u / bottom)
+        put(jacobian, i, usize(2), x[0] * top * u / (bottom * bottom))
+        put(jacobian, i, usize(3), x[0] * top / (bottom * bottom))
+    end for
+end kowalik_osborne
+
+--  Brown and Dennis (16), m = 20:
+--  f_i = (x_1 + t_i x_2 - e^t_i)^2 + (x_3 + x_4 sin t_i - cos t_i)^2,
+--  t_i = i/5.
+brown_dennis: (item: type is math.floating, x: []item, r: []mut item,
+               jacobian: dense.matrix(item)) -> none =
+    for i in usize(0)..<20 do
+        t := item(i + 1) / item(5)
+        sine := math.sin(t)
+        a := x[0] + t * x[1] - math.exp(t)
+        b := x[2] + x[3] * sine - math.cos(t)
+        r[i] = a * a + b * b
+        put(jacobian, i, usize(0), item(2) * a)
+        put(jacobian, i, usize(1), item(2) * a * t)
+        put(jacobian, i, usize(2), item(2) * b)
+        put(jacobian, i, usize(3), item(2) * b * sine)
+    end for
+end brown_dennis
+
+--  Osborne 1 (17):
+--  f_i = y_i - (x_1 + x_2 e^(-t_i x_4) + x_3 e^(-t_i x_5)),
+--  t_i = 10 (i - 1).
+osborne_1: (item: type is math.floating, x: []item, r: []mut item,
+            jacobian: dense.matrix(item)) -> none =
+    for i in usize(0)..<33 do
+        t := item(10 * i)
+        a := math.exp(-t * x[3])
+        b := math.exp(-t * x[4])
+        r[i] = datum(item: item, table: osborne_1_y, i: i) - (x[0] + x[1] * a + x[2] * b)
+        put(jacobian, i, usize(0), -item(1))
+        put(jacobian, i, usize(1), -a)
+        put(jacobian, i, usize(2), -b)
+        put(jacobian, i, usize(3), t * x[1] * a)
+        put(jacobian, i, usize(4), t * x[2] * b)
+    end for
+end osborne_1
+
+--  Biggs EXP6 (18), m = 13:
+--  f_i = x_3 e^(-t_i x_1) - x_4 e^(-t_i x_2) + x_6 e^(-t_i x_5) - y_i,
+--  t_i = i/10, y_i = e^(-t_i) - 5 e^(-10 t_i) + 3 e^(-4 t_i).
+biggs: (item: type is math.floating, x: []item, r: []mut item,
+        jacobian: dense.matrix(item)) -> none =
+    for i in usize(0)..<13 do
+        t := item(i + 1) / item(10)
+        y := math.exp(-t) - item(5) * math.exp(-item(10) * t) + item(3) * math.exp(-item(4) * t)
+        a := math.exp(-t * x[0])
+        b := math.exp(-t * x[1])
+        c := math.exp(-t * x[4])
+        r[i] = x[2] * a - x[3] * b + x[5] * c - y
+        put(jacobian, i, usize(0), -t * x[2] * a)
+        put(jacobian, i, usize(1), t * x[3] * b)
+        put(jacobian, i, usize(2), a)
+        put(jacobian, i, usize(3), -b)
+        put(jacobian, i, usize(4), -t * x[5] * c)
+        put(jacobian, i, usize(5), c)
+    end for
+end biggs
+
+--  Osborne 2 (19): f_i = y_i - (x_1 e^(-t_i x_5)
+--  + x_2 e^(-(t_i - x_9)^2 x_6) + x_3 e^(-(t_i - x_10)^2 x_7)
+--  + x_4 e^(-(t_i - x_11)^2 x_8)), t_i = (i - 1)/10.
+osborne_2: (item: type is math.floating, x: []item, r: []mut item,
+            jacobian: dense.matrix(item)) -> none =
+    for i in usize(0)..<65 do
+        t := item(i) / item(10)
+        a := math.exp(-t * x[4])
+        mut model := x[0] * a
+        put(jacobian, i, usize(0), -a)
+        put(jacobian, i, usize(4), t * x[0] * a)
+        for k in usize(1)..<4 do
+            s := t - x[k + 7]
+            e := math.exp(-s * s * x[k + 4])
+            model = model + x[k] * e
+            put(jacobian, i, k, -e)
+            put(jacobian, i, k + 4, x[k] * s * s * e)
+            put(jacobian, i, k + 7, -item(2) * x[k] * e * s * x[k + 4])
+        end for
+        r[i] = datum(item: item, table: osborne_2_y, i: i) - model
+    end for
+end osborne_2
