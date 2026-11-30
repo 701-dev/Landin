@@ -6637,10 +6637,7 @@ package body Landin.Backend.X86_64 is
                               Store_Value (Value, Accumulator
                                 (Size_Of_Value (Value)));
                            else
-                              Emit (Move
-                                (Size_Of_Value (Operand (1)),
-                                 Source_Operand (Operand (1)),
-                                 Accumulator (Size_Of_Value (Operand (1)))));
+                              Load_Value (Operand (1));
                               Packed_Atom (Shape.Atoms, Encode => True);
                               if Shape.Packing.Bits < 64 then
                                  Emit ("movq %rax, %rdx");

@@ -1,8 +1,8 @@
 --  Deterministic physical locations for the verified block-local value model
 --  and for slots over their live intervals.  Five otherwise-unused SysV
 --  callee-save GP registers, six caller-saved ones and fifteen XMM
---  registers are allocated, XMM1..XMM7 only to slots over intervals no
---  call lies in.  SysV saves no XMM register across a call,
+--  registers are allocated, XMM1..XMM7 only over intervals no call lies
+--  in.  SysV saves no XMM register across a call,
 --  so no XMM interval spans one, and no caller-saved location's interval
 --  holds an operation that writes its register.  A small routine takes no
 --  callee-saved register, whose save would cost more than it saves.
@@ -26,9 +26,9 @@ package Landin.Backend.X86_64.Allocation is
    --  probes the stack, holds C transport and masks a packed part, are
    --  offered as %rsi to %r9 are.
    subtype Caller_Saved is Register_Id range RSI .. R11;
-   --  D2159: XMM1..XMM7 follow, offered only to a slot's interval in
-   --  which no call lies at any position, since C marshalling writes
-   --  them; a value takes one only as that slot's.
+   --  D2159, D3737: XMM1..XMM7 follow, offered only to a slot's or a
+   --  value's interval in which no call lies at any position, since C
+   --  marshalling writes them.
    type SSE_Register is (XMM8, XMM9, XMM10, XMM11, XMM12, XMM13, XMM14,
                          XMM15, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7);
    subtype High_SSE is SSE_Register range XMM8 .. XMM15;

@@ -210,6 +210,7 @@ package body Landin.Tests.X86_Optimization_Suite is
    procedure Shifts_Rotate (Item : in out Landin.Testing.Context);
    procedure Operands_In_Place (Item : in out Landin.Testing.Context);
    procedure Low_Float_Slots (Item : in out Landin.Testing.Context);
+   procedure Floats_Stored_From_XMM (Item : in out Landin.Testing.Context);
    procedure Element_Addressing (Item : in out Landin.Testing.Context);
    function Merging_Moves (Text : String) return Natural;
    procedure Reciprocals_Divide_Exactly
@@ -2147,6 +2148,103 @@ package body Landin.Tests.X86_Optimization_Suite is
       end loop;
    end Low_Float_Slots;
 
+   --  D3736-D3738: at size and speed an f64 stored to an element, through
+   --  a pointer or to a field is written from its XMM register, with no
+   --  frame cell and no general register between.  At speed a variable
+   --  stored once and read through its value keeps that value's XMM
+   --  register, and a product that outlives eight sums takes XMM1..XMM7
+   --  in a loop without a call, so the round of `dot4` touches the frame
+   --  not at all.  None keeps every float in the frame.
+   procedure Floats_Stored_From_XMM (Item : in out Landin.Testing.Context)
+   is
+      use type Opt.Objective;
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+
+      --  Lines of Text that move an XMM register to memory outside the
+      --  frame, when Outside, else lines that move a float or %rdx to or
+      --  from a frame cell.
+      function Lines (Text : String; Outside : Boolean) return Natural;
+      function Lines (Text : String; Outside : Boolean) return Natural is
+         Count : Natural := 0;
+         First : Positive := Text'First;
+      begin
+         for Index in Text'Range loop
+            if Text (Index) = LF then
+               declare
+                  Line : constant String := Text (First .. Index - 1);
+                  Framed : constant Boolean := Contains (Line, "(%rbp)");
+               begin
+                  if (if Outside
+                      then Contains (Line, "movsd %xmm")
+                        and then Contains (Line, "(%") and then not Framed
+                      else Framed
+                        and then (Contains (Line, "sd ")
+                                  or else Contains (Line, "%rdx")))
+                  then
+                     Count := Count + 1;
+                  end if;
+               end;
+               First := Index + 1;
+            end if;
+         end loop;
+         return Count;
+      end Lines;
+      function Stores_From_XMM (Text : String) return Boolean is
+        (Lines (Text, Outside => True) > 0);
+      function Frame_Floats (Text : String) return Natural is
+        (Lines (Text, Outside => False));
+   begin
+      Lower
+        (Item, Work,
+         "public scale: (inout v: [4]f64, k: f64) -> none ="
+         & " mut i: usize = 0 while i < 4 do v[i] = v[i] * k inc i"
+         & " end while end scale "
+         & "public dot4: (v: [16]f64, w: [8]f64) -> (r: f64) ="
+         & " mut s0: f64 = 0.0 mut s1: f64 = 0.0 mut s2: f64 = 0.0"
+         & " mut s3: f64 = 0.0 mut s4: f64 = 0.0 mut s5: f64 = 0.0"
+         & " mut s6: f64 = 0.0 mut s7: f64 = 0.0 mut p: usize = 0"
+         & " while p < 4 do b0 := w[p + p] b1 := w[p + p + 1]"
+         & " a0 := v[p * 4] s0 = s0 + a0 * b0 s1 = s1 + a0 * b1"
+         & " a1 := v[p * 4 + 1] s2 = s2 + a1 * b0 s3 = s3 + a1 * b1"
+         & " a2 := v[p * 4 + 2] s4 = s4 + a2 * b0 s5 = s5 + a2 * b1"
+         & " a3 := v[p * 4 + 3] s6 = s6 + a3 * b0 s7 = s7 + a3 * b1"
+         & " inc p end while"
+         & " r = s0 + s1 + s2 + s3 + s4 + s5 + s6 + s7 end dot4");
+      for Objective in Opt.Objective loop
+         declare
+            Text : constant String := Emitted (Work, (Objective, Opt.Off));
+            function Routine (Name : String) return String is
+              (Text (Ada.Strings.Fixed.Index (Text, Name & ":")
+                     .. Ada.Strings.Fixed.Index (Text, ".size " & Name)));
+            --  The loop body of dot4: from its aligned head to its end.
+            Loop_Text : constant String := Routine ("dot4");
+            Head : constant Natural :=
+              Ada.Strings.Fixed.Index (Loop_Text, ".p2align");
+         begin
+            if Objective = Opt.None then
+               Check_Assembly
+                 (Item, Text, not Stores_From_XMM (Routine ("scale")),
+                  "none stores a float from the frame");
+            else
+               Check_Assembly
+                 (Item, Text,
+                  Stores_From_XMM (Routine ("scale"))
+                  and then Frame_Floats (Routine ("scale")) = 0,
+                  "size and speed store an element from its XMM register");
+               if Objective = Opt.Speed then
+                  Check_Assembly
+                    (Item, Text,
+                     Head > 0
+                     and then Frame_Floats
+                       (Loop_Text (Head .. Loop_Text'Last)) = 0,
+                     "speed keeps dot4's loads and products in registers");
+               end if;
+            end if;
+         end;
+      end loop;
+   end Floats_Stored_From_XMM;
+
    --  Size and speed reach an element as one indexed memory operand
    --  after its bounds check: a frame array from %rbp, a slice element
    --  from its base, an element behind an address slot inside the access
@@ -2878,6 +2976,9 @@ package body Landin.Tests.X86_Optimization_Suite is
       Landin.Testing.Register
         (Into, "x86 opt", "float slots below XMM8",
          Low_Float_Slots'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "floats stored from their XMM registers",
+         Floats_Stored_From_XMM'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "element addressing", Element_Addressing'Access);
       Landin.Testing.Register

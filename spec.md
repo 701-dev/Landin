@@ -28552,6 +28552,9 @@ costs what `add` does.
 
 ### D2159 — x86-64 float slots take XMM1 to XMM7 over call-free intervals
 
+**Amended by D3737,** which offers XMM1 to XMM7 to a value on the same
+condition.
+
 **The tour said** nothing. Float slots took XMM8 to XMM13 alone, so
 mandelbrot's six slots filled them and left nothing for a constant
 D2149 would hold, while XMM1 to XMM7 went unused.
@@ -28571,6 +28574,81 @@ need the argument moves at a C call made in parallel.
 
 **Pinned by** `x86 opt/float slots below XMM8` and
 `compiler/tests/measure/baselines/`.
+
+### D3736 — x86-64 stores a float from its XMM register
+
+**The tour said** nothing. A float value was offered an XMM register only
+when every use of it was a float operation or a store to a slot, so an
+`f64` stored to an element, a field, a datum or through a pointer was
+written to a frame cell from the register it was computed in, loaded
+into `%rdx` and stored from there: n-body's `advance` wrote each velocity
+as `movsd %xmm0, -240(%rbp)`, `movq -240(%rbp), %rdx`, `movq %rdx,
+(%r12)`, about 8% of its instructions at `speed`, where arm64 stores the
+float register directly.
+
+**Chosen:** at `size` and `speed` the value a store to an element, a
+field, a datum or through a pointer writes counts as a float use, so it
+keeps its XMM register, and the store is one `movss` or `movsd` from it.
+A packed field's store, which encodes its value in `%rax`, crosses it
+there with `movd` or `movq`, as every other integer reader of a held
+float does. n-body falls from 1,495.0 M to 1,220.0 M instructions at
+x86-64-v1 `speed` without specialization, from 1,292.0 M to 1,027.0 M
+with it and from 1,820.0 M to 1,595.0 M at `size`; spectral-norm's
+`times_a` stores its sum from its register.
+
+**The alternatives:** a peephole joining the frame store, the reload and
+the store, which would leave the value's frame cell and keep it from a
+register meanwhile.
+
+**Pinned by** `x86 opt/floats stored from their XMM registers` and
+`compiler/tests/measure/baselines/`.
+
+### D3737 — x86-64 float values take XMM1 to XMM7 where no call lies
+
+**The tour said** nothing. D2159 offered XMM1 to XMM7 to a float slot
+whose interval no call lies in, and to a value only as such a slot's or
+by inheriting its left operand's, so a loop that held eight sums in
+slots and its operands in XMM8 to XMM15 had no register left for a
+product: `core/dense`'s 4 by 2 `kernel` wrote three of each round's
+products to a frame temporary and added from there.
+
+**Chosen:** at `size` and `speed` a float value that finds XMM8 to XMM15
+taken may take XMM1 to XMM7 when no call or stack switch lies from its
+operation through its last use, that use included, D2159's rule for a
+slot: only a C call's setup writes those registers. The kernel's
+products are made in XMM5.
+
+**The alternatives:** D2159's, offering them across a call, which would
+need a C call's argument moves made in parallel.
+
+**Pinned by** `x86 opt/floats stored from their XMM registers`, whose
+`dot4` holds eight sums, two loads and a product at once.
+
+### D3738 — An x86-64 float slot stored once holds its value's register
+
+**The tour said** nothing. A slot stored once whose value outlives the
+slot's last use is that value over its span, and takes the value's
+register so the store moves nothing; one stored with a value that dies
+there is offered that value's register first. Both rules were the
+general registers' alone, so a float variable such as the kernel's `a0`,
+read only through the value it was stored with, was given a register of
+its own when one was free, with a move into it, or a frame cell it was
+written to and never read from, every round.
+
+**Chosen:** at `speed`, and at `size` for a compiler temporary, a float
+slot follows both rules too, in XMM registers: it takes the stored
+value's XMM register when the value outlives its span or dies at the
+store, and otherwise the first XMM register clear over its span, XMM1 to
+XMM7 included where no call lies in it. A debugger finds the variable in
+that register over its span, as for an integer (D2157). With D3737,
+`core/dense`'s kernel round of eight multiply-adds reads and writes no
+frame cell, where it carried about twelve stores and loads.
+
+**The alternatives:** keeping a float variable's frame cell at `speed`,
+which writes every round a value nothing reads there.
+
+**Pinned by** `x86 opt/floats stored from their XMM registers`, and
+measured with `scripts/dense_timing.py`.
 
 ### D2092 — x86-64 reads float constants from a read-only pool
 
