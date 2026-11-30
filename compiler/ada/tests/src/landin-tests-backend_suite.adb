@@ -10075,9 +10075,12 @@ package body Landin.Tests.Backend_Suite is
    procedure RISCV_Slots_Give_Registers_Up_Across_Loops
      (Item : in out Landin.Testing.Context)
    is
+      --  mandelbrot's loop in fixed point: since D3696 an f64 loop's
+      --  values take float registers and leave the integer ones to the
+      --  outer loops' slots, so the pressure is integer here.
       Source : constant String :=
-        "pack: (n: usize, c: f64, row: []mut u8) -> none =" & LF
-        & "    size: f64 = f64(n)" & LF
+        "pack: (n: usize, c: i64, row: []mut u8) -> none =" & LF
+        & "    size: i64 = i64(n)" & LF
         & "    first: usize = 0" & LF
         & "    for column in first..<lenof row do" & LF
         & "        start: usize = column * 8" & LF
@@ -10088,20 +10091,20 @@ package body Landin.Tests.Backend_Suite is
         & "        mut packed: u8 = 0" & LF
         & "        for offset in first..<bits do" & LF
         & "            packed <<= 1" & LF
-        & "            r: f64 = 2.0 * f64(start + offset) / size - 1.5" & LF
-        & "            mut x: f64 = 0.0" & LF
-        & "            mut y: f64 = 0.0" & LF
-        & "            mut xx: f64 = 0.0" & LF
-        & "            mut yy: f64 = 0.0" & LF
+        & "            r: i64 = 2048 * i64(start + offset) / size - 1536" & LF
+        & "            mut x: i64 = 0" & LF
+        & "            mut y: i64 = 0" & LF
+        & "            mut xx: i64 = 0" & LF
+        & "            mut yy: i64 = 0" & LF
         & "            mut i: u32 = 0" & LF
-        & "            while i < 50 and xx + yy <= 4.0 do" & LF
-        & "                y = 2.0 * x * y + c" & LF
+        & "            while i < 50 and xx + yy <= 4096 do" & LF
+        & "                y = 2 * x * y / 1024 + c" & LF
         & "                x = xx - yy + r" & LF
-        & "                xx = x * x" & LF
-        & "                yy = y * y" & LF
+        & "                xx = x * x / 1024" & LF
+        & "                yy = y * y / 1024" & LF
         & "                inc i" & LF
         & "            end while" & LF
-        & "            if xx + yy <= 4.0 then" & LF
+        & "            if xx + yy <= 4096 then" & LF
         & "                packed |= 1" & LF
         & "            end if" & LF
         & "        end for" & LF
@@ -10110,7 +10113,7 @@ package body Landin.Tests.Backend_Suite is
         & "end pack" & LF
         & "public main: () -> (code: i32) =" & LF
         & "    mut room: [4]u8 = zeroed" & LF
-        & "    pack(32, 0.25, room)" & LF
+        & "    pack(32, 256, room)" & LF
         & "    code = i32(room[0] & 1)" & LF
         & "end main" & LF;
    begin
@@ -10186,6 +10189,109 @@ package body Landin.Tests.Backend_Suite is
          end;
       end loop;
    end RISCV_Slots_Give_Registers_Up_Across_Loops;
+
+   --  D3696: at XLEN 64 size and speed hold f64 values and slots in the
+   --  float registers, so mandelbrot's loop computes where its values are
+   --  held, writing no result to selection's f16, and nothing in the
+   --  routine moves a float's bits out to an integer register.
+   procedure RISCV_Holds_Floats_In_Float_Registers
+     (Item : in out Landin.Testing.Context);
+
+   procedure RISCV_Holds_Floats_In_Float_Registers
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "pack: (n: usize, c: f64, row: []mut u8) -> none =" & LF
+        & "    size: f64 = f64(n)" & LF
+        & "    first: usize = 0" & LF
+        & "    for column in first..<lenof row do" & LF
+        & "        start: usize = column * 8" & LF
+        & "        mut bits: usize = n - start" & LF
+        & "        if bits > 8 then" & LF
+        & "            bits = 8" & LF
+        & "        end if" & LF
+        & "        mut packed: u8 = 0" & LF
+        & "        for offset in first..<bits do" & LF
+        & "            packed <<= 1" & LF
+        & "            r: f64 = 2.0 * f64(start + offset) / size - 1.5" & LF
+        & "            mut x: f64 = 0.0" & LF
+        & "            mut y: f64 = 0.0" & LF
+        & "            mut xx: f64 = 0.0" & LF
+        & "            mut yy: f64 = 0.0" & LF
+        & "            mut i: u32 = 0" & LF
+        & "            while i < 50 and xx + yy <= 4.0 do" & LF
+        & "                y = 2.0 * x * y + c" & LF
+        & "                x = xx - yy + r" & LF
+        & "                xx = x * x" & LF
+        & "                yy = y * y" & LF
+        & "                inc i" & LF
+        & "            end while" & LF
+        & "            if xx + yy <= 4.0 then" & LF
+        & "                packed |= 1" & LF
+        & "            end if" & LF
+        & "        end for" & LF
+        & "        row[column] = packed << u8(8 - bits)" & LF
+        & "    end for" & LF
+        & "end pack" & LF
+        & "public main: () -> (code: i32) =" & LF
+        & "    mut room: [4]u8 = zeroed" & LF
+        & "    pack(32, 0.25, room)" & LF
+        & "    code = i32(room[0] & 1)" & LF
+        & "end main" & LF;
+   begin
+      for Objective in Landin.Optimization.Size
+        .. Landin.Optimization.Speed
+      loop
+         declare
+            Facts : constant Landin.Targets.Target_Facts :=
+              Landin.Targets.Linux_RV64;
+            Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+            Ran : Natural;
+            Report : Landin.Build_Reports.Report;
+            Assembly : Ada.Strings.Unbounded.Unbounded_String;
+            Name : constant String :=
+              "RV64 " & Landin.Optimization.Spelling (Objective);
+         begin
+            Lower (Work, Source, Ran);
+            Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+            if not Landin.Stages.Failed (Work) then
+               Landin.IR.Pipeline.Run_On_Verified
+                 (Landin.Stages.Code (Work).all, Facts,
+                  (Objective, Landin.Optimization.Off), Report);
+               Landin.Backend.RiscV.Emit
+                 (Landin.Stages.Code (Work).all,
+                  Landin.Stages.Meanings (Work).all,
+                  Landin.Stages.Identities (Work).all, Facts,
+                  (Objective, Landin.Optimization.Off), Assembly, Report,
+                  Level => Landin.Targets.Levels.Default_Level (Facts));
+               declare
+                  Text : constant String :=
+                    Ada.Strings.Unbounded.To_String (Assembly);
+                  Pack : constant Natural := Index (Text, LF & "pack:");
+                  Ends : constant Natural :=
+                    (if Pack = 0 then 0
+                     else Ada.Strings.Fixed.Index
+                       (Text, ".size pack,", Pack));
+                  Routine : constant String :=
+                    (if Ends = 0 then "" else Text (Pack .. Ends));
+               begin
+                  Landin.Testing.Check
+                    (Item, Routine /= "", Name & ": pack is emitted");
+                  Landin.Testing.Check
+                    (Item, Index (Routine, "fmul.d f") /= 0
+                       and then Index (Routine, "fmul.d f16") = 0
+                       and then Index (Routine, "fadd.d f16") = 0
+                       and then Index (Routine, "fsub.d f16") = 0,
+                     Name & ": float results are written where they are "
+                     & "held");
+                  Landin.Testing.Check
+                    (Item, Index (Routine, "fmv.x.d") = 0,
+                     Name & ": no float crosses to an integer register");
+               end;
+            end if;
+         end;
+      end loop;
+   end RISCV_Holds_Floats_In_Float_Registers;
 
    --  D2307: at speed RISC-V makes a value whose last use stores it
    --  into a slot held in a register in that register, so a loop's body
@@ -12078,6 +12184,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RISC-V slots give registers up across loops",
          RISCV_Slots_Give_Registers_Up_Across_Loops'Access);
+      Landin.Testing.Register
+        (Into, "backend", "RISC-V holds floats in float registers",
+         RISCV_Holds_Floats_In_Float_Registers'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V compares without copies",
          RISCV_Compares_Operands_In_Place'Access);

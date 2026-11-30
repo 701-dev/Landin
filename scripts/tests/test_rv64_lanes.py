@@ -19,7 +19,8 @@ LANE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(LANE)
 
 # Native GDB's successful observations from the physical RISE session in
-# https://github.com/701-dev/Landin/actions/runs/37670349340 .
+# https://github.com/701-dev/Landin/actions/runs/37670349340 , and the float
+# stop D3696 added, from a speed session under QEMU.
 # The shared DWARF does not make finish print a C return-value message.
 GDB_TRACE = '''Breakpoint 1, inner (argument=40) at debug.ldn:3
 #0  inner (argument=40) at debug.ldn:3
@@ -41,6 +42,14 @@ Breakpoint 2, outer (argument=30) at debug.ldn:10
 local = 40
 ready = 42
 result = 42
+BEGIN_FLOAT
+Breakpoint 3, scale (whole=42) at debug.ldn:32
+32	    result = 0
+$1 = 10.5
+Symbol "half" is multi-location:
+  Base address 0x0  Range 0x104e0-0x10506: a variable in $ft2
+.
+END_FLOAT
 [Inferior 1 (process 858) exited with code 052]
 '''
 
@@ -100,12 +109,12 @@ class RV64Controls(unittest.TestCase):
                 LANE.execute(SimpleNamespace(kind='runtime', output=output), {'results': [result]})
             self.assertEqual(preserved.read_text(), 'existing file')
 
-    def run_debugger_trace(self, trace):
+    def run_debugger_trace(self, trace, label='debug-control'):
         with tempfile.TemporaryDirectory() as tmp:
             args = SimpleNamespace(output=Path(tmp), gdb='gdb')
-            result = {'label': 'debug-control', 'lines': {
+            result = {'label': label, 'lines': {
                 'result = local + 1': 3, 'result = step(local)': 8,
-                'result = ready': 10}}
+                'result = ready': 10, 'result = 0': 32}}
             completed = SimpleNamespace(returncode=0, stdout=trace.encode(), stderr=b'')
             with patch.object(LANE.subprocess, 'run', return_value=completed):
                 LANE.debugger(args, {'source_root': str(ROOT), 'results': [result]})
@@ -169,6 +178,20 @@ class RV64Controls(unittest.TestCase):
         for name, trace in corruptions.items():
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.run_debugger_trace(trace)
+
+    def test_speed_holds_the_float_in_a_float_register(self):
+        self.run_debugger_trace(GDB_TRACE, label='debug-speed-auto')
+        framed = GDB_TRACE.replace('a variable in $ft2',
+                                   'a variable at frame base reg $fp offset 0+-24')
+        self.run_debugger_trace(framed, label='debug-size-off')
+        corruptions = {
+            'in the frame at speed': framed,
+            'missing float stop': GDB_TRACE.replace('BEGIN_FLOAT\n', ''),
+            'missing value': GDB_TRACE.replace('$1 = 10.5', '$1 = 0'),
+        }
+        for name, trace in corruptions.items():
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.run_debugger_trace(trace, label='debug-speed-auto')
 
     def test_nonempty_coverage_in_each_fixture_lane(self):
         for kind in ('runtime', 'abi', 'isa'):
