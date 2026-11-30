@@ -565,9 +565,9 @@ end schur_decomposition_scratch
 --- reduced by `dense.reduce_hessenberg`, `Z` formed by
 --- `dense.form_hessenberg_q` and the form found by `dense.schur`; a matrix
 --- whose largest magnitude is near the ends of the range is scaled into it
---- first, as `dense.eigen` scales one, and `T` scaled back.  `scratch` holds the
---- permutation's record, the reflectors' factors and each step's work
---- space, at least `2·order - 1` elements and
+--- first, as `dense.eigen` scales one, and `T` scaled back.  `scratch`
+--- holds the permutation's record, the reflectors' factors and each step's
+--- work space, at least `2·order - 1` elements and
 --- `dense.schur_decomposition_scratch` long for the fastest.  Fails with
 --- `dense.not_converged` as `dense.schur` does, `into` and `vectors` then
 --- as it leaves them, scaled.  Stops the program when `into` is not
