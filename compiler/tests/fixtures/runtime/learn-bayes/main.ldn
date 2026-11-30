@@ -1231,6 +1231,7 @@ mut posteriors_narrow: [707]f32 = zeroed
 mut table_narrow: [273]f32 = zeroed
 mut predicted: [178]usize = zeroed
 mut train_labels: [178]usize = zeroed
+mut crossed: [178]usize = zeroed
 mut fold_of: [178]usize = zeroed
 mut indices: [12]usize = zeroed
 mut categories: [16]usize = zeroed
@@ -1349,7 +1350,6 @@ gaussian_cross_matches: (item: type is math.floating, s: storage(item)) -> (yes:
     learn.stratified_k_fold(wine.labels[0..<n], wine.classes, 5, fold_of[0..<n],
                             indices[0..<learn.stratified_k_fold_scratch(wine.classes)])
     model := gaussian_model(s, wine.classes, p)
-    mut all: [178]usize = zeroed
     for f in usize(0)..<5 do
         mut m: usize = 0
         for i in 0..<n do
@@ -1367,13 +1367,13 @@ gaussian_cross_matches: (item: type is math.floating, s: storage(item)) -> (yes:
         learn.gaussian_bayes_classify(model, data, predicted[0..<n])
         for i in 0..<n do
             if fold_of[i] == f then
-                all[i] = predicted[i]
+                crossed[i] = predicted[i]
             end if
         end for
     end for
     yes = true
     for i in 0..<n do
-        yes = yes and all[i] == usize(wine_gaussian_cross[i])
+        yes = yes and crossed[i] == usize(wine_gaussian_cross[i])
     end for
 end gaussian_cross_matches
 
