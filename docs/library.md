@@ -3730,21 +3730,6 @@ iterations, `6·n²` inner steps in the bidiagonal QR, 30 for each row and
 at least 300 in the Hessenberg QR, and 80 in the secular equation of
 divide and conquer.
 
-```landin
-    --  The symmetric [2 1 0; 1 2 1; 0 1 2] has the eigenvalues 2 - √2, 2
-    --  and 2 + √2, in ascending order; its eigenvectors overwrite it.
-    mut s_values: [9]f64 = [2.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0]
-    mut keep: [9]f64 = [2.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0]
-    mut lambda_values: [3]f64 = zeroed
-    s := dense.rows_over(s_values[0..<9], 3, 3)
-    lambda := dense.vector_over(lambda_values[0..<3])
-    dense.symmetric_eigen(s, dense.lower, lambda,
-                          scratch[0..<dense.symmetric_eigen_scratch(3)],
-                          indices[0..<dense.symmetric_eigen_indices(3)]) else begin
-                              return
-                          end
-```
-
 `singular_value_decomposition` gives the thin or the full form by the
 shapes of its views: for an `m` by `n` matrix and `k` the lesser of the
 two, `left` is `m` by `m` or `m` by `k` and `right_transposed` is `n` by
