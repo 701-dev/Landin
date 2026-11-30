@@ -33,6 +33,26 @@
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
+  "armv7e-m/none-all/fourier-q15": {
+   "cycles": 7391261,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "aba6d974657fc6e1717a28736e9e36012edb7269f5e1d75b10b81fbb307031d1",
+   "runs": 3,
+   "checksum": "0xfd485e7a"
+  },
+  "armv7e-m/none-all/fourier-q31": {
+   "cycles": 9112500,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "e92b7d8630796dec47e44d77855c16448178bb1166e22536def542f63b69537b",
+   "runs": 3,
+   "checksum": "0xa5c3b909"
+  },
   "armv7e-m/none-all/fractional-angle-f32": {
    "cycles": 224227,
    "unit": "cycles",
@@ -168,6 +188,26 @@
    "image": "2ec52174b40c15d8dc6a84a84b8169f5954698f48ddcdd24c1a9cb302ee8381c",
    "runs": 3,
    "checksum": "0x05b0c76f"
+  },
+  "armv7e-m/none-auto/fourier-q15": {
+   "cycles": 7391261,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "aba6d974657fc6e1717a28736e9e36012edb7269f5e1d75b10b81fbb307031d1",
+   "runs": 3,
+   "checksum": "0xfd485e7a"
+  },
+  "armv7e-m/none-auto/fourier-q31": {
+   "cycles": 9112500,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "e92b7d8630796dec47e44d77855c16448178bb1166e22536def542f63b69537b",
+   "runs": 3,
+   "checksum": "0xa5c3b909"
   },
   "armv7e-m/none-auto/fractional-angle-f32": {
    "cycles": 224227,
@@ -305,6 +345,26 @@
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
+  "armv7e-m/none-off/fourier-q15": {
+   "cycles": 7400295,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "bd4cc7547502f1c3ce6f9f9342e0ab39e7ad4adc503b2e4262caa8c6e3bccf37",
+   "runs": 3,
+   "checksum": "0xfd485e7a"
+  },
+  "armv7e-m/none-off/fourier-q31": {
+   "cycles": 9115290,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "1ed50459af726c0c352453308b3122e1151cb0e51c01c0c92ce4c74aff6dc318",
+   "runs": 3,
+   "checksum": "0xa5c3b909"
+  },
   "armv7e-m/none-off/fractional-angle-f32": {
    "cycles": 224484,
    "unit": "cycles",
@@ -440,6 +500,26 @@
    "image": "86a8de5af22129ede4d64dbd6581d62617ebc7b80732058e2a941ea71c493f00",
    "runs": 3,
    "checksum": "0x05b0c76f"
+  },
+  "armv7e-m/size-all/fourier-q15": {
+   "cycles": 2300565,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "7f0c83a38941281f80e5b8629c893e9686671142fa2527f41d06b8d3b4e27bca",
+   "runs": 3,
+   "checksum": "0xfd485e7a"
+  },
+  "armv7e-m/size-all/fourier-q31": {
+   "cycles": 3745130,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "c731ecd648772d617fbf8f0c0db842603ebc3893ca200506598f74b2d7ef205f",
+   "runs": 3,
+   "checksum": "0xa5c3b909"
   },
   "armv7e-m/size-all/fractional-angle-f32": {
    "cycles": 64802,
@@ -577,6 +657,26 @@
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
+  "armv7e-m/size-auto/fourier-q15": {
+   "cycles": 2300565,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "7f0c83a38941281f80e5b8629c893e9686671142fa2527f41d06b8d3b4e27bca",
+   "runs": 3,
+   "checksum": "0xfd485e7a"
+  },
+  "armv7e-m/size-auto/fourier-q31": {
+   "cycles": 3745130,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "c731ecd648772d617fbf8f0c0db842603ebc3893ca200506598f74b2d7ef205f",
+   "runs": 3,
+   "checksum": "0xa5c3b909"
+  },
   "armv7e-m/size-auto/fractional-angle-f32": {
    "cycles": 64802,
    "unit": "cycles",
@@ -712,6 +812,26 @@
    "image": "86a8de5af22129ede4d64dbd6581d62617ebc7b80732058e2a941ea71c493f00",
    "runs": 3,
    "checksum": "0x05b0c76f"
+  },
+  "armv7e-m/size-off/fourier-q15": {
+   "cycles": 2302473,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "2d2f38b7dbb12f65e03174a4b806eea1f77e08142e47d206494761ad38bdbd8a",
+   "runs": 3,
+   "checksum": "0xfd485e7a"
+  },
+  "armv7e-m/size-off/fourier-q31": {
+   "cycles": 3747361,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "03693e9aec1fa9ac3a1d08b10857975e8fe4ad7f817d3dfaee91638226fa1b44",
+   "runs": 3,
+   "checksum": "0xa5c3b909"
   },
   "armv7e-m/size-off/fractional-angle-f32": {
    "cycles": 64225,
@@ -849,6 +969,26 @@
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
+  "armv7e-m/speed-all/fourier-q15": {
+   "cycles": 2243219,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "e4d2dbc621737fc89d4f0201fc541eea6aed03228f179ffe89cf347cec63f252",
+   "runs": 3,
+   "checksum": "0xfd485e7a"
+  },
+  "armv7e-m/speed-all/fourier-q31": {
+   "cycles": 3716795,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "ec3125cce5e2f791cf86ab1241c00ed431246084818617883fe07e11d46a83e1",
+   "runs": 3,
+   "checksum": "0xa5c3b909"
+  },
   "armv7e-m/speed-all/fractional-angle-f32": {
    "cycles": 62845,
    "unit": "cycles",
@@ -985,6 +1125,26 @@
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
+  "armv7e-m/speed-auto/fourier-q15": {
+   "cycles": 2243219,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "e4d2dbc621737fc89d4f0201fc541eea6aed03228f179ffe89cf347cec63f252",
+   "runs": 3,
+   "checksum": "0xfd485e7a"
+  },
+  "armv7e-m/speed-auto/fourier-q31": {
+   "cycles": 3716795,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "ec3125cce5e2f791cf86ab1241c00ed431246084818617883fe07e11d46a83e1",
+   "runs": 3,
+   "checksum": "0xa5c3b909"
+  },
   "armv7e-m/speed-auto/fractional-angle-f32": {
    "cycles": 62845,
    "unit": "cycles",
@@ -1120,6 +1280,26 @@
    "image": "0cc5f3f4ba0631dd5e7686d8878665c2c4be435c04e3032b1d648ae4ab3ed3c4",
    "runs": 3,
    "checksum": "0x05b0c76f"
+  },
+  "armv7e-m/speed-off/fourier-q15": {
+   "cycles": 2245379,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "88f8dd35514ae9510e34007ac74f69cc333e7896b98ac0a91123e4d2a31342ca",
+   "runs": 3,
+   "checksum": "0xfd485e7a"
+  },
+  "armv7e-m/speed-off/fourier-q31": {
+   "cycles": 3726792,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "4bb8631c2b0029ee12890657b439695846efc43155fc126a6c35a5efc63044ef",
+   "runs": 3,
+   "checksum": "0xa5c3b909"
   },
   "armv7e-m/speed-off/fractional-angle-f32": {
    "cycles": 62527,
