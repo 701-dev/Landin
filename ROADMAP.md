@@ -1685,7 +1685,7 @@ on the ESP32-C3, the ESP32-C5 and the RP2350's Hazard3.
 
 ### R16.49 — `f64` values in rv64gc's float registers
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 The RISC-V backend holds every value, `f64` included, in the seventeen
@@ -1704,6 +1704,24 @@ spectral-norm among them, measured in instructions against the item's
 base and lower; RV32's images unchanged where they have no D extension;
 a GDB stop showing an `f64` held in a float register; no other
 combination over its own.
+
+Done: at XLEN 64 a float slot or value is offered ft0-ft11 and fa0-fa5
+before the integer registers, D1503's record and check covering both
+files in one set, and a float operation reads and writes its operands
+where they are held; loads and stores of a held float are `fld` and
+`fsd`, a call's arguments and results keep their integer carriers, and
+a float slot in a register is described with `DW_OP_regx` (D3696).
+RV64's float hoisting budget rises from 8 to 16. At rv64gc speed-off
+mandelbrot runs 19,119,156 instructions, from 45,621,561, n-body
+2,584,938, from 3,566,211, and spectral-norm 17,200,218, from
+22,002,464; no RV64 instruction count or `.text` rose, and RV32's
+emission is byte for byte the base's. The RV64 GDB session stops in a
+leaf at `speed` and finds its `f64` in `$ft2`. R16.48's test of a slot
+giving its register up needed the float loop's pressure, which float
+registers removed, and now holds a fixed-point copy of the loop; the
+stale register lists of `docs/ir.md`, RISC-V's offered registers since
+D1687 and x86-64's float budget since D2159, are corrected. `SR-1895` is
+kept, and `SR-2420` records the lane command's missing suite.
 
 ### R16.50 — x86-64 floats kept in their registers
 
