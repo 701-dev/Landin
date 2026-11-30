@@ -1,0 +1,146 @@
+--  dlatme, the general test matrix of given eigenvalues the
+--  nonsymmetric eigenvalue test programs draw, with dlarge, the random
+--  orthogonal similarity it applies on either side of a diagonal
+--  scaling.  Only the forms those programs pass are translated: no
+--  list of real and complex eigenvalues (EI ' ', so with mode 0 the
+--  eigenvalues are `d` as given, all real) and no reduction to a band
+--  (KL and KU at least n - 1, so no dlarfg).
+import core/math
+
+--  dlarge: `a`, n by n with leading dimension `lda`, multiplied on the
+--  left by a random orthogonal matrix and on the right by its
+--  transpose, one Householder reflection of a normal random vector at
+--  a time from the last row and column up.  `work` holds 2·n.
+random_similarity: (item: type is math.floating, n: usize, a: []mut item,
+                    lda: usize, inout s: seed, work: []mut item) -> none =
+    mut i := n
+    while i > 0 do
+        i -= 1
+        size := n - i
+        random_vector(normal, s, work[0..<size])
+        r := reflect(work, 0, size, 1)
+        gemv_t(size, n, a, i, lda, work, 0, 1, work, n)
+        ger(size, n, -r.tau, work, 0, 1, work, n, 1, a, i, lda)
+        gemv_n(n, size, a, i * lda, lda, work, 0, 1, work, n)
+        ger(n, size, -r.tau, work, n, 1, work, 0, 1, a, i * lda, lda)
+    end while
+end random_similarity
+
+--  dscal of an n by n matrix by `alpha`.
+scale_matrix: (item: type is math.floating, n: usize, a: []mut item, lda: usize,
+               alpha: item) -> none =
+    for j in 0..<n do
+        for i in 0..<n do
+            a[i + j * lda] = alpha * a[i + j * lda]
+        end for
+    end for
+end scale_matrix
+
+--- dlatme: an `n` by `n` general test matrix into `a`, leading
+--- dimension `lda`, whose eigenvalues are the `n` values `d` that
+--- dlatm1 makes by `mode` and `cond` from `s` with distribution `which`
+--- (with `signs`, RSIGN 'T', modes 1 to 5 give each a random sign),
+--- scaled so the largest magnitude is `largest` (DMAX) unless `mode`
+--- is 0 or ±6.  With mode ±5 each pair of diagonal elements (d[2k],
+--- d[2k + 1]) becomes, with probability 1/2, a 2 by 2 block of the
+--- complex pair d[2k] ± i·|d[2k + 1]|.  With `upper` (UPPER 'T') the
+--- elements above the diagonal and its blocks are random numbers of
+--- `which` distribution, drawn a column at a time.  With `similar`
+--- (SIM 'T') the matrix is then transformed to X·A·X⁻¹, X = U·S·V with
+--- U and V random orthogonal (dlarge) and S the diagonal of the `n`
+--- values `ds` that dlatm1 makes by `modes` and `conds`, which `ds`
+--- then holds.  Last the matrix is scaled so its largest magnitude is
+--- `magnitude` (ANORM), unless `magnitude` is negative.  `kl` and `ku`
+--- are dlatme's band; only the full band, both at least n - 1, is
+--- translated.  `work` holds 2·n.  `s` is first brought into dlatme's
+--- range, each word modulo 4096 and the last odd.  An argument dlatme
+--- refuses, or a form left out, stops the program, as does a `d` of
+--- zeros asked for a `largest` above 0 (dlatme's INFO 2).
+public eigenvalue_matrix: (item: type is math.floating, n: usize, which: distribution,
+                           inout s: seed, d: []mut item, mode: i32, cond: item,
+                           largest: item, signs: bool, upper: bool, similar: bool,
+                           ds: []mut item, modes: i32, conds: item, kl: usize,
+                           ku: usize, magnitude: item, a: []mut item, lda: usize,
+                           work: []mut item, caller where: site) -> none =
+    if n == 0 then
+        return
+    end if
+    nonrandom := mode <> 0 and mode <> 6 and mode <> -6
+    require(mode >= -6 and mode <= 6 and (not nonrandom or cond >= item(1)), where: where)
+    require(kl >= 1 and ku >= 1 and kl >= n - 1 and ku >= n - 1, where: where)
+    require(lda >= n and lenof a >= lda * (n - 1) + n and lenof d >= n, where: where)
+    if similar then
+        require(modes >= -5 and modes <= 5 and (modes == 0 or conds >= item(1)),
+                where: where)
+        require(lenof ds >= n and lenof work >= 2 * n, where: where)
+        if modes == 0 then
+            for j in 0..<n do
+                require(ds[j] <> item(0), where: where)
+            end for
+        end if
+    end if
+    seed_in_range(s)
+    diagonal_values(mode, cond, signs, which, s, d, n)
+    if nonrandom then
+        mut temp := math.abs(d[0])
+        for i in 1..<n do
+            temp = math.max(temp, math.abs(d[i]))
+        end for
+        require(temp > item(0) or largest == item(0), where: where)
+        alpha := if temp > item(0) then largest / temp else item(0) end if
+        for i in 0..<n do
+            d[i] = alpha * d[i]
+        end for
+    end if
+    for j in 0..<n do
+        for i in 0..<n do
+            a[i + j * lda] = item(0)
+        end for
+        a[j + j * lda] = d[j]
+    end for
+    if mode == 5 or mode == -5 then
+        mut j: usize = 1
+        while j < n do
+            if random_uniform(s, item: item) > item(0.5) then
+                a[j - 1 + j * lda] = a[j + j * lda]
+                a[j + (j - 1) * lda] = -a[j + j * lda]
+                a[j + j * lda] = a[j - 1 + (j - 1) * lda]
+            end if
+            j += 2
+        end while
+    end if
+    if upper then
+        for jc in 1..<n do
+            --  Above the diagonal of column jc, and above its block's
+            --  upper element when it has one.
+            rows := if a[jc - 1 + jc * lda] <> item(0) then jc - 1 else jc end if
+            random_vector(which, s, a[jc * lda..<jc * lda + rows])
+        end for
+    end if
+    if similar then
+        diagonal_values(modes, conds, false, uniform, s, ds, n)
+        random_similarity(n, a, lda, s, work)
+        for j in 0..<n do
+            for k in 0..<n do
+                a[j + k * lda] = ds[j] * a[j + k * lda]
+            end for
+            require(ds[j] <> item(0), where: where)
+            inverse := item(1) / ds[j]
+            for i in 0..<n do
+                a[i + j * lda] = inverse * a[i + j * lda]
+            end for
+        end for
+        random_similarity(n, a, lda, s, work)
+    end if
+    if magnitude >= item(0) then
+        mut temp := item(0)
+        for j in 0..<n do
+            for i in 0..<n do
+                temp = math.max(temp, math.abs(a[i + j * lda]))
+            end for
+        end for
+        if temp > item(0) then
+            scale_matrix(n, a, lda, magnitude / temp)
+        end if
+    end if
+end eigenvalue_matrix
