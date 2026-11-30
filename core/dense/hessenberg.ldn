@@ -216,7 +216,8 @@ public reduce_hessenberg: (item: type is math.floating, into: matrix(item),
             last_at := (p + width) * into.row_step + (p + width - 1) * into.column_step
             beta := into.values[last_at]
             into.values[last_at] = one
-            multiply(block(into, 0, p + width, high, high - p - width), -one, y,
+            multiply(block(into, 0, p + width, high, high - p - width), -one,
+                     block(y, 0, 0, high, width),
                      transposed(block(v, width - 1, 0, m - width + 1, width)), one,
                      rest)
             into.values[last_at] = beta

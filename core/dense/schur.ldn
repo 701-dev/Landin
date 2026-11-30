@@ -418,14 +418,6 @@ hessenberg_fits: (item: type is math.floating, h: matrix(item), low: usize,
     yes = h.columns == h.rows and low <= high and high <= h.rows
 end hessenberg_fits
 
---- How many elements of scratch `dense.schur` and
---- `dense.hessenberg_eigenvalues` are fastest with for a matrix of order
---- `order`.
-public schur_scratch: (order: usize) -> (length: usize) =
-    length = 0
-    _ = order
-end schur_scratch
-
 --- Reduce the upper Hessenberg matrix `into`, as `dense.reduce_hessenberg`
 --- leaves it, to the real Schur form `T = Qᵀ·H·Q`, and multiply
 --- `vectors` by `Q`, LAPACK's hseqr with JOB 'S' and COMPZ 'V': `T` is
@@ -453,9 +445,8 @@ public schur: (item: type is math.floating, into: matrix(item), low: usize,
                caller where: site) -> none ! not_converged =
     require(hessenberg_fits(into, low, high) and vectors.columns == into.rows,
             where: where)
-    _ = scratch
     clear_below(into)
-    if iterate(into, low, high, true, vectors, true) <> 0 then
+    if iterate_many(into, low, high, true, vectors, true, scratch) <> 0 then
         fail not_converged
     end if
 end schur
@@ -518,9 +509,8 @@ public hessenberg_eigenvalues: (item: type is math.floating, into: matrix(item),
                                -> none ! not_converged =
     n := into.rows
     require(hessenberg_fits(into, low, high) and lenof values == n, where: where)
-    _ = scratch
     clear_below(into)
-    unfound := iterate(into, low, high, false, into, false)
+    unfound := iterate_many(into, low, high, false, into, false, scratch)
     read_eigenvalues(values, into, 0, n)
     if unfound <> 0 then
         nan := math.nan(item: item)

@@ -28,14 +28,16 @@
 --     dense.schur_decomposition takes, 2·N - 1, and the scratch it is
 --     fastest with.
 --  4. After ded.in's sizes, N = 37, past one of the Hessenberg
---     reduction's panels of 32, with the fastest scratch only, the seed
---     going on.
+--     reduction's panels of 32, every matrix kind, and N = 80, past the
+--     order from which dense.schur takes many shifts at once, every
+--     seventh kind, the others drawn and not run, with the fastest
+--     scratch only, the seed going on.
 --  5. No error exits (DERRED): a misused core/dense routine stops the
 --     program.  A routine that fails with dense.not_converged fails
 --     result 1.
 --  6. Firmware runs N up to 10, every third matrix, with every matrix
---     drawn as on a hosted target, and not N = 37: the firmware corpora
---     give a run 20 seconds of an emulator.
+--     drawn as on a hosted target, and not N = 37 or 80: the firmware
+--     corpora give a run 20 seconds of an emulator.
 --
 --  The exit code is 42 when every ratio is under 20, and 9 when the
 --  scratch core/dense is fastest with passes the arrays.  Otherwise it is
@@ -54,15 +56,16 @@ fixed if compiler.os == freestanding then
     extra: usize = 0
     room: usize = 400
 else
-    nmax: usize = 37
+    nmax: usize = 80
     stride: usize = 1
-    extra: usize = 1
-    room: usize = 30000
+    extra: usize = 2
+    room: usize = 60000
 end if
 
 threshold: f64 = 20.0
 dimensions: [7]usize = [0, 1, 2, 3, 5, 10, 20]
-past_blocks: [1]usize = [37]
+past_blocks: [2]usize = [37, 80]
+past_strides: [2]usize = [1, 7]
 kinds: usize = 21
 
 --  ddrves's KTYPE, KMAGN, KMODE and KCONDS for each matrix kind.
@@ -281,7 +284,7 @@ end one_layout
 --  Every case of `sizes` with ddrves's work spaces from `first`: the
 --  failure, 0 while none.
 run_sizes: (item: type is math.floating, w: work(item), inout o: outcome,
-            sizes: []usize, first: usize, strided: bool, inout s: generate.seed)
+            sizes: []usize, first: usize, every: usize, inout s: generate.seed)
            -> none =
     for jsize in 0..<lenof sizes do
         n := sizes[jsize]
@@ -291,7 +294,7 @@ run_sizes: (item: type is math.floating, w: work(item), inout o: outcome,
         for jtype in 1..<kinds + 1 do
             make_matrix(w, n, jtype, s)
             o.count += 1
-            if strided and (o.count - 1) % stride <> 0 then
+            if (o.count - 1) % every <> 0 then
                 continue
             end if
             a := dense.matrix_over(w.a[0..<size], n, n, 1, nmax)
@@ -316,10 +319,13 @@ end run_sizes
 check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
     mut o: outcome = (failure: 0, count: 0)
     mut s := generate.seed_of(2518, 3899, 995, 397)
-    run_sizes(w, o, dimensions[0..<lenof dimensions], 0, true, s)
-    if o.failure == 0 and extra > 0 then
-        run_sizes(w, o, past_blocks[0..<lenof past_blocks], 1, false, s)
-    end if
+    run_sizes(w, o, dimensions[0..<lenof dimensions], 0, stride, s)
+    for k in 0..<extra do
+        if o.failure == 0 then
+            o.count = 0
+            run_sizes(w, o, past_blocks[k..<k + 1], 1, past_strides[k], s)
+        end if
+    end for
     code = o.failure
 end check_all
 

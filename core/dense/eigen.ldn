@@ -148,7 +148,7 @@ schur_with_vectors: (item: type is math.floating, a: matrix(item), z: matrix(ite
     copy_matrix(z, a)
     form_hessenberg_q(z, p.low, p.high, taus, rest)
     clear_below(a)
-    unfound := iterate(a, p.low, p.high, true, z, true)
+    unfound := iterate_many(a, p.low, p.high, true, z, true, rest)
     read_eigenvalues(values, a, 0, a.rows)
     if unfound <> 0 then
         nan := math.nan(item: item)
