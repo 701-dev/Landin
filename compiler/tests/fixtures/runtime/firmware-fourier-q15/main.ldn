@@ -1,7 +1,7 @@
 --  The transform timing workload in q15, which the boards time against
---  its q31 and f32 counterparts: a 256-point plan prepared, then the forward
+--  its q31 counterpart: a 256-point plan prepared, then the forward
 --  and inverse transforms of 256 samples.  The samples are drawn from one
---  linear congruential generator, the same in all three.  Every result is
+--  linear congruential generator, the same in both.  Every result is
 --  folded into a 32-bit FNV-1a hash left in `checksum` for a debugger to
 --  read after the run, and the status says whether it is the one the
 --  host computes.

@@ -180,11 +180,6 @@
    "name": "fourier-q31",
    "fixture": "runtime/firmware-fourier-q31",
    "checksum": "checksum"
-  },
-  {
-   "name": "fourier-f32",
-   "fixture": "runtime/firmware-fourier-f32",
-   "checksum": "checksum"
   }
  ]
 }

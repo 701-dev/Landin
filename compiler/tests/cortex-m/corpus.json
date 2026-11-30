@@ -3598,9 +3598,6 @@
     "runtime/firmware-fannkuch-redux": {
       "mode": "execute"
     },
-    "runtime/firmware-fourier-f32": {
-      "mode": "execute"
-    },
     "runtime/firmware-fourier-q15": {
       "mode": "execute"
     },
@@ -3816,10 +3813,22 @@
       "reason": "At every profile the image holding the cosine transforms at f64 and their reference sums to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: FLASH_fourier-cosine-f64 bytes of flash at size/auto, and its tables RAM_fourier-cosine-f64 bytes of RAM. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/fourier-fraction-q15": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 42888 of this lane's 32 KiB, over by 10120."
+        }
+      }
     },
     "runtime/fourier-fraction-q31": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 45736 of this lane's 32 KiB, over by 12968."
+        }
+      }
     },
     "runtime/fourier-real-f32": {
       "mode": "execute",

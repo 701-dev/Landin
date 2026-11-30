@@ -49217,15 +49217,15 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/fourier-fraction-q15` and `-q31`, within 0.5·log2 n + 1 units of a direct transform divided by n for every power of two to 256.
 
-### D3824 — The transforms' evidence is a direct transform in twice f64's precision inside each fixture, and the fixed-point one's cost is three timed workloads
+### D3824 — The transforms' evidence is a direct transform in twice f64's precision inside each fixture, and the fixed-point one's cost is two timed workloads
 
 **The tour said** nothing; the roadmap asks for transforms against a direct transform in higher precision, error growing with log n, on every target, and the Q15 transform's cycles on Cortex-M0 on the rig; D3381 timed `core/fractional` by firmware workloads.
 
-**Chosen:** each `fourier-*` fixture computes its reference in the program, with exact sums and fused multiply-adds of its own and each `e^(-2 pi i·jk/n)` folded in whole numbers and summed from its Taylor series, so the check leans on nothing it checks and needs no tables carried in; it bounds the relative error by a few units times log2 n. The fixtures hold one width each where they are large and are image limits on Cortex-M0, executing on the Cortex-M7 and Xtensa lanes; the fixed-point ones and `library-shared-fourier` execute on Cortex-M0. `runtime/firmware-fourier-q15`, `-q31` and `-f32` prepare a 256-point plan and take the forward and inverse transforms, leaving a checksum, and join docs/measurement.md's firmware set, so the gate's board steps time them on every board, the RP2040's Cortex-M0+ among them.
+**Chosen:** each `fourier-*` fixture computes its reference in the program, with exact sums and fused multiply-adds of its own and each `e^(-2 pi i·jk/n)` folded in whole numbers and summed from its Taylor series, so the check leans on nothing it checks and needs no tables carried in; it bounds the relative error by a few units times log2 n. The fixtures hold one width each where they are large and are image limits on Cortex-M0, executing on the Cortex-M7 and Xtensa lanes; the fixed-point ones and `library-shared-fourier` execute on Cortex-M0. `runtime/firmware-fourier-q15` and `-q31` prepare a 256-point plan and take the forward and inverse transforms, leaving a checksum, and join docs/measurement.md's firmware set, so the gate's board steps time them on every board, the RP2040's Cortex-M0+ among them. There is no f32 workload: a plan's f64 tables and the soft float take it past RV32's 32 KiB at `none`, 51,628 bytes, and a workload of the set is built at every level of every firmware target, as D3381 found for soft-float sine.
 
 **The alternatives:** reference tables from mpmath carried in the fixtures, too large for firmware at the lengths that show the growth; and one measurement on the rig, which no later change would be held to.
 
-**Pinned by** the `fourier-*` fixtures and the three workloads in `compiler/tests/measure/workloads.json`.
+**Pinned by** the `fourier-*` fixtures and the two workloads in `compiler/tests/measure/workloads.json`.
 
 ### D3825 — Filters are `core/filter`, beside `core/fourier`
 

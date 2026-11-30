@@ -3493,8 +3493,8 @@ comment names. Not covered: transforms in more than two dimensions,
 wavelets, the other cosine and sine transforms, number-theoretic
 transforms and complex convolution. On Cortex-M0 the fixed-point
 transform and a small f32 plan fit 32 KiB with a program; the timing
-workloads `firmware-fourier-q15`, `-q31` and `-f32` time a 256-point
-forward and inverse transform on every board.
+workloads `firmware-fourier-q15` and `-q31` time a 256-point forward and
+inverse transform on every board.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-fourier/main.ldn)
 

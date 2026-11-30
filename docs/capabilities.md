@@ -1164,8 +1164,8 @@ injector as arguments, as providers.
   Fixtures hold every transform against a direct one summed to twice
   f64's precision, within 1.5 units of the last place times log2 n, and the
   fixed-point one within 0.5·log2 n + 1 units, on every target; firmware
-  workloads time a 256-point transform at q15, q31 and soft-float f32 on
-  every board (D3824). Transforms in more than two dimensions, wavelets,
+  workloads time a 256-point transform at q15 and q31 on every board
+  (D3824). Transforms in more than two dimensions, wavelets,
   the other cosine and sine transforms and number-theoretic transforms
   are not covered.
 - **Dense vectors and matrices.** `core/dense` has `dense.vector` and
