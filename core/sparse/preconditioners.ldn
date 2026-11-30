@@ -1,0 +1,264 @@
+--  Preconditioners: an `M` near `A` whose systems are cheap to solve,
+--  so that a Krylov solver iterates on `M⁻¹·A`, whose eigenvalues
+--  cluster better.  Jacobi's `M` is `A`'s diagonal `D`; symmetric
+--  Gauss–Seidel's is `(D + L)·D⁻¹·(D + U)`, `L` and `U` the strict
+--  triangles, one forward and one backward sweep; and the incomplete
+--  factorizations of zero fill, IC(0) and ILU(0), are the Cholesky and
+--  LU factorizations computed only on `A`'s own pattern, every element
+--  outside it dropped, as Saad's "Iterative Methods for Sparse Linear
+--  Systems", 2nd ed. (2003), §10.3 gives them: ILU(0) is his Algorithm
+--  10.4, the IKJ form, and IC(0) its symmetric counterpart.  Both keep
+--  the matrix's own `starts` and `indices` and write only values, so
+--  they need storage for as many values as the matrix stores and none
+--  else.
+import core/dense
+import core/math
+
+--  Which preconditioner a `preconditioner` holds.
+method: type = unpreconditioned | diagonal_scaling | gauss_seidel_sweeps
+    | cholesky_factors | lu_factors
+unpreconditioned: atom
+diagonal_scaling: atom
+gauss_seidel_sweeps: atom
+cholesky_factors: atom
+lu_factors: atom
+
+--- A preconditioner `M` of a square matrix, as `sparse.precondition`
+--- applies it: `M⁻¹·r`.  `sparse.no_preconditioner`, `sparse.jacobi`,
+--- `sparse.symmetric_gauss_seidel`, `sparse.incomplete_cholesky` and
+--- `sparse.incomplete_lu` make one, over the matrix and the storage they
+--- are given.
+public preconditioner: type (item: type is math.floating) = struct
+    kind: method
+    factors: matrix(item)
+    inverse_diagonal: []mut item
+end preconditioner
+
+--- `M = I`: `sparse.precondition` copies.
+public no_preconditioner: (item: type is math.floating, a: matrix(item),
+                           caller where: site)
+                          -> (p: preconditioner(item) from a) =
+    require(a.rows == a.columns, where: where)
+    p = (kind: unpreconditioned, factors: a, inverse_diagonal: a.values[0..<0])
+end no_preconditioner
+
+--  Write the reciprocals of `a`'s diagonal into `inverse_diagonal`.
+invert_diagonal: (item: type is math.floating, a: matrix(item),
+                  inverse_diagonal: []mut item, caller where: site)
+                 -> none ! dense.singular =
+    require(a.rows == a.columns and lenof inverse_diagonal >= a.rows, where: where)
+    for i in 0..<a.rows do
+        at := find(a, i, i)
+        pivot := if at < stored(a) then a.values[at] else item(0) end if
+        if pivot == item(0) then
+            fail dense.singular
+        end if
+        inverse_diagonal[i] = item(1) / pivot
+    end for
+end invert_diagonal
+
+--- Jacobi's preconditioner, `M = D`, `A`'s diagonal, whose reciprocals
+--- it keeps in `inverse_diagonal`, `a.rows` long.  Fails with
+--- `dense.singular` when a diagonal element is 0 or not stored.  Stops
+--- the program unless `a` is square and the storage long enough.
+public jacobi: (item: type is math.floating, a: matrix(item),
+                inverse_diagonal: []mut item, caller where: site)
+               -> (p: preconditioner(item) from a, inverse_diagonal)
+               ! dense.singular =
+    try invert_diagonal(a, inverse_diagonal, where: where)
+    p = (kind: diagonal_scaling, factors: a,
+         inverse_diagonal: inverse_diagonal[0..<a.rows])
+end jacobi
+
+--- Symmetric Gauss–Seidel's preconditioner, `M = (D + L)·D⁻¹·(D +
+--- U)`: one sweep forward through `a` and one back, symmetric when `a`
+--- is.  It reads `a` itself, which must stay as it is while `p` is
+--- used, and keeps the diagonal's reciprocals in `inverse_diagonal`,
+--- `a.rows` long.  Fails and stops as `sparse.jacobi` does.
+public symmetric_gauss_seidel: (item: type is math.floating, a: matrix(item),
+                                inverse_diagonal: []mut item, caller where: site)
+                               -> (p: preconditioner(item) from a, inverse_diagonal)
+                               ! dense.singular =
+    try invert_diagonal(a, inverse_diagonal, where: where)
+    p = (kind: gauss_seidel_sweeps, factors: a,
+         inverse_diagonal: inverse_diagonal[0..<a.rows])
+end symmetric_gauss_seidel
+
+--  `a` seen laid out by rows: itself, or its transpose, which is `a`
+--  again when `a` is symmetric.
+row_view: (item: type is math.floating, a: matrix(item)) -> (r: matrix(item) from a) =
+    r = if a.order == by_rows then a else transposed(a) end if
+end row_view
+
+--- The incomplete Cholesky factorization of zero fill, IC(0), of a
+--- symmetric positive definite `a`: `M = L·Lᵀ`, `L` lower triangular
+--- with `a`'s pattern below the diagonal, written into `factors`, which
+--- holds as many values as `a` stores.  It reads the triangle that
+--- comes first in `a`'s layout, the lower one laid out by rows and the
+--- upper by columns, and `a`'s `starts` and `indices`, which `p` keeps.
+--- Fails with `dense.not_positive_definite` at a pivot that is not
+--- positive, or a diagonal element not stored, which an `a` that is not
+--- an M-matrix can meet although it is positive definite.  Stops the
+--- program unless `a` is square and `factors` long enough.
+public incomplete_cholesky: (item: type is math.floating, a: matrix(item),
+                             factors: []mut item, caller where: site)
+                            -> (p: preconditioner(item) from a, factors)
+                            ! dense.not_positive_definite =
+    require(a.rows == a.columns and lenof factors >= stored(a), where: where)
+    r := row_view(a)
+    l: matrix(item) = (starts: r.starts, indices: r.indices,
+                       values: factors[0..<stored(a)], rows: r.rows,
+                       columns: r.columns, order: by_rows)
+    for i in 0..<r.rows do
+        first := r.starts[i]
+        last := r.starts[i + 1]
+        mut has_pivot := false
+        for at in first..<last do
+            k := r.indices[at]
+            if k > i then
+                l.values[at] = item(0)
+            else
+                --  `A[i, k]` less the sum of `L[i, j]·L[k, j]` over the
+                --  columns `j < k` both rows store, merged in order.
+                mut total := r.values[at]
+                mut mine := first
+                mut theirs := r.starts[k]
+                theirs_last := r.starts[k + 1]
+                while mine < at and theirs < theirs_last do
+                    column_theirs := r.indices[theirs]
+                    break when column_theirs >= k
+                    column_mine := r.indices[mine]
+                    if column_mine == column_theirs then
+                        total = total - l.values[mine] * l.values[theirs]
+                        inc mine
+                        inc theirs
+                    elsif column_mine < column_theirs then
+                        inc mine
+                    else
+                        inc theirs
+                    end if
+                end while
+                if k < i then
+                    l.values[at] = total / l.values[find(r, k, k)]
+                else
+                    if not (total > item(0)) then
+                        fail dense.not_positive_definite
+                    end if
+                    l.values[at] = math.sqrt(total)
+                    has_pivot = true
+                end if
+            end if
+        end for
+        if not has_pivot then
+            fail dense.not_positive_definite
+        end if
+    end for
+    p = (kind: cholesky_factors, factors: l, inverse_diagonal: factors[0..<0])
+end incomplete_cholesky
+
+--- The incomplete LU factorization of zero fill, ILU(0), of a square
+--- `a`: `M = L·U`, `L` unit lower and `U` upper triangular with `a`'s
+--- pattern, written into `factors`, which holds as many values as `a`
+--- stores; `p` keeps `a`'s `starts` and `indices`.  Laid out by columns,
+--- `a`'s transpose is factored, `Aᵀ ≈ L·U`, and `M` is `Uᵀ·Lᵀ`.  Without
+--- pivoting: fails with `dense.singular` at a pivot that is 0 or not
+--- stored.  Stops the program unless `a` is square and `factors` long
+--- enough.
+public incomplete_lu: (item: type is math.floating, a: matrix(item),
+                       factors: []mut item, caller where: site)
+                      -> (p: preconditioner(item) from a, factors)
+                      ! dense.singular =
+    require(a.rows == a.columns and lenof factors >= stored(a), where: where)
+    r := row_view(a)
+    count := stored(a)
+    f: matrix(item) = (starts: r.starts, indices: r.indices,
+                       values: factors[0..<count], rows: r.rows,
+                       columns: r.columns, order: by_rows)
+    for at in 0..<count do
+        f.values[at] = r.values[at]
+    end for
+    for i in 0..<r.rows do
+        first := r.starts[i]
+        last := r.starts[i + 1]
+        for at in first..<last do
+            k := r.indices[at]
+            break when k >= i
+            --  `L[i, k] = A[i, k] / U[k, k]`, and row `k` of `U` past
+            --  the diagonal, times it, taken from row `i` where row `i`
+            --  stores the same column.
+            diagonal_at := find(r, k, k)
+            if diagonal_at >= count or f.values[diagonal_at] == item(0) then
+                fail dense.singular
+            end if
+            factor := f.values[at] / f.values[diagonal_at]
+            f.values[at] = factor
+            mut mine := at + 1
+            mut theirs := diagonal_at + 1
+            theirs_last := r.starts[k + 1]
+            while mine < last and theirs < theirs_last do
+                column_mine := r.indices[mine]
+                column_theirs := r.indices[theirs]
+                if column_mine == column_theirs then
+                    f.values[mine] = f.values[mine] - factor * f.values[theirs]
+                    inc mine
+                    inc theirs
+                elsif column_mine < column_theirs then
+                    inc mine
+                else
+                    inc theirs
+                end if
+            end while
+        end for
+        own := find(r, i, i)
+        if own >= count or f.values[own] == item(0) then
+            fail dense.singular
+        end if
+    end for
+    p = (kind: lu_factors, factors: if a.order == by_rows then f else transposed(f) end if,
+         inverse_diagonal: factors[0..<0])
+end incomplete_lu
+
+--- `z ← M⁻¹·r`, `into` being `z`, for the preconditioner `p`; `into`
+--- and `r` must not overlap.  Stops the program unless both are as long
+--- as `p`'s matrix is square.
+public precondition: (item: type is math.floating, into: dense.vector(item),
+                      p: preconditioner(item), r: dense.vector(item),
+                      caller where: site) -> none =
+    n := p.factors.rows
+    require(into.length == n and r.length == n, where: where)
+    if p.kind == diagonal_scaling then
+        mut to: usize = 0
+        mut at: usize = 0
+        for i in 0..<n do
+            into.values[to] = r.values[at] * p.inverse_diagonal[i]
+            to += into.step
+            at += r.step
+        end for
+        return
+    end if
+    dense.copy(into, r)
+    if p.kind == gauss_seidel_sweeps then
+        --  (D + L)⁻¹, then D, then (D + U)⁻¹.
+        solve_triangular(into, p.factors, dense.lower, dense.stored)
+        mut to: usize = 0
+        for i in 0..<n do
+            into.values[to] = into.values[to] / p.inverse_diagonal[i]
+            to += into.step
+        end for
+        solve_triangular(into, p.factors, dense.upper, dense.stored)
+    elsif p.kind == cholesky_factors then
+        solve_triangular(into, p.factors, dense.lower, dense.stored)
+        solve_triangular(into, transposed(p.factors), dense.upper, dense.stored)
+    elsif p.kind == lu_factors then
+        --  By rows the factors are `L` unit lower and `U`; by columns
+        --  they are the transposes of a factorization of `Aᵀ`, `Uᵀ`
+        --  lower and `Lᵀ` unit upper.
+        if p.factors.order == by_rows then
+            solve_triangular(into, p.factors, dense.lower, dense.unit)
+            solve_triangular(into, p.factors, dense.upper, dense.stored)
+        else
+            solve_triangular(into, p.factors, dense.lower, dense.stored)
+            solve_triangular(into, p.factors, dense.upper, dense.unit)
+        end if
+    end if
+end precondition

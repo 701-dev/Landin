@@ -1,0 +1,303 @@
+--  core/sparse's matrices and the edges of its solvers, each result
+--  exact: small integers, and solves whose arithmetic rounds nothing.
+--  A 4 by 4 matrix is built from triplets in scrambled order with two
+--  duplicates and a stored zero, laid out by rows and by columns; its
+--  elements, diagonal and transpose, its products with a vector and a
+--  dense matrix on either side, and the triangular solves of each
+--  triangle in both layouts are checked against the dense matrix.  The
+--  preconditioners are applied and compared with what they are, the
+--  failures each meets are met, and the solvers' reports are checked
+--  where they converge at once, run out of iterations, break down and
+--  are given a zero right-hand side.  The program exits 42 when every
+--  check holds, and otherwise with the number of the first that does
+--  not.
+import core/dense
+import core/sparse
+
+--  The matrix
+--      [ 4  1  0  2 ]
+--      [ 0  5  0  0 ]
+--      [ 1  0  3  1 ]
+--      [ 2  0 -1  6 ]
+--  by rows, as a dense array to compare with.
+dense_values: [16]f64 = [4.0, 1.0, 0.0, 2.0, 0.0, 5.0, 0.0, 0.0, 1.0, 0.0, 3.0, 1.0,
+                         2.0, 0.0, -1.0, 6.0]
+
+--  Its triplets, scrambled: (0, 0) given as 3 and 1, (2, 3) as 2 and -1,
+--  and a zero stored at (1, 2).
+triplet_rows: [13]usize = [3, 0, 2, 1, 0, 3, 2, 0, 2, 1, 3, 0, 2]
+triplet_columns: [13]usize = [0, 3, 0, 1, 1, 3, 3, 0, 2, 2, 2, 0, 3]
+triplet_values: [13]f64 = [2.0, 2.0, 1.0, 5.0, 1.0, 6.0, 2.0, 3.0, 3.0, 0.0, -1.0, 1.0,
+                           -1.0]
+
+mut row_starts: [5]usize = zeroed
+mut row_indices: [13]usize = zeroed
+mut row_values: [13]f64 = zeroed
+mut column_starts: [5]usize = zeroed
+mut column_indices: [13]usize = zeroed
+mut column_values: [13]f64 = zeroed
+mut index_scratch: [18]usize = zeroed
+
+--  Whether `m` holds the matrix above, element by element.
+holds: (m: sparse.matrix(f64)) -> (yes: bool) =
+    yes = false
+    for i in 0..<usize(4) do
+        for j in 0..<usize(4) do
+            return when sparse.element(m, i, j) <> dense_values[i * 4 + j]
+        end for
+    end for
+    yes = true
+end holds
+
+--  Whether `v` is the four values given.
+is: (v: dense.vector(f64), a: f64, b: f64, c: f64, d: f64) -> (yes: bool) =
+    yes = dense.get(v, 0) == a and dense.get(v, 1) == b and dense.get(v, 2) == c
+          and dense.get(v, 3) == d
+end is
+
+--  The products of either layout with a vector and a dense matrix.
+products: (m: sparse.matrix(f64)) -> (yes: bool) =
+    yes = false
+    mut x_values: [4]f64 = [1.0, 2.0, 3.0, 4.0]
+    mut y_values: [4]f64 = [1.0, 1.0, 1.0, 1.0]
+    x := dense.vector_over(x_values[0..<4])
+    y := dense.vector_over(y_values[0..<4])
+    --  y ← 2·A·x + 3·y
+    sparse.multiply_vector(y, 2.0, m, x, 3.0)
+    return when not is(y, 31.0, 23.0, 31.0, 49.0)
+    --  y ← Aᵀ·x
+    sparse.multiply_vector(y, 1.0, sparse.transposed(m), x, 0.0)
+    return when not is(y, 15.0, 11.0, 5.0, 29.0)
+    --  C ← A·B for B = [x x], laid out by columns, and then C ← Bᵀ·A.
+    mut b_values: [8]f64 = [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0]
+    mut c_values: [8]f64 = zeroed
+    b := dense.columns_over(b_values[0..<8], 4, 2)
+    c := dense.columns_over(c_values[0..<8], 4, 2)
+    sparse.multiply(c, 1.0, m, b, 0.0)
+    return when not is(dense.column(c, 1), 14.0, 10.0, 14.0, 23.0)
+    c_t := dense.rows_over(c_values[0..<8], 2, 4)
+    sparse.multiply(dense.transposed(c_t), 1.0, sparse.transposed(m), dense.transposed(dense.transposed(b)), 0.0)
+    return when not is(dense.row(c_t, 0), 15.0, 11.0, 5.0, 29.0)
+    yes = true
+end products
+
+--  The triangular solves of each triangle of `m`, whose diagonal is 4,
+--  5, 3 and 6, against right-hand sides made from x = (1, 1, 1, 1).
+triangles: (m: sparse.matrix(f64)) -> (yes: bool) =
+    yes = false
+    mut values: [4]f64 = [4.0, 5.0, 4.0, 7.0]
+    v := dense.vector_over(values[0..<4])
+    --  The lower triangle's rows sum to 4, 5, 4 and 7.
+    sparse.solve_triangular(v, m, dense.lower, dense.stored)
+    return when not is(v, 1.0, 1.0, 1.0, 1.0)
+    --  The upper triangle's: 7, 5, 4 and 6.
+    dense.fill(v, 0.0)
+    dense.set(v, 0, 7.0)
+    dense.set(v, 1, 5.0)
+    dense.set(v, 2, 4.0)
+    dense.set(v, 3, 6.0)
+    sparse.solve_triangular(v, m, dense.upper, dense.stored)
+    return when not is(v, 1.0, 1.0, 1.0, 1.0)
+    --  The unit lower triangle: 1, 1, 2 and 2.
+    dense.set(v, 0, 1.0)
+    dense.set(v, 1, 1.0)
+    dense.set(v, 2, 2.0)
+    dense.set(v, 3, 2.0)
+    sparse.solve_triangular(v, m, dense.lower, dense.unit)
+    return when not is(v, 1.0, 1.0, 1.0, 1.0)
+    --  The transpose's upper triangle is the lower one's: Lᵀ·1 is 7, 5,
+    --  2 and 6.
+    dense.set(v, 0, 7.0)
+    dense.set(v, 1, 5.0)
+    dense.set(v, 2, 2.0)
+    dense.set(v, 3, 6.0)
+    sparse.solve_triangular(v, sparse.transposed(m), dense.upper, dense.stored)
+    return when not is(v, 1.0, 1.0, 1.0, 1.0)
+    yes = true
+end triangles
+
+--  The preconditioners of the symmetric matrix
+--      [ 4 -1  0 ]
+--      [-1  4 -1 ]
+--      [ 0 -1  4 ]
+--  and their failures.
+preconditioners: () -> (code: i32) =
+    mut starts: [4]usize = [0, 2, 5, 7]
+    mut indices: [7]usize = [0, 1, 0, 1, 2, 1, 2]
+    mut values: [7]f64 = [4.0, -1.0, -1.0, 4.0, -1.0, -1.0, 4.0]
+    mut factors: [7]f64 = zeroed
+    mut inverse: [3]f64 = zeroed
+    mut r_values: [3]f64 = [4.0, 8.0, 12.0]
+    mut z_values: [3]f64 = zeroed
+    a := sparse.rows_over(starts[0..<4], indices[0..<7], values[0..<7], 3, 3)
+    r := dense.vector_over(r_values[0..<3])
+    z := dense.vector_over(z_values[0..<3])
+    code = 30
+    sparse.precondition(z, sparse.no_preconditioner(a), r)
+    return when dense.get(z, 2) <> 12.0
+    code = 31
+    jacobi := sparse.jacobi(a, inverse[0..<3]) else begin
+        return
+    end
+    sparse.precondition(z, jacobi, r)
+    return when dense.get(z, 0) <> 1.0 or dense.get(z, 1) <> 2.0 or dense.get(z, 2) <> 3.0
+    --  Gauss–Seidel's M = (D + L)·D⁻¹·(D + U) takes (1, 1, 1) to
+    --  (3, 2.25, 3.25), so M⁻¹ takes that back.
+    code = 32
+    sweeps := sparse.symmetric_gauss_seidel(a, inverse[0..<3]) else begin
+        return
+    end
+    mut m_values: [3]f64 = [3.0, 2.25, 3.25]
+    m_r := dense.vector_over(m_values[0..<3])
+    sparse.precondition(z, sweeps, m_r)
+    return when dense.get(z, 0) <> 1.0 or dense.get(z, 1) <> 1.0 or dense.get(z, 2) <> 1.0
+    --  IC(0) of a tridiagonal matrix is its Cholesky factorization, and
+    --  ILU(0) its LU factorization: both solve A·z = s, s = A·(1, 2, 3),
+    --  within the rounding of the factors.
+    mut s_values: [3]f64 = [2.0, 4.0, 10.0]
+    s := dense.vector_over(s_values[0..<3])
+    code = 33
+    cholesky := sparse.incomplete_cholesky(a, factors[0..<7]) else begin
+        return
+    end
+    sparse.precondition(z, cholesky, s)
+    return when not near(z, 1.0, 2.0, 3.0)
+    code = 34
+    lu := sparse.incomplete_lu(a, factors[0..<7]) else begin
+        return
+    end
+    sparse.precondition(z, lu, s)
+    return when not near(z, 1.0, 2.0, 3.0)
+    code = 35
+    lu_t := sparse.incomplete_lu(sparse.transposed(a), factors[0..<7]) else begin
+        return
+    end
+    sparse.precondition(z, lu_t, s)
+    return when not near(z, 1.0, 2.0, 3.0)
+
+    --  A zero on the diagonal is singular for Jacobi, Gauss–Seidel and
+    --  ILU(0), and a negative one not positive definite for IC(0).
+    code = 36
+    values[0] = 0.0
+    mut met := false
+    _ = sparse.jacobi(a, inverse[0..<3]) else begin
+        met = true
+        sparse.no_preconditioner(a)
+    end
+    return when not met
+    code = 37
+    met = false
+    _ = sparse.incomplete_lu(a, factors[0..<7]) else begin
+        met = true
+        sparse.no_preconditioner(a)
+    end
+    return when not met
+    code = 38
+    values[0] = -4.0
+    met = false
+    _ = sparse.incomplete_cholesky(a, factors[0..<7]) else begin
+        met = true
+        sparse.no_preconditioner(a)
+    end
+    return when not met
+    code = 0
+end preconditioners
+
+near: (v: dense.vector(f64), a: f64, b: f64, c: f64) -> (yes: bool) =
+    yes = close(dense.get(v, 0), a) and close(dense.get(v, 1), b)
+          and close(dense.get(v, 2), c)
+end near
+
+close: (x: f64, want: f64) -> (yes: bool) =
+    yes = (if x > want then x - want else want - x end if) <= 1.0e-14 * want
+end close
+
+--  The solvers' reports at their edges, on the diagonal matrix
+--  diag(1, 2, 4), which every solver solves exactly.
+reports: () -> (code: i32) =
+    mut starts: [4]usize = [0, 1, 2, 3]
+    mut indices: [3]usize = [0, 1, 2]
+    mut values: [3]f64 = [1.0, 2.0, 4.0]
+    mut x_values: [3]f64 = zeroed
+    mut b_values: [3]f64 = [1.0, 2.0, 4.0]
+    mut scratch: [80]f64 = zeroed
+    a := sparse.rows_over(starts[0..<4], indices[0..<3], values[0..<3], 3, 3)
+    p := sparse.no_preconditioner(a)
+    x := dense.vector_over(x_values[0..<3])
+    b := dense.vector_over(b_values[0..<3])
+    --  Conjugate gradients take one iteration per distinct eigenvalue.
+    code = 40
+    done := sparse.solve_conjugate_gradients(x, a, b, p, 1.0e-12, 10, scratch[0..<13])
+    return when done.outcome <> sparse.converged or done.iterations <> 3
+      or not near(x, 1.0, 1.0, 1.0)
+    --  Started at the solution, no iteration is taken.
+    code = 41
+    again := sparse.solve_bicgstab(x, a, b, p, 1.0e-12, 10, scratch[0..<18])
+    return when again.outcome <> sparse.converged or again.iterations <> 0
+    --  One iteration is not enough for GMRES from 0.
+    code = 43
+    dense.fill(x, 0.0)
+    short := sparse.solve_gmres(x, a, b, p, 2, 1.0e-12, 1, scratch[0..<sparse.gmres_scratch(3, 2)])
+    return when short.outcome <> sparse.limit_reached or short.iterations <> 1
+      or not (short.residual > 0.0)
+    code = 44
+    dense.fill(x, 0.0)
+    whole := sparse.solve_gmres(x, a, b, p, 3, 1.0e-12, 10, scratch[0..<sparse.gmres_scratch(3, 3)])
+    return when whole.outcome <> sparse.converged or whole.iterations <> 3
+      or not near(x, 1.0, 1.0, 1.0)
+    --  A zero right-hand side is solved by zero at once.
+    code = 45
+    dense.fill(b, 0.0)
+    dense.fill(x, 7.0)
+    zero := sparse.solve_conjugate_gradients(x, a, b, p, 1.0e-12, 10, scratch[0..<13])
+    return when zero.outcome <> sparse.converged or zero.iterations <> 0
+      or zero.residual <> 0.0 or dense.get(x, 1) <> 0.0
+    --  An indefinite matrix breaks conjugate gradients down.
+    code = 46
+    values[1] = -2.0
+    dense.fill(b, 1.0)
+    dense.fill(x, 0.0)
+    broken := sparse.solve_conjugate_gradients(x, a, b, p, 1.0e-12, 10, scratch[0..<13])
+    return when broken.outcome <> sparse.broke_down
+    code = 0
+end reports
+
+public main: () -> (code: i32) =
+    code = 1
+    rows := sparse.rows_from_triplets(row_starts[0..<5], row_indices[0..<13],
+                                      row_values[0..<13], 4, 4, triplet_rows[0..<13],
+                                      triplet_columns[0..<13], triplet_values[0..<13],
+                                      index_scratch[0..<18])
+    return when sparse.stored(rows) <> 11 or not holds(rows)
+    return when row_starts[1] <> 3 or row_indices[2] <> 3
+    code = 2
+    columns := sparse.columns_from_triplets(column_starts[0..<5], column_indices[0..<13],
+                                            column_values[0..<13], 4, 4,
+                                            triplet_rows[0..<13], triplet_columns[0..<13],
+                                            triplet_values[0..<13], index_scratch[0..<18])
+    return when sparse.stored(columns) <> 11 or not holds(columns)
+    return when sparse.major_count(columns) <> 4 or column_indices[0] <> 0
+      or column_indices[2] <> 3
+    code = 3
+    mut d_values: [4]f64 = zeroed
+    d := dense.vector_over(d_values[0..<4])
+    sparse.diagonal(d, columns)
+    return when not is(d, 4.0, 5.0, 3.0, 6.0)
+    code = 4
+    t := sparse.transposed(rows)
+    return when sparse.element(t, 3, 0) <> 2.0 or sparse.element(t, 0, 2) <> 1.0
+      or t.order <> sparse.by_columns
+    code = 5
+    return when not products(rows)
+    code = 6
+    return when not products(columns)
+    code = 7
+    return when not triangles(rows)
+    code = 8
+    return when not triangles(columns)
+    code = preconditioners()
+    return when code <> 0
+    code = reports()
+    return when code <> 0
+    code = 42
+end main

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: BiCGSTAB and GMRES(30) unpreconditioned and with Jacobi, symmetric Gauss-Seidel and ILU(0) reach a true relative residual of 1e-8 within their recorded iterations on five nonsymmetric SuiteSparse matrices, HB/saylr1, Bai/pde900, HB/sherman4, Bai/cdde1 and HB/orsirr_1, built from their triplets by rows and by columns
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

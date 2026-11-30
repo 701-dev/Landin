@@ -1,0 +1,120 @@
+--  A small Poisson problem solved by BiCGSTAB, at f32, in software where
+--  there is no float unit: `−Δu = 1` on the unit square with `u = 0` on
+--  its edge, discretized by the five-point stencil on an 8 by 8 grid of
+--  interior points, a symmetric positive definite matrix of 64 rows and
+--  288 stored elements assembled by rows.  It is solved four times to a
+--  residual of at most 1e-5, unpreconditioned and with Jacobi,
+--  symmetric Gauss–Seidel and ILU(0).  Each solve's iterations and every
+--  element of its solution are folded into a 32-bit FNV-1a hash left in
+--  `checksum`, and the status says whether every solve converged and the
+--  hash is the one the host computes; compiler/tests/sparse/README.md
+--  gives the iterations and the instructions each takes on Cortex-M0.
+import core/dense
+import core/sparse
+
+--- The hash of every result, which a debugger reads by its symbol.
+mut checksum: u32 = 0
+
+expected: u32 = 0xbf5d8534
+
+side: usize = 8
+order: usize = 64
+elements: usize = 288
+tolerance: f32 = 1.0e-5
+
+mut starts: [65]usize = zeroed
+mut indices: [288]usize = zeroed
+mut values: [288]f32 = zeroed
+mut factors: [288]f32 = zeroed
+mut inverse_diagonal: [64]f32 = zeroed
+mut x_values: [64]f32 = zeroed
+mut b_values: [64]f32 = zeroed
+mut scratch: [384]f32 = zeroed
+
+--  FNV-1a, 32 bits: fold a word into the hash, low byte first.
+fold: (inout hash: u32, word: u32) -> none =
+    for k in 0..<u32(4) do
+        hash = (hash ^ ((word >> (8 * k)) & 0xff)) *% 16777619
+    end for
+end fold
+
+bits: (x: f32) -> (word: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    word = view.val
+end bits
+
+--  The five-point Laplacian of the grid, scaled by the square of the
+--  spacing: 4 on the diagonal and -1 for each neighbour, row by row.
+assemble: () -> (a: sparse.matrix(f32)) =
+    mut at: usize = 0
+    for i in 0..<order do
+        starts[i] = at
+        row := i / side
+        column := i % side
+        if row > 0 then
+            indices[at] = i - side
+            values[at] = -1.0
+            inc at
+        end if
+        if column > 0 then
+            indices[at] = i - 1
+            values[at] = -1.0
+            inc at
+        end if
+        indices[at] = i
+        values[at] = 4.0
+        inc at
+        if column + 1 < side then
+            indices[at] = i + 1
+            values[at] = -1.0
+            inc at
+        end if
+        if row + 1 < side then
+            indices[at] = i + side
+            values[at] = -1.0
+            inc at
+        end if
+    end for
+    starts[order] = at
+    a = sparse.rows_over(starts[0..<order + 1], indices[0..<elements],
+                         values[0..<elements], order, order)
+end assemble
+
+--  Fold one solve into the hash: whether it converged, its iterations
+--  and its solution.
+record: (inout hash: u32, inout good: bool, done: sparse.report(f32)) -> none =
+    good = good and done.outcome == sparse.converged and done.residual <= tolerance
+    fold(hash, u32(done.iterations))
+    for i in 0..<order do
+        fold(hash, bits(x_values[i]))
+    end for
+end record
+
+public main: () -> (code: i32) =
+    a := assemble()
+    x := dense.vector_over(x_values[0..<order])
+    b := dense.vector_over(b_values[0..<order])
+    dense.fill(b, 1.0 / 81.0)
+    mut hash: u32 = 0x811c9dc5
+    mut good := true
+    code = 1
+    dense.fill(x, 0.0)
+    record(hash, good, sparse.solve_bicgstab(x, a, b, sparse.no_preconditioner(a), tolerance, 200, scratch[0..<384]))
+    jacobi := sparse.jacobi(a, inverse_diagonal[0..<order]) else begin
+        return
+    end
+    dense.fill(x, 0.0)
+    record(hash, good, sparse.solve_bicgstab(x, a, b, jacobi, tolerance, 200, scratch[0..<384]))
+    sweeps := sparse.symmetric_gauss_seidel(a, inverse_diagonal[0..<order]) else begin
+        return
+    end
+    dense.fill(x, 0.0)
+    record(hash, good, sparse.solve_bicgstab(x, a, b, sweeps, tolerance, 200, scratch[0..<384]))
+    factored := sparse.incomplete_lu(a, factors[0..<elements]) else begin
+        return
+    end
+    dense.fill(x, 0.0)
+    record(hash, good, sparse.solve_bicgstab(x, a, b, factored, tolerance, 200, scratch[0..<384]))
+    checksum = hash
+    code = if good and hash == expected then 42 else 2 end if
+end main

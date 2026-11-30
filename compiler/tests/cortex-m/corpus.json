@@ -4413,6 +4413,9 @@
     "runtime/library-shared-sort": {
       "mode": "execute"
     },
+    "runtime/library-shared-sparse": {
+      "mode": "execute"
+    },
     "runtime/library-shared-special": {
       "mode": "execute",
       "lanes": {
@@ -6610,6 +6613,24 @@
       "mode": "execute"
     },
     "runtime/slot-register-keeps-an-earlier-store": {
+      "mode": "execute"
+    },
+    "runtime/sparse-collection-general": {
+      "mode": "execute"
+    },
+    "runtime/sparse-collection-symmetric": {
+      "mode": "execute"
+    },
+    "runtime/sparse-matrices": {
+      "mode": "execute"
+    },
+    "runtime/sparse-poisson-bicgstab": {
+      "mode": "execute"
+    },
+    "runtime/sparse-poisson-cg": {
+      "mode": "execute"
+    },
+    "runtime/sparse-poisson-gmres": {
       "mode": "execute"
     },
     "runtime/spawn-inherited-closed-stream": {
