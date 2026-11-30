@@ -1,0 +1,441 @@
+--  core/statistics's Kolmogorov-Smirnov tests and distributions against
+--  SciPy 1.17.1 (NumPy 2.4.4), whose values
+--  compiler/tests/statistics/answers_smirnov.py printed.  At f64 and
+--  f32: `kolmogorov_above` and `smirnov_above` at 30 points chosen to
+--  take every method of the two-sided distribution, sizes 1, 2, 10, 100,
+--  140, 141 and 1000, against SciPy's `kstwo.sf` and `ksone.sf`;
+--  `kolmogorov_smirnov`, two-sided and each side, on ten samples made by
+--  formulas, of 1 to 1000 values against the uniform and the standard
+--  normal distribution functions, among them statistics within 1/n and
+--  near 1, against `ks_1samp` with method='exact'; and
+--  `kolmogorov_smirnov_two` on six pairs of samples, one of them with
+--  ties, against `ks_2samp`, all counted exactly.  At f64 a p is within
+--  2^-40 relative of SciPy's and 2^-46 absolute more, which a p near 1
+--  computed as 1 less the distribution function needs, and a statistic
+--  within 2^-50 absolute; at f32 both are within 2^-22 relative, the f64
+--  results rounded once.  Then the edges: empty samples, NaN values and
+--  statistics, statistics of 0 and 1, and identical samples.  The
+--  program exits 42 when every check holds and otherwise with the number
+--  of the first that did not, from 1.
+import core/distribution
+import core/math
+import core/statistics
+
+counts: [30]usize = [1, 1, 1, 2, 2, 2, 2, 10, 10, 10, 10, 10, 10, 100, 100, 100, 100, 100, 140,
+                     140, 140, 141, 141, 141, 141, 1000, 1000, 1000, 1000, 1000]
+
+statistics: [30]f64 = [0x1.3333333333333p-2, 0x1.8000000000000p-1, 0x1.0000000000000p+0,
+                       0x1.999999999999ap-3, 0x1.999999999999ap-2, 0x1.3333333333333p-1,
+                       0x1.ccccccccccccdp-1, 0x1.1eb851eb851ecp-4, 0x1.3333333333333p-3,
+                       0x1.3333333333333p-2, 0x1.ccccccccccccdp-2, 0x1.199999999999ap-1,
+                       0x1.e666666666666p-1, 0x1.999999999999ap-5, 0x1.3333333333333p-3,
+                       0x1.999999999999ap-3, 0x1.0000000000000p-2, 0x1.0000000000000p-1,
+                       0x1.1eb851eb851ecp-4, 0x1.47ae147ae147bp-3, 0x1.3333333333333p-2,
+                       0x1.47ae147ae147bp-5, 0x1.47ae147ae147bp-4, 0x1.0a3d70a3d70a4p-3,
+                       0x1.3333333333333p-1, 0x1.47ae147ae147bp-7, 0x1.eb851eb851eb8p-6,
+                       0x1.eb851eb851eb8p-5, 0x1.999999999999ap-3, 0x1.6666666666666p-1]
+
+two_wide: [30]f64 = [0x1.0000000000000p+0, 0x1.0000000000000p-1, 0.0, 0x1.0000000000000p+0,
+                     0x1.a3d70a3d70a3dp-1, 0x1.47ae147ae147cp-2, 0x1.47ae147ae1478p-6,
+                     0x1.fffffeb92591ap-1, 0x1.e86e22c856f15p-1, 0x1.15074718aea72p-2,
+                     0x1.770f3628a4dc0p-6, 0x1.2ae93a7f7872ep-9, 0x1.b7cdfd9d7bdffp-43,
+                     0x1.e80bec7b7c60dp-1, 0x1.450bd006da061p-6, 0x1.2314b50af3ea8p-11,
+                     0x1.6afbb5a536318p-18, 0x1.d54fe82049f62p-77, 0x1.e915f575fbf7ap-2,
+                     0x1.605368a27aca0p-10, 0x1.900e1f6b9277bp-37, 0x1.f12fdac973a53p-1,
+                     0x1.3e4d49f5fd14cp-2, 0x1.fa3e8291d78b6p-7, 0x1.547ba453e3745p-161,
+                     0x1.fff9675b90a6ap-1, 0x1.4a6f4db633c74p-2, 0x1.767f94d4e1bacp-10,
+                     0x1.4a41e632a9ca3p-116, 0.0]
+
+two_narrow: [30]f64 = [0x1.0000000000000p+0, 0x1.0000000000000p-1, 0.0, 0x1.0000000000000p+0,
+                       0x1.a3d70a0000000p-1, 0x1.47ae120000000p-2, 0x1.47ae1e0000000p-6,
+                       0x1.fffffe0000000p-1, 0x1.e86e220000000p-1, 0x1.1507440000000p-2,
+                       0x1.770f3c0000000p-6, 0x1.2ae9340000000p-9, 0x1.b7ce420000000p-43,
+                       0x1.e80bec0000000p-1, 0x1.450bc80000000p-6, 0x1.2314b00000000p-11,
+                       0x1.6afbb60000000p-18, 0x1.d54fe80000000p-77, 0x1.e915f60000000p-2,
+                       0x1.6053700000000p-10, 0x1.900de80000000p-37, 0x1.f12fda0000000p-1,
+                       0x1.3e4d4c0000000p-2, 0x1.fa3e8e0000000p-7, 0.0, 0x1.fff9680000000p-1,
+                       0x1.4a6f500000000p-2, 0x1.767f9c0000000p-10, 0x1.4a41b20000000p-116,
+                       0.0]
+
+one_wide: [30]f64 = [0x1.6666666666666p-1, 0x1.0000000000000p-2, 0.0, 0x1.851eb851eb852p-1,
+                     0x1.c28f5c28f5c2ap-2, 0x1.47ae147ae147cp-3, 0x1.47ae147ae1478p-7,
+                     0x1.be1c102d114c7p-1, 0x1.2a8fb73e4e031p-1, 0x1.156deaa8d0a54p-3,
+                     0x1.770f364ae58d7p-7, 0x1.2ae93a7f7872ep-10, 0x1.b7cdfd9d7bdffp-44,
+                     0x1.2c9e50521c08fp-1, 0x1.450bdfcfd3307p-7, 0x1.2314b50b07424p-12,
+                     0x1.6afbb5a536318p-19, 0x1.d54fe82049f62p-78, 0x1.f003e5dff560cp-3,
+                     0x1.605368a390e2ep-11, 0x1.900e1f6b9277bp-38, 0x1.3dac0f55ac1ddp-1,
+                     0x1.3f7b8496f5278p-3, 0x1.fa3e8291d78b6p-8, 0x1.547ba453e3745p-162,
+                     0x1.a06bf95175e2ep-1, 0x1.4bd74882cc070p-3, 0x1.767f94d4e1bacp-11,
+                     0x1.4a41e632a9ca3p-117, 0.0]
+
+one_narrow: [30]f64 = [0x1.6666660000000p-1, 0x1.0000000000000p-2, 0.0, 0x1.851eb80000000p-1,
+                       0x1.c28f5c0000000p-2, 0x1.47ae120000000p-3, 0x1.47ae1e0000000p-7,
+                       0x1.be1c100000000p-1, 0x1.2a8fb60000000p-1, 0x1.156de80000000p-3,
+                       0x1.770f3c0000000p-7, 0x1.2ae9340000000p-10, 0x1.b7ce420000000p-44,
+                       0x1.2c9e500000000p-1, 0x1.450bd80000000p-7, 0x1.2314b00000000p-12,
+                       0x1.6afbb60000000p-19, 0x1.d54fe80000000p-78, 0x1.f003e60000000p-3,
+                       0x1.6053700000000p-11, 0x1.900de80000000p-38, 0x1.3dac100000000p-1,
+                       0x1.3f7b860000000p-3, 0x1.fa3e8e0000000p-8, 0.0, 0x1.a06bfa0000000p-1,
+                       0x1.4bd74a0000000p-3, 0x1.767f9c0000000p-11, 0x1.4a41b20000000p-117,
+                       0.0]
+
+one_sample_answers: [120]f64 = [0x1.6666666666666p-1, 0x1.3333333333334p-1, 0x1.6666666666666p-1,
+                                0x1.3333333333334p-2, 0x1.3333333333333p-2, 0x1.6666666666666p-1,
+                                0x1.6666660000000p-1, 0x1.3333340000000p-1, 0x1.6666660000000p-1,
+                                0x1.3333340000000p-2, 0x1.3333340000000p-2, 0x1.6666660000000p-1,
+                                0x1.e353f7ced9168p-2, 0x1.3621fafc8b008p-1, 0x1.e353f7ced9168p-2,
+                                0x1.388a8b08dd1e6p-2, 0x1.2b020c49ba5e3p-4, 0x1.d7e542e557de1p-1,
+                                0x1.e353f80000000p-2, 0x1.3621fa0000000p-1, 0x1.e353f80000000p-2,
+                                0x1.388a8a0000000p-2, 0x1.2b020c0000000p-4, 0x1.d7e5420000000p-1,
+                                0x1.99999999999a0p-5, 0x1.0000000000000p+0, 0x1.99999999999a0p-5,
+                                0x1.d8493724b3765p-1, 0x1.99999999999a0p-5, 0x1.d8493724b3765p-1,
+                                0x1.9999a60000000p-5, 0x1.0000000000000p+0, 0x1.9999a60000000p-5,
+                                0x1.d849360000000p-1, 0x1.9999a60000000p-5, 0x1.d849360000000p-1,
+                                0x1.47ae147ae1480p-4, 0x1.ffffb65ffea94p-1, 0x1.47ae147ae1480p-6,
+                                0x1.f3c322f4153e4p-1, 0x1.47ae147ae1480p-4, 0x1.ae1eead0534dbp-1,
+                                0x1.47ae1a0000000p-4, 0x1.ffffb60000000p-1, 0x1.47ae340000000p-6,
+                                0x1.f3c3220000000p-1, 0x1.47ae1a0000000p-4, 0x1.ae1ee80000000p-1,
+                                0x1.ff837b4a2339cp-1, 0x1.849a3cdb1b033p-100, 0x1.ff837b4a2339cp-1,
+                                0x1.849a3cdb1b033p-101, 0x1.a36e2eb1c432dp-15,
+                                0x1.fff97185f54d7p-1, 0x1.ff837c0000000p-1, 0x1.849a420000000p-100,
+                                0x1.ff837c0000000p-1, 0x1.849a420000000p-101,
+                                0x1.a36e2e0000000p-15, 0x1.fff9720000000p-1, 0x1.7b52007dd4410p-5,
+                                0x1.f3c79326ac154p-1, 0x1.62fad6cb53500p-6, 0x1.cb8b1dec550b7p-1,
+                                0x1.7b52007dd4410p-5, 0x1.4391e6de51e8ap-1, 0x1.7b51fa0000000p-5,
+                                0x1.f3c7960000000p-1, 0x1.62fadc0000000p-6, 0x1.cb8b1c0000000p-1,
+                                0x1.7b51fa0000000p-5, 0x1.4391ec0000000p-1, 0x1.c32441fea8120p-6,
+                                0x1.b4fcb30fd2c38p-2, 0x1.10624dd2f1aa0p-7, 0x1.bb76cf06891cdp-1,
+                                0x1.c32441fea8120p-6, 0x1.b9646887e82b0p-3, 0x1.c324440000000p-6,
+                                0x1.b4fcb00000000p-2, 0x1.10624e0000000p-7, 0x1.bb76d00000000p-1,
+                                0x1.c324440000000p-6, 0x1.b964660000000p-3, 0x1.8e077dd091850p-3,
+                                0x1.8e211d6252570p-1, 0x1.8e077dd09184ep-3, 0x1.aa16b24017942p-2,
+                                0x1.8e077dd091850p-3, 0x1.aa16b2401793fp-2, 0x1.8e077e0000000p-3,
+                                0x1.8e211c0000000p-1, 0x1.8e077e0000000p-3, 0x1.aa16b20000000p-2,
+                                0x1.8e077e0000000p-3, 0x1.aa16b20000000p-2, 0x1.7158f86b8e4ecp-3,
+                                0x1.50107a4a2cd51p-9, 0x1.2afe945422e90p-3, 0x1.9ded230ed4eafp-7,
+                                0x1.7158f86b8e4ecp-3, 0x1.50107a50b0c36p-10, 0x1.7158f60000000p-3,
+                                0x1.5010a20000000p-9, 0x1.2afe940000000p-3, 0x1.9ded240000000p-7,
+                                0x1.7158f60000000p-3, 0x1.5010a20000000p-10, 0x1.29fcf4067d19cp-3,
+                                0x1.690eba9e1f847p-61, 0x1.29fcf4067d19ap-3, 0x1.690eba9e1f917p-62,
+                                0x1.29fcf4067d19cp-3, 0x1.690eba9e1f847p-62, 0x1.29fcf40000000p-3,
+                                0x1.690ec60000000p-61, 0x1.29fcf40000000p-3, 0x1.690ec60000000p-62,
+                                0x1.29fcf20000000p-3, 0x1.690f940000000p-62]
+
+two_sample_answers: [72]f64 = [0x1.0000000000000p+0, 0x1.0000000000000p+0, 0.0,
+                               0x1.0000000000000p+0, 0x1.0000000000000p+0, 0x1.0000000000000p-1,
+                               0x1.0000000000000p+0, 0x1.0000000000000p+0, 0.0,
+                               0x1.0000000000000p+0, 0x1.0000000000000p+0, 0x1.0000000000000p-1,
+                               0x1.999999999999ap-3, 0x1.feb50295fad40p-1, 0x1.999999999999ap-3,
+                               0x1.6d40a57eb5029p-1, 0x1.d41d41d41d41dp-4, 0x1.b3b79890cede6p-1,
+                               0x1.99999a0000000p-3, 0x1.feb5020000000p-1, 0x1.99999a0000000p-3,
+                               0x1.6d40a60000000p-1, 0x1.d41d420000000p-4, 0x1.b3b7980000000p-1,
+                               0x1.bbbbbbbbbbbbcp-3, 0x1.286154b64259ep-1, 0x1.bbbbbbbbbbbbcp-3,
+                               0x1.2f446c25ac419p-2, 0.0, 0x1.0000000000000p+0,
+                               0x1.bbbbbc0000000p-3, 0x1.2861540000000p-1, 0x1.bbbbbc0000000p-3,
+                               0x1.2f446c0000000p-2, 0.0, 0x1.0000000000000p+0,
+                               0x1.eb851eb851eb8p-5, 0x1.ffff60d3e4f0bp-1, 0x1.eb851eb851eb8p-5,
+                               0x1.ac60f416a4937p-1, 0x1.eb851eb851eb8p-5, 0x1.ac60f416a4937p-1,
+                               0x1.eb851e0000000p-5, 0x1.ffff600000000p-1, 0x1.eb851e0000000p-5,
+                               0x1.ac60f40000000p-1, 0x1.eb851e0000000p-5, 0x1.ac60f40000000p-1,
+                               0x1.0369d0369d037p-4, 0x1.68e557a3f0026p-1, 0x1.eb851eb851eb8p-6,
+                               0x1.96e0788435c69p-1, 0x1.0369d0369d037p-4, 0x1.7c090d09c4313p-2,
+                               0x1.0369d00000000p-4, 0x1.68e5580000000p-1, 0x1.eb851e0000000p-6,
+                               0x1.96e0780000000p-1, 0x1.0369d00000000p-4, 0x1.7c090e0000000p-2,
+                               0x1.0cccccccccccdp-1, 0x1.f3831f3831f38p-1, 0x1.e666666666666p-2,
+                               0x1.12bb512bb512cp-1, 0x1.0cccccccccccdp-1, 0x1.f3831f3831f38p-2,
+                               0x1.0ccccc0000000p-1, 0x1.f383200000000p-1, 0x1.e666660000000p-2,
+                               0x1.12bb520000000p-1, 0x1.0ccccc0000000p-1, 0x1.f383200000000p-2]
+
+--  The one-sample cases, as the script's ONE_SAMPLE: the distribution
+--  function, 0 uniform and 1 normal, the size and the formula's a, b
+--  and c.
+one_kinds: [10]usize = [0, 0, 0, 0, 0, 0, 0, 1, 1, 1]
+one_sizes: [10]usize = [1, 2, 10, 10, 10, 100, 1000, 10, 100, 1000]
+one_a: [10]f64 = [1.0, 0.7, 1.0, 1.0, 0.001, 0.9, 0.95, 0.0, 0.3, 0.0]
+one_b: [10]f64 = [0.0, 0.3, 0.0, 0.0, 0.0, 0.15, 0.08, 0.0, 0.0, 0.0]
+one_c: [10]f64 = [0.3, 0.2, 0.5, 0.8, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]
+
+--  The two-sample cases, as the script's TWO_SAMPLE: the sizes, the
+--  second sample's shift and the grid its values are rounded down to.
+two_first: [6]usize = [1, 5, 30, 50, 300, 1]
+two_second: [6]usize = [1, 7, 20, 50, 200, 40]
+two_shift: [6]f64 = [0.0, 0.1, 0.2, 0.05, 0.03, 0.0]
+two_grid: [6]f64 = [0.0, 0.0, 0.0, 0.0, 64.0, 0.0]
+
+--  The worst relative error each group of checks met, for measuring the
+--  tolerances above.
+mut worst: [8]f64 = zeroed
+
+mut work: [2048]f64 = zeroed
+mut sample_wide: [1000]f64 = zeroed
+mut sample_narrow: [1000]f32 = zeroed
+mut other_wide: [200]f64 = zeroed
+mut other_narrow: [200]f32 = zeroed
+
+--  The storage one width's checks use.
+storage: type (item: type is math.floating) = struct
+    sample: []mut item
+    other: []mut item
+end storage
+
+--  The uniform distribution function on [0, 1] and the standard normal,
+--  at each width.
+uniform_wide: (by: usize, x: f64) -> (p: f64) =
+    p = if x < 0.0 then 0.0 elsif x > 1.0 then 1.0 else x end if
+end uniform_wide
+
+uniform_narrow: (by: usize, x: f32) -> (p: f32) =
+    p = if x < f32(0.0) then f32(0.0) elsif x > f32(1.0) then f32(1.0) else x end if
+end uniform_narrow
+
+normal_wide: (by: usize, x: f64) -> (p: f64) =
+    p = distribution.normal_below(x, 0.0, 1.0)
+end normal_wide
+
+normal_narrow: (by: usize, x: f32) -> (p: f32) =
+    p = distribution.normal_below(x, f32(0.0), f32(1.0))
+end normal_narrow
+
+--  Whether `got` is within `relative` of `want` and `absolute` more,
+--  the relative error kept in `worst[group]`.
+near: (item: type is math.floating, got: item, want: f64, relative: f64, absolute: f64,
+       group: usize) -> (yes: bool) =
+    g := math.to_f64(got)
+    difference := math.abs(g - want)
+    if want <> 0.0 then
+        worst[group] = math.max(worst[group], difference / math.abs(want))
+    end if
+    yes = difference <= relative * math.abs(want) + absolute
+end near
+
+--  The tolerances of a width: relative and absolute for a p, absolute
+--  for a statistic.
+tolerance: type = struct
+    relative: f64
+    absolute: f64
+    statistic: f64
+end tolerance
+
+--  The distributions at every point: the first check that failed, from
+--  1, or 0.
+distributions: (item: type is math.floating, two: []f64, one: []f64, t: tolerance,
+                group: usize) -> (failed: u8) =
+    failed = 0
+    for k in 0..<lenof counts do
+        n := counts[k]
+        d := math.from_f64(item: item, x: statistics[k])
+        length := statistics.kolmogorov_scratch(n)
+        p := statistics.kolmogorov_above(d, n, work[0..<length])
+        q := statistics.smirnov_above(d, n)
+        if not near(p, two[k], t.relative, t.absolute, group) then
+            failed = 1
+            return
+        end if
+        if not near(q, one[k], t.relative, t.absolute, group) then
+            failed = 2
+            return
+        end if
+    end for
+end distributions
+
+--  Fill `s.sample` with one-sample case `c`'s values.
+make_sample: (item: type is math.floating, s: storage(item), c: usize) -> none =
+    n := one_sizes[c]
+    for i in 0..<n do
+        u := (f64(i) + one_c[c]) / f64(n)
+        x := if one_kinds[c] == 0 then one_a[c] * u + one_b[c] * (u * u)
+             else 5.0 * u - 2.5 + one_a[c] * (u * u) end if
+        s.sample[i] = math.from_f64(item: item, x: x)
+    end for
+end make_sample
+
+--  Fill `s.sample` and `s.other` with two-sample case `c`'s values.
+make_pair: (item: type is math.floating, s: storage(item), c: usize) -> none =
+    m := two_first[c]
+    n := two_second[c]
+    grid := two_grid[c]
+    for i in 0..<m do
+        u := (f64(i) + 0.5) / f64(m)
+        mut x := u + u * u / 4.0
+        if grid > 0.0 then
+            x = math.floor(x * grid) / grid
+        end if
+        s.sample[i] = math.from_f64(item: item, x: x)
+    end for
+    for j in 0..<n do
+        v := (f64(j) + 1.0 / 3.0) / f64(n)
+        mut y := v + two_shift[c] + v * v / 8.0
+        if grid > 0.0 then
+            y = math.floor(y * grid) / grid
+        end if
+        s.other[j] = math.from_f64(item: item, x: y)
+    end for
+end make_pair
+
+--  The side of check `k`: two-sided, greater, less.
+side_of: (k: usize) -> (side: statistics.alternative) =
+    side = if k == 0 then statistics.two_sided elsif k == 1 then statistics.greater
+           else statistics.less end if
+end side_of
+
+--  Whether a test's statistic and p are the answers' pair at `at`.
+matches: (item: type is math.floating, r: statistics.test(item), answers: []f64, at: usize,
+          t: tolerance, group: usize) -> (yes: bool) =
+    yes = near(r.statistic, answers[at], 0.0, t.statistic, group)
+          and near(r.p, answers[at + 1], t.relative, t.absolute, group + 1)
+          and math.is_nan(r.degrees)
+end matches
+
+--  The one-sample tests at one width, `width` 0 for f64 and 1 for f32,
+--  with `uniform` and `normal` that width's distribution functions.
+one_samples: (item: type is math.floating, s: storage(item), width: usize, t: tolerance,
+              group: usize, uniform: (by: usize, x: item) -> (p: item),
+              normal: (by: usize, x: item) -> (p: item)) -> (failed: u8) =
+    failed = 0
+    for c in 0..<lenof one_sizes do
+        make_sample(s, c)
+        n := one_sizes[c]
+        length := statistics.kolmogorov_scratch(n)
+        for k in usize(0)..<3 do
+            r := if one_kinds[c] == 0 then
+                     statistics.kolmogorov_smirnov(s.sample[0..<n], uniform, usize(0), side_of(k),
+                                                   work[0..<length])
+                 else
+                     statistics.kolmogorov_smirnov(s.sample[0..<n], normal, usize(0), side_of(k),
+                                                   work[0..<length])
+                 end if
+            if not matches(r, one_sample_answers, c * 12 + width * 6 + k * 2, t, group) then
+                failed = u8(c + 1)
+                return
+            end if
+        end for
+    end for
+end one_samples
+
+--  The two-sample tests at one width.
+two_samples: (item: type is math.floating, s: storage(item), width: usize, t: tolerance,
+              group: usize) -> (failed: u8) =
+    failed = 0
+    for c in 0..<lenof two_first do
+        make_pair(s, c)
+        m := two_first[c]
+        n := two_second[c]
+        length := statistics.kolmogorov_smirnov_two_scratch(m, n)
+        for k in usize(0)..<3 do
+            r := statistics.kolmogorov_smirnov_two(s.sample[0..<m], s.other[0..<n], side_of(k),
+                                                   work[0..<length])
+            if not matches(r, two_sample_answers, c * 12 + width * 6 + k * 2, t, group) then
+                failed = u8(c + 1)
+                return
+            end if
+        end for
+    end for
+end two_samples
+
+--  The edges at one width: the first check that failed, from 1, or 0.
+edges: (item: type is math.floating, s: storage(item),
+        uniform: (by: usize, x: item) -> (p: item)) -> (failed: u8) =
+    failed = 0
+    zero := item(0)
+    one := item(1)
+    nan := math.nan(item: item)
+    small := work[0..<statistics.kolmogorov_scratch(10)]
+    empty := statistics.kolmogorov_smirnov(s.sample[0..<0], uniform, usize(0),
+                                           statistics.two_sided, work[0..<1])
+    if not (math.is_nan(empty.statistic) and math.is_nan(empty.p)) then
+        failed = 1
+        return
+    end if
+    s.sample[0] = zero
+    s.sample[1] = nan
+    unknown := statistics.kolmogorov_smirnov(s.sample[0..<2], uniform, usize(0),
+                                             statistics.two_sided, small)
+    if not math.is_nan(unknown.p) then
+        failed = 2
+        return
+    end if
+    if not (statistics.kolmogorov_above(zero, 10, small) == one
+            and statistics.kolmogorov_above(one, 10, small) == zero
+            and math.is_nan(statistics.kolmogorov_above(nan, 10, small))
+            and math.is_nan(statistics.kolmogorov_above(item(0.5), 0, small))
+            and statistics.smirnov_above(zero, 10) == one
+            and statistics.smirnov_above(one, 10) == zero
+            and math.is_nan(statistics.smirnov_above(nan, 10))
+            and math.is_nan(statistics.smirnov_above(item(0.5), 0))) then
+        failed = 3
+        return
+    end if
+    for i in usize(0)..<5 do
+        s.sample[i] = math.from_f64(item: item, x: f64(i))
+        s.other[i] = s.sample[i]
+    end for
+    same := statistics.kolmogorov_smirnov_two(s.sample[0..<5], s.other[0..<5],
+                                              statistics.two_sided, work[0..<6])
+    if not (same.statistic == zero and same.p == one) then
+        failed = 4
+        return
+    end if
+    none_two := statistics.kolmogorov_smirnov_two(s.sample[0..<5], s.other[0..<0],
+                                                  statistics.two_sided, work[0..<1])
+    if not math.is_nan(none_two.p) then
+        failed = 5
+        return
+    end if
+    s.other[2] = nan
+    nan_two := statistics.kolmogorov_smirnov_two(s.sample[0..<5], s.other[0..<3],
+                                                 statistics.greater, work[0..<6])
+    if not math.is_nan(nan_two.statistic) then
+        failed = 6
+        return
+    end if
+end edges
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    wide: storage(f64) = (sample: sample_wide[0..<1000], other: other_wide[0..<200])
+    narrow: storage(f32) = (sample: sample_narrow[0..<1000], other: other_narrow[0..<200])
+    at_wide: tolerance = (relative: 0x1.0p-40, absolute: 0x1.0p-46, statistic: 0x1.0p-50)
+    at_narrow: tolerance = (relative: 0x1.0p-22, absolute: 0.0, statistic: 0x1.0p-24)
+    failed = distributions(item: f64, two: two_wide, one: one_wide, t: at_wide, group: 0)
+    return when failed <> 0
+    failed = distributions(item: f32, two: two_narrow, one: one_narrow, t: at_narrow, group: 1)
+    if failed <> 0 then
+        failed += 10
+        return
+    end if
+    failed = one_samples(wide, 0, at_wide, 2, uniform_wide, normal_wide)
+    if failed <> 0 then
+        failed += 20
+        return
+    end if
+    failed = one_samples(narrow, 1, at_narrow, 4, uniform_narrow, normal_narrow)
+    if failed <> 0 then
+        failed += 40
+        return
+    end if
+    failed = two_samples(wide, 0, at_wide, 2)
+    if failed <> 0 then
+        failed += 60
+        return
+    end if
+    failed = two_samples(narrow, 1, at_narrow, 4)
+    if failed <> 0 then
+        failed += 80
+        return
+    end if
+    failed = edges(wide, uniform_wide)
+    if failed <> 0 then
+        failed += 100
+        return
+    end if
+    failed = edges(narrow, uniform_narrow)
+    if failed <> 0 then
+        failed += 110
+        return
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

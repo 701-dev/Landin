@@ -489,12 +489,15 @@ end smirnov_kolmogorov_above_f64
 --- How many elements of scratch `statistics.kolmogorov_above` and
 --- `statistics.kolmogorov_smirnov` need for a sample of `count`: enough
 --- for Durbin's matrix and Pomeranz's recursion at the largest
---- statistic they are used for, 1,006 at most up to 140, 1,951 at
---- 1,000, 9,346 at 10,000 and 28,680 at 100,000, and none above.
+--- statistic they are used for: 1,128 at most up to 140, 1,540 at
+--- 1,000, 6,216 at 10,000 and 28,680 at 100,000, and none above 100,000
+--- or for an empty sample.
 public kolmogorov_scratch: (count: usize) -> (length: usize) =
     n := f64(count)
     length = 0
-    if count <= smirnov_small then
+    if count == 0 then
+        length = 0
+    elsif count <= smirnov_small then
         durbin := usize(math.floor(math.sqrt(0.754693 * n))) + 2
         pomeranz := usize(math.floor(2.0 * math.sqrt(n))) + 1
         length = usize(smirnov_larger(i64(smirnov_durbin_length(2 * durbin - 1)),
@@ -516,9 +519,17 @@ end kolmogorov_scratch
 --- twice Birnbaum and Tingey's one-sided tail where the two sides
 --- cannot both pass `statistic` or nearly never do, and Pelz and Good's
 --- series (1976) for large `count`, with SciPy's limits between them,
---- so that it is SciPy's `kstwo.sf`.  Computed at f64 for both widths.
---- Within 2^-40 relative of SciPy 1.17.1 at the 150 points of the
---- `statistics-kolmogorov-smirnov` fixture, `count` from 1 to 100,000.
+--- so that it is SciPy's `kstwo.sf`.  Computed at f64 for both widths:
+--- within 2^-40 relative of SciPy 1.17.1, and 2^-46 absolute more where
+--- p near 1 is 1 less the distribution function, at the 37 points of
+--- the fixtures, `count` from 1 to 200,000.  Its error against the exact
+--- distribution, Pomeranz's recursion to 50 digits by mpmath where nd <=
+--- 30, is its method's: a few ulp from the closed forms and Durbin's
+--- matrix, from Pomeranz's recursion an absolute error of a few ulp of
+--- 1, as 1 - P cancels, 2.4 x 10^-12 relative at n = 100 and d = 0.2,
+--- where p = 5.6 x 10^-4, 3.7 x 10^-7 where twice the one-sided
+--- tail stands in at n = 141 and n d^2 = 2.4, and 5.0 x 10^-6 from Pelz
+--- and Good's series at n = 141, 9.9 x 10^-8 at 1000.
 --- `scratch` is `statistics.kolmogorov_scratch(count)` long, or the
 --- program stops.
 public kolmogorov_above: (item: type is math.floating, statistic: item, count: usize,
@@ -534,8 +545,9 @@ end kolmogorov_above
 --- `statistic` or no sample.  Birnbaum and Tingey's exact sum, Ann.
 --- Math. Statist. 22(4), 1951, a term for each j up to n(1 - d), its
 --- logarithm carried in two parts.  Computed at f64 for both widths:
---- within 2^-44 relative of the sum to 50 digits by mpmath where it was
---- measured, `count` to 100,000 and the result to 10^-176.
+--- within 7 x 10^-14 relative of SciPy 1.17.1's, which is within 2.2 x
+--- 10^-16 of the sum to 50 digits by mpmath, at 182 points with `count`
+--- to 5,000 and the fixtures' to 200,000, results down to 10^-176.
 public smirnov_above: (item: type is math.floating, statistic: item, count: usize)
                       -> (p: item) =
     p = item.from_f64(smirnov_above_f64(count, item.to_f64(statistic)))
