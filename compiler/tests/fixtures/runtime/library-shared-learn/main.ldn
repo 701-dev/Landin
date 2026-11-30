@@ -1,0 +1,48 @@
+import core/dense
+import core/learn
+
+--  core/learn at f32: eight points in two groups, scaled to zero mean and
+--  unit deviation, clustered by k-means from two of them, and a new point
+--  given the class of its three nearest neighbours.  The program exits 42
+--  when every check holds, and otherwise with the number of the first
+--  that did not, from 1.
+mut points: [16]f32 = [
+    1.0, 2.0, 1.5, 1.8, 1.2, 2.4, 0.8, 2.2, 6.0, 7.0, 6.5, 7.4, 5.8, 6.6, 6.2, 7.2
+]
+classes: [8]usize = [0, 0, 0, 0, 1, 1, 1, 1]
+mut centres: [4]f32 = zeroed
+mut scales: [2]f32 = zeroed
+mut middle: [4]f32 = zeroed
+mut labels: [8]usize = zeroed
+mut work: [14]f32 = zeroed
+
+--  The first check that failed, from 1, or 0.
+exercise: () -> (failed: u8) =
+    data := dense.rows_over(points[0..<16], 8, 2)
+    learn.standard_scaling(data, centres[0..<2], scales[0..<2])
+    learn.apply_scaling(data, centres[0..<2], scales[0..<2])
+    --  Start from the first and the last point.
+    middle[0] = points[0]
+    middle[1] = points[1]
+    middle[2] = points[14]
+    middle[3] = points[15]
+    found := learn.kmeans(data, dense.rows_over(middle[0..<4], 2, 2), labels[0..<8], 10,
+                          work[0..<14])
+    mut point: [2]f32 = [1.4, 2.1]
+    learn.apply_scaling(dense.rows_over(point[0..<2], 1, 2), centres[0..<2], scales[0..<2])
+    mut nearest: [3]usize = zeroed
+    mut distances: [3]f32 = zeroed
+    learn.nearest_brute(data, point[0..<2], nearest[0..<3], distances[0..<3])
+    mut counts: [2]usize = zeroed
+    class := learn.nearest_class(classes[0..<8], nearest[0..<3], counts[0..<2])
+    failed = if centres[0] <> f32(3.625) or centres[1] <> f32(4.575) then 1
+             elsif not found.converged or found.iterations > 3 then 2
+             elsif labels[0] <> 0 or labels[3] <> 0 or labels[4] <> 1 or labels[7] <> 1 then 3
+             elsif nearest[0] <> 1 or class <> 0 or counts[0] <> 3 then 4
+             else 0 end if
+end exercise
+
+public main: () -> (code: i32) =
+    failed := exercise()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
