@@ -1,0 +1,114 @@
+--  Transforms in two dimensions: of each row, then of each column, of
+--  data held row by row, `data[r·columns + c]`.
+import core/complex
+import core/math
+
+--- The complex numbers of work space a two-dimensional complex transform
+--- of `rows` by `columns` needs: enough for a row's transform, and for a
+--- column with its transform.
+public plane_work_length: (rows: usize, columns: usize) -> (count: usize) =
+    count = most(work_length(columns), rows + work_length(rows))
+end plane_work_length
+
+--- The complex numbers of work space a two-dimensional real transform of
+--- `rows` by `columns` needs: enough for a row's real transform, and for
+--- a column with its transform.
+public real_plane_work_length: (rows: usize, columns: usize) -> (count: usize) =
+    count = most(real_work_length(columns), rows + work_length(rows))
+end real_plane_work_length
+
+--  Each column of the `rows` by `width` array `data` transformed, forward
+--  or inverse, through `work`.
+columns_through: (item: type is math.floating, by: plan(item), data: []mut complex.number(item),
+                  rows: usize, width: usize, inverse_too: bool,
+                  work: []mut complex.number(item)) -> none =
+    column := work[0..<rows]
+    rest := work[rows..<lenof work]
+    for c in 0..<width do
+        for r in 0..<rows do
+            column[r] = data[r * width + c]
+        end for
+        if inverse_too then
+            inverse(by, column, rest)
+        else
+            forward(by, column, rest)
+        end if
+        for r in 0..<rows do
+            data[r * width + c] = column[r]
+        end for
+    end for
+end columns_through
+
+--- The two-dimensional transform of `data`, `rows` by `columns` held row
+--- by row, in place: `X[k, l] = Σ x[r, c]·e^(-2πi·(rk/rows + cl/columns))`.
+--- `across` is a plan of length `columns`, `down` one of length `rows`,
+--- and `work` holds at least `plane_work_length(rows, columns)`.
+public forward_plane: (item: type is math.floating, across: plan(item), down: plan(item),
+                       data: []mut complex.number(item), work: []mut complex.number(item),
+                       caller where: site) -> none =
+    rows := down.length
+    columns := across.length
+    require(lenof data == rows * columns
+            and lenof work >= plane_work_length(rows, columns), where: where)
+    for r in 0..<rows do
+        forward(across, data[r * columns..<(r + 1) * columns], work)
+    end for
+    columns_through(down, data, rows, columns, false, work)
+end forward_plane
+
+--- The inverse of `forward_plane`, in place, divided by `rows·columns`.
+public inverse_plane: (item: type is math.floating, across: plan(item), down: plan(item),
+                       data: []mut complex.number(item), work: []mut complex.number(item),
+                       caller where: site) -> none =
+    rows := down.length
+    columns := across.length
+    require(lenof data == rows * columns
+            and lenof work >= plane_work_length(rows, columns), where: where)
+    for r in 0..<rows do
+        inverse(across, data[r * columns..<(r + 1) * columns], work)
+    end for
+    columns_through(down, data, rows, columns, true, work)
+end inverse_plane
+
+--- The two-dimensional transform of the real `input`, `rows` by `columns`
+--- held row by row, into `output`, `rows` by `columns/2 + 1`: each row's
+--- real transform, then each column's complex one, the half of the
+--- spectrum the other half is the conjugate of, `X[rows - k, columns - l]`
+--- that of `X[k, l]`.  `across` is a real plan of length `columns`, `down`
+--- a complex one of length `rows`, and `work` holds at least
+--- `real_plane_work_length(rows, columns)`.
+public forward_real_plane: (item: type is math.floating, across: real_plan(item),
+                            down: plan(item), input: []item,
+                            output: []mut complex.number(item),
+                            work: []mut complex.number(item), caller where: site) -> none =
+    rows := down.length
+    columns := across.length
+    width := columns / 2 + 1
+    require(lenof input == rows * columns and lenof output == rows * width
+            and lenof work >= real_plane_work_length(rows, columns), where: where)
+    for r in 0..<rows do
+        forward_real(across, input[r * columns..<(r + 1) * columns],
+                     output[r * width..<(r + 1) * width], work)
+    end for
+    columns_through(down, output, rows, width, false, work)
+end forward_real_plane
+
+--- The inverse of `forward_real_plane`: from `input`, `rows` by
+--- `columns/2 + 1`, which it overwrites with its columns' inverse
+--- transforms, the real `output`, `rows` by `columns`, divided by
+--- `rows·columns`.
+public inverse_real_plane: (item: type is math.floating, across: real_plan(item),
+                            down: plan(item), input: []mut complex.number(item),
+                            output: []mut item, work: []mut complex.number(item),
+                            caller where: site) -> none =
+    rows := down.length
+    columns := across.length
+    width := columns / 2 + 1
+    require(lenof output == rows * columns and lenof input == rows * width
+            and lenof work >= real_plane_work_length(rows, columns), where: where)
+    columns_through(down, input, rows, width, true, work)
+    for r in 0..<rows do
+        inverse_real(across, input[r * width..<(r + 1) * width],
+                     output[r * columns..<(r + 1) * columns], work)
+    end for
+end inverse_real_plane

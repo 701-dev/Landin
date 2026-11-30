@@ -227,6 +227,14 @@ public prepare: (item: type is math.floating, length: usize,
     end for
 end prepare
 
+least: (a: usize, b: usize) -> (c: usize) =
+    c = if a < b then a else b end if
+end least
+
+most: (a: usize, b: usize) -> (c: usize) =
+    c = if a > b then a else b end if
+end most
+
 conjugate_of: (item: type is math.floating, z: complex.number(item))
               -> (result: complex.number(item)) =
     result = (real: z.real, imaginary: -z.imaginary)

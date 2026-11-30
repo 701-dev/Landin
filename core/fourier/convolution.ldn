@@ -1,0 +1,122 @@
+--  Convolution and correlation of real sequences, directly and by
+--  transform.  Both give every overlap, n + m - 1 values for sequences of
+--  n and m.  The direct sums cost n·m products and are each rounded as a
+--  running sum is; by transform they cost three real transforms of a
+--  length at least n + m - 1, and each value's error is a few units of
+--  the format times log of that length, relative to Σ |x|·|y| over the
+--  same terms.
+import core/complex
+import core/math
+
+--- The convolution of `x` and `y` into `into`, of length `lenof x +
+--- lenof y - 1`: `into[k] = Σ x[j]·y[k - j]` over the j where both are
+--- defined, summed directly in order of j.
+public convolve_direct: (item: type is math.floating, x: []item, y: []item, into: []mut item,
+                         caller where: site) -> none =
+    n := lenof x
+    m := lenof y
+    require(n > 0 and m > 0 and lenof into == n + m - 1, where: where)
+    for k in 0..<n + m - 1 do
+        first := if k >= m - 1 then k - (m - 1) else 0 end if
+        last := least(k, n - 1)
+        mut sum: item = item(0)
+        for j in first..last do
+            sum = sum + x[j] * y[k - j]
+        end for
+        into[k] = sum
+    end for
+end convolve_direct
+
+--- The correlation of `x` with `y` into `into`, of length `lenof x +
+--- lenof y - 1`, at every lag from -(m - 1) to n - 1: `into[k] = Σ x[j +
+--- k - (m - 1)]·y[j]` over the j where both are defined, summed directly
+--- in order of j.  It is NumPy's `correlate(x, y, "full")` for real data,
+--- and the convolution of `x` with `y` reversed.
+public correlate_direct: (item: type is math.floating, x: []item, y: []item, into: []mut item,
+                          caller where: site) -> none =
+    n := lenof x
+    m := lenof y
+    require(n > 0 and m > 0 and lenof into == n + m - 1, where: where)
+    for k in 0..<n + m - 1 do
+        --  x's index is j + k - (m - 1), within [0, n).
+        first := if k >= m - 1 then usize(0) else m - 1 - k end if
+        last := least(m - 1, n - 1 + m - 1 - k)
+        mut sum: item = item(0)
+        for j in first..last do
+            sum = sum + x[j + k - (m - 1)] * y[j]
+        end for
+        into[k] = sum
+    end for
+end correlate_direct
+
+--- The complex numbers of work space `convolve` and `correlate` need with
+--- a real plan of `length`: two half spectra and the real transform's
+--- own work.
+public convolve_work_length: (length: usize) -> (count: usize) =
+    count = 2 * (length / 2 + 1) + real_work_length(length)
+end convolve_work_length
+
+--  The half spectra of x and y, each zero-padded to the plan's length,
+--  into the first two parts of `work`.
+spectra: (item: type is math.floating, p: real_plan(item), x: []item, y: []item,
+          padded: []mut item, work: []mut complex.number(item)) -> none =
+    length := p.length
+    width := length / 2 + 1
+    zero: item = item(0)
+    rest := work[2 * width..<lenof work]
+    for j in 0..<length do
+        padded[j] = if j < lenof x then x[j] else zero end if
+    end for
+    forward_real(p, padded[0..<length], work[0..<width], rest)
+    for j in 0..<length do
+        padded[j] = if j < lenof y then y[j] else zero end if
+    end for
+    forward_real(p, padded[0..<length], work[width..<2 * width], rest)
+end spectra
+
+--- `convolve_direct`'s result by transform, through a real plan of a
+--- length at least `lenof x + lenof y - 1`, `padded`, as many reals as
+--- that length, and `work`, at least `convolve_work_length` of it.
+public convolve: (item: type is math.floating, p: real_plan(item), x: []item, y: []item,
+                  into: []mut item, padded: []mut item, work: []mut complex.number(item),
+                  caller where: site) -> none =
+    n := lenof x
+    m := lenof y
+    length := p.length
+    require(n > 0 and m > 0 and lenof into == n + m - 1 and length >= n + m - 1
+            and lenof padded >= length and lenof work >= convolve_work_length(length),
+            where: where)
+    width := length / 2 + 1
+    spectra(p, x, y, padded, work)
+    for k in 0..<width do
+        work[k] = times(work[k], work[width + k])
+    end for
+    inverse_real(p, work[0..<width], padded[0..<length], work[2 * width..<lenof work])
+    for k in 0..<n + m - 1 do
+        into[k] = padded[k]
+    end for
+end convolve
+
+--- `correlate_direct`'s result by transform, through a real plan of a
+--- length at least `lenof x + lenof y - 1`, `padded`, as many reals as
+--- that length, and `work`, at least `convolve_work_length` of it: the
+--- inverse of X·conj(Y), whose negative lags wrap to the end.
+public correlate: (item: type is math.floating, p: real_plan(item), x: []item, y: []item,
+                   into: []mut item, padded: []mut item, work: []mut complex.number(item),
+                   caller where: site) -> none =
+    n := lenof x
+    m := lenof y
+    length := p.length
+    require(n > 0 and m > 0 and lenof into == n + m - 1 and length >= n + m - 1
+            and lenof padded >= length and lenof work >= convolve_work_length(length),
+            where: where)
+    width := length / 2 + 1
+    spectra(p, x, y, padded, work)
+    for k in 0..<width do
+        work[k] = times(work[k], conjugate_of(work[width + k]))
+    end for
+    inverse_real(p, work[0..<width], padded[0..<length], work[2 * width..<lenof work])
+    for k in 0..<n + m - 1 do
+        into[k] = if k >= m - 1 then padded[k - (m - 1)] else padded[length + k - (m - 1)] end if
+    end for
+end correlate
