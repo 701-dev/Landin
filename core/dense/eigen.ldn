@@ -1,0 +1,242 @@
+--  The eigenvalues and eigenvectors of a general real matrix, LAPACK's
+--  geev: balanced by `dense.balance`, reduced to Hessenberg form by
+--  `dense.reduce_hessenberg`, the real Schur form found by `dense.schur`
+--  or its eigenvalues alone by `dense.hessenberg_eigenvalues`, and the
+--  eigenvectors by `dense.eigenvectors_from_schur`, taken back through
+--  the balance and each scaled to unit 2-norm with its largest element
+--  real.  Golub and Van Loan, "Matrix Computations", 4th ed. (2013),
+--  ch. 7, sets out the whole.
+import core/complex
+import core/math
+
+--- How many elements of scratch `dense.eigenvalues` is fastest with for a
+--- matrix of order `order`; it needs at least `2·order - 1`.
+public eigenvalues_scratch: (order: usize) -> (length: usize) =
+    length = 0
+    if order > 0 then
+        length = 2 * order - 1
+                 + greatest_of(hessenberg_scratch(order), schur_scratch(order))
+    end if
+end eigenvalues_scratch
+
+--- How many elements of scratch `dense.eigen` and `dense.eigen_both` are
+--- fastest with for a matrix of order `order`; they need at least
+--- `4·order`.
+public eigen_scratch: (order: usize) -> (length: usize) =
+    length = 0
+    if order > 0 then
+        reduction := order - 1
+                     + greatest_of(hessenberg_scratch(order),
+                                   greatest_of(form_q_scratch(order, order),
+                                               schur_scratch(order)))
+        length = order + greatest_of(reduction, schur_eigenvectors_scratch(order))
+    end if
+end eigen_scratch
+
+--  What the drivers share before the vectors: the matrix scaled into
+--  range, balanced and reduced to Hessenberg form, with the scale factor,
+--  the bounds and the record of the balance.
+prepared: type (item: type is math.floating) = struct
+    factor: item
+    low: usize
+    high: usize
+end prepared
+
+prepare: (item: type is math.floating, a: matrix(item), record: vector(item),
+          taus: vector(item), rest: []mut item) -> (p: prepared(item)) =
+    factor := range_scale(matrix_norm_max(a))
+    if factor <> item(1) then
+        scale_matrix(a, factor)
+    end if
+    b := balance_recorded(a, record, true)
+    reduce_hessenberg(a, b.low, b.high, taus, rest)
+    p = (factor: factor, low: b.low, high: b.high)
+end prepare
+
+--  Divide the eigenvalues by the factor the matrix was scaled by.
+unscale_values: (item: type is math.floating, values: []mut complex.number(item),
+                 factor: item) -> none =
+    if factor <> item(1) then
+        for k in 0..<lenof values do
+            values[k] = (real: values[k].real / factor,
+                         imaginary: values[k].imaginary / factor)
+        end for
+    end if
+end unscale_values
+
+--- The eigenvalues of the square matrix `into`, LAPACK's geev with JOBVL
+--- and JOBVR 'N', into `values` in the order of the real Schur form's
+--- diagonal: a complex conjugate pair together, its positive imaginary
+--- part first.  `into` is destroyed.  `scratch` holds the balance's
+--- record and the reduction's factors, at least `2·order - 1` elements,
+--- and its work space, `dense.eigenvalues_scratch` long for the fastest;
+--- given the same length, the eigenvalues are those `dense.eigen` and
+--- `dense.eigen_both` give, to the last bit.  Fails with
+--- `dense.not_converged` when the QR iteration does not converge, as
+--- `dense.hessenberg_eigenvalues` describes; then `values` holds the
+--- eigenvalues found and NaN for the rest.  Stops the program when
+--- `into` is not square, `values` not its order long, or `scratch` too
+--- short.
+public eigenvalues: (item: type is math.floating, into: matrix(item),
+                     values: []mut complex.number(item), scratch: []mut item,
+                     caller where: site) -> none ! not_converged =
+    n := into.rows
+    require(into.columns == n and lenof values == n, where: where)
+    if n == 0 then
+        return
+    end if
+    require(lenof scratch >= 2 * n - 1, where: where)
+    record := vector_over(scratch[0..<n])
+    taus := vector_over(scratch[n..<2 * n - 1])
+    rest := scratch[2 * n - 1..<lenof scratch]
+    p := prepare(into, record, taus, rest)
+    hessenberg_eigenvalues(into, p.low, p.high, values, rest) else (problem)
+        unscale_values(values, p.factor)
+        fail problem
+    end
+    unscale_values(values, p.factor)
+end eigenvalues
+
+--  Scale each eigenvector in `v` to unit 2-norm, and a complex one's
+--  pair of columns so that its element of greatest magnitude is real,
+--  as geev does.
+normalize_vectors: (item: type is math.floating, v: matrix(item),
+                    values: []complex.number(item)) -> none =
+    n := v.columns
+    zero: item = item(0)
+    mut k: usize = 0
+    while k < n do
+        if values[k].imaginary == zero or k + 1 == n then
+            x := column(v, k)
+            size := norm_two(x)
+            if size > zero then
+                scale(x, item(1) / size)
+            end if
+            inc k
+        else
+            re := column(v, k)
+            im := column(v, k + 1)
+            size := math.hypot(norm_two(re), norm_two(im))
+            if size > zero then
+                f := item(1) / size
+                scale(re, f)
+                scale(im, f)
+            end if
+            mut largest := zero
+            mut at_largest: usize = 0
+            for r in 0..<v.rows do
+                here := get(re, r) * get(re, r) + get(im, r) * get(im, r)
+                if here > largest then
+                    largest = here
+                    at_largest = r
+                end if
+            end for
+            g := rotation(get(re, at_largest), get(im, at_largest))
+            rotate(re, im, g.c, g.s)
+            set(im, at_largest, zero)
+            k += 2
+        end if
+    end while
+end normalize_vectors
+
+--  The Schur form of the prepared `a` and its Schur vectors in `z`, and
+--  the eigenvalues; when the iteration does not converge, those found
+--  and NaN for the rest.
+schur_with_vectors: (item: type is math.floating, a: matrix(item), z: matrix(item),
+                     p: prepared(item), values: []mut complex.number(item),
+                     taus: vector(item), rest: []mut item) -> none ! not_converged =
+    copy_matrix(z, a)
+    form_hessenberg_q(z, p.low, p.high, taus, rest)
+    clear_below(a)
+    unfound := iterate(a, p.low, p.high, true, z, true)
+    read_eigenvalues(values, a, 0, a.rows)
+    if unfound <> 0 then
+        nan := math.nan(item: item)
+        for k in p.low..<p.low + unfound do
+            values[k] = (real: nan, imaginary: nan)
+        end for
+        unscale_values(values, p.factor)
+        fail not_converged
+    end if
+end schur_with_vectors
+
+--- The eigenvalues of the square matrix `into`, as `dense.eigenvalues`
+--- gives them, and their eigenvectors on one side into `vectors`,
+--- LAPACK's geev with one of JOBVL and JOBVR 'V': the right ones,
+--- `A·x = λ·x`, when `which` is `right`, and the left ones, `yᴴ·A =
+--- λ·yᴴ`, when it is `left`.  Column `k` holds the eigenvector of the
+--- eigenvalue at `values[k]`: a real one's is real, and a complex pair's,
+--- for the eigenvalue with positive imaginary part, has its real part in
+--- the pair's first column and its imaginary part in the second, the
+--- other eigenvalue's being its conjugate.  Each has unit 2-norm, and a
+--- complex one's element of greatest magnitude is real.  `into` is
+--- destroyed.  `scratch` holds the balance's record and the reduction's
+--- factors, at least `4·order` elements, `dense.eigen_scratch` long for
+--- the fastest; given the same length, the eigenvalues are those
+--- `dense.eigenvalues` gives and the vectors those `dense.eigen_both`
+--- gives, to the last bit.  Fails with `dense.not_converged` when the QR
+--- iteration does not converge, with `values` as `dense.eigenvalues`
+--- leaves them and no vectors computed.  Stops the program when `into`
+--- is not square, `values` not its order long, `vectors` not of its
+--- order, or `scratch` too short.
+public eigen: (item: type is math.floating, into: matrix(item),
+               values: []mut complex.number(item), vectors: matrix(item),
+               which: side, scratch: []mut item, caller where: site)
+              -> none ! not_converged =
+    n := into.rows
+    require(into.columns == n and lenof values == n and vectors.rows == n
+            and vectors.columns == n, where: where)
+    if n == 0 then
+        return
+    end if
+    require(lenof scratch >= 4 * n, where: where)
+    record := vector_over(scratch[0..<n])
+    taus := vector_over(scratch[n..<2 * n - 1])
+    rest := scratch[2 * n - 1..<lenof scratch]
+    p := prepare(into, record, taus, rest)
+    schur_with_vectors(into, vectors, p, values, taus, rest) else (problem)
+        fail problem
+    end
+    compute_vectors(vectors, which, into, true, scratch[n..<lenof scratch])
+    undo_recorded(vectors, which, p.low, p.high, record)
+    normalize_vectors(vectors, values)
+    unscale_values(values, p.factor)
+end eigen
+
+--- The eigenvalues of the square matrix `into` and both its right and
+--- its left eigenvectors, LAPACK's geev with JOBVL and JOBVR 'V', the
+--- right ones into `right_vectors` and the left into `left_vectors`, each as
+--- `dense.eigen` gives them.  `scratch` is as `dense.eigen` takes it.
+--- Fails as `dense.eigen` does.  Stops the program when `into` is not
+--- square, `values` not its order long, `right_vectors` or
+--- `left_vectors` not of its order, or `scratch` too short.
+public eigen_both: (item: type is math.floating, into: matrix(item),
+                    values: []mut complex.number(item), right_vectors: matrix(item),
+                    left_vectors: matrix(item), scratch: []mut item,
+                    caller where: site)
+                   -> none ! not_converged =
+    n := into.rows
+    require(into.columns == n and lenof values == n and right_vectors.rows == n
+            and right_vectors.columns == n and left_vectors.rows == n
+            and left_vectors.columns == n, where: where)
+    if n == 0 then
+        return
+    end if
+    require(lenof scratch >= 4 * n, where: where)
+    record := vector_over(scratch[0..<n])
+    taus := vector_over(scratch[n..<2 * n - 1])
+    rest := scratch[2 * n - 1..<lenof scratch]
+    p := prepare(into, record, taus, rest)
+    schur_with_vectors(into, left_vectors, p, values, taus, rest) else (problem)
+        fail problem
+    end
+    copy_matrix(right_vectors, left_vectors)
+    work := scratch[n..<lenof scratch]
+    compute_vectors(right_vectors, right, into, true, work)
+    compute_vectors(left_vectors, left, into, true, work)
+    undo_recorded(right_vectors, right, p.low, p.high, record)
+    undo_recorded(left_vectors, left, p.low, p.high, record)
+    normalize_vectors(right_vectors, values)
+    normalize_vectors(left_vectors, values)
+    unscale_values(values, p.factor)
+end eigen_both

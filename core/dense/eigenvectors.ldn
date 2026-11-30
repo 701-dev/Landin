@@ -1,0 +1,632 @@
+--  The eigenvectors of a real quasi-triangular matrix `T`, the real
+--  Schur form `dense.schur` finds, and through its Schur vectors those
+--  of the matrix it came from.
+--
+--  An eigenvector of `T` is found by substitution: for the eigenvalue
+--  `λ` at diagonal position `k`, the system `(T - λ)·x = 0` is upper
+--  quasi-triangular with a zero at `k`, so `x` takes 1 there, the column
+--  above it as its right side, and is solved upwards a diagonal block at
+--  a time, a 1 by 1 block a division and a 2 by 2 block a small system
+--  solved by Gaussian elimination with complete pivoting; a left
+--  eigenvector is the same downwards with `Tᵀ`.  A complex pair's
+--  eigenvectors are a complex `x`, its real and imaginary parts two real
+--  vectors.  Each block's solution is perturbed when its block is nearly
+--  singular, `λ` being an eigenvalue of `T` close to another, and the
+--  whole vector scaled down before an element or a step of the
+--  substitution would overflow, as Anderson's "Robust triangular solves
+--  for use in condition estimation" (LAPACK Working Note 36, 1991)
+--  describes, so the vectors are finite whatever `T`'s eigenvalues.
+--  Golub and Van Loan, "Matrix Computations", 4th ed. (2013), §7.6.4,
+--  gives the method.
+import core/complex
+import core/math
+
+--  The solution of one diagonal block's system, `(B - w)·x = scale·b`,
+--  real parts `r` and imaginary parts `i`, with the scale it took and
+--  the largest of its elements' magnitudes, a complex one's `|re| + |im|`.
+block_solution: type (item: type is math.floating) = struct
+    r1: item
+    r2: item
+    i1: item
+    i2: item
+    scale: item
+    norm: item
+end block_solution
+
+--  The least magnitude a small system's pivots take, and the largest
+--  its solution reaches before it is scaled down.
+small_least: (item: type is math.floating) -> (value: item) =
+    value = item(2) * least_normal_of(item: item)
+end small_least
+
+--  `(t - wr - i·wi)·x = scale·(br + i·bi)`, the 1 by 1 block, `wi` and
+--  `bi` both zero for a real one; a pivot below `smallest` is taken as
+--  `smallest`.
+solve_one: (item: type is math.floating, t: item, wr: item, wi: item, br: item,
+            bi: item, smallest: item, real: bool) -> (s: block_solution(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    least := math.max(smallest, small_least(item: item))
+    big := one / small_least(item: item)
+    mut cr := t - wr
+    mut ci := -wi
+    mut cnorm := math.abs(cr) + math.abs(ci)
+    if cnorm < least then
+        cr = least
+        ci = zero
+        cnorm = least
+    end if
+    bnorm := math.abs(br) + math.abs(bi)
+    mut scale := one
+    if cnorm < one and bnorm > one and bnorm > big * cnorm then
+        scale = one / bnorm
+    end if
+    if real then
+        x := (scale * br) / cr
+        s = (r1: x, r2: zero, i1: zero, i2: zero, scale: scale, norm: math.abs(x))
+    else
+        b: complex.number(item) = (real: scale * br, imaginary: scale * bi)
+        c: complex.number(item) = (real: cr, imaginary: ci)
+        x := complex.divide(b, c)
+        s = (r1: x.real, r2: zero, i1: x.imaginary, i2: zero, scale: scale,
+             norm: math.abs(x.real) + math.abs(x.imaginary))
+    end if
+end solve_one
+
+--  `|re| + |im|` of a complex number.
+size_of: (item: type is math.floating, z: complex.number(item)) -> (value: item) =
+    value = math.abs(z.real) + math.abs(z.imaginary)
+end size_of
+
+--  `(B - w)·x = scale·b` for the 2 by 2 block `B = [a11 a12; a21 a22]`,
+--  or `Bᵀ` when `transpose`, and `w = wr + i·wi`, by Gaussian
+--  elimination with complete pivoting; a real block when `real`, `wi`
+--  and the imaginary parts of `b` zero.  A block whose largest element
+--  is below `smallest` is taken as `smallest` times the identity, and a
+--  second pivot below it as `smallest`; `scale` keeps the solution, and
+--  the products a substitution forms with it, finite.
+solve_two: (item: type is math.floating, a11: item, a12: item, a21: item,
+            a22: item, transpose: bool, wr: item, wi: item, b1r: item, b2r: item,
+            b1i: item, b2i: item, smallest: item, real: bool)
+           -> (s: block_solution(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    least := math.max(smallest, small_least(item: item))
+    big := one / small_least(item: item)
+    upper := if transpose then a21 else a12 end if
+    lower := if transpose then a12 else a21 end if
+    mut c: [4]complex.number(item) = zeroed
+    --  Row-major: c[0] c[1] the first row, c[2] c[3] the second.
+    c[0] = (real: a11 - wr, imaginary: -wi)
+    c[1] = (real: upper, imaginary: zero)
+    c[2] = (real: lower, imaginary: zero)
+    c[3] = (real: a22 - wr, imaginary: -wi)
+    mut pivot: usize = 0
+    mut largest := size_of(c[0])
+    for k in usize(1)..<4 do
+        if size_of(c[k]) > largest then
+            largest = size_of(c[k])
+            pivot = k
+        end if
+    end for
+    if largest < least then
+        bnorm := math.max(math.abs(b1r) + math.abs(b1i), math.abs(b2r) + math.abs(b2i))
+        mut scale := one
+        if least < one and bnorm > one and bnorm > big * least then
+            scale = one / bnorm
+        end if
+        f := scale / least
+        s = (r1: f * b1r, r2: f * b2r, i1: f * b1i, i2: f * b2i, scale: scale,
+             norm: f * bnorm)
+        return
+    end if
+    --  The pivot's row `pr` and column `pc`; the other row and column.
+    pr := pivot / 2
+    pc := pivot % 2
+    qr := 1 - pr
+    qc := 1 - pc
+    u11 := c[2 * pr + pc]
+    u12 := c[2 * pr + qc]
+    l21 := complex.divide(c[2 * qr + pc], u11)
+    mut u22 := complex.subtract(c[2 * qr + qc], complex.multiply(l21, u12))
+    if size_of(u22) < least then
+        u22 = (real: least, imaginary: zero)
+    end if
+    b1: complex.number(item) = (real: b1r, imaginary: b1i)
+    b2: complex.number(item) = (real: b2r, imaginary: b2i)
+    y1 := if pr == 0 then b1 else b2 end if
+    y2 := complex.subtract(if pr == 0 then b2 else b1 end if, complex.multiply(l21, y1))
+    u22_size := size_of(u22)
+    bound := math.max(size_of(y1) * (u22_size / size_of(u11)), size_of(y2))
+    mut scale := one
+    if bound > one and u22_size < one and bound >= big * u22_size then
+        scale = one / bound
+    end if
+    scaled_y1: complex.number(item) = (real: scale * y1.real, imaginary: scale * y1.imaginary)
+    scaled_y2: complex.number(item) = (real: scale * y2.real, imaginary: scale * y2.imaginary)
+    mut second: complex.number(item) = zeroed
+    mut first: complex.number(item) = zeroed
+    if real then
+        second = (real: scaled_y2.real / u22.real, imaginary: zero)
+        first = (real: scaled_y1.real / u11.real - second.real * (u12.real / u11.real),
+                 imaginary: zero)
+    else
+        second = complex.divide(scaled_y2, u22)
+        first = complex.subtract(complex.divide(scaled_y1, u11),
+                                 complex.multiply(second, complex.divide(u12, u11)))
+    end if
+    x1 := if pc == 0 then first else second end if
+    x2 := if pc == 0 then second else first end if
+    mut f := one
+    mut norm := math.max(size_of(x1), size_of(x2))
+    if norm > one and largest > one and norm > big / largest then
+        f = largest / big
+        norm = norm * f
+        scale = scale * f
+    end if
+    s = (r1: f * x1.real, r2: f * x2.real, i1: f * x1.imaginary, i2: f * x2.imaginary,
+         scale: scale, norm: norm)
+end solve_two
+
+--  The constants the substitutions guard with: the least magnitude a
+--  pivot takes, and the largest a vector's elements grow to.
+guards: type (item: type is math.floating) = struct
+    ulp: item
+    least: item
+    big: item
+end guards
+
+guards_of: (item: type is math.floating, n: usize) -> (g: guards(item)) =
+    ulp := item(2) * roundoff_of(item: item)
+    least := least_normal_of(item: item) * (item(n) / ulp)
+    g = (ulp: ulp, least: least, big: (item(1) - ulp) / least)
+end guards_of
+
+--  The substitution for a right eigenvector of the real eigenvalue at
+--  `k`, into `x[0..k]`; `norms[j]` is the 1-norm of column `j` of `T`
+--  above its diagonal.
+right_real: (item: type is math.floating, t: matrix(item), k: usize,
+             x: vector(item), norms: vector(item), g: guards(item)) -> none =
+    zero: item = item(0)
+    one: item = item(1)
+    wr := at(t, k, k)
+    smallest := math.max(g.ulp * math.abs(wr), g.least)
+    x.values[k * x.step] = one
+    for r in 0..<k do
+        x.values[r * x.step] = -at(t, r, k)
+    end for
+    whole := segment(x, 0, k + 1)
+    mut top := k
+    while top > 0 do
+        j := top - 1
+        if j > 0 and at(t, j, j - 1) <> zero then
+            mut s := solve_two(at(t, j - 1, j - 1), at(t, j - 1, j), at(t, j, j - 1),
+                               at(t, j, j), false, wr, zero, get(x, j - 1), get(x, j),
+                               zero, zero, smallest, true)
+            if s.norm > one then
+                bound := math.max(get(norms, j - 1), get(norms, j))
+                if bound > g.big / s.norm then
+                    s.r1 = s.r1 / s.norm
+                    s.r2 = s.r2 / s.norm
+                    s.scale = s.scale / s.norm
+                end if
+            end if
+            if s.scale <> one then
+                scale(whole, s.scale)
+            end if
+            set(x, j - 1, s.r1)
+            set(x, j, s.r2)
+            above := segment(x, 0, j - 1)
+            add_scaled(above, -s.r1, segment(column(t, j - 1), 0, j - 1))
+            add_scaled(above, -s.r2, segment(column(t, j), 0, j - 1))
+            top -= 2
+        else
+            mut s := solve_one(at(t, j, j), wr, zero, get(x, j), zero, smallest, true)
+            if s.norm > one and get(norms, j) > g.big / s.norm then
+                s.r1 = s.r1 / s.norm
+                s.scale = s.scale / s.norm
+            end if
+            if s.scale <> one then
+                scale(whole, s.scale)
+            end if
+            set(x, j, s.r1)
+            add_scaled(segment(x, 0, j), -s.r1, segment(column(t, j), 0, j))
+            dec top
+        end if
+    end while
+end right_real
+
+--  The substitution for a right eigenvector of the complex pair whose
+--  block is at `k - 1` and `k`, the eigenvalue with positive imaginary
+--  part, its real part into `x[0..k]` and imaginary part into `y[0..k]`.
+right_complex: (item: type is math.floating, t: matrix(item), k: usize,
+                x: vector(item), y: vector(item), norms: vector(item),
+                g: guards(item)) -> none =
+    zero: item = item(0)
+    one: item = item(1)
+    wr := at(t, k, k)
+    wi := math.sqrt(math.abs(at(t, k, k - 1))) * math.sqrt(math.abs(at(t, k - 1, k)))
+    smallest := math.max(g.ulp * (math.abs(wr) + math.abs(wi)), g.least)
+    if math.abs(at(t, k - 1, k)) >= math.abs(at(t, k, k - 1)) then
+        set(x, k - 1, one)
+        set(y, k, wi / at(t, k - 1, k))
+    else
+        set(x, k - 1, -wi / at(t, k, k - 1))
+        set(y, k, one)
+    end if
+    set(x, k, zero)
+    set(y, k - 1, zero)
+    for r in 0..<k - 1 do
+        set(x, r, -get(x, k - 1) * at(t, r, k - 1))
+        set(y, r, -get(y, k) * at(t, r, k))
+    end for
+    whole_x := segment(x, 0, k + 1)
+    whole_y := segment(y, 0, k + 1)
+    mut top := k - 1
+    while top > 0 do
+        j := top - 1
+        if j > 0 and at(t, j, j - 1) <> zero then
+            mut s := solve_two(at(t, j - 1, j - 1), at(t, j - 1, j), at(t, j, j - 1),
+                               at(t, j, j), false, wr, wi, get(x, j - 1), get(x, j),
+                               get(y, j - 1), get(y, j), smallest, false)
+            if s.norm > one then
+                bound := math.max(get(norms, j - 1), get(norms, j))
+                if bound > g.big / s.norm then
+                    f := one / s.norm
+                    s.r1 = s.r1 * f
+                    s.r2 = s.r2 * f
+                    s.i1 = s.i1 * f
+                    s.i2 = s.i2 * f
+                    s.scale = s.scale * f
+                end if
+            end if
+            if s.scale <> one then
+                scale(whole_x, s.scale)
+                scale(whole_y, s.scale)
+            end if
+            set(x, j - 1, s.r1)
+            set(x, j, s.r2)
+            set(y, j - 1, s.i1)
+            set(y, j, s.i2)
+            left_column := segment(column(t, j - 1), 0, j - 1)
+            right_column := segment(column(t, j), 0, j - 1)
+            ax := segment(x, 0, j - 1)
+            ay := segment(y, 0, j - 1)
+            add_scaled(ax, -s.r1, left_column)
+            add_scaled(ax, -s.r2, right_column)
+            add_scaled(ay, -s.i1, left_column)
+            add_scaled(ay, -s.i2, right_column)
+            top -= 2
+        else
+            mut s := solve_one(at(t, j, j), wr, wi, get(x, j), get(y, j), smallest, false)
+            if s.norm > one and get(norms, j) > g.big / s.norm then
+                f := one / s.norm
+                s.r1 = s.r1 * f
+                s.i1 = s.i1 * f
+                s.scale = s.scale * f
+            end if
+            if s.scale <> one then
+                scale(whole_x, s.scale)
+                scale(whole_y, s.scale)
+            end if
+            set(x, j, s.r1)
+            set(y, j, s.i1)
+            col := segment(column(t, j), 0, j)
+            add_scaled(segment(x, 0, j), -s.r1, col)
+            add_scaled(segment(y, 0, j), -s.i1, col)
+            dec top
+        end if
+    end while
+end right_complex
+
+--  The substitution for a left eigenvector of the real eigenvalue at
+--  `k`, into `x[k..n]`.
+left_real: (item: type is math.floating, t: matrix(item), k: usize,
+            x: vector(item), norms: vector(item), g: guards(item)) -> none =
+    zero: item = item(0)
+    one: item = item(1)
+    n := t.rows
+    wr := at(t, k, k)
+    smallest := math.max(g.ulp * math.abs(wr), g.least)
+    set(x, k, one)
+    for r in k + 1..<n do
+        set(x, r, -at(t, k, r))
+    end for
+    whole := segment(x, k, n - k)
+    mut largest := one
+    mut critical := g.big
+    mut j := k + 1
+    while j < n do
+        solved := segment(x, k + 1, j - k - 1)
+        if j + 1 < n and at(t, j + 1, j) <> zero then
+            if math.max(get(norms, j), get(norms, j + 1)) > critical then
+                scale(whole, one / largest)
+                largest = one
+                critical = g.big
+            end if
+            set(x, j, get(x, j) - dot(segment(column(t, j), k + 1, j - k - 1), solved))
+            set(x, j + 1, get(x, j + 1)
+                          - dot(segment(column(t, j + 1), k + 1, j - k - 1), solved))
+            s := solve_two(at(t, j, j), at(t, j, j + 1), at(t, j + 1, j), at(t, j + 1, j + 1),
+                           true, wr, zero, get(x, j), get(x, j + 1), zero, zero, smallest,
+                           true)
+            if s.scale <> one then
+                scale(whole, s.scale)
+            end if
+            set(x, j, s.r1)
+            set(x, j + 1, s.r2)
+            largest = math.max(math.max(math.abs(s.r1), math.abs(s.r2)), largest)
+            critical = g.big / largest
+            j += 2
+        else
+            if get(norms, j) > critical then
+                scale(whole, one / largest)
+                largest = one
+                critical = g.big
+            end if
+            set(x, j, get(x, j) - dot(segment(column(t, j), k + 1, j - k - 1), solved))
+            s := solve_one(at(t, j, j), wr, zero, get(x, j), zero, smallest, true)
+            if s.scale <> one then
+                scale(whole, s.scale)
+            end if
+            set(x, j, s.r1)
+            largest = math.max(math.abs(s.r1), largest)
+            critical = g.big / largest
+            inc j
+        end if
+    end while
+end left_real
+
+--  The substitution for a left eigenvector of the complex pair whose
+--  block is at `k` and `k + 1`, its real part into `x[k..n]` and its
+--  imaginary part into `y[k..n]`.
+left_complex: (item: type is math.floating, t: matrix(item), k: usize,
+               x: vector(item), y: vector(item), norms: vector(item),
+               g: guards(item)) -> none =
+    zero: item = item(0)
+    one: item = item(1)
+    n := t.rows
+    wr := at(t, k, k)
+    wi := math.sqrt(math.abs(at(t, k, k + 1))) * math.sqrt(math.abs(at(t, k + 1, k)))
+    smallest := math.max(g.ulp * (math.abs(wr) + math.abs(wi)), g.least)
+    if math.abs(at(t, k, k + 1)) >= math.abs(at(t, k + 1, k)) then
+        set(x, k, wi / at(t, k, k + 1))
+        set(y, k + 1, one)
+    else
+        set(x, k, one)
+        set(y, k + 1, -wi / at(t, k + 1, k))
+    end if
+    set(x, k + 1, zero)
+    set(y, k, zero)
+    for r in k + 2..<n do
+        set(x, r, -get(x, k) * at(t, k, r))
+        set(y, r, -get(y, k + 1) * at(t, k + 1, r))
+    end for
+    whole_x := segment(x, k, n - k)
+    whole_y := segment(y, k, n - k)
+    mut largest := one
+    mut critical := g.big
+    mut j := k + 2
+    while j < n do
+        sx := segment(x, k + 2, j - k - 2)
+        sy := segment(y, k + 2, j - k - 2)
+        if j + 1 < n and at(t, j + 1, j) <> zero then
+            if math.max(get(norms, j), get(norms, j + 1)) > critical then
+                f := one / largest
+                scale(whole_x, f)
+                scale(whole_y, f)
+                largest = one
+                critical = g.big
+            end if
+            c1 := segment(column(t, j), k + 2, j - k - 2)
+            c2 := segment(column(t, j + 1), k + 2, j - k - 2)
+            set(x, j, get(x, j) - dot(c1, sx))
+            set(y, j, get(y, j) - dot(c1, sy))
+            set(x, j + 1, get(x, j + 1) - dot(c2, sx))
+            set(y, j + 1, get(y, j + 1) - dot(c2, sy))
+            s := solve_two(at(t, j, j), at(t, j, j + 1), at(t, j + 1, j), at(t, j + 1, j + 1),
+                           true, wr, -wi, get(x, j), get(x, j + 1), get(y, j),
+                           get(y, j + 1), smallest, false)
+            if s.scale <> one then
+                scale(whole_x, s.scale)
+                scale(whole_y, s.scale)
+            end if
+            set(x, j, s.r1)
+            set(x, j + 1, s.r2)
+            set(y, j, s.i1)
+            set(y, j + 1, s.i2)
+            largest = math.max(math.max(math.max(math.abs(s.r1), math.abs(s.r2)),
+                                        math.max(math.abs(s.i1), math.abs(s.i2))),
+                               largest)
+            critical = g.big / largest
+            j += 2
+        else
+            if get(norms, j) > critical then
+                f := one / largest
+                scale(whole_x, f)
+                scale(whole_y, f)
+                largest = one
+                critical = g.big
+            end if
+            c1 := segment(column(t, j), k + 2, j - k - 2)
+            set(x, j, get(x, j) - dot(c1, sx))
+            set(y, j, get(y, j) - dot(c1, sy))
+            s := solve_one(at(t, j, j), wr, -wi, get(x, j), get(y, j), smallest, false)
+            if s.scale <> one then
+                scale(whole_x, s.scale)
+                scale(whole_y, s.scale)
+            end if
+            set(x, j, s.r1)
+            set(y, j, s.i1)
+            largest = math.max(math.max(math.abs(s.r1), math.abs(s.i1)), largest)
+            critical = g.big / largest
+            inc j
+        end if
+    end while
+end left_complex
+
+--  Scale the real vector `v` so that its element of greatest magnitude is
+--  ±1, or the complex one with parts `v` and `w` so that its greatest
+--  `|re| + |im|` is 1.
+normalize_largest: (item: type is math.floating, v: vector(item), w: vector(item),
+                    pair: bool) -> none =
+    mut largest := item(0)
+    for r in 0..<v.length do
+        here := if pair then math.abs(get(v, r)) + math.abs(get(w, r))
+                else math.abs(get(v, r)) end if
+        if here > largest then
+            largest = here
+        end if
+    end for
+    if largest > item(0) then
+        f := item(1) / largest
+        scale(v, f)
+        if pair then
+            scale(w, f)
+        end if
+    end if
+end normalize_largest
+
+--  The eigenvectors of `t` on `which` side into `into`'s columns: of `t`
+--  itself, when `transform` is false, or `into·X` for `into` holding
+--  Schur vectors on entry.  `scratch` holds `T`'s column norms and the
+--  two vectors of a substitution, 3·n elements.
+compute_vectors: (item: type is math.floating, into: matrix(item), which: side,
+                  t: matrix(item), transform: bool, scratch: []mut item) -> none =
+    n := t.rows
+    zero: item = item(0)
+    norms := vector_over(scratch[0..<n])
+    x := vector_over(scratch[n..<2 * n])
+    y := vector_over(scratch[2 * n..<3 * n])
+    for j in 0..<n do
+        set(norms, j, sum_magnitudes(segment(column(t, j), 0, j)))
+    end for
+    g := guards_of(n, item: item)
+    if which == right then
+        mut top := n
+        while top > 0 do
+            k := top - 1
+            if k > 0 and at(t, k, k - 1) <> zero then
+                right_complex(t, k, x, y, norms, g)
+                re := column(into, k - 1)
+                im := column(into, k)
+                if transform then
+                    multiply_vector(re, item(1), block(into, 0, 0, n, k - 1),
+                                    segment(x, 0, k - 1), get(x, k - 1))
+                    multiply_vector(im, item(1), block(into, 0, 0, n, k - 1),
+                                    segment(y, 0, k - 1), get(y, k))
+                else
+                    fill(re, zero)
+                    fill(im, zero)
+                    copy(segment(re, 0, k + 1), segment(x, 0, k + 1))
+                    copy(segment(im, 0, k + 1), segment(y, 0, k + 1))
+                end if
+                normalize_largest(re, im, true)
+                top -= 2
+            else
+                right_real(t, k, x, norms, g)
+                v := column(into, k)
+                if transform then
+                    multiply_vector(v, item(1), block(into, 0, 0, n, k), segment(x, 0, k),
+                                    get(x, k))
+                else
+                    fill(v, zero)
+                    copy(segment(v, 0, k + 1), segment(x, 0, k + 1))
+                end if
+                normalize_largest(v, v, false)
+                dec top
+            end if
+        end while
+    else
+        mut k: usize = 0
+        while k < n do
+            if k + 1 < n and at(t, k + 1, k) <> zero then
+                left_complex(t, k, x, y, norms, g)
+                re := column(into, k)
+                im := column(into, k + 1)
+                rest := n - k - 2
+                if transform then
+                    tail := block(into, 0, k + 2, n, rest)
+                    multiply_vector(re, item(1), tail, segment(x, k + 2, rest), get(x, k))
+                    multiply_vector(im, item(1), tail, segment(y, k + 2, rest),
+                                    get(y, k + 1))
+                else
+                    fill(re, zero)
+                    fill(im, zero)
+                    copy(segment(re, k, n - k), segment(x, k, n - k))
+                    copy(segment(im, k, n - k), segment(y, k, n - k))
+                end if
+                normalize_largest(re, im, true)
+                k += 2
+            else
+                left_real(t, k, x, norms, g)
+                v := column(into, k)
+                rest := n - k - 1
+                if transform then
+                    multiply_vector(v, item(1), block(into, 0, k + 1, n, rest),
+                                    segment(x, k + 1, rest), get(x, k))
+                else
+                    fill(v, zero)
+                    copy(segment(v, k, n - k), segment(x, k, n - k))
+                end if
+                normalize_largest(v, v, false)
+                inc k
+            end if
+        end while
+    end if
+end compute_vectors
+
+--  The checks the eigenvector routines share.
+vectors_fit: (item: type is math.floating, into: matrix(item), schur: matrix(item),
+              scratch: []mut item) -> (yes: bool) =
+    n := schur.rows
+    yes = schur.columns == n and into.columns == n and lenof scratch >= 3 * n
+end vectors_fit
+
+--- How many elements of scratch `dense.schur_eigenvectors` and
+--- `dense.eigenvectors_from_schur` need and are fastest with for a
+--- matrix of order `order`: `3·order`.
+public schur_eigenvectors_scratch: (order: usize) -> (length: usize) =
+    length = 3 * order
+end schur_eigenvectors_scratch
+
+--- The eigenvectors of the real quasi-triangular `schur`, as `dense.schur`
+--- leaves it, into the columns of `into`, LAPACK's trevc3 with HOWMNY
+--- 'A': the right ones, `T·x = λ·x`, when `which` is `right`, and the
+--- left ones, `yᴴ·T = λ·yᴴ`, when it is `left`, column `k` for the
+--- eigenvalue `dense.schur_eigenvalues` gives at `k`.  A real
+--- eigenvalue's vector is real; a complex pair's, for the eigenvalue
+--- with positive imaginary part, has its real part in the pair's first
+--- column and its imaginary part in the second, and the other
+--- eigenvalue's is its conjugate.  Each vector is scaled so that its
+--- element of greatest magnitude, a complex one's `|re| + |im|`, is 1.
+--- A right vector is zero below its eigenvalue's row, and a left one
+--- above it.  When two eigenvalues are equal, or close to the
+--- precision, the vectors are perturbed to stay finite, and may be
+--- nearly parallel.  `scratch` holds `dense.schur_eigenvectors_scratch`
+--- elements.  Stops the program when `schur` is not square, `into` has
+--- not its order of columns, or `scratch` is too short.
+public schur_eigenvectors: (item: type is math.floating, into: matrix(item),
+                            which: side, schur: matrix(item),
+                            scratch: []mut item, caller where: site) -> none =
+    require(vectors_fit(into, schur, scratch) and into.rows == schur.rows,
+            where: where)
+    compute_vectors(into, which, schur, false, scratch)
+end schur_eigenvectors
+
+--- The eigenvectors of `A = Z·T·Zᵀ` from its real Schur form `schur`,
+--- `T`, and its Schur vectors `Z`, which `into` holds on entry, LAPACK's
+--- trevc3 with HOWMNY 'B': `into` becomes `Z·X` for `X` the eigenvectors
+--- `dense.schur_eigenvectors` gives, the right ones, `A·x = λ·x`, or the
+--- left, `yᴴ·A = λ·yᴴ`, as `which` says, in the same columns and the same
+--- form, and each scaled so that its element of greatest magnitude, a
+--- complex one's `|re| + |im|`, is 1.  `into` may have any number of
+--- rows: for `Z` the vectors of a block of `A`'s, the block's.  `scratch`
+--- is as `dense.schur_eigenvectors` takes it.  Stops the program as it
+--- does.
+public eigenvectors_from_schur: (item: type is math.floating, into: matrix(item),
+                                 which: side, schur: matrix(item),
+                                 scratch: []mut item, caller where: site) -> none =
+    require(vectors_fit(into, schur, scratch), where: where)
+    compute_vectors(into, which, schur, true, scratch)
+end eigenvectors_from_schur

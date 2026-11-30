@@ -1,0 +1,632 @@
+--  The real Schur form of a general matrix, `A = Z·T·Zᵀ` with `Z`
+--  orthogonal and `T` upper quasi-triangular: upper triangular but for
+--  2 by 2 blocks on its diagonal, one for each pair of complex conjugate
+--  eigenvalues, so the eigenvalues are `T`'s diagonal and its blocks'.
+--
+--  `T` is found from the Hessenberg form by the shifted QR algorithm,
+--  Francis's implicit double shift, "The QR transformation", Comput. J.
+--  4 (1961-62), as Golub and Van Loan, "Matrix Computations", 4th ed.
+--  (2013), §7.5, set it out: each sweep chases a bulge of three rows,
+--  made from the two eigenvalues of the trailing 2 by 2 block, down the
+--  subdiagonal by reflections, and an element of the subdiagonal is
+--  taken as zero, splitting the matrix, by Ahues and Tisseur's test, "A
+--  new deflation criterion for the QR algorithm" (LAPACK Working Note
+--  122, 1997), which keeps the small eigenvalues of graded matrices
+--  accurate.  After ten sweeps without a split, a sweep takes shifts from
+--  the subdiagonal's size instead, as Wilkinson's exceptional shifts do,
+--  which breaks the cycles a fixed shift can fall into.  A 2 by 2 block
+--  that remains is put into the standard form, either triangular, for
+--  two real eigenvalues, or with equal diagonal elements and
+--  off-diagonal elements of opposite signs, for a complex pair, by one
+--  rotation, as Bai and Demmel describe the step in "On swapping
+--  diagonal blocks in real Schur form", Linear Algebra Appl. 186 (1993).
+import core/complex
+import core/math
+
+--  How many sweeps without a split there are between exceptional shifts,
+--  and the bound on the sweeps for one eigenvalue, times the order.
+exceptional_every: usize = 10
+sweeps_per_order: usize = 30
+
+--  A plane rotation `[c -s; s c]`.
+plane: type (item: type is math.floating) = struct
+    c: item
+    s: item
+end plane
+
+--  The block `[a b; c d]` and the rotation that made it.
+two_by_two: type (item: type is math.floating) = struct
+    a: item
+    b: item
+    c: item
+    d: item
+    rotation: plane(item)
+end two_by_two
+
+--  The standard form `Gᵀ·B·G` of the 2 by 2 block `B = [a b; c d]`, with
+--  `G = [c -s; s c]`, LAPACK's lanv2: triangular when its eigenvalues are
+--  real, and otherwise with equal diagonal elements and off-diagonal
+--  elements of opposite signs, so the pair is `a ± i·√(|b|·|c|)`.
+standardize: (item: type is math.floating, a: item, b: item, c: item, d: item)
+             -> (r: two_by_two(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    half: item = item(0.5)
+    r = (a: a, b: b, c: c, d: d, rotation: (c: one, s: zero))
+    if c == zero then
+        return
+    end if
+    if b == zero then
+        --  Exchange the rows and columns: the block is triangular already.
+        r = (a: d, b: -c, c: zero, d: a, rotation: (c: zero, s: one))
+        return
+    end if
+    if a == d and math.copy_sign(one, b) <> math.copy_sign(one, c) then
+        return
+    end if
+    difference := a - d
+    p := half * difference
+    bc_max := math.max(math.abs(b), math.abs(c))
+    bc_min := math.min(math.abs(b), math.abs(c)) * math.copy_sign(one, b)
+              * math.copy_sign(one, c)
+    size := math.max(math.abs(p), bc_max)
+    --  The discriminant `p² + b·c`, over `size`.
+    z := (p / size) * p + (bc_max / size) * bc_min
+    if z >= item(4) * math.epsilon(item: item) then
+        --  Real eigenvalues: the rotation that makes the block triangular.
+        root := p + math.copy_sign(math.sqrt(size) * math.sqrt(z), p)
+        tau := math.hypot(c, root)
+        r = (a: d + root, b: b - c, c: zero, d: d - (bc_max / root) * bc_min,
+             rotation: (c: root / tau, s: c / tau))
+        return
+    end if
+    --  Complex or nearly equal real eigenvalues: the rotation that makes
+    --  the diagonal elements equal.
+    sigma := b + c
+    tau := math.hypot(sigma, difference)
+    cs := math.sqrt(half * (one + math.abs(sigma) / tau))
+    sn := -(p / (tau * cs)) * math.copy_sign(one, sigma)
+    --  `[aa bb; cc dd] = B·G`, then `Gᵀ` times that.
+    aa := a * cs + b * sn
+    bb := -a * sn + b * cs
+    cc := c * cs + d * sn
+    dd := -c * sn + d * cs
+    mut na := aa * cs + cc * sn
+    mut nb := bb * cs + dd * sn
+    mut nc := -aa * sn + cc * cs
+    mut nd := -bb * sn + dd * cs
+    mean := half * (na + nd)
+    na = mean
+    nd = mean
+    mut rc := cs
+    mut rs := sn
+    if nc <> zero then
+        if nb <> zero then
+            if math.copy_sign(one, nb) == math.copy_sign(one, nc) then
+                --  Real after all: a second rotation makes it triangular.
+                root_b := math.sqrt(math.abs(nb))
+                root_c := math.sqrt(math.abs(nc))
+                q := math.copy_sign(root_b * root_c, nc)
+                t := one / math.sqrt(math.abs(nb + nc))
+                na = mean + q
+                nd = mean - q
+                nb = nb - nc
+                nc = zero
+                c1 := root_b * t
+                s1 := root_c * t
+                next_c := cs * c1 - sn * s1
+                rs = cs * s1 + sn * c1
+                rc = next_c
+            end if
+        else
+            nb = -nc
+            nc = zero
+            next_c := -sn
+            rs = cs
+            rc = next_c
+        end if
+    end if
+    r = (a: na, b: nb, c: nc, d: nd, rotation: (c: rc, s: rs))
+end standardize
+
+--  `h`'s element in row `i` and column `j`.
+at: (item: type is math.floating, h: matrix(item), i: usize, j: usize)
+    -> (value: item) =
+    value = h.values[i * h.row_step + j * h.column_step]
+end at
+
+put: (item: type is math.floating, h: matrix(item), i: usize, j: usize,
+      value: item) -> none =
+    h.values[i * h.row_step + j * h.column_step] = value
+end put
+
+--  Whether the subdiagonal element in row `k` may be taken as zero:
+--  negligible against its neighbours by Ahues and Tisseur's test, or
+--  below `least`.
+negligible: (item: type is math.floating, h: matrix(item), k: usize,
+             low: usize, high: usize, least: item, ulp: item) -> (yes: bool) =
+    sub := math.abs(at(h, k, k - 1))
+    yes = sub <= least
+    if yes then
+        return
+    end if
+    mut near := math.abs(at(h, k - 1, k - 1)) + math.abs(at(h, k, k))
+    if near == item(0) then
+        if k >= low + 2 then
+            near = near + math.abs(at(h, k - 1, k - 2))
+        end if
+        if k + 1 < high then
+            near = near + math.abs(at(h, k + 1, k))
+        end if
+    end if
+    if sub <= ulp * near then
+        above := math.abs(at(h, k - 1, k))
+        ab := math.max(sub, above)
+        ba := math.min(sub, above)
+        gap := math.abs(at(h, k - 1, k - 1) - at(h, k, k))
+        aa := math.max(math.abs(at(h, k, k)), gap)
+        bb := math.min(math.abs(at(h, k, k)), gap)
+        s := aa + ab
+        yes = ba * (ab / s) <= math.max(least, ulp * (bb * (aa / s)))
+    end if
+end negligible
+
+--  A pair of shifts, the eigenvalues `first` and `second` of a 2 by 2
+--  block, real or a conjugate pair.
+shifts: type (item: type is math.floating) = struct
+    first_real: item
+    first_imaginary: item
+    second_real: item
+    second_imaginary: item
+end shifts
+
+--  The shifts of the block `[h11 h12; h21 h22]`: its eigenvalues when they
+--  are complex, and otherwise the one nearer `h22` twice.
+shifts_of: (item: type is math.floating, h11: item, h12: item, h21: item,
+            h22: item) -> (s: shifts(item)) =
+    zero: item = item(0)
+    s = (first_real: zero, first_imaginary: zero, second_real: zero,
+         second_imaginary: zero)
+    size := math.abs(h11) + math.abs(h12) + math.abs(h21) + math.abs(h22)
+    if size == zero then
+        return
+    end if
+    a := h11 / size
+    b := h12 / size
+    c := h21 / size
+    d := h22 / size
+    trace := item(0.5) * (a + d)
+    det := (a - trace) * (d - trace) - b * c
+    root := math.sqrt(math.abs(det))
+    if det >= zero then
+        s = (first_real: trace * size, first_imaginary: root * size,
+             second_real: trace * size, second_imaginary: -(root * size))
+    else
+        one := trace + root
+        two := trace - root
+        nearer := if math.abs(one - d) <= math.abs(two - d) then one else two end if
+        s = (first_real: nearer * size, first_imaginary: zero,
+             second_real: nearer * size, second_imaginary: zero)
+    end if
+end shifts_of
+
+--  Apply the reflector `I - τ·v·vᵀ`, `v = (1, v1, v2)` or `(1, v1)` when
+--  `three` is false, to rows `k` on of columns `first` up to `last` from
+--  the left.
+reflect_rows: (item: type is math.floating, h: matrix(item), k: usize,
+               first: usize, last: usize, three: bool, tau: item, v1: item,
+               v2: item) -> none =
+    t1 := tau * v1
+    t2 := tau * v2
+    r0 := k * h.row_step
+    r1 := r0 + h.row_step
+    r2 := r1 + h.row_step
+    mut at_j := first * h.column_step
+    for j in first..<last do
+        if three then
+            sum := h.values[r0 + at_j] + v1 * h.values[r1 + at_j] + v2 * h.values[r2 + at_j]
+            h.values[r0 + at_j] = h.values[r0 + at_j] - sum * tau
+            h.values[r1 + at_j] = h.values[r1 + at_j] - sum * t1
+            h.values[r2 + at_j] = h.values[r2 + at_j] - sum * t2
+        else
+            sum := h.values[r0 + at_j] + v1 * h.values[r1 + at_j]
+            h.values[r0 + at_j] = h.values[r0 + at_j] - sum * tau
+            h.values[r1 + at_j] = h.values[r1 + at_j] - sum * t1
+        end if
+        at_j += h.column_step
+    end for
+end reflect_rows
+
+--  The shifted QR iteration on rows and columns `low` up to `high` of
+--  the Hessenberg `h`, LAPACK's lahqr: the whole of `h` kept as the
+--  similarity it is when `whole`, only the block otherwise, and `z`'s
+--  columns rotated alike when `vectors`.  The result is 0 when every
+--  eigenvalue was found, and otherwise how many rows from `low` on were
+--  left without converging.
+iterate: (item: type is math.floating, h: matrix(item), low: usize, high: usize,
+          whole: bool, z: matrix(item), vectors: bool) -> (unfound: usize) =
+    unfound = 0
+    n := h.rows
+    zero: item = item(0)
+    one: item = item(1)
+    if high <= low + 1 then
+        return
+    end if
+    order := high - low
+    ulp := item(2) * roundoff_of(item: item)
+    least := least_normal_of(item: item) * (item(order) / ulp)
+    limit := sweeps_per_order * greatest_of(10, order)
+    mut since_split: usize = 0
+    --  The block's last row, plus one: the rows below are done.
+    mut bottom := high
+    while bottom > low do
+        i := bottom - 1
+        mut l := low
+        mut done := false
+        mut sweep: usize = 0
+        while sweep <= limit do
+            --  The lowest negligible subdiagonal element splits the block.
+            mut k := i
+            while k > l do
+                if negligible(h, k, low, high, least, ulp) then
+                    break
+                end if
+                dec k
+            end while
+            l = k
+            if l > low then
+                put(h, l, l - 1, zero)
+            end if
+            if l + 1 >= i then
+                done = true
+                break
+            end if
+            inc since_split
+            first: usize = if whole then 0 else l end if
+            last := if whole then n else i + 1 end if
+            mut h11 := at(h, i - 1, i - 1)
+            mut h21 := at(h, i, i - 1)
+            mut h12 := at(h, i - 1, i)
+            mut h22 := at(h, i, i)
+            if since_split % (2 * exceptional_every) == 0 then
+                s := math.abs(at(h, i, i - 1)) + math.abs(at(h, i - 1, i - 2))
+                h11 = item(0.75) * s + at(h, i, i)
+                h12 = item(-0.4375) * s
+                h21 = s
+                h22 = h11
+            elsif since_split % exceptional_every == 0 then
+                s := math.abs(at(h, l + 1, l)) + math.abs(at(h, l + 2, l + 1))
+                h11 = item(0.75) * s + at(h, l, l)
+                h12 = item(-0.4375) * s
+                h21 = s
+                h22 = h11
+            end if
+            sh := shifts_of(h11, h12, h21, h22)
+            --  Where the bulge starts: the first column of
+            --  `(H - σ₁)·(H - σ₂)` from row `m`, at the lowest `m` whose
+            --  subdiagonal element is small enough beside it that the
+            --  sweep may start there.
+            mut v0 := zero
+            mut v1 := zero
+            mut v2 := zero
+            mut m := i - 2
+            while true do
+                hmm := at(h, m, m)
+                mut h21s := at(h, m + 1, m)
+                s := math.abs(hmm - sh.second_real) + math.abs(sh.second_imaginary)
+                     + math.abs(h21s)
+                h21s = h21s / s
+                v0 = h21s * at(h, m, m + 1)
+                     + (hmm - sh.first_real) * ((hmm - sh.second_real) / s)
+                     - sh.first_imaginary * (sh.second_imaginary / s)
+                v1 = h21s * (hmm + at(h, m + 1, m + 1) - sh.first_real - sh.second_real)
+                v2 = h21s * at(h, m + 2, m + 1)
+                total := math.abs(v0) + math.abs(v1) + math.abs(v2)
+                v0 = v0 / total
+                v1 = v1 / total
+                v2 = v2 / total
+                if m == l then
+                    break
+                end if
+                h00 := math.abs(at(h, m, m - 1)) * (math.abs(v1) + math.abs(v2))
+                h01 := math.abs(v0) * (math.abs(at(h, m - 1, m - 1)) + math.abs(hmm)
+                                       + math.abs(at(h, m + 1, m + 1)))
+                if h00 <= ulp * h01 then
+                    break
+                end if
+                dec m
+            end while
+            --  The double-shift sweep from row `m` to the bottom.
+            for k2 in m..<i do
+                three := i - k2 >= 2
+                mut v: [3]item = [v0, v1, v2]
+                if k2 > m then
+                    v[0] = at(h, k2, k2 - 1)
+                    v[1] = at(h, k2 + 1, k2 - 1)
+                    v[2] = if three then at(h, k2 + 2, k2 - 1) else zero end if
+                end if
+                count: usize = if three then 2 else 1 end if
+                mut head := v[0]
+                tau := make_reflector(head, vector_over(v[1..<1 + count]))
+                if k2 > m then
+                    put(h, k2, k2 - 1, head)
+                    put(h, k2 + 1, k2 - 1, zero)
+                    if k2 + 2 < i + 1 then
+                        put(h, k2 + 2, k2 - 1, zero)
+                    end if
+                elsif m > l then
+                    --  The reflector's effect on the element left of the
+                    --  start, where its other elements are negligible.
+                    put(h, k2, k2 - 1, at(h, k2, k2 - 1) * (one - tau))
+                end if
+                w1 := v[1]
+                w2 := if three then v[2] else zero end if
+                reflect_rows(h, k2, k2, last, three, tau, w1, w2)
+                below := least_of(k2 + 3, i) + 1
+                reflect_rows(transposed(h), k2, first, below, three, tau, w1, w2)
+                if vectors then
+                    reflect_rows(transposed(z), k2, 0, z.rows, three, tau, w1, w2)
+                end if
+            end for
+            inc sweep
+        end while
+        if not done then
+            unfound = i + 1 - low
+            return
+        end if
+        if l + 1 == i then
+            --  A 2 by 2 block: its standard form, and the rotation applied
+            --  to the rest.
+            r := standardize(at(h, i - 1, i - 1), at(h, i - 1, i), at(h, i, i - 1),
+                             at(h, i, i))
+            put(h, i - 1, i - 1, r.a)
+            put(h, i - 1, i, r.b)
+            put(h, i, i - 1, r.c)
+            put(h, i, i, r.d)
+            cs := r.rotation.c
+            sn := r.rotation.s
+            if whole then
+                if i + 1 < n then
+                    rotate(segment(row(h, i - 1), i + 1, n - i - 1),
+                           segment(row(h, i), i + 1, n - i - 1), cs, sn)
+                end if
+                rotate(segment(column(h, i - 1), 0, i - 1),
+                       segment(column(h, i), 0, i - 1), cs, sn)
+            end if
+            if vectors then
+                rotate(column(z, i - 1), column(z, i), cs, sn)
+            end if
+        end if
+        since_split = 0
+        bottom = l
+    end while
+end iterate
+
+--  Set the elements below the first subdiagonal of `h` to zero.
+clear_below: (item: type is math.floating, h: matrix(item)) -> none =
+    n := h.rows
+    for j in 0..<n do
+        if j + 2 < n then
+            fill(segment(column(h, j), j + 2, n - j - 2), item(0))
+        end if
+    end for
+end clear_below
+
+--  The checks the routines on a Hessenberg matrix share.
+hessenberg_fits: (item: type is math.floating, h: matrix(item), low: usize,
+                  high: usize) -> (yes: bool) =
+    yes = h.columns == h.rows and low <= high and high <= h.rows
+end hessenberg_fits
+
+--- How many elements of scratch `dense.schur` and
+--- `dense.hessenberg_eigenvalues` are fastest with for a matrix of order
+--- `order`.
+public schur_scratch: (order: usize) -> (length: usize) =
+    length = 0
+    _ = order
+end schur_scratch
+
+--- Reduce the upper Hessenberg matrix `into`, as `dense.reduce_hessenberg`
+--- leaves it, to the real Schur form `T = Qᵀ·H·Q`, and multiply
+--- `vectors` by `Q`, LAPACK's hseqr with JOB 'S' and COMPZ 'V': `T` is
+--- upper quasi-triangular, its 2 by 2 diagonal blocks each holding a
+--- complex conjugate pair of eigenvalues in standard form, equal
+--- diagonal elements and off-diagonal elements of opposite signs, so the
+--- pair is `t ± i·√(|b|·|c|)`, and its other diagonal elements real
+--- eigenvalues; `dense.schur_eigenvalues` reads them.  `into` is taken to
+--- be upper triangular outside rows and columns `low` up to `high`, as
+--- `dense.balance` leaves it, and its elements below the first
+--- subdiagonal are not read and become zero.  When `vectors` is the
+--- identity it becomes `Q`, the Schur vectors of `H = Q·T·Qᵀ`; when it is
+--- the `Q` of `dense.form_hessenberg_q`, it becomes the Schur vectors of
+--- the matrix reduced, `A = Z·T·Zᵀ`; any other matrix of `into`'s order
+--- of columns is multiplied alike.  `scratch` is the routine's work
+--- space, `dense.schur_scratch` long for the fastest.  Fails with
+--- `dense.not_converged` when a block takes more than 30 sweeps per row of
+--- the block between `low` and `high` without splitting; then `into` and
+--- `vectors` hold the similarity as far as it went, `A = Z·H·Zᵀ` still,
+--- with the rows below the block that did not converge in Schur form.
+--- Stops the program when `into` is not square, the bounds pass it, or
+--- `vectors` has not its order of columns.
+public schur: (item: type is math.floating, into: matrix(item), low: usize,
+               high: usize, vectors: matrix(item), scratch: []mut item,
+               caller where: site) -> none ! not_converged =
+    require(hessenberg_fits(into, low, high) and vectors.columns == into.rows,
+            where: where)
+    _ = scratch
+    clear_below(into)
+    if iterate(into, low, high, true, vectors, true) <> 0 then
+        fail not_converged
+    end if
+end schur
+
+--- The eigenvalues of the real quasi-triangular `schur`, as `dense.schur`
+--- leaves it, into `into` in the order of `schur`'s diagonal, LAPACK's
+--- WR and WI: a real eigenvalue for each diagonal element whose
+--- subdiagonal neighbour is zero, and for each 2 by 2 block `[a b; c d]`
+--- with `c` not zero the pair `(a + d)/2 ± i·√(|b|·|c|)`, its positive
+--- imaginary part first.  A block in standard form, `a = d` and `b·c < 0`,
+--- gives its own eigenvalues; any other 2 by 2 block is read as though it
+--- were.  Only the diagonal and the first subdiagonal and superdiagonal
+--- are read.  Stops the program when `schur` is not square or `into` not
+--- its order long.
+public schur_eigenvalues: (item: type is math.floating,
+                           into: []mut complex.number(item), schur: matrix(item),
+                           caller where: site) -> none =
+    n := schur.rows
+    require(schur.columns == n and lenof into == n, where: where)
+    read_eigenvalues(into, schur, 0, n)
+end schur_eigenvalues
+
+--  Read the eigenvalues of rows `first` up to `last` of the
+--  quasi-triangular `t` into `values`.
+read_eigenvalues: (item: type is math.floating, values: []mut complex.number(item),
+                   t: matrix(item), first: usize, last: usize) -> none =
+    zero: item = item(0)
+    mut k := first
+    while k < last do
+        if k + 1 < last and at(t, k + 1, k) <> zero then
+            real := item(0.5) * (at(t, k, k) + at(t, k + 1, k + 1))
+            imaginary := math.sqrt(math.abs(at(t, k, k + 1)))
+                         * math.sqrt(math.abs(at(t, k + 1, k)))
+            values[k] = (real: real, imaginary: imaginary)
+            values[k + 1] = (real: real, imaginary: -imaginary)
+            k += 2
+        else
+            values[k] = (real: at(t, k, k), imaginary: zero)
+            inc k
+        end if
+    end while
+end read_eigenvalues
+
+--- The eigenvalues of the upper Hessenberg matrix `into`, as
+--- `dense.reduce_hessenberg` leaves it, into `values` in the order
+--- `dense.schur` would leave them on `T`'s diagonal, LAPACK's hseqr with
+--- JOB 'E' and COMPZ 'N': the same QR iteration on the block between
+--- `low` and `high` alone, so the eigenvalues are the ones `dense.schur`
+--- gives, to the last bit, in less time.  `into` is left holding the
+--- iteration's last state, its diagonal blocks the eigenvalues'.  Fails
+--- with `dense.not_converged` as `dense.schur` does; then `values` holds
+--- the eigenvalues found, those of the rows below the block that did not
+--- converge and those outside `low` up to `high`, and NaN for the rest.
+--- Stops the program when `into` is not square, the bounds pass it, or
+--- `values` is not its order long.
+public hessenberg_eigenvalues: (item: type is math.floating, into: matrix(item),
+                                low: usize, high: usize,
+                                values: []mut complex.number(item),
+                                scratch: []mut item, caller where: site)
+                               -> none ! not_converged =
+    n := into.rows
+    require(hessenberg_fits(into, low, high) and lenof values == n, where: where)
+    _ = scratch
+    clear_below(into)
+    unfound := iterate(into, low, high, false, into, false)
+    read_eigenvalues(values, into, 0, n)
+    if unfound <> 0 then
+        nan := math.nan(item: item)
+        for k in low..<low + unfound do
+            values[k] = (real: nan, imaginary: nan)
+        end for
+        fail not_converged
+    end if
+end hessenberg_eigenvalues
+
+--  The magnitude below which, or above whose reciprocal, a driver scales
+--  a matrix before it starts: √(least normal) / ε, LAPACK's geev's
+--  SMLNUM.
+least_unscaled: (item: type is math.floating) -> (value: item) =
+    value = math.sqrt(least_normal_of(item: item)) / (item(2) * roundoff_of(item: item))
+end least_unscaled
+
+--  The factor a driver scales `a` by so that its largest magnitude lies
+--  within range, 1 when it does already; `largest` is that magnitude.
+range_scale: (item: type is math.floating, largest: item) -> (factor: item) =
+    small := least_unscaled(item: item)
+    big := item(1) / small
+    factor = item(1)
+    if largest > item(0) and largest < small then
+        factor = small / largest
+    elsif largest > big then
+        factor = big / largest
+    end if
+end range_scale
+
+--- How many elements of scratch `dense.schur_decomposition` is fastest
+--- with for a matrix of order `order`; it needs at least `2·order - 1`.
+public schur_decomposition_scratch: (order: usize) -> (length: usize) =
+    length = 0
+    if order > 0 then
+        length = 2 * order - 1
+                 + greatest_of(hessenberg_scratch(order),
+                               greatest_of(form_q_scratch(order, order),
+                                           schur_scratch(order)))
+    end if
+end schur_decomposition_scratch
+
+--- The real Schur decomposition `A = Z·T·Zᵀ` of the square matrix `into`,
+--- LAPACK's gees without its reordering: `T`, as `dense.schur` describes
+--- it, overwrites `into`, and `vectors` becomes the orthogonal `Z`.  The
+--- matrix is permuted to isolate the eigenvalues its zeros show, as
+--- `dense.isolate_eigenvalues` does, not scaled, so `Z` stays orthogonal,
+--- reduced by `dense.reduce_hessenberg`, `Z` formed by
+--- `dense.form_hessenberg_q` and the form found by `dense.schur`; a matrix
+--- whose largest magnitude is near the ends of the range is scaled by a
+--- power of the range first and `T` scaled back.  `scratch` holds the
+--- permutation's record, the reflectors' factors and each step's work
+--- space, at least `2·order - 1` elements and
+--- `dense.schur_decomposition_scratch` long for the fastest.  Fails with
+--- `dense.not_converged` as `dense.schur` does, `into` and `vectors` then
+--- as it leaves them, scaled.  Stops the program when `into` is not
+--- square, `vectors` not of its order, or `scratch` too short.
+public schur_decomposition: (item: type is math.floating, into: matrix(item),
+                             vectors: matrix(item), scratch: []mut item,
+                             caller where: site) -> none ! not_converged =
+    n := into.rows
+    require(into.columns == n and vectors.rows == n and vectors.columns == n,
+            where: where)
+    if n == 0 then
+        return
+    end if
+    require(lenof scratch >= 2 * n - 1, where: where)
+    largest := matrix_norm_max(into)
+    factor := range_scale(largest)
+    if factor <> item(1) then
+        scale_matrix(into, factor)
+    end if
+    record := vector_over(scratch[0..<n])
+    b := permute_to_isolate(into, record)
+    taus := vector_over(scratch[n..<2 * n - 1])
+    rest := scratch[2 * n - 1..<lenof scratch]
+    reduce_hessenberg(into, b.low, b.high, taus, rest)
+    copy_matrix(vectors, into)
+    form_hessenberg_q(vectors, b.low, b.high, taus, rest)
+    schur(into, b.low, b.high, vectors, rest) else (problem)
+        unpermute_recorded(vectors, b.low, b.high, record)
+        fail problem
+    end
+    unpermute_recorded(vectors, b.low, b.high, record)
+    if factor <> item(1) then
+        scale_matrix(into, item(1) / factor)
+    end if
+end schur_decomposition
+
+--  `v ← P·v` for the permutation `permute_to_isolate` recorded.
+unpermute_recorded: (item: type is math.floating, v: matrix(item), low: usize,
+                     high: usize, record: vector(item)) -> none =
+    n := v.rows
+    mut step: usize = 0
+    while step < low do
+        k := low - 1 - step
+        other := usize(record.values[k * record.step])
+        if other <> k then
+            swap(row(v, k), row(v, other))
+        end if
+        inc step
+    end while
+    for k in high..<n do
+        other := usize(record.values[k * record.step])
+        if other <> k then
+            swap(row(v, k), row(v, other))
+        end if
+    end for
+end unpermute_recorded
