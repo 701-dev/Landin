@@ -32,6 +32,7 @@ import os
 from pathlib import Path
 import sys
 import tarfile
+import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import download  # noqa: E402
@@ -39,6 +40,7 @@ import download  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'compiler' / 'tests' / 'sparse' / 'collection'
 SITE = 'https://sparse.tamu.edu/MM/'
+AGENT = 'landin-sparse-matrices/1'
 
 #  (group, name, SHA-256 of GROUP/NAME.tar.gz as the collection serves it).
 MATRICES = (
@@ -86,6 +88,13 @@ def verified(path, digest):
     return data
 
 
+def open_named(url, timeout):
+    """URL opened with a User-Agent of its own: the collection's server
+    refuses urllib's with 403."""
+    return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': AGENT}),
+                                  timeout=timeout)
+
+
 def fetch(group, name, digest, cache):
     """The archive's bytes, from the cache or fetched into it."""
     path = cache / ('%s-%s.tar.gz' % (group, name))
@@ -95,7 +104,8 @@ def fetch(group, name, digest, cache):
         except MatrixError:
             path.unlink()
     url = url_of(group, name)
-    data = download.download(url, '%s/%s' % (group, name), lambda response: response.read())
+    data = download.download(url, '%s/%s' % (group, name),
+                             lambda response: response.read(), opener=open_named)
     found = hashlib.sha256(data).hexdigest()
     if found != digest:
         raise MatrixError('%s: %s served SHA-256 %s, not the pinned %s'

@@ -4059,7 +4059,7 @@ with `core/dense`'s vectors and matrices and its triangular solves, on
 Gauss–Seidel and Saad's IC(0) and ILU(0), which keep the matrix's
 pattern and fail with `dense.singular` or `dense.not_positive_definite`
 (D3659); and conjugate gradients, BiCGSTAB and restarted GMRES, which
-stop on the true residual relative to `‖b‖₂` and report their
+stop on the true residual relative to that of `b` and report their
 iterations, residual and outcome rather than failing (D3660). BiCGSTAB
 starts again from the true residual when its residual turns orthogonal
 to its shadow, which HB/orsirr_1 with Jacobi met after 449 iterations
@@ -4075,14 +4075,16 @@ iterations recorded in compiler/tests/sparse/README.md, on every hosted
 target, and the first matrices' cases on the Cortex-M7 and Xtensa lanes
 (D3663). `runtime/sparse-poisson-cg`, `-bicgstab` and `-gmres` solve the
 five-point Laplacian of an 8 by 8 grid at f32 with each preconditioner
-on Cortex-M0 at `size` and `speed`, their images 23.9 to 26.7 KB,
-`none` an image limit, as are all profiles on the RV32 lanes (`SR-2390`)
-(D3664). `scripts/sparse_timing.py` records every case's iterations and
-times on one core, and COUNTS. Met on the way: a struct bound by naming
+on Cortex-M0 at `size` and `speed` in 4 to 13 iterations, their images
+23.8 to 26.7 KB and 14.1 to 19.8 million instructions at `size/auto`,
+`none` an image limit, as every profile is on the RV32 lanes
+(`SR-2390`) (D3664). `scripts/sparse_timing.py` records every case's
+iterations and times on one core: on HB/orsirr_1, of order 1,030,
+BiCGSTAB takes 1451 iterations and 104 ms unpreconditioned and 31 and
+9.7 ms with ILU(0). Met on the way: a struct bound by naming
 a routine's results is refused by `_ =` with L0334, whose note and the
-discard rule say a struct binding may be discarded whole; its row could
-not be filed while the register is at its cap, and its text is with the
-item's report.
+discard rule say a struct binding may be discarded whole, a row waiting
+for room under the register's cap.
 
 ### R22.20 — Float text
 

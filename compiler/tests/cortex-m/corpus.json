@@ -6638,7 +6638,7 @@
     "runtime/sparse-matrices": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding the checks of core/sparse's matrices, products, triangular solves, five preconditioners and three solvers at f64, with libgcc's soft double, is past the 32 KiB profile: 60,404 bytes of flash at size/auto, over by 27,636. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding the checks of core/sparse's matrices, products, triangular solves, five preconditioners and three solvers at f64, with libgcc's soft double, is past the 32 KiB profile: 61,420 bytes of flash at size/auto, over by 28,652. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/sparse-poisson-bicgstab": {
       "mode": "execute",
@@ -6673,7 +6673,7 @@
     "runtime/sparse-poisson-gmres": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off the image of GMRES with its four preconditioners and libgcc's soft float is past the 32 KiB profile: 48,692 bytes of flash, over by 15,924. Its other profiles fit and execute the whole fixture; this image limit is not runtime evidence.",
+      "reason": "At none/off the image of GMRES with its four preconditioners and libgcc's soft float is past the 32 KiB profile: 48,684 bytes of flash, over by 15,916. Its other profiles fit and execute the whole fixture; this image limit is not runtime evidence.",
       "lanes": {
         "sifive-e": {
           "mode": "limit",

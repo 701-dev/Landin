@@ -175,4 +175,27 @@ the others, to a relative residual of 10⁻⁵. A fixture each keeps each
 solver's image within Cortex-M0's 32 KiB at `size` and `speed`; at
 `none` each is past it, which the corpus records.
 
-COUNTS
+Each fixture's hash is the host's, so Cortex-M0 takes the same
+iterations to the same solutions, bit for bit. `scripts/measure.py
+count` counts the instructions each program executes from `main`,
+assembling the matrix and solving four times, under the Cortex-M0 lane's
+QEMU, with the image sizes that build reports:
+
+```sh
+python3 scripts/measure.py count --target cortex-m0 --level armv6-m \
+    --fixture runtime/sparse-poisson-cg --fixture runtime/sparse-poisson-bicgstab \
+    --fixture runtime/sparse-poisson-gmres --optimize size \
+    --refine "compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine" --output "$(mktemp -d)"
+```
+
+| fixture | iterations: none, Jacobi, Gauss–Seidel, IC(0) or ILU(0) | flash at `size/auto` | instructions at `size/auto` | at `speed/auto` |
+|---|---|---:|---:|---:|
+| `runtime/sparse-poisson-cg` | 10, 10, 9, 8 | 23,844 | 14,075,683 | 13,917,559 |
+| `runtime/sparse-poisson-bicgstab` | 8, 8, 5, 4 | 25,120 | 16,236,659 | 16,050,805 |
+| `runtime/sparse-poisson-gmres` | 13, 13, 9, 8 | 26,708 | 19,834,567 | 19,613,338 |
+
+Jacobi's preconditioner is the identity scaled here, every diagonal
+element being 4, so it takes the unpreconditioned iterations. A Poisson
+problem small enough for 12 KiB of RAM converges in a few iterations
+whatever the preconditioner; the iterations that tell the
+preconditioners apart are the collection's, above.

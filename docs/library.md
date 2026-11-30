@@ -3671,26 +3671,27 @@ makes IC(0) of its matrix and solves by conjugate gradients with it:
 ```
 
 A solver takes the first guess in `x` and leaves the solution there. It
-stops after `limit` iterations, or when the true residual `‖b − A·x‖₂`
-is at most `tolerance·‖b‖₂`. The residual a method updates drifts from
-the true one by rounding, so when it meets the tolerance the true
-residual is computed, and the solver stops only if that meets it too and
-starts again from it otherwise. A solve that does not converge is not a
-failure: the `sparse.report` gives the iterations, the true residual
-relative to `‖b‖₂` and the outcome, `sparse.broke_down` when the method
-divides by zero or its residual stops being finite, as conjugate
-gradients do on a matrix that is not positive definite. BiCGSTAB starts
-again from the true residual when its residual turns orthogonal to its
-shadow, where the method as published breaks down. GMRES minimizes the
-residual over `restart` directions in each cycle: a larger `restart`
-converges in fewer iterations and takes `order` more elements of scratch
-for each, for the basis, beside the Hessenberg matrix:
-`sparse.gmres_scratch(order, restart)` in all. A matrix that is not
-square, operands whose lengths disagree or a scratch too short is a
-mistake in the program: it stops the program at the call.
+stops after `limit` iterations, or when the true residual, the Euclidean
+norm of `b - A·x`, is at most `tolerance` times that of `b`. The
+residual a method updates drifts from the true one by rounding, so when
+it meets the tolerance the true residual is computed, and the solver
+stops only if that meets it too and starts again from it otherwise. A
+solve that does not converge is not a failure: the `sparse.report` gives
+the iterations, the true residual relative to the norm of `b` and the
+outcome, `sparse.broke_down` when the method divides by zero or its
+residual stops being finite, as conjugate gradients do on a matrix that
+is not positive definite. BiCGSTAB starts again from the true residual
+when its residual turns orthogonal to its shadow, where the method as
+published breaks down. GMRES minimizes the residual over `restart`
+directions in each cycle: a larger `restart` converges in fewer
+iterations and takes `order` more elements of scratch for each, for the
+basis, beside the Hessenberg matrix: `sparse.gmres_scratch(order,
+restart)` in all. A matrix that is not square, operands whose lengths
+disagree or a scratch too short is a mistake in the program: it stops
+the program at the call.
 
 The evidence is eleven matrices of the SuiteSparse Matrix Collection,
-fetched by hash: each solver reaches a true relative residual of 10⁻⁸ on
+fetched by hash: each solver reaches a true relative residual of 1e-8 on
 them, unpreconditioned and with each of its preconditioners wherever the
 case converges in ten thousand iterations, on every hosted target, and
 the first matrices' cases on the Cortex-M7 and Xtensa emulators. On
