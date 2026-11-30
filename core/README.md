@@ -21,14 +21,14 @@ executes them on Cortex-M0.
 
 The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/big` with its submodule `core/big/limbs`, `core/bits`, `core/cache`,
-`core/cmp`, `core/complex`, `core/dense`,
+`core/calculus`, `core/cmp`, `core/complex`, `core/dense`,
 `core/diag`, `core/encoding` with its submodules `core/encoding/chinese`,
 `core/encoding/japanese` and `core/encoding/korean`,
 `core/failure`, `core/fault`, `core/fibre` with its submodule
-`core/fibre/stacks`, `core/fractional`, `core/geometry`, `core/io` with its submodules `core/io/fake` and
+`core/fibre/stacks`, `core/fractional`, `core/geometry`, `core/interpolation`, `core/io` with its submodules `core/io/fake` and
 `core/io/signal`, `core/iter`, `core/line`, `core/locale`,
 `core/map`, `core/math`, `core/mem`,
-`core/net`, `core/panic`, `core/pool`, `core/random`, `core/region`,
+`core/net`, `core/panic`, `core/polynomial`, `core/pool`, `core/random`, `core/region`,
 `core/sort`, `core/special`, `core/spill`, `core/text`, `core/time`, `core/tree`,
 `core/unicode`, `core/vec` and `core/zone`. Every public interface is available on every target, with
 these exceptions. `core/fibre/stacks` switches stacks through the

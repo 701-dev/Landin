@@ -1,0 +1,128 @@
+--  core/polynomial's arithmetic at f64 and f32, on polynomials with small
+--  integer coefficients whose every intermediate value is exact in both
+--  widths, so each result must be the exact one: the degree, the value
+--  and the slope at a point, sums and differences of unequal lengths,
+--  products, long division with and without a remainder, the derivative,
+--  and the antiderivative with its constant.  The program exits 42 when
+--  every check holds and otherwise with the number of the first that did
+--  not, from 1.
+import core/math
+import core/polynomial
+
+--  Whether two coefficient slices are equal, element by element.
+same: (item: type is math.floating, got: []item, want: []f64) -> (yes: bool) =
+    yes = lenof got == lenof want
+    if yes then
+        for i in usize(0)..<lenof got do
+            if got[i] <> math.from_f64(item: item, x: want[i]) then
+                yes = false
+            end if
+        end for
+    end if
+end same
+
+--  The coefficients of the width from f64 ones, into `into`.
+take: (item: type is math.floating, into: []mut item, source: []f64) -> none =
+    for i in usize(0)..<lenof source do
+        into[i] = math.from_f64(item: item, x: source[i])
+    end for
+end take
+
+--  (x - 1)(x - 2)(x - 3), x - 1, x² + 1 and 1 + 2x + 3x² + 4x³ + 5x⁴.
+cubic: [4]f64 = [-6.0, 11.0, -6.0, 1.0]
+linear: [2]f64 = [-1.0, 1.0]
+quadratic: [3]f64 = [1.0, 0.0, 1.0]
+quartic: [5]f64 = [1.0, 2.0, 3.0, 4.0, 5.0]
+
+--  The results expected.
+summed: [5]f64 = [-5.0, 13.0, -3.0, 5.0, 5.0]
+differed: [5]f64 = [-7.0, 9.0, -9.0, -3.0, -5.0]
+product: [3]f64 = [2.0, -3.0, 1.0]
+divided: [3]f64 = [6.0, -5.0, 1.0]
+no_remainder: [1]f64 = [0.0]
+quotient_by_quadratic: [3]f64 = [-2.0, 4.0, 5.0]
+remainder_by_quadratic: [2]f64 = [3.0, -2.0]
+derived_cubic: [3]f64 = [11.0, -12.0, 3.0]
+
+--  The first check that failed, from 1, or 0.
+exercise: (item: type is math.floating) -> (failed: u8) =
+    failed = 0
+    mut c: [4]item = zeroed
+    mut l: [2]item = zeroed
+    mut q: [3]item = zeroed
+    mut p: [5]item = zeroed
+    take(c, cubic)
+    take(l, linear)
+    take(q, quadratic)
+    take(p, quartic)
+    padded: [4]item = [item(1), item(2), item(0), item(0)]
+    nothing: [2]item = [item(0), item(0)]
+    if polynomial.degree(c) <> 3 or polynomial.degree(padded) <> 1
+      or polynomial.degree(nothing) <> 0 then
+        failed = 1
+        return
+    end if
+    (value: v, slope: s) := polynomial.evaluate_with_slope(c, item(4))
+    if polynomial.evaluate(c, item(4)) <> item(6) or v <> item(6) or s <> item(11)
+      or polynomial.evaluate(c, item(-2)) <> item(-60) then
+        failed = 2
+        return
+    end if
+    mut sum: [5]item = zeroed
+    polynomial.add(sum, p, c)
+    if not same(sum, summed) then
+        failed = 3
+        return
+    end if
+    polynomial.subtract(sum, c, p)
+    if not same(sum, differed) then
+        failed = 4
+        return
+    end if
+    mut two: [3]item = zeroed
+    less_two: [2]item = [item(-2), item(1)]
+    polynomial.multiply(two, l, less_two)
+    mut three: [4]item = zeroed
+    less_three: [2]item = [item(-3), item(1)]
+    polynomial.multiply(three, two, less_three)
+    if not same(two, product) or not same(three, cubic) then
+        failed = 5
+        return
+    end if
+    mut quotient: [3]item = zeroed
+    mut remainder: [1]item = zeroed
+    polynomial.divide(quotient, remainder, c, l)
+    if not same(quotient, divided) or not same(remainder, no_remainder) then
+        failed = 6
+        return
+    end if
+    mut q2: [3]item = zeroed
+    mut r2: [2]item = zeroed
+    polynomial.divide(q2, r2, p, q)
+    if not same(q2, quotient_by_quadratic) or not same(r2, remainder_by_quadratic) then
+        failed = 7
+        return
+    end if
+    mut derived: [3]item = zeroed
+    polynomial.derivative(derived, c)
+    if not same(derived, derived_cubic) then
+        failed = 8
+        return
+    end if
+    mut integrated: [4]item = zeroed
+    polynomial.integral(integrated, derived, item(-6))
+    if not same(integrated, cubic) then
+        failed = 9
+    end if
+end exercise
+
+public main: () -> (code: i32) =
+    mut failed := exercise(item: f64)
+    if failed == 0 then
+        failed = exercise(item: f32)
+        if failed <> 0 then
+            failed = failed + 10
+        end if
+    end if
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

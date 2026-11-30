@@ -1,0 +1,172 @@
+--  core/calculus's quadrature at f64 and f32.  The 5-point Gauss–Legendre
+--  rule's nodes and weights within two floats of their closed forms, and
+--  the 20-point rule's largest node of its value to 40 digits; a rule of
+--  8 points integrating x^14 over [0, 1] to within four floats.  The
+--  adaptive Gauss–Kronrod integral of ten integrands with known
+--  integrals, smooth, singular at an end, and over half-infinite and
+--  infinite intervals, to a relative tolerance of 10^-10 at f64 and 10^-5
+--  at f32: each converged, within the tolerance of the integral computed
+--  to 40 digits with mpmath, its own error estimate no smaller than its
+--  error, and the evaluations each spent the ones recorded in
+--  compiler/tests/calculus/README.md, the same on every target.  The
+--  program exits 42 when every check holds and otherwise with the number
+--  of the first that did not, from 1.
+import core/calculus
+import core/math
+
+--  Each integrand, generic over the width.
+problem: (item: type is math.floating, which: usize, x: item) -> (value: item) =
+    one: item = item(1)
+    value = if which == 0 then math.sqrt(x)
+            elsif which == 1 then math.sin(x)
+            elsif which == 2 then one / (one + x * x)
+            elsif which == 3 then math.exp(-x)
+            elsif which == 4 then math.exp(-x * x)
+            elsif which == 5 then one / (one + x * x)
+            elsif which == 6 then math.log(x)
+            elsif which == 7 then one / math.sqrt(x)
+            elsif which == 8 then math.sin(x)
+            elsif which == 9 then x * math.exp(-x)
+            else power_14(x) end if
+end problem
+
+power_14: (item: type is math.floating, x: item) -> (value: item) =
+    square := x * x
+    fourth := square * square
+    value = fourth * fourth * fourth * square
+end power_14
+
+wide: (by: usize, x: f64) -> (value: f64) =
+    value = problem(item: f64, which: by, x: x)
+end wide
+
+narrow: (by: usize, x: f32) -> (value: f32) =
+    value = problem(item: f32, which: by, x: x)
+end narrow
+
+integrals: usize = 10
+
+--  Each integral's interval and its value to 40 digits, rounded to f64:
+--  2/3, 2, π/4, 1, √π, π/2, -1, 2, -2 and 1.
+lowers: [10]f64 = [0.0, 0.0, 0.0, 0.0, -f64.infinity, -f64.infinity, 0.0, 0.0,
+                   0x1.921fb54442d18p+1, 0.0]
+uppers: [10]f64 = [1.0, 0x1.921fb54442d18p+1, 1.0, f64.infinity, f64.infinity, 0.0,
+                   1.0, 1.0, 0.0, f64.infinity]
+answers: [10]f64 = [0x1.5555555555555p-1, 2.0, 0x1.921fb54442d18p-1, 1.0, 0x1.c5bf891b4ef6bp+0,
+                    0x1.921fb54442d18p+0, -1.0, 2.0, -2.0, 1.0]
+
+--  The 5-point rule's nodes and weights from the largest, to 40 digits:
+--  sqrt(5 ± 2 sqrt(10/7)) / 3, 0, and (322 ∓ 13 sqrt 70) / 900, 128/225.
+five_nodes: [3]f64 = [0x1.cff6ce0533a69p-1, 0x1.13b23fd99b705p-1, 0.0]
+five_weights: [3]f64 = [0x1.e539ec36e038cp-3, 0x1.ea1da25ae415bp-2, 0x1.23456789abcdfp-1]
+--  The 20-point rule's largest node.
+twenty_node: f64 = 0x1.fc7b5a0c71ce0p-1
+
+--  Whether `got` is within `floats` ε of `want`, relative where it is
+--  above 1.
+near: (item: type is math.floating, got: item, want: item, floats: item) -> (yes: bool) =
+    yes = math.abs(got - want)
+          <= floats * math.epsilon(item: item) * math.max(math.abs(want), item(1))
+end near
+
+--  The rules' checks; the first that failed, from 1, or 0.
+rules: (item: type is math.floating, f: (by: usize, x: item) -> (value: item))
+       -> (failed: u8) =
+    failed = 0
+    mut nodes: [5]item = zeroed
+    mut weights: [5]item = zeroed
+    calculus.gauss_legendre(nodes, weights)
+    for i in usize(0)..<3 do
+        node := math.from_f64(item: item, x: five_nodes[i])
+        weight := math.from_f64(item: item, x: five_weights[i])
+        if not near(nodes[4 - i], node, item(2)) or not near(nodes[i], -node, item(2))
+          or not near(weights[4 - i], weight, item(2)) or not near(weights[i], weight, item(2)) then
+            failed = 1
+            return
+        end if
+    end for
+    mut long_nodes: [20]item = zeroed
+    mut long_weights: [20]item = zeroed
+    calculus.gauss_legendre(long_nodes, long_weights)
+    if not near(long_nodes[19], math.from_f64(item: item, x: twenty_node), item(2)) then
+        failed = 2
+        return
+    end if
+    mut eight_nodes: [8]item = zeroed
+    mut eight_weights: [8]item = zeroed
+    calculus.gauss_legendre(eight_nodes, eight_weights)
+    exact := item(1) / item(15)
+    got := calculus.gauss(f: f, by: integrals, lower: item(0), upper: item(1),
+                          nodes: eight_nodes, weights: eight_weights)
+    if not near(got, exact, item(4)) then
+        failed = 3
+    end if
+end rules
+
+--  The adaptive integrals' checks, writing each count of evaluations to
+--  `counts`; the first that failed, from 1, or 0.
+exercise: (item: type is math.floating, f: (by: usize, x: item) -> (value: item),
+           relative: item, scratch: []mut item, counts: []mut usize) -> (failed: u8) =
+    failed = rules(f)
+    return when failed <> 0
+    for which in usize(0)..<integrals do
+        lower := math.from_f64(item: item, x: lowers[which])
+        upper := math.from_f64(item: item, x: uppers[which])
+        answer := math.from_f64(item: item, x: answers[which])
+        found := calculus.integrate(f: f, by: which, lower: lower, upper: upper,
+                                    absolute: item(0), relative: relative, scratch: scratch)
+        error := math.abs(found.value - answer)
+        --  The answer itself is rounded, half a float of it.
+        rounding := math.epsilon(item: item) * math.abs(answer)
+        if not found.converged then
+            failed = 4
+        elsif error > relative * math.abs(answer) then
+            failed = 5
+        elsif error > found.error + rounding then
+            failed = 6
+        end if
+        return when failed <> 0
+        counts[which] = found.evaluations
+    end for
+end exercise
+
+--  The evaluations each spent, in `exercise`'s order.
+spent_wide: [10]usize = [585, 15, 45, 135, 390, 75, 1005, 1965, 15, 165]
+spent_narrow: [10]usize = [285, 15, 15, 105, 150, 45, 555, 1035, 15, 135]
+
+--  The intervals the adaptive integral divides into, 200 at most, kept
+--  off the stack, which Cortex-M0's reference reserves 4 KiB of.
+mut scratch_wide: [800]f64 = zeroed
+mut scratch_narrow: [800]f32 = zeroed
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    mut counts: [10]usize = zeroed
+    failed = exercise(f: wide, relative: 1.0e-10,
+                      scratch: scratch_wide[0..<calculus.integrate_scratch(200)], counts: counts)
+    return when failed <> 0
+    for i in usize(0)..<10 do
+        if counts[i] <> spent_wide[i] then
+            failed = 7
+            return
+        end if
+    end for
+    failed = exercise(f: narrow, relative: f32(1.0e-5),
+                      scratch: scratch_narrow[0..<calculus.integrate_scratch(200)],
+                      counts: counts)
+    if failed <> 0 then
+        failed = failed + 10
+        return
+    end if
+    for i in usize(0)..<10 do
+        if counts[i] <> spent_narrow[i] then
+            failed = 17
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

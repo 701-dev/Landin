@@ -5848,7 +5848,8 @@ quadrature by Gauss–Legendre and adaptive Gauss–Kronrod rules, over
 infinite intervals by substitution; interpolation by barycentric
 polynomials, cubic and monotone splines and tables; polynomials, their
 arithmetic and all their roots as R22.11's complex numbers; Chebyshev
-approximation.
+approximation. [Q-587](roadmap/questions/Q-587.md) asks which modules
+hold them.
 
 Leaves out: cubature in several dimensions, rational and minimax
 approximation, and symbolic differentiation.
