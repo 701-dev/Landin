@@ -1,0 +1,1036 @@
+--  The singular value decomposition: of a bidiagonal matrix by implicit
+--  QR iteration, and of a general matrix by reducing it to bidiagonal
+--  form first, and on it the pseudo-inverse and the numerical rank.
+--
+--  The bidiagonal iteration is Demmel and Kahan's, "Accurate singular
+--  values of bidiagonal matrices", SIAM J. Sci. Stat. Comput. 11
+--  (1990), as LAPACK's bdsqr has it: Golub and Kahan's implicitly
+--  shifted QR (Golub and Van Loan, 4th edition, section 8.6.2) chases
+--  a bulge down or up the matrix, toward the end whose diagonal element
+--  is the smaller, and, when the shift would cost the smallest singular
+--  values their relative accuracy, the zero-shift QR takes its place,
+--  which computes every singular value to high relative accuracy
+--  whatever its size.  Off-diagonal elements are set to zero by the
+--  relative criteria of their section 4, so that the values are found
+--  to a few units of their own size rather than of the largest.
+import core/math
+
+--  The bound on the QR sweeps, as a multiple of n² inner steps.
+sweep_bound: usize = 6
+
+--  A plane rotation `[c s; -s c]` that takes `(f, g)` to `(r, 0)`, `c`
+--  nonnegative and `r` with the sign of `f`: Anderson's safe scaling,
+--  "Algorithm 978: Safe scaling in the level 1 BLAS", ACM TOMS 44
+--  (2017), so that nothing overflows or underflows unless `r` does.
+plane: type (item: type is math.floating) = struct
+    c: item
+    s: item
+    r: item
+end plane
+
+plane_of: (item: type is math.floating, f: item, g: item) -> (p: plane(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    if g == zero then
+        p = (c: one, s: zero, r: f)
+    elsif f == zero then
+        p = (c: zero, s: math.copy_sign(one, g), r: math.abs(g))
+    else
+        least := least_normal_of(item: item)
+        greatest := one / least
+        low := math.sqrt(least)
+        high := math.sqrt(greatest / item(2))
+        f1 := math.abs(f)
+        g1 := math.abs(g)
+        if f1 > low and f1 < high and g1 > low and g1 < high then
+            d := math.sqrt(f * f + g * g)
+            r := math.copy_sign(d, f)
+            p = (c: f1 / d, s: g / r, r: r)
+        else
+            u := math.min(greatest, math.max(least, math.max(f1, g1)))
+            fs := f / u
+            gs := g / u
+            d := math.sqrt(fs * fs + gs * gs)
+            r := math.copy_sign(d, f)
+            p = (c: math.abs(fs) / d, s: gs / r, r: r * u)
+        end if
+    end if
+end plane_of
+
+--  The singular values of the upper triangular `[f g; 0 h]`, smaller
+--  first, without overflow: Demmel and Kahan's formulas, their
+--  section 3, the larger as `max(|f|, |h|)·a` and the smaller as the
+--  determinant over it.
+two_values: type (item: type is math.floating) = struct
+    small: item
+    large: item
+end two_values
+
+values_of_two: (item: type is math.floating, f: item, g: item, h: item)
+               -> (v: two_values(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    two: item = item(2)
+    fa := math.abs(f)
+    ga := math.abs(g)
+    ha := math.abs(h)
+    lesser := math.min(fa, ha)
+    greater := math.max(fa, ha)
+    if lesser == zero then
+        mut large := ga
+        if greater <> zero then
+            big := math.max(greater, ga)
+            ratio := math.min(greater, ga) / big
+            large = big * math.sqrt(one + ratio * ratio)
+        end if
+        v = (small: zero, large: large)
+    elsif ga < greater then
+        sum := one + lesser / greater
+        difference := (greater - lesser) / greater
+        q := (ga / greater) * (ga / greater)
+        c := two / (math.sqrt(sum * sum + q) + math.sqrt(difference * difference + q))
+        v = (small: lesser * c, large: greater / c)
+    else
+        q := greater / ga
+        if q == zero then
+            --  g so much the largest that 1 + q² is 1.
+            v = (small: (lesser * greater) / ga, large: ga)
+        else
+            sum := one + lesser / greater
+            difference := (greater - lesser) / greater
+            c := one / (math.sqrt(one + (sum * q) * (sum * q))
+                        + math.sqrt(one + (difference * q) * (difference * q)))
+            small := (lesser * c) * q
+            v = (small: small + small, large: ga / (c + c))
+        end if
+    end if
+end values_of_two
+
+--  The singular value decomposition of the upper triangular
+--  `[f g; 0 h]`: `[cl sl; -sl cl]·[f g; 0 h]·[cr -sr; sr cr]` is
+--  `diag(large, small)`, `|large| ≥ |small|`, the signs whatever makes
+--  it so.  Demmel and Kahan's section 3: with `f` the larger of the
+--  diagonal's magnitudes, `l = (|f| - |h|)/|f|`, `m = g/f`, `t = 2 - l`,
+--  `s = √(t² + m²)` and `r = √(l² + m²)`, `a = (s + r)/2` is the larger
+--  value over `|f|`, and the right rotation's tangent comes from
+--  `m/(s + t) + m/(r + l)` without cancellation; a `g` so large that
+--  `f/g` is below the precision takes the limit directly.
+two_by_two: type (item: type is math.floating) = struct
+    small: item
+    large: item
+    cos_left: item
+    sin_left: item
+    cos_right: item
+    sin_right: item
+end two_by_two
+
+svd_of_two: (item: type is math.floating, f: item, g: item, h: item)
+            -> (b: two_by_two(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    two: item = item(2)
+    --  `which` names the element of the largest magnitude, f, g or h, as
+    --  1, 2 or 3; the signs are settled from it at the end.
+    mut ft := f
+    mut fa := math.abs(f)
+    mut ht := h
+    mut ha := math.abs(h)
+    mut which: usize = 1
+    swapped := ha > fa
+    if swapped then
+        which = 3
+        ft = h
+        ht = f
+        fa = math.abs(h)
+        ha = math.abs(f)
+    end if
+    gt := g
+    ga := math.abs(g)
+    mut small := zero
+    mut large := zero
+    mut clt := one
+    mut slt := zero
+    mut crt := one
+    mut srt := zero
+    if ga == zero then
+        small = ha
+        large = fa
+    else
+        mut ordinary := true
+        if ga > fa then
+            which = 2
+            if fa / ga < roundoff_of(item: item) then
+                --  g dominates: the values are g and f·h/g.
+                ordinary = false
+                large = ga
+                small = if ha > one then fa / (ga / ha) else (fa / ga) * ha end if
+                clt = one
+                slt = ht / gt
+                srt = one
+                crt = ft / gt
+            end if
+        end if
+        if ordinary then
+            d := fa - ha
+            l := if d == fa then one else d / fa end if
+            m := gt / ft
+            t := two - l
+            mm := m * m
+            s := math.sqrt(t * t + mm)
+            r := if l == zero then math.abs(m) else math.sqrt(l * l + mm) end if
+            a := (s + r) / two
+            small = ha / a
+            large = fa * a
+            mut tangent := zero
+            if mm == zero then
+                if l == zero then
+                    tangent = math.copy_sign(two, ft) * math.copy_sign(one, gt)
+                else
+                    tangent = gt / math.copy_sign(d, ft) + m / t
+                end if
+            else
+                tangent = (m / (s + t) + m / (r + l)) * (one + a)
+            end if
+            hyp := math.sqrt(tangent * tangent + item(4))
+            crt = two / hyp
+            srt = tangent / hyp
+            clt = (crt + srt * m) / a
+            slt = (ht / ft) * srt / a
+        end if
+    end if
+    if swapped then
+        b = (small: zero, large: zero, cos_left: srt, sin_left: crt,
+             cos_right: slt, sin_right: clt)
+    else
+        b = (small: zero, large: zero, cos_left: clt, sin_left: slt,
+             cos_right: crt, sin_right: srt)
+    end if
+    --  The signs that make the product come out as diag(large, small).
+    sign := if which == 1 then
+                math.copy_sign(one, b.cos_right) * math.copy_sign(one, b.cos_left)
+                * math.copy_sign(one, f)
+            elsif which == 2 then
+                math.copy_sign(one, b.sin_right) * math.copy_sign(one, b.cos_left)
+                * math.copy_sign(one, g)
+            else
+                math.copy_sign(one, b.sin_right) * math.copy_sign(one, b.sin_left)
+                * math.copy_sign(one, h)
+            end if
+    b.large = math.copy_sign(large, sign)
+    b.small = math.copy_sign(small, sign * math.copy_sign(one, f) * math.copy_sign(one, h))
+end svd_of_two
+
+--  Where a QR sweep's rotations go: `u`'s columns take the rotations
+--  from the left of the bidiagonal and `v`'s those from the right, `v`
+--  being `Vᵀ` transposed.  When `record` holds `4·span` elements the
+--  sweep's rotations are recorded and applied to the vectors after it,
+--  a row at a time where the vectors are laid out by rows, as LAPACK's
+--  lasr does; otherwise each is applied as it is made.
+sweep: type (item: type is math.floating) = struct
+    u: matrix(item)
+    v: matrix(item)
+    record: []mut item
+    span: usize
+end sweep
+
+--  Rotate columns `j` and `j + 1` of `x`: `xⱼ ← c·xⱼ + s·xⱼ₊₁`,
+--  `xⱼ₊₁ ← c·xⱼ₊₁ - s·xⱼ`.
+rotate_columns: (item: type is math.floating, x: matrix(item), j: usize,
+                 c: item, s: item) -> none =
+    if x.rows > 0 then
+        rotate(column(x, j), column(x, j + 1), c, s)
+    end if
+end rotate_columns
+
+--  Keep rotation `at` of a sweep over columns from `first`, made on the
+--  right of the bidiagonal when `right` and on the left otherwise.
+keep: (item: type is math.floating, w: sweep(item), right: bool, at: usize,
+       first: usize, c: item, s: item) -> none =
+    if lenof w.record > 0 then
+        base := if right then usize(0) else 2 * w.span end if
+        w.record[base + at] = c
+        w.record[base + w.span + at] = s
+    elsif right then
+        rotate_columns(w.v, first + at, c, s)
+    else
+        rotate_columns(w.u, first + at, c, s)
+    end if
+end keep
+
+--  Apply `count` recorded rotations to the column pairs of `x` from
+--  `first`, rotation `t` to columns `first + t` and `first + t + 1`,
+--  first to last when `forward` and last to first otherwise.
+apply_rotations: (item: type is math.floating, x: matrix(item), first: usize,
+                  count: usize, forward: bool, cosines: []mut item,
+                  sines: []mut item) -> none =
+    if x.rows == 0 or count == 0 then
+        return
+    end if
+    if x.row_step <= x.column_step then
+        --  Columns lie together: one column pair at a time.
+        for step in 0..<count do
+            t := if forward then step else count - 1 - step end if
+            rotate(column(x, first + t), column(x, first + t + 1), cosines[t], sines[t])
+        end for
+    else
+        --  Rows lie together: every rotation along one row at a time.
+        for i in 0..<x.rows do
+            base := i * x.row_step + first * x.column_step
+            for step in 0..<count do
+                t := if forward then step else count - 1 - step end if
+                at := base + t * x.column_step
+                c := cosines[t]
+                s := sines[t]
+                p := x.values[at]
+                q := x.values[at + x.column_step]
+                x.values[at] = c * p + s * q
+                x.values[at + x.column_step] = c * q - s * p
+            end for
+        end for
+    end if
+end apply_rotations
+
+--  Apply a finished sweep's recorded rotations, `count` of them over
+--  the columns from `first`.
+flush: (item: type is math.floating, w: sweep(item), first: usize,
+        count: usize, forward: bool) -> none =
+    if lenof w.record > 0 then
+        span := w.span
+        apply_rotations(w.v, first, count, forward, w.record[0..<span],
+                        w.record[span..<2 * span])
+        apply_rotations(w.u, first, count, forward, w.record[2 * span..<3 * span],
+                        w.record[3 * span..<4 * span])
+    end if
+end flush
+
+--  The block the iteration works on next: the unreduced block that ends
+--  at `last`, from `first`, and the largest magnitude in it.  An
+--  off-diagonal element at or below `threshold` is set to zero and
+--  splits the matrix there; `first == last` when the element just above
+--  `last` is one.
+block_extent: type (item: type is math.floating) = struct
+    first: usize
+    largest: item
+end block_extent
+
+find_block: (item: type is math.floating, d: vector(item), e: vector(item),
+             last: usize, threshold: item) -> (b: block_extent(item)) =
+    b = (first: 0, largest: math.abs(d.values[last * d.step]))
+    mut i := last
+    while i > 0 do
+        dec i
+        off := math.abs(e.values[i * e.step])
+        if off <= threshold then
+            e.values[i * e.step] = item(0)
+            b.first = i + 1
+            return
+        end if
+        b.largest = math.max(b.largest, math.max(math.abs(d.values[i * d.step]), off))
+    end while
+end find_block
+
+--  The iteration on an upper bidiagonal `d`, `e`: every singular value
+--  into `d`, unsorted and of either sign, the rotations into `w`.
+iterate_upper: (item: type is math.floating, d: vector(item), e: vector(item),
+                w: sweep(item)) -> none ! not_converged =
+    n := d.length
+    zero: item = item(0)
+    one: item = item(1)
+    eps := roundoff_of(item: item)
+    least := least_normal_of(item: item)
+    --  The relative tolerance, between 10 and 100 units of roundoff.
+    tolerance := math.max(item(10), math.min(item(100), math.pow(eps, item(-0.125)))) * eps
+    --  The absolute threshold: the tolerance of an estimate of the
+    --  smallest singular value, a lower bound on it within √n.
+    mut smallest := math.abs(d.values[0])
+    mut mu := smallest
+    for i in 1..<n do
+        if smallest == zero then
+            break
+        end if
+        mu = math.abs(d.values[i * d.step]) * (mu / (mu + math.abs(e.values[(i - 1) * e.step])))
+        smallest = math.min(smallest, mu)
+    end for
+    smallest = smallest / math.sqrt(item(n))
+    threshold := math.max(tolerance * smallest,
+                          item(sweep_bound) * (item(n) * (item(n) * least)))
+    bound := sweep_bound * n * n
+    mut steps: usize = 0
+    mut chosen := false
+    mut old_first: usize = 0
+    mut old_last: usize = 0
+    mut down := true
+    mut last := n - 1
+    while last > 0 do
+        fail not_converged when steps >= bound
+        found := find_block(d, e, last, threshold)
+        first := found.first
+        if first == last then
+            dec last
+            continue
+        end if
+        at := first * d.step
+        if first + 1 == last then
+            --  A 2-by-2 block is decomposed directly.
+            two := svd_of_two(d.values[at], e.values[first * e.step],
+                              d.values[last * d.step])
+            d.values[at] = two.large
+            e.values[first * e.step] = zero
+            d.values[last * d.step] = two.small
+            rotate_columns(w.v, first, two.cos_right, two.sin_right)
+            rotate_columns(w.u, first, two.cos_left, two.sin_left)
+            last = if last >= 2 then last - 2 else 0 end if
+            continue
+        end if
+        --  A new block chooses its direction: the bulge is chased from
+        --  the larger end toward the smaller.
+        if not chosen or first > old_last or last < old_first then
+            down = math.abs(d.values[at]) >= math.abs(d.values[last * d.step])
+            chosen = true
+        end if
+        --  Convergence: the far end's off-diagonal element against its
+        --  diagonal, then the relative criterion along the block.
+        mut converged := false
+        mut least_estimate := zero
+        if down then
+            end_off := (last - 1) * e.step
+            if math.abs(e.values[end_off]) <= tolerance * math.abs(d.values[last * d.step]) then
+                e.values[end_off] = zero
+                continue
+            end if
+            mu = math.abs(d.values[at])
+            least_estimate = mu
+            for j in first..<last do
+                if math.abs(e.values[j * e.step]) <= tolerance * mu then
+                    e.values[j * e.step] = zero
+                    converged = true
+                    break
+                end if
+                mu = math.abs(d.values[(j + 1) * d.step])
+                     * (mu / (mu + math.abs(e.values[j * e.step])))
+                least_estimate = math.min(least_estimate, mu)
+            end for
+        else
+            start_off := first * e.step
+            if math.abs(e.values[start_off]) <= tolerance * math.abs(d.values[at]) then
+                e.values[start_off] = zero
+                continue
+            end if
+            mu = math.abs(d.values[last * d.step])
+            least_estimate = mu
+            mut j := last
+            while j > first do
+                dec j
+                if math.abs(e.values[j * e.step]) <= tolerance * mu then
+                    e.values[j * e.step] = zero
+                    converged = true
+                    break
+                end if
+                mu = math.abs(d.values[j * d.step]) * (mu / (mu + math.abs(e.values[j * e.step])))
+                least_estimate = math.min(least_estimate, mu)
+            end while
+        end if
+        if converged then
+            continue
+        end if
+        old_first = first
+        old_last = last
+        --  The shift: the smaller singular value of the trailing 2-by-2
+        --  at the end the bulge is chased to, or none when it would cost
+        --  the smallest values their relative accuracy.
+        mut shift := zero
+        if item(n) * tolerance * (least_estimate / found.largest)
+          > math.max(eps, tolerance / item(100)) then
+            mut near := zero
+            if down then
+                near = math.abs(d.values[at])
+                pair := values_of_two(d.values[(last - 1) * d.step],
+                                      e.values[(last - 1) * e.step],
+                                      d.values[last * d.step])
+                shift = pair.small
+            else
+                near = math.abs(d.values[last * d.step])
+                pair := values_of_two(d.values[at], e.values[first * e.step],
+                                      d.values[(first + 1) * d.step])
+                shift = pair.small
+            end if
+            if near > zero and (shift / near) * (shift / near) < eps then
+                shift = zero
+            end if
+        end if
+        steps += last - first
+        if shift == zero then
+            zero_shift_sweep(d, e, w, first, last, down, threshold)
+        else
+            shifted_sweep(d, e, w, first, last, down, shift, threshold)
+        end if
+    end while
+end iterate_upper
+
+--  One sweep of Demmel and Kahan's zero-shift QR over the block from
+--  `first` to `last`, chasing down when `down` and up otherwise: their
+--  section 5's algorithm, two rotations a step and no subtraction, so
+--  that every element keeps its relative accuracy.
+zero_shift_sweep: (item: type is math.floating, d: vector(item), e: vector(item),
+                   w: sweep(item), first: usize, last: usize, down: bool,
+                   threshold: item) -> none =
+    one: item = item(1)
+    count := last - first
+    mut c := one
+    mut s := item(0)
+    mut old_c := one
+    mut old_s := item(0)
+    if down then
+        for i in first..<last do
+            p := plane_of(d.values[i * d.step] * c, e.values[i * e.step])
+            c = p.c
+            s = p.s
+            if i > first then
+                e.values[(i - 1) * e.step] = old_s * p.r
+            end if
+            q := plane_of(old_c * p.r, d.values[(i + 1) * d.step] * s)
+            old_c = q.c
+            old_s = q.s
+            d.values[i * d.step] = q.r
+            keep(w, true, i - first, first, c, s)
+            keep(w, false, i - first, first, old_c, old_s)
+        end for
+        h := d.values[last * d.step] * c
+        d.values[last * d.step] = h * old_c
+        e.values[(last - 1) * e.step] = h * old_s
+        flush(w, first, count, true)
+        if math.abs(e.values[(last - 1) * e.step]) <= threshold then
+            e.values[(last - 1) * e.step] = item(0)
+        end if
+    else
+        mut i := last
+        while i > first do
+            p := plane_of(d.values[i * d.step] * c, e.values[(i - 1) * e.step])
+            c = p.c
+            s = p.s
+            if i < last then
+                e.values[i * e.step] = old_s * p.r
+            end if
+            q := plane_of(old_c * p.r, d.values[(i - 1) * d.step] * s)
+            old_c = q.c
+            old_s = q.s
+            d.values[i * d.step] = q.r
+            keep(w, false, i - first - 1, first, c, -s)
+            keep(w, true, i - first - 1, first, old_c, -old_s)
+            dec i
+        end while
+        h := d.values[first * d.step] * c
+        d.values[first * d.step] = h * old_c
+        e.values[first * e.step] = h * old_s
+        flush(w, first, count, false)
+        if math.abs(e.values[first * e.step]) <= threshold then
+            e.values[first * e.step] = item(0)
+        end if
+    end if
+end zero_shift_sweep
+
+--  One sweep of the implicitly shifted QR over the block from `first`
+--  to `last`, chasing down when `down` and up otherwise: the first
+--  rotation is the one QR on `BᵀB - shift²·I` would make, and each
+--  later pair chases the bulge it leaves one place on.
+shifted_sweep: (item: type is math.floating, d: vector(item), e: vector(item),
+                w: sweep(item), first: usize, last: usize, down: bool,
+                shift: item, threshold: item) -> none =
+    one: item = item(1)
+    count := last - first
+    if down then
+        start := d.values[first * d.step]
+        mut f := (math.abs(start) - shift) * (math.copy_sign(one, start) + shift / start)
+        mut g := e.values[first * e.step]
+        for i in first..<last do
+            right := plane_of(f, g)
+            if i > first then
+                e.values[(i - 1) * e.step] = right.r
+            end if
+            di := d.values[i * d.step]
+            ei := e.values[i * e.step]
+            dn := d.values[(i + 1) * d.step]
+            f = right.c * di + right.s * ei
+            e.values[i * e.step] = right.c * ei - right.s * di
+            g = right.s * dn
+            d.values[(i + 1) * d.step] = right.c * dn
+            left := plane_of(f, g)
+            d.values[i * d.step] = left.r
+            ei2 := e.values[i * e.step]
+            dn2 := d.values[(i + 1) * d.step]
+            f = left.c * ei2 + left.s * dn2
+            d.values[(i + 1) * d.step] = left.c * dn2 - left.s * ei2
+            if i + 1 < last then
+                en := e.values[(i + 1) * e.step]
+                g = left.s * en
+                e.values[(i + 1) * e.step] = left.c * en
+            end if
+            keep(w, true, i - first, first, right.c, right.s)
+            keep(w, false, i - first, first, left.c, left.s)
+        end for
+        e.values[(last - 1) * e.step] = f
+        flush(w, first, count, true)
+        if math.abs(e.values[(last - 1) * e.step]) <= threshold then
+            e.values[(last - 1) * e.step] = item(0)
+        end if
+    else
+        start := d.values[last * d.step]
+        mut f := (math.abs(start) - shift) * (math.copy_sign(one, start) + shift / start)
+        mut g := e.values[(last - 1) * e.step]
+        mut i := last
+        while i > first do
+            rows := plane_of(f, g)
+            if i < last then
+                e.values[i * e.step] = rows.r
+            end if
+            di := d.values[i * d.step]
+            ep := e.values[(i - 1) * e.step]
+            dp := d.values[(i - 1) * d.step]
+            f = rows.c * di + rows.s * ep
+            e.values[(i - 1) * e.step] = rows.c * ep - rows.s * di
+            g = rows.s * dp
+            d.values[(i - 1) * d.step] = rows.c * dp
+            columns := plane_of(f, g)
+            d.values[i * d.step] = columns.r
+            ep2 := e.values[(i - 1) * e.step]
+            dp2 := d.values[(i - 1) * d.step]
+            f = columns.c * ep2 + columns.s * dp2
+            d.values[(i - 1) * d.step] = columns.c * dp2 - columns.s * ep2
+            if i > first + 1 then
+                epp := e.values[(i - 2) * e.step]
+                g = columns.s * epp
+                e.values[(i - 2) * e.step] = columns.c * epp
+            end if
+            keep(w, false, i - first - 1, first, rows.c, -rows.s)
+            keep(w, true, i - first - 1, first, columns.c, -columns.s)
+            dec i
+        end while
+        e.values[first * e.step] = f
+        flush(w, first, count, false)
+        if math.abs(e.values[first * e.step]) <= threshold then
+            e.values[first * e.step] = item(0)
+        end if
+    end if
+end shifted_sweep
+
+--- How many elements of scratch `dense.bidiagonal_svd` is fastest with
+--- for a bidiagonal matrix of order `order`.
+public bidiagonal_svd_scratch: (order: usize) -> (length: usize) =
+    length = if order > 1 then 4 * (order - 1) else 0 end if
+end bidiagonal_svd_scratch
+
+--- The singular value decomposition `B = Q·S·Pᵀ` of the bidiagonal `B`
+--- of order `n`, LAPACK's bdsqr: `diagonal` holds its diagonal and
+--- `off_diagonal`, `n - 1` long, its superdiagonal when `part` is
+--- `upper` and its subdiagonal when `lower`, as
+--- `dense.reduce_bidiagonal` leaves them.  On return `diagonal` holds
+--- the singular values, nonnegative and in descending order, and
+--- `off_diagonal` is overwritten; `left`, of `n` columns, becomes
+--- `left·Q`, and `right_transposed`, of `n` rows, `Pᵀ·right_transposed`,
+--- so that starting from the identity they are `Q` and `Pᵀ`, and from
+--- `dense.form_bidiagonal_q`'s and `dense.form_bidiagonal_p`'s the
+--- singular vectors of the matrix reduced.  Either may be empty, of no
+--- rows or no columns, when its vectors are not wanted; `Qᵀ·C` is `left`
+--- of `dense.transposed(c)`.
+---
+--- Demmel and Kahan's implicit QR: the shifted QR chasing toward the
+--- smaller end of each unreduced block, the zero-shift QR in its place
+--- where a shift would lose relative accuracy, and their relative
+--- criteria for setting off-diagonal elements to zero, so that each
+--- singular value is found to a few units of roundoff of its own
+--- magnitude, the small ones as accurately as the large.  `scratch`
+--- records each sweep's rotations, so that they are applied to the
+--- vectors together, a row at a time where the vectors are laid out by
+--- rows; `dense.bidiagonal_svd_scratch` gives its length, and a shorter
+--- one, an empty one included, applies each rotation as it is made.
+--- Fails with `dense.not_converged` when the iteration takes more than
+--- `6·n²` inner steps: `diagonal` and `off_diagonal` then hold a
+--- bidiagonal matrix with the same singular values, the ones found
+--- already where `off_diagonal` is zero, and `left` and
+--- `right_transposed` are rotated consistently with it.  Stops the
+--- program when the lengths and shapes are not as above.
+public bidiagonal_svd: (item: type is math.floating, diagonal: vector(item),
+                        off_diagonal: vector(item), part: triangle,
+                        left: matrix(item), right_transposed: matrix(item),
+                        scratch: []mut item, caller where: site)
+                       -> none ! not_converged =
+    n := diagonal.length
+    require(off_diagonal.length == (if n > 0 then n - 1 else 0 end if)
+            and (left.rows == 0 or left.columns == n)
+            and (right_transposed.columns == 0 or right_transposed.rows == n),
+            where: where)
+    if n == 0 then
+        return
+    end if
+    --  A lower bidiagonal is the transpose of the upper one with the same
+    --  elements: its Q is the upper one's P, and its P the upper one's Q.
+    mut u := left
+    mut v := transposed(right_transposed)
+    if part == lower then
+        u = transposed(right_transposed)
+        v = left
+    end if
+    span := n - 1
+    record := if lenof scratch >= 4 * span then scratch[0..<4 * span]
+              else scratch[0..<0] end if
+    w: sweep(item) = (u: u, v: v, record: record, span: span)
+    if n > 1 then
+        try iterate_upper(diagonal, off_diagonal, w)
+    end if
+    --  Make the values nonnegative, negating Vᵀ's rows to match.
+    for i in 0..<n do
+        value := diagonal.values[i * diagonal.step]
+        if value < item(0) then
+            diagonal.values[i * diagonal.step] = -value
+            if w.v.rows > 0 then
+                scale(column(w.v, i), item(-1))
+            end if
+        end if
+    end for
+    --  Sort descending, moving the smallest of the rest to its end; at
+    --  most n - 1 exchanges of vectors.
+    for i in 1..<n do
+        last := n - i
+        mut at: usize = 0
+        mut least := diagonal.values[0]
+        for j in 1..<last + 1 do
+            value := diagonal.values[j * diagonal.step]
+            if value <= least then
+                at = j
+                least = value
+            end if
+        end for
+        if at <> last then
+            diagonal.values[at * diagonal.step] = diagonal.values[last * diagonal.step]
+            diagonal.values[last * diagonal.step] = least
+            if w.v.rows > 0 then
+                swap(column(w.v, at), column(w.v, last))
+            end if
+            if w.u.rows > 0 then
+                swap(column(w.u, at), column(w.u, last))
+            end if
+        end if
+    end for
+end bidiagonal_svd
+
+--  The range a matrix's largest magnitude is scaled into before its
+--  singular values are found, LAPACK gesvd's: from `√least/ε` to its
+--  reciprocal.
+svd_scaling: (item: type is math.floating, a: matrix(item)) -> (by: item) =
+    by = item(1)
+    small := math.sqrt(least_normal_of(item: item)) / (roundoff_of(item: item) * item(2))
+    big := item(1) / small
+    largest := matrix_norm_max(a)
+    if largest > item(0) and largest < small then
+        by = small / largest
+    elsif largest > big then
+        by = big / largest
+    end if
+    if by <> item(1) then
+        scale_matrix(a, by)
+    end if
+end svd_scaling
+
+--  How much taller than wide a matrix is for its values to be found
+--  from its R after a QR factorization, LAPACK's 1.6.
+tall: (rows: usize, columns: usize) -> (yes: bool) =
+    yes = rows * 5 >= columns * 8 and columns > 0
+end tall
+
+--- How many elements of scratch `dense.singular_values` is fastest with
+--- for a matrix of `rows` by `columns`, and the least it takes is
+--- `3·min(rows, columns)`.
+public singular_values_scratch: (rows: usize, columns: usize) -> (length: usize) =
+    m := greatest_of(rows, columns)
+    n := least_of(rows, columns)
+    length = 3 * n + greatest_of(bidiagonal_reduction_scratch(n, n),
+                                 greatest_of(qr_scratch(m, n),
+                                             bidiagonal_reduction_scratch(m, n)))
+end singular_values_scratch
+
+--- How many elements of scratch `dense.singular_value_decomposition` is
+--- fastest with for a matrix of `rows` by `columns`, and the least it
+--- takes is `3·min(rows, columns)`.
+public singular_value_decomposition_scratch: (rows: usize, columns: usize)
+                                             -> (length: usize) =
+    n := least_of(rows, columns)
+    length = 3 * n + greatest_of(bidiagonal_reduction_scratch(rows, columns),
+                                 greatest_of(bidiagonal_vectors_scratch(rows, columns),
+                                             bidiagonal_svd_scratch(n)))
+end singular_value_decomposition_scratch
+
+--  The decomposition of `a`, `m` by `n` with `m ≥ n`: the values into
+--  `values`, and the vectors into `left` and `right_transposed` when
+--  they are not empty, `left` of `m` or `n` columns.
+decompose_tall: (item: type is math.floating, a: matrix(item), values: vector(item),
+                 left: matrix(item), right_transposed: matrix(item),
+                 scratch: []mut item) -> none ! not_converged =
+    m := a.rows
+    n := a.columns
+    if n == 0 then
+        return
+    end if
+    vectors := left.rows > 0 or right_transposed.rows > 0
+    by := svd_scaling(a)
+    e := vector_over(scratch[0..<n - 1])
+    left_scales := vector_over(scratch[n..<2 * n])
+    right_scales := vector_over(scratch[2 * n..<3 * n])
+    rest := scratch[3 * n..<lenof scratch]
+    mut reduced := a
+    if not vectors and tall(m, n) then
+        --  Only R's values are wanted: they are A's.
+        factor_qr(a, left_scales, rest)
+        reduced = block(a, 0, 0, n, n)
+        for j in 0..<n - 1 do
+            fill(segment(column(reduced, j), j + 1, n - j - 1), item(0))
+        end for
+    end if
+    reduce_bidiagonal(reduced, values, e, left_scales, right_scales, rest)
+    mut u := left
+    if left.rows > 0 then
+        copy_matrix(block(left, 0, 0, m, n), a)
+        form_bidiagonal_q(left, n, left_scales, rest)
+        u = block(left, 0, 0, m, n)
+    end if
+    if right_transposed.rows > 0 then
+        copy_matrix(right_transposed, block(a, 0, 0, n, n))
+        form_bidiagonal_p(right_transposed, m, right_scales, rest)
+    end if
+    try bidiagonal_svd(values, e, upper, u, right_transposed, rest)
+    if by <> item(1) then
+        scale(values, item(1) / by)
+    end if
+end decompose_tall
+
+--- The singular values of `into`, `m` by `n`, into `values`,
+--- `min(m, n)` long, nonnegative and in descending order, LAPACK's
+--- gesvd with `JOBU = JOBVT = 'N'`.  `into` is overwritten.  The matrix
+--- is reduced to bidiagonal form by `dense.reduce_bidiagonal`, after a
+--- QR factorization when it is at least 1.6 times as tall as it is
+--- wide, or as wide as tall, and its values found by
+--- `dense.bidiagonal_svd`, each to a few units of roundoff of the
+--- largest.  A matrix whose largest magnitude is near overflow or
+--- underflow is scaled first and its values scaled back.  `scratch`
+--- takes at least `3·min(m, n)` elements, and
+--- `dense.singular_values_scratch` gives the fastest length.  Fails with
+--- `dense.not_converged` when the bidiagonal iteration does not
+--- converge, `values` then holding what `dense.bidiagonal_svd` leaves in
+--- its `diagonal`, of the scaled matrix.  Stops the program when
+--- `values` is not `min(m, n)` long or `scratch` is shorter than the
+--- least.
+public singular_values: (item: type is math.floating, into: matrix(item),
+                         values: vector(item), scratch: []mut item,
+                         caller where: site) -> none ! not_converged =
+    k := least_of(into.rows, into.columns)
+    require(values.length == k and lenof scratch >= 3 * k, where: where)
+    nothing := into.values[0..<0]
+    empty := columns_over(nothing, 0, 0)
+    if into.rows >= into.columns then
+        try decompose_tall(into, values, empty, empty, scratch)
+    else
+        try decompose_tall(transposed(into), values, empty, empty, scratch)
+    end if
+end singular_values
+
+--- The singular value decomposition `A = U·S·Vᵀ` of `into`, `m` by `n`,
+--- LAPACK's gesvd: the singular values into `values`, `min(m, n)` long,
+--- nonnegative and in descending order, the left singular vectors into
+--- `left`'s columns and the right ones into `right_transposed`'s rows,
+--- in the values' order.  With `k = min(m, n)`, `left` is `m` by `m`
+--- for the whole of `U` or `m` by `k` for its first `k` columns, and
+--- `right_transposed` `n` by `n` for the whole of `Vᵀ` or `k` by `n`
+--- for its first `k` rows; either may be empty, of no rows, when its
+--- vectors are not wanted.  `into` is overwritten.  The matrix is
+--- reduced by `dense.reduce_bidiagonal`, the reflectors formed into
+--- `left` and `right_transposed` by `dense.form_bidiagonal_q` and
+--- `dense.form_bidiagonal_p`, and `dense.bidiagonal_svd` turns them into
+--- the singular vectors.  A matrix whose largest magnitude is near
+--- overflow or underflow is scaled first and its values scaled back.
+--- The decomposition with `m < n` is the one of
+--- `dense.transposed(into)`, `left` and `right_transposed` exchanged and
+--- transposed.  `scratch` takes at least `3·min(m, n)` elements, and
+--- `dense.singular_value_decomposition_scratch` gives the fastest
+--- length.  Fails with `dense.not_converged` when the bidiagonal
+--- iteration does not converge, `values` and the vectors then holding
+--- what `dense.bidiagonal_svd` leaves.  `left` and `right_transposed`
+--- must not overlap `into` or each other.  Stops the program when the
+--- shapes are not as above or `scratch` is shorter than the least.
+public singular_value_decomposition: (item: type is math.floating,
+                                      into: matrix(item), values: vector(item),
+                                      left: matrix(item),
+                                      right_transposed: matrix(item),
+                                      scratch: []mut item, caller where: site)
+                                     -> none ! not_converged =
+    m := into.rows
+    n := into.columns
+    k := least_of(m, n)
+    require(values.length == k and lenof scratch >= 3 * k
+            and (left.rows == 0 or (left.rows == m and (left.columns == m
+                                                        or left.columns == k)))
+            and (right_transposed.rows == 0
+                 or (right_transposed.columns == n
+                     and (right_transposed.rows == n or right_transposed.rows == k))),
+            where: where)
+    if m >= n then
+        try decompose_tall(into, values, left, right_transposed, scratch)
+    else
+        --  Aᵀ = V·S·Uᵀ.
+        mut u := transposed(right_transposed)
+        mut vt := transposed(left)
+        if right_transposed.rows == 0 then
+            u = right_transposed
+        end if
+        if left.rows == 0 then
+            vt = left
+        end if
+        try decompose_tall(transposed(into), values, u, vt, scratch)
+    end if
+end singular_value_decomposition
+
+--  The cut-off below which the pseudo-inverse and the rank take a
+--  singular value for zero: `max(m, n)·σ₁·ε`, ε the distance from 1 to
+--  the next number, NumPy's and MATLAB's.
+default_cutoff: (item: type is math.floating, rows: usize, columns: usize,
+                 largest: item) -> (cutoff: item) =
+    cutoff = item(greatest_of(rows, columns)) * largest * (roundoff_of(item: item) * item(2))
+end default_cutoff
+
+--- How many elements of scratch `dense.pseudo_inverse` and
+--- `dense.pseudo_inverse_with_cutoff` are fastest with for a matrix of
+--- `rows` by `columns`; the least they take is that less
+--- `dense.singular_value_decomposition_scratch`'s and plus
+--- `3·min(rows, columns)`.
+public pseudo_inverse_scratch: (rows: usize, columns: usize) -> (length: usize) =
+    k := least_of(rows, columns)
+    length = k * (rows + columns + 1)
+             + greatest_of(singular_value_decomposition_scratch(rows, columns),
+                           product_scratch(columns, rows, k))
+end pseudo_inverse_scratch
+
+--- The pseudo-inverse of `a`, `m` by `n`, into `into`, `n` by `m`: the
+--- Moore-Penrose inverse `V·S⁺·Uᵀ`, from `a`'s singular value
+--- decomposition, where `S⁺` inverts the singular values above
+--- `cutoff` and takes the others for zero.  `a` is read and not
+--- written; its copy is decomposed in `into`'s storage.  `scratch`
+--- holds `U`, `S`, `Vᵀ` and the decomposition's scratch, at least
+--- `min(m, n)·(m + n + 4)` elements, `dense.pseudo_inverse_scratch`
+--- long for the fastest.  Fails with `dense.not_converged` when the
+--- decomposition does, `into` then not the pseudo-inverse.  `into` must
+--- not overlap `a`.  Stops the program when the shapes disagree or
+--- `scratch` is shorter than the least.
+public pseudo_inverse_with_cutoff: (item: type is math.floating,
+                                    into: matrix(item), a: matrix(item),
+                                    cutoff: item, scratch: []mut item,
+                                    caller where: site) -> none ! not_converged =
+    m := a.rows
+    n := a.columns
+    k := least_of(m, n)
+    require(into.rows == n and into.columns == m
+            and lenof scratch >= k * (m + n + 4), where: where)
+    try pseudo_inverse_cut(into, a, cutoff, false, scratch)
+end pseudo_inverse_with_cutoff
+
+--- The pseudo-inverse of `a`, `m` by `n`, into `into`, `n` by `m`, as
+--- `dense.pseudo_inverse_with_cutoff` with the cut-off
+--- `max(m, n)·σ₁·ε`, `σ₁` the largest singular value and `ε` the
+--- distance from 1 to the next larger number, as NumPy's `pinv` and
+--- MATLAB's take it.
+public pseudo_inverse: (item: type is math.floating, into: matrix(item),
+                        a: matrix(item), scratch: []mut item,
+                        caller where: site) -> none ! not_converged =
+    m := a.rows
+    n := a.columns
+    k := least_of(m, n)
+    require(into.rows == n and into.columns == m
+            and lenof scratch >= k * (m + n + 4), where: where)
+    try pseudo_inverse_cut(into, a, item(0), true, scratch)
+end pseudo_inverse
+
+--  The pseudo-inverse with the given cut-off, or the default one when
+--  `default`.
+pseudo_inverse_cut: (item: type is math.floating, into: matrix(item),
+                     a: matrix(item), cutoff: item, default: bool,
+                     scratch: []mut item) -> none ! not_converged =
+    m := a.rows
+    n := a.columns
+    k := least_of(m, n)
+    if k == 0 then
+        fill_matrix(into, item(0))
+        return
+    end if
+    u := columns_over(scratch[0..<m * k], m, k)
+    vt_at := m * k
+    vt := columns_over(scratch[vt_at..<vt_at + k * n], k, n)
+    s_at := vt_at + k * n
+    s := vector_over(scratch[s_at..<s_at + k])
+    rest := scratch[s_at + k..<lenof scratch]
+    work := transposed(into)
+    copy_matrix(work, a)
+    try singular_value_decomposition(work, s, u, vt, rest)
+    limit := if default then default_cutoff(m, n, s.values[0], item: item) else cutoff end if
+    mut r: usize = 0
+    while r < k and s.values[r] > limit do
+        scale(row(vt, r), item(1) / s.values[r])
+        inc r
+    end while
+    fill_matrix(into, item(0))
+    if r > 0 then
+        multiply(into, item(1), transposed(block(vt, 0, 0, r, n)),
+                 transposed(block(u, 0, 0, m, r)), item(0), rest)
+    end if
+end pseudo_inverse_cut
+
+--- How many elements of scratch `dense.rank` and
+--- `dense.rank_with_cutoff` are fastest with for a matrix of `rows` by
+--- `columns`; the least they take is `rows·columns + 4·min(rows,
+--- columns)`.
+public rank_scratch: (rows: usize, columns: usize) -> (length: usize) =
+    length = rows * columns + least_of(rows, columns)
+             + singular_values_scratch(rows, columns)
+end rank_scratch
+
+--- The numerical rank of `a`, `m` by `n`: how many of its singular
+--- values are above `cutoff`.  `a` is read and not written; its copy
+--- and the values are in `scratch`, at least `m·n + 4·min(m, n)` long,
+--- `dense.rank_scratch` for the fastest.  Fails with
+--- `dense.not_converged` when `dense.singular_values` does.  Stops the
+--- program when `scratch` is shorter than the least.
+public rank_with_cutoff: (item: type is math.floating, a: matrix(item),
+                          cutoff: item, scratch: []mut item, caller where: site)
+                         -> (count: usize) ! not_converged =
+    k := least_of(a.rows, a.columns)
+    require(lenof scratch >= a.rows * a.columns + 4 * k, where: where)
+    count = try count_above(a, cutoff, false, scratch)
+end rank_with_cutoff
+
+--- The numerical rank of `a`, `m` by `n`, as `dense.rank_with_cutoff`
+--- with the cut-off `max(m, n)·σ₁·ε`, as `dense.pseudo_inverse` takes
+--- it, NumPy's `matrix_rank` and MATLAB's `rank`.
+public rank: (item: type is math.floating, a: matrix(item), scratch: []mut item,
+              caller where: site) -> (count: usize) ! not_converged =
+    k := least_of(a.rows, a.columns)
+    require(lenof scratch >= a.rows * a.columns + 4 * k, where: where)
+    count = try count_above(a, item(0), true, scratch)
+end rank
+
+--  How many singular values of `a` are above the cut-off, or the
+--  default one when `default`.
+count_above: (item: type is math.floating, a: matrix(item), cutoff: item,
+              default: bool, scratch: []mut item) -> (count: usize) ! not_converged =
+    m := a.rows
+    n := a.columns
+    k := least_of(m, n)
+    count = 0
+    if k == 0 then
+        return
+    end if
+    copy_at := m * n
+    work := columns_over(scratch[0..<copy_at], m, n)
+    copy_matrix(work, a)
+    s := vector_over(scratch[copy_at..<copy_at + k])
+    try singular_values(work, s, scratch[copy_at + k..<lenof scratch])
+    limit := if default then default_cutoff(m, n, s.values[0], item: item) else cutoff end if
+    while count < k and s.values[count] > limit do
+        inc count
+    end while
+end count_above

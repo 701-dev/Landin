@@ -1,0 +1,333 @@
+--  The reduction of a general matrix to bidiagonal form by Householder
+--  reflections from both sides, `A = Q·B·Pᵀ`, and the forming of `Q`'s
+--  and `Pᵀ`'s leading columns and rows from the reflectors it leaves:
+--  the first step of the singular value decomposition.
+--
+--  The reduction is Golub and Kahan's, "Calculating the singular values
+--  and pseudo-inverse of a matrix", SIAM J. Numer. Anal. 2 (1965), as
+--  Golub and Van Loan's "Matrix Computations", 4th edition (2013),
+--  section 5.4.8, gives it: reflector `i` from the left zeros column `i`
+--  below the diagonal, reflector `i` from the right zeros row `i` past
+--  the superdiagonal.  Blocked as Dongarra, Sorensen and Hammarling's
+--  "Block reduction of matrices to condensed forms for eigenvalue
+--  computations", J. Comput. Appl. Math. 27 (1989), describes and
+--  LAPACK's gebrd does: a panel of `bidiagonal_block` reflector pairs
+--  is made with the trailing matrix's updates gathered into two
+--  matrices `X` and `Y`, and the trailing matrix then takes them as
+--  `A ← A - V·Yᵀ - X·Uᵀ`, two products through `dense.multiply`, where
+--  half of the reduction's arithmetic is done; the other half, the
+--  matrix-vector products that make the panel, cannot be blocked.
+--
+--  The reflectors are stored as `dense.factor_qr` stores its own, a
+--  unit head not stored, so that `dense.form_q`'s machinery forms
+--  their products.
+import core/math
+
+--  The panel width of the blocked reduction, chosen by measuring
+--  n = 1000 at f64.
+bidiagonal_block: usize = 32
+
+--  The reduction of an `m` by `n` matrix with `m ≥ n` a reflector pair
+--  at a time, LAPACK's gebd2 for the upper bidiagonal: `d[i]` and
+--  `e[i]` are written to `a`'s diagonal and superdiagonal too.
+reduce_upper_unblocked: (item: type is math.floating, a: matrix(item),
+                         d: vector(item), e: vector(item),
+                         left_scales: vector(item), right_scales: vector(item))
+                        -> none =
+    m := a.rows
+    n := a.columns
+    for i in 0..<n do
+        tail := segment(column(a, i), i + 1, m - i - 1)
+        diagonal_at := i * a.row_step + i * a.column_step
+        mut head := a.values[diagonal_at]
+        tau := make_reflector(head, tail)
+        a.values[diagonal_at] = head
+        d.values[i * d.step] = head
+        left_scales.values[i * left_scales.step] = tau
+        if i + 1 < n then
+            reflect_left(block(a, i, i + 1, m - i, n - i - 1), tail, tau)
+            row_tail := segment(row(a, i), i + 2, n - i - 2)
+            off_at := diagonal_at + a.column_step
+            mut off := a.values[off_at]
+            rho := make_reflector(off, row_tail)
+            a.values[off_at] = off
+            e.values[i * e.step] = off
+            right_scales.values[i * right_scales.step] = rho
+            if i + 1 < m then
+                --  C·G is (G·Cᵀ)ᵀ, G being symmetric.
+                reflect_left(transposed(block(a, i + 1, i + 1, m - i - 1, n - i - 1)),
+                             row_tail, rho)
+            end if
+        else
+            right_scales.values[i * right_scales.step] = item(0)
+        end if
+    end for
+end reduce_upper_unblocked
+
+--  The first `x.columns` reflector pairs of the reduction of `a`, `m`
+--  by `n` with `m ≥ n` and more columns than the panel, LAPACK's labrd:
+--  the panel's columns and rows are reduced with every earlier pair's
+--  effect applied to them alone, and `x` (`m` by the panel) and `y`
+--  (`n` by it) gather what the trailing matrix owes, so that it is
+--  `A - V·Yᵀ - X·Uᵀ` with `V` the left reflectors and `U` the right.
+--  The reflectors' unit heads are written as 1 into `a`, where the
+--  products read them, and `d` and `e` hold the bidiagonal.
+reduce_panel: (item: type is math.floating, a: matrix(item), d: vector(item),
+               e: vector(item), left_scales: vector(item),
+               right_scales: vector(item), x: matrix(item), y: matrix(item))
+              -> none =
+    m := a.rows
+    n := a.columns
+    one: item = item(1)
+    zero: item = item(0)
+    for i in 0..<x.columns do
+        --  Column i takes the earlier pairs: A - V·Yᵀ - X·Uᵀ there.
+        col := segment(column(a, i), i, m - i)
+        if i > 0 then
+            multiply_vector(col, -one, block(a, i, 0, m - i, i),
+                            segment(row(y, i), 0, i), one)
+            multiply_vector(col, -one, block(x, i, 0, m - i, i),
+                            segment(column(a, i), 0, i), one)
+        end if
+        diagonal_at := i * a.row_step + i * a.column_step
+        mut head := a.values[diagonal_at]
+        tau := make_reflector(head, segment(col, 1, m - i - 1))
+        d.values[i * d.step] = head
+        left_scales.values[i * left_scales.step] = tau
+        a.values[diagonal_at] = one
+        --  Y's column i: τ·(Aᵀ - Y·Vᵀ - U·Xᵀ)·v over the columns after i,
+        --  Y's rows above i holding the products with the earlier pairs.
+        later := n - i - 1
+        y_column := segment(column(y, i), i + 1, later)
+        held := segment(column(y, i), 0, i)
+        multiply_vector(y_column, one, transposed(block(a, i, i + 1, m - i, later)),
+                        col, zero)
+        if i > 0 then
+            multiply_vector(held, one, transposed(block(a, i, 0, m - i, i)), col, zero)
+            multiply_vector(y_column, -one, block(y, i + 1, 0, later, i), held, one)
+            multiply_vector(held, one, transposed(block(x, i, 0, m - i, i)), col, zero)
+            multiply_vector(y_column, -one, transposed(block(a, 0, i + 1, i, later)),
+                            held, one)
+        end if
+        scale(y_column, tau)
+        --  Row i takes the pairs up to its own column's.
+        r := segment(row(a, i), i + 1, later)
+        multiply_vector(r, -one, block(y, i + 1, 0, later, i + 1),
+                        segment(row(a, i), 0, i + 1), one)
+        if i > 0 then
+            multiply_vector(r, -one, transposed(block(a, 0, i + 1, i, later)),
+                            segment(row(x, i), 0, i), one)
+        end if
+        off_at := diagonal_at + a.column_step
+        mut off := a.values[off_at]
+        rho := make_reflector(off, segment(r, 1, later - 1))
+        e.values[i * e.step] = off
+        right_scales.values[i * right_scales.step] = rho
+        a.values[off_at] = one
+        --  X's column i: ρ·(A - V·Yᵀ - X·Uᵀ)·u over the rows after i.
+        below := m - i - 1
+        x_column := segment(column(x, i), i + 1, below)
+        multiply_vector(x_column, one, block(a, i + 1, i + 1, below, later), r, zero)
+        products := segment(column(x, i), 0, i + 1)
+        multiply_vector(products, one, transposed(block(y, i + 1, 0, later, i + 1)),
+                        r, zero)
+        multiply_vector(x_column, -one, block(a, i + 1, 0, below, i + 1), products, one)
+        if i > 0 then
+            earlier := segment(column(x, i), 0, i)
+            multiply_vector(earlier, one, block(a, 0, i + 1, i, later), r, zero)
+            multiply_vector(x_column, -one, block(x, i + 1, 0, below, i), earlier, one)
+        end if
+        scale(x_column, rho)
+    end for
+end reduce_panel
+
+--  The panel width the blocked reduction of an `m` by `n` matrix,
+--  `m ≥ n`, takes from `room` elements of scratch: `X` and `Y` must
+--  fit; below 2 it works unblocked.
+bidiagonal_width: (room: usize, rows: usize, columns: usize) -> (width: usize) =
+    width = least_of(bidiagonal_block, columns)
+    while width > 1 and width * (rows + columns) > room do
+        dec width
+    end while
+end bidiagonal_width
+
+--  The reduction of `a`, `m` by `n` with `m ≥ n`, to upper bidiagonal
+--  form, LAPACK's gebrd: panels while more than one is left, then the
+--  rest a pair at a time.
+reduce_upper: (item: type is math.floating, a: matrix(item), d: vector(item),
+               e: vector(item), left_scales: vector(item),
+               right_scales: vector(item), scratch: []mut item) -> none =
+    m := a.rows
+    n := a.columns
+    width := bidiagonal_width(lenof scratch, m, n)
+    mut i: usize = 0
+    one: item = item(1)
+    if width > 1 then
+        while n - i > width do
+            rows := m - i
+            columns := n - i
+            x := columns_over(scratch[0..<rows * width], rows, width)
+            y_at := rows * width
+            y := columns_over(scratch[y_at..<y_at + columns * width], columns, width)
+            rest := scratch[y_at + columns * width..<lenof scratch]
+            panel := block(a, i, i, rows, columns)
+            reduce_panel(panel, segment(d, i, width), segment(e, i, width),
+                         segment(left_scales, i, width), segment(right_scales, i, width),
+                         x, y)
+            trailing := block(panel, width, width, rows - width, columns - width)
+            multiply(trailing, -one, block(panel, width, 0, rows - width, width),
+                     transposed(block(y, width, 0, columns - width, width)), one, rest)
+            multiply(trailing, -one, block(x, width, 0, rows - width, width),
+                     block(panel, 0, width, width, columns - width), one, rest)
+            --  The units the products read become the bidiagonal again.
+            for j in 0..<width do
+                at := (i + j) * a.row_step + (i + j) * a.column_step
+                a.values[at] = d.values[(i + j) * d.step]
+                a.values[at + a.column_step] = e.values[(i + j) * e.step]
+            end for
+            i += width
+        end while
+    end if
+    reduce_upper_unblocked(block(a, i, i, m - i, n - i), segment(d, i, n - i),
+                           segment(e, i, n - i - 1),
+                           segment(left_scales, i, n - i),
+                           segment(right_scales, i, n - i))
+end reduce_upper
+
+--- How many elements of scratch `dense.reduce_bidiagonal` is fastest
+--- with for a matrix of `rows` by `columns`.
+public bidiagonal_reduction_scratch: (rows: usize, columns: usize)
+                                     -> (length: usize) =
+    m := greatest_of(rows, columns)
+    n := least_of(rows, columns)
+    length = 0
+    if n > 1 then
+        width := least_of(bidiagonal_block, n)
+        length = width * (m + n) + product_scratch(m, n, width)
+    end if
+end bidiagonal_reduction_scratch
+
+--- Reduce `into`, `m` by `n`, to bidiagonal form `B = Qᵀ·A·P` by
+--- orthogonal transformations from both sides, LAPACK's gebrd.  With
+--- `k = min(m, n)`, `B` is upper bidiagonal when `m ≥ n` and lower
+--- bidiagonal when `m < n`: its diagonal goes to `diagonal`, `k` long,
+--- and its superdiagonal, or subdiagonal when `m < n`, to
+--- `off_diagonal`, `k - 1` long, and both overwrite the same elements
+--- of `into`.  `Q = H₀·H₁·…·Hₖ₋₁` and `P = G₀·G₁·…·Gₖ₋₁` are products
+--- of reflectors as `dense.factor_qr` stores them: when `m ≥ n`, `Hᵢ`'s
+--- tail is in column `i` below the diagonal and `Gᵢ`'s in row `i` past
+--- the superdiagonal, `Gₖ₋₁` the identity; when `m < n`, `Gᵢ`'s tail is
+--- in row `i` past the diagonal and `Hᵢ`'s in column `i` below the
+--- subdiagonal, `Hₖ₋₁` the identity.  Their `τ` are in `left_scales`
+--- and `right_scales`, `k` long each.  `dense.form_bidiagonal_q` and
+--- `dense.form_bidiagonal_p` form them.  The reduction with `m < n` is
+--- the one with `m ≥ n` of `dense.transposed(into)`, `Q` and `P`
+--- exchanged.  Blocked in panels of `bidiagonal_block` pairs whose
+--- trailing updates are matrix products, with `scratch` holding the
+--- panel's two update matrices and the products' packing;
+--- `dense.bidiagonal_reduction_scratch` gives the fastest length, a
+--- shorter one cuts narrower panels, and one too short for a panel of
+--- two, an empty one included, reduces a pair at a time.  Stops the
+--- program when the vectors' lengths are not as above.
+public reduce_bidiagonal: (item: type is math.floating, into: matrix(item),
+                           diagonal: vector(item), off_diagonal: vector(item),
+                           left_scales: vector(item), right_scales: vector(item),
+                           scratch: []mut item, caller where: site) -> none =
+    k := least_of(into.rows, into.columns)
+    require(diagonal.length == k and left_scales.length == k
+            and right_scales.length == k
+            and off_diagonal.length == (if k > 0 then k - 1 else 0 end if),
+            where: where)
+    if k == 0 then
+        return
+    end if
+    if into.rows >= into.columns then
+        reduce_upper(into, diagonal, off_diagonal, left_scales, right_scales, scratch)
+    else
+        reduce_upper(transposed(into), diagonal, off_diagonal, right_scales,
+                     left_scales, scratch)
+    end if
+end reduce_bidiagonal
+
+--  Form in `a`, `r` by `c`, the leading columns of the product of the
+--  reflectors stored in its columns, LAPACK's orgbr by orgqr: as they
+--  are, the reflectors from the diagonal down, or, when `shifted`, from
+--  the subdiagonal down, `r - 1` of them in a square `a` whose first row
+--  and column are then the identity's and whose other columns are the
+--  product of reflectors moved one column right.
+form_reflected: (item: type is math.floating, a: matrix(item),
+                 scales: vector(item), shifted: bool,
+                 scratch: []mut item) -> none =
+    r := a.rows
+    if r == 0 or a.columns == 0 then
+        return
+    end if
+    if not shifted then
+        form_q(a, scales, scratch)
+        return
+    end if
+    --  Move each reflector's tail one column right, last first, so that
+    --  reflector j's is below the diagonal of column j + 1.
+    mut j := r - 1
+    while j > 0 do
+        for i in j + 1..<r do
+            a.values[i * a.row_step + j * a.column_step] =
+                a.values[i * a.row_step + (j - 1) * a.column_step]
+        end for
+        a.values[j * a.column_step] = item(0)
+        dec j
+    end while
+    fill(column(a, 0), item(0))
+    a.values[0] = item(1)
+    if r > 1 then
+        form_q(block(a, 1, 1, r - 1, r - 1), segment(scales, 0, r - 1), scratch)
+    end if
+end form_reflected
+
+--- How many elements of scratch `dense.form_bidiagonal_q` and
+--- `dense.form_bidiagonal_p` are fastest with, for a reduced matrix of
+--- `rows` by `columns`.
+public bidiagonal_vectors_scratch: (rows: usize, columns: usize)
+                                   -> (length: usize) =
+    length = greatest_of(form_q_scratch(rows, rows),
+                         form_q_scratch(columns, columns))
+end bidiagonal_vectors_scratch
+
+--- Overwrite `into`, `m` by `q`, holding the reflectors
+--- `dense.reduce_bidiagonal` left in an `m` by `columns` matrix, with
+--- the first `q` columns of their product `Q`, LAPACK's orgbr with
+--- `VECT = 'Q'`: `q` is `m` for the whole of `Q` or, when `m ≥ columns`,
+--- as few as `columns`; `left_scales` is the reduction's.  Blocked as
+--- `dense.form_q` is, with `scratch` as it uses it;
+--- `dense.bidiagonal_vectors_scratch` gives the fastest length.  Stops
+--- the program when `q` is not between `min(m, columns)` and `m`, or is
+--- less than `m` when `m < columns`, or `left_scales` is not
+--- `min(m, columns)` long.
+public form_bidiagonal_q: (item: type is math.floating, into: matrix(item),
+                           columns: usize, left_scales: vector(item),
+                           scratch: []mut item, caller where: site) -> none =
+    m := into.rows
+    k := least_of(m, columns)
+    require(left_scales.length == k and into.columns <= m and into.columns >= k
+            and (m >= columns or into.columns == m), where: where)
+    form_reflected(into, left_scales, m < columns, scratch)
+end form_bidiagonal_q
+
+--- Overwrite `into`, `p` by `n`, holding the reflectors
+--- `dense.reduce_bidiagonal` left in a `rows` by `n` matrix, with the
+--- first `p` rows of `Pᵀ`, LAPACK's orgbr with `VECT = 'P'`: `p` is `n`
+--- for the whole of `Pᵀ` or, when `rows < n`, as few as `rows`;
+--- `right_scales` is the reduction's.  This is
+--- `dense.form_bidiagonal_q` of `dense.transposed(into)`, with `rows`
+--- and `n` exchanged.  Stops the program when `p` is not between
+--- `min(rows, n)` and `n`, or is less than `n` when `rows ≥ n`, or
+--- `right_scales` is not `min(rows, n)` long.
+public form_bidiagonal_p: (item: type is math.floating, into: matrix(item),
+                           rows: usize, right_scales: vector(item),
+                           scratch: []mut item, caller where: site) -> none =
+    n := into.columns
+    k := least_of(rows, n)
+    require(right_scales.length == k and into.rows <= n and into.rows >= k
+            and (n > rows or into.rows == n), where: where)
+    form_reflected(transposed(into), right_scales, n <= rows, scratch)
+end form_bidiagonal_p
