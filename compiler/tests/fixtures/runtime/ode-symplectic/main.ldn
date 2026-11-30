@@ -1,0 +1,247 @@
+--  core/ode's symplectic methods at f64 and f32.  `verlet` and
+--  `forest_ruth` integrate the harmonic oscillator, H = (p² + q²)/2, from
+--  (1, 0) for a hundred periods at fifty steps a period, one call a
+--  step: the energy's error stays within h^p, p the method's order,
+--  and its largest over the last ten periods is no more than twice its
+--  largest over the first ten, where `runge_kutta`'s, at the same steps,
+--  is more than five times its first.  They integrate Kepler's orbit of eccentricity 1/2 for four
+--  periods in N and 2N steps a period, N = 200 for `verlet` and 70 for
+--  `forest_ruth`: the angular momentum q × p changes by less than a
+--  float of it a step, the energy stays within 1/100 of -1/2, and
+--  halving the step divides the error in position by 2^p within a
+--  quarter of an order.  Every call spends a force
+--  evaluation and a velocity one a stage, and the force's at the end of
+--  a step is the next step's.  The program exits 42 when every check
+--  holds and otherwise with the number of the first that did not, from
+--  1.
+import core/math
+import core/ode
+
+--  The rate of q, ∂T/∂p = p, for both problems.
+velocity: (item: type is math.floating, p: []item, rate: []mut item) -> none =
+    for i in usize(0)..<lenof p do
+        rate[i] = p[i]
+    end for
+end velocity
+
+--  The rate of p, -∂V/∂q: -q for the oscillator, -q/|q|³ for the orbit.
+force: (item: type is math.floating, which: usize, q: []item, rate: []mut item) -> none =
+    if which == 0 then
+        rate[0] = -q[0]
+    else
+        radius := math.sqrt(q[0] * q[0] + q[1] * q[1])
+        cube := radius * radius * radius
+        rate[0] = -q[0] / cube
+        rate[1] = -q[1] / cube
+    end if
+end force
+
+wide_velocity: (by: usize, p: []f64, rate: []mut f64) -> none =
+    velocity(p, rate)
+end wide_velocity
+
+narrow_velocity: (by: usize, p: []f32, rate: []mut f32) -> none =
+    velocity(p, rate)
+end narrow_velocity
+
+wide_force: (by: usize, q: []f64, rate: []mut f64) -> none =
+    force(by, q, rate)
+end wide_force
+
+narrow_force: (by: usize, q: []f32, rate: []mut f32) -> none =
+    force(by, q, rate)
+end narrow_force
+
+--  The oscillator as a first-order system for `ode.fixed_step`.
+system: (item: type is math.floating, y: []item, slope: []mut item) -> none =
+    slope[0] = y[1]
+    slope[1] = -y[0]
+end system
+
+wide_system: (by: usize, t: f64, y: []f64, slope: []mut f64) -> none =
+    system(y, slope)
+end wide_system
+
+narrow_system: (by: usize, t: f32, y: []f32, slope: []mut f32) -> none =
+    system(y, slope)
+end narrow_system
+
+--  √3, Kepler's speed at perihelion for eccentricity 1/2.
+kepler_speed: f64 = 0x1.bb67ae8584caap+0
+
+methods: [2]ode.symplectic_method = [ode.verlet, ode.forest_ruth]
+orders: [2]usize = [2, 4]
+--  Evaluations a step, the force's and the velocity's.
+per_step: [2]usize = [2, 6]
+orbit_steps: [2]usize = [200, 70]
+
+--  The oscillator for a hundred periods by `kind`; the first failed
+--  check, from 1, or 0.
+oscillator: (item: type is math.floating,
+             v: (by: usize, p: []item, rate: []mut item) -> none,
+             force_of: (by: usize, q: []item, rate: []mut item) -> none,
+             m: usize, observed: []mut f64) -> (failed: u8) =
+    failed = 0
+    mut q: [1]item = [item(1)]
+    mut p: [1]item = [item(0)]
+    mut storage: [1]item = zeroed
+    scratch := storage[0..<ode.symplectic_scratch(1)]
+    period := math.from_f64(item: item, x: 2.0 * math.pi)
+    steps: usize = 50
+    h := period / item(steps)
+    mut first: item = item(0)
+    mut last: item = item(0)
+    for k in usize(0)..<100 do
+        for j in usize(0)..<steps do
+            at := k * steps + j
+            result := ode.symplectic(methods[m], v, force_of, usize(0), item(at) * h,
+                                     item(at + 1) * h, 1, q, p, scratch)
+            if result.evaluations <> per_step[m] + 1 or result.steps <> 1 then
+                failed = 1
+                return
+            end if
+            deviation := math.abs((q[0] * q[0] + p[0] * p[0]) / item(2) - item(1) / item(2))
+            if k < 10 then
+                first = math.max(first, deviation)
+            elsif k >= 90 then
+                last = math.max(last, deviation)
+            end if
+        end for
+    end for
+    observed[0] = math.to_f64(first)
+    observed[1] = math.to_f64(last)
+    bound := if orders[m] == 2 then h * h else h * h * h * h end if
+    if first > bound then
+        failed = 2
+        return
+    end if
+    if last > item(2) * first then
+        failed = 3
+        return
+    end if
+end oscillator
+
+--  The classical Runge–Kutta method on the oscillator, as `oscillator`
+--  takes it: its energy's error over the last ten periods is more than
+--  five times that over the first ten.
+drifts: (item: type is math.floating,
+         f: (by: usize, t: item, y: []item, slope: []mut item) -> none) -> (yes: bool) =
+    mut y: [2]item = [item(1), item(0)]
+    mut storage: [10]item = zeroed
+    scratch := storage[0..<ode.fixed_scratch(ode.runge_kutta, 2)]
+    period := math.from_f64(item: item, x: 2.0 * math.pi)
+    steps: usize = 50
+    h := period / item(steps)
+    mut first: item = item(0)
+    mut last: item = item(0)
+    for k in usize(0)..<100 do
+        for j in usize(0)..<steps do
+            at := k * steps + j
+            _ = ode.fixed_step(ode.runge_kutta, f, usize(0), item(at) * h, item(at + 1) * h, 1,
+                               y, scratch)
+            deviation := math.abs((y[0] * y[0] + y[1] * y[1]) / item(2) - item(1) / item(2))
+            if k < 10 then
+                first = math.max(first, deviation)
+            elsif k >= 90 then
+                last = math.max(last, deviation)
+            end if
+        end for
+    end for
+    yes = last > item(5) * first
+end drifts
+
+--  Kepler's orbit for four periods in `steps` a period by `kind`, its
+--  error in position at the end; the run's checks failing with `failed`.
+orbit_error: (item: type is math.floating,
+              v: (by: usize, p: []item, rate: []mut item) -> none,
+              force_of: (by: usize, q: []item, rate: []mut item) -> none,
+              m: usize, steps: usize) -> (error: f64, drift: f64, failed: u8) =
+    error = 0.0
+    drift = 0.0
+    failed = 0
+    half: item = item(1) / item(2)
+    speed := math.from_f64(item: item, x: kepler_speed)
+    mut q: [2]item = [half, item(0)]
+    mut p: [2]item = [item(0), speed]
+    mut storage: [2]item = zeroed
+    scratch := storage[0..<ode.symplectic_scratch(2)]
+    period := math.from_f64(item: item, x: 2.0 * math.pi)
+    momentum := half * speed
+    total := 4 * steps
+    result := ode.symplectic(methods[m], v, force_of, usize(1), item(0), item(4) * period,
+                             total, q, p, scratch)
+    if result.evaluations <> per_step[m] * total + 1 then
+        failed = 4
+        return
+    end if
+    --  The angular momentum's change in floats of it per step.
+    drift = math.to_f64(math.abs(q[0] * p[1] - q[1] * p[0] - momentum)
+                        / (momentum * math.epsilon(item: item) * item(total)))
+    if drift > 1.0 then
+        failed = 5
+        return
+    end if
+    radius := math.sqrt(q[0] * q[0] + q[1] * q[1])
+    energy := (p[0] * p[0] + p[1] * p[1]) / item(2) - item(1) / radius
+    if math.abs(energy + half) > item(1) / item(100) then
+        failed = 6
+        return
+    end if
+    error = math.max(math.to_f64(math.abs(q[0] - half)), math.to_f64(math.abs(q[1])))
+end orbit_error
+
+--  Both methods on both problems; the first failed check, from 1, or 0,
+--  the quantities observed into `observed`, six a method.
+exercise: (item: type is math.floating,
+           f: (by: usize, t: item, y: []item, slope: []mut item) -> none,
+           v: (by: usize, p: []item, rate: []mut item) -> none,
+           force_of: (by: usize, q: []item, rate: []mut item) -> none,
+           observed: []mut f64) -> (failed: u8) =
+    failed = 0
+    if not drifts(f) then
+        failed = 8
+        return
+    end if
+    for m in usize(0)..<2 do
+        failed = oscillator(v, force_of, m, observed[m * 6..<m * 6 + 2])
+        if failed <> 0 then
+            return
+        end if
+        (error: coarse, drift: wobble, failed: first) := orbit_error(v, force_of, m,
+                                                                     orbit_steps[m])
+        (error: fine, drift: fine_wobble, failed: second) := orbit_error(v, force_of, m,
+                                                                         2 * orbit_steps[m])
+        if first <> 0 or second <> 0 then
+            failed = if first <> 0 then first else second end if
+            return
+        end if
+        order := math.log2(coarse / fine)
+        observed[m * 6 + 2] = coarse
+        observed[m * 6 + 3] = order
+        observed[m * 6 + 4] = wobble
+        observed[m * 6 + 5] = fine_wobble
+        if math.abs(order - f64(orders[m])) > 0.25 then
+            failed = 7
+            return
+        end if
+    end for
+end exercise
+
+run: (observed: []mut f64) -> (failed: u8) =
+    failed = exercise(f: wide_system, v: wide_velocity, force_of: wide_force,
+                      observed: observed[0..<12])
+    if failed <> 0 then
+        return
+    end if
+    failed = exercise(f: narrow_system, v: narrow_velocity, force_of: narrow_force,
+                      observed: observed[12..<24])
+    if failed <> 0 then
+        failed = failed + 10
+    end if
+end run
+
+public main: () -> (code: i32) =
+    mut observed: [24]f64 = zeroed
+    failed := run(observed)
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/dense's eigenvalues, singular values and functions of a matrix as a program uses them, a symmetric matrix's eigenvalues and eigenvectors, singular values, a general matrix's complex pair, the exponential of a rotation's generator, a square root, a rank and a pseudo-inverse, each against its known answer
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

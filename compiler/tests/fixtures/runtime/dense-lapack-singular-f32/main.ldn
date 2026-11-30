@@ -1,0 +1,339 @@
+--  LAPACK's test of the singular value decomposition driver,
+--  TESTING/EIG/ddrvbd.f of Reference-LAPACK v3.12.1, for DGESVD,
+--  translated for core/dense, with the parameters of its svd.in: its 19
+--  sizes of M and N up to 40, ddrvbd's five matrix types, svd.in's
+--  five parameter sets, its seed, and the threshold 20.  The NOTICE
+--  beside this file carries LAPACK's licence.
+--
+--  This program runs every case at f32 with slamch('Precision'), 2^-23;
+--  runtime/dense-lapack-singular-f64 is the same text run at f64 with
+--  dlamch's, 2^-52.
+--
+--  For each matrix and each of ddrvbd's four work space lengths,
+--  dense.singular_value_decomposition finds the whole of U and Vᵀ,
+--  checked by dbdt01, dort01 and the order of the values (results 1 to
+--  4); then, at the fastest length, every pairing of none, the first
+--  min(m, n) and all of U's columns with the same of Vᵀ's rows but all
+--  with all, and the values alone, each checked against the first by
+--  dort03 (5 and 6) and by its values (7).  Every case runs twice, on
+--  the routine's matrices laid out by columns with LAPACK's leading
+--  dimension and by rows with one more, from the same data.  The test
+--  matrices are
+--  compiler/tests/lapack/generate's, drawn in ddrvbd's order by
+--  compiler/tests/lapack/singular, which also draws dchkbd's matrices
+--  before each parameter set's, as dchkee's one seed runs on through
+--  both programs; the ratios are compiler/tests/lapack/singular's.
+--
+--  Where this departs from ddrvbd:
+--  1. LWORK's four lengths, from the least to all of it, become
+--     scratch lengths from core/dense's least, 3·min(m, n), to the one
+--     it is fastest with, in four steps.  NB is LAPACK's tuning and has
+--     no counterpart, so svd.in's five parameter sets would be one run
+--     five times on other matrices: the first runs, and the other four
+--     are drawn and not run, which keeps the program inside the emulated
+--     lanes' time limit.  The pairings of results 5 to 7 run at the
+--     fastest length only.
+--  2. JOBU or JOBVT 'O', the vectors overwriting A, is not offered by
+--     core/dense, whose decomposition overwrites `into` with work: the
+--     pairings with 'O' are left out.  The values alone are the call
+--     with both empty, JOBU = JOBVT = 'N'.
+--  3. DGESDD, DGESVDQ, DGESVJ, DGEJSV and DGESVDX (results 8 to 39)
+--     are left out: core/dense has none of them.  They draw no random
+--     numbers but dgesvdx's IL and IU, from a copy of the seed, so
+--     leaving them out keeps the sequence.
+--  4. No error exits (DERRED): a misused core/dense routine stops the
+--     program, and dense.not_converged fails result 1.
+--  5. Beyond svd.in's sizes, after all its parameter sets, cases of 45
+--     by 70 and 70 by 20 of every type at every length: the first
+--     crosses two panels of the reduction, and the second takes the
+--     values from R after a QR factorization.
+--  6. Firmware runs the sizes up to 10 and every 3rd matrix, drawing
+--     only those sizes' matrices: the firmware corpora give a run 20
+--     seconds of an emulator.
+--
+--  The exit code is 42 when every ratio is under 20, and 9 when the
+--  scratch core/dense is fastest with passes the arrays.  Otherwise it
+--  is 10 + r for result r (1 to 7) laid out by columns, and 50 + r laid
+--  out by rows.
+import compiler/tests/lapack/generate
+import compiler/tests/lapack/singular
+import core/dense
+import core/math
+
+fixed if compiler.os == freestanding then
+    nmax: usize = 10
+    stride: usize = 3
+    room: usize = 1200
+    extra: usize = 0
+else
+    nmax: usize = 70
+    stride: usize = 1
+    room: usize = 30000
+    extra: usize = 2
+end if
+
+threshold: f64 = 20.0
+--  Which of svd.in's parameter sets this program runs; the others it
+--  draws.
+runs: [5]bool = [true, false, false, false, false]
+size: usize = nmax * (nmax + 1)
+extra_m: [2]usize = [45, 70]
+extra_n: [2]usize = [70, 20]
+
+--  The storage of one width: the reference matrix as the generator
+--  makes it, by columns with leading dimension NMAX, the routine's
+--  matrices in either layout, and the drawn dchkbd matrices' room.
+work: type (item: type is math.floating) = struct
+    asav: []mut item
+    a: []mut item
+    usav: []mut item
+    vtsav: []mut item
+    u: []mut item
+    vt: []mut item
+    ssav: []mut item
+    s: []mut item
+    gen: []mut item
+    scratch: []mut item
+    products: []mut item
+    x: []mut item
+    y: []mut item
+    bd: []mut item
+    be: []mut item
+end work
+
+greater: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greater
+
+lesser: (x: usize, y: usize) -> (result: usize) =
+    result = if x < y then x else y end if
+end lesser
+
+--  The scratch the decomposition is fastest with at NMAX.
+fastest: () -> (length: usize) =
+    length = greater(dense.singular_value_decomposition_scratch(nmax, nmax),
+                     dense.singular_values_scratch(nmax, nmax))
+end fastest
+
+--  ddrvbd's work space length IWS, from 1, as departure 1 says.
+scratch_for: (iws: usize, k: usize) -> (length: usize) =
+    least := 3 * k
+    length = least + (iws - 1) * (fastest() - least) / 3
+end scratch_for
+
+view: (item: type is math.floating, storage: []mut item, by_rows: bool, rows: usize,
+       columns: usize) -> (m: dense.matrix(item) from storage) =
+    if by_rows then
+        m = dense.matrix_over(storage, rows, columns, nmax + 1, 1)
+    else
+        m = dense.matrix_over(storage, rows, columns, 1, nmax)
+    end if
+end view
+
+outcome: type = struct
+    failure: i32
+    count: usize
+end outcome
+
+judge: (item: type is math.floating, inout o: outcome, ratio: item, r: i32,
+        by_rows: bool) -> none =
+    if o.failure == 0 and (not (f64(ratio) < threshold)) then
+        o.failure = 10 + r + (if by_rows then 40 else 0 end if)
+    end if
+end judge
+
+--  One of ddrvbd's JOBU or JOBVT, 0 'N', 1 'S' and 2 'A': how many of
+--  U's columns or Vᵀ's rows it asks for.
+wanted: (job: usize, order: usize, k: usize) -> (count: usize) =
+    count = if job == 0 then 0 elsif job == 1 then k else order end if
+end wanted
+
+--  One case in one layout at work space IWS.
+one_case: (item: type is math.floating, w: work(item), inout o: outcome, m: usize,
+           n: usize, iws: usize, by_rows: bool) -> none =
+    k := lesser(m, n)
+    ulp := generate.precision(item: item)
+    unfl := generate.safe_minimum(item: item)
+    ulpinv := item(1) / ulp
+    sc := w.scratch[0..<scratch_for(iws, k)]
+    asav := dense.matrix_over(w.asav, m, n, 1, nmax)
+    a := view(w.a, by_rows, m, n)
+    usav := view(w.usav, by_rows, m, m)
+    vtsav := view(w.vtsav, by_rows, n, n)
+    ssav := w.ssav[0..<k]
+    dense.copy_matrix(a, asav)
+    mut ok := true
+    dense.singular_value_decomposition(a, dense.vector_over(ssav), usav, vtsav, sc) else (p)
+        _ = p
+        ok = false
+    end
+    if not ok then
+        judge(o, ulpinv, 1, by_rows)
+        return
+    end if
+    judge(o, singular.decomposition_ratio(asav, usav, ssav, ssav, false, vtsav, w.gen), 1,
+          by_rows)
+    if m > 0 and n > 0 then
+        judge(o, singular.orthogonality_ratio(false, usav, w.products), 2, by_rows)
+        judge(o, singular.orthogonality_ratio(true, vtsav, w.products), 3, by_rows)
+    end if
+    mut order := item(0)
+    for i in 0..<k do
+        if ssav[i] < item(0) or (i + 1 < k and ssav[i] < ssav[i + 1]) then
+            order = ulpinv
+        end if
+    end for
+    judge(o, order, 4, by_rows)
+    if iws < 4 then
+        return
+    end if
+    mut r5 := item(0)
+    mut r6 := item(0)
+    mut r7 := item(0)
+    s := w.s[0..<k]
+    for iju in usize(0)..<3 do
+        for ijvt in usize(0)..<3 do
+            if iju == 2 and ijvt == 2 then
+                continue
+            end if
+            uc := wanted(iju, m, k)
+            vr := wanted(ijvt, n, k)
+            u := view(w.u, by_rows, if uc > 0 then m else 0 end if, uc)
+            vt := view(w.vt, by_rows, vr, if vr > 0 then n else 0 end if)
+            dense.copy_matrix(a, asav)
+            if uc == 0 and vr == 0 then
+                dense.singular_values(a, dense.vector_over(s), sc) else (p)
+                    _ = p
+                    ok = false
+                end
+            else
+                dense.singular_value_decomposition(a, dense.vector_over(s), u, vt, sc) else (p)
+                    _ = p
+                    ok = false
+                end
+            end if
+            if not ok then
+                judge(o, ulpinv, 7, by_rows)
+                return
+            end if
+            if m > 0 and n > 0 then
+                if uc > 0 then
+                    r5 = math.max(r5, singular.compare_ratio(false, usav, u, k, w.products))
+                end if
+                if vr > 0 then
+                    r6 = math.max(r6, singular.compare_ratio(true, vtsav, vt, k, w.products))
+                end if
+            end if
+            mut dif := item(0)
+            if k > 0 then
+                div := math.max(item(k) * ulp * s[0], unfl)
+                for i in 0..<k - 1 do
+                    if ssav[i] < ssav[i + 1] or ssav[i] < item(0) then
+                        dif = ulpinv
+                    end if
+                    dif = math.max(dif, math.abs(ssav[i] - s[i]) / div)
+                end for
+            end if
+            r7 = math.max(r7, dif)
+        end for
+    end for
+    judge(o, r5, 5, by_rows)
+    judge(o, r6, 6, by_rows)
+    judge(o, r7, 7, by_rows)
+end one_case
+
+--  Every type of one size: drawn, and run when chosen.
+one_size: (item: type is math.floating, w: work(item), inout o: outcome, m: usize,
+           n: usize, run: bool, inout s: generate.seed) -> none =
+    for jtype in 1..<singular.driver_types + 1 do
+        singular.draw_driver(m, n, jtype, s, w.asav, nmax, w.s, w.gen)
+        if not run then
+            continue
+        end if
+        o.count += 1
+        if (o.count - 1) % stride <> 0 then
+            continue
+        end if
+        for iws in usize(1)..<5 do
+            one_case(w, o, m, n, iws, false)
+            one_case(w, o, m, n, iws, true)
+            if o.failure <> 0 then
+                return
+            end if
+        end for
+    end for
+end one_size
+
+check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
+    mut o: outcome = (failure: 0, count: 0)
+    mut s := generate.seed_of(0, 0, 0, 1)
+    st: singular.check_storage(item) = (a: w.asav, lda: nmax, x: w.x, y: w.y, ldx: nmax,
+                                        bd: w.bd, be: w.be, work: w.gen)
+    for p in 0..<lenof singular.block_sizes do
+        nrhs := singular.right_sides[p]
+        --  dchkbd's matrices for this parameter set, drawn and not run.
+        for c in 0..<lenof singular.sizes_m do
+            m := singular.sizes_m[c]
+            n := singular.sizes_n[c]
+            if m > nmax or n > nmax then
+                continue
+            end if
+            for jtype in 1..<singular.check_types + 1 do
+                _ = singular.draw_check(m, n, jtype, nrhs, s, st)
+            end for
+        end for
+        for c in 0..<lenof singular.sizes_m do
+            m := singular.sizes_m[c]
+            n := singular.sizes_n[c]
+            if m > nmax or n > nmax then
+                continue
+            end if
+            one_size(w, o, m, n, runs[p], s)
+            if o.failure <> 0 then
+                code = o.failure
+                return
+            end if
+        end for
+    end for
+    for c in 0..<extra do
+        one_size(w, o, extra_m[c], extra_n[c], true, s)
+        if o.failure <> 0 then
+            code = o.failure
+            return
+        end if
+    end for
+    code = 0
+end check_all
+
+mut asav_32: [size]f32 = zeroed
+mut a_32: [size]f32 = zeroed
+mut usav_32: [size]f32 = zeroed
+mut vtsav_32: [size]f32 = zeroed
+mut u_32: [size]f32 = zeroed
+mut vt_32: [size]f32 = zeroed
+mut ssav_32: [nmax]f32 = zeroed
+mut s_32: [nmax]f32 = zeroed
+mut gen_32: [4 * nmax]f32 = zeroed
+mut scratch_32: [room]f32 = zeroed
+mut products_32: [room]f32 = zeroed
+mut x_32: [size]f32 = zeroed
+mut y_32: [size]f32 = zeroed
+mut bd_32: [nmax]f32 = zeroed
+mut be_32: [nmax]f32 = zeroed
+
+public main: () -> (code: i32) =
+    if fastest() > room then
+        code = 9
+        return
+    end if
+    w: work(f32) = (asav: asav_32[0..<size], a: a_32[0..<size], usav: usav_32[0..<size],
+                    vtsav: vtsav_32[0..<size], u: u_32[0..<size], vt: vt_32[0..<size],
+                    ssav: ssav_32[0..<nmax], s: s_32[0..<nmax], gen: gen_32[0..<4 * nmax],
+                    scratch: scratch_32[0..<room], products: products_32[0..<room],
+                    x: x_32[0..<size], y: y_32[0..<size], bd: bd_32[0..<nmax],
+                    be: be_32[0..<nmax])
+    code = check_all(w)
+    if code == 0 then
+        code = 42
+    end if
+end main

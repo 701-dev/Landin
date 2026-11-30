@@ -565,13 +565,14 @@ run records and what the gate checks for each target.
   time, networking, random numbers, atomic cells, the elementary
   mathematical functions, complex numbers, Fourier transforms,
   convolution and correlation, dense linear algebra's vectors
-  and matrices with LAPACK's factorizations, solves and least squares,
-  roots, minima, derivatives and integrals of a function of one variable,
-  polynomials and their roots, interpolation by polynomials and splines,
-  digital filters with their windows, FIR and IIR filtering and the
-  design of both,
-  sparse matrices and their iterative solvers, small vectors, rotations
-  and transforms, Unicode text, numbers written for CLDR's locales,
+  and matrices with LAPACK's factorizations, solves, least squares,
+  eigenvalues and singular values, and a matrix's exponential and square
+  root, roots, minima, derivatives and integrals of a function of one
+  variable, polynomials and their roots, interpolation by polynomials and
+  splines, ordinary differential equations, stiff ones and events among
+  them, digital filters with their windows, FIR and IIR filtering and the
+  design of both, sparse matrices and their iterative solvers, small vectors,
+  rotations and transforms, Unicode text, numbers written for CLDR's locales,
   integers and rationals of any size, regular
   expressions, command-line arguments parsed against a table with their
   help, and floats written and read as text, with a template's

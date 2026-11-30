@@ -1,0 +1,135 @@
+--  The test matrices of dchkst and ddrvst, drawn from the generator in
+--  the order and with the parameters LAPACK's programs draw them, so
+--  that a fixture of either program can draw the other's matrices
+--  between its own and keep LAPACK's sequence of random numbers, which
+--  runs on from one program to the next through dchkee.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+check_types: [21]i32 = [1, 2, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 8, 8, 8, 9, 9, 9, 9, 9, 10]
+check_magnitudes: [21]i32 = [1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 2, 3, 1, 2, 3, 1, 1, 1, 2, 3, 1]
+check_modes: [21]i32 = [0, 0, 4, 3, 1, 4, 4, 4, 3, 1, 4, 4, 0, 0, 0, 4, 3, 1, 4, 4, 3]
+
+driver_types: [18]i32 = [1, 2, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 8, 8, 8, 9, 9, 9]
+driver_magnitudes: [18]i32 = [1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 2, 3, 1, 2, 3, 1, 2, 3]
+driver_modes: [18]i32 = [0, 0, 4, 3, 1, 4, 4, 4, 3, 1, 4, 4, 0, 0, 0, 4, 4, 4]
+
+--- sep.in's matrix types: all of dchkst's 21 but type 9, and of
+--- ddrvst's 18 the same.
+public chosen: (jtype: i32) -> (yes: bool) =
+    yes = jtype <> 9
+end chosen
+
+--  The norm a type's magnitude asks for: 1, large or small; `overflow`
+--  is the overflow threshold the program takes, which differ.
+magnitude_of: (item: type is math.floating, kind: i32, n: usize, overflow: item)
+              -> (value: item) =
+    ulp := generate.precision(item: item)
+    unfl := generate.safe_minimum(item: item)
+    aninv := item(1) / item(if n > 1 then n else 1 end if)
+    value = item(1)
+    if kind == 2 then
+        value = (math.sqrt(overflow) * ulp) * aninv
+    elsif kind == 3 then
+        value = math.sqrt(unfl) * item(n) * (item(1) / ulp)
+    end if
+end magnitude_of
+
+--  dlatms's or dlatmr's symmetric matrices of one kind: 1 zero, 2 the
+--  identity times `anorm`, 4 diagonal and 5 dense with eigenvalues by
+--  `mode`, 8 random, 9 positive definite by `mode`, 10 positive
+--  definite tridiagonal.
+make_kind: (item: type is math.floating, n: usize, kind: i32, mode: i32,
+            cond: item, anorm: item, inout s: generate.seed, a: []mut item,
+            lda: usize, d: []mut item, work: []mut item) -> none =
+    if kind == 2 then
+        for j in 0..<n do
+            a[j + j * lda] = anorm
+        end for
+    elsif kind == 4 then
+        generate.test_matrix(n, n, generate.symmetric_uniform, s, generate.symmetric, d,
+                             mode, cond, anorm, 0, 0, generate.full, a, lda, work)
+    elsif kind == 5 then
+        generate.test_matrix(n, n, generate.symmetric_uniform, s, generate.symmetric, d,
+                             mode, cond, anorm, n, n, generate.full, a, lda, work)
+    elsif kind == 8 then
+        generate.random_matrix(n, n, generate.symmetric_uniform, s, generate.symmetric, d,
+                               6, item(1), item(1), true, n, n, item(0), anorm,
+                               generate.full, a, lda)
+    elsif kind == 9 then
+        generate.test_matrix(n, n, generate.symmetric_uniform, s, generate.positive, d,
+                             mode, cond, anorm, n, n, generate.full, a, lda, work)
+    elsif kind == 10 then
+        generate.test_matrix(n, n, generate.symmetric_uniform, s, generate.positive, d,
+                             mode, cond, anorm, 1, 1, generate.full, a, lda, work)
+        half: item = item(0.5)
+        for i in 1..<n do
+            here := math.sqrt(math.abs(a[(i - 1) + (i - 1) * lda] * a[i + i * lda]))
+            if math.abs(a[(i - 1) + i * lda]) / here > half then
+                a[(i - 1) + i * lda] = half * here
+                a[i + (i - 1) * lda] = a[(i - 1) + i * lda]
+            end if
+        end for
+    end if
+end make_kind
+
+--- dchkst's matrix of type `jtype`, from 1 to 21, of order `n`, into
+--- `a` by columns with leading dimension `lda`, drawn from `s`.  `d`
+--- holds `n` and `work` `3·n`.
+public check_matrix: (item: type is math.floating, n: usize, jtype: i32,
+                      inout s: generate.seed, a: []mut item, lda: usize,
+                      d: []mut item, work: []mut item) -> none =
+    at := usize(jtype - 1)
+    for i in 0..<lda * n do
+        a[i] = item(0)
+    end for
+    ulpinv := item(1) / generate.precision(item: item)
+    aninv := item(1) / item(if n > 1 then n else 1 end if)
+    cond := if jtype <= 15 then ulpinv else ulpinv * aninv / item(10) end if
+    --  dchkst's overflow threshold is the safe minimum's reciprocal.
+    overflow := item(1) / generate.safe_minimum(item: item)
+    anorm := magnitude_of(check_magnitudes[at], n, overflow)
+    make_kind(n, check_types[at], check_modes[at], cond, anorm, s, a, lda, d, work)
+end check_matrix
+
+--- ddrvst's matrix of type `jtype`, from 1 to 18, of order `n`, into `a`
+--- by columns with leading dimension `lda`, drawn from `s`; types 16 to
+--- 18 draw their half bandwidth from `band_seed`, ddrvst's ISEED3, and
+--- are made as a band in `band`, of leading dimension `band_lead` at
+--- least `2·n - 1`, before they are spread into `a`.  `d` holds `n` and
+--- `work` `3·n`.
+public driver_matrix: (item: type is math.floating, n: usize, jtype: i32,
+                       inout s: generate.seed, inout band_seed: generate.seed,
+                       a: []mut item, lda: usize, band: []mut item, band_lead: usize,
+                       d: []mut item, work: []mut item) -> none =
+    at := usize(jtype - 1)
+    for i in 0..<lda * n do
+        a[i] = item(0)
+    end for
+    ulpinv := item(1) / generate.precision(item: item)
+    overflow := math.largest(item: item)
+    anorm := magnitude_of(driver_magnitudes[at], n, overflow)
+    kind := driver_types[at]
+    mode := driver_modes[at]
+    if kind <> 9 then
+        make_kind(n, kind, mode, ulpinv, anorm, s, a, lda, d, work)
+        return
+    end if
+    draw := generate.random_number(generate.uniform, band_seed, item: item)
+    mut width: usize = 0
+    if n > 1 then
+        width = usize(math.trunc(item(n - 1) * draw))
+    end if
+    generate.test_matrix(n, n, generate.symmetric_uniform, s, generate.symmetric, d,
+                         mode, ulpinv, anorm, width, width, generate.band, band,
+                         band_lead, work)
+    for j in 0..<n do
+        first := if j > width then j - width else usize(0) end if
+        last := if j + width < n then j + width else n - 1 end if
+        for i in first..<last + 1 do
+            --  Element (i, j) sits in row width + i - j of the band.
+            a[i + j * lda] = band[(width + i - j) + j * band_lead]
+        end for
+    end for
+end driver_matrix

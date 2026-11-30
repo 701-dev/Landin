@@ -1,0 +1,206 @@
+--  core/ode's events at f64 and f32: `ode.solve_until` stops at the first
+--  sign change of an event function the way asked, located on the step's
+--  dense output by `calculus.next_root`.  The cases, each with the time
+--  its event is at: the harmonic oscillator x = cos t falling through
+--  zero at π/2 by each of the three methods, rising at 3π/2, either way
+--  at π/2, and either way at 5π/2 integrated backwards from t = 10; a
+--  body falling from a height of 10 at g = 9.81 reaching the ground at
+--  √(20/9.81); Prothero and Robinson's stiff y = sin t rising through
+--  1/2 at π/6 by `rodas`, its steps at most 0.1, since its steps' ends
+--  are exact and the step control does not follow the dense output
+--  between them; and an event that never happens, x = 2, by two methods,
+--  which ends the integration at t = 10.  At a relative and absolute tolerance
+--  of 10^-8 at f64 and 10^-4 at f32, each stops at its event, within
+--  twenty times the tolerance of its time, the event function within it
+--  of zero at the state there, and spends the steps, evaluations and
+--  event evaluations recorded in compiler/tests/ode/README.md, the same
+--  on every target.  The program exits 42 when every check holds and
+--  otherwise with the number of the first that did not, from 1.
+import core/math
+import core/ode
+
+cases: usize = 10
+--  Each case's problem: 0 the oscillator, 1 the falling body, 2
+--  Prothero and Robinson's.
+problems: [10]usize = [0, 0, 0, 0, 0, 0, 1, 2, 0, 0]
+methods: [10]ode.method = [ode.bogacki_shampine, ode.dormand_prince, ode.rodas, ode.dormand_prince,
+                           ode.dormand_prince, ode.dormand_prince, ode.dormand_prince, ode.rodas,
+                           ode.dormand_prince, ode.rodas]
+ways: [10]ode.direction = [ode.falling, ode.falling, ode.falling, ode.rising, ode.crossing,
+                           ode.crossing, ode.falling, ode.rising, ode.falling, ode.falling]
+--  Where each case starts and is to finish.
+starts: [10]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 0.0]
+finishes: [10]f64 = [10.0, 10.0, 10.0, 10.0, 10.0, 0.0, 10.0, 10.0, 10.0, 10.0]
+--  Each event's time from compiler/tests/ode/answers.py, π/2, 3π/2, 5π/2,
+--  √(20/9.81) and π/6; the cases that find none, 10.
+answers: [10]f64 = [0x1.921fb54442d18p+0, 0x1.921fb54442d18p+0, 0x1.921fb54442d18p+0,
+                    0x1.2d97c7f3321d2p+2, 0x1.921fb54442d18p+0, 0x1.f6a7a2955385ep+2,
+                    0x1.6d87207cca4ddp+0, 0x1.0c152382d7366p-1, 10.0, 10.0]
+
+--  Each problem's system, generic over the width.
+system: (item: type is math.floating, which: usize, t: item, y: []item, slope: []mut item)
+        -> none =
+    problem := problems[which]
+    if problem == 0 then
+        slope[0] = y[1]
+        slope[1] = -y[0]
+    elsif problem == 1 then
+        slope[0] = y[1]
+        slope[1] = math.from_f64(item: item, x: -9.81)
+    else
+        slope[0] = item(-1000000) * (y[0] - math.sin(t)) + math.cos(t)
+    end if
+end system
+
+--  Each case's event function: the position, and for the last two,
+--  which never meet theirs, the position less 2.
+event: (item: type is math.floating, which: usize, t: item, y: []item) -> (value: item) =
+    problem := problems[which]
+    value = y[0]
+    if problem == 2 then
+        value = y[0] - item(1) / item(2)
+    elsif which >= 8 then
+        value = y[0] - item(2)
+    end if
+end event
+
+wide: (by: usize, t: f64, y: []f64, slope: []mut f64) -> none =
+    system(by, t, y, slope)
+end wide
+
+narrow: (by: usize, t: f32, y: []f32, slope: []mut f32) -> none =
+    system(by, t, y, slope)
+end narrow
+
+wide_event: (by: usize, t: f64, y: []f64) -> (value: f64) =
+    value = event(by, t, y)
+end wide_event
+
+narrow_event: (by: usize, t: f32, y: []f32) -> (value: f32) =
+    value = event(by, t, y)
+end narrow_event
+
+--  The state of case `which` at `t`, component `i`, for its start.
+exact: (item: type is math.floating, which: usize, t: item, i: usize) -> (value: item) =
+    problem := problems[which]
+    value = item(0)
+    if problem == 0 then
+        value = if i == 0 then math.cos(t) else -math.sin(t) end if
+    elsif problem == 1 then
+        value = if i == 0 then item(10) else item(0) end if
+    end if
+end exact
+
+--  Every case at `relative`, the absolute tolerance the same, each run's
+--  steps, evaluations and event evaluations into `counts` from `at`;
+--  the first failed check, from 1, or 0.
+exercise: (item: type is math.floating,
+           f: (by: usize, t: item, y: []item, slope: []mut item) -> none,
+           g: (by: usize, t: item, y: []item) -> (value: item),
+           relative: item, counts: []mut usize, at: usize) -> (failed: u8) =
+    failed = 0
+    mut scratch: [64]item = zeroed
+    mut pivots: [2]usize = zeroed
+    settings := ode.tolerances(relative, relative)
+    mut next := at
+    for which in usize(0)..<cases do
+        n: usize = if problems[which] == 2 then 1 else 2 end if
+        begin_time := math.from_f64(item: item, x: starts[which])
+        end_time := math.from_f64(item: item, x: finishes[which])
+        mut y: [2]item = zeroed
+        for i in usize(0)..<n do
+            y[i] = exact(which, begin_time, i)
+        end for
+        --  Prothero and Robinson's steps grow tenfold a step, their ends
+        --  exact, past what the dense output follows to the tolerance: an
+        --  event wanted to it bounds the step.
+        mut bounded := settings
+        if problems[which] == 2 then
+            bounded.largest_step = item(1) / item(10)
+        end if
+        result := ode.solve_until(methods[which], f, g, ways[which], which, begin_time, end_time,
+                                  y[0..<n], bounded, scratch, pivots[0..<n])
+        want := math.from_f64(item: item, x: answers[which])
+        if which >= 8 then
+            if result.ending <> ode.finished or result.reached <> want then
+                failed = 1
+                return
+            end if
+        else
+            if result.ending <> ode.event then
+                failed = 2
+                return
+            end if
+            if math.abs(result.reached - want)
+              > item(20) * relative * (item(1) + math.abs(want)) then
+                failed = 3
+                return
+            end if
+            if math.abs(g(which, result.reached, y[0..<n])) > relative then
+                failed = 4
+                return
+            end if
+        end if
+        counts[next] = result.steps
+        counts[next + 1] = result.evaluations
+        counts[next + 2] = result.event_evaluations
+        next += 3
+    end for
+    --  Started again from the event either way at π/2, the oscillator's
+    --  next is at 3π/2, not the same one again.
+    mut y: [2]item = [item(1), item(0)]
+    first := ode.solve_until(ode.dormand_prince, f, g, ode.crossing, usize(4), item(0), item(10),
+                             y, settings, scratch, pivots)
+    second := ode.solve_until(ode.dormand_prince, f, g, ode.crossing, usize(4), first.reached,
+                              item(10), y, settings, scratch, pivots)
+    want := math.from_f64(item: item, x: answers[3])
+    if second.ending <> ode.event
+      or math.abs(second.reached - want) > item(20) * relative * (item(1) + want) then
+        failed = 5
+        return
+    end if
+    counts[next] = second.steps
+    counts[next + 1] = second.evaluations
+    counts[next + 2] = second.event_evaluations
+end exercise
+
+--  The steps, evaluations and event evaluations each case spent.
+spent_wide: [33]usize = [
+    180, 542, 185, 16, 98, 21, 12, 133, 17, 45, 272, 50, 16, 98, 21,
+    21, 128, 26, 4, 26, 14, 9, 91, 15, 94, 566, 95, 66, 727, 67,
+    30, 182, 35]
+spent_narrow: [33]usize = [
+    10, 32, 14, 4, 26, 9, 4, 45, 9, 8, 50, 13, 4, 26, 9,
+    5, 32, 9, 3, 20, 11, 9, 91, 14, 16, 98, 17, 13, 144, 14,
+    6, 38, 11]
+
+run: (counts_wide: []mut usize, counts_narrow: []mut usize) -> (failed: u8) =
+    failed = exercise(f: wide, g: wide_event, relative: f64(1.0e-8), counts: counts_wide,
+                      at: 0)
+    if failed <> 0 then
+        return
+    end if
+    failed = exercise(f: narrow, g: narrow_event, relative: f32(1.0e-4),
+                      counts: counts_narrow, at: 0)
+    if failed <> 0 then
+        failed = failed + 10
+        return
+    end if
+    for i in usize(0)..<33 do
+        if counts_wide[i] <> spent_wide[i] then
+            failed = 21
+            return
+        end if
+        if counts_narrow[i] <> spent_narrow[i] then
+            failed = 22
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    mut counts_wide: [33]usize = zeroed
+    mut counts_narrow: [33]usize = zeroed
+    failed := run(counts_wide, counts_narrow)
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

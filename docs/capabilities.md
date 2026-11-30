@@ -1197,9 +1197,31 @@ injector as arguments, as providers.
   hold every ratio under 20 at both widths on every hosted target and on
   the Cortex-M7 and Xtensa emulators (D3465); at n=1000 each factorization
   takes eight to ten times LAPACK's time over OpenBLAS on one core, about
-  the product's own ratio (D3466). Banded and packed storage beyond
-  tridiagonal, equilibration, refinement, factorization updates, the
-  singular value decomposition and complex elements are not covered.
+  the product's own ratio (D3466). On those stand the eigenvalues and
+  singular values (D3636): the symmetric eigenproblem by tridiagonal
+  reduction from either triangle, the root-free and implicit QL and QR
+  iterations and divide and conquer, its vector driver dividing and
+  conquering when the scratch holds it (D3638); the singular value
+  decomposition by bidiagonal reduction and Demmel and Kahan's QR, thin
+  or full by its views, with the pseudo-inverse and the rank at NumPy's
+  cut-off (D3639); and the general eigenproblem by balancing, Hessenberg
+  reduction and the real Schur form, the double-shift QR or for blocks of
+  75 and more the multishift QR with aggressive early deflation, its
+  eigenvalues `core/complex`'s numbers and its eigenvectors on request,
+  right, left or both (D3640). An iteration past its bound fails with
+  `dense.not_converged` (D3637). On them the exponential by Higham's
+  scaling and squaring (D3641) and the principal square root by his real
+  Schur method, which fails with `dense.no_square_root` where no real
+  one exists (D3642). LAPACK's `TESTING/EIG` programs for the three
+  paths, translated over its generators, hold every ratio under 20 at
+  both widths but the symmetric value comparisons at the larger orders
+  added, under `sep.in`'s 50, on every hosted target and on the
+  Cortex-M7 and Xtensa emulators (D3643); at n=1000 the drivers take 3.8
+  to 11.3 times LAPACK's time over OpenBLAS on one core (D3644). Banded
+  and packed storage beyond tridiagonal, equilibration, refinement,
+  factorization updates, generalized and banded eigenproblems, selecting
+  eigenvalues by range, reordering a Schur form, other functions of a
+  matrix and complex elements are not covered.
 - **Functions of one variable.** `core/calculus` finds a root in a
   bracket by bisection, Brent's method or Newton's kept within it, failing
   `calculus.not_bracketed` when the bracket keeps its sign (D3678); a
@@ -1247,6 +1269,25 @@ injector as arguments, as providers.
   IIR families, Chebyshev, elliptic and Bessel, FIR design by the
   Parks–McClellan method or by least squares, and filters in more than
   one dimension are not covered.
+- **Differential equations.** `core/ode` solves initial value problems
+  of a system given as a function value over slices with a context, its
+  state advanced in place in the caller's scratch (D3776): by a stepper
+  the caller advances, or `ode.solve` to the end with the state written at
+  the caller's times, each result saying why it stopped and the steps,
+  rejections and evaluations it spent (D3777). The adaptive methods are
+  Bogacki and Shampine's 3(2) and Dormand and Prince's 5(4) explicit
+  pairs with dense output, taking exactly SciPy's steps (D3778), and for
+  stiff systems Rodas5P over `core/dense`'s LU, its Jacobian the caller's
+  or by differences (D3779). `ode.solve_until` stops at the first sign
+  change of an event function, located on the dense output by
+  `calculus.next_root`, Brent's method a step at a time (D3780).
+  `ode.fixed_step` takes equal steps of five explicit Runge–Kutta methods
+  and `ode.symplectic` of Störmer–Verlet or Forest–Ruth for separable
+  mechanics (D3781). Robertson's and van der Pol's stiff problems,
+  Kepler's orbit and others with known solutions hold each method within
+  a stated number of tolerances, every count recorded, on every target at
+  f64 and f32 (D3782). Boundary value problems, delay, stochastic and
+  differential-algebraic equations are not covered.
 - **Sparse matrices and iterative solvers.** `core/sparse` has
   `sparse.matrix`, a view over the caller's `starts`, `indices` and
   `values` generic over `f32` and `f64`, compressed by rows or by columns
