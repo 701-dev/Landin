@@ -2001,7 +2001,7 @@
     "runtime/calculus-integrals": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding both widths' Gauss\u2013Legendre rules, computed at f64, and adaptive integrals of ten integrands, with core/math's square root, exponential, sine and logarithm they call, and libgcc's soft float, is past the 32 KiB profile: 65,680 bytes of flash at size/auto, over by 32,912. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding both widths' Gauss–Legendre rules, computed at f64, and adaptive integrals of ten integrands, with core/math's square root, exponential, sine and logarithm they call, and libgcc's soft float, is past the 32 KiB profile: 65,680 bytes of flash at size/auto, over by 32,912. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/calculus-minima": {
       "mode": "execute",
@@ -3563,6 +3563,35 @@
     "runtime/file-system-firmware": {
       "mode": "execute"
     },
+    "runtime/filter-butterworth": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' Butterworth designs of five filters and their responses, with core/math's sine, cosine, tangent, square root, hypotenuse and fused multiply-add, core/complex's multiply, divide and square root, and libgcc's soft float is past the 32 KiB profile: 93,984 bytes of flash at size/auto, over by 61,216. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/filter-fir-design": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' windowed-sinc designs by five windows and their responses, with core/math's sine, cosine, exponential, square root, power, hypotenuse and fused multiply-add, and libgcc's soft float is past the 32 KiB profile: 87,200 bytes of flash at size/auto, over by 54,432. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/filter-fractional-q15": {
+      "mode": "execute"
+    },
+    "runtime/filter-fractional-q31": {
+      "mode": "execute"
+    },
+    "runtime/filter-fractional-quantize": {
+      "mode": "execute"
+    },
+    "runtime/filter-run": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' FIR filter and Butterworth cascades over a signal, with the designs they run and core/math's routines those call, and libgcc's soft float is past the 32 KiB profile: 103,584 bytes of flash at size/auto, over by 70,816. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/filter-windows": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' ten window shapes and Kaiser's beta and length, with core/math's sine, cosine, exponential, square root, power and ceiling, and libgcc's soft float is past the 32 KiB profile: 67,408 bytes of flash at size/auto, over by 34,640. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
     "runtime/find-program-volume": {
       "mode": "execute"
     },
@@ -4438,6 +4467,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-fibre": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-filter": {
       "mode": "execute"
     },
     "runtime/library-shared-fourier": {

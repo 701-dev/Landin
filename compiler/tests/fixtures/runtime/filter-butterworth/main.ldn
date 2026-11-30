@@ -1,0 +1,155 @@
+--  core/filter's Butterworth designs against scipy.signal.butter at both
+--  widths: a lowpass, a highpass, two bandpasses, one wide enough that its
+--  real prototype pole gives two real poles, and a bandstop, every
+--  coefficient within 2^-49 at f64 and 2^-21 at f32 of the design
+--  references.py computes from scipy's poles, relative to the larger of 1
+--  and the coefficient, and each cascade's response at five frequencies
+--  within 2^-46 at f64 and 2^-19 at f32 of scipy.signal.sosfreqz's,
+--  relative to the larger of 1 and its magnitude; and each design's count
+--  of sections the one butterworth_sections gives.  The program exits 42
+--  when every check holds and otherwise with the number of the first that
+--  did not, from 1.
+import core/complex
+import core/filter
+import core/math
+
+--  The sections of a lowpass of order 5 at 0.2, a highpass of 4 at 0.35,
+--  bandpasses of 3 from 0.15 to 0.4 and from 0.05 to 0.9, and a bandstop of
+--  2 from 0.2 to 0.5: b0, b1, b2, a1, a2 of each in turn, from scipy.signal.
+--  butter's poles in core/filter's convention, by references.py.
+sections_table: [65]f64 = [0x1.f63ef5e7c4548p-3, 0x1.f63ef5e7c4548p-3, 0.0,
+                           -0x1.04e0850c1dd5cp-1, 0.0, 0x1.09148233ae085p-4,
+                           0x1.09148233ae085p-3, 0x1.09148233ae085p-4, -0x1.18b96e8e145dap+0,
+                           0x1.6bfa3c6bff7edp-2, 0x1.4b028e86c7559p-4, 0x1.4b028e86c7559p-3,
+                           0x1.4b028e86c7559p-4, -0x1.5e8b925903e4ap+0, 0x1.62986bf56b741p-1,
+                           0x1.985215eabd7aap-2, -0x1.985215eabd7aap-1, 0x1.985215eabd7aap-2,
+                           -0x1.fdf8e4184ace3p-2, 0x1.8d3dce4aac70dp-4, 0x1.15935d8f101e1p-1,
+                           -0x1.15935d8f101e1p+0, 0x1.15935d8f101e1p-1, -0x1.5aad9f4055491p-1,
+                           0x1.f73fadf7d65e9p-2, 0x1.2bec333018868p-2, 0.0,
+                           -0x1.2bec333018868p-2, -0x1.fcfedfb43cbfdp-1, 0x1.a827999fcef31p-2,
+                           0x1.c0fe1defb335ap-2, 0.0, -0x1.c0fe1defb335ap-2,
+                           -0x1.25ad61e54460fp-1, 0x1.38fdaad4a188ap-1, 0x1.f95a4c42f2793p-3,
+                           0.0, -0x1.f95a4c42f2793p-3, -0x1.9118fbcfca04ep+0,
+                           0x1.90014c6dde4dbp-1, 0x1.9ce083300626ep-1, 0.0,
+                           -0x1.9ce083300626ep-1, -0x1.0a83f7696db98p-3, -0x1.39c106600c4dcp-1,
+                           0x1.3152edb7a0375p+0, 0.0, -0x1.3152edb7a0375p+0,
+                           0x1.a6435c16b5741p+0, 0x1.78877477e4497p-1, 0x1.4acd86638c5bbp-1,
+                           0.0, -0x1.4acd86638c5bbp-1, -0x1.d56234be34af7p+0,
+                           0x1.b69cb434581f7p-1, 0x1.4c2899f609b48p+0, -0x1.527c8c8569bdcp+0,
+                           0x1.4c2899f609b48p+0, -0x1.6ca1a00756c99p-3, 0x1.cda36d9e52119p-2,
+                           0x1.8e8db59f5d9fdp-2, -0x1.9625779742fb6p-2, 0x1.8e8db59f5d9fdp-2,
+                           -0x1.38d6afe82f0fp+0, 0x1.352859a41a402p-1]
+--  scipy.signal.sosfreqz of each design's own sections at 0, 0.1, 0.3, 0.55
+--  and 1, the real and imaginary parts in turn.
+responses: [50]f64 = [0x1.0000000000002p+0, 0.0, -0x1.f70f5679c5d1dp-5,
+                      -0x1.fed6ebe506308p-1, 0x1.5a8d797921cb5p-4, 0x1.fb95ee9a34785p-5,
+                      0x1.53dfc39c9cbf7p-10, -0x1.09bed2875398cp-10, 0.0,
+                      -0.0, 0.0, 0.0,
+                      0x1.c619ef733028ep-9, -0x1.70a3a91ef57cdp-9, -0x1.5f92ad2d658f4p-2,
+                      -0x1.0b30035054f15p-2, 0x1.1caebf8fdf4a1p-3, 0x1.f994725781c4ap-1,
+                      0x1.ffffffffffffap-1, 0x1.c4307340b16fap-54, 0.0,
+                      0.0, -0x1.edd4e00db7e2p-4, -0x1.022d322bd8325p-4,
+                      0x1.86663c8f15803p-1, -0x1.4a9b65506be2ep-1, -0x1.70c340c48e2c9p-4,
+                      0x1.dda778dd467d2p-5, -0x1.7aea13828b87p-167, 0x1.3c4dcac04005bp-219,
+                      0.0, 0.0, 0x1.12fbe6eed29edp-1,
+                      0x1.ac4e7a5793cb8p-1, 0x1.fa498bb781c6bp-1, 0x1.3114a326d306ap-3,
+                      0x1.f15267fa302f7p-1, -0x1.e6da8b11af64ep-3, 0.0,
+                      0.0, 0x1.0000000000002p+0, 0.0,
+                      0x1.b7c75a7359b09p-1, -0x1.fc334a301103bp-2, -0x1.1c423dac2f52cp-5,
+                      -0x1.3cb2f4a916f46p-7, 0x1.4b3aac23e5121p-2, 0x1.9c9dc60cab4e9p-1,
+                      0x1.0000000000003p+0, 0x1.0d9830eb6e113p-54]
+
+counts: [5]usize = [3, 2, 3, 3, 2]
+orders: [5]usize = [5, 4, 3, 3, 2]
+frequencies: [5]f64 = [0.0, 0.1, 0.3, 0.55, 1.0]
+
+--  Design number `which` into `sections`.
+design: (item: type is math.floating, which: usize, sections: []mut filter.section(item)) -> none =
+    if which == 0 then
+        filter.butterworth_lowpass(sections: sections, order: 5,
+                                   cutoff: math.from_f64(item: item, x: 0.2))
+    elsif which == 1 then
+        filter.butterworth_highpass(sections: sections, order: 4,
+                                    cutoff: math.from_f64(item: item, x: 0.35))
+    elsif which == 2 then
+        filter.butterworth_bandpass(sections: sections, order: 3,
+                                    lower: math.from_f64(item: item, x: 0.15),
+                                    upper: math.from_f64(item: item, x: 0.4))
+    elsif which == 3 then
+        filter.butterworth_bandpass(sections: sections, order: 3,
+                                    lower: math.from_f64(item: item, x: 0.05),
+                                    upper: math.from_f64(item: item, x: 0.9))
+    else
+        filter.butterworth_bandstop(sections: sections, order: 2,
+                                    lower: math.from_f64(item: item, x: 0.2),
+                                    upper: math.from_f64(item: item, x: 0.5))
+    end if
+end design
+
+--  The difference of `x` from `expected`, relative to the larger of 1 and
+--  `expected`.
+relative: (x: f64, expected: f64) -> (error: f64) =
+    error = math.abs(x - expected) / math.max(math.abs(expected), 1.0)
+end relative
+
+--  The largest error of a coefficient and of a response.
+errors: (item: type is math.floating) -> (section_error: f64, response_error: f64) =
+    section_error = 0.0
+    response_error = 0.0
+    mut at: usize = 0
+    mut seen: usize = 0
+    for which in usize(0)..<5 do
+        mut storage: [3]filter.section(item) = zeroed
+        sections := storage[0..<counts[which]]
+        design(item: item, which: which, sections: sections)
+        for i in usize(0)..<lenof sections do
+            s := sections[i]
+            got: [5]item = [s.b0, s.b1, s.b2, s.a1, s.a2]
+            for k in usize(0)..<5 do
+                error := relative(math.to_f64(item: item, x: got[k]), sections_table[at])
+                section_error = math.max(section_error, error)
+                inc at
+            end for
+        end for
+        for k in usize(0)..<5 do
+            h := filter.cascade_response(sections: sections,
+                                         frequency: math.from_f64(item: item, x: frequencies[k]))
+            real := responses[seen]
+            imaginary := responses[seen + 1]
+            seen += 2
+            scale := math.max(math.hypot(real, imaginary), 1.0)
+            error := math.hypot(math.to_f64(item: item, x: h.real) - real,
+                                math.to_f64(item: item, x: h.imaginary) - imaginary)
+            response_error = math.max(response_error, error / scale)
+        end for
+    end for
+end errors
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    failed = 0
+    (section_error: wide_sections, response_error: wide_response) := errors(item: f64)
+    (section_error: narrow_sections, response_error: narrow_response) := errors(item: f32)
+    if not (wide_sections <= math.scale(x: f64(1.0), power: -49)) then
+        failed = 1
+    elsif not (wide_response <= math.scale(x: f64(1.0), power: -46)) then
+        failed = 2
+    elsif not (narrow_sections <= math.scale(x: f64(1.0), power: -21)) then
+        failed = 3
+    elsif not (narrow_response <= math.scale(x: f64(1.0), power: -19)) then
+        failed = 4
+    end if
+    return when failed <> 0
+    for which in usize(0)..<5 do
+        band := which >= 2
+        if filter.butterworth_sections(order: orders[which], band: band) <> counts[which] then
+            failed = 5
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

@@ -1223,6 +1223,28 @@ injector as arguments, as providers.
   Cortex-M0's 32 KiB and run on the Cortex-M7 lane, the modules' small
   consumers on Cortex-M0 (D3687). Cubature in several dimensions, rational
   and minimax approximation and symbolic differentiation are not covered.
+- **Filters.** `core/filter` writes ten window shapes, from rectangular
+  to Kaiser's, symmetric for a filter's taps or periodic for spectral
+  analysis, with Kaiser's beta and tap count for an attenuation. It filters
+  a block by an FIR filter's taps or by an IIR filter given as a cascade
+  of second-order sections in direct form II transposed, the caller's
+  state carrying the signal across blocks, and gives the frequency
+  response of either at a frequency. It designs lowpass, highpass,
+  bandpass and bandstop filters two ways: FIR by the window method, as
+  scipy.signal.firwin does, and Butterworth of any order by the bilinear
+  transform, as second-order sections each of unit gain at its reference
+  frequency. A frequency is a fraction of the Nyquist frequency, from 0
+  to 1. The same sections run in Q15 and Q31 over `core/fractional`,
+  each section's coefficients scaled by a power of two and its products
+  summed exactly and rounded once, so the result is the same bits on
+  every target; the Q15 and Q31 FIR filter is `fractional.fir`. Each
+  float routine is generic over `f32` and `f64`, nothing allocates, and
+  the fixtures hold windows, designed taps and sections, filter outputs
+  and responses against scipy's on every target, and the fractional
+  sections against exact integer references. Adaptive filters, the other
+  IIR families, Chebyshev, elliptic and Bessel, FIR design by the
+  Parks–McClellan method or by least squares, and filters in more than
+  one dimension are not covered.
 - **Sparse matrices and iterative solvers.** `core/sparse` has
   `sparse.matrix`, a view over the caller's `starts`, `indices` and
   `values` generic over `f32` and `f64`, compressed by rows or by columns

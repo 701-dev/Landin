@@ -1,0 +1,150 @@
+--  core/filter's windowed-sinc designs against scipy.signal.firwin at both
+--  widths: a lowpass, a highpass, a bandpass, a bandstop and a second
+--  lowpass by five windows, every tap within 2^-50 at f64 and 2^-20 at f32
+--  of scipy's relative to the largest, and each design's response at five
+--  frequencies within 2^-48 at f64 and 2^-19 at f32 of scipy.signal.
+--  freqz's, relative to the largest of 1 and its magnitude.  The tables are
+--  compiler/tests/filter/references.py's.  The program exits 42 when every
+--  check holds and otherwise with the number of the first that did not,
+--  from 1.
+import core/complex
+import core/filter
+import core/math
+
+--  scipy.signal.firwin's taps: a lowpass of 21 at 0.3 by Hamming's window;
+--  a highpass of 21 at 0.4 by Blackman's; a bandpass of 20 from 0.2 to 0.5
+--  by Kaiser's at kaiser_beta(60); a bandstop of 21 from 0.3 to 0.6 by
+--  Hann's; a lowpass of 15 at 0.5 by Tukey's at 0.5.
+designed: [98]f64 = [0x1.13b85b061284p-60, 0x1.7fe5aebbe2184p-9, 0x1.9fa6ee5449bd1p-8,
+                     0x1.efd9d3189f1d3p-9, -0x1.95eccd2297fcbp-7, -0x1.19340a75a1bfp-5,
+                     -0x1.04fef8add7c7cp-5, 0x1.b2affce980826p-6, 0x1.1a5800b8c34f9p-3,
+                     0x1.016149376ffdap-2, 0x1.32bec55c4033dp-2, 0x1.016149376ffdap-2,
+                     0x1.1a5800b8c34f9p-3, 0x1.b2affce980826p-6, -0x1.04fef8add7c7cp-5,
+                     -0x1.19340a75a1bfp-5, -0x1.95eccd2297fcbp-7, 0x1.efd9d3189f1d3p-9,
+                     0x1.9fa6ee5449bd1p-8, 0x1.7fe5aebbe2184p-9, 0x1.13b85b061284p-60,
+                     0x1.af653ad8f07d3p-112, 0x1.4434706b4ceb4p-12, 0x1.ed03059e7b6aep-11,
+                     -0x1.63246a372dc2cp-9, -0x1.4be48facbae8ep-7, 0x1.563d8923926a3p-56,
+                     0x1.3c05eba839c85p-5, 0x1.600d9c1eb3101p-5, -0x1.455cd23706b09p-4,
+                     -0x1.29a295a166984p-2, 0x1.3328fc3d6d4e1p-1, -0x1.29a295a166984p-2,
+                     -0x1.455cd23706b09p-4, 0x1.600d9c1eb3101p-5, 0x1.3c05eba839c85p-5,
+                     0x1.563d8923926a3p-56, -0x1.4be48facbae8ep-7, -0x1.63246a372dc2cp-9,
+                     0x1.ed03059e7b6aep-11, 0x1.4434706b4ceb4p-12, 0x1.af653ad8f07d3p-112,
+                     0x1.7be6b8eb80858p-11, 0x1.0981323185374p-8, 0x1.f2e9e3afd46c1p-10,
+                     0x1.5dff1048d5a01p-10, 0x1.8acd804c20a8bp-6, 0x1.06733cc81d9c9p-6,
+                     -0x1.9bb786a8f130cp-4, -0x1.84050ccea5f3ep-3, -0x1.5adac1740242ap-6,
+                     0x1.0cfc5b9991dcap-2, 0x1.0cfc5b9991dcap-2, -0x1.5adac1740242ap-6,
+                     -0x1.84050ccea5f3ep-3, -0x1.9bb786a8f130cp-4, 0x1.06733cc81d9c9p-6,
+                     0x1.8acd804c20a8bp-6, 0x1.5dff1048d5a01p-10, 0x1.f2e9e3afd46c1p-10,
+                     0x1.0981323185374p-8, 0x1.7be6b8eb80858p-11, -0.0,
+                     0x1.90ffc6db0318dp-10, 0x1.6b535c70b5797p-10, -0x1.57dfb0152ed07p-9,
+                     0x1.b62cc158bd147p-8, -0x1.05d7b341e0afp-5, -0x1.49a7a7a4c05d3p-4,
+                     0x1.36b456eba1bf5p-4, 0x1.c792660db14c3p-3, -0x1.6ad183df28037p-5,
+                     0x1.67e381430bc87p-1, -0x1.6ad183df28037p-5, 0x1.c792660db14c3p-3,
+                     0x1.36b456eba1bf5p-4, -0x1.49a7a7a4c05d3p-4, -0x1.05d7b341e0afp-5,
+                     0x1.b62cc158bd147p-8, -0x1.57dfb0152ed07p-9, 0x1.6b535c70b5797p-10,
+                     0x1.90ffc6db0318dp-10, -0.0, -0.0,
+                     0x1.0e233eb3ce08p-58, 0x1.3e122dbcf772bp-5, -0x1.54f9c76048159p-56,
+                     -0x1.b1a091501af26p-4, 0x1.66bd25aad152p-56, 0x1.45386cfc1435dp-2,
+                     0x1.fedae340a730dp-2, 0x1.45386cfc1435dp-2, 0x1.66bd25aad152p-56,
+                     -0x1.b1a091501af26p-4, -0x1.54f9c7604815ap-56, 0x1.3e122dbcf772fp-5,
+                     0x1.0e233eb3ce07cp-58, -0.0]
+--  scipy.signal.freqz of each design at 0, 0.1, 0.3, 0.55 and 1, the real
+--  and imaginary parts in turn.
+fir_responses: [50]f64 = [0x1.0000000000002p+0, 0.0, -0x1.ffca2bd8f1e93p-1,
+                          -0x1.cdb02b84553bcp-55, -0x1.fe81d13537e9bp-2, 0x1.4cc0a66f6acd8p-54,
+                          -0x1.a1584514bfc82p-58, -0x1.9eee485b552a1p-11, -0x1.151aebf34112p-10,
+                          -0x1.7e14b17cc9ap-60, -0x1.61dd5e3be8fbp-12, 0.0,
+                          -0x1.d974cf59c3885p-13, 0x1.9965a4af1ae1p-60, -0x1.227bab19d7ff7p-3,
+                          -0x1.6fffa2993628p-56, 0x1.db7372e03b78dp-50, 0x1.e6a04bc9ef3f9p-1,
+                          0x1.ffffffffffffep-1, 0x1.60fafbfd97307p-50, -0x1.632e9314a8b28p-11,
+                          0.0, -0x1.b062c0d5d04fap-4, -0x1.11eec5a2feae6p-6,
+                          -0x1.abf2e9c45615ap-1, -0x1.b41a086167eeep-2, -0x1.b433cab178bf6p-3,
+                          0x1.748d4ddc16ce7p-3, 0x1.ep-57, 0x1.8e78b455381a8p-61,
+                          0x1.0000000000001p+0, 0.0, -0x1.0306e62bedf8fp+0,
+                          -0x1.61948e136f834p-52, -0x1.02249e18fc2ebp-1, 0x1.9991d6420b368p-54,
+                          0x1.26eee300c36c6p-51, 0x1.0d1b634239191p-2, 0x1.0186d0c288012p+0,
+                          0x1.6315da31a1fcap-50, 0x1.0p+0, 0.0,
+                          -0x1.267c94128573fp-1, -0x1.955379f0c7af3p-1, 0x1.05646e4c96d7ep+0,
+                          -0x1.53b9dd947e8cfp-2, 0x1.c56c890690cdfp-3, 0x1.ce0fe5c969ed5p-4,
+                          0x1.251cbf58cf278p-9, 0x1.1ae8073028fdfp-59]
+
+lengths: [5]usize = [21, 21, 20, 21, 15]
+frequencies: [5]f64 = [0.0, 0.1, 0.3, 0.55, 1.0]
+
+--  Design number `which` into `taps`.
+design: (item: type is math.floating, which: usize, taps: []mut item) -> none =
+    if which == 0 then
+        filter.windowed_lowpass(taps: taps, cutoff: math.from_f64(item: item, x: 0.3),
+                                kind: filter.hamming, parameter: item(0))
+    elsif which == 1 then
+        filter.windowed_highpass(taps: taps, cutoff: math.from_f64(item: item, x: 0.4),
+                                 kind: filter.blackman, parameter: item(0))
+    elsif which == 2 then
+        beta := filter.kaiser_beta(attenuation: item(60))
+        filter.windowed_bandpass(taps: taps, lower: math.from_f64(item: item, x: 0.2),
+                                 upper: math.from_f64(item: item, x: 0.5),
+                                 kind: filter.kaiser, parameter: beta)
+    elsif which == 3 then
+        filter.windowed_bandstop(taps: taps, lower: math.from_f64(item: item, x: 0.3),
+                                 upper: math.from_f64(item: item, x: 0.6),
+                                 kind: filter.hann, parameter: item(0))
+    else
+        filter.windowed_lowpass(taps: taps, cutoff: math.from_f64(item: item, x: 0.5),
+                                kind: filter.tukey, parameter: math.from_f64(item: item, x: 0.5))
+    end if
+end design
+
+--  The largest error of a tap relative to the design's largest, and of a
+--  response relative to the larger of 1 and its magnitude.
+errors: (item: type is math.floating) -> (taps_error: f64, response_error: f64) =
+    taps_error = 0.0
+    response_error = 0.0
+    mut at: usize = 0
+    mut seen: usize = 0
+    for which in usize(0)..<5 do
+        mut storage: [21]item = zeroed
+        taps := storage[0..<lengths[which]]
+        design(item: item, which: which, taps: taps)
+        mut largest: f64 = 0.0
+        for i in usize(0)..<lenof taps do
+            largest = math.max(largest, math.abs(designed[at + i]))
+        end for
+        for i in usize(0)..<lenof taps do
+            error := math.abs(math.to_f64(item: item, x: taps[i]) - designed[at + i])
+            taps_error = math.max(taps_error, error / largest)
+        end for
+        at += lenof taps
+        for k in usize(0)..<5 do
+            frequency := math.from_f64(item: item, x: frequencies[k])
+            h := filter.fir_response(taps: taps, frequency: frequency)
+            real := fir_responses[seen]
+            imaginary := fir_responses[seen + 1]
+            seen += 2
+            scale := math.max(math.hypot(real, imaginary), 1.0)
+            error := math.hypot(math.to_f64(item: item, x: h.real) - real,
+                                math.to_f64(item: item, x: h.imaginary) - imaginary)
+            response_error = math.max(response_error, error / scale)
+        end for
+    end for
+end errors
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    failed = 0
+    (taps_error: wide_taps, response_error: wide_response) := errors(item: f64)
+    (taps_error: narrow_taps, response_error: narrow_response) := errors(item: f32)
+    if not (wide_taps <= math.scale(x: f64(1.0), power: -50)) then
+        failed = 1
+    elsif not (wide_response <= math.scale(x: f64(1.0), power: -48)) then
+        failed = 2
+    elsif not (narrow_taps <= math.scale(x: f64(1.0), power: -20)) then
+        failed = 3
+    elsif not (narrow_response <= math.scale(x: f64(1.0), power: -19)) then
+        failed = 4
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

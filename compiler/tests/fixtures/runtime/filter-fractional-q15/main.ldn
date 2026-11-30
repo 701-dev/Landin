@@ -1,0 +1,125 @@
+--  core/filter's fractional cascades at q15: three Butterworth designs'
+--  sections, quantized by references.py as filter.to_fractional does,
+--  each run in direct form I over a signal that starts with a full-scale
+--  step the lowpass overshoots and saturates on, every output exactly
+--  references.py's integer simulation, and the same bits again run in
+--  blocks of 11, 1 and 20 samples; and a section of the most negative
+--  coefficients at the largest shift, whose five products all reach the
+--  top of the range, saturating rather than overflowing its sum.
+--  filter-fractional-quantize holds to_fractional itself.  The program
+--  exits 42 when every check holds and otherwise with the number of the
+--  first that did not, from 1.
+import core/filter
+import core/fractional
+
+--  The sections of a lowpass of order 4 at 0.25, a bandpass of 2 from 0.2
+--  to 0.5 and a highpass of 3 at 0.6: each section's five coefficients
+--  as fractions of 2^15 and its shift.
+quantized: [36]i64 = [2903, 5805, 2903, -28030, 6872, 0,
+                      1888, 3777, 1888, -18236, 9405, 1,
+                      13969, 0, -13969, -5834, 14772, 0,
+                      5039, 0, -5039, -20022, 9893, 1,
+                      13789, -13789, 0, 5190, 0, 0,
+                      7673, -15345, 7673, 13725, 11647, 0]
+--  The input: eight samples at each end of the range, a step the
+--  lowpass overshoots and saturates on, then numpy's generator at seed
+--  1488 within a quarter of the range.
+signal: [32]i64 = [32767, 32767, 32767, 32767, 32767, 32767,
+                   32767, 32767, -32768, -32768, -32768, -32768,
+                   -32768, -32768, -32768, -32768, -71, -5479,
+                   8065, -1260, 2186, -4, 7903, 6392,
+                   6562, -7301, 3742, 5365, -5921, -6277,
+                   5171, 4630]
+--  Each design's output, in exact integers by references.py.
+outputs: [96]i64 = [335, 2332, 7689, 16348, 25835, 32767,
+                    32767, 32607, 31893, 27979, 17384, 148,
+                    -18807, -32768, -32768, -32446, -32020, -30241,
+                    -25325, -17005, -7326, 676, 5023, 5918,
+                    5136, 4302, 3720, 2956, 2017, 1117,
+                    82, -985, 4296, 10311, 4675, -8040,
+                    -11585, -5720, 164, 2067, -6520, -18685,
+                    -7958, 16366, 22510, 10542, -936, -4356,
+                    192, 5903, 2187, -6160, -9410, -5893,
+                    590, 4478, 3275, -1753, -4027, 985,
+                    3559, -1632, -2347, 3822, 3229, -8321,
+                    6670, -522, -2043, 1024, 300, -490,
+                    -6359, 16775, -13431, 1036, 4122, -2060,
+                    -608, 988, 3024, -9104, 9546, -5961,
+                    3439, -1822, 1487, -2206, 1843, -1766,
+                    4203, -5167, 965, 3735, -2186, -2712]
+
+--  The sections each design has.
+counts: [3]usize = [2, 2, 2]
+
+--  The lengths of the blocks the signal is run in.
+blocks: [3]usize = [11, 1, 20]
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    failed = 0
+    mut x: [32]fractional.q15 = zeroed
+    for i in usize(0)..<32 do
+        x[i] = fractional.q15(i16(signal[i]))
+    end for
+    mut first: usize = 0
+    for which in usize(0)..<3 do
+        count := counts[which]
+        mut sections: [2]filter.fractional_section(fractional.q15) = zeroed
+        for i in usize(0)..<count do
+            at := 6 * (first + i)
+            sections[i] = (b0: fractional.q15(i16(quantized[at])),
+                           b1: fractional.q15(i16(quantized[at + 1])),
+                           b2: fractional.q15(i16(quantized[at + 2])),
+                           a1: fractional.q15(i16(quantized[at + 3])),
+                           a2: fractional.q15(i16(quantized[at + 4])), shift: i32(quantized[at + 5]))
+        end for
+        mut state: [8]fractional.q15 = zeroed
+        mut whole: [32]fractional.q15 = zeroed
+        filter.fractional_cascade(sections: sections[0..<count], state: state, input: x,
+                                  output: whole)
+        for i in usize(0)..<32 do
+            if i64(i16(whole[i])) <> outputs[32 * which + i] then
+                failed = u8(1 + which)
+                return
+            end if
+        end for
+        state = zeroed
+        mut parts: [32]fractional.q15 = zeroed
+        mut at: usize = 0
+        for b in usize(0)..<3 do
+            filter.fractional_cascade(sections: sections[0..<count], state: state,
+                                      input: x[at..<at + blocks[b]],
+                                      output: parts[at..<at + blocks[b]])
+            at += blocks[b]
+        end for
+        for i in usize(0)..<32 do
+            if parts[i] <> whole[i] then
+                failed = u8(4 + which)
+                return
+            end if
+        end for
+        first += count
+    end for
+    if filter.fractional_state(sections: 3) <> 12 then
+        failed = 7
+        return
+    end if
+    least := fractional.q15(i16(-32768))
+    extreme: [1]filter.fractional_section(fractional.q15) =
+        [(b0: least, b1: least, b2: least, a1: least, a2: least, shift: 14)]
+    mut held: [4]fractional.q15 = zeroed
+    lows: [4]fractional.q15 = [least, least, least, least]
+    mut highs: [4]fractional.q15 = zeroed
+    filter.fractional_cascade(sections: extreme, state: held, input: lows, output: highs)
+    for i in usize(0)..<4 do
+        if highs[i] <> fractional.q15(i16(32767)) then
+            failed = 8
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
