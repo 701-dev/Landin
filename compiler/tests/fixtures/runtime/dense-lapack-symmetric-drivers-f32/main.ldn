@@ -34,7 +34,8 @@
 --     DSYEV, NB 1 runs with the drivers' minimum, the off-diagonal and
 --     the scales, so the reduction and Q's forming work a reflector at
 --     a time; NB 3 adds the scratch of panels of 3; NB 10 the scratch
---     they are fastest with.  For DSYEVD, NB 1 runs with divide and
+--     they are fastest with, and at NB 10 JOBZ 'N' takes
+--     dense.symmetric_eigenvalues_scratch's.  For DSYEVD, NB 1 runs with divide and
 --     conquer's minimum and the others with its fastest.  At sep.in's
 --     orders, all at most 25, the reduction is unblocked and the drivers
 --     divide nothing whatever their scratch, so hosted runs add the
@@ -195,6 +196,7 @@ fits: () -> (yes: bool) =
     yes = dense.product_scratch(nmax, nmax, nmax) <= products_room
           and ql_room(10, nmax) <= room and split_room(10, nmax) <= room
           and dense.tridiagonal_eigen_split_scratch(nmax) <= room
+          and dense.symmetric_eigenvalues_scratch(nmax) <= room
           and dense.symmetric_eigen_indices(nmax) <= 6 * nmax
 end fits
 
@@ -306,7 +308,8 @@ driver_case: (inout o: outcome, a: dense.matrix(real), part: dense.triangle,
     judge(o, p.first, first, by_rows)
     judge(o, p.second, first + 1, by_rows)
     copy_triangle(v, a, part)
-    dense.symmetric_eigenvalues(v, part, d3, scratch_store[0..<ql_room(nb, n)]) else (problem)
+    values_room := if nb == 10 then dense.symmetric_eigenvalues_scratch(n) else ql_room(nb, n) end if
+    dense.symmetric_eigenvalues(v, part, d3, scratch_store[0..<values_room]) else (problem)
         _ = problem
         judge(o, math.nan(item: real), first + 2, by_rows)
         return

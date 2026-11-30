@@ -368,3 +368,26 @@ public sturm_ratio: (item: type is math.floating, a: dense.vector(item),
         ratio = ratio * item(2)
     end for
 end sturm_ratio
+
+--- core/dense's own check of the products with the reduction's `Q`:
+--- `‖Qᵀ·U - I‖₁ / (n·ulp)` from the left, or `‖U·Qᵀ - I‖₁ / (n·ulp)`
+--- from the right, for `U` the formed `Q` and `Qᵀ` applied by
+--- dense.multiply_tridiagonal_q_transposed from the reflectors in
+--- `reflectors`'s triangle `part`.
+public product_ratio: (item: type is math.floating, u: dense.matrix(item),
+                       reflectors: dense.matrix(item), part: dense.triangle,
+                       tau: dense.vector(item), on: dense.side,
+                       scratch: []mut item, r: room(item)) -> (ratio: item) =
+    n := u.rows
+    ratio = item(0)
+    if n == 0 then
+        return
+    end if
+    w := dense.columns_over(r.work[0..<n * n], n, n)
+    dense.copy_matrix(w, u)
+    dense.multiply_tridiagonal_q_transposed(w, on, reflectors, part, tau, scratch)
+    for j in 0..<n do
+        dense.set_element(w, j, j, dense.element(w, j, j) - item(1))
+    end for
+    ratio = dense.matrix_norm_one(w) / (item(n) * generate.precision(item: item))
+end product_ratio

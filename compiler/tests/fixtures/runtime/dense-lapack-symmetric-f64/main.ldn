@@ -20,7 +20,11 @@
 --  10), without (11), dense.tridiagonal_eigenvalues (12), the Sturm
 --  count of the eigenvalues (13), and dense.tridiagonal_eigen_split,
 --  checked by dstt21 (22 and 23) and against dense.tridiagonal_eigenvalues
---  (26).  The matrices are compiler/tests/lapack/generate's, the ratios
+--  (26).  Beside dchkst's results, core/dense's own of its products
+--  with the reduction's Q, which no LAPACK driver here calls:
+--  dense.multiply_tridiagonal_q_transposed's Qᵀ applied to the formed Q
+--  from the left and from the right gives the identity, ‖I - Qᵀ·U‖ and
+--  ‖I - U·Qᵀ‖ over n·ulp (results 38 and 39).  The matrices are compiler/tests/lapack/generate's, the ratios
 --  and dchkst's and ddrvst's matrices compiler/tests/lapack/symmetric's.
 --  Each matrix is checked twice, given to the routines laid out by
 --  columns with leading dimension NMAX and by rows with NMAX + 1, the
@@ -188,6 +192,16 @@ q_room: (nb: usize, n: usize) -> (length: usize) =
     end if
 end q_room
 
+product_room: (nb: usize, n: usize) -> (length: usize) =
+    if nb == 1 then
+        length = 0
+    elsif nb < 10 then
+        length = nb * (nb + n)
+    else
+        length = dense.multiply_tridiagonal_q_scratch(n, n)
+    end if
+end product_room
+
 split_room: (nb: usize, n: usize) -> (length: usize) =
     if nb == 1 and n > 25 then
         length = 2 * n * n + 4 * n
@@ -200,7 +214,7 @@ end split_room
 fits: () -> (yes: bool) =
     yes = dense.product_scratch(nmax, nmax, nmax) <= products_room
           and reduction_room(10, nmax) <= room and q_room(10, nmax) <= room
-          and split_room(10, nmax) <= room
+          and split_room(10, nmax) <= room and product_room(10, nmax) <= room
           and dense.tridiagonal_eigen_split_indices(nmax) <= 6 * nmax
 end fits
 
@@ -246,6 +260,12 @@ check_case: (inout o: outcome, n: usize, nb: usize, by_rows: bool) -> none =
                                            tau, r), 1 + 2 * i32(p), by_rows)
         judge(o, symmetric.reduction_orthogonality(u, reflectors, tau, r),
               2 + 2 * i32(p), by_rows)
+        sides: [2]dense.side = [dense.left, dense.right]
+        for q in 0..<usize(2) do
+            judge(o, symmetric.product_ratio(u, v, part, tau, sides[q],
+                                             scratch_store[0..<product_room(nb, n)], r),
+                  38 + i32(q), by_rows)
+        end for
     end for
     --  The QL iteration with vectors, results 9 and 10.
     d1 := vector_of(d1_store, n)
