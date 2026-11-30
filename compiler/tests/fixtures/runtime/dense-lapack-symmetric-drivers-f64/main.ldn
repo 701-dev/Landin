@@ -44,7 +44,7 @@
 --     reduction's crossover and panel of 32, the products with Q's block
 --     of 32, and the division's leaves of 25.  The reduction's second
 --     panel and the division's second level are
---     runtime/dense-lapack-symmetric-f64's, at 70.
+--     runtime/dense-lapack-symmetric-f64-columns', at 70.
 --  2. dense.symmetric_eigen is DSYEVD when its scratch holds divide and
 --     conquer and DSYEV otherwise, so the two drivers are one routine
 --     given two lengths; DSYEVD with JOBZ 'N', like DSYEV's, is
@@ -65,7 +65,7 @@
 --  6. The comparisons of two routines' eigenvalues, results 3, 18, 27
 --     and 63, measure their difference against ulp times the largest
 --     eigenvalue, unscaled by the order, so it grows with the order, as
---     runtime/dense-lapack-symmetric-f64's header says: at the hosted
+--     runtime/dense-lapack-symmetric-f64-columns' header says: at the hosted
 --     37 they reach 19.  There they are held under sep.in's threshold,
 --     50, and every other ratio and order under 20.
 --

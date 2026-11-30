@@ -30353,7 +30353,7 @@ every corpus image with a constant.
 
 **The alternatives:** splitting every large fixture further, which the general eigenvalue programs' shared code does not allow; and `-mtext-section-literals`, which would change every object refine assembles rather than the one script it derives.
 
-**Pinned by** `runtime/dense-lapack-general-eigen-f64` and `-f32` and `runtime/dense-lapack-schur-f64` and `-f32` on the esp32 and esp32s3 lanes.
+**Pinned by** `runtime/dense-lapack-general-eigen-f64-columns`, `-f64-rows`, `-f32-columns` and `-f32-rows` and `runtime/dense-lapack-schur-f64-columns`, `-f64-rows`, `-f32-columns` and `-f32-rows` on the esp32 and esp32s3 lanes.
 
 ### D1383 — `refine` keeps the compiler's commands and ships four of its tools beside it
 
@@ -49008,7 +49008,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** LAPACK's upper order, which needs `orgql` and `ormql`; `laed4`'s case analysis of the secular equation, which the two-pole step replaces with one iteration; and two vector drivers, which a caller would choose between by the scratch it has.
 
-**Pinned by** `runtime/dense-lapack-symmetric-f64`, `-f32` and `runtime/dense-lapack-symmetric-drivers-f64`, `-f32`.
+**Pinned by** `runtime/dense-lapack-symmetric-f64-columns`, `-f64-rows`, `-f32-columns`, `-f32-rows` and `runtime/dense-lapack-symmetric-drivers-f64`, `-f32`.
 
 ### D3639 — The singular value decomposition is thin or full by its views, and its cut-off is NumPy's
 
@@ -49018,7 +49018,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** `JOBU` and `JOBVT` as atoms, which views already express; `dqds` for values alone, which at n=1000 would save 0.2 of the 1.7 seconds; and LAPACK's unit roundoff, half the cut-off every other library's users expect.
 
-**Pinned by** `runtime/dense-lapack-bidiagonal-f64`, `-f32`, `-bidiagonal-panels-f64`, `-f32`, `runtime/dense-lapack-singular-f64-columns`, `-f64-rows`, `-f32-columns`, `-f32-rows` and `runtime/dense-pseudo-inverse-f64`, `-f32`.
+**Pinned by** `runtime/dense-lapack-bidiagonal-f64`, `-f32`, `-bidiagonal-panels-f64-columns`, `-f64-rows`, `-f32-columns`, `-f32-rows`, `runtime/dense-lapack-singular-f64-columns`, `-f64-rows`, `-f32-columns`, `-f32-rows` and `runtime/dense-pseudo-inverse-f64`, `-f32`.
 
 ### D3640 — The general problem balances, reduces and iterates as `geev`, the Schur form apart from its eigenvalues
 
@@ -49028,7 +49028,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** an optional left view, which Landin has no form for; `gebal`'s packed record, which a driver keeps in its scratch; and vigilant deflation inside the sweep and `laqr3`'s sorting, which need a Schur form reordered, left out.
 
-**Pinned by** `runtime/dense-lapack-schur-f64`, `-f32`, `-general-eigen-f64`, `-f32`, `-schur-driver-f64`, `-f32` and `runtime/dense-lapack-balance`.
+**Pinned by** `runtime/dense-lapack-schur-f64-columns`, `-f64-rows`, `-f32-columns`, `-f32-rows`, `-general-eigen-f64-columns`, `-f64-rows`, `-f32-columns`, `-f32-rows`, `-schur-driver-f64`, `-f32` and `runtime/dense-lapack-balance`.
 
 ### D3641 — The exponential is Higham's scaling and squaring with Padé approximants to degree 13
 
