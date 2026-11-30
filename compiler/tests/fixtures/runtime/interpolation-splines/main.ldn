@@ -1,0 +1,150 @@
+--  core/interpolation's tables and piecewise cubics at f64 and f32.
+--  Linear tables over uneven and even nodes give the exact values
+--  between and beyond their ends; `locate` the interval at each edge.
+--  The not-a-knot spline and the clamped spline with the true end slopes
+--  reproduce a cubic at uneven nodes to within 64 ε; the not-a-knot
+--  spline through three nodes is their parabola and through two their
+--  line; the natural spline reproduces a line exactly, and sin over
+--  [0, π], whose second derivative is zero at both ends, at 21 nodes to
+--  within 10^-5.  The monotone cubic through a step stays within the
+--  step's values and never falls, and reproduces a line.  The program
+--  exits 42 when every check holds and otherwise with the number of the
+--  first that did not, from 1.
+import core/interpolation
+import core/math
+
+--  Whether `got` is within `bound` of `want`, relative where it is above 1.
+near: (item: type is math.floating, got: item, want: item, bound: item) -> (yes: bool) =
+    yes = math.abs(got - want) <= bound * math.max(math.abs(want), item(1))
+end near
+
+cubic: (item: type is math.floating, x: item) -> (value: item) =
+    value = (x * x - x) * x + item(2)
+end cubic
+
+cubic_slope: (item: type is math.floating, x: item) -> (slope: item) =
+    slope = item(3) * x * x - item(2) * x
+end cubic_slope
+
+--  The first check that failed, from 1, or 0.
+exercise: (item: type is math.floating, tolerance: item) -> (failed: u8) =
+    failed = 0
+    epsilon := math.epsilon(item: item)
+    half := item(1) / item(2)
+    tx: [4]item = [item(0), item(1), item(2), item(4)]
+    ty: [4]item = [item(1), item(3), item(2), item(6)]
+    if interpolation.linear(tx, ty, half) <> item(2) or interpolation.linear(tx, ty, item(3)) <> item(4)
+      or interpolation.linear(tx, ty, item(-1)) <> item(-1)
+      or interpolation.linear(tx, ty, item(5)) <> item(8)
+      or interpolation.linear(tx, ty, item(2)) <> item(2) then
+        failed = 1
+        return
+    end if
+    if interpolation.locate(tx, item(-1)) <> 0 or interpolation.locate(tx, item(1)) <> 1
+      or interpolation.locate(tx, item(4)) <> 2 or interpolation.locate(tx, item(9)) <> 2 then
+        failed = 2
+        return
+    end if
+    quarter := half / item(2)
+    if interpolation.linear_even(ty, item(0), half, quarter) <> item(2)
+      or interpolation.linear_even(ty, item(0), half, item(7) / item(4)) <> item(8)
+      or interpolation.linear_even(ty, item(0), half, -half) <> item(-1)
+      or interpolation.linear_even(ty, item(0), half, item(1)) <> item(2) then
+        failed = 3
+        return
+    end if
+    nodes: [6]item = [item(0), half, item(3) * half, item(2), item(7) * half, item(4)]
+    mut values: [6]item = zeroed
+    for i in usize(0)..<6 do
+        values[i] = cubic(nodes[i])
+    end for
+    mut slopes: [6]item = zeroed
+    mut scratch: [21]item = zeroed
+    bound := item(64) * epsilon
+    interpolation.not_a_knot_spline(slopes, nodes, values, scratch[0..<6])
+    for k in usize(0)..<9 do
+        t := item(k) * half
+        if not near(interpolation.cubic(nodes, values, slopes, t), cubic(t), bound) then
+            failed = 4
+            return
+        end if
+    end for
+    interpolation.clamped_spline(slopes, nodes, values, cubic_slope(nodes[0]),
+                                 cubic_slope(nodes[5]), scratch[0..<6])
+    for k in usize(0)..<9 do
+        t := item(k) * half
+        if not near(interpolation.cubic(nodes, values, slopes, t), cubic(t), bound) then
+            failed = 5
+            return
+        end if
+    end for
+    --  x² through three nodes and 3x - 1 through two.
+    px: [3]item = [item(0), item(1), item(3)]
+    py: [3]item = [item(0), item(1), item(9)]
+    mut ps: [3]item = zeroed
+    interpolation.not_a_knot_spline(ps, px, py, scratch[0..<3])
+    lx: [2]item = [item(1), item(2)]
+    ly: [2]item = [item(2), item(5)]
+    mut ls: [2]item = zeroed
+    interpolation.not_a_knot_spline(ls, lx, ly, scratch[0..<2])
+    if not near(interpolation.cubic(px, py, ps, item(2)), item(4), bound)
+      or not near(interpolation.cubic(px, py, ps, half), quarter, bound)
+      or not near(interpolation.cubic(lx, ly, ls, item(3)), item(8), bound) then
+        failed = 6
+        return
+    end if
+    --  The natural spline through a line, and through sin.
+    line_y: [6]item = [item(1), item(2), item(4), item(5), item(8), item(9)]
+    interpolation.natural_spline(slopes, nodes, line_y, scratch[0..<6])
+    if not near(interpolation.cubic(nodes, line_y, slopes, item(3)), item(7), bound) then
+        failed = 7
+        return
+    end if
+    pi := math.from_f64(item: item, x: math.pi)
+    mut sx: [21]item = zeroed
+    mut sy: [21]item = zeroed
+    mut ss: [21]item = zeroed
+    for i in usize(0)..<21 do
+        sx[i] = pi * item(i) / item(20)
+        sy[i] = math.sin(sx[i])
+    end for
+    sx[20] = pi
+    interpolation.natural_spline(ss, sx, sy, scratch)
+    for k in usize(0)..<10 do
+        t := pi * (item(k) + item(3) / item(10)) / item(10)
+        if not near(interpolation.cubic(sx, sy, ss, t), math.sin(t), tolerance) then
+            failed = 8
+            return
+        end if
+    end for
+    --  The monotone cubic through a step, and through a line.
+    step_x: [6]item = [item(0), item(1), item(2), item(3), item(4), item(5)]
+    step_y: [6]item = [item(0), item(0), item(0), item(1), item(1), item(1)]
+    mut ms: [6]item = zeroed
+    interpolation.monotone(ms, step_x, step_y)
+    mut before := item(0)
+    for k in usize(0)..<51 do
+        t := item(k) / item(10)
+        v := interpolation.cubic(step_x, step_y, ms, t)
+        if v < before or v < item(0) or v > item(1) then
+            failed = 9
+            return
+        end if
+        before = v
+    end for
+    interpolation.monotone(ms, nodes, line_y)
+    if not near(interpolation.cubic(nodes, line_y, ms, item(3)), item(7), bound) then
+        failed = 10
+    end if
+end exercise
+
+public main: () -> (code: i32) =
+    mut failed := exercise(item: f64, tolerance: 1.0e-5)
+    if failed == 0 then
+        failed = exercise(item: f32, tolerance: f32(1.0e-5))
+        if failed <> 0 then
+            failed = failed + 20
+        end if
+    end if
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

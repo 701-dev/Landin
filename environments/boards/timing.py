@@ -964,7 +964,7 @@ def main(argv=None):
     wrapped.add_argument('--ram-loader', help="the helper's path on the rig host; the rig state's"
                                               ' by default')
     wrapped.add_argument('--host', default='jan@10.42.0.60')
-    wrapped.add_argument('--identity', type=Path, default=Path('~/.ssh/epycmicro-2026-09-17'))
+    wrapped.add_argument('--identity', type=Path, default=Path('~/.ssh/landin-rig'))
     studied = commands.add_parser('noise', help="write the noise study's record from run results")
     studied.add_argument('--results', type=Path, action='append', required=True,
                          help="a `remote` output directory, or a directory of `run` outputs; repeat")

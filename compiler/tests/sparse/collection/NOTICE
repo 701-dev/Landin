@@ -1,0 +1,27 @@
+The modules in this directory are matrices of the SuiteSparse Matrix
+Collection, https://sparse.tamu.edu, written as Landin source by
+scripts/sparse_matrices.py from the Matrix Market archives it names by
+URL and SHA-256. Only their notation is changed: each triplet's row and
+column are counted from 0 rather than 1, and each value is written as the
+shortest Landin float literal that reads back to the nearest f64 to the
+file's decimal. Nothing is added, removed or reordered.
+
+The matrices are under the Creative Commons Attribution 4.0
+International licence, https://creativecommons.org/licenses/by/4.0/,
+which asks that the collection be cited:
+
+  Timothy A. Davis and Yifan Hu, "The University of Florida Sparse
+  Matrix Collection", ACM Transactions on Mathematical Software 38(1),
+  2011, 1:1-1:25, https://doi.org/10.1145/2049662.2049663
+
+  Scott P. Kolodziej, Mohsen Aznaveh, Matthew Bullock, Jarrett David,
+  Timothy A. Davis, Matthew Henderson, Yifan Hu and Read Sandstrom,
+  "The SuiteSparse Matrix Collection Website Interface", Journal of
+  Open Source Software 4(35), 2019, 1244,
+  https://doi.org/10.21105/joss.01244
+
+The matrices themselves come from the Harwell-Boeing collection (group
+HB), Iain S. Duff, Roger G. Grimes and John G. Lewis, "Sparse matrix
+test problems", ACM Transactions on Mathematical Software 15(1), 1989,
+1-14, and from the NEP collection of Zhaojun Bai et al. (group Bai), as
+each matrix's page at https://sparse.tamu.edu/GROUP/NAME records.

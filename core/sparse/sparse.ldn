@@ -1,0 +1,216 @@
+--  Sparse matrices over f32 and f64, and the iterative solvers of the
+--  systems discretized fields and graphs give.  A matrix is compressed:
+--  by rows, each row's stored elements one after another with their
+--  column numbers in increasing order, or by columns, each column's with
+--  their row numbers, and an array of where each row or column begins.
+--  It is a view over the caller's three arrays, as `core/dense`'s
+--  matrices are views over theirs, and its transpose is a view of the
+--  same arrays in the other order.  A matrix is built from triplets,
+--  each a row, a column and a value in any order, duplicates summed.
+--
+--  On the matrices are their products with `core/dense`'s vectors and
+--  matrices, triangular solves, the preconditioners Jacobi, symmetric
+--  Gauss–Seidel and the incomplete Cholesky and LU factorizations of
+--  zero fill, and the Krylov solvers: conjugate gradients for symmetric
+--  positive definite systems, and BiCGSTAB and restarted GMRES for any.
+--  Every routine is generic over `math.floating`, which f32 and f64
+--  meet, and is written once; none allocates.  Work space is the
+--  caller's `scratch`, and a function beside each routine that needs it
+--  gives its length.
+--
+--  The compressed form with its indices sorted is the one sparse direct
+--  factorizations take, by columns as CHOLMOD's and UMFPACK's do, so
+--  they fit beside the iterative solvers as a later addition.
+--
+--  A view whose arrays disagree with its shape, operands whose shapes
+--  disagree or a scratch too short is a mistake in the calling program,
+--  and stops it, reported at the call.  A preconditioner that meets a
+--  zero pivot fails with `dense.singular`, and an incomplete Cholesky
+--  factorization that meets a pivot that is not positive with
+--  `dense.not_positive_definite`.  A solver that does not reach its
+--  residual says so in its report: it is a condition a program meets.
+--
+--  Nothing here is ported: each routine is written from the published
+--  method its comment names.  The `sparse-*` runtime fixtures solve
+--  matrices of the SuiteSparse Matrix Collection, as
+--  compiler/tests/sparse/README.md describes.
+import core/dense
+import core/math
+
+--- Which way a matrix is compressed: `by_rows`, each row's elements
+--- together, or `by_columns`, each column's.
+public layout: type = by_rows | by_columns
+--- Each row's elements together, their column numbers increasing.
+public by_rows: atom
+--- Each column's elements together, their row numbers increasing.
+public by_columns: atom
+
+--- A sparse matrix of `rows` by `columns`, compressed in `order`.  Laid
+--- out `by_rows`, row `i`'s elements are `values[starts[i]..<starts[i +
+--- 1]]` and their columns `indices[starts[i]..<starts[i + 1]]`, in
+--- increasing order with none repeated; laid out `by_columns`, the same
+--- with rows and columns exchanged.  `sparse.rows_over`,
+--- `sparse.columns_over` and `sparse.rows_from_triplets` make one.
+public matrix: type (item: type is math.floating) = struct
+    starts: []mut usize
+    indices: []mut usize
+    values: []mut item
+    rows: usize
+    columns: usize
+    order: layout
+end matrix
+
+--  Where a call was written, the struct a `caller` parameter takes
+--  ([1560]): a mistaken call stops the program and is reported there.
+site: type = struct
+    file_id: u32
+    line: u32
+    column: u32
+end site
+
+--  Stop the program at the caller's call when `holds` is false.
+require: (holds: bool, caller where: site) -> none =
+    if not holds then
+        compiler.unreachable(where)
+    end if
+end require
+
+--  The lesser of two counts.
+lesser: (a: usize, b: usize) -> (least: usize) =
+    least = if a < b then a else b end if
+end lesser
+
+--- How many rows or columns `m` is compressed in: its rows laid out by
+--- rows, its columns by columns.
+public major_count: (item: type is math.floating, m: matrix(item))
+                    -> (count: usize) =
+    count = if m.order == by_rows then m.rows else m.columns end if
+end major_count
+
+--- How many elements a row of `m` has laid out by rows, or a column by
+--- columns: the bound on its `indices`.
+public minor_count: (item: type is math.floating, m: matrix(item))
+                    -> (count: usize) =
+    count = if m.order == by_rows then m.columns else m.rows end if
+end minor_count
+
+--- How many elements `m` stores, zeros stored explicitly among them.
+public stored: (item: type is math.floating, m: matrix(item)) -> (count: usize) =
+    count = m.starts[major_count(m)]
+end stored
+
+--  Whether three arrays hold a compressed matrix of `major` lines of at
+--  most `minor` elements each: `starts` begins at 0 and never falls,
+--  the arrays hold every stored element, and each line's indices
+--  increase and stay below `minor`.
+well_formed: (starts: []mut usize, indices: []mut usize, value_count: usize,
+              major: usize, minor: usize) -> (yes: bool) =
+    yes = false
+    if lenof starts < major + 1 or starts[0] <> 0 then
+        return
+    end if
+    total := starts[major]
+    if total > lenof indices or total > value_count then
+        return
+    end if
+    for line in 0..<major do
+        first := starts[line]
+        last := starts[line + 1]
+        if last < first or last > total then
+            return
+        end if
+        for at in first..<last do
+            index := indices[at]
+            if index >= minor or (at > first and index <= indices[at - 1]) then
+                return
+            end if
+        end for
+    end for
+    yes = true
+end well_formed
+
+--- A matrix of `rows` by `columns` laid out by rows: row `i`'s elements
+--- are `values[starts[i]..<starts[i + 1]]`, their columns at the same
+--- places in `indices`.  Stops the program unless `starts` has `rows +
+--- 1` elements from 0 that never fall, every row's columns increase and
+--- are less than `columns`, and `indices` and `values` hold them all.
+public rows_over: (item: type is math.floating, starts: []mut usize,
+                   indices: []mut usize, values: []mut item, rows: usize,
+                   columns: usize, caller where: site)
+                  -> (m: matrix(item) from starts, indices, values) =
+    require(well_formed(starts, indices, lenof values, rows, columns), where: where)
+    m = (starts: starts, indices: indices, values: values, rows: rows,
+         columns: columns, order: by_rows)
+end rows_over
+
+--- A matrix of `rows` by `columns` laid out by columns: column `j`'s
+--- elements are `values[starts[j]..<starts[j + 1]]`, their rows at the
+--- same places in `indices`.  Stops the program as `sparse.rows_over`
+--- does, with rows and columns exchanged.
+public columns_over: (item: type is math.floating, starts: []mut usize,
+                      indices: []mut usize, values: []mut item, rows: usize,
+                      columns: usize, caller where: site)
+                     -> (m: matrix(item) from starts, indices, values) =
+    require(well_formed(starts, indices, lenof values, columns, rows), where: where)
+    m = (starts: starts, indices: indices, values: values, rows: rows,
+         columns: columns, order: by_columns)
+end columns_over
+
+--- The transpose of `m`, a view of the same arrays: a matrix laid out
+--- by rows is its transpose laid out by columns.
+public transposed: (item: type is math.floating, m: matrix(item))
+                   -> (t: matrix(item) from m) =
+    t = (starts: m.starts, indices: m.indices, values: m.values,
+         rows: m.columns, columns: m.rows,
+         order: if m.order == by_rows then by_columns else by_rows end if)
+end transposed
+
+--  Where the element of line `major` with index `minor` is stored, or
+--  `stored(m)` when it is not: a binary search of the line's indices.
+find: (item: type is math.floating, m: matrix(item), major: usize, minor: usize)
+      -> (at: usize) =
+    mut low := m.starts[major]
+    mut high := m.starts[major + 1]
+    at = m.starts[major_count(m)]
+    while low < high do
+        middle := low + (high - low) / 2
+        here := m.indices[middle]
+        if here == minor then
+            at = middle
+            return
+        elsif here < minor then
+            low = middle + 1
+        else
+            high = middle
+        end if
+    end while
+end find
+
+--- The element of `m` in row `row` and column `column`: the stored
+--- value, or 0 where none is stored.  A binary search of one row's or
+--- column's indices.  Stops the program outside the matrix.
+public element: (item: type is math.floating, m: matrix(item), row: usize,
+                 column: usize, caller where: site) -> (value: item) =
+    require(row < m.rows and column < m.columns, where: where)
+    value = item(0)
+    major := if m.order == by_rows then row else column end if
+    minor := if m.order == by_rows then column else row end if
+    at := find(m, major, minor)
+    if at < stored(m) then
+        value = m.values[at]
+    end if
+end element
+
+--- Write the diagonal of the square `m` into `into`, 0 where none is
+--- stored.  Stops the program unless `m` is square and `into` as long
+--- as its order.
+public diagonal: (item: type is math.floating, into: dense.vector(item),
+                  m: matrix(item), caller where: site) -> none =
+    require(m.rows == m.columns and into.length == m.rows, where: where)
+    mut to: usize = 0
+    for i in 0..<m.rows do
+        at := find(m, i, i)
+        into.values[to] = if at < stored(m) then m.values[at] else item(0) end if
+        to += into.step
+    end for
+end diagonal

@@ -1,0 +1,472 @@
+--  Functions of one variable: their roots, their minima, their
+--  derivatives and their integrals.  The function is the caller's, a
+--  function value given a context, `f(by, x)`, as `sort.sort_by`'s
+--  comparison is: `by` is passed to every call unchanged, so a function
+--  that needs data, a table or the parameters of a family, reads it from
+--  there.  Every routine is generic over `math.floating`, which f32 and
+--  f64 meet, and is written once: the arithmetic is the function's own
+--  width.  Nothing allocates, and nothing keeps state between calls.
+--
+--  Each result says how many times the routine evaluated the function,
+--  `evaluations`, since that is what a method costs when the function is
+--  dear.  A root is sought within a bracket, an interval over whose ends
+--  the function changes sign, and a bracket that is not one is a
+--  condition a program meets: `calculus.not_bracketed`.  An integral that
+--  did not reach its tolerance within the caller's work space says so
+--  beside its estimate and the estimate's error.  Operands that are a
+--  mistake in the calling program, such as work space too short to hold
+--  one interval, stop it, reported at the call.
+--
+--  Nothing here is ported: each routine is written from the published
+--  method its comment names.  The `calculus-*` runtime fixtures hold each
+--  method on test problems with known answers to its stated tolerance,
+--  its evaluations counted, on every target, as
+--  compiler/tests/calculus/README.md describes.
+import core/math
+
+--- A point the routines found and what they spent finding it: `at`, the
+--- root or the minimum's place, `value`, the function there, and
+--- `evaluations`, how many times the function was called.
+public point: type (item: type is math.floating) = struct
+    at: item
+    value: item
+    evaluations: usize
+end point
+
+--- The function has the same sign at both ends of the interval given a
+--- root finder, so the interval is not known to hold a root.
+public not_bracketed: atom
+
+--  Where a call was written, the struct a `caller` parameter takes
+--  ([1560]): a mistaken call stops the program and is reported there.
+site: type = struct
+    file_id: u32
+    line: u32
+    column: u32
+end site
+
+--  Stop the program at the caller's call when `holds` is false.
+require: (holds: bool, caller where: site) -> none =
+    if not holds then
+        compiler.unreachable(where)
+    end if
+end require
+
+--  Stop the program unless the interval's ends and its width are finite
+--  and the tolerance is not negative, which NaN also fails: past them no
+--  stopping test can be met.
+check_interval: (item: type is math.floating, lower: item, upper: item, tolerance: item,
+                 caller where: site) -> none =
+    require(math.is_finite(upper - lower) and tolerance >= item(0), where: where)
+end check_interval
+
+--  Whether `x` is above zero, the side of a sign change it is on: a zero
+--  is on the side of the negatives, so a change from zero is one.
+positive: (item: type is math.floating, x: item) -> (yes: bool) =
+    yes = x > item(0)
+end positive
+
+--  The least interval a root or minimum is located to about `x`: the
+--  caller's absolute `tolerance` and four floats of `x`'s own.
+reach: (item: type is math.floating, x: item, tolerance: item) -> (width: item) =
+    width = item(4) * math.epsilon(item: item) * math.abs(x) + tolerance
+end reach
+
+--- A root of `f` in [`lower`, `upper`] by bisection: the interval halved
+--- until it is narrower than twice `tolerance` and four floats of the
+--- midpoint, or no float lies between its ends, or `f` is exactly zero
+--- at the midpoint.  Fails with `not_bracketed` unless `f(lower)` and
+--- `f(upper)` differ in sign, a zero or a NaN counting as negative, or
+--- one of them is zero.  Stops the program unless both ends and the
+--- distance between them are finite and `tolerance` is not negative.
+--- Converges for any function continuous on the interval, one bit of the
+--- root per evaluation; `at` is within the stopping width of a root, or
+--- of a sign change of a discontinuous `f`.  The ends may be given in
+--- either order.
+public bisection: (item: type is math.floating, context: type,
+                   f: (by: context, x: item) -> (value: item), by: context,
+                   lower: item, upper: item, tolerance: item,
+                   caller where: site)
+                  -> (result: point(item)) ! not_bracketed =
+    check_interval(lower, upper, tolerance, where: where)
+    mut a := lower
+    mut b := upper
+    mut fa := f(by, a)
+    fb := f(by, b)
+    mut count: usize = 2
+    if fa == item(0) then
+        result = (at: a, value: fa, evaluations: count)
+        return
+    end if
+    if fb == item(0) then
+        result = (at: b, value: fb, evaluations: count)
+        return
+    end if
+    fail not_bracketed when positive(fa) == positive(fb)
+    mut middle := a + (b - a) / item(2)
+    mut fm := fa
+    mut done := false
+    while not done do
+        middle = a + (b - a) / item(2)
+        if middle == a or middle == b
+          or math.abs(b - a) <= item(2) * reach(middle, tolerance) then
+            done = true
+            fm = f(by, middle)
+            inc count
+        else
+            fm = f(by, middle)
+            inc count
+            if fm == item(0) then
+                done = true
+            elsif positive(fm) == positive(fa) then
+                a = middle
+                fa = fm
+            else
+                b = middle
+            end if
+        end if
+    end while
+    result = (at: middle, value: fm, evaluations: count)
+end bisection
+
+--- A root of `f` in [`lower`, `upper`] by Brent's method, the one to
+--- reach for: inverse quadratic interpolation and the secant step where
+--- they make progress, and bisection where they do not, so it converges
+--- as bisection does at worst and superlinearly near a simple root.
+--- Stops when the bracket about the best point is narrower than twice
+--- `tolerance` and four floats of the point, or `f` is exactly zero
+--- there.  Fails with `not_bracketed`, and stops the program, as
+--- `bisection` does; the ends may be given in either order.  Brent's
+--- `zero` of 1973 (Algorithms for Minimization without Derivatives,
+--- chapter 4).
+public root: (item: type is math.floating, context: type,
+              f: (by: context, x: item) -> (value: item), by: context,
+              lower: item, upper: item, tolerance: item,
+              caller where: site)
+             -> (result: point(item)) ! not_bracketed =
+    check_interval(lower, upper, tolerance, where: where)
+    zero: item = item(0)
+    half: item = item(1) / item(2)
+    mut a := lower
+    mut b := upper
+    mut fa := f(by, a)
+    mut fb := f(by, b)
+    mut count: usize = 2
+    if fa == zero then
+        result = (at: a, value: fa, evaluations: count)
+        return
+    end if
+    if fb == zero then
+        result = (at: b, value: fb, evaluations: count)
+        return
+    end if
+    fail not_bracketed when positive(fa) == positive(fb)
+    mut c := a
+    mut fc := fa
+    mut d := b - a
+    mut e := d
+    mut done := false
+    while not done do
+        if math.abs(fc) < math.abs(fb) then
+            a = b
+            b = c
+            c = a
+            fa = fb
+            fb = fc
+            fc = fa
+        end if
+        tol := reach(b, tolerance)
+        m := half * (c - b)
+        if math.abs(m) <= tol or fb == zero then
+            done = true
+        else
+            if math.abs(e) < tol or math.abs(fa) <= math.abs(fb) then
+                d = m
+                e = m
+            else
+                mut p := zero
+                mut q := zero
+                s := fb / fa
+                if a == c then
+                    p = item(2) * m * s
+                    q = item(1) - s
+                else
+                    qa := fa / fc
+                    r := fb / fc
+                    p = s * (item(2) * m * qa * (qa - r) - (b - a) * (r - item(1)))
+                    q = (qa - item(1)) * (r - item(1)) * (s - item(1))
+                end if
+                if p > zero then
+                    q = -q
+                else
+                    p = -p
+                end if
+                previous := e
+                e = d
+                if item(2) * p < item(3) * m * q - math.abs(tol * q)
+                  and p < math.abs(half * previous * q) then
+                    d = p / q
+                else
+                    d = m
+                    e = m
+                end if
+            end if
+            a = b
+            fa = fb
+            if math.abs(d) > tol then
+                b = b + d
+            elsif m > zero then
+                b = b + tol
+            else
+                b = b - tol
+            end if
+            fb = f(by, b)
+            inc count
+            if positive(fb) == positive(fc) then
+                c = a
+                fc = fa
+                d = b - a
+                e = d
+            end if
+        end if
+    end while
+    result = (at: b, value: fb, evaluations: count)
+end root
+
+--- A root of `f` in [`lower`, `upper`] by Newton's method kept within
+--- the bracket, where `f` gives the function and its derivative, `slope`:
+--- a Newton step where it lands inside the bracket and at least halves
+--- the step before it, and bisection otherwise, the bracket narrowed by
+--- the sign at each point.  Converges for any continuous `f`, and
+--- quadratically near a simple root where the slope is right.  Stops when
+--- a step is shorter than `tolerance` and four floats of the point, the
+--- bracket is that narrow, or `f` is exactly zero.  Fails with
+--- `not_bracketed`, and stops the program, as `bisection` does; the ends
+--- may be given in either order.  A NaN value or slope is never stepped
+--- by: it counts as negative, as a zero does at the ends, and the bracket
+--- is bisected.  The safeguard is Numerical Recipes' rtsafe's, as Press,
+--- Teukolsky, Vetterling and Flannery describe it, written here.
+public newton: (item: type is math.floating, context: type,
+                f: (by: context, x: item) -> (value: item, slope: item),
+                by: context, lower: item, upper: item, tolerance: item,
+                caller where: site)
+               -> (result: point(item)) ! not_bracketed =
+    check_interval(lower, upper, tolerance, where: where)
+    zero: item = item(0)
+    (value: fl, slope: sl) := f(by, lower)
+    (value: fh, slope: sh) := f(by, upper)
+    mut count: usize = 2
+    if fl == zero then
+        result = (at: lower, value: fl, evaluations: count)
+        return
+    end if
+    if fh == zero then
+        result = (at: upper, value: fh, evaluations: count)
+        return
+    end if
+    fail not_bracketed when positive(fl) == positive(fh)
+    --  `low` is the end where f is negative, `high` where it is positive.
+    mut low := lower
+    mut high := upper
+    if fl > zero then
+        low = upper
+        high = lower
+    end if
+    mut x := lower + (upper - lower) / item(2)
+    mut step_before := math.abs(upper - lower)
+    mut step := step_before
+    (value: first_value, slope: first_slope) := f(by, x)
+    inc count
+    mut v := first_value
+    mut s := first_slope
+    mut done := v == zero
+    while not done do
+        --  A Newton step only where it stays in the bracket and halves the
+        --  step before; a NaN value or slope fails both tests and bisects.
+        inside := ((x - high) * s - v) * ((x - low) * s - v) <= zero
+        if not (inside and math.abs(item(2) * v) <= math.abs(step_before * s)) then
+            step_before = step
+            step = (high - low) / item(2)
+            x = low + step
+        else
+            step_before = step
+            step = v / s
+            x = x - step
+        end if
+        tol := reach(x, tolerance)
+        if math.abs(step) <= tol or math.abs(high - low) <= item(2) * tol then
+            done = true
+        end if
+        (value: next_value, slope: next_slope) := f(by, x)
+        inc count
+        v = next_value
+        s = next_slope
+        if v == zero then
+            done = true
+        elsif positive(v) then
+            high = x
+        else
+            low = x
+        end if
+    end while
+    result = (at: x, value: v, evaluations: count)
+end newton
+
+--- A minimum of `f` in [`lower`, `upper`] by golden section search: the
+--- interval narrowed by the golden ratio each evaluation, keeping the
+--- lower of two interior points, until it is narrower than twice
+--- `tolerance` and four floats of the point found.  Finds the minimum of
+--- a function unimodal on the interval, and a local minimum, or an end,
+--- of any other; for a smooth function the place is good only to about
+--- the square root of the width's precision, where the function is flat.
+--- Stops the program unless `lower` is not above `upper`, the distance
+--- between them is finite and `tolerance` is not negative.  Kiefer's
+--- method of 1953.
+public golden_section: (item: type is math.floating, context: type,
+                        f: (by: context, x: item) -> (value: item), by: context,
+                        lower: item, upper: item, tolerance: item,
+                        caller where: site)
+                       -> (result: point(item)) =
+    require(lower <= upper, where: where)
+    check_interval(lower, upper, tolerance, where: where)
+    --  (3 - √5) / 2, the smaller golden fraction.
+    fraction := math.from_f64(item: item, x: 0x1.8722191a02d61p-2)
+    mut a := lower
+    mut b := upper
+    mut x1 := a + fraction * (b - a)
+    mut x2 := b - fraction * (b - a)
+    mut f1 := f(by, x1)
+    mut f2 := f(by, x2)
+    mut count: usize = 2
+    mut done := false
+    while not done do
+        best := if f1 <= f2 then x1 else x2 end if
+        if b - a <= item(2) * reach(best, tolerance) then
+            done = true
+        elsif f1 <= f2 then
+            b = x2
+            x2 = x1
+            f2 = f1
+            x1 = a + fraction * (b - a)
+            f1 = f(by, x1)
+            inc count
+        else
+            a = x1
+            x1 = x2
+            f1 = f2
+            x2 = b - fraction * (b - a)
+            f2 = f(by, x2)
+            inc count
+        end if
+    end while
+    if f1 <= f2 then
+        result = (at: x1, value: f1, evaluations: count)
+    else
+        result = (at: x2, value: f2, evaluations: count)
+    end if
+end golden_section
+
+--- A minimum of `f` in [`lower`, `upper`] by Brent's method, the one to
+--- reach for: parabolic interpolation through the three best points
+--- where it makes progress, and golden section where it does not, so it
+--- finds what `golden_section` finds and, for a smooth function, in far
+--- fewer evaluations.  Stops when the point is within `tolerance` and the
+--- square root of the width's precision, relative to the point, of the
+--- interval's middle, and never evaluates `f` closer than that to a point
+--- already tried.  Stops the program as `golden_section` does.  Brent's
+--- `localmin` of 1973 (Algorithms for Minimization without Derivatives,
+--- chapter 5).
+public minimum: (item: type is math.floating, context: type,
+                 f: (by: context, x: item) -> (value: item), by: context,
+                 lower: item, upper: item, tolerance: item,
+                 caller where: site)
+                -> (result: point(item)) =
+    require(lower <= upper, where: where)
+    check_interval(lower, upper, tolerance, where: where)
+    zero: item = item(0)
+    half: item = item(1) / item(2)
+    fraction := math.from_f64(item: item, x: 0x1.8722191a02d61p-2)
+    relative := math.sqrt(math.epsilon(item: item))
+    mut a := lower
+    mut b := upper
+    mut x := a + fraction * (b - a)
+    mut w := x
+    mut v := x
+    mut fx := f(by, x)
+    mut fw := fx
+    mut fv := fx
+    mut count: usize = 1
+    mut d := zero
+    mut e := zero
+    mut done := false
+    while not done do
+        m := half * (a + b)
+        tol := relative * math.abs(x) + tolerance / item(3)
+        twice := item(2) * tol
+        if math.abs(x - m) <= twice - half * (b - a) then
+            done = true
+        else
+            mut p := zero
+            mut q := zero
+            mut r := zero
+            if math.abs(e) > tol then
+                r = (x - w) * (fx - fv)
+                q = (x - v) * (fx - fw)
+                p = (x - v) * q - (x - w) * r
+                q = item(2) * (q - r)
+                if q > zero then
+                    p = -p
+                else
+                    q = -q
+                end if
+                r = e
+                e = d
+            end if
+            if math.abs(p) < math.abs(half * q * r) and p > q * (a - x)
+              and p < q * (b - x) then
+                d = p / q
+                u := x + d
+                if u - a < twice or b - u < twice then
+                    d = if x < m then tol else -tol end if
+                end if
+            else
+                e = if x < m then b - x else a - x end if
+                d = fraction * e
+            end if
+            u := if math.abs(d) >= tol then x + d
+                 elsif d > zero then x + tol
+                 else x - tol end if
+            fu := f(by, u)
+            inc count
+            if fu <= fx then
+                if u < x then
+                    b = x
+                else
+                    a = x
+                end if
+                v = w
+                fv = fw
+                w = x
+                fw = fx
+                x = u
+                fx = fu
+            else
+                if u < x then
+                    a = u
+                else
+                    b = u
+                end if
+                if fu <= fw or w == x then
+                    v = w
+                    fv = fw
+                    w = u
+                    fw = fu
+                elsif fu <= fv or v == x or v == w then
+                    v = u
+                    fv = fu
+                end if
+            end if
+        end if
+    end while
+    result = (at: x, value: fx, evaluations: count)
+end minimum

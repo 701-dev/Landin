@@ -1,0 +1,45 @@
+import core/dense
+import core/sparse
+
+--  A few routines whose results are exact, at f32, whose image fits
+--  Cortex-M0's flash: a matrix from triplets with a duplicate summed,
+--  its product with a vector and through its transpose, and a
+--  triangular solve.
+exercise: () -> (ok: bool) =
+    ok = false
+    --  A = [2 0 1; 0 3 0; 1 0 4] from five triplets, (0, 0) given twice.
+    rows: [5]usize = [2, 0, 1, 0, 2]
+    columns: [5]usize = [0, 2, 1, 0, 2]
+    given: [5]f32 = [1.0, 1.0, 3.0, 2.0, 4.0]
+    mut starts: [4]usize = zeroed
+    mut indices: [5]usize = zeroed
+    mut values: [5]f32 = zeroed
+    mut scratch: [9]usize = zeroed
+    a := sparse.rows_from_triplets(starts[0..<4], indices[0..<5], values[0..<5], 3, 3,
+                                   rows[0..<5], columns[0..<5], given[0..<5],
+                                   scratch[0..<9])
+    return when sparse.stored(a) <> 5 or sparse.element(a, 0, 2) <> 1.0
+      or sparse.element(a, 1, 0) <> 0.0
+
+    --  A·(1, 2, 3) = (5, 6, 13), and Aᵀ·(1, 1, 1) = (3, 3, 5).
+    mut x_values: [3]f32 = [1.0, 2.0, 3.0]
+    mut y_values: [3]f32 = zeroed
+    x := dense.vector_over(x_values[0..<3])
+    y := dense.vector_over(y_values[0..<3])
+    sparse.multiply_vector(y, 1.0, a, x, 0.0)
+    return when dense.get(y, 0) <> 5.0 or dense.get(y, 1) <> 6.0 or dense.get(y, 2) <> 13.0
+    dense.fill(x, 1.0)
+    sparse.multiply_vector(y, 1.0, sparse.transposed(a), x, 0.0)
+    return when dense.get(y, 0) <> 3.0 or dense.get(y, 1) <> 3.0 or dense.get(y, 2) <> 5.0
+
+    --  The lower triangle [2 0 0; 0 3 0; 1 0 4] solves (2, 3, 5) to ones.
+    dense.set(y, 0, 2.0)
+    dense.set(y, 1, 3.0)
+    dense.set(y, 2, 5.0)
+    sparse.solve_triangular(y, a, dense.lower, dense.stored)
+    ok = dense.get(y, 0) == 1.0 and dense.get(y, 1) == 1.0 and dense.get(y, 2) == 1.0
+end exercise
+
+public main: () -> (code: i32) =
+    code = if exercise() then 42 else 1 end if
+end main

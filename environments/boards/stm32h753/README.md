@@ -1,7 +1,7 @@
 # The STM32 board: a NUCLEO-H753ZI
 
 Start with the [board guide](../README.md) for the rig rules, pinned
-tools, offline builds and the build-on-epycmicro/run-on-rigpi command.
+tools, offline builds and the build-on-host/run-on-rigpi command.
 
 `compiler/tests/board/stm32h753` targets STM32H753 through
 `devices/descriptions/stm32h753`, using `--target=cortex-m0` at `--level=armv7e-m`.

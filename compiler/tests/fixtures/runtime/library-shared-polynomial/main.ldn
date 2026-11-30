@@ -1,0 +1,25 @@
+import core/complex
+import core/polynomial
+
+--  core/polynomial at f32: Horner's value of (x - 1)(x - 2), exact, and
+--  its two roots found by the Aberth–Ehrlich iteration.
+exercise: () -> (ok: bool) =
+    ok = false
+    c: [3]f32 = [2.0, -3.0, 1.0]
+    return when polynomial.evaluate(c, f32(4.0)) <> f32(6.0)
+    mut found: [2]complex.number(f32) = zeroed
+    result := polynomial.roots(found, c)
+    return when result.count <> 2 or not result.converged
+    low := if found[0].real < found[1].real then found[0] else found[1] end if
+    high := if found[0].real < found[1].real then found[1] else found[0] end if
+    ok = low.real - f32(1.0) < f32(0.000001) and f32(1.0) - low.real < f32(0.000001)
+         and high.real - f32(2.0) < f32(0.000001) and f32(2.0) - high.real < f32(0.000001)
+end exercise
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := exercise()
+    if ok then
+        code = 42
+    end if
+end main

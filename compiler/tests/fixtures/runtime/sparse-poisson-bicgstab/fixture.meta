@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: A small Poisson problem, the five-point Laplacian on an 8 by 8 grid assembled by rows, solved at f32 by BiCGSTAB unpreconditioned and with Jacobi, symmetric Gauss-Seidel and ILU(0) to a residual of 1e-5, every solve's iterations and solution folded into an FNV-1a hash left in a module-level word, returning 42 when every solve converged and the hash is the host's
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

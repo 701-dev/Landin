@@ -1,7 +1,7 @@
 # The RP2350 board on its Hazard3 cores: a Raspberry Pi Pico 2
 
 Start with the [board guide](../README.md) for the rig rules, pinned
-tools, offline builds and the build-on-epycmicro/run-on-rigpi command.
+tools, offline builds and the build-on-host/run-on-rigpi command.
 
 `compiler/tests/board/rp2350_hazard3` targets RP2350 Hazard3 through
 `devices/descriptions/rp2350_hazard3`, using `--target=rv32` at `--level=rv32imac`.

@@ -1,7 +1,7 @@
 # The first board: a Raspberry Pi Pico
 
 Start with the [board guide](../README.md) for the rig rules, pinned
-tools, offline builds and the build-on-epycmicro/run-on-rigpi command.
+tools, offline builds and the build-on-host/run-on-rigpi command.
 
 `compiler/tests/board/rp2040` targets RP2040 through
 `devices/descriptions/rp2040`, using `--target=cortex-m0`.

@@ -166,7 +166,8 @@ class Lane(SHARED.Lane):
     def build_debugger(self):
         source = HERE / 'debug.ldn'
         lines = {needle: next(i for i, line in enumerate(source.read_text().splitlines(), 1)
-                              if needle in line) for needle in ('result = local + 1', 'result = step(local)', 'result = ready')}
+                              if needle in line) for needle in ('result = local + 1', 'result = step(local)', 'result = ready',
+                                            'result = 0')}
         results = []
         for optimize, specialize in PROFILES:
             label = 'debug-' + optimize + '-' + specialize
@@ -423,6 +424,8 @@ def debugger(args, manifest):
                     'frame', 'info args', 'info locals', 'bt', 'frame 1', 'info args', 'info locals',
                     'frame 2', 'frame', 'frame 0', 'echo BEGIN_UNWIND\\n', 'finish', 'frame', 'echo END_UNWIND\\n',
                     'break debug.ldn:' + str(lines['result = ready']), 'continue', 'info locals',
+                    'echo BEGIN_FLOAT\\n', 'break debug.ldn:' + str(lines['result = 0']), 'continue',
+                    'print half', 'info address half', 'echo END_FLOAT\\n',
                     'delete breakpoints', 'continue', 'quit']
         text = gdb_session(args, label, commands, process)
         require(re.search(r'debug.ldn:' + str(lines['result = local + 1']) + r'\b', text), label + ': source-line stop missing')
@@ -444,6 +447,20 @@ def debugger(args, manifest):
         for name in ('ready', 'result'):
             require(re.search(r'\b' + name + r'\s*=\s*42\b', returned),
                     label + ': post-finish caller value missing ' + name)
+        #  D3696: scale's f64 at its stop, in a float register at speed,
+        #  which GDB names by its ABI name (ft0, fa0, fs0); size keeps a
+        #  source variable used in one block in its frame cell.
+        floats = list(re.finditer(r'^(BEGIN_FLOAT|END_FLOAT)\r?$', text, re.M))
+        require([m.group(1) for m in floats] == ['BEGIN_FLOAT', 'END_FLOAT'],
+                label + ': GDB float markers missing or out of order')
+        held = text[floats[0].end():floats[1].start()]
+        require(re.search(r'\bscale\b[^\r\n]*debug\.ldn:' + str(lines['result = 0']) + r'\b', held),
+                label + ': scale source stop missing')
+        require(re.search(r'^\$\d+ = 10\.5\r?$', held, re.M), label + ': missing value half')
+        if label.startswith('debug-speed-'):
+            require(re.search(r'Symbol "half" is (?:multi-location:[^$]*)?a variable in \$f[tsa]\d+\b',
+                              held),
+                    label + ': half is not described in a float register')
         require(re.search(r'exited with code 0*52', text), label + ': missing final exit status')
         result['status'] = 'passed'
         print(TARGET + ': ' + label + ' source stops, frames, locals and unwinding passed', flush=True)

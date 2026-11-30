@@ -1,7 +1,7 @@
 # The ESP32-C5 board: an Olimex ESP32-C5-DevKit-Lipo
 
 Start with the [board guide](../README.md) for the rig rules, pinned
-tools, offline builds and the build-on-epycmicro/run-on-rigpi command.
+tools, offline builds and the build-on-host/run-on-rigpi command.
 
 `compiler/tests/board/esp32c5` targets ESP32-C5 through
 `devices/descriptions/esp32c5`, using `--target=rv32` at `--level=rv32imac`.

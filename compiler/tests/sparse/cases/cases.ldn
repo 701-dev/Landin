@@ -1,0 +1,139 @@
+--  The cases the sparse-collection fixtures and the timing program
+--  run on the SuiteSparse matrices of compiler/tests/sparse/collection:
+--  a matrix built from a module's triplets, in either layout, and one
+--  solve of `A·x = b` for the `b` that makes `x` all ones, from `x = 0`,
+--  to a true residual `‖b − A·x‖₂ / ‖b‖₂` of at most 1e-8, by one solver
+--  and one preconditioner.  A test-support module, imported from the
+--  repository's root; compiler/tests/sparse/README.md describes it.
+import core/dense
+import core/sparse
+
+--- Which solver a case runs: conjugate gradients, BiCGSTAB or GMRES
+--- restarted every 30 iterations.
+public method: type = conjugate_gradients | bicgstab | gmres
+--- Conjugate gradients.
+public conjugate_gradients: atom
+--- BiCGSTAB.
+public bicgstab: atom
+--- GMRES(30).
+public gmres: atom
+
+--- Which preconditioner a case gives it.
+public choice: type = plain | jacobi | gauss_seidel | cholesky | lu
+--- No preconditioner.
+public plain: atom
+--- Jacobi's.
+public jacobi: atom
+--- Symmetric Gauss–Seidel.
+public gauss_seidel: atom
+--- IC(0).
+public cholesky: atom
+--- ILU(0).
+public lu: atom
+
+--- The relative residual every case must reach.
+public tolerance: f64 = 1.0e-8
+
+--- GMRES's restart.
+public restart: usize = 30
+
+--  Room for the largest matrices: orsirr_1's 1030 rows, sherman4's 1104,
+--  and gr_30_30's 7744 elements once mirrored.
+largest_order: usize = 1104
+largest_stored: usize = 7744
+
+mut triplet_rows: [7744]usize = zeroed
+mut triplet_columns: [7744]usize = zeroed
+mut triplet_values: [7744]f64 = zeroed
+mut starts: [1105]usize = zeroed
+mut indices: [7744]usize = zeroed
+mut values: [7744]f64 = zeroed
+mut factors: [7744]f64 = zeroed
+mut inverse_diagonal: [1104]f64 = zeroed
+mut index_scratch: [8849]usize = zeroed
+mut x_values: [1104]f64 = zeroed
+mut b_values: [1104]f64 = zeroed
+mut ones_values: [1104]f64 = zeroed
+mut scratch: [37369]f64 = zeroed
+
+--- The matrix of a module's triplets in `order`, the lower triangle
+--- mirrored above the diagonal when `symmetric`.  It is held in this
+--- module's storage until the next call.
+public build: (order: usize, symmetric: bool, rows: []usize, columns: []usize,
+               given: []f64, layout: sparse.layout) -> (a: sparse.matrix(f64)) =
+    mut count: usize = 0
+    for k in 0..<lenof rows do
+        triplet_rows[count] = rows[k]
+        triplet_columns[count] = columns[k]
+        triplet_values[count] = given[k]
+        inc count
+        if symmetric and rows[k] <> columns[k] then
+            triplet_rows[count] = columns[k]
+            triplet_columns[count] = rows[k]
+            triplet_values[count] = given[k]
+            inc count
+        end if
+    end for
+    room := sparse.triplets_scratch(count, order, order)
+    if layout == sparse.by_rows then
+        a = sparse.rows_from_triplets(starts[0..<order + 1], indices[0..<count],
+                                      values[0..<count], order, order,
+                                      triplet_rows[0..<count], triplet_columns[0..<count],
+                                      triplet_values[0..<count], index_scratch[0..<room])
+    else
+        a = sparse.columns_from_triplets(starts[0..<order + 1], indices[0..<count],
+                                         values[0..<count], order, order,
+                                         triplet_rows[0..<count],
+                                         triplet_columns[0..<count],
+                                         triplet_values[0..<count], index_scratch[0..<room])
+    end if
+end build
+
+--- One case: the preconditioner `which` of `a` made, the right-hand
+--- side set to `A·1` and the guess to 0, and the system solved by `how`
+--- within `limit` iterations.  `made` is false, and nothing solved, when
+--- making the preconditioner failed.  With `solving` false only the
+--- preconditioner is made, which the timing program times apart.
+public run: (a: sparse.matrix(f64), how: method, which: choice, limit: usize,
+             solving: bool) -> (done: sparse.report(f64), made: bool) =
+    n := a.rows
+    made = false
+    done = (iterations: 0, residual: 0.0, outcome: sparse.broke_down)
+    mut p := sparse.no_preconditioner(a)
+    if which == jacobi then
+        p = (sparse.jacobi(a, inverse_diagonal[0..<n]) else begin return end)
+    elsif which == gauss_seidel then
+        p = (sparse.symmetric_gauss_seidel(a, inverse_diagonal[0..<n]) else begin return end)
+    elsif which == cholesky then
+        p = (sparse.incomplete_cholesky(a, factors[0..<sparse.stored(a)]) else begin return end)
+    elsif which == lu then
+        p = (sparse.incomplete_lu(a, factors[0..<sparse.stored(a)]) else begin return end)
+    end if
+    made = true
+    return when not solving
+    ones := dense.vector_over(ones_values[0..<n])
+    x := dense.vector_over(x_values[0..<n])
+    b := dense.vector_over(b_values[0..<n])
+    dense.fill(ones, 1.0)
+    sparse.multiply_vector(b, 1.0, a, ones, 0.0)
+    dense.fill(x, 0.0)
+    if how == conjugate_gradients then
+        done = sparse.solve_conjugate_gradients(x, a, b, p, tolerance, limit,
+                                                scratch[0..<sparse.conjugate_gradients_scratch(n)])
+    elsif how == bicgstab then
+        done = sparse.solve_bicgstab(x, a, b, p, tolerance, limit,
+                                     scratch[0..<sparse.bicgstab_scratch(n)])
+    else
+        done = sparse.solve_gmres(x, a, b, p, restart, tolerance, limit,
+                                  scratch[0..<sparse.gmres_scratch(n, restart)])
+    end if
+end run
+
+--- Whether the case converges to the tolerance within `bound`
+--- iterations: its preconditioner made and the system solved.
+public passes: (a: sparse.matrix(f64), how: method, which: choice, bound: usize)
+               -> (yes: bool) =
+    (done: done, made: made) := run(a, how, which, 2 * bound, true)
+    yes = made and done.outcome == sparse.converged and done.residual <= tolerance
+          and done.iterations <= bound
+end passes

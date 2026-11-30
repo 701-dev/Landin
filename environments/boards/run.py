@@ -237,7 +237,7 @@ def main(argv=None):
                         help="leave the run's staging directory on the host, its path in"
                              ' transfer.json, rather than remove it once the output is retrieved')
     parser.add_argument('--host', default='jan@10.42.0.60')
-    parser.add_argument('--identity', type=Path, default=Path('~/.ssh/epycmicro-2026-09-17'))
+    parser.add_argument('--identity', type=Path, default=Path('~/.ssh/landin-rig'))
     args = parser.parse_args(arguments)
     try:
         return execute(args, board_args)

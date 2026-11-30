@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Small shared core/calculus consumer finds Brent's root of x² - 2, refuses a bracket without a sign change and integrates x⁴ by the adaptive Gauss–Kronrod rule on one interval, at f32
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0170, 0290

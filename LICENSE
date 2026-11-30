@@ -59,6 +59,12 @@ notices when copying the corresponding material:
     licence; notice in each fixture's NOTICE under
     compiler/tests/fixtures/runtime/ and in each module's directory. They
     are tests, linked into no program; core/dense ports nothing.
+  * The matrices of the SuiteSparse Matrix Collection under
+    compiler/tests/sparse/collection/, which scripts/sparse_matrices.py
+    writes as test-support modules from the archives it pins by hash:
+    the Creative Commons Attribution 4.0 International licence; notice
+    and citations in compiler/tests/sparse/collection/NOTICE. They are
+    tests, linked into no program; core/sparse ports nothing.
   * Tree-sitter support headers (alloc.h, array.h and parser.h): MIT;
     notice in highlight/tree-sitter/src/tree_sitter/LICENSE.
     highlight/tree-sitter/README.md records their pinned upstream sources.

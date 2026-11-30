@@ -1,0 +1,405 @@
+--  Polynomials in one variable over f32 and f64: their values, their
+--  arithmetic, their derivatives and integrals, all their roots as
+--  `core/complex`'s numbers, and Chebyshev series, which approximate a
+--  function on an interval.  A polynomial is the caller's slice of its
+--  coefficients, lowest power first: `[c0, c1, c2]` is c0 + c1 x + c2 x².
+--  Every routine is generic over `math.floating`, which f32 and f64
+--  meet, and is written once; nothing allocates, and a routine that makes
+--  a polynomial writes it into a slice the caller gives, of the length
+--  the routine states.  A slice of the wrong length is a mistake in the
+--  calling program, and stops it, reported at the call.
+--
+--  Nothing here is ported: each routine is written from the published
+--  method its comment names.  The `polynomial-*` runtime fixtures hold
+--  each on test problems with known answers to its stated tolerance on
+--  every target, as compiler/tests/calculus/README.md describes.
+import core/complex
+import core/math
+
+--- What `polynomial.roots` found: `count`, how many roots it wrote, the
+--- polynomial's degree; `evaluations`, how many times it evaluated the
+--- polynomial and its derivative at a point; and `converged`, whether
+--- every root met the stopping test within the sweeps allowed.
+public found: type = struct
+    count: usize
+    evaluations: usize
+    converged: bool
+end found
+
+--  Where a call was written, the struct a `caller` parameter takes
+--  ([1560]): a mistaken call stops the program and is reported there.
+site: type = struct
+    file_id: u32
+    line: u32
+    column: u32
+end site
+
+--  Stop the program at the caller's call when `holds` is false.
+require: (holds: bool, caller where: site) -> none =
+    if not holds then
+        compiler.unreachable(where)
+    end if
+end require
+
+--- The degree of `coefficients`, the index of its last coefficient that
+--- is not zero: 0 for a constant, and for the zero polynomial too.
+public degree: (item: type is math.floating, coefficients: []item) -> (power: usize) =
+    power = 0
+    for i in usize(0)..<lenof coefficients do
+        if coefficients[i] <> item(0) then
+            power = i
+        end if
+    end for
+end degree
+
+--- The polynomial's value at `x` by Horner's rule, n multiplications and
+--- additions for n + 1 coefficients, each rounded once: within
+--- 2n·ε·Σ|c_i||x|^i of the exact value, ε the width's epsilon.  0 for no
+--- coefficients.
+public evaluate: (item: type is math.floating, coefficients: []item, x: item)
+                 -> (value: item) =
+    mut sum := item(0)
+    mut i := lenof coefficients
+    while i > 0 do
+        dec i
+        sum = sum * x + coefficients[i]
+    end while
+    value = sum
+end evaluate
+
+--- The polynomial's value at `x` and its derivative's, `slope`, by
+--- Horner's rule run twice at once.
+public evaluate_with_slope: (item: type is math.floating, coefficients: []item, x: item)
+                            -> (value: item, slope: item) =
+    mut sum := item(0)
+    mut derived := item(0)
+    mut i := lenof coefficients
+    while i > 0 do
+        dec i
+        derived = derived * x + sum
+        sum = sum * x + coefficients[i]
+    end while
+    value = sum
+    slope = derived
+end evaluate_with_slope
+
+--- `a + b` into `into`, as long as the longer of them, each coefficient
+--- rounded once.  `into` may be either operand.  Stops the program when
+--- `into` has another length.
+public add: (item: type is math.floating, into: []mut item, a: []item, b: []item,
+             caller where: site) -> none =
+    combine(into, a, b, item(1), where: where)
+end add
+
+--- `a - b` into `into`, as long as the longer of them, each coefficient
+--- rounded once.  `into` may be either operand.  Stops the program when
+--- `into` has another length.
+public subtract: (item: type is math.floating, into: []mut item, a: []item, b: []item,
+                  caller where: site) -> none =
+    combine(into, a, b, item(-1), where: where)
+end subtract
+
+--  `a + sign·b` into `into`.
+combine: (item: type is math.floating, into: []mut item, a: []item, b: []item,
+          sign: item, caller where: site) -> none =
+    count := if lenof a > lenof b then lenof a else lenof b end if
+    require(lenof into == count, where: where)
+    for i in usize(0)..<count do
+        left := if i < lenof a then a[i] else item(0) end if
+        right := if i < lenof b then b[i] else item(0) end if
+        into[i] = left + sign * right
+    end for
+end combine
+
+--- `a · b` into `into`, `lenof a + lenof b - 1` long, each coefficient a
+--- sum of products in order of the power of `a`.  `into` must not
+--- overlap either operand.  Stops the program when `into` has another
+--- length or either operand is empty.
+public multiply: (item: type is math.floating, into: []mut item, a: []item, b: []item,
+                  caller where: site) -> none =
+    require(lenof a > 0 and lenof b > 0 and lenof into == lenof a + lenof b - 1,
+            where: where)
+    for k in usize(0)..<lenof into do
+        into[k] = item(0)
+    end for
+    for i in usize(0)..<lenof a do
+        for j in usize(0)..<lenof b do
+            into[i + j] = into[i + j] + a[i] * b[j]
+        end for
+    end for
+end multiply
+
+--- `a` divided by `b` by long division: `quotient`, `lenof a - lenof b
+--- + 1` long, and `remainder`, `lenof b - 1` long, so that `a` = `b` ·
+--- `quotient` + `remainder` to the rounding of each step.  The last
+--- coefficient of `b` is its leading one and must not be zero; neither
+--- output may overlap an operand.  Stops the program when `b` is empty,
+--- longer than `a` or has a zero last coefficient, or an output has
+--- another length.
+public divide: (item: type is math.floating, quotient: []mut item, remainder: []mut item,
+                a: []item, b: []item, caller where: site) -> none =
+    m := lenof b
+    require(m > 0 and m <= lenof a, where: where)
+    require(b[m - 1] <> item(0), where: where)
+    require(lenof quotient == lenof a - m + 1 and lenof remainder == m - 1, where: where)
+    lead := b[m - 1]
+    count := lenof quotient
+    --  Each quotient coefficient from the top: what is left of a's
+    --  coefficient of x^(k + m - 1) once the higher ones are taken off.
+    mut k := count
+    while k > 0 do
+        dec k
+        mut top := a[k + m - 1]
+        last := if k + m < count then k + m else count end if
+        for i in k + 1..<last do
+            top = top - quotient[i] * b[k + m - 1 - i]
+        end for
+        quotient[k] = top / lead
+    end while
+    for r in usize(0)..<m - 1 do
+        mut value := a[r]
+        for i in usize(0)..<count do
+            if i <= r then
+                value = value - quotient[i] * b[r - i]
+            end if
+        end for
+        remainder[r] = value
+    end for
+end divide
+
+--- The derivative of `coefficients` into `into`, one shorter, each
+--- coefficient multiplied by its power exactly or rounded once.  Stops
+--- the program when `coefficients` is empty or `into` has another length.
+public derivative: (item: type is math.floating, into: []mut item, coefficients: []item,
+                    caller where: site) -> none =
+    require(lenof coefficients > 0 and lenof into == lenof coefficients - 1,
+            where: where)
+    for i in usize(0)..<lenof into do
+        into[i] = item(i + 1) * coefficients[i + 1]
+    end for
+end derivative
+
+--- The antiderivative of `coefficients` into `into`, one longer, whose
+--- value at zero is `constant`, each coefficient divided by its power
+--- and rounded once.  Stops the program when `into` has another length.
+public integral: (item: type is math.floating, into: []mut item, coefficients: []item,
+                  constant: item, caller where: site) -> none =
+    require(lenof into == lenof coefficients + 1, where: where)
+    mut i := lenof coefficients
+    while i > 0 do
+        dec i
+        into[i + 1] = coefficients[i] / item(i + 1)
+    end while
+    into[0] = constant
+end integral
+
+--  Complex arithmetic for the roots, plain: the product without
+--  rescaling and the quotient by Smith's method, which are all the
+--  iteration needs and keep `core/complex`'s Annex G routines out of it.
+z_add: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
+       -> (result: complex.number(item)) =
+    result = (real: z.real + w.real, imaginary: z.imaginary + w.imaginary)
+end z_add
+
+z_subtract: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
+            -> (result: complex.number(item)) =
+    result = (real: z.real - w.real, imaginary: z.imaginary - w.imaginary)
+end z_subtract
+
+z_multiply: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
+            -> (result: complex.number(item)) =
+    result = (real: z.real * w.real - z.imaginary * w.imaginary,
+              imaginary: z.real * w.imaginary + z.imaginary * w.real)
+end z_multiply
+
+z_divide: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
+          -> (result: complex.number(item)) =
+    if math.abs(w.real) >= math.abs(w.imaginary) then
+        ratio := w.imaginary / w.real
+        scale := w.real + w.imaginary * ratio
+        result = (real: (z.real + z.imaginary * ratio) / scale,
+                  imaginary: (z.imaginary - z.real * ratio) / scale)
+    else
+        ratio := w.real / w.imaginary
+        scale := w.real * ratio + w.imaginary
+        result = (real: (z.real * ratio + z.imaginary) / scale,
+                  imaginary: (z.imaginary * ratio - z.real) / scale)
+    end if
+end z_divide
+
+z_plus_real: (item: type is math.floating, z: complex.number(item), x: item)
+             -> (result: complex.number(item)) =
+    result = (real: z.real + x, imaginary: z.imaginary)
+end z_plus_real
+
+z_scale: (item: type is math.floating, z: complex.number(item), x: item)
+         -> (result: complex.number(item)) =
+    result = (real: z.real * x, imaginary: z.imaginary * x)
+end z_scale
+
+--  |re| + |im|, within a factor of √2 of the modulus, which is all the
+--  stopping tests need and links no square root.
+z_magnitude: (item: type is math.floating, z: complex.number(item)) -> (result: item) =
+    result = math.abs(z.real) + math.abs(z.imaginary)
+end z_magnitude
+
+--  cos 0.4 and sin 0.4, where the first estimate starts.
+cos_offset: f64 = 0x1.d7954e7dba2f8p-1
+sin_offset: f64 = 0x1.8ec3ae92b676bp-2
+
+--  e^(2πi/n), its cosine and sine by their Taylor series to the 24th
+--  power, within 10^-12 for the angle at most π, which is all the
+--  starting estimates need and links no trigonometric routine.
+unit_turn: (item: type is math.floating, n: usize) -> (result: complex.number(item)) =
+    angle := math.from_f64(item: item, x: math.tau) / item(n)
+    squared := angle * angle
+    mut cosine := item(1)
+    mut sine := item(1)
+    mut k: usize = 24
+    while k > 0 do
+        cosine = item(1) - squared * cosine / item(k * (k - 1))
+        sine = item(1) - squared * sine / item((k + 1) * k)
+        k -= 2
+    end while
+    result = (real: cosine, imaginary: angle * sine)
+end unit_turn
+
+--  The Newton correction p(z)/p'(z) of the polynomial `c`, of degree
+--  `n`, at `z`, and whether p(z) is within its rounding error of zero
+--  there, so that `z` is a root as nearly as the arithmetic can tell.
+--  Where |z| > 1 the polynomial is evaluated reversed at 1/z, which
+--  neither overflows nor loses the small coefficients:
+--  p/p' = z·r / (n·r - y·r'), y = 1/z, r(y) = Σ c[n-i] y^i.
+correction: (item: type is math.floating, c: []item, n: usize, z: complex.number(item))
+            -> (step: complex.number(item), settled: bool) =
+    zero: item = item(0)
+    one: complex.number(item) = (real: item(1), imaginary: zero)
+    size := z_magnitude(z)
+    mut p: complex.number(item) = (real: zero, imaginary: zero)
+    mut d: complex.number(item) = (real: zero, imaginary: zero)
+    mut bound := zero
+    if size <= item(1) then
+        mut i := n + 1
+        while i > 0 do
+            dec i
+            d = z_add(z_multiply(d, z), p)
+            p = z_plus_real(z_multiply(p, z), c[i])
+            bound = bound * size + math.abs(c[i])
+        end while
+        settled = z_magnitude(p) <= math.epsilon(item: item) * bound
+        step = if d.real == zero and d.imaginary == zero then (real: zero, imaginary: zero)
+               else z_divide(p, d) end if
+    else
+        y := z_divide(one, z)
+        inverse := item(1) / size
+        for i in usize(0)..<n + 1 do
+            d = z_add(z_multiply(d, y), p)
+            p = z_plus_real(z_multiply(p, y), c[i])
+            bound = bound * inverse + math.abs(c[i])
+        end for
+        settled = z_magnitude(p) <= math.epsilon(item: item) * bound
+        below := z_subtract(z_scale(p, item(n)), z_multiply(y, d))
+        step = if below.real == zero and below.imaginary == zero then (real: zero, imaginary: zero)
+               else z_divide(z_multiply(z, p), below) end if
+    end if
+end correction
+
+--- Every root of the polynomial, with its multiplicity, into the first
+--- `count` places of `into`, by the Aberth–Ehrlich iteration: each
+--- estimate moved by its Newton correction deflated implicitly by the
+--- others, the estimates updated in turn, starting equally spaced on a
+--- circle whose radius is a power of two within a factor of two of the
+--- geometric mean of the roots' moduli.  A root of zero from a zero low
+--- coefficient is exact, and a linear factor's root is one division.
+--- Each estimate stops when the polynomial there is within its own
+--- rounding error of zero, or its correction is below a float of it, so a
+--- root is as accurate as its condition allows: a simple, well separated
+--- root to a few floats, a root of multiplicity m to about ε^(1/m) of its
+--- size, and Wilkinson's of degree 10 to about 2·10^5 ε at f64.  At most
+--- 100 sweeps; `converged` says whether every estimate stopped within
+--- them, and `evaluations` counts the polynomial's evaluations at a point.
+--- The roots are in no particular order, those of a real polynomial in
+--- conjugate pairs to the iteration's accuracy.  `count` is the
+--- polynomial's degree, so the zero polynomial, a constant and no
+--- coefficients at all have none.
+--- Stops the program when `into` is shorter than `lenof coefficients -
+--- 1`.  Aberth, "Iteration methods for finding all zeros of a polynomial
+--- simultaneously", Mathematics of Computation 27, 1973, with Bini's
+--- stopping test (Numerical Algorithms 13, 1996).
+public roots: (item: type is math.floating, into: []mut complex.number(item),
+               coefficients: []item, caller where: site)
+              -> (result: found) =
+    require(lenof into + 1 >= lenof coefficients, where: where)
+    zero: item = item(0)
+    if lenof coefficients == 0 then
+        result = (count: 0, evaluations: 0, converged: true)
+        return
+    end if
+    top := degree(coefficients)
+    --  The zero roots, one for each zero coefficient below the first.
+    mut low: usize = 0
+    while low < top and coefficients[low] == zero do
+        into[low] = (real: zero, imaginary: zero)
+        inc low
+    end while
+    c := coefficients[low..<top + 1]
+    n := top - low
+    mut evaluations: usize = 0
+    mut converged := true
+    if n == 1 then
+        into[low] = (real: -c[0] / c[1], imaginary: zero)
+    elsif n > 1 then
+        estimates := into[low..<top]
+        --  A radius within a factor of two of the geometric mean of the
+        --  roots' moduli, |c0 / cn|^(1/n), from the coefficients' exponents.
+        (fraction: low_fraction, power: low_power) := math.split(math.abs(c[0]))
+        (fraction: high_fraction, power: high_power) := math.split(math.abs(c[n]))
+        radius := math.scale(x: item(1), power: (low_power - high_power) / i32(n))
+        --  The estimates equally spaced on that circle from the angle 0.4,
+        --  each a turn of e^(2πi/n) from the one before.
+        step := unit_turn(item: item, n: n)
+        mut place: complex.number(item) = (real: radius * math.from_f64(item: item, x: cos_offset),
+                                           imaginary: radius * math.from_f64(item: item, x: sin_offset))
+        for k in usize(0)..<n do
+            estimates[k] = place
+            place = z_multiply(place, step)
+        end for
+        one: complex.number(item) = (real: item(1), imaginary: zero)
+        converged = false
+        mut sweep: usize = 0
+        while not converged and sweep < 100 do
+            inc sweep
+            converged = true
+            for k in usize(0)..<n do
+                z := estimates[k]
+                (step: newton, settled: settled) := correction(c, n, z)
+                inc evaluations
+                if not settled then
+                    mut sum: complex.number(item) = (real: zero, imaginary: zero)
+                    for j in usize(0)..<n do
+                        if j <> k then
+                            gap := z_subtract(z, estimates[j])
+                            if gap.real <> zero or gap.imaginary <> zero then
+                                sum = z_add(sum, z_divide(one, gap))
+                            end if
+                        end if
+                    end for
+                    below := z_subtract(one, z_multiply(newton, sum))
+                    if newton.real == zero and newton.imaginary == zero then
+                        --  The derivative is zero at an estimate that is not
+                        --  a root: no step, and not converged.
+                        converged = false
+                    elsif below.real <> zero or below.imaginary <> zero then
+                        change := z_divide(newton, below)
+                        estimates[k] = z_subtract(z, change)
+                        --  A change below a float of the estimate settles it.
+                        if z_magnitude(change) > math.epsilon(item: item) * z_magnitude(z) then
+                            converged = false
+                        end if
+                    end if
+                end if
+            end for
+        end while
+    end if
+    result = (count: top, evaluations: evaluations, converged: converged)
+end roots

@@ -1,0 +1,47 @@
+import core/calculus
+
+--  core/calculus at f32 with no function of core/math's: Brent's root of
+--  x² - 2 within its stopping width, a bracket without a sign change
+--  refused, and the 15-point Kronrod rule integrating x⁴ exactly on one
+--  interval.
+square_less_two: (by: f32, x: f32) -> (value: f32) =
+    value = x * x - by
+end square_less_two
+
+fourth: (by: f32, x: f32) -> (value: f32) =
+    value = x * x * x * x
+end fourth
+
+exercise: () -> (ok: bool) =
+    ok = false
+    found := calculus.root(f: square_less_two, by: f32(2.0), lower: f32(1.0), upper: f32(2.0),
+                           tolerance: f32(0.0)) else begin
+                               return
+                           end
+    error := found.at - f32(1.4142135)
+    return when error > f32(0.000001) or error < f32(-0.000001)
+    mut refused := false
+    _ = calculus.root(f: square_less_two, by: f32(2.0), lower: f32(2.0), upper: f32(3.0),
+                      tolerance: f32(0.0)) else (problem)
+        match problem
+            calculus.not_bracketed: refused = true
+        end match
+        found
+    end
+    return when not refused
+    mut scratch: [4]f32 = zeroed
+    found_area := calculus.integrate(f: fourth, by: f32(0.0), lower: f32(-1.0), upper: f32(1.0),
+                                     absolute: f32(0.0), relative: f32(0.0001),
+                                     scratch: scratch)
+    return when not found_area.converged or found_area.evaluations <> 15
+    area := found_area.value
+    ok = area - f32(0.4) < f32(0.0000002) and area - f32(0.4) > f32(-0.0000002)
+end exercise
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := exercise()
+    if ok then
+        code = 42
+    end if
+end main

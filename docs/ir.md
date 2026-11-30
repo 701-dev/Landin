@@ -742,9 +742,8 @@ can trap, so a loop entered and left at its test has only made a value it
 did not use. A held value takes a register over the whole loop, so each
 loop moves values only while the slots it reads before writing, with the
 values already moved, number fewer than the target's budget: four integer
-and six float registers on x86-64, twelve and sixteen on arm64, ten and
-eight on RV64, whose floats wait in frame homes, where a slot costs one load
-and a pooled constant two instructions. x86-64 moves no float out of a loop
+and thirteen float registers on x86-64, twelve and sixteen on arm64, ten and
+sixteen on RV64, which offers its floats eighteen float registers (D3696). x86-64 moves no float out of a loop
 that calls, since SysV preserves no XMM register across a call. An integer
 constant a backend takes as an immediate stays, except on RV64, whose
 branches compare two registers: there a constant other than zero that a
@@ -972,9 +971,13 @@ names nearly every integer register as scratch somewhere, so what a
 register may hold is measured rather than described: the routine is
 emitted once with every value in a home while the registers each position
 writes are recorded, a call writing every one the convention does not
-preserve; a location then takes one of x10-x17, x9, x18, x19 or x22 only
+preserve; a location then takes one of x10-x17, x9, x18-x25 only
 where that record writes none of them over its interval, a parameter only
-the argument register it arrives in. The routine is emitted again with
+the argument register it arrives in. On RV64 a float location is offered
+ft0-ft11 and fa0-fa5 first, which the record numbers past the integer
+registers, and a float operation reads and writes them in place; a
+float's bits cross to an integer register with `fmv` only where an
+integer one is read, as at a call (D3696). The routine is emitted again with
 that plan and its writes checked against it, and keeps its first emission
 if any meets a held register. Held operands are read in place, and a
 result is computed into its own register where selection writes it last.

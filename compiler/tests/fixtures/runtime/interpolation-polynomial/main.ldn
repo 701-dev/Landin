@@ -1,0 +1,100 @@
+--  core/interpolation's barycentric polynomial at f64 and f32.  Weights
+--  for uneven nodes reproduce a cubic between them to within 16 ε, and
+--  give the data at the nodes exactly; the Chebyshev points of the
+--  second kind and their weights are their closed forms; e^x at 15 of
+--  them on [0, 1] is within 8 ε of e^x computed to 40 digits with
+--  mpmath; and Runge's 1/(1 + 25x²) at 81 of them on [-1, 1], where
+--  evenly spaced nodes diverge, is within 10^-6 of it.  The program
+--  exits 42 when every check holds and otherwise with the number of the
+--  first that did not, from 1.
+import core/interpolation
+import core/math
+
+--  To 40 digits, rounded to f64: e^0.1, e^0.77, and Runge's function at
+--  0.3 and at 0.95.
+exp_low: f64 = 0x1.1aec7b35a00d4p+0
+exp_high: f64 = 0x1.14733879815cep+1
+runge_low: f64 = 0x1.3b13b13b13b14p-2
+runge_high: f64 = 0x1.5babcc647fa91p-5
+
+--  Whether `got` is within `bound` of `want`, relative where it is above 1.
+near: (item: type is math.floating, got: item, want: item, bound: item) -> (yes: bool) =
+    yes = math.abs(got - want) <= bound * math.max(math.abs(want), item(1))
+end near
+
+cubic: (item: type is math.floating, x: item) -> (value: item) =
+    value = (x * x - item(2)) * x
+end cubic
+
+--  The first check that failed, from 1, or 0.
+exercise: (item: type is math.floating, tolerance: item) -> (failed: u8) =
+    failed = 0
+    epsilon := math.epsilon(item: item)
+    nodes: [4]item = [item(0), item(1), item(3), item(4)]
+    mut values: [4]item = zeroed
+    for i in usize(0)..<4 do
+        values[i] = cubic(nodes[i])
+    end for
+    mut weights: [4]item = zeroed
+    interpolation.barycentric_weights(weights, nodes)
+    half := item(1) / item(2)
+    if not near(interpolation.barycentric(nodes, values, weights, item(2)), item(4),
+                item(16) * epsilon)
+      or not near(interpolation.barycentric(nodes, values, weights, half), cubic(half),
+                  item(16) * epsilon)
+      or interpolation.barycentric(nodes, values, weights, item(3)) <> values[2] then
+        failed = 1
+        return
+    end if
+    mut points: [5]item = zeroed
+    mut point_weights: [5]item = zeroed
+    interpolation.chebyshev_points(points, point_weights, item(-1), item(1))
+    root_half := math.from_f64(item: item, x: math.sqrt_half)
+    if points[0] <> item(-1) or not near(points[1], -root_half, epsilon) or points[2] <> item(0)
+      or not near(points[3], root_half, epsilon) or points[4] <> item(1)
+      or point_weights[0] <> half or point_weights[1] <> item(-1) or point_weights[2] <> item(1)
+      or point_weights[3] <> item(-1) or point_weights[4] <> half then
+        failed = 2
+        return
+    end if
+    mut x15: [15]item = zeroed
+    mut w15: [15]item = zeroed
+    mut y15: [15]item = zeroed
+    interpolation.chebyshev_points(x15, w15, item(0), item(1))
+    for i in usize(0)..<15 do
+        y15[i] = math.exp(x15[i])
+    end for
+    low := math.from_f64(item: item, x: 0.1)
+    high := math.from_f64(item: item, x: 0.77)
+    if not near(interpolation.barycentric(x15, y15, w15, low), math.from_f64(item: item, x: exp_low),
+                item(8) * epsilon)
+      or not near(interpolation.barycentric(x15, y15, w15, high),
+                  math.from_f64(item: item, x: exp_high), item(8) * epsilon) then
+        failed = 3
+        return
+    end if
+    mut x81: [81]item = zeroed
+    mut w81: [81]item = zeroed
+    mut y81: [81]item = zeroed
+    interpolation.chebyshev_points(x81, w81, item(-1), item(1))
+    for i in usize(0)..<81 do
+        y81[i] = item(1) / (item(1) + item(25) * x81[i] * x81[i])
+    end for
+    if not near(interpolation.barycentric(x81, y81, w81, math.from_f64(item: item, x: 0.3)),
+                math.from_f64(item: item, x: runge_low), tolerance)
+      or not near(interpolation.barycentric(x81, y81, w81, math.from_f64(item: item, x: 0.95)),
+                  math.from_f64(item: item, x: runge_high), tolerance) then
+        failed = 4
+    end if
+end exercise
+
+public main: () -> (code: i32) =
+    mut failed := exercise(item: f64, tolerance: 1.0e-6)
+    if failed == 0 then
+        failed = exercise(item: f32, tolerance: f32(1.0e-6))
+        if failed <> 0 then
+            failed = failed + 10
+        end if
+    end if
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

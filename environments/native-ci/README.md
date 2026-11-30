@@ -22,7 +22,7 @@ The commit may be on an isolated worktree branch. These commands never modify
 the shared main checkout or its index.
 
 ```sh
-export LANDIN_CI_SSH="ssh -i ~/.ssh/landin-ci-2026-09-10"
+export LANDIN_CI_SSH="ssh -i ~/.ssh/KEY"
 python3 scripts/ci/controller.py dev --slot my-change -- \
     ./scripts/dev-test.sh --fixture=negative/variant-match-duplicate
 python3 scripts/ci/controller.py accept HEAD
@@ -34,7 +34,7 @@ python3 scripts/ci/controller.py promote FULL_COMMIT
 ```
 
 `--host` and `--state` are global options, placed before the subcommand.
-The default host is `landin-ci-x86-64`. Development uses a working-tree
+The default host was the acceptance host. Development uses a working-tree
 snapshot and preserves its slot's build cache. It prints
 `DEVELOPMENT / NOT ACCEPTANCE`; exact developer selectors remain available.
 
@@ -201,7 +201,7 @@ For an existing runner image without Git, the repository supplies a user-owned
 Debian package installation, leaving the installed runner and toolchain intact:
 
 ```sh
-ssh landin@landin-ci-x86-64 sh -s < setup-user-tools.sh   # since removed
+ssh landin@HOST sh -s < setup-user-tools.sh   # since removed
 ```
 
 It downloads Debian's Git package into `~/work/.ci-tools` on the persistent

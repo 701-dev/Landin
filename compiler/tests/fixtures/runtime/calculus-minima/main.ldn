@@ -1,0 +1,119 @@
+--  core/calculus's minimizers on five test problems with known minima,
+--  at f64 and f32: golden section search and Brent's method, each to
+--  full precision and to a tolerance of 2^-10.  Every minimum found is
+--  within four times the square root of the width's ε, relative to the
+--  place where it is above 1, and twice the tolerance, of the minimum
+--  computed to 40 digits with mpmath, and its value within four ε of
+--  the least value, relative where that is above 1, and eight times the
+--  tolerance squared more; and the evaluations each spent are the ones
+--  recorded in compiler/tests/calculus/README.md, the same on every
+--  target.  The program exits 42 when every check holds and otherwise
+--  with the number of the first that did not, from 1.
+import core/calculus
+import core/math
+
+--  Each problem's function, generic over the width.
+problem: (item: type is math.floating, which: usize, x: item) -> (value: item) =
+    value = if which == 0 then (x - item(2)) * (x - item(2)) + item(1)
+            elsif which == 1 then math.cos(x)
+            elsif which == 2 then math.exp(x) - item(2) * x
+            elsif which == 3 then x * x * x * x - x
+            else x + item(1) / x end if
+end problem
+
+wide: (by: usize, x: f64) -> (value: f64) =
+    value = problem(item: f64, which: by, x: x)
+end wide
+
+narrow: (by: usize, x: f32) -> (value: f32) =
+    value = problem(item: f32, which: by, x: x)
+end narrow
+
+problems: usize = 5
+
+--  Each problem's interval, the minimum's place and its value, to 40
+--  digits rounded to f64: 2 and 1; π and -1; ln 2 and 2 - 2 ln 2; 4^(-1/3)
+--  and its value; 1 and 2.
+lowers: [5]f64 = [0.0, 2.0, 0.0, 0.0, 0.5]
+uppers: [5]f64 = [5.0, 4.0, 2.0, 1.0, 3.0]
+places: [5]f64 = [2.0, 0x1.921fb54442d18p+1, 0x1.62e42fefa39efp-1, 0x1.428a2f98d728bp-1, 1.0]
+values: [5]f64 = [1.0, -1.0, 0x1.3a37a020b8c22p-1, -0x1.e3cf476542bd0p-2, 2.0]
+
+--  Whether the point found is within the stated tolerance of the minimum.
+close: (item: type is math.floating, found: calculus.point(item), place: item,
+        least: item, tolerance: item) -> (yes: bool) =
+    epsilon := math.epsilon(item: item)
+    scale := math.max(math.abs(place), item(1))
+    yes = math.abs(found.at - place) <= item(4) * math.sqrt(epsilon) * scale + item(2) * tolerance
+          and math.abs(found.value - least)
+              <= item(4) * epsilon * math.max(math.abs(least), item(1))
+                 + (if tolerance > item(0) then tolerance * tolerance * item(8) else item(0) end if)
+end close
+
+--  Run both methods on every problem at both tolerances, writing each
+--  count of evaluations to `counts`; return the first check that
+--  failed, from 1, or 0.
+exercise: (item: type is math.floating, f: (by: usize, x: item) -> (value: item),
+           counts: []mut usize) -> (failed: u8) =
+    failed = 0
+    mut at: usize = 0
+    for round in usize(0)..<2 do
+        tolerance := if round == 0 then item(0) else math.scale(x: item(1), power: -10) end if
+        for which in usize(0)..<problems do
+            lower := math.from_f64(item: item, x: lowers[which])
+            upper := math.from_f64(item: item, x: uppers[which])
+            place := math.from_f64(item: item, x: places[which])
+            least := math.from_f64(item: item, x: values[which])
+            a := calculus.golden_section(f: f, by: which, lower: lower, upper: upper,
+                                         tolerance: tolerance)
+            b := calculus.minimum(f: f, by: which, lower: lower, upper: upper,
+                                  tolerance: tolerance)
+            if not close(a, place, least, tolerance) then
+                failed = 1
+                return
+            end if
+            if not close(b, place, least, tolerance) then
+                failed = 2
+                return
+            end if
+            counts[at] = a.evaluations
+            counts[at + 1] = b.evaluations
+            at += 2
+        end for
+    end for
+end exercise
+
+--  The evaluations each method spent, in `exercise`'s order.
+spent_wide: [20]usize = [75, 6, 72, 9, 75, 11, 74, 11, 75, 14, 19, 6, 17, 6, 17, 8, 15, 8,
+                         17, 11]
+spent_narrow: [20]usize = [33, 6, 30, 6, 33, 8, 32, 8, 33, 16, 19, 6, 17, 6, 17, 8, 15, 8,
+                           17, 11]
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    mut counts: [20]usize = zeroed
+    failed = exercise(f: wide, counts: counts)
+    return when failed <> 0
+    for i in usize(0)..<20 do
+        if counts[i] <> spent_wide[i] then
+            failed = 3
+            return
+        end if
+    end for
+    failed = exercise(f: narrow, counts: counts)
+    if failed <> 0 then
+        failed = failed + 10
+        return
+    end if
+    for i in usize(0)..<20 do
+        if counts[i] <> spent_narrow[i] then
+            failed = 13
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

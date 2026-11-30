@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Small shared core/sparse consumer gives exact f32 results for a matrix built from triplets with a duplicate summed, its product with a vector and through its transpose, and a triangular solve
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0170, 0290

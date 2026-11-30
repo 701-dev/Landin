@@ -63,8 +63,8 @@ package body Landin.IR.Hoisting is
       --  How many registers a loop's slots and moved values may take
       --  before a move would push a slot out of its register: the slot
       --  registers each backend allocates over an interval, less a few
-      --  its values use.  RV64 keeps floats in frame homes, where a slot
-      --  costs one load and a pooled constant two instructions.
+      --  its values use.  RV64 offers floats eighteen float registers
+      --  (D3696).
       Integer_Budget : constant Natural :=
         (case Landin.Targets.Architecture_Of (Facts) is
             when Landin.Targets.X86_64 => 4,
@@ -75,7 +75,7 @@ package body Landin.IR.Hoisting is
         (case Landin.Targets.Architecture_Of (Facts) is
             when Landin.Targets.X86_64 => 13,
             when Landin.Targets.Arm64 => 16,
-            when Landin.Targets.RV64 => 8,
+            when Landin.Targets.RV64 => 16,
             when others => 0);
 
       --  SysV x86-64 preserves no XMM register across a call, so a
