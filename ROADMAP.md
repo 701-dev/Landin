@@ -5993,8 +5993,8 @@ quadrature by Gauss–Legendre and adaptive Gauss–Kronrod rules, over
 infinite intervals by substitution; interpolation by barycentric
 polynomials, cubic and monotone splines and tables; polynomials, their
 arithmetic and all their roots as R22.11's complex numbers; Chebyshev
-approximation. [Q-587](roadmap/questions/Q-587.md) asks which modules
-hold them.
+approximation. [Q-587](roadmap/questions/Q-587.md) asked which modules
+hold them; the maintainer chose three, by subject.
 
 Leaves out: cubature in several dimensions, rational and minimax
 approximation, and symbolic differentiation.
@@ -6003,7 +6003,7 @@ Exit evidence: each method on test problems with known answers within
 its stated tolerance on every target, its function evaluations recorded.
 
 Done: three modules hold the methods, by what each works on (D3676,
-Q-587's default): `core/calculus` a function the program computes,
+Q-587's answer): `core/calculus` a function the program computes,
 given as a function value with a context, every result counting its
 evaluations (D3677); `core/polynomial` coefficients; `core/interpolation`
 tabulated data. Nothing is ported, each routine written from the method
@@ -6134,7 +6134,7 @@ target; steps and evaluations recorded.
 
 Done: `core/ode` holds every method, its system a function value over
 slices given a context and its state advanced in place in the caller's
-scratch (D3776, Q-612's default). An adaptive integration is a stepper
+scratch (D3776, Q-612's answer). An adaptive integration is a stepper
 the caller advances, or `ode.solve` and `ode.solve_until`, every result
 saying why it stopped and what it spent (D3777). Bogacki and Shampine's
 3(2) and Dormand and Prince's 5(4) pairs, with dense output, take
