@@ -50,4 +50,34 @@ the larger lengths past the fixtures' measured once on the host:
 
 ## Firmware
 
-FIRMWARE
+The floating-point fixtures carry their reference transforms and tables,
+so each is past Cortex-M0's 32 KiB of flash or 12 KiB of RAM with the soft
+float; `compiler/tests/cortex-m/corpus.json` records each as a profile
+limit with its sizes, and the Cortex-M7 corpus lane and both Xtensa
+chips execute them. Their image at `size/auto` on Cortex-M0:
+
+| fixture | flash | RAM |
+|---|---:|---:|
+| `fourier-complex-f64` | 37,896 | 30,752 |
+| `fourier-complex-f32` | 41,272 | 19,488 |
+| `fourier-real-f64` | 49,880 | 47,584 |
+| `fourier-real-f32` | 52,784 | 30,464 |
+| `fourier-cosine-f64` | 39,464 | 25,120 |
+| `fourier-cosine-f32` | 42,704 | 17,696 |
+| `fourier-convolution` | 63,928 | 54,304 |
+
+The complex fixtures stop at 128 points so that Xtensa's soft double
+sums their references within the lane's 20 seconds; the real ones reach
+256. The fixed-point fixtures and `library-shared-fourier` execute on
+Cortex-M0 at every profile, the fixed-point ones there in about 21 KB;
+on RV32 at `none/off` they pass 32 KiB with their f64 reference's soft
+double, a limit of the `sifive-e` lane. `library-shared-fourier` makes
+no plan of floats, whose tables are made in f64 and would bring the soft
+double with them.
+
+The timing workloads `runtime/firmware-fourier-q15` and `-q31` prepare a
+256-point plan and take the forward and inverse transforms, about 7 KB
+and 8 KB of flash on Cortex-M0, and the gate's board steps time them on
+every board (D3824). An f32 workload left the set: 27 KB on Cortex-M0 at
+`size/auto`, it passes 32 KiB there at `none/off` and on RV32 at three
+of the four levels, 51,628 bytes at `none/off`.

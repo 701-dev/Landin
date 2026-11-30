@@ -1,61 +1,42 @@
-import core/complex
 import core/fourier
 import core/fractional
 
---  core/fourier at f32 and in Q15 with no function of core/math's: an
---  8-point complex transform of a tone at frequency 3 is 8 there and
---  nothing elsewhere, and its inverse gives the tone back; [1, 2, 3]
---  convolved with [1, 1] directly is [1, 3, 5, 3]; and a 16-point Q15
---  transform of a constant one half is one half at index 0 and zero
---  elsewhere.
-mut data: [8]complex.number(f32) = zeroed
-mut storage: [16]complex.number(f32) = zeroed
-mut work: [16]complex.number(f32) = zeroed
-mut fixed_data: [16]fourier.fraction_number(fractional.q15) = zeroed
-mut fixed_storage: [8]fourier.fraction_number(fractional.q15) = zeroed
+--  core/fourier in Q15 and at f32 with no function of core/math's and no
+--  plan of floats, whose tables a firmware image takes the soft double
+--  for: a 16-point Q15 transform of a tone at frequency 3 is one half
+--  there and zero elsewhere, within four units; and [1, 2, 3] convolved
+--  with [1, 1] directly is [1, 3, 5, 3].
+mut data: [16]fourier.fraction_number(fractional.q15) = zeroed
+mut storage: [8]fourier.fraction_number(fractional.q15) = zeroed
 
-near: (x: f32, y: f32) -> (yes: bool) =
-    d := x - y
-    yes = d < f32(0.00001) and d > f32(-0.00001)
+near: (x: fractional.q15, want: i32) -> (yes: bool) =
+    d := i32(i16(x)) - want
+    yes = d <= 4 and d >= -4
 end near
 
 exercise: () -> (ok: bool) =
     ok = false
-    --  e^(2πi·3j/8): the eighth roots of unity are ±1, ±i and (±1 ± i)/√2.
-    root: f32 = 0.70710678
-    roots: [8]complex.number(f32) = [(real: 1.0, imaginary: 0.0), (real: root, imaginary: root),
-                                     (real: 0.0, imaginary: 1.0), (real: -root, imaginary: root),
-                                     (real: -1.0, imaginary: 0.0), (real: -root, imaginary: -root),
-                                     (real: 0.0, imaginary: -1.0), (real: root, imaginary: -root)]
-    for j in usize(0)..<8 do
-        data[j] = roots[3 * j % 8]
+    p := fourier.prepare_fraction(item: fractional.q15, length: 16, storage: storage)
+    --  One half of e^(2πi·3j/16), the turns of the plan's own table.
+    for j in usize(0)..<16 do
+        turn := storage[(3 * j) % 8]
+        data[j] = (real: fractional.shift(turn.real, -1),
+                   imaginary: fractional.negate(fractional.shift(turn.imaginary, -1)))
+        if (3 * j) % 16 >= 8 then
+            data[j] = (real: fractional.negate(data[j].real),
+                       imaginary: fractional.negate(data[j].imaginary))
+        end if
     end for
-    p := fourier.prepare(item: f32, length: 8, storage: storage, work: work)
-    fourier.forward(p, data, work)
-    for k in usize(0)..<8 do
-        want: f32 = if k == 3 then 8.0 else 0.0 end if
-        return when not near(data[k].real, want) or not near(data[k].imaginary, f32(0.0))
-    end for
-    fourier.inverse(p, data, work)
-    for j in usize(0)..<8 do
-        return when not near(data[j].real, roots[3 * j % 8].real)
-          or not near(data[j].imaginary, roots[3 * j % 8].imaginary)
+    fourier.forward_fraction(p, data)
+    for k in usize(0)..<16 do
+        want: i32 = if k == 3 then 0x4000 else 0 end if
+        return when not near(data[k].real, want) or not near(data[k].imaginary, 0)
     end for
     x: [3]f32 = [1.0, 2.0, 3.0]
     y: [2]f32 = [1.0, 1.0]
     mut into: [4]f32 = zeroed
     fourier.convolve_direct(x, y, into)
     return when into[0] <> f32(1.0) or into[1] <> f32(3.0) or into[2] <> f32(5.0) or into[3] <> f32(3.0)
-    half := fractional.q15(i16(0x4000))
-    for j in usize(0)..<16 do
-        fixed_data[j] = (real: half, imaginary: fractional.q15(i16(0)))
-    end for
-    q := fourier.prepare_fraction(item: fractional.q15, length: 16, storage: fixed_storage)
-    fourier.forward_fraction(q, fixed_data)
-    return when i16(fixed_data[0].real) <> 0x4000 or i16(fixed_data[0].imaginary) <> 0
-    for k in usize(1)..<16 do
-        return when i16(fixed_data[k].real) <> 0 or i16(fixed_data[k].imaginary) <> 0
-    end for
     ok = true
 end exercise
 

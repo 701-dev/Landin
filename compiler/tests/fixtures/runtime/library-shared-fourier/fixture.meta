@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/fourier consumer transforms a tone at f32 forward and back, convolves two short sequences directly and transforms a Q15 constant, with no function of core/math's
+summary: Small shared core/fourier consumer transforms a Q15 tone and convolves two short f32 sequences directly, with no function of core/math's and no plan of floats
 program: main.ldn
 root: ../../../../..
 status: 42

@@ -3528,16 +3528,18 @@ and by transform; and the transform in Q15 and Q31 for firmware, through
 | `fourier.prepare_fraction`, `fourier.forward_fraction`, `fourier.inverse_fraction` | A `fourier.fraction_plan` of a power-of-two length up to 65536 and the transform of `fourier.fraction_number`s in Q15 or Q31, in place, divided by n. |
 
 ```landin
-    for j in usize(0)..<8 do
-        data[j] = roots[3 * j % 8]
+    p := fourier.prepare_fraction(item: fractional.q15, length: 16, storage: storage)
+    --  One half of e^(2πi·3j/16), the turns of the plan's own table.
+    for j in usize(0)..<16 do
+        turn := storage[(3 * j) % 8]
+        data[j] = (real: fractional.shift(turn.real, -1),
+                   imaginary: fractional.negate(fractional.shift(turn.imaginary, -1)))
+        if (3 * j) % 16 >= 8 then
+            data[j] = (real: fractional.negate(data[j].real),
+                       imaginary: fractional.negate(data[j].imaginary))
+        end if
     end for
-    p := fourier.prepare(item: f32, length: 8, storage: storage, work: work)
-    fourier.forward(p, data, work)
-    for k in usize(0)..<8 do
-        want: f32 = if k == 3 then 8.0 else 0.0 end if
-        return when not near(data[k].real, want) or not near(data[k].imaginary, f32(0.0))
-    end for
-    fourier.inverse(p, data, work)
+    fourier.forward_fraction(p, data)
 ```
 
 A plan is made once for its length, in storage the caller gives, and
@@ -3571,7 +3573,8 @@ Nothing is ported: each routine is written from the published method its
 comment names. Not covered: transforms in more than two dimensions,
 wavelets, the other cosine and sine transforms, number-theoretic
 transforms and complex convolution. On Cortex-M0 the fixed-point
-transform and a small f32 plan fit 32 KiB with a program; the timing
+transform fits 32 KiB with a program, where a plan of floats does not
+beside the soft double its tables are made in; the timing
 workloads `firmware-fourier-q15` and `-q31` time a 256-point forward and
 inverse transform on every board.
 
