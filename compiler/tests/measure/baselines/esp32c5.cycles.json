@@ -880,12 +880,12 @@
    "checksum": "0xdf105b93"
   },
   "rv32imac/speed-all/fractional-f32": {
-   "cycles": 921160,
+   "cycles": 905147,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "1ffd5c0584c900a60b973c352e2b1ede74f68cbba6791b1a48ff9beda1034ecf",
+   "image": "ef37fc983418f7cb41e86d3d23d079ad14deda342b7a0af98a1df634dc619fc2",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
@@ -1016,12 +1016,12 @@
    "checksum": "0xdf105b93"
   },
   "rv32imac/speed-auto/fractional-f32": {
-   "cycles": 921160,
+   "cycles": 905147,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "1ffd5c0584c900a60b973c352e2b1ede74f68cbba6791b1a48ff9beda1034ecf",
+   "image": "ef37fc983418f7cb41e86d3d23d079ad14deda342b7a0af98a1df634dc619fc2",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
@@ -1152,12 +1152,12 @@
    "checksum": "0xdf105b93"
   },
   "rv32imac/speed-off/fractional-f32": {
-   "cycles": 923720,
+   "cycles": 907707,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "ea590392e620f782fadf0f2aa0262fc28d8847d5ba10f16d4b1162d96b9ed2c3",
+   "image": "d36618edb8862ddc20322e271b0c43da6f31eabbf3f5c610ba84c59ed48660a5",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },

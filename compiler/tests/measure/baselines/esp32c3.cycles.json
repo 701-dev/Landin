@@ -838,12 +838,12 @@
    "checksum": "0xdf105b93"
   },
   "rv32imc/speed-all/fractional-f32": {
-   "cycles": 941565,
+   "cycles": 933984,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "2643b967ff750804b02676d70abafc8e0a0c8cf4fcdc797e9f3e492b81cfcca0",
+   "image": "fdd703b267e87cdc6934357858e869a308a90b22a05da52300b60e378de9d244",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
@@ -968,12 +968,12 @@
    "checksum": "0xdf105b93"
   },
   "rv32imc/speed-auto/fractional-f32": {
-   "cycles": 941565,
+   "cycles": 933984,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "2643b967ff750804b02676d70abafc8e0a0c8cf4fcdc797e9f3e492b81cfcca0",
+   "image": "fdd703b267e87cdc6934357858e869a308a90b22a05da52300b60e378de9d244",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
@@ -1098,12 +1098,12 @@
    "checksum": "0xdf105b93"
   },
   "rv32imc/speed-off/fractional-f32": {
-   "cycles": 943485,
+   "cycles": 935904,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "1a15608d511b3f08297e41687edafb71200e75f0714cacb38454ac023e821185",
+   "image": "9735495104090fdf62ae94c09ea06ce5dc6e96417a9b9ecffde925965c13a7c9",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },

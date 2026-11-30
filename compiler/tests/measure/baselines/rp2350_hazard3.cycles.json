@@ -880,12 +880,12 @@
    "checksum": "0xdf105b93"
   },
   "rv32imac/speed-all/fractional-f32": {
-   "cycles": 891979,
+   "cycles": 884398,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "a3eb28255daddc46eb0627c352870a96fec8dec88131dfa8ac1274194f51c526",
+   "image": "2036a15288301e7a943610ca133c5dff9c225287c3ab92d7155a5828d49ab2f5",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
@@ -1016,12 +1016,12 @@
    "checksum": "0xdf105b93"
   },
   "rv32imac/speed-auto/fractional-f32": {
-   "cycles": 891979,
+   "cycles": 884398,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "a3eb28255daddc46eb0627c352870a96fec8dec88131dfa8ac1274194f51c526",
+   "image": "2036a15288301e7a943610ca133c5dff9c225287c3ab92d7155a5828d49ab2f5",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
@@ -1152,12 +1152,12 @@
    "checksum": "0xdf105b93"
   },
   "rv32imac/speed-off/fractional-f32": {
-   "cycles": 894219,
+   "cycles": 886638,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "43379a35c2caeae741e033f4614685bfb86890351b0b19a35b269072f86a266e",
+   "image": "4055486eb4b53891fd036c0ed7a03063207218b31141b75c244912186fa81d03",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },

@@ -851,7 +851,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 12574,
+    ".text": 12522,
     ".rodata": 296,
     ".data": 204,
     ".bss": 604
@@ -982,7 +982,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 12574,
+    ".text": 12522,
     ".rodata": 296,
     ".data": 204,
     ".bss": 604
@@ -1113,7 +1113,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 12618,
+    ".text": 12566,
     ".rodata": 296,
     ".data": 204,
     ".bss": 604
@@ -2033,7 +2033,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 14216,
+    ".text": 14164,
     ".rodata": 296,
     ".data": 204,
     ".bss": 604
@@ -2164,7 +2164,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 14216,
+    ".text": 14164,
     ".rodata": 296,
     ".data": 204,
     ".bss": 604
@@ -2295,7 +2295,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 14260,
+    ".text": 14208,
     ".rodata": 296,
     ".data": 204,
     ".bss": 604
