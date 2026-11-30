@@ -4297,7 +4297,13 @@
     "runtime/library-shared-args": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off core/args's parser takes the image to 35,708 bytes of flash, over the 32 KiB profile by 2,940: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit, about 21.9 KB, and execute the whole fixture, its results checked; the freestanding lane runs it on the M7's map (D3097); this image limit is not runtime evidence."
+      "reason": "At none/off core/args's parser takes the image to 33,392 bytes of flash, over the 32 KiB profile by 624: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit, about 19.9 KB, and execute the whole fixture, its results checked; the freestanding lane runs it on the M7's map (D3097); this image limit is not runtime evidence.",
+      "lanes": {
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: On the AN505's map the none/off image fits its flash, 32,044 bytes, since D3555's trap compares only the caller calls a program checks, and runs, but core/args's parser at none goes past the 4 KiB stack reservation, 4,268 bytes of the main stack in use, which the harness's watchpoint stops; the M7's map runs it with 4,348 bytes observed, and size/off, size/auto and speed/auto observe at most 2,500 here. The reference's own limit is the row's profile_limit."
+        }
+      }
     },
     "runtime/library-shared-atomic": {
       "mode": "execute"
