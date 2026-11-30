@@ -1,0 +1,257 @@
+--  core/statistics's covariance and Pearson correlation at f64 and f32,
+--  streaming (`add_pair`), in two passes (`pairs_of`) and combined from
+--  two halves (`combine_pairs`), on five sets of pairs whose answers are
+--  known exactly: ten written by hand; 200 far from zero, x = 10^9 +
+--  k/16 and y = -5 10^8 + (k + j)/8 at f64 (10^4 + k/64 and -5000 + (k
+--  + j)/32 at f32), k and j from a linear congruential generator; 64 on
+--  the line y = 3x + 1 and 64 on y = 7 - 2x; and 100 independent draws.
+--  Every value is exact at its width, so the means, sums and r are
+--  exact, computed by compiler/tests/statistics/answers_descriptive.py
+--  as fractions with mpmath 1.4.1 for the square roots; NumPy 2.4.4's
+--  `cov` and SciPy 1.17.1's `pearsonr` agree with them, `pearsonr`
+--  giving 1 - 2^-52 and -1 + 2^-53 for the two lines.
+--
+--  The bounds are statistics-moments' with κ the larger of the two
+--  variables' 1 + |mean|/σ: b = 4 n ε κ streaming and combined and 4
+--  (n ε + (n ε κ)²) in two passes; each mean within b σ, the sums of
+--  squares and the co-moment within 2 b n σx σy (σx² and σy² for the
+--  squares), the covariances within 2b of σx σy, and r within 4b; and
+--  r of the two lines ±1 within ε, two ulp, whichever method.  The
+--  errors measured are below 1.1% of these bounds; the lines' r are one
+--  or two ulp inside ±1.  Then the edges:
+--  no pairs, one, a constant variable, a NaN and an infinity.  The
+--  program exits 42 when every check holds and otherwise with 42 plus
+--  the number of the first that did not, from 1; the f32 checks add
+--  102.
+import core/math
+import core/statistics
+
+--  Per width and set: the means of x and y, Σ(x - mean_x)², Σ(y -
+--  mean_y)², the sample covariance and r.
+pairs_f64: [30]f64 = [0x1.6000000000000p+2, 0x1.619999999999ap+3, 0x1.4a00000000000p+6,
+                      0x1.4d5999999999ap+8, 0x1.26aaaaaaaaaabp+4, 0x1.ffbc83826cddcp-1,
+                      0x1.dcd6506275c29p+29, -0x1.dcd64da933333p+28, 0x1.857065c28f5c3p+13,
+                      0x1.ce7c600000000p+15, 0x1.f041f21b45b98p+6, 0x1.d164ffd2d3bb8p-1,
+                      0x1.f800000000000p+3, 0x1.8200000000000p+5, 0x1.5540000000000p+12,
+                      0x1.7fe8000000000p+15, 0x1.0400000000000p+8, 0x1.0000000000000p+0,
+                      0x1.f800000000000p+3, -0x1.8800000000000p+4, 0x1.5540000000000p+12,
+                      0x1.5540000000000p+14, -0x1.5aaaaaaaaaaabp+7, -0x1.0000000000000p+0,
+                      0x1.fe7d70a3d70a4p+5, 0x1.d666666666666p+5, 0x1.07fde1fae147bp+17,
+                      0x1.fd44880000000p+16, -0x1.6abf523af523bp+7, -0x1.1505f33538245p-3]
+pairs_f32: [30]f64 = [0x1.6000000000000p+2, 0x1.619999999999ap+3, 0x1.4a00000000000p+6,
+                      0x1.4d5999999999ap+8, 0x1.26aaaaaaaaaabp+4, 0x1.ffbc83826cddcp-1,
+                      0x1.38989d70a3d71p+13, -0x1.37ea4cccccccdp+12, 0x1.857065c28f5c3p+9,
+                      0x1.ce7c600000000p+11, 0x1.f041f21b45b98p+2, 0x1.d164ffd2d3bb8p-1,
+                      0x1.f800000000000p+3, 0x1.8200000000000p+5, 0x1.5540000000000p+12,
+                      0x1.7fe8000000000p+15, 0x1.0400000000000p+8, 0x1.0000000000000p+0,
+                      0x1.f800000000000p+3, -0x1.8800000000000p+4, 0x1.5540000000000p+12,
+                      0x1.5540000000000p+14, -0x1.5aaaaaaaaaaabp+7, -0x1.0000000000000p+0,
+                      0x1.fe7d70a3d70a4p+5, 0x1.d666666666666p+5, 0x1.07fde1fae147bp+17,
+                      0x1.fd44880000000p+16, -0x1.6abf523af523bp+7, -0x1.1505f33538245p-3]
+
+--  The ten pairs written by hand.
+hand_y: [10]f64 = [2.125, 3.875, 6.25, 7.75, 10.125, 12.25, 13.75, 16.125, 18.0, 20.25]
+
+mut xs_f64: [200]f64 = zeroed
+mut ys_f64: [200]f64 = zeroed
+mut xs_f32: [200]f32 = zeroed
+mut ys_f32: [200]f32 = zeroed
+
+--  The generator: x <- (1103515245 x + 12345) mod 2^31, its bits 16 to
+--  30.
+next: (inout state: u64) -> (value: u64) =
+    state = (state * 1103515245 + 12345) & 0x7fffffff
+    value = state >> 16
+end next
+
+--  Fill the first `count` of `xs` and `ys` with set `which`, as the
+--  reference program makes it; at f64 when `wide`.
+fill: (item: type is math.floating, which: usize, xs: []mut item, ys: []mut item, wide: bool)
+      -> (count: usize) =
+    if which == 0 then
+        count = 10
+        for i in usize(0)..<count do
+            xs[i] = math.from_f64(item: item, x: f64(i + 1))
+            ys[i] = math.from_f64(item: item, x: hand_y[i])
+        end for
+    elsif which == 1 then
+        count = 200
+        offset_x: f64 = if wide then 1.0e9 else 1.0e4 end if
+        offset_y: f64 = if wide then -5.0e8 else -5.0e3 end if
+        scale_x: f64 = if wide then 16.0 else 64.0 end if
+        scale_y: f64 = if wide then 8.0 else 32.0 end if
+        mut state: u64 = 7
+        for i in usize(0)..<count do
+            k := next(state) % 400
+            j := next(state) % 200
+            xs[i] = math.from_f64(item: item, x: offset_x + f64(k) / scale_x)
+            ys[i] = math.from_f64(item: item, x: offset_y + f64(k + j) / scale_y)
+        end for
+    elsif which == 2 or which == 3 then
+        count = 64
+        for i in usize(0)..<count do
+            x := f64(i) / 2.0
+            xs[i] = math.from_f64(item: item, x: x)
+            ys[i] = math.from_f64(item: item,
+                                  x: if which == 2 then 3.0 * x + 1.0 else 7.0 - 2.0 * x end if)
+        end for
+    else
+        count = 100
+        mut a: u64 = 11
+        mut b: u64 = 13
+        for i in usize(0)..<count do
+            xs[i] = math.from_f64(item: item, x: f64(next(a) % 1000) / 8.0)
+            ys[i] = math.from_f64(item: item, x: f64(next(b) % 1000) / 8.0)
+        end for
+    end if
+end fill
+
+--  Whether |found - wanted| <= allowed, comparing at f64.
+near: (item: type is math.floating, found: item, wanted: f64, allowed: f64) -> (yes: bool) =
+    yes = math.abs(item.to_f64(found) - wanted) <= allowed
+end near
+
+--  Check `p` against the answers from `at`; the first failure, from 1,
+--  or 0.
+compare: (item: type is math.floating, p: statistics.pairs(item), answers: []f64, at: usize,
+          two_pass: bool) -> (failed: u8) =
+    failed = 0
+    n := f64(p.count)
+    sx := math.sqrt(answers[at + 2] / n)
+    sy := math.sqrt(answers[at + 3] / n)
+    epsilon := item.to_f64(math.epsilon(item: item))
+    kappa := f64(1) + math.max(math.abs(answers[at]) / sx, math.abs(answers[at + 1]) / sy)
+    spread := n * epsilon * kappa
+    b := if two_pass then f64(4) * (n * epsilon + spread * spread) else f64(4) * spread end if
+    x_centre := if two_pass then b * sx + epsilon * math.abs(answers[at]) else b * sx end if
+    y_centre := if two_pass then b * sy + epsilon * math.abs(answers[at + 1]) else b * sy end if
+    r := answers[at + 5]
+    lined := math.abs(r) == f64(1)
+    checks: [6]bool = [near(p.mean_x, answers[at], x_centre)
+                       and near(p.mean_y, answers[at + 1], y_centre),
+                       near(p.m2_x, answers[at + 2], f64(2) * b * n * sx * sx)
+                       and near(p.m2_y, answers[at + 3], f64(2) * b * n * sy * sy),
+                       near(p.c_xy, answers[at + 4] * (n - f64(1)), f64(2) * b * n * sx * sy),
+                       near(statistics.covariance(p), answers[at + 4],
+                            f64(2) * b * sx * sy * n / (n - f64(1)))
+                       and near(statistics.population_covariance(p),
+                                answers[at + 4] * (n - f64(1)) / n,
+                                f64(2) * b * sx * sy + epsilon * math.abs(answers[at + 4])),
+                       near(statistics.correlation(p), r, f64(4) * b),
+                       not lined or near(statistics.correlation(p), r, epsilon)]
+    for holds, i in checks do
+        if not holds then
+            failed = u8(i) + 1
+            return
+        end if
+    end for
+end compare
+
+--  The three methods on one set; the first failure, from 1, or 0.
+exercise: (item: type is math.floating, xs: []item, ys: []item, answers: []f64, at: usize)
+          -> (failed: u8) =
+    mut streamed: statistics.pairs(item) = zeroed
+    for x, i in xs do
+        statistics.add_pair(streamed, x, ys[i])
+    end for
+    failed = compare(streamed, answers, at, false)
+    return when failed <> 0
+    failed = compare(statistics.pairs_of(xs, ys), answers, at, true)
+    if failed <> 0 then
+        failed = failed + 6
+        return
+    end if
+    split := lenof xs / 3
+    mut first: statistics.pairs(item) = zeroed
+    for x, i in xs[0..<split] do
+        statistics.add_pair(first, x, ys[i])
+    end for
+    statistics.combine_pairs(first, statistics.pairs_of(xs[split..<lenof xs],
+                                                        ys[split..<lenof ys]))
+    failed = compare(first, answers, at, false)
+    if failed <> 0 then
+        failed = failed + 12
+    end if
+end exercise
+
+--  The edges; the first failure, from 91, or 0.
+edges: (item: type is math.floating) -> (failed: u8) =
+    failed = 0
+    one := item(1)
+    two := item(2)
+    infinity := math.infinity(item: item)
+    empty: statistics.pairs(item) = zeroed
+    none_given := statistics.pairs_of(item: item, xs: [], ys: [])
+    mut single: statistics.pairs(item) = zeroed
+    statistics.add_pair(single, one, two)
+    flat_x: [3]item = [two, two, two]
+    rising: [3]item = [one, two, item(3)]
+    flat := statistics.pairs_of(flat_x, rising)
+    mut streamed_flat: statistics.pairs(item) = zeroed
+    for x, i in flat_x do
+        statistics.add_pair(streamed_flat, x, rising[i])
+    end for
+    holed: [3]item = [one, item.nan(), two]
+    gapped := statistics.pairs_of(rising, holed)
+    far: [3]item = [one, infinity, two]
+    mut streamed_far: statistics.pairs(item) = zeroed
+    for x, i in rising do
+        statistics.add_pair(streamed_far, x, far[i])
+    end for
+    two_pass_far := statistics.pairs_of(rising, far)
+    mut joined := single
+    statistics.combine_pairs(joined, empty)
+    mut joined_empty := empty
+    statistics.combine_pairs(joined_empty, single)
+    checks: [12]bool = [math.is_nan(statistics.covariance(empty))
+                        and math.is_nan(statistics.population_covariance(empty))
+                        and math.is_nan(statistics.correlation(empty)),
+                        none_given.count == 0 and math.is_nan(statistics.covariance(none_given)),
+                        math.is_nan(statistics.covariance(single))
+                        and math.is_nan(statistics.correlation(single)),
+                        statistics.population_covariance(single) == item(0),
+                        math.is_nan(statistics.correlation(flat))
+                        and statistics.covariance(flat) == item(0),
+                        math.is_nan(statistics.correlation(streamed_flat))
+                        and statistics.covariance(streamed_flat) == item(0),
+                        math.is_nan(statistics.covariance(gapped))
+                        and math.is_nan(statistics.correlation(gapped)),
+                        streamed_far.mean_y == infinity
+                        and math.is_nan(statistics.correlation(streamed_far)),
+                        two_pass_far.mean_y == infinity
+                        and math.is_nan(statistics.covariance(two_pass_far)),
+                        streamed_far.mean_x == two and two_pass_far.mean_x == two,
+                        joined.count == 1 and joined.mean_x == one and joined.mean_y == two,
+                        joined_empty.count == 1 and joined_empty.mean_y == two]
+    for holds, i in checks do
+        if not holds then
+            failed = u8(i) + 91
+            return
+        end if
+    end for
+end edges
+
+--  Every check at one width; the first failure, from 1, or 0.
+run: (item: type is math.floating, xs: []mut item, ys: []mut item, answers: []f64, wide: bool)
+     -> (failed: u8) =
+    for which in usize(0)..<5 do
+        count := fill(which, xs, ys, wide)
+        failed = exercise(xs[0..<count], ys[0..<count], answers, which * 6)
+        if failed <> 0 then
+            failed = failed + u8(which) * 18
+            return
+        end if
+    end for
+    failed = edges(item: item)
+end run
+
+public main: () -> (code: i32) =
+    mut failed := run(xs_f64, ys_f64, pairs_f64, true)
+    if failed == 0 then
+        failed = run(xs_f32, ys_f32, pairs_f32, false)
+        if failed <> 0 then
+            failed = failed + 102
+        end if
+    end if
+    code = 42 + i32(failed)
+end main
