@@ -82,7 +82,8 @@ end multivariate_normal_log_density
 --- The density at `x` of the normal distribution of mean `mean` whose
 --- covariance's Cholesky factor is in the lower triangle of `factor`:
 --- the exponential of `multivariate_normal_log_density` taken at f64,
---- 0 where it underflows.  It stops the program where that does.
+--- 0 where it underflows.  A call of the wrong shape stops the program,
+--- as `multivariate_normal_log_density` says.
 public multivariate_normal_density: (item: type is math.floating, x: dense.vector(item),
                                      mean: dense.vector(item), factor: dense.matrix(item),
                                      scratch: []mut item, caller where: site)

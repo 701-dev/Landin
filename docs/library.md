@@ -3354,6 +3354,202 @@ hold each routine to its stated bound on every target.
 
 [Executable example](../compiler/tests/fixtures/runtime/interpolation-splines/main.ldn)
 
+## core/distribution
+
+What a family of probability distributions determines once its parameters
+are given: its density or mass, the probability of each tail, the
+quantiles of both tails, and draws from `core/random`'s generator. A
+family's routines share its name as a prefix and take its parameters in
+one order, after the point or the probability:
+`normal_below(x, mean, deviation)`. What is computed from data is
+`core/statistics`'.
+
+| Call | What it does |
+|---|---|
+| any family's `_density`, `_log_density` | The density at `x` and its logarithm, which stays finite where the density underflows: what a likelihood sums. Outside the support they are 0 and -infinity. |
+| any family's `_below`, `_above` | P(X <= x) and P(X > x), each computed directly, so that a small upper tail, a p-value, keeps its digits. |
+| any family's `_quantile`, `_quantile_above` | The `x` with P(X <= x) = p, and the `x` with P(X > x) = q, accurate for a small `q`. They reach the ends of the support at 0 and 1. |
+| any family's `_draw` | One value from the generator, passed `inout`. The same seed gives the same values on every target. |
+| `distribution.uniform` with `_density`, `_log_density`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | Uniform on [`low`, `high`]. |
+| `distribution.normal` with `_density`, `_log_density`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | The normal of a `mean` and a `deviation`. Drawn by `random.normal`. |
+| `distribution.log_normal` with `_density`, `_log_density`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | The distribution of a value whose logarithm is normal with that `mean` and `deviation`; x > 0. |
+| `distribution.exponential` with `_density`, `_log_density`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | The exponential of a `rate`; x >= 0. |
+| `distribution.gamma` with `_density`, `_log_density`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | The gamma of a `shape` and a `scale`; x >= 0. Drawn by Marsaglia and Tsang's method. |
+| `distribution.chi_squared` with `_density`, `_log_density`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | Chi-squared of `degrees` of freedom, which need not be whole. |
+| `distribution.beta` with `_density`, `_log_density`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | The beta of shapes `a` and `b` on [0, 1]. |
+| `distribution.student_t` with `_density`, `_log_density`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | Student's t of `degrees` of freedom; infinite degrees give the normal. |
+| `distribution.f` with `_density`, `_log_density`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | Snedecor's F of `numerator` and `denominator` degrees, both finite. |
+| `distribution.weibull` with `_density`, `_log_density`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | The Weibull of a `shape` and a `scale`; x >= 0. |
+| `distribution.binomial` with `_mass`, `_log_mass`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | The successes in `trials` of a given `chance`. Counts are `u64`; `_quantile` is the least count whose `_below` reaches p, `_quantile_above` the least whose `_above` is at most q. |
+| `distribution.poisson` with `_mass`, `_log_mass`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | The Poisson count of a `mean`. |
+| `distribution.geometric` with `_mass`, `_log_mass`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | The failures before the first success of a given `chance`. |
+| `distribution.negative_binomial` with `_mass`, `_log_mass`, `_below`, `_above`, `_quantile`, `_quantile_above`, `_draw` | The failures before the `successes`-th success, where `successes` is any positive real. |
+| `distribution.no_count` | The largest `u64`, which a discrete quantile or draw gives where a float would be NaN, and at 1 for a family with no largest count. |
+| `distribution.multivariate_normal_factor` | Factors a covariance, a `dense.matrix`, in place into its Cholesky factor, failing `dense.not_positive_definite`. The factor serves every density and draw after it. |
+| `distribution.multivariate_normal_density`, `distribution.multivariate_normal_log_density` | The density at a vector and its logarithm, from the mean, the factor and scratch as long as the vector. |
+| `distribution.multivariate_normal_draw` | Fills a vector with one draw: the mean plus the factor times independent normals. |
+
+```landin
+import core/distribution
+import core/random
+
+--  core/distribution at f32: the uniform distribution on [2, 6] and the
+--  exponential of rate 2 at points where their functions are exact or
+--  nearly so, a quantile undoing a distribution function, and a hundred
+--  draws of each from a fixed seed inside their support.  The program
+--  exits 42 when every check holds, and otherwise with the number of the
+--  first that did not, from 1.
+low: f32 = 2.0
+high: f32 = 6.0
+rate: f32 = 2.0
+
+--  Whether `x` is within `by` of `y`.
+near: (x: f32, y: f32, by: f32) -> (yes: bool) =
+    yes = x - y <= by and y - x <= by
+end near
+
+--  The first check that failed, from 1, or 0.
+exercise: () -> (failed: u8) =
+    failed = 0
+    if distribution.uniform_density(f32(3.0), low, high) <> f32(0.25)
+      or distribution.uniform_below(f32(3.0), low, high) <> f32(0.25)
+      or distribution.uniform_above(f32(3.0), low, high) <> f32(0.75)
+      or distribution.uniform_quantile(f32(0.5), low, high) <> f32(4.0) then
+        failed = 1
+        return
+    end if
+```
+
+Every routine takes `f32` or `f64` and computes at `f64`, so an `f32`
+result is the `f64` one rounded once. A parameter outside its family's
+domain, or a probability outside [0, 1], gives NaN, or `no_count` where
+the result is a count, and a draw then takes nothing from the generator.
+A mistake in a call's shape, a covariance that is not square or scratch
+too short, stops the program, reported at the call.
+
+At `f64` the distribution functions and quantiles are within a few ulp
+to a few tens where the function is well conditioned. The log-normal's
+and Weibull's densities and tails, and the gamma, beta, t and F densities
+far from their modes, lose as many ulp as their exponent is large, as their
+sensitivity to `x` does; the log-densities do not. The masses keep their
+relative accuracy far into the tails. The `distribution-*` fixtures hold
+each routine to its stated bound against 40-digit values on every target,
+and [the measurements](../compiler/tests/statistics/README.md) give each
+routine's largest error.
+
+The distribution functions stand on `core/special`'s incomplete gamma and
+beta functions and their inverses; the densities of large shapes and the
+masses use Loader's saddle-point form. The binomial and Poisson are drawn
+by inversion where the mean is small and by Hörmann's transformed
+rejection where it is large. Left out: the multivariate normal's distribution
+function, the probability of a box, and F with infinite degrees, which
+gives NaN. Nothing allocates, and nothing keeps state but the caller's
+generator.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-distribution/main.ldn)
+
+## core/statistics
+
+What data determine: their moments, quantiles and histogram, the standard
+tests of hypotheses, and least-squares regression, over `f32` and `f64`.
+The data are the caller's slices. The p-values come from
+`core/distribution`.
+
+| Call | What it does |
+|---|---|
+| `statistics.moments`, `statistics.add`, `statistics.combine`, `statistics.moments_of` | An accumulator of the count, the mean and the central sums to the fourth. Its empty value is `zeroed`. `add` takes one value and `combine` another accumulator, so the results of chunks or threads merge; `moments_of` takes a slice in two passes, the more accurate where the data are at hand. |
+| `statistics.mean`, `statistics.variance`, `statistics.population_variance`, `statistics.deviation` | The mean, the variance over n - 1 and over n, and the square root of the first. |
+| `statistics.skewness`, `statistics.kurtosis`, `statistics.adjusted_skewness`, `statistics.adjusted_kurtosis` | The skewness and the excess kurtosis as the moments give them, and corrected for the sample's size, as SciPy's `bias=False`. |
+| `statistics.pairs`, `statistics.add_pair`, `statistics.combine_pairs`, `statistics.pairs_of` | The same accumulator for pairs (x, y). |
+| `statistics.covariance`, `statistics.population_covariance`, `statistics.correlation` | The covariance over n - 1 and over n, and Pearson's r, kept within [-1, 1]. |
+| `statistics.quantile`, `statistics.median` | The quantile of data sorted ascending, by linear interpolation between order statistics (Hyndman and Fan's type 7, R's and NumPy's default), and the quantile at 1/2. |
+| `statistics.histogram`, `statistics.outside` | Counts into the caller's equal bins over [lower, upper], the last closed at `upper`, and how many values fell `below`, `above` or were `missing`, NaN. |
+| `statistics.test`, `statistics.alternative`, `statistics.two_sided`, `statistics.less`, `statistics.greater` | What every test returns: its `statistic`, its `p` and the `degrees` of freedom, NaN where the statistic's distribution has none. And the direction a test looks in, as SciPy's `alternative`: `greater` asks whether the first sample tends larger. |
+| `statistics.t_test`, `statistics.t_test_paired` | Student's t-test of one sample's mean against a hypothesized value, and of paired samples' differences. |
+| `statistics.t_test_pooled`, `statistics.t_test_welch` | The t-test of two independent samples, with equal variances assumed or with Welch's degrees of freedom. |
+| `statistics.chi_squared_fit`, `statistics.chi_squared_independence` | Pearson's chi-squared of observed against expected counts, and of a contingency table, a `dense.matrix`, whose expected counts it writes; Yates's correction on a two by two table when asked. |
+| `statistics.ranks` | The ranks of values from 1, ties sharing their average, with the tie sum the rank tests correct by. |
+| `statistics.mann_whitney`, `statistics.mann_whitney_exact` | The Mann–Whitney U test of two samples by its normal approximation, and by U's exact distribution for samples without ties. |
+| `statistics.wilcoxon` | Wilcoxon's signed-rank test of differences, zeros dropped. |
+| `statistics.kruskal_wallis` | The Kruskal–Wallis H test of several samples, given one after another with their sizes. |
+| `statistics.spearman` | Spearman's rank correlation and its test. |
+| `statistics.kolmogorov_smirnov`, `statistics.kolmogorov_scratch` | The Kolmogorov–Smirnov test of a sorted sample against a continuous distribution function, a function value given a context as `core/calculus` takes one, and the length of its scratch. |
+| `statistics.kolmogorov_smirnov_two`, `statistics.kolmogorov_smirnov_two_scratch` | The test of two sorted samples against each other, and the length of its scratch. |
+| `statistics.kolmogorov_above`, `statistics.smirnov_above` | The distributions the tests read: the probability that the two-sided, or the one-sided, statistic of a sample of a given size is at least a value. |
+| `statistics.linear_regression`, `statistics.regression_scratch`, `statistics.fit` | Least squares of a response on the columns of a design matrix by Householder QR. It writes the coefficients and their standard errors and returns the residual variance and degrees, R² and adjusted R², and the F statistic with its p. Fails `dense.singular` where the design is not of full rank. |
+| `statistics.coefficient_test` | The t and p of one coefficient from its estimate, its error and the residual degrees. |
+| `statistics.simple_regression`, `statistics.line` | The straight line through pairs, as SciPy's `linregress`: slope, intercept, correlation, p and both standard errors, without `core/dense`. |
+
+```landin
+import core/sort
+import core/statistics
+
+--  core/statistics at f32: eight readings near 1000, their mean and
+--  variance streamed and in two passes, their lower quartile once sorted,
+--  and a histogram of four bins with one reading above its range.  The
+--  program exits 42 when every check holds, and otherwise with the number
+--  of the first that did not, from 1.
+readings: [8]f32 = [1004.0, 1007.0, 1013.0, 1016.0, 1004.0, 1007.0, 1013.0, 1030.0]
+
+--  Whether `x` is within `by` of `y`.
+near: (x: f32, y: f32, by: f32) -> (yes: bool) =
+    yes = x - y < by and y - x < by
+end near
+
+--  The first check that failed, from 1, or 0.
+exercise: () -> (failed: u8) =
+    mut m: statistics.moments(f32) = zeroed
+    for x in readings do
+        statistics.add(m, x)
+    end for
+    whole := statistics.moments_of(readings[0..<8])
+    --  The variance is 519.5 / 7.  Streamed, its error is bounded by n ε
+    --  times the condition 1 + mean / deviation, about 120, so 0.005; the
+    --  two passes keep it within a few ulp.
+    variance := statistics.variance(m)
+    mut sorted: [8]f32 = readings
+    sort.sort(sorted[0..<8])
+    lower := statistics.quantile(sorted[0..<8], f32(0.25))
+    mut bins: [4]u64 = zeroed
+    rest := statistics.histogram(readings[0..<8], f32(1000.0), f32(1020.0), bins[0..<4])
+```
+
+The moments are computed in the data's own width by methods that stay
+accurate far from zero, where the textbook Σx² - (Σx)²/n loses every
+digit. Streamed, the central sums of n values are within about n ε κ of
+their size, where κ = 1 + |mean|/deviation; in two passes, within
+n ε + (n ε κ)². Empty data give NaN; one value gives a NaN variance and a
+zero population variance; constant data have a NaN skewness and
+kurtosis. `quantile` needs sorted data: `sort.sort` puts every NaN at an
+end, and a NaN there gives NaN. Quantiles and histogram counts are
+NumPy's exactly.
+
+Every test computes its statistic and p-value at `f64` and rounds once.
+Each follows SciPy's definition, defaults included, so a result can be
+checked against the reference most readers have. The rank tests give the
+asymptotic p-values with SciPy's tie and continuity corrections. The
+one-sample Kolmogorov–Smirnov p-value is exact for the sample's size, and
+the two-sample one exact up to 10,000 values a sample. The `statistics-*`
+fixtures hold every routine to its stated bound on every target, and
+[the measurements](../compiler/tests/statistics/README.md) record the
+errors.
+
+Nothing allocates. The rank tests take `order` and `ranks` slices as long
+as all the values together, `spearman` ranks of twice that, and the
+Kolmogorov–Smirnov tests and the regression take scratch of the length
+their companion gives. `linear_regression` leaves the design factored;
+an intercept is a column of ones the caller puts in the design and
+declares with `intercept`. Slices of unequal length, unsorted data where
+sorted are required and scratch too short stop the program, reported at
+the call.
+
+Left out: the exact small-sample distributions of Wilcoxon's statistic,
+of Kruskal–Wallis's H and of Spearman's coefficient, and any automatic
+switch between exact and asymptotic p-values; weighted statistics; and
+quantiles of unsorted data.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-statistics/main.ldn)
+
 ## core/ode
 
 Initial value problems of ordinary differential equations over `f32` and
