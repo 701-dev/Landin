@@ -266,26 +266,93 @@ apply_rotations: (item: type is math.floating, x: matrix(item), first: usize,
     if x.rows == 0 or count == 0 then
         return
     end if
-    if x.row_step <= x.column_step then
-        --  Columns lie together: one column pair at a time.
-        for step in 0..<count do
+    rs := x.row_step
+    cs := x.column_step
+    if rs <= cs then
+        --  Columns lie together: one column pair at a time, two pairs
+        --  sharing a column taken together where they follow each other,
+        --  so the shared column is read and written once.
+        mut step: usize = 0
+        while step < count do
             t := if forward then step else count - 1 - step end if
-            rotate(column(x, first + t), column(x, first + t + 1), cosines[t], sines[t])
-        end for
-    else
-        --  Rows lie together: every rotation along one row at a time.
-        for i in 0..<x.rows do
-            base := i * x.row_step + first * x.column_step
-            for step in 0..<count do
-                t := if forward then step else count - 1 - step end if
-                at := base + t * x.column_step
+            if step + 1 < count then
+                --  The next rotation in order: t + 1 forward, t - 1 back.
+                lo := if forward then t else t - 1 end if
+                c1 := cosines[lo]
+                s1 := sines[lo]
+                c2 := cosines[lo + 1]
+                s2 := sines[lo + 1]
+                mut a := (first + lo) * cs
+                mut b := a + cs
+                mut d := b + cs
+                for i in 0..<x.rows do
+                    p := x.values[a]
+                    q := x.values[b]
+                    r := x.values[d]
+                    if forward then
+                        q1 := c1 * q - s1 * p
+                        x.values[a] = c1 * p + s1 * q
+                        x.values[b] = c2 * q1 + s2 * r
+                        x.values[d] = c2 * r - s2 * q1
+                    else
+                        q2 := c2 * q + s2 * r
+                        x.values[d] = c2 * r - s2 * q
+                        x.values[a] = c1 * p + s1 * q2
+                        x.values[b] = c1 * q2 - s1 * p
+                    end if
+                    a += rs
+                    b += rs
+                    d += rs
+                end for
+                step += 2
+            else
                 c := cosines[t]
                 s := sines[t]
-                p := x.values[at]
-                q := x.values[at + x.column_step]
-                x.values[at] = c * p + s * q
-                x.values[at + x.column_step] = c * q - s * p
-            end for
+                mut a := (first + t) * cs
+                mut b := a + cs
+                for i in 0..<x.rows do
+                    p := x.values[a]
+                    q := x.values[b]
+                    x.values[a] = c * p + s * q
+                    x.values[b] = c * q - s * p
+                    a += rs
+                    b += rs
+                end for
+                inc step
+            end if
+        end while
+    else
+        --  Rows lie together: every rotation along one row at a time,
+        --  the element two rotations share carried from one to the next.
+        for i in 0..<x.rows do
+            base := i * rs + first * cs
+            if forward then
+                mut at := base
+                mut p := x.values[at]
+                for t in 0..<count do
+                    q := x.values[at + cs]
+                    c := cosines[t]
+                    s := sines[t]
+                    x.values[at] = c * p + s * q
+                    p = c * q - s * p
+                    at += cs
+                end for
+                x.values[at] = p
+            else
+                mut at := base + count * cs
+                mut q := x.values[at]
+                mut t := count
+                while t > 0 do
+                    dec t
+                    at -= cs
+                    p := x.values[at]
+                    c := cosines[t]
+                    s := sines[t]
+                    x.values[at + cs] = c * q - s * p
+                    q = c * p + s * q
+                end while
+                x.values[at] = q
+            end if
         end for
     end if
 end apply_rotations
