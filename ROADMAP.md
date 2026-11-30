@@ -5898,6 +5898,9 @@ Cortex-M0's 32 KiB and execute on the Cortex-M7 and both Xtensa lanes,
 and the three `library-shared-*` consumers execute on Cortex-M0 (D3687).
 On the M7 the roots fixture trapped converting an error of 2.9·10^10 floats
 to a 32-bit `usize`, the fixture's mistake, fixed in it.
+Filed: `SR-2513`, L0321's help setting "the exponent" as code, and
+`SR-2514`, a firmware conversion trap shown only as a HardFault address;
+`SR-2534` takes a background `run_logged.py --wait` ending at 270 seconds.
 
 ### R22.71 — Optimization
 
