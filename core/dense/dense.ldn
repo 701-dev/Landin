@@ -98,6 +98,15 @@ public singular: atom
 --- the matrix is not positive definite.
 public not_positive_definite: atom
 
+--- An iteration that finds eigenvalues or singular values did not
+--- converge within its bound on the number of steps it takes.
+public not_converged: atom
+
+--- A real matrix has no real principal square root: it has an eigenvalue
+--- on the closed negative real axis, or is singular in a way no square
+--- root meets.
+public no_square_root: atom
+
 --- Which norm a condition estimate is of: the greatest column sum of
 --- magnitudes, `one_norm`, or the greatest row sum, `infinity_norm`.
 public norm_kind: type = one_norm | infinity_norm

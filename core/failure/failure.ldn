@@ -38,6 +38,7 @@ public reason: type = mem.out_of_bounds | mem.empty | mem.not_empty
     | line.unsupported_rate | line.unsupported_format
     | big.not_invertible | big.not_finite | bits.invalid_varint
     | dense.singular | dense.not_positive_definite
+    | dense.not_converged | dense.no_square_root
     | encoding.malformed | encoding.unmappable
 
 --- A short English phrase for a library failure, in lower case with no
@@ -87,6 +88,8 @@ public words: (problem: reason) -> (phrase: []u8) =
         bits.invalid_varint: "invalid variable-length integer"
         dense.singular: "singular matrix"
         dense.not_positive_definite: "matrix not positive definite"
+        dense.not_converged: "iteration did not converge"
+        dense.no_square_root: "matrix has no real square root"
         encoding.malformed: "not valid in its encoding"
         encoding.unmappable: "character not in the encoding"
     end match
