@@ -80,23 +80,29 @@ import core/math
 --  The width this program checks.
 real: type = f32
 
+--  NMAX, the largest order this program stores: sep.in's 20 on
+--  firmware, and the hosted extras' beside it; and the room a product
+--  of two NMAX by NMAX matrices packs into, and the room every routine's
+--  fastest scratch takes.
 fixed if compiler.os == freestanding then
     largest_run: usize = 5
     stride: usize = 3
     sets: usize = 1
     extra_count: usize = 0
+    nmax: usize = 20
+    products_room: usize = 800
+    room: usize = 2400
 else
     largest_run: usize = 37
     stride: usize = 1
     sets: usize = 5
     extra_count: usize = 1
+    nmax: usize = 37
+    products_room: usize = 3000
+    room: usize = 16000
 end if
 
---  The largest order this program stores: sep.in's, and the hosted
---  extra's.
-nmax: usize = 37
 size: usize = nmax * (nmax + 1)
-room: usize = 3 * nmax * nmax + 8 * nmax + 40000
 
 threshold: f64 = 20.0
 --  sep.in's threshold, which the hosted extras' comparisons of
@@ -126,7 +132,7 @@ mut ae_store: [nmax]real = zeroed
 mut values_store: [nmax]real = zeroed
 mut gen_store: [4 * nmax]real = zeroed
 mut work_store: [2 * size]real = zeroed
-mut products_store: [40000]real = zeroed
+mut products_store: [products_room]real = zeroed
 mut scratch_store: [room]real = zeroed
 mut indices_store: [6 * nmax]usize = zeroed
 
@@ -186,7 +192,8 @@ end split_room
 
 --  Whether every scratch fits the storage at NMAX.
 fits: () -> (yes: bool) =
-    yes = ql_room(10, nmax) <= room and split_room(10, nmax) <= room
+    yes = dense.product_scratch(nmax, nmax, nmax) <= products_room
+          and ql_room(10, nmax) <= room and split_room(10, nmax) <= room
           and dense.tridiagonal_eigen_split_scratch(nmax) <= room
           and dense.symmetric_eigen_indices(nmax) <= 6 * nmax
 end fits
@@ -311,7 +318,7 @@ end driver_case
 drivers_case: (inout o: outcome, n: usize, jtype: i32, nb: usize, by_rows: bool) -> none =
     a := dense.matrix_over(a_store[0..<size], n, n, 1, nmax)
     r: symmetric.room(real) = (work: work_store[0..<2 * size],
-                               products: products_store[0..<40000])
+                               products: products_store[0..<products_room])
     if jtype <= 7 then
         tridiagonal_case(o, a, nb, by_rows, r)
     end if
