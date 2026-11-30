@@ -260,6 +260,8 @@ The library covers:
   variable, `core/calculus`; polynomials, their roots and Chebyshev series,
   `core/polynomial`; and interpolation by polynomials, splines and tables,
   `core/interpolation`;
+- initial value problems of ordinary differential equations, stiff ones
+  and events among them, `core/ode`;
 - vectors and matrices of two to four elements, rotations as matrices,
   quaternions and an axis and angle, rigid and affine transforms and a
   perspective projection, `core/geometry`;
@@ -3351,6 +3353,83 @@ barycentric form evaluates it stably. The `interpolation-*` fixtures
 hold each routine to its stated bound on every target.
 
 [Executable example](../compiler/tests/fixtures/runtime/interpolation-splines/main.ldn)
+
+## core/ode
+
+Initial value problems of ordinary differential equations over `f32` and
+`f64`. A system y' = f(t, y) is followed from its state at one time to
+its state at another. The system is a function value given a context, as
+`calculus`'s functions are: `f(by, t, y, slope)` writes y' at (t, y)
+into `slope`, and `by` carries whatever data it needs. The state is the
+caller's slice, advanced in place.
+
+| Call | What it does |
+|---|---|
+| `ode.solve` | Integrates to the end with an adaptive method, writing the state at each time the caller asks for. |
+| `ode.solve_until` | Integrates until an event function of the state changes sign in the direction asked, and stops at that time, which Brent's method locates. |
+| `ode.start_stepper`, `ode.step`, `ode.step_jacobian`, `ode.interpolate` | The same, one step at a time: a stepper over the caller's state and scratch, one step taken to the tolerance, a stiff step with the caller's Jacobian, and the state anywhere within the last step. |
+| `ode.dormand_prince`, `ode.bogacki_shampine`, `ode.rodas` | The adaptive methods. Dormand and Prince's explicit 5(4) pair is the one to reach for. Bogacki and Shampine's 3(2) pair is cheaper at loose tolerances. Rodas5P is a Rosenbrock method for stiff systems, and factors a matrix of the Jacobian each step. |
+| `ode.tolerances`, `ode.control` | The relative and absolute tolerances, and beside them the first step, the largest step and the step limit. |
+| `ode.fixed_step` | A given number of equal steps of Euler's, the midpoint, Heun's, the classical Runge–Kutta or the 3/8 method. |
+| `ode.symplectic` | Equal steps of Störmer and Verlet's or Forest and Ruth's method, for a mechanical system whose energy is a kinetic and a potential part. |
+| `ode.stepper_scratch`, `ode.stepper_pivots`, `ode.fixed_scratch`, `ode.symplectic_scratch` | How much scratch and how many pivots a method needs for a system's size. |
+| `ode.run` | What every routine returns: the time reached, why it stopped, and the steps, rejected steps and evaluations it spent. |
+
+```landin
+import core/ode
+
+--  core/ode at f32 with no function of core/math's: y' = -y from 1 at
+--  t = 0 to t = 1, whose solution is e^-t, by ten steps of the classical
+--  Runge–Kutta method, within its error of e^-1; and the harmonic
+--  oscillator, H = (p² + q²)/2, over one period by fifty Störmer–Verlet
+--  steps, its energy within h² of 1/2.
+decay: (by: f32, t: f32, y: []f32, slope: []mut f32) -> none =
+    slope[0] = -by * y[0]
+end decay
+
+velocity: (by: f32, p: []f32, rate: []mut f32) -> none =
+    rate[0] = p[0]
+end velocity
+
+force: (by: f32, q: []f32, rate: []mut f32) -> none =
+    rate[0] = -by * q[0]
+end force
+
+exercise: () -> (ok: bool) =
+    ok = false
+    mut y: [1]f32 = [1.0]
+    mut scratch: [5]f32 = zeroed
+    result := ode.fixed_step(ode.runge_kutta, decay, f32(1.0), f32(0.0), f32(1.0), 10, y,
+                             scratch[0..<ode.fixed_scratch(ode.runge_kutta, 1)])
+```
+
+A stiff system is one with time scales far apart, such as chemical
+kinetics or a circuit. It makes an explicit method take steps as short as
+its fastest scale even where the solution is smooth. `rodas` takes the
+steps the solution needs.
+
+An integration that cannot go on stops at its last step and says so in
+the result's `ending` rather than failing. That happens when its step
+limit is reached or its step is too small for the arithmetic.
+
+The tolerance bounds the error of each step, not of the whole
+integration. The whole integration's error is usually a small multiple of
+it and grows with the problem's instability. The dense output between
+steps is not held to the tolerance. So where an event is wanted to the
+tolerance on a problem whose steps grow long, the caller bounds the steps
+with `largest_step`.
+
+A symplectic method keeps the energy's error bounded over long times,
+where the other methods' error drifts. The `ode-*` fixtures hold each
+method on problems with known solutions, stiff ones among them, on every
+target, and
+[the measurements](../compiler/tests/ode/README.md) record the steps and
+evaluations each spent.
+
+Nothing is ported: each routine is written from the published method its
+doc comment names. Nothing allocates.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-ode/main.ldn)
 
 ## core/fractional
 

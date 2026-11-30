@@ -4439,6 +4439,9 @@
     "runtime/library-shared-net": {
       "mode": "execute"
     },
+    "runtime/library-shared-ode": {
+      "mode": "execute"
+    },
     "runtime/library-shared-panic": {
       "mode": "execute"
     },
@@ -5342,6 +5345,31 @@
     },
     "runtime/null-pointer-union-call-else": {
       "mode": "execute"
+    },
+    "runtime/ode-adaptive": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' adaptive integrations by the three methods, Rodas5P's with core/dense's LU factorization, with core/math's power, square root, sine and cosine they call, and libgcc's soft float, is past the 32 KiB profile: 129,736 bytes of flash at size/auto, over by 96,968. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/ode-events": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' integrations to their events by the three methods, with core/calculus's root search, core/dense's LU factorization and core/math's power, sine and cosine they call, and libgcc's soft float, is past the 32 KiB profile: 136,200 bytes of flash at size/auto, over by 103,432. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/ode-fixed": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image holding both widths' fixed-step integrations, and libgcc's soft float, takes 36,512 bytes of flash, over the 32 KiB profile by 3,744: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto, speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/ode-stiff": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' Rodas5P integrations of five stiff problems, with core/dense's LU factorization and core/math's power, sine and cosine they call, and libgcc's soft float, is past the 32 KiB profile: 139,768 bytes of flash at size/auto, over by 107,000. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/ode-symplectic": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' symplectic and Runge–Kutta integrations, with core/math's square root and logarithm they call, and libgcc's soft float, is past the 32 KiB profile: 42,416 bytes of flash at size/auto, over by 9,648. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/one-module-across-two-files": {
       "mode": "execute"

@@ -83,6 +83,7 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-587 — Which modules hold R22.70's functions of one variable?](questions/Q-587.md) | three modules, `core/calculus`, `core/polynomial` and `core/interpolation`, as R22.70 leaves them. | nothing; a release should not ship before it is answered, since the answer names the modules programs import. |
+| [Q-612 — Which module holds R22.72's differential equations, and by what name?](questions/Q-612.md) | the module is `core/ode`, as R22.72 leaves it. | nothing; a release should not ship before it is answered, since the answer names the module programs import. |
 
 Answered:
 

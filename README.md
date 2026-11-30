@@ -567,6 +567,7 @@ run records and what the gate checks for each target.
   and matrices with LAPACK's factorizations, solves and least squares,
   roots, minima, derivatives and integrals of a function of one variable,
   polynomials and their roots, interpolation by polynomials and splines,
+  ordinary differential equations, stiff ones and events among them,
   sparse matrices and their iterative solvers, small vectors, rotations
   and transforms, Unicode text, numbers written for CLDR's locales,
   integers and rationals of any size, regular
