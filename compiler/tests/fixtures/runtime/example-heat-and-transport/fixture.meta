@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: heat spreading through a plate by core/pde's finite differences and core/ode's Dormand–Prince method, and dye carried along a channel by finite volumes on a mesh of triangles, upwind, printed to a tenth of a degree and a hundredth
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+stream: output
+status: 0
+constructs: 0170, 0290, 0670, 0710, 1150
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

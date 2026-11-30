@@ -22,7 +22,7 @@ MODULES = tuple('core/'+name for name in
                 ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'calculus', 'cmp', 'complex', 'dense', 'diag', 'distribution', 'encoding', 'failure', 'fault', 'filter',
                  'fibre', 'fourier', 'fractional', 'geometry',
                  'interpolation', 'io', 'iter', 'line', 'locale', 'map', 'math', 'mem', 'net', 'optimize', 'panic',
-                 'ode', 'polynomial', 'pool', 'random',
+                 'ode', 'pde', 'polynomial', 'pool', 'random',
                  'regex', 'region', 'sort', 'sparse', 'special', 'spill', 'statistics', 'text', 'time', 'tree', 'unicode',
                  'vec', 'zone')) + ('platform/cortex_m',)
 #  A core module whose smallest consumer is past the reference profile's

@@ -571,7 +571,8 @@ run records and what the gate checks for each target.
   variable, polynomials and their roots, interpolation by polynomials and
   splines, minimization, least squares, nonlinear equations and linear
   programs, ordinary differential equations, stiff ones and events among
-  them, statistics with the common distributions, their draws, the
+  them, partial differential equations by finite differences on grids
+  and finite volumes on meshes of polygons and polyhedra, statistics with the common distributions, their draws, the
   standard tests and linear regression, digital filters with their
   windows, FIR and IIR filtering and the design of both, sparse matrices and their iterative solvers, small vectors,
   rotations and transforms, Unicode text, numbers written for CLDR's locales,

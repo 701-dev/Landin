@@ -3642,6 +3642,12 @@
       "mode": "refuse",
       "reason": "Firmware has no standard output to print to. runtime/greatest-common-divisor executes the same algorithm here."
     },
+    "runtime/example-heat-and-transport": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/example-insertion-sort": {
       "codes": [
         "L0015"
@@ -4784,6 +4790,21 @@
     "runtime/library-shared-panic": {
       "mode": "execute"
     },
+    "runtime/library-shared-pde": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the image of the grid's assembly, conjugate gradients and libgcc's soft float is past the 32 KiB profile: 44,948 bytes of flash, over by 12,180. Its other profiles fit and execute the whole fixture; this image limit is not runtime evidence.",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 70512 of this lane's 32 KiB, over by 37744; at size/off RV32's needs FLASH 40880 of this lane's 32 KiB, over by 8112; at size/auto RV32's needs FLASH 40848 of this lane's 32 KiB, over by 8080; at speed/auto RV32's needs FLASH 38360 of this lane's 32 KiB, over by 5592."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 72496 of this lane's 32 KiB, over by 39728; at size/off RV32's needs FLASH 42856 of this lane's 32 KiB, over by 10088; at size/auto RV32's needs FLASH 42832 of this lane's 32 KiB, over by 10064; at speed/auto RV32's needs FLASH 40344 of this lane's 32 KiB, over by 7576."
+        }
+      }
+    },
     "runtime/library-shared-polynomial": {
       "mode": "execute"
     },
@@ -5798,6 +5819,21 @@
     },
     "runtime/parameterized-type-alias-fixed-array": {
       "mode": "execute"
+    },
+    "runtime/pde-grid": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding both widths' finite differences in one to three dimensions, conjugate gradients and BiCGSTAB with their incomplete factorizations, core/ode's classical Runge–Kutta method, core/math's sine, cosine and exponential, and libgcc's soft float, is past the 32 KiB profile: 132,512 bytes of flash at size/auto, over by 99,744, and 1,452,064 bytes of RAM. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/pde-polygons": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the mesh's geometry, both gradients, the diffusion and convection, conjugate gradients and BiCGSTAB with their incomplete factorizations at f64 and f32, core/math's routines and libgcc's soft float, is past the 32 KiB profile: 121,292 bytes of flash at size/auto, over by 88,524. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the checks firmware runs, those on the coarse meshes; this image limit is not runtime evidence."
+    },
+    "runtime/pde-polyhedra": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the polyhedral mesh's geometry, the gradient, the diffusion and convection, conjugate gradients and BiCGSTAB with their incomplete factorizations at f64, core/math's routines and libgcc's soft double, is past the 32 KiB profile: 58,284 bytes of flash at size/auto, over by 25,516. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the check firmware runs, the coarse mesh's geometry and gradient; this image limit is not runtime evidence."
     },
     "runtime/placement-alignment-firmware": {
       "mode": "execute"

@@ -1,0 +1,316 @@
+--  Finite differences on a structured grid: the nodes of a box in one,
+--  two or three dimensions, equally spaced along each axis, numbered
+--  with the first axis fastest.  Each node stands for the box around it
+--  that reaches halfway to its neighbours, half as wide at a side, so a
+--  row of the system is the equation integrated over that box, as the
+--  vertex-centred finite volumes of a uniform grid give it; the
+--  differences are the usual ones of order 2, and the matrix of a
+--  diffusion is symmetric even with gradients given on the sides.
+--
+--  A grid's sides are numbered two an axis, the lower before the upper:
+--  0 and 1 for the first axis's, 2 and 3 for the second's, 4 and 5 for
+--  the third's.  A side's nodes are taken in the order of their numbers,
+--  and a list of sides gives each its condition.  A node on several
+--  sides takes the value of a side of fixed value, the last such in the
+--  list, and its row says `φ = value`; a node of fixed gradients alone
+--  takes each side's gradient as the flux through its part of the box.
+import core/math
+import core/sparse
+
+--- A grid of `counts[a]` nodes along axis `a`, for each of its
+--- `dimensions` axes, from `lower[a]` with nodes `spacing[a]` apart.
+--- `pde.grid_over` makes one.
+public grid: type (item: type is math.floating) = struct
+    dimensions: usize
+    counts: [3]usize
+    lower: [3]item
+    spacing: [3]item
+end grid
+
+--- The grid of `counts[a]` nodes spread evenly from `lower[a]` to
+--- `upper[a]` along each of its `dimensions` axes.  Stops the program
+--- unless there are one to three dimensions, each axis has at least two
+--- nodes and its upper end lies above its lower, and the arrays have an
+--- element an axis.
+public grid_over: (item: type is math.floating, dimensions: usize, counts: []usize,
+                   lower: []item, upper: []item, caller where: site)
+                  -> (g: grid(item)) =
+    require(dimensions >= 1 and dimensions <= 3 and lenof counts == dimensions
+            and lenof lower == dimensions and lenof upper == dimensions, where: where)
+    g = (dimensions: dimensions, counts: [1, 1, 1], lower: [item(0), item(0), item(0)],
+         spacing: [item(1), item(1), item(1)])
+    for a in 0..<dimensions do
+        require(counts[a] >= 2 and upper[a] > lower[a], where: where)
+        g.counts[a] = counts[a]
+        g.lower[a] = lower[a]
+        g.spacing[a] = (upper[a] - lower[a]) / item(counts[a] - 1)
+    end for
+end grid_over
+
+--- How many nodes `g` has.
+public nodes: (item: type is math.floating, g: grid(item)) -> (count: usize) =
+    count = g.counts[0] * g.counts[1] * g.counts[2]
+end nodes
+
+--  The distance between neighbours along axis `axis` in node numbers.
+stride: (item: type is math.floating, g: grid(item), axis: usize) -> (step: usize) =
+    step = 1
+    for a in 0..<axis do
+        step = step * g.counts[a]
+    end for
+end stride
+
+--  Node `node`'s place along axis `axis`, from 0.
+index_along: (item: type is math.floating, g: grid(item), node: usize, axis: usize)
+             -> (index: usize) =
+    index = node / stride(g, axis) % g.counts[axis]
+end index_along
+
+--- The coordinate of node `node` along axis `axis`.  Stops the program
+--- unless the node and the axis are the grid's.
+public coordinate: (item: type is math.floating, g: grid(item), node: usize, axis: usize,
+                    caller where: site) -> (x: item) =
+    require(node < nodes(g) and axis < g.dimensions, where: where)
+    x = g.lower[axis] + item(index_along(g, node, axis)) * g.spacing[axis]
+end coordinate
+
+--- How many nodes side `side` of `g` has.  Stops the program unless the
+--- side is the grid's.
+public side_nodes: (item: type is math.floating, g: grid(item), side: usize,
+                    caller where: site) -> (count: usize) =
+    require(side < 2 * g.dimensions, where: where)
+    count = nodes(g) / g.counts[side / 2]
+end side_nodes
+
+--- The number of the `k`th node of side `side` of `g`.  Stops the
+--- program unless the side is the grid's and has a `k`th node.
+public side_node: (item: type is math.floating, g: grid(item), side: usize, k: usize,
+                   caller where: site) -> (node: usize) =
+    require(side < 2 * g.dimensions and k < nodes(g) / g.counts[side / 2], where: where)
+    axis := side / 2
+    below := stride(g, axis)
+    --  k counts the side's nodes: those below the axis fastest, then
+    --  those above it; the axis's own place is its first or last.
+    low_part := k % below
+    high_part := k / below
+    along := if side % 2 == 0 then usize(0) else g.counts[axis] - 1 end if
+    node = low_part + below * (along + g.counts[axis] * high_part)
+end side_node
+
+--  Where node `node` stands among the nodes of side `side`, which it
+--  lies on.
+side_place: (item: type is math.floating, g: grid(item), side: usize, node: usize)
+            -> (k: usize) =
+    below := stride(g, side / 2)
+    k = node % below + below * (node / (below * g.counts[side / 2]))
+end side_place
+
+--  The width of node `node`'s box along axis `axis`: the spacing, or
+--  half of it at a side.
+width: (item: type is math.floating, g: grid(item), node: usize, axis: usize) -> (w: item) =
+    w = g.spacing[axis]
+    index := index_along(g, node, axis)
+    if index == 0 or index == g.counts[axis] - 1 then
+        w = w / item(2)
+    end if
+end width
+
+--  The area of node `node`'s box across axis `axis`: the product of its
+--  widths along the other axes.
+across: (item: type is math.floating, g: grid(item), node: usize, axis: usize) -> (a: item) =
+    a = item(1)
+    for other in 0..<g.dimensions do
+        if other <> axis then
+            a = a * width(g, node, other)
+        end if
+    end for
+end across
+
+--- Write the volume of each node's box into `into`: the product of its
+--- widths, the spacing along each axis or half of it at a side.  Stops
+--- the program unless `into` has an element a node.
+public grid_volumes: (item: type is math.floating, g: grid(item), into: []mut item,
+                      caller where: site) -> none =
+    require(lenof into == nodes(g), where: where)
+    for node in 0..<nodes(g) do
+        mut v := item(1)
+        for a in 0..<g.dimensions do
+            v = v * width(g, node, a)
+        end for
+        into[node] = v
+    end for
+end grid_volumes
+
+--- How many elements the matrix of `g`'s system stores: each node's own
+--- and one for each neighbour along each axis.
+public grid_entries: (item: type is math.floating, g: grid(item)) -> (count: usize) =
+    n := nodes(g)
+    count = n
+    for a in 0..<g.dimensions do
+        count = count + 2 * (n / g.counts[a]) * (g.counts[a] - 1)
+    end for
+end grid_entries
+
+--- The system of `g` over the caller's arrays: `starts` of a node and
+--- one more, `indices` and `values` of `pde.grid_entries(g)`, and
+--- `source`, `diagonal` and `held` of a node each.  Its pattern is
+--- written here and its values cleared.  Stops the program unless the
+--- arrays have those lengths.
+public grid_system: (item: type is math.floating, g: grid(item), starts: []mut usize,
+                     indices: []mut usize, values: []mut item, source: []mut item,
+                     diagonal: []mut usize, held: []mut bool, caller where: site)
+                    -> (s: system(item) from starts, indices, values, source, diagonal,
+                        held) =
+    n := nodes(g)
+    entries := grid_entries(g)
+    require(lenof starts == n + 1 and lenof indices == entries and lenof values == entries
+            and lenof source == n and lenof diagonal == n and lenof held == n,
+            where: where)
+    mut at: usize = 0
+    for node in 0..<n do
+        starts[node] = at
+        --  The neighbours below along the last axis first, so that each
+        --  row's columns increase.
+        mut a := g.dimensions
+        while a > 0 do
+            dec a
+            if index_along(g, node, a) > 0 then
+                indices[at] = node - stride(g, a)
+                inc at
+            end if
+        end while
+        diagonal[node] = at
+        indices[at] = node
+        inc at
+        for b in 0..<g.dimensions do
+            if index_along(g, node, b) + 1 < g.counts[b] then
+                indices[at] = node + stride(g, b)
+                inc at
+            end if
+        end for
+    end for
+    starts[n] = at
+    m := sparse.rows_over(starts, indices, values, n, n)
+    s = (matrix: m, source: source, diagonal: diagonal, held: held,
+         faces: diagonal[0..<0])
+    clear(s)
+end grid_system
+
+--  Stop the program unless `sides` gives each side of `g` a value for
+--  each of its nodes.
+check_sides: (item: type is math.floating, g: grid(item), sides: []patch(item),
+              caller where: site) -> none =
+    require(lenof sides == 2 * g.dimensions, where: where)
+    for side in 0..<lenof sides do
+        require(lenof sides[side].values == nodes(g) / g.counts[side / 2], where: where)
+    end for
+end check_sides
+
+--- Empty `s`, the system of `g`, for a new assembly, as `pde.clear`
+--- does, and fix the nodes of the sides of fixed value in `sides`, a
+--- side each: each such node's row says `φ = value`.  Stops the program
+--- unless `sides` has a side for each of `g`'s, with a value for each of
+--- its nodes.
+public clear_grid: (item: type is math.floating, s: system(item), g: grid(item),
+                    sides: []patch(item), caller where: site) -> none =
+    require(s.matrix.rows == nodes(g), where: where)
+    check_sides(g, sides, where: where)
+    clear(s)
+    for side in 0..<lenof sides do
+        if sides[side].kind == fixed_value then
+            for k in 0..<lenof sides[side].values do
+                node := side_node(g, side, k)
+                s.held[node] = true
+                s.source[node] = sides[side].values[k]
+                s.matrix.values[s.diagonal[node]] = item(1)
+            end for
+        end if
+    end for
+end clear_grid
+
+--- Add the diffusion `−∇·(Γ·∇φ)` on `g` to `s`, `Γ` being `diffusivity`:
+--- across each face of a node's box, `Γ` times the face's area times
+--- the difference to the neighbour over the spacing, and on a side of
+--- fixed gradient `Γ` times the area times the gradient into `b`.  The
+--- matrix it adds is symmetric and positive definite once a node is
+--- fixed or the diagonal has other terms.  Stops the program unless `s`
+--- is `g`'s system and `sides` as `pde.clear_grid` takes them.
+public add_grid_diffusion: (item: type is math.floating, s: system(item), g: grid(item),
+                            diffusivity: item, sides: []patch(item), caller where: site)
+                           -> none =
+    require(s.matrix.rows == nodes(g), where: where)
+    check_sides(g, sides, where: where)
+    for node in 0..<nodes(g) do
+        if not s.held[node] then
+            for a in 0..<g.dimensions do
+                area := across(g, node, a)
+                coefficient := diffusivity * area / g.spacing[a]
+                index := index_along(g, node, a)
+                if index > 0 then
+                    couple(s, node, node, coefficient)
+                    couple(s, node, node - stride(g, a), -coefficient)
+                else
+                    side := 2 * a
+                    k := side_place(g, side, node)
+                    s.source[node] = s.source[node] + diffusivity * area * sides[side].values[k]
+                end if
+                if index + 1 < g.counts[a] then
+                    couple(s, node, node, coefficient)
+                    couple(s, node, node + stride(g, a), -coefficient)
+                else
+                    side := 2 * a + 1
+                    k := side_place(g, side, node)
+                    s.source[node] = s.source[node] + diffusivity * area * sides[side].values[k]
+                end if
+            end for
+        end if
+    end for
+end add_grid_diffusion
+
+--- Add the convection `u·∇φ` on `g` to `s`, `u` being `velocity`, with
+--- `g.dimensions` components a node, times each node's volume: the
+--- difference along each axis `central`, of order 2, or `upwind`, from
+--- the neighbour the flow comes from, of order 1.  A flow free of
+--- divergence makes it the `∇·(u·φ)` of the equation.  At a side of
+--- fixed gradient the derivative across the side is the one given.
+--- Stops the program unless `s` is `g`'s system, `sides` as
+--- `pde.clear_grid` takes them, and `velocity` has its components for
+--- each node.
+public add_grid_convection: (item: type is math.floating, s: system(item), g: grid(item),
+                             velocity: []item, kind: scheme, sides: []patch(item),
+                             caller where: site) -> none =
+    require(s.matrix.rows == nodes(g) and lenof velocity == g.dimensions * nodes(g),
+            where: where)
+    check_sides(g, sides, where: where)
+    for node in 0..<nodes(g) do
+        if not s.held[node] then
+            mut v := item(1)
+            for a in 0..<g.dimensions do
+                v = v * width(g, node, a)
+            end for
+            for a in 0..<g.dimensions do
+                u := velocity[node * g.dimensions + a] * v
+                h := g.spacing[a]
+                index := index_along(g, node, a)
+                if index == 0 then
+                    --  The outward normal is -x: the derivative is minus
+                    --  the gradient given.
+                    k := side_place(g, 2 * a, node)
+                    s.source[node] = s.source[node] + u * sides[2 * a].values[k]
+                elsif index + 1 == g.counts[a] then
+                    k := side_place(g, 2 * a + 1, node)
+                    s.source[node] = s.source[node] - u * sides[2 * a + 1].values[k]
+                elsif kind == central then
+                    couple(s, node, node + stride(g, a), u / (item(2) * h))
+                    couple(s, node, node - stride(g, a), -u / (item(2) * h))
+                elsif u > item(0) then
+                    couple(s, node, node, u / h)
+                    couple(s, node, node - stride(g, a), -u / h)
+                else
+                    couple(s, node, node + stride(g, a), u / h)
+                    couple(s, node, node, -u / h)
+                end if
+            end for
+        end if
+    end for
+end add_grid_convection
