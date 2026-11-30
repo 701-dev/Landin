@@ -12,11 +12,9 @@
 --  transposed view, so dqrt14, dqrt16 and dqrt17 take the operator
 --  `op`, `A` or `Aᵀ`, rather than LAPACK's TRANS.
 --
---  Where this departs from LAPACK: dqrt12 compares the singular values
---  of `R` that it computes by one-sided Jacobi rotations, Hestenes's
---  method, rather than by dgebd2 and dbdsqr, which core/dense does not
---  have; both compute every singular value to within a few units of
---  eps of the largest, which is all the ratio measures.
+--  dqrt12 finds the singular values of `R` by dense.singular_values,
+--  core/dense's bidiagonal reduction and bidiagonal QR, as LAPACK's
+--  finds them by dgebd2 and dbdsqr.
 import compiler/tests/lapack/generate
 import core/dense
 import core/math
@@ -348,83 +346,10 @@ public reduction_orthogonal_ratio: (item: type is math.floating, af: dense.matri
     ratio = dense.matrix_norm_one(w) / (generate.epsilon(item: item) * item(greater(m, n)))
 end reduction_orthogonal_ratio
 
---  The singular values of the `rows` by `count` matrix whose columns
---  lie one after another in `w`, `rows ≥ count`, which is overwritten,
---  into `values`, decreasing, by one-sided Jacobi rotations: pairs of
---  columns are rotated until every pair is orthogonal to working
---  precision, and the columns' norms are then the singular values.  A
---  pair's norms are computed afresh each time it is met: updating them
---  by the rotation loses the small ones to cancellation.
---  `w` is first scaled by a power of 2 to a largest magnitude below 1,
---  so no square overflows and the scaling is exact.
-singular_values: (item: type is math.floating, w: []mut item, rows: usize,
-                  count: usize, values: []mut item) -> none =
-    zero: item = item(0)
-    one: item = item(1)
-    total := rows * count
-    mut largest := zero
-    for i in 0..<total do
-        largest = math.max(largest, math.abs(w[i]))
-    end for
-    if largest == zero then
-        for j in 0..<count do
-            values[j] = zero
-        end for
-        return
-    end if
-    (fraction: fraction, power: power) := math.split(largest)
-    _ = fraction
-    factor := math.scale(one, -power)
-    for i in 0..<total do
-        w[i] = w[i] * factor
-    end for
-    tolerance := generate.epsilon(item: item) * item(rows)
-    mut sweeps: usize = 0
-    mut rotated := true
-    while rotated and sweeps < 100 do
-        rotated = false
-        inc sweeps
-        for p in 0..<count do
-            for q in p + 1..<count do
-                at_p := p * rows
-                at_q := q * rows
-                mut gamma := zero
-                mut alpha := zero
-                mut beta := zero
-                for i in 0..<rows do
-                    x := w[at_p + i]
-                    y := w[at_q + i]
-                    gamma = gamma + x * y
-                    alpha = alpha + x * x
-                    beta = beta + y * y
-                end for
-                if gamma <> zero and math.abs(gamma) > tolerance * math.sqrt(alpha * beta) then
-                    rotated = true
-                    zeta := (beta - alpha) / (item(2) * gamma)
-                    t := math.copy_sign(one, zeta) / (math.abs(zeta) + math.hypot(one, zeta))
-                    c := one / math.hypot(one, t)
-                    sn := c * t
-                    for i in 0..<rows do
-                        x := w[at_p + i]
-                        y := w[at_q + i]
-                        w[at_p + i] = c * x - sn * y
-                        w[at_q + i] = sn * x + c * y
-                    end for
-                end if
-            end for
-        end for
-    end while
-    for j in 0..<count do
-        values[j] = math.scale(dense.norm_two(dense.vector_over(w[j * rows..<j * rows + rows])),
-                               power)
-    end for
-    sort_decreasing(values[0..<count])
-end singular_values
-
 --- dqrt12: `‖σ(R) - s‖₁ / (max(m, n)·eps·‖s‖₂)` for the singular values
 --- `σ(R)` of the upper trapezoid of `a`, `m` by `n`, against the
 --- decreasing `s`; without the last division when `s` is zero.  `work`
---- holds `m·n + min(m, n)` elements.
+--- holds `m·n + 4·min(m, n)` elements, within dqrt12's LWORK.
 public singular_value_ratio: (item: type is math.floating, a: dense.matrix(item),
                               s: []mut item, work: []mut item) -> (ratio: item) =
     m := a.rows
@@ -445,7 +370,11 @@ public singular_value_ratio: (item: type is math.floating, a: dense.matrix(item)
     dense.fill_matrix(w, zero)
     copy_upper(if tall then w else dense.transposed(w) end if, a)
     computed := work[m * n..<m * n + mn]
-    singular_values(work[0..<m * n], rows, count, computed)
+    dense.singular_values(w, dense.vector_over(computed), work[m * n + mn..<lenof work]) else (problem)
+        _ = problem
+        ratio = item(1) / generate.epsilon(item: item)
+        return
+    end
     for i in 0..<mn do
         computed[i] = computed[i] - s[i]
     end for

@@ -29,12 +29,9 @@
 --  NMAX + 1, from the same data.
 --
 --  Where this departs from dchktz:
---  1. dqrt12 computes T's singular values by one-sided Jacobi rotations
---     rather than dgebd2 and dbdsqr, as compiler/tests/lapack/orthogonal
---     says.
---  2. No error exits (DERRTZ): a misused core/dense routine stops the
+--  1. No error exits (DERRTZ): a misused core/dense routine stops the
 --     program.
---  3. Firmware runs the cases up to 10.
+--  2. Firmware runs the cases up to 10.
 --
 --  The exit code is 42 when every ratio is under 20.  Otherwise it is
 --  10 + r at f64, or 50 + r at f32, for result r (1 to 3) laid out by
@@ -79,7 +76,7 @@ mut tau_32: [nmax]f32 = zeroed
 mut first_32: [size]f32 = zeroed
 mut second_32: [size]f32 = zeroed
 mut third_32: [size]f32 = zeroed
-mut values_32: [size + nmax]f32 = zeroed
+mut values_32: [size + 4 * nmax]f32 = zeroed
 mut gen_32: [3 * nmax]f32 = zeroed
 
 --  Whether `ratio` fails: not under the threshold, or NaN.
@@ -157,7 +154,7 @@ public main: () -> (code: i32) =
     w32: work(f32) = (a: a_32[0..<size], af: af_32[0..<size], s: s_32[0..<nmax],
                       tau: tau_32[0..<nmax], first: first_32[0..<size],
                       second: second_32[0..<size], third: third_32[0..<size],
-                      values: values_32[0..<size + nmax], gen: gen_32[0..<3 * nmax])
+                      values: values_32[0..<size + 4 * nmax], gen: gen_32[0..<3 * nmax])
     failed := check_all(w32)
     if failed <> 0 then
         code = 50 + failed

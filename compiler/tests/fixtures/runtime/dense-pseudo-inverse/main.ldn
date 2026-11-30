@@ -1,0 +1,258 @@
+--  core/dense's pseudo-inverse and numerical rank, on matrices made
+--  with known singular values: dlatms, from
+--  compiler/tests/lapack/generate, given the values (its MODE 0) puts
+--  them between random orthogonal transformations, so a matrix built
+--  with `r` nonzero values has rank `r` to the precision of the
+--  arithmetic.
+--
+--  For each size, at f64 and at f32, and each rank from none to full,
+--  the nonzero values spread from 1 down to 1/10 (or are all 1 at a
+--  rank of 1), dense.pseudo_inverse's X is held to the four
+--  Moore-Penrose conditions, each residual in the 1-norm over its own
+--  scale, `max(m, n)·eps` times
+--    1. ‖A·X·A - A‖ over ‖A‖·‖X‖·‖A‖,
+--    2. ‖X·A·X - X‖ over ‖X‖·‖A‖·‖X‖,
+--    3. ‖A·X - (A·X)ᵀ‖ over ‖A‖·‖X‖,
+--    4. ‖X·A - (X·A)ᵀ‖ over ‖X‖·‖A‖,
+--  each under 20; dense.rank finds `r` (5); dense.rank_with_cutoff
+--  finds `r - 1` with a cut-off between the two smallest nonzero values
+--  and none with one above the largest (6); and
+--  dense.pseudo_inverse_with_cutoff at the first cut-off leaves an X of
+--  rank `r - 1` (7).  The sizes cross the reduction's panels of 32 in
+--  both orientations, and every matrix is laid out by columns and, for
+--  the routines, copied to one laid out by rows too.
+--
+--  The exit code is 42 when every check holds, and 9 when the scratch
+--  core/dense is fastest with passes the arrays.  Otherwise it is 10 +
+--  c for check c (1 to 7) at f64 laid out by columns, 20 + c by rows,
+--  and 50 + c and 60 + c at f32.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+fixed if compiler.os == freestanding then
+    nmax: usize = 10
+    count: usize = 5
+    room: usize = 1500
+else
+    nmax: usize = 70
+    count: usize = 9
+    room: usize = 30000
+end if
+
+threshold: f64 = 20.0
+size: usize = nmax * (nmax + 1)
+sizes_m: [9]usize = [1, 3, 5, 10, 1, 20, 12, 45, 70]
+sizes_n: [9]usize = [1, 5, 3, 10, 7, 12, 20, 70, 45]
+
+work: type (item: type is math.floating) = struct
+    a: []mut item
+    al: []mut item
+    x: []mut item
+    p: []mut item
+    q: []mut item
+    d: []mut item
+    gen: []mut item
+    scratch: []mut item
+end work
+
+lesser: (x: usize, y: usize) -> (result: usize) =
+    result = if x < y then x else y end if
+end lesser
+
+greater: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greater
+
+fastest: () -> (length: usize) =
+    length = greater(dense.pseudo_inverse_scratch(nmax, nmax), dense.rank_scratch(nmax, nmax))
+    length = greater(length, dense.product_scratch(nmax, nmax, nmax))
+end fastest
+
+view: (item: type is math.floating, storage: []mut item, by_rows: bool, rows: usize,
+       columns: usize) -> (m: dense.matrix(item) from storage) =
+    if by_rows then
+        m = dense.matrix_over(storage, rows, columns, nmax + 1, 1)
+    else
+        m = dense.matrix_over(storage, rows, columns, 1, nmax)
+    end if
+end view
+
+--  ‖left·middle·right - result‖₁ over scale·max(m, n)·eps, or with
+--  `result` empty, of `left·middle - (left·middle)ᵀ`.
+product_check: (item: type is math.floating, w: work(item), left: dense.matrix(item),
+                middle: dense.matrix(item), right: dense.matrix(item),
+                result: dense.matrix(item), three: bool, scale: item, order: usize)
+               -> (ratio: item) =
+    eps := generate.epsilon(item: item)
+    lm := dense.columns_over(w.p[0..<left.rows * middle.columns], left.rows, middle.columns)
+    dense.multiply(lm, item(1), left, middle, item(0), w.scratch)
+    if three then
+        r := dense.columns_over(w.q[0..<left.rows * right.columns], left.rows, right.columns)
+        dense.copy_matrix(r, result)
+        dense.multiply(r, item(1), lm, right, item(-1), w.scratch)
+        ratio = dense.matrix_norm_one(r)
+    else
+        r := dense.columns_over(w.q[0..<lm.rows * lm.columns], lm.rows, lm.columns)
+        dense.add_matrices(r, item(1), lm, item(-1), dense.transposed(lm))
+        ratio = dense.matrix_norm_one(r)
+    end if
+    ratio = if scale > item(0) then ratio / (scale * item(order) * eps) else ratio end if
+end product_check
+
+--  The checks of one matrix, `a`, of rank `rank`, its smallest two
+--  nonzero values `low` and `next` (3·low at a rank of 1), in one
+--  layout: 0 or the check.
+one_case: (item: type is math.floating, w: work(item), a: dense.matrix(item), rank: usize,
+           low: item, next: item, by_rows: bool) -> (failed: i32) =
+    failed = 0
+    m := a.rows
+    n := a.columns
+    order := greater(m, n)
+    al := view(w.al, by_rows, m, n)
+    dense.copy_matrix(al, a)
+    x := view(w.x, by_rows, n, m)
+    mut ok := true
+    dense.pseudo_inverse(x, al, w.scratch) else (problem)
+        _ = problem
+        ok = false
+    end
+    if not ok then
+        failed = 1
+        return
+    end if
+    an := dense.matrix_norm_one(a)
+    xn := dense.matrix_norm_one(x)
+    checks: [4]item = [product_check(w, a, x, a, a, true, an * xn * an, order),
+                       product_check(w, x, a, x, x, true, xn * an * xn, order),
+                       product_check(w, a, x, a, a, false, an * xn, order),
+                       product_check(w, x, a, x, x, false, xn * an, order)]
+    for c in usize(0)..<4 do
+        if not (f64(checks[c]) < threshold) then
+            failed = i32(c) + 1
+            return
+        end if
+    end for
+    found := dense.rank(al, w.scratch) else (problem)
+        _ = problem
+        failed = 5
+        return
+    end
+    if found <> rank then
+        failed = 5
+        return
+    end if
+    if rank > 0 then
+        cut := (low + next) / item(2)
+        fewer := dense.rank_with_cutoff(al, cut, w.scratch) else (problem)
+            _ = problem
+            failed = 6
+            return
+        end
+        nothing := dense.rank_with_cutoff(al, item(2), w.scratch) else (problem)
+            _ = problem
+            failed = 6
+            return
+        end
+        if fewer <> rank - 1 or nothing <> 0 then
+            failed = 6
+            return
+        end if
+        dense.pseudo_inverse_with_cutoff(x, al, cut, w.scratch) else (problem)
+            _ = problem
+            ok = false
+        end
+        if not ok then
+            failed = 7
+            return
+        end if
+        cut_rank := dense.rank(x, w.scratch) else (problem)
+            _ = problem
+            failed = 7
+            return
+        end
+        if cut_rank <> rank - 1 then
+            failed = 7
+            return
+        end if
+    end if
+end one_case
+
+check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
+    mut s := generate.seed_of(1988, 1989, 1990, 1991)
+    for c in 0..<count do
+        m := sizes_m[c]
+        n := sizes_n[c]
+        k := lesser(m, n)
+        ranks: [4]usize = [0, 1, k / 2, k]
+        for t in usize(0)..<4 do
+            rank := ranks[t]
+            if t > 0 and rank == ranks[t - 1] then
+                continue
+            end if
+            --  The values: 1 down to 1/10 over the rank, then zeros.
+            for i in 0..<k do
+                w.d[i] = item(0)
+            end for
+            for i in 0..<rank do
+                w.d[i] = if rank == 1 then item(1)
+                         else math.pow(item(10), -item(i) / item(rank - 1)) end if
+            end for
+            low := if rank > 0 then w.d[rank - 1] else item(0) end if
+            next := if rank > 1 then w.d[rank - 2] else item(3) * low end if
+            generate.test_matrix(m, n, generate.symmetric_uniform, s, generate.nonsymmetric,
+                                 w.d[0..<k], 0, item(1), item(1), m, n, generate.full, w.a,
+                                 nmax, w.gen)
+            a := dense.matrix_over(w.a[0..<size], m, n, 1, nmax)
+            for layout in usize(0)..<2 do
+                failed := one_case(w, a, rank, low, next, layout == 1)
+                if failed <> 0 then
+                    code = failed + (if layout == 1 then 10 else 0 end if)
+                    return
+                end if
+            end for
+        end for
+    end for
+    code = 0
+end check_all
+
+mut a_64: [size]f64 = zeroed
+mut al_64: [size]f64 = zeroed
+mut x_64: [size]f64 = zeroed
+mut p_64: [size]f64 = zeroed
+mut q_64: [size]f64 = zeroed
+mut d_64: [nmax]f64 = zeroed
+mut gen_64: [3 * nmax]f64 = zeroed
+mut scratch_64: [room]f64 = zeroed
+mut a_32: [size]f32 = zeroed
+mut al_32: [size]f32 = zeroed
+mut x_32: [size]f32 = zeroed
+mut p_32: [size]f32 = zeroed
+mut q_32: [size]f32 = zeroed
+mut d_32: [nmax]f32 = zeroed
+mut gen_32: [3 * nmax]f32 = zeroed
+mut scratch_32: [room]f32 = zeroed
+
+public main: () -> (code: i32) =
+    if fastest() > room then
+        code = 9
+        return
+    end if
+    w64: work(f64) = (a: a_64[0..<size], al: al_64[0..<size], x: x_64[0..<size],
+                      p: p_64[0..<size], q: q_64[0..<size], d: d_64[0..<nmax],
+                      gen: gen_64[0..<3 * nmax], scratch: scratch_64[0..<room])
+    failed := check_all(w64)
+    if failed <> 0 then
+        code = 10 + failed
+        return
+    end if
+    w32: work(f32) = (a: a_32[0..<size], al: al_32[0..<size], x: x_32[0..<size],
+                      p: p_32[0..<size], q: q_32[0..<size], d: d_32[0..<nmax],
+                      gen: gen_32[0..<3 * nmax], scratch: scratch_32[0..<room])
+    failed32 := check_all(w32)
+    if failed32 <> 0 then
+        code = 50 + failed32
+        return
+    end if
+    code = 42
+end main

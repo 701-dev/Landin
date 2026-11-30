@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the DGESVD cases of LAPACK's SVD driver test program, ddrvbd, for core/dense's singular value decomposition, whole, thin, one-sided and values alone, at four scratch lengths, at f32 over svd.in's sizes and ddrvbd's types and cases past them, laid out by columns and by rows, every dbdt01, dort01 and dort03 ratio below 20
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

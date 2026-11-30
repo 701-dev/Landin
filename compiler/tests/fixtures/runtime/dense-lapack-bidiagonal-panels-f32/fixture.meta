@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the cases of LAPACK's bidiagonal SVD test program, dchkbd, for core/dense's blocked bidiagonal reduction, the forming of Q and Pᵀ and the bidiagonal singular value decomposition from the identity and from Q and Pᵀ, at f32 over svd.in's sizes and types and its third and fifth parameter sets and a case past them, laid out by columns and by rows, every dbdt01, dbdt02, dbdt03 and dort01 ratio below 20
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

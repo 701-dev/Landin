@@ -1,0 +1,138 @@
+--  The matrices LAPACK's singular value test programs draw, dchkbd's
+--  and ddrvbd's, from svd.in's parameters.  dchkee runs the two in
+--  turn for each of svd.in's five parameter sets with one seed that is
+--  never reset (svd.in's seed code 1), so each program's fixture also
+--  draws the other's matrices, to keep the sequence: these routines
+--  draw them, the tests are the fixtures'.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+--- svd.in's 19 sizes, its M and N.
+public sizes_m: [19]usize = [0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 3, 10, 10, 16, 16, 30, 30, 40, 40]
+public sizes_n: [19]usize = [0, 1, 3, 0, 1, 2, 0, 1, 0, 1, 3, 10, 16, 10, 16, 30, 40, 30, 40]
+--- svd.in's five parameter sets: NB and NRHS.
+public block_sizes: [5]usize = [1, 3, 3, 3, 20]
+public right_sides: [5]usize = [2, 0, 2, 2, 2]
+--- dchkbd's and ddrvbd's numbers of matrix types.
+public check_types: i32 = 16
+public driver_types: i32 = 5
+
+--- What dchkbd drew for one type: whether the bidiagonal itself was
+--- drawn (type 16) and which triangle it is.
+public drawn: type = struct
+    bidiagonal: bool
+    upper: bool
+end drawn
+
+--- The storage dchkbd draws into: `a` with leading dimension `lda`,
+--- `x` and `y` with `ldx`, `bd` and `be`, and dlatms's work, at least
+--- `3·max(m, n) + min(m, n)`.
+public check_storage: type (item: type is math.floating) = struct
+    a: []mut item
+    lda: usize
+    x: []mut item
+    y: []mut item
+    ldx: usize
+    bd: []mut item
+    be: []mut item
+    work: []mut item
+end check_storage
+
+--- dchkbd's matrix of type `jtype`, from 1, for an `m` by `n` case
+--- with `nrhs` right-hand sides: `A` (zero, the identity scaled, a
+--- diagonal or general dlatms matrix or a dlatmr one), or for type 16
+--- the bidiagonal `bd`, `be` itself, and then dlatmr's `X` (`m` by
+--- `nrhs`) or, for type 16, `Y` (`min(m, n)` by `nrhs`).
+public draw_check: (item: type is math.floating, m: usize, n: usize, jtype: i32,
+                    nrhs: usize, inout s: generate.seed, st: check_storage(item))
+                   -> (d: drawn) =
+    ktype: [16]i32 = [1, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 6, 9, 9, 9, 10]
+    kmagn: [16]i32 = [1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 2, 3, 1, 2, 3, 0]
+    kmode: [16]i32 = [0, 0, 4, 3, 1, 4, 4, 4, 3, 1, 4, 4, 0, 0, 0, 0]
+    t := usize(jtype - 1)
+    itype := ktype[t]
+    mnmin := lesser(m, n)
+    ulp := generate.precision(item: item)
+    unfl := generate.safe_minimum(item: item)
+    one: item = item(1)
+    zero: item = item(0)
+    anorm := if kmagn[t] == 2 then
+        (math.sqrt(math.largest(item: item)) * ulp) / item(greater(greater(m, n), 1))
+             elsif kmagn[t] == 3 then
+                 math.sqrt(unfl) * item(greater(m, n)) / ulp
+             else one end if
+    cond := one / ulp
+    mode := kmode[t]
+    for i in 0..<st.lda * n do
+        st.a[i] = zero
+    end for
+    d = (bidiagonal: false, upper: m >= n)
+    work := st.work
+    if itype == 2 then
+        for j in 0..<mnmin do
+            st.a[j * st.lda + j] = anorm
+        end for
+    elsif itype == 4 then
+        generate.test_matrix(mnmin, mnmin, generate.symmetric_uniform, s,
+                             generate.symmetric, work[0..<mnmin], mode, cond, anorm, 0, 0,
+                             generate.full, st.a, st.lda, work[mnmin..<lenof work])
+    elsif itype == 6 then
+        generate.test_matrix(m, n, generate.symmetric_uniform, s, generate.nonsymmetric,
+                             work[0..<mnmin], mode, cond, anorm, m, n, generate.full,
+                             st.a, st.lda, work[mnmin..<lenof work])
+    elsif itype == 9 then
+        generate.random_matrix(m, n, generate.symmetric_uniform, s, generate.nonsymmetric,
+                               work[0..<mnmin], 6, one, one, true, m, n, zero, anorm,
+                               generate.full, st.a, st.lda)
+    elsif itype == 10 then
+        temp := -item(2) * math.log(ulp)
+        for j in 0..<mnmin do
+            st.bd[j] = math.exp(temp * generate.random_number(generate.symmetric_uniform, s,
+                                                              item: item))
+            if j + 1 < mnmin then
+                st.be[j] = math.exp(temp * generate.random_number(generate.symmetric_uniform,
+                                                                  s, item: item))
+            end if
+        end for
+        d.bidiagonal = true
+    end if
+    if d.bidiagonal then
+        generate.random_matrix(mnmin, nrhs, generate.symmetric_uniform, s,
+                               generate.nonsymmetric, work[0..<mnmin], 6, one, one, true,
+                               mnmin, nrhs, zero, one, generate.full, st.y, st.ldx)
+    else
+        generate.random_matrix(m, nrhs, generate.symmetric_uniform, s,
+                               generate.nonsymmetric, work[0..<m], 6, one, one, true, m,
+                               nrhs, zero, one, generate.full, st.x, st.ldx)
+    end if
+end draw_check
+
+--- ddrvbd's matrix of type `jtype`, from 1, for an `m` by `n` case into
+--- `a`, leading dimension `lda`: zero, the identity, or dlatms's with
+--- singular values from 1 down to `1/min(m, n)` (mode 4), scaled to 1,
+--- near underflow or near overflow.  `values` holds `min(m, n)` and
+--- `work` `3·max(m, n)`.
+public draw_driver: (item: type is math.floating, m: usize, n: usize, jtype: i32,
+                     inout s: generate.seed, a: []mut item, lda: usize,
+                     values: []mut item, work: []mut item) -> none =
+    zero: item = item(0)
+    mnmin := lesser(m, n)
+    if jtype <= 2 then
+        for j in 0..<n do
+            for i in 0..<m do
+                a[j * lda + i] = if jtype == 2 and i == j then item(1) else zero end if
+            end for
+        end for
+        return
+    end if
+    ulp := generate.precision(item: item)
+    unfl := generate.safe_minimum(item: item)
+    anorm := if jtype == 3 then item(1) elsif jtype == 4 then unfl / ulp
+             else (item(1) / unfl) * ulp end if
+    if m == 0 or n == 0 then
+        return
+    end if
+    generate.test_matrix(m, n, generate.uniform, s, generate.nonsymmetric, values,
+                         4, item(mnmin), anorm, m - 1, n - 1, generate.full, a, lda, work)
+end draw_driver

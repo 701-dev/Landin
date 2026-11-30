@@ -1,0 +1,423 @@
+--  LAPACK's test of the bidiagonal reduction and the bidiagonal singular
+--  value decomposition, TESTING/EIG/dchkbd.f of Reference-LAPACK
+--  v3.12.1, translated for core/dense, with the parameters of its
+--  svd.in: its 19 sizes of M and N up to 40, its 16 matrix types, its
+--  five parameter sets (NB 1 3 3 3 20, NRHS 2 0 2 2 2), its seed, and
+--  the threshold 20.  The NOTICE beside this file carries LAPACK's
+--  licence.
+--
+--  This program runs svd.in's third and fifth parameter sets, NB 3 and
+--  NB 20 with NRHS 2, every case at f32 with slamch('Precision'), 2^-23;
+--  runtime/dense-lapack-bidiagonal-f32 runs the first two.  Each has an
+--  f64 twin, the same text run with dlamch's, 2^-52.  They are separate
+--  programs because one takes too long under the emulated lanes' time
+--  limit.  The first, second and fourth sets are drawn and not run.
+--
+--  For each matrix, dense.reduce_bidiagonal reduces it to B = Qᵀ·A·P,
+--  dense.form_bidiagonal_q and dense.form_bidiagonal_p form Q and Pᵀ,
+--  and dbdt01 and dort01 check ‖A - Q·B·Pᵀ‖ and Q's and Pᵀ's
+--  orthogonality (results 1 to 3); dense.bidiagonal_svd decomposes B
+--  from the identity, checked by dbdt03, dbdt02 on Qᵀ·Y, dort01, the
+--  order and sign of the values (4 to 8), and against the values it
+--  finds with no vectors (9); and from Q and Pᵀ, so that its vectors
+--  are A's, checked by dbdt01, dbdt02 on X and dort01 (11 to 14).
+--  Type 16 draws the bidiagonal itself and runs 4 to 9.  Every case
+--  runs twice, on the routines' matrices laid out by columns with
+--  LAPACK's leading dimension and by rows with one more, from the same
+--  data.  The test matrices are compiler/tests/lapack/generate's,
+--  drawn in dchkbd's order by compiler/tests/lapack/singular, which also
+--  draws ddrvbd's matrices between the parameter sets, as dchkee's one
+--  seed runs on through both programs; the ratios are
+--  compiler/tests/lapack/singular's.
+--
+--  Where this departs from dchkbd:
+--  1. NB, NBMIN and NX are LAPACK's tuning through XLAENV; core/dense's
+--     panel width is its scratch's.  NB 1 runs with no scratch, a
+--     reflector pair and a rotation at a time; NB 3 with room for
+--     panels of 3 and the rotations' record, leaving dense.multiply
+--     none; NB 20 with the scratch core/dense is fastest with, panels
+--     of 32, which the cases of 40 cross.  The fourth parameter set,
+--     NB 3 with NRHS 2 as the third, would repeat the third's runs on
+--     other matrices: it is drawn and not run.
+--  2. Qᵀ·C, dbdsqr's C, is dense.bidiagonal_svd's `left` of Cᵀ, so
+--     results 5 and 12 take a second call on the same bidiagonal, one
+--     with C's transpose as `left`: dense.bidiagonal_svd's rotations
+--     depend on the bidiagonal alone, so they are the first call's.
+--  3. The values without vectors (result 9) come from the same QR
+--     iteration with empty vectors, where LAPACK's dbdsqr turns to
+--     dqds (dlasq1); core/dense has no dqds.
+--  4. Result 10, dsvdch's bisection check of the values, is commented
+--     out in LAPACK 3.12.1's dchkbd and is not translated; results 15
+--     to 34, of dbdsdc and dbdsvdx, are left out: core/dense has
+--     neither divide and conquer nor selection by range for the SVD.
+--     dbdsvdx's IL and IU are drawn from a copy of the seed, so
+--     leaving it out keeps the sequence.
+--  5. No error exits (DERRBD): a misused core/dense routine stops the
+--     program, and dense.not_converged sets its results to 1/ulp as
+--     dchkbd's INFO > 0 does.
+--  6. Beyond svd.in's sizes, after all its parameter sets, a case of 70
+--     by 45 of every type at NB 20 crosses two panels.
+--  7. Firmware runs the sizes up to 10 and every 3rd matrix, drawing
+--     only those sizes' matrices: the firmware corpora give a run 20
+--     seconds of an emulator.
+--
+--  The exit code is 42 when every ratio is under 20, and 9 when the
+--  scratch core/dense is fastest with passes the arrays.  Otherwise it
+--  is 10 + r for result r (1 to 14) laid out by columns, and 50 + r laid
+--  out by rows.
+import compiler/tests/lapack/generate
+import compiler/tests/lapack/singular
+import core/dense
+import core/math
+
+fixed if compiler.os == freestanding then
+    nmax: usize = 10
+    stride: usize = 3
+    room: usize = 1200
+    extra: usize = 0
+else
+    nmax: usize = 70
+    stride: usize = 1
+    room: usize = 30000
+    extra: usize = 1
+end if
+
+threshold: f64 = 20.0
+--  Which of svd.in's parameter sets this program runs; the others it
+--  draws.
+runs: [5]bool = [false, false, true, false, true]
+size: usize = nmax * (nmax + 1)
+extra_m: [1]usize = [70]
+extra_n: [1]usize = [45]
+
+--  The storage of one width: the reference matrices as the generator
+--  makes them, by columns with leading dimension NMAX, and the
+--  routines' matrices in either layout.
+work: type (item: type is math.floating) = struct
+    a: []mut item
+    x: []mut item
+    y: []mut item
+    q: []mut item
+    pt: []mut item
+    u: []mut item
+    vt: []mut item
+    yl: []mut item
+    z: []mut item
+    bd: []mut item
+    be: []mut item
+    s1: []mut item
+    s2: []mut item
+    e: []mut item
+    tauq: []mut item
+    taup: []mut item
+    gen: []mut item
+    scratch: []mut item
+    products: []mut item
+end work
+
+greater: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greater
+
+lesser: (x: usize, y: usize) -> (result: usize) =
+    result = if x < y then x else y end if
+end lesser
+
+--  The scratch every routine here is fastest with at NMAX.
+fastest: () -> (length: usize) =
+    length = dense.bidiagonal_reduction_scratch(nmax, nmax)
+    length = greater(length, dense.bidiagonal_vectors_scratch(nmax, nmax))
+    length = greater(length, dense.bidiagonal_svd_scratch(nmax))
+end fastest
+
+--  The scratch length for svd.in's NB, as departure 1 says.
+scratch_for: (nb: usize) -> (length: usize) =
+    if nb == 1 then
+        length = 0
+    elsif nb < 20 then
+        length = greater(nb * 2 * nmax, dense.bidiagonal_svd_scratch(nmax))
+    else
+        length = fastest()
+    end if
+end scratch_for
+
+--  A `rows` by `columns` view of `storage`, by columns with leading
+--  dimension NMAX or by rows with NMAX + 1.
+view: (item: type is math.floating, storage: []mut item, by_rows: bool, rows: usize,
+       columns: usize) -> (m: dense.matrix(item) from storage) =
+    if by_rows then
+        m = dense.matrix_over(storage, rows, columns, nmax + 1, 1)
+    else
+        m = dense.matrix_over(storage, rows, columns, 1, nmax)
+    end if
+end view
+
+--  A reference matrix, by columns with leading dimension NMAX.
+reference: (item: type is math.floating, storage: []mut item, rows: usize,
+            columns: usize) -> (m: dense.matrix(item) from storage) =
+    m = dense.matrix_over(storage, rows, columns, 1, nmax)
+end reference
+
+--  The outcome so far: the first failure's code, 0 while none.
+outcome: type = struct
+    failure: i32
+    count: usize
+end outcome
+
+judge: (item: type is math.floating, inout o: outcome, ratio: item, r: i32,
+        by_rows: bool) -> none =
+    if o.failure == 0 and (not (f64(ratio) < threshold)) then
+        o.failure = 10 + r + (if by_rows then 40 else 0 end if)
+    end if
+end judge
+
+--  dchkbd's result 8: the values nonnegative and descending, 0 or 1/ulp.
+order_ratio: (item: type is math.floating, s: []mut item, n: usize) -> (ratio: item) =
+    ratio = item(0)
+    for i in 0..<n do
+        if s[i] < item(0) or (i + 1 < n and s[i] < s[i + 1]) then
+            ratio = item(1) / generate.precision(item: item)
+        end if
+    end for
+end order_ratio
+
+--  dchkbd's result 9: the values with and without vectors, relative to
+--  each, with a floor of √unfl·max(s₁, 1).
+values_ratio: (item: type is math.floating, s1: []mut item, s2: []mut item, n: usize)
+              -> (ratio: item) =
+    ulp := generate.precision(item: item)
+    unfl := generate.safe_minimum(item: item)
+    ratio = item(0)
+    for j in 0..<n do
+        floor := math.max(math.sqrt(unfl) * math.max(s1[0], item(1)),
+                          ulp * math.max(math.abs(s1[j]), math.abs(s2[j])))
+        ratio = math.max(ratio, math.abs(s1[j] - s2[j]) / floor)
+    end for
+end values_ratio
+
+--  One case in one layout: A, X and the bidiagonal drawn, `nrhs` and
+--  `nb` from the parameter set.
+one_case: (item: type is math.floating, w: work(item), inout o: outcome, m: usize,
+           n: usize, nrhs: usize, nb: usize, drawn: singular.drawn, by_rows: bool)
+          -> none =
+    mnmin := lesser(m, n)
+    ulpinv := item(1) / generate.precision(item: item)
+    sc := w.scratch[0..<scratch_for(nb)]
+    part: dense.triangle = if drawn.upper then dense.upper else dense.lower end if
+    a := reference(w.a, m, n)
+    mq := if nrhs > 0 then m else mnmin end if
+    q := view(w.q, by_rows, m, mq)
+    pt := view(w.pt, by_rows, mnmin, n)
+    yl := view(w.yl, by_rows, m, nrhs)
+    off := if mnmin > 0 then mnmin - 1 else 0 end if
+    bd := w.bd[0..<mnmin]
+    be := w.be[0..<off]
+    if not drawn.bidiagonal then
+        reduced := view(w.q, by_rows, m, n)
+        dense.copy_matrix(reduced, a)
+        dense.reduce_bidiagonal(reduced, dense.vector_over(bd), dense.vector_over(be),
+                                dense.vector_over(w.tauq[0..<mnmin]),
+                                dense.vector_over(w.taup[0..<mnmin]), sc)
+        dense.copy_matrix(view(w.pt, by_rows, m, n), reduced)
+        dense.form_bidiagonal_q(q, n, dense.vector_over(w.tauq[0..<mnmin]), sc)
+        dense.form_bidiagonal_p(pt, m, dense.vector_over(w.taup[0..<mnmin]), sc)
+        if nrhs > 0 then
+            dense.multiply(yl, item(1), dense.transposed(q), reference(w.x, m, nrhs),
+                           item(0), w.products)
+        end if
+        judge(o, singular.decomposition_ratio(a, q, bd, be, true, pt, w.gen), 1, by_rows)
+        judge(o, singular.orthogonality_ratio(false, q, w.products), 2, by_rows)
+        judge(o, singular.orthogonality_ratio(true, pt, w.products), 3, by_rows)
+    else
+        dense.copy_matrix(dense.block(yl, 0, 0, mnmin, nrhs), reference(w.y, mnmin, nrhs))
+    end if
+    --  B from the identity, with Qᵀ·Y beside it.
+    s1 := w.s1[0..<mnmin]
+    s2 := w.s2[0..<mnmin]
+    e := w.e[0..<off]
+    u := view(w.u, by_rows, mnmin, mnmin)
+    vt := view(w.vt, by_rows, mnmin, mnmin)
+    z := view(w.z, by_rows, mnmin, nrhs)
+    y_top := dense.block(yl, 0, 0, mnmin, nrhs)
+    dense.copy_matrix(z, y_top)
+    dense.set_identity(u)
+    dense.set_identity(vt)
+    nothing := dense.columns_over(w.e[0..<0], 0, 0)
+    mut ok := true
+    copy_slice(s1, bd)
+    copy_slice(e, be)
+    dense.bidiagonal_svd(dense.vector_over(s1), dense.vector_over(e), part, u, vt, sc) else (p)
+        _ = p
+        ok = false
+    end
+    if not ok then
+        judge(o, ulpinv, 4, by_rows)
+        return
+    end if
+    copy_slice(s2, bd)
+    copy_slice(e, be)
+    dense.bidiagonal_svd(dense.vector_over(s2), dense.vector_over(e), part,
+                         dense.transposed(z), nothing, sc) else (p)
+        _ = p
+        ok = false
+    end
+    if not ok then
+        judge(o, ulpinv, 5, by_rows)
+        return
+    end if
+    copy_slice(s2, bd)
+    copy_slice(e, be)
+    dense.bidiagonal_svd(dense.vector_over(s2), dense.vector_over(e), part, nothing,
+                         nothing, sc) else (p)
+        _ = p
+        ok = false
+    end
+    if not ok then
+        judge(o, ulpinv, 9, by_rows)
+        return
+    end if
+    judge(o, singular.bidiagonal_ratio(drawn.upper, bd, be, u, s1, vt, w.gen), 4, by_rows)
+    judge(o, singular.product_ratio(y_top, z, u, w.gen), 5, by_rows)
+    judge(o, singular.orthogonality_ratio(false, u, w.products), 6, by_rows)
+    judge(o, singular.orthogonality_ratio(true, vt, w.products), 7, by_rows)
+    judge(o, order_ratio(s1, mnmin), 8, by_rows)
+    judge(o, values_ratio(s1, s2, mnmin), 9, by_rows)
+    if drawn.bidiagonal then
+        return
+    end if
+    --  B from Q and Pᵀ: A's singular vectors, with Qᵀ·Y beside them.
+    copy_slice(s2, bd)
+    copy_slice(e, be)
+    dense.bidiagonal_svd(dense.vector_over(s2), dense.vector_over(e), part,
+                         dense.block(q, 0, 0, m, mnmin), pt, sc) else (p)
+        _ = p
+        ok = false
+    end
+    if ok then
+        copy_slice(s1, bd)
+        copy_slice(e, be)
+        dense.bidiagonal_svd(dense.vector_over(s1), dense.vector_over(e), part,
+                             dense.transposed(y_top), nothing, sc) else (p)
+            _ = p
+            ok = false
+        end
+    end if
+    if not ok then
+        judge(o, ulpinv, 11, by_rows)
+        return
+    end if
+    judge(o, singular.decomposition_ratio(a, q, s2, be, false, pt, w.gen), 11, by_rows)
+    if nrhs > 0 then
+        judge(o, singular.product_ratio(reference(w.x, m, nrhs), yl, q, w.gen), 12, by_rows)
+    end if
+    judge(o, singular.orthogonality_ratio(false, q, w.products), 13, by_rows)
+    judge(o, singular.orthogonality_ratio(true, pt, w.products), 14, by_rows)
+end one_case
+
+copy_slice: (item: type is math.floating, into: []mut item, from_values: []mut item) -> none =
+    for i in 0..<lenof into do
+        into[i] = from_values[i]
+    end for
+end copy_slice
+
+--  Every type of one size of one parameter set: drawn, and run when
+--  chosen.
+one_size: (item: type is math.floating, w: work(item), inout o: outcome, m: usize,
+           n: usize, nrhs: usize, nb: usize, run: bool, inout s: generate.seed) -> none =
+    st: singular.check_storage(item) = (a: w.a, lda: nmax, x: w.x, y: w.y, ldx: nmax,
+                                        bd: w.bd, be: w.be, work: w.gen)
+    for jtype in 1..<singular.check_types + 1 do
+        drawn := singular.draw_check(m, n, jtype, nrhs, s, st)
+        if not run then
+            continue
+        end if
+        o.count += 1
+        if (o.count - 1) % stride <> 0 then
+            continue
+        end if
+        one_case(w, o, m, n, nrhs, nb, drawn, false)
+        one_case(w, o, m, n, nrhs, nb, drawn, true)
+        if o.failure <> 0 then
+            return
+        end if
+    end for
+end one_size
+
+--  Every case at one width: 0 when all pass, otherwise the failure.
+check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
+    mut o: outcome = (failure: 0, count: 0)
+    mut s := generate.seed_of(0, 0, 0, 1)
+    for p in 0..<lenof singular.block_sizes do
+        nb := singular.block_sizes[p]
+        nrhs := singular.right_sides[p]
+        for c in 0..<lenof singular.sizes_m do
+            m := singular.sizes_m[c]
+            n := singular.sizes_n[c]
+            if m > nmax or n > nmax then
+                continue
+            end if
+            one_size(w, o, m, n, nrhs, nb, runs[p], s)
+            if o.failure <> 0 then
+                code = o.failure
+                return
+            end if
+        end for
+        --  ddrvbd's matrices for this parameter set, drawn and not run.
+        for c in 0..<lenof singular.sizes_m do
+            m := singular.sizes_m[c]
+            n := singular.sizes_n[c]
+            if m > nmax or n > nmax then
+                continue
+            end if
+            for jtype in 1..<singular.driver_types + 1 do
+                singular.draw_driver(m, n, jtype, s, w.a, nmax, w.s1, w.gen)
+            end for
+        end for
+    end for
+    for c in 0..<extra do
+        one_size(w, o, extra_m[c], extra_n[c], 2, 20, true, s)
+        if o.failure <> 0 then
+            code = o.failure
+            return
+        end if
+    end for
+    code = 0
+end check_all
+
+mut a_32: [size]f32 = zeroed
+mut x_32: [size]f32 = zeroed
+mut y_32: [size]f32 = zeroed
+mut q_32: [size]f32 = zeroed
+mut pt_32: [size]f32 = zeroed
+mut u_32: [size]f32 = zeroed
+mut vt_32: [size]f32 = zeroed
+mut yl_32: [size]f32 = zeroed
+mut z_32: [size]f32 = zeroed
+mut bd_32: [nmax]f32 = zeroed
+mut be_32: [nmax]f32 = zeroed
+mut s1_32: [nmax]f32 = zeroed
+mut s2_32: [nmax]f32 = zeroed
+mut e_32: [nmax]f32 = zeroed
+mut tauq_32: [nmax]f32 = zeroed
+mut taup_32: [nmax]f32 = zeroed
+mut gen_32: [4 * nmax]f32 = zeroed
+mut scratch_32: [room]f32 = zeroed
+mut products_32: [room]f32 = zeroed
+
+public main: () -> (code: i32) =
+    if fastest() > room then
+        code = 9
+        return
+    end if
+    w: work(f32) = (a: a_32[0..<size], x: x_32[0..<size], y: y_32[0..<size],
+                    q: q_32[0..<size], pt: pt_32[0..<size], u: u_32[0..<size],
+                    vt: vt_32[0..<size], yl: yl_32[0..<size], z: z_32[0..<size],
+                    bd: bd_32[0..<nmax], be: be_32[0..<nmax], s1: s1_32[0..<nmax],
+                    s2: s2_32[0..<nmax], e: e_32[0..<nmax], tauq: tauq_32[0..<nmax],
+                    taup: taup_32[0..<nmax], gen: gen_32[0..<4 * nmax],
+                    scratch: scratch_32[0..<room], products: products_32[0..<room])
+    code = check_all(w)
+    if code == 0 then
+        code = 42
+    end if
+end main

@@ -1,0 +1,207 @@
+--  The test ratios of LAPACK's singular value tests, TESTING/EIG's
+--  dbdt01, dbdt02, dbdt03, dort01 and dort03, translated for
+--  core/dense's views.  The NOTICE beside this file carries LAPACK's
+--  licence.
+--
+--  The ratios read their matrices through views, so a fixture runs each
+--  case on matrices laid out by columns and by rows alike.  `work` is a
+--  vector's room, at least the larger dimension plus the smaller; the
+--  orthogonality ratio's `room` holds the product `I - UᵀU` and
+--  dense.multiply's packing.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+lesser: (x: usize, y: usize) -> (result: usize) =
+    result = if x < y then x else y end if
+end lesser
+
+greater: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greater
+
+--  dbdt01's, dbdt02's and dbdt03's division of a residual by a norm and
+--  by `count·eps`, with its guards against overflow: a residual larger
+--  than the norm is first capped at `count` times it.
+scaled_residual: (item: type is math.floating, resid: item, norm: item, count: usize)
+                 -> (ratio: item) =
+    eps := generate.precision(item: item)
+    c := item(greater(count, 1))
+    zero: item = item(0)
+    one: item = item(1)
+    if norm <= zero then
+        ratio = if resid <> zero then one / eps else zero end if
+    elsif norm >= resid then
+        ratio = (resid / norm) / (c * eps)
+    elsif norm < one then
+        ratio = (math.min(resid, c * norm) / norm) / (c * eps)
+    else
+        ratio = math.min(resid / norm, c) / (c * eps)
+    end if
+end scaled_residual
+
+--- dbdt01: `‖A - Q·B·Pᵀ‖₁ / (n·‖A‖₁·eps)` for `A`, `m` by `n`, with `k =
+--- min(m, n)`, `q`'s first `k` columns, `pt`'s first `k` rows and `B`
+--- the bidiagonal of `d` and `e` (KD 1: upper when `m ≥ n`, lower
+--- otherwise) or, when not `bidiagonal`, the diagonal of `d` alone (KD
+--- 0).  `work` holds `m + k`.
+public decomposition_ratio: (item: type is math.floating, a: dense.matrix(item),
+                             q: dense.matrix(item), d: []mut item, e: []mut item,
+                             bidiagonal: bool, pt: dense.matrix(item),
+                             work: []mut item) -> (ratio: item) =
+    m := a.rows
+    n := a.columns
+    ratio = item(0)
+    if m == 0 or n == 0 then
+        return
+    end if
+    k := lesser(m, n)
+    upper := m >= n
+    mut resid := item(0)
+    w := dense.vector_over(work[0..<m])
+    t := dense.vector_over(work[m..<m + k])
+    for j in 0..<n do
+        dense.copy(w, dense.column(a, j))
+        for i in 0..<k do
+            mut value := d[i] * dense.element(pt, i, j)
+            if bidiagonal then
+                if upper and i + 1 < k then
+                    value = value + e[i] * dense.element(pt, i + 1, j)
+                elsif not upper and i > 0 then
+                    value = value + e[i - 1] * dense.element(pt, i - 1, j)
+                end if
+            end if
+            t.values[i] = value
+        end for
+        dense.multiply_vector(w, -item(1), dense.block(q, 0, 0, m, k), t, item(1))
+        resid = math.max(resid, dense.sum_magnitudes(w))
+    end for
+    ratio = scaled_residual(resid, dense.matrix_norm_one(a), n)
+end decomposition_ratio
+
+--- dbdt02: `‖B - U·C‖₁ / (max(m, n)·‖B‖₁·eps)` for `B` and `C`, `m` by
+--- `n`, and `U`, `m` by `m`.  `work` holds `m`.
+public product_ratio: (item: type is math.floating, b: dense.matrix(item),
+                       c: dense.matrix(item), u: dense.matrix(item),
+                       work: []mut item) -> (ratio: item) =
+    m := b.rows
+    n := b.columns
+    ratio = item(0)
+    if m == 0 or n == 0 then
+        return
+    end if
+    mut resid := item(0)
+    w := dense.vector_over(work[0..<m])
+    for j in 0..<n do
+        dense.copy(w, dense.column(b, j))
+        dense.multiply_vector(w, -item(1), u, dense.column(c, j), item(1))
+        resid = math.max(resid, dense.sum_magnitudes(w))
+    end for
+    ratio = scaled_residual(resid, dense.matrix_norm_one(b), greater(m, n))
+end product_ratio
+
+--- dbdt03 with KD 1: `‖B - U·S·Vᵀ‖₁ / (n·‖B‖₁·eps)` for the bidiagonal
+--- `B` of order `n`, of `d` and `e`, upper or lower, and `U`, `Vᵀ` of
+--- order `n`.  `work` holds `2n`.
+public bidiagonal_ratio: (item: type is math.floating, upper: bool,
+                          d: []mut item, e: []mut item, u: dense.matrix(item),
+                          s: []mut item, vt: dense.matrix(item), work: []mut item)
+                         -> (ratio: item) =
+    n := u.rows
+    ratio = item(0)
+    if n == 0 then
+        return
+    end if
+    mut resid := item(0)
+    mut norm := item(0)
+    w := dense.vector_over(work[0..<n])
+    t := dense.vector_over(work[n..<2 * n])
+    for j in 0..<n do
+        for i in 0..<n do
+            t.values[i] = s[i] * dense.element(vt, i, j)
+        end for
+        dense.multiply_vector(w, -item(1), u, t, item(0))
+        w.values[j] = w.values[j] + d[j]
+        if upper then
+            if j > 0 then
+                w.values[j - 1] = w.values[j - 1] + e[j - 1]
+                norm = math.max(norm, math.abs(d[j]) + math.abs(e[j - 1]))
+            else
+                norm = math.max(norm, math.abs(d[j]))
+            end if
+        else
+            if j + 1 < n then
+                w.values[j + 1] = w.values[j + 1] + e[j]
+                norm = math.max(norm, math.abs(d[j]) + math.abs(e[j]))
+            else
+                norm = math.max(norm, math.abs(d[j]))
+            end if
+        end if
+        resid = math.max(resid, dense.sum_magnitudes(w))
+    end for
+    ratio = scaled_residual(resid, norm, n)
+end bidiagonal_ratio
+
+--- dort01: `‖I - U·Uᵀ‖₁ / (n·eps)` when `rows` (or `U` is wider than
+--- tall), `‖I - Uᵀ·U‖₁ / (m·eps)` otherwise, for `U`, `m` by `n`.
+--- `room` holds `min(m, n)²` and dense.multiply's packing.
+public orthogonality_ratio: (item: type is math.floating, rows: bool,
+                             u: dense.matrix(item), room: []mut item)
+                            -> (ratio: item) =
+    m := u.rows
+    n := u.columns
+    ratio = item(0)
+    if m == 0 or n == 0 then
+        return
+    end if
+    by_rows := m < n or (m == n and rows)
+    k := if by_rows then n else m end if
+    mn := lesser(m, n)
+    w := dense.columns_over(room[0..<mn * mn], mn, mn)
+    dense.set_identity(w)
+    rest := room[mn * mn..<lenof room]
+    if by_rows then
+        dense.multiply(w, -item(1), u, dense.transposed(u), item(1), rest)
+    else
+        dense.multiply(w, -item(1), dense.transposed(u), u, item(1), rest)
+    end if
+    ratio = (dense.matrix_norm_one(w) / item(k)) / generate.precision(item: item)
+end orthogonality_ratio
+
+--- dort03: how far the first `k` rows (when `rows`) or columns of `v`
+--- are from `u`'s, each up to a sign, `max |u - s·v| / (n·eps)` with `n`
+--- their length, beside `v`'s own orthogonality by dort01, the larger,
+--- capped at `1/eps`.  `room` is as `dense.orthogonality_ratio`'s.
+public compare_ratio: (item: type is math.floating, rows: bool, u: dense.matrix(item),
+                       v: dense.matrix(item), k: usize, room: []mut item)
+                      -> (ratio: item) =
+    ulp := generate.precision(item: item)
+    n := if rows then v.columns else v.rows end if
+    count := if rows then v.rows else v.columns end if
+    ratio = item(0)
+    if n == 0 or count == 0 then
+        return
+    end if
+    one: item = item(1)
+    mut largest := item(0)
+    for i in 0..<k do
+        x := if rows then dense.row(u, i) else dense.column(u, i) end if
+        y := if rows then dense.row(v, i) else dense.column(v, i) end if
+        --  The sign of the element of largest magnitude, idamax's first.
+        mut at: usize = 0
+        mut big := math.abs(dense.get(x, 0))
+        for j in 1..<n do
+            if math.abs(dense.get(x, j)) > big then
+                big = math.abs(dense.get(x, j))
+                at = j
+            end if
+        end for
+        sign := math.copy_sign(one, dense.get(x, at)) * math.copy_sign(one, dense.get(y, at))
+        for j in 0..<n do
+            largest = math.max(largest, math.abs(dense.get(x, j) - sign * dense.get(y, j)))
+        end for
+    end for
+    first := largest / (item(n) * ulp)
+    second := orthogonality_ratio(rows, v, room)
+    ratio = math.min(math.max(first, second), one / ulp)
+end compare_ratio

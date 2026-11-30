@@ -35,12 +35,9 @@
 --     with, panels of 32, which the cases of 50 cross.  NX has no
 --     counterpart, so the three NB 3 runs would be one run three times,
 --     and only the first runs.
---  3. dqrt12 computes R's singular values by one-sided Jacobi rotations
---     rather than dgebd2 and dbdsqr, as compiler/tests/lapack/orthogonal
---     says.
---  4. No error exits (DERRQP): a misused core/dense routine stops the
+--  3. No error exits (DERRQP): a misused core/dense routine stops the
 --     program.
---  5. Firmware runs the cases up to 10, every 5th of them, the first
+--  4. Firmware runs the cases up to 10, every 5th of them, the first
 --     and last among them: the firmware corpora give a run 20 seconds of
 --     an emulator.
 --
@@ -96,7 +93,7 @@ mut tau_64: [nmax]f64 = zeroed
 mut first_64: [size]f64 = zeroed
 mut second_64: [size]f64 = zeroed
 mut third_64: [size]f64 = zeroed
-mut values_64: [size + nmax]f64 = zeroed
+mut values_64: [size + 4 * nmax]f64 = zeroed
 mut scratch_64: [room]f64 = zeroed
 mut products_64: [room]f64 = zeroed
 mut gen_64: [3 * nmax]f64 = zeroed
@@ -214,7 +211,7 @@ public main: () -> (code: i32) =
     w64: work(f64) = (a: a_64[0..<size], af: af_64[0..<size], s: s_64[0..<nmax],
                       tau: tau_64[0..<nmax], permutation: permutation_store[0..<nmax],
                       first: first_64[0..<size], second: second_64[0..<size],
-                      third: third_64[0..<size], values: values_64[0..<size + nmax],
+                      third: third_64[0..<size], values: values_64[0..<size + 4 * nmax],
                       scratch: scratch_64[0..<room], products: products_64[0..<room],
                       gen: gen_64[0..<3 * nmax])
     failed := check_all(w64)
