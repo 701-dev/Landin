@@ -1,0 +1,548 @@
+--  core/learn's nearest-neighbour routines against values computed
+--  outside the program by compiler/tests/learn/answers_neighbours.py
+--  (scikit-learn 1.8.0, NumPy 2.4.4, SciPy 1.17.1), which repeats the
+--  program's arithmetic at each width bit for bit, on UCI datasets
+--  fetched by hash.  At f64 and at f32:
+--  1. airfoil, 1503 samples of 5 features standardized (each feature
+--     less its mean over its population deviation, the sums in sample
+--     order), in a k-d tree of leaves of 16: 300 queries for 5
+--     neighbours, a sample itself or the halfway point of two, each
+--     equal to brute force exactly, rows and distances;
+--  2. the first 20 queries' neighbours equal the reference's, ties in
+--     distance ordered by row; scikit-learn's KDTree finds the same
+--     sets except on 7 of the 300 at f64, all queries with a tie at the
+--     5th neighbour;
+--  3. the k-nearest-neighbour mean of the 273 queries untied at both
+--     widths whose neighbours scikit-learn's brute force also finds is
+--     within 2^-50 relative of KNeighborsRegressor(5,
+--     algorithm='brute')'s at f64 (2.5e-16 measured) and 2^-21 at f32
+--     (1.4e-7 measured);
+--  4. the tree prunes: the 300 queries together compute fewer than
+--     a tenth of the distances brute force does (31669 of 450900 at
+--     f64 and 31693 at f32 measured, 7.0%);
+--  5. `within` at the 5th neighbour's distance, every 10th query,
+--     counts and lists what a direct test of every sample does;
+--  6. wine, 178 samples of 13 features standardized, in a tree of
+--     leaves of 8: every sample's 5 neighbours equal brute force's;
+--  7, 8. iris as it is and wine standardized, each sample classified
+--     by the vote of its 5 nearest in the other four of KFold(5)'s
+--     contiguous folds, equal KNeighborsClassifier(5,
+--     algorithm='brute')'s for every sample;
+--  9. the edges: no neighbours, every sample a neighbour, an empty
+--     tree, identical samples, a tied vote, a mean of no neighbours, a
+--     negative radius, and a tie across a splitting plane whose
+--     smaller row is on the far side, which a search pruning at an
+--     equal bound would miss.
+--  The program exits 42 when every check holds and otherwise with the
+--  number of the first that did not, from 1 at f64 and from 21 at f32.
+import compiler/tests/learn/datasets/airfoil
+import compiler/tests/learn/datasets/iris
+import compiler/tests/learn/datasets/wine
+import core/dense
+import core/learn
+import core/math
+
+--  The airfoil queries, the neighbours sought, the queries whose
+--  neighbours the reference lists, and the tree's leaf sizes.
+queries: usize = 300
+k: usize = 5
+shown: usize = 20
+airfoil_leaf: usize = 16
+small_leaf: usize = 8
+
+--  The storage one width's checks use.
+storage: type (item: type is math.floating) = struct
+    data: []mut item
+    targets: []mut item
+    train: []mut item
+    point: []mut item
+    distances: []mut item
+    other_distances: []mut item
+    thresholds: []mut item
+    scratch: []mut item
+end storage
+
+mut data_wide: [7515]f64 = zeroed
+mut targets_wide: [1503]f64 = zeroed
+mut train_wide: [1859]f64 = zeroed
+mut point_wide: [16]f64 = zeroed
+mut distances_wide: [1503]f64 = zeroed
+mut other_distances_wide: [1503]f64 = zeroed
+mut thresholds_wide: [127]f64 = zeroed
+mut scratch_wide: [16]f64 = zeroed
+mut data_narrow: [7515]f32 = zeroed
+mut targets_narrow: [1503]f32 = zeroed
+mut train_narrow: [1859]f32 = zeroed
+mut point_narrow: [16]f32 = zeroed
+mut distances_narrow: [1503]f32 = zeroed
+mut other_distances_narrow: [1503]f32 = zeroed
+mut thresholds_narrow: [127]f32 = zeroed
+mut scratch_narrow: [16]f32 = zeroed
+
+--  Width-free storage: the tree's order and split features, the
+--  neighbours found, the training labels and the class counts.
+mut order: [1503]usize = zeroed
+mut features: [127]usize = zeroed
+mut found: [1503]usize = zeroed
+mut other_found: [1503]usize = zeroed
+mut train_labels: [143]usize = zeroed
+mut counts: [8]usize = zeroed
+
+--  The examined-sample count of check 4 at each width, kept for
+--  measuring.
+mut examined: [2]usize = zeroed
+
+--  Copy `rows` by `columns` of `source` into `values` at the width.
+load: (item: type is math.floating, values: []mut item, source: []f64, count: usize) -> none =
+    for i in 0..<count do
+        values[i] = math.from_f64(item: item, x: source[i])
+    end for
+end load
+
+--  Standardize the columns of `values`, `rows` by `columns` laid out by
+--  rows, as the reference does: the mean and the population variance
+--  by sums in row order, each value less the mean over the deviation, a
+--  zero deviation taken as 1.  The sums go in `sums`, 2 * columns long.
+standardize: (item: type is math.floating, values: []mut item, rows: usize, columns: usize,
+              sums: []mut item) -> none =
+    n := item.from_f64(f64(rows))
+    for j in 0..<columns do
+        mut total := item(0)
+        for i in 0..<rows do
+            total = total + values[i * columns + j]
+        end for
+        mean := total / n
+        mut squares := item(0)
+        for i in 0..<rows do
+            d := values[i * columns + j] - mean
+            squares = squares + d * d
+        end for
+        mut deviation := math.sqrt(squares / n)
+        if deviation == item(0) then
+            deviation = item(1)
+        end if
+        sums[2 * j] = mean
+        sums[2 * j + 1] = deviation
+    end for
+    for i in 0..<rows do
+        for j in 0..<columns do
+            values[i * columns + j] = (values[i * columns + j] - sums[2 * j]) / sums[2 * j + 1]
+        end for
+    end for
+end standardize
+
+--  Write airfoil query `t` into `point`: sample 5t for even t, else the
+--  halfway point of samples 5t and 5t + 3.
+query: (item: type is math.floating, s: storage(item), t: usize) -> none =
+    columns := airfoil.width
+    for j in 0..<columns do
+        a := s.data[5 * t * columns + j]
+        if t % 2 == 0 then
+            s.point[j] = a
+        else
+            s.point[j] = (a + s.data[(5 * t + 3) * columns + j]) / item(2)
+        end if
+    end for
+end query
+
+--  Whether the tree's `count` neighbours of `point` are brute force's,
+--  rows and distances.
+agrees: (item: type is math.floating, s: storage(item), tree: learn.kd_tree(item),
+         data: dense.matrix(item), point: []item, count: usize, inout cost: usize)
+        -> (yes: bool) =
+    spent := learn.nearest(tree, point, found[0..<count], s.distances[0..<count],
+                           s.scratch[0..<data.columns])
+    cost += spent.points
+    learn.nearest_brute(data, point, other_found[0..<count], s.other_distances[0..<count])
+    yes = true
+    for i in 0..<count do
+        yes = yes and found[i] == other_found[i] and s.distances[i] == s.other_distances[i]
+    end for
+end agrees
+
+--  The squared distance from row `row` of `data` to `point`, the
+--  squares of the differences added in feature order, as core/learn
+--  adds them.
+square: (item: type is math.floating, data: dense.matrix(item), row: usize, point: []item)
+        -> (sum: item) =
+    sum = item(0)
+    for j in 0..<data.columns do
+        d := dense.element(data, row, j) - point[j]
+        sum = sum + d * d
+    end for
+end square
+
+--  Whether `got` is within `tolerance` relative of `want`.
+close: (item: type is math.floating, got: item, want: f64, tolerance: f64) -> (yes: bool) =
+    yes = math.abs(math.to_f64(got) - want) <= tolerance * math.abs(want)
+end close
+
+--  Classify every sample of `source`, `rows` by `columns` at the width
+--  in `s.data`, by its 5 nearest in the other folds of KFold(5), and
+--  whether each class is `expected`'s.
+folds_agree: (item: type is math.floating, s: storage(item), rows: usize, columns: usize,
+              labels: []usize, classes: usize, expected: []usize) -> (yes: bool) =
+    yes = true
+    for fold in usize(0)..<5 do
+        size := rows / 5 + (if fold < rows % 5 then usize(1) else usize(0) end if)
+        start := fold * (rows / 5) + (if fold < rows % 5 then fold else rows % 5 end if)
+        mut n: usize = 0
+        for i in 0..<rows do
+            if i < start or i >= start + size then
+                for j in 0..<columns do
+                    s.train[n * columns + j] = s.data[i * columns + j]
+                end for
+                train_labels[n] = labels[i]
+                inc n
+            end if
+        end for
+        train := dense.rows_over(s.train[0..<n * columns], n, columns)
+        nodes := learn.kd_tree_nodes(n, small_leaf)
+        tree := learn.build_kd_tree(train, small_leaf, order[0..<n], features[0..<nodes],
+                                    s.thresholds[0..<nodes])
+        for i in start..<start + size do
+            _ = learn.nearest(tree, s.data[i * columns..<(i + 1) * columns], found[0..<k],
+                              s.distances[0..<k], s.scratch[0..<columns])
+            class := learn.nearest_class(train_labels[0..<n], found[0..<k], counts[0..<classes])
+            yes = yes and class == expected[i]
+        end for
+    end for
+end folds_agree
+
+--  The edges, on the first 8 iris samples: 0 when all hold, else
+--  the number of the first that did not.
+edges: (item: type is math.floating, s: storage(item)) -> (failed: usize) =
+    failed = 0
+    columns := iris.width
+    data := dense.rows_over(s.data[0..<8 * columns], 8, columns)
+    nodes := learn.kd_tree_nodes(8, 2)
+    tree := learn.build_kd_tree(data, 2, order[0..<8], features[0..<nodes],
+                                s.thresholds[0..<nodes])
+    point := s.data[3 * columns..<4 * columns]
+    spent := learn.nearest(tree, point, found[0..<0], s.distances[0..<0],
+                           s.scratch[0..<columns])
+    if spent.points <> 0 then
+        failed = 1
+        return
+    end if
+    mut unused: usize = 0
+    if not agrees(s, tree, data, point, 8, unused) or found[0] <> 3
+      or s.distances[0] <> item(0) then
+        failed = 2
+        return
+    end if
+    empty := dense.rows_over(s.data[0..<0], 0, columns)
+    nothing := learn.build_kd_tree(empty, 4, order[0..<0], features[0..<0],
+                                   s.thresholds[0..<0])
+    none_found := learn.nearest(nothing, point, found[0..<0], s.distances[0..<0],
+                                s.scratch[0..<columns])
+    if none_found.nodes <> 0 or learn.within(nothing, point, item(1), found[0..<4],
+                                             s.scratch[0..<columns]) <> 0 then
+        failed = 3
+        return
+    end if
+    for i in 0..<8 * columns do
+        s.train[i] = s.data[i % columns]
+    end for
+    same := dense.rows_over(s.train[0..<8 * columns], 8, columns)
+    flat := learn.build_kd_tree(same, 1, order[0..<8], features[0..<7], s.thresholds[0..<7])
+    _ = learn.nearest(flat, point, found[0..<3], s.distances[0..<3], s.scratch[0..<columns])
+    if found[0] <> 0 or found[1] <> 1 or found[2] <> 2 or s.distances[2] <> s.distances[0] then
+        failed = 4
+        return
+    end if
+    tied: [4]usize = [2, 1, 1, 2]
+    all: [4]usize = [0, 1, 2, 3]
+    if learn.nearest_class(tied[0..<4], all[0..<4], counts[0..<3]) <> 1 or counts[2] <> 2 then
+        failed = 5
+        return
+    end if
+    if not math.is_nan(learn.nearest_mean(s.targets[0..<8], found[0..<0])) then
+        failed = 6
+        return
+    end if
+    if learn.within(tree, point, item(-1), found[0..<4], s.scratch[0..<columns]) <> 0 then
+        failed = 7
+        return
+    end if
+    for i in usize(0)..<8 do
+        s.train[2 * i] = item.from_f64(f64(7 - i))
+        s.train[2 * i + 1] = item(0)
+    end for
+    line := dense.rows_over(s.train[0..<16], 8, 2)
+    across := learn.build_kd_tree(line, 1, order[0..<8], features[0..<7], s.thresholds[0..<7])
+    s.point[0] = item.from_f64(3.5)
+    s.point[1] = item(0)
+    _ = learn.nearest(across, s.point[0..<2], found[0..<1], s.distances[0..<1],
+                      s.scratch[0..<2])
+    if found[0] <> 3 or s.distances[0] <> item.from_f64(0.5) then
+        failed = 8
+        return
+    end if
+end edges
+
+--  Every check at one width: 0 when all hold, else the number of the
+--  first that did not.
+checks: (item: type is math.floating, s: storage(item), rows: []usize, tolerance: f64,
+         slot: usize) -> (failed: usize) =
+    failed = 0
+    columns := airfoil.width
+    n := airfoil.samples
+    load(s.data, airfoil.features[0..<n * columns], n * columns)
+    load(s.targets, airfoil.targets[0..<n], n)
+    standardize(s.data[0..<n * columns], n, columns, s.train[0..<2 * columns])
+    data := dense.rows_over(s.data[0..<n * columns], n, columns)
+    nodes := learn.kd_tree_nodes(n, airfoil_leaf)
+    tree := learn.build_kd_tree(data, airfoil_leaf, order[0..<n], features[0..<nodes],
+                                s.thresholds[0..<nodes])
+    mut cost: usize = 0
+    for t in 0..<queries do
+        query(s, t)
+        point := s.point[0..<columns]
+        if not agrees(s, tree, data, point, k, cost) then
+            failed = 1
+            return
+        end if
+        if t < shown then
+            for i in 0..<k do
+                if found[i] <> rows[t * k + i] then
+                    failed = 2
+                    return
+                end if
+            end for
+        end if
+        want := airfoil_regression[t]
+        if want <> 0.0 and not close(learn.nearest_mean(s.targets[0..<n], found[0..<k]), want,
+                                     tolerance) then
+            failed = 3
+            return
+        end if
+        if t % 10 == 0 then
+            radius := s.distances[k - 1]
+            count := learn.within(tree, point, radius, other_found[0..<16],
+                                  s.scratch[0..<columns])
+            mut direct: usize = 0
+            for i in 0..<n do
+                if math.sqrt(square(data, i, point)) <= radius then
+                    if direct < 16 and other_found[direct] <> i then
+                        failed = 5
+                        return
+                    end if
+                    inc direct
+                end if
+            end for
+            if count <> direct or count < k then
+                failed = 5
+                return
+            end if
+        end if
+    end for
+    examined[slot] = cost
+    if cost * 10 >= queries * n then
+        failed = 4
+        return
+    end if
+    wine_columns := wine.width
+    wine_rows := wine.samples
+    load(s.data, wine.features[0..<wine_rows * wine_columns], wine_rows * wine_columns)
+    standardize(s.data[0..<wine_rows * wine_columns], wine_rows, wine_columns,
+                s.train[0..<2 * wine_columns])
+    wine_data := dense.rows_over(s.data[0..<wine_rows * wine_columns], wine_rows, wine_columns)
+    wine_nodes := learn.kd_tree_nodes(wine_rows, small_leaf)
+    wine_tree := learn.build_kd_tree(wine_data, small_leaf, order[0..<wine_rows],
+                                     features[0..<wine_nodes], s.thresholds[0..<wine_nodes])
+    mut unused: usize = 0
+    for i in 0..<wine_rows do
+        if not agrees(s, wine_tree, wine_data, s.data[i * wine_columns..<(i + 1) * wine_columns],
+                      k, unused) then
+            failed = 6
+            return
+        end if
+    end for
+    if not folds_agree(s, wine_rows, wine_columns, wine.labels[0..<wine_rows], wine.classes,
+                       wine_classes[0..<wine_rows]) then
+        failed = 8
+        return
+    end if
+    load(s.data, iris.features[0..<iris.samples * iris.width], iris.samples * iris.width)
+    if not folds_agree(s, iris.samples, iris.width, iris.labels[0..<iris.samples],
+                       iris.classes, iris_classes[0..<iris.samples]) then
+        failed = 7
+        return
+    end if
+    edge := edges(s)
+    if edge <> 0 then
+        failed = 8 + edge
+    end if
+end checks
+
+run: () -> (failed: usize) =
+    wide: storage(f64) = (data: data_wide[0..<7515], targets: targets_wide[0..<1503],
+                          train: train_wide[0..<1859], point: point_wide[0..<16],
+                          distances: distances_wide[0..<1503],
+                          other_distances: other_distances_wide[0..<1503],
+                          thresholds: thresholds_wide[0..<127], scratch: scratch_wide[0..<16])
+    narrow: storage(f32) = (data: data_narrow[0..<7515], targets: targets_narrow[0..<1503],
+                            train: train_narrow[0..<1859], point: point_narrow[0..<16],
+                            distances: distances_narrow[0..<1503],
+                            other_distances: other_distances_narrow[0..<1503],
+                            thresholds: thresholds_narrow[0..<127],
+                            scratch: scratch_narrow[0..<16])
+    failed = checks(wide, airfoil_rows[0..<shown * k], 0x1.0p-50, 0)
+    if failed <> 0 then
+        return
+    end if
+    narrow_failed := checks(narrow, airfoil_rows_narrow[0..<shown * k], 0x1.0p-21, 1)
+    if narrow_failed <> 0 then
+        failed = 20 + narrow_failed
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
+
+airfoil_rows: [100]usize = [
+    0, 1, 2, 3, 66, 7, 6, 73, 72, 5,
+    10, 76, 110, 9, 75, 17, 16, 15, 18, 14,
+    20, 19, 21, 18, 17, 27, 26, 126, 125, 28,
+    30, 29, 31, 32, 33, 37, 36, 38, 35, 34,
+    40, 39, 41, 89, 38, 42, 61, 91, 43, 62,
+    50, 49, 51, 48, 52, 57, 56, 58, 55, 54,
+    60, 59, 61, 58, 57, 24, 25, 123, 124, 23,
+    70, 69, 71, 68, 4, 77, 11, 111, 76, 172,
+    80, 81, 82, 83, 84, 87, 86, 88, 85, 84,
+    90, 89, 41, 137, 91, 123, 124, 24, 122, 25]
+
+airfoil_rows_narrow: [100]usize = [
+    0, 1, 2, 3, 66, 7, 6, 73, 72, 5,
+    10, 76, 110, 9, 75, 17, 16, 18, 15, 14,
+    20, 19, 21, 18, 17, 27, 26, 126, 125, 25,
+    30, 29, 31, 32, 33, 37, 36, 35, 38, 34,
+    40, 39, 41, 89, 38, 42, 61, 91, 43, 62,
+    50, 49, 51, 48, 52, 57, 56, 55, 58, 54,
+    60, 59, 61, 58, 57, 24, 25, 123, 124, 23,
+    70, 69, 71, 68, 4, 77, 11, 111, 76, 172,
+    80, 81, 82, 83, 84, 87, 86, 85, 88, 84,
+    90, 89, 41, 137, 91, 123, 124, 24, 122, 25]
+
+airfoil_regression: [300]f64 = [
+    0x1.f9a71de69ad42p+6, 0x0.0p+0, 0x1.d3db22d0e5603p+6,
+    0x1.fc33333333333p+6, 0x1.f89ba5e353f7dp+6, 0x0.0p+0,
+    0x1.e9989374bc6a6p+6, 0x1.fc23d70a3d70ap+6, 0x1.e8597f62b6ae8p+6,
+    0x1.d6d6d5cfaacdap+6, 0x1.e8bb645a1cac0p+6, 0x1.f48e560418938p+6,
+    0x1.e23851eb851ebp+6, 0x1.d9573eab367a0p+6, 0x1.f8e52bd3c3612p+6,
+    0x1.c44ea4a8c154dp+6, 0x1.f7b95810624dep+6, 0x1.f4bf7ced91686p+6,
+    0x1.dda8c154c985ep+6, 0x1.d7683e425aee6p+6, 0x1.018c49ba5e354p+7,
+    0x1.e3e147ae147adp+6, 0x1.cd9096bb98c7ep+6, 0x1.003ef9db22d0ep+7,
+    0x1.edf8d4fdf3b63p+6, 0x1.d38e560418938p+6, 0x1.fc353f7ced916p+6,
+    0x1.ddbc9eecbfb16p+6, 0x1.cba5aee631f8bp+6, 0x1.fd4dd2f1a9fbep+6,
+    0x1.eac28f5c28f5bp+6, 0x1.e15b22d0e5605p+6, 0x1.04bbe76c8b43ap+7,
+    0x0.0p+0, 0x1.d5126e978d4fep+6, 0x1.001b22d0e5605p+7,
+    0x1.02d0624dd2f1bp+7, 0x1.f09652bd3c360p+6, 0x1.004f0d844d013p+7,
+    0x1.ceadab9f559b3p+6, 0x1.c077ced916873p+6, 0x1.fd5810624dd30p+6,
+    0x1.f71d14e3bcd36p+6, 0x1.f7c7ae147ae15p+6, 0x1.01f95810624ddp+7,
+    0x0.0p+0, 0x1.f8e04189374bdp+6, 0x1.f98a3d70a3d70p+6,
+    0x1.e66e631f8a090p+6, 0x1.ffdd2f1a9fbe8p+6, 0x1.ff9374bc6a7f0p+6,
+    0x0.0p+0, 0x1.f90e560418936p+6, 0x1.efafb7e90ff96p+6,
+    0x1.ddb9f559b3d08p+6, 0x1.ffc189374bc6bp+6, 0x1.ed58adab9f55ap+6,
+    0x1.f7af1a9fbe76dp+6, 0x1.02028f5c28f5cp+7, 0x1.ddd7a786c2268p+6,
+    0x1.03f6c8b439581p+7, 0x0.0p+0, 0x1.dc64c2f837b4ap+6,
+    0x1.c7f2e48e8a71dp+6, 0x1.0504189374bc6p+7, 0x0.0p+0,
+    0x1.fa8e560418936p+6, 0x1.fc9a9fbe76c8bp+6, 0x1.db0e219652bd3p+6,
+    0x1.f76353f7ced90p+6, 0x1.027851eb851ebp+7, 0x1.dca26809d4952p+6,
+    0x1.06be76c8b4396p+7, 0x1.ffc01a36e2eb2p+6, 0x1.e5de69ad42c3dp+6,
+    0x1.04dfbe76c8b43p+7, 0x1.0438d4fdf3b65p+7, 0x0.0p+0,
+    0x1.15e353f7ced92p+7, 0x1.0634395810625p+7, 0x1.f3c6a7ef9db23p+6,
+    0x0.0p+0, 0x1.0d147ae147ae2p+7, 0x1.e472b020c49bbp+6,
+    0x1.cf4dd2f1a9fbep+6, 0x1.03e2d0e560419p+7, 0x1.f19cac083126ep+6,
+    0x0.0p+0, 0x1.02fa5e353f7cep+7, 0x1.ddbb645a1cac0p+6,
+    0x1.cbf0a3d70a3d6p+6, 0x1.0025604189375p+7, 0x1.00d32617c1bdap+7,
+    0x0.0p+0, 0x1.f78624dd2f1aap+6, 0x1.fdf62b6ae7d56p+6,
+    0x1.ed4faacd9e83ep+6, 0x1.fa4cccccccccdp+6, 0x1.036d0e560418ap+7,
+    0x0.0p+0, 0x1.ff5916872b022p+6, 0x1.f14bfb15b573ep+6,
+    0x1.dc14467381d7dp+6, 0x1.0284189374bc6p+7, 0x1.ef7ced916872bp+6,
+    0x1.e0e1b089a0275p+6, 0x1.027126e978d50p+7, 0x1.e1b886594af50p+6,
+    0x1.c939f559b3d08p+6, 0x1.092d916872b02p+7, 0x1.f02e7d566cf42p+6,
+    0x1.05483126e978dp+7, 0x1.061c28f5c28f6p+7, 0x0.0p+0,
+    0x1.0336c8b439582p+7, 0x1.ee21cac083126p+6, 0x1.d482a9930be0ep+6,
+    0x1.01f3333333334p+7, 0x1.ee54fdf3b645ap+6, 0x1.ea4ac083126eap+6,
+    0x1.0aed0e560418ap+7, 0x1.e033d07c84b5ep+6, 0x1.cb2161e4f7660p+6,
+    0x1.0777ced916873p+7, 0x1.f2ba5e353f7d0p+6, 0x1.c7b923a29c77ap+6,
+    0x1.0c9604189374cp+7, 0x1.f7ab020c49ba6p+6, 0x1.e16353f7ced92p+6,
+    0x1.06c9374bc6a80p+7, 0x1.0243126e978d5p+7, 0x1.d49eb851eb852p+6,
+    0x1.c226b50b0f27bp+6, 0x1.f975c28f5c28ep+6, 0x1.e5c395810624ep+6,
+    0x0.0p+0, 0x1.0050624dd2f1ap+7, 0x1.d7947ae147ae0p+6,
+    0x1.c07d21ff2e48ep+6, 0x1.f83b645a1cac0p+6, 0x1.e82d0e560418ap+6,
+    0x1.b989374bc6a80p+6, 0x1.cdf9db22d0e55p+6, 0x1.c89374bc6a7f0p+6,
+    0x1.b47ae147ae146p+6, 0x1.03e24dd2f1aa0p+7, 0x1.0854af4f0d845p+7,
+    0x1.0ca24dd2f1aa0p+7, 0x1.fd9fbe76c8b43p+6, 0x1.0acb923a29c78p+7,
+    0x1.ff26809d49518p+6, 0x0.0p+0, 0x1.0bf8a0902de01p+7,
+    0x1.0124dd2f1a9fbp+7, 0x1.0d09a02752546p+7, 0x1.0dc4d013a92a3p+7,
+    0x1.09676c8b43958p+7, 0x1.054cccccccccdp+7, 0x1.0596f0068db8bp+7,
+    0x1.03889a0275255p+7, 0x1.0729fbe76c8b5p+7, 0x0.0p+0,
+    0x1.f89ba5e353f7dp+6, 0x0.0p+0, 0x1.f61374bc6a7f0p+6,
+    0x1.0170068db8badp+7, 0x1.f553f7ced9168p+6, 0x1.00e45a1cac082p+7,
+    0x1.efe978d4fdf3bp+6, 0x1.0a7851eb851ebp+7, 0x1.0f10e56041893p+7,
+    0x1.01395810624dep+7, 0x1.076a7ef9db22dp+7, 0x1.e7b39c0ebedfap+6,
+    0x1.f6f8d4fdf3b65p+6, 0x1.0592f1a9fbe76p+7, 0x1.0169fbe76c8b5p+7,
+    0x0.0p+0, 0x1.fa16872b020c5p+6, 0x1.fb76c8b439580p+6,
+    0x1.e00a3d70a3d70p+6, 0x1.f9570a3d70a3dp+6, 0x1.fc46a7ef9db23p+6,
+    0x0.0p+0, 0x1.e927ef9db22d0p+6, 0x1.ec8624dd2f1aap+6,
+    0x1.dcc189374bc6ap+6, 0x1.e75f3b645a1cap+6, 0x1.f4883126e978dp+6,
+    0x1.026d916872b02p+7, 0x1.00d916872b021p+7, 0x1.d9a1cac083126p+6,
+    0x1.ca8f5c28f5c28p+6, 0x1.059eecbfb15b5p+7, 0x1.ff09374bc6a80p+6,
+    0x0.0p+0, 0x1.fd1de69ad42c3p+6, 0x0.0p+0,
+    0x1.0a00b780346ddp+7, 0x1.0586f69446738p+7, 0x1.103141205bc02p+7,
+    0x1.0be872b020c4ap+7, 0x1.0c70a3d70a3d6p+7, 0x1.09119ce075f6fp+7,
+    0x1.00c7ae147ae15p+7, 0x1.fd3e76c8b4395p+6, 0x1.e30c49ba5e355p+6,
+    0x1.055c432ca57a7p+7, 0x1.0a896bb98c7e2p+7, 0x1.e949ba5e353f8p+6,
+    0x1.01af1a9fbe76cp+7, 0x1.0437b4a2339c1p+7, 0x1.0328f5c28f5c2p+7,
+    0x0.0p+0, 0x1.f651eb851eb85p+6, 0x1.089374bc6a7f0p+7,
+    0x1.f21cac083126ep+6, 0x1.f8c28f5c28f5dp+6, 0x1.051fbe76c8b44p+7,
+    0x0.0p+0, 0x1.eaf3b645a1cabp+6, 0x1.05c395810624ep+7,
+    0x1.efe978d4fdf3bp+6, 0x1.fb49ba5e353f8p+6, 0x1.0766666666666p+7,
+    0x1.f75ab9f559b3dp+6, 0x1.f548b43958106p+6, 0x1.0450624dd2f1ap+7,
+    0x1.02e0c49ba5e35p+7, 0x1.ec010624dd2f2p+6, 0x1.cf7ae147ae148p+6,
+    0x1.f9b851eb851ebp+6, 0x1.f70e560418938p+6, 0x1.c5f2b020c49bap+6,
+    0x1.e5449ba5e3540p+6, 0x1.ec010624dd2f2p+6, 0x1.cd7ced916872bp+6,
+    0x1.02cbc6a7ef9dbp+7, 0x1.033851eb851ecp+7, 0x1.dff7ced916873p+6,
+    0x1.013020c49ba5ep+7, 0x1.f0a9fbe76c8b3p+6, 0x1.dc820c49ba5e3p+6,
+    0x1.06fd70a3d70a4p+7, 0x1.fa8624dd2f1aap+6, 0x1.e5e353f7ced90p+6,
+    0x1.0334395810626p+7, 0x1.e4395810624ddp+6, 0x1.00bced916872bp+7,
+    0x1.07b8d4fdf3b65p+7, 0x1.01a617c1bda51p+7, 0x1.02f2b020c49bap+7,
+    0x1.085604189374dp+7, 0x0.0p+0, 0x1.040bc6a7ef9dap+7,
+    0x1.fbd8793dd97f6p+6, 0x1.d9bfb15b573ebp+6, 0x1.08b2b020c49bap+7,
+    0x1.f33295e9e1b0ap+6, 0x1.09010624dd2f2p+7, 0x1.08f6c8b439582p+7,
+    0x0.0p+0, 0x1.08204189374bdp+7, 0x1.e93645a1cac08p+6,
+    0x1.0632b020c49bap+7, 0x1.f9096bb98c7e3p+6, 0x1.dc4c985f06f6ap+6,
+    0x1.08fced916872bp+7, 0x1.f85e00d1b7176p+6, 0x1.0eced916872b0p+7,
+    0x1.09ed916872b02p+7, 0x1.0d5999999999ap+7, 0x1.08b2b020c49bap+7,
+    0x0.0p+0, 0x1.03e872b020c49p+7, 0x1.0cf95810624dep+7,
+    0x1.108189374bc6bp+7, 0x1.01f020c49ba5ep+7, 0x1.e6a5e353f7cedp+6,
+    0x1.0c6353f7ced92p+7, 0x1.059374bc6a7efp+7, 0x1.cc09d495182aap+6,
+    0x1.0f8624dd2f1aap+7, 0x1.00cdd2f1a9fbep+7, 0x1.ec95810624dd3p+6,
+    0x1.0c95810624dd3p+7, 0x1.0616872b020c5p+7, 0x1.d7020c49ba5e3p+6,
+    0x1.c5ee631f8a090p+6, 0x1.ed3a5e353f7cep+6, 0x1.de4cccccccccdp+6,
+    0x0.0p+0, 0x1.edf2b020c49bap+6, 0x1.cb072b020c49dp+6,
+    0x1.b5aa9930be0dep+6, 0x1.052e147ae147bp+7, 0x1.f3c8b43958106p+6,
+    0x1.e5b645a1cac08p+6, 0x1.e55c28f5c28f6p+6, 0x1.ca851eb851eb8p+6]
+
+iris_classes: [150]usize = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 2, 1, 1,
+    1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2,
+    2, 1, 1, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1]
+
+wine_classes: [178]usize = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 0, 1, 0, 0,
+    1, 1, 1, 0, 0, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 0, 2, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 0, 1, 0, 1,
+    1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2]
