@@ -3471,15 +3471,16 @@ method, as a convolution of the next power of two at least 2n - 1, whose
 storage and work space are larger. The tables of e^(-2πi·k/n) are rounded
 once from values whose angle is reduced exactly to the first octant, so
 the relative error of a transform grows with log n: within 1.5 units of
-the last place times log₂ n against a direct transform in twice f64's
+the last place times log2 n against a direct transform in twice f64's
 precision, for every length the `fourier-*` fixtures try, on every
-target. The cosine transforms take one complex transform of the same
+target, as [their measurements](../compiler/tests/fourier/README.md)
+record. The cosine transforms take one complex transform of the same
 length, by Makhoul's reordering, and the real ones one of half the length
 for an even n.
 
 The fixed-point transform is radix 2 in place, after the bit-reversed
 permutation; each pass halves its results with one rounding, so nothing
-overflows and a part is within 0.5·log₂ n + 1 units of the exact
+overflows and a part is within 0.5·log2 n + 1 units of the exact
 transform divided by n. Its twiddles come from `fractional.cos` and
 `fractional.sin` of angles that are exact in half-turns.
 

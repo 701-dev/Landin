@@ -1162,8 +1162,8 @@ injector as arguments, as providers.
   transform (D3822). In Q15 and Q31 a power-of-two length is transformed
   in place, each pass halving its results with one rounding (D3823).
   Fixtures hold every transform against a direct one summed to twice
-  f64's precision, within 1.5 units of the last place times log₂ n, and the
-  fixed-point one within 0.5·log₂ n + 1 units, on every target; firmware
+  f64's precision, within 1.5 units of the last place times log2 n, and the
+  fixed-point one within 0.5·log2 n + 1 units, on every target; firmware
   workloads time a 256-point transform at q15, q31 and soft-float f32 on
   every board (D3824). Transforms in more than two dimensions, wavelets,
   the other cosine and sine transforms and number-theoretic transforms
