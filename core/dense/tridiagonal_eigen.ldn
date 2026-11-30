@@ -1,0 +1,589 @@
+--  The eigenvalues and eigenvectors of a symmetric tridiagonal matrix by
+--  the implicitly shifted QL and QR iterations: the root-free form for
+--  the eigenvalues alone, and the form with rotations, applied to a
+--  matrix of vectors, for both.
+--
+--  Each step is a sweep of plane rotations equivalent to a QL (or QR)
+--  step with Wilkinson's shift, the eigenvalue of the trailing 2×2 block
+--  nearer its corner, chased up (or down) the unreduced block, as Golub
+--  and Van Loan, "Matrix Computations", 4th ed. (2013), section 8.3.5, and
+--  Parlett, "The Symmetric Eigenvalue Problem" (1980; SIAM 1998), chapter
+--  8, set it out; a block whose first element is larger in magnitude than
+--  its last is chased from the other end, QR instead of QL, so that a
+--  graded matrix is chased from its small end.  The root-free form is
+--  Pal, Walker and Kahan's, as Parlett's section 8.15 gives it: it works
+--  on the squares of the off-diagonal, so a step takes no square root.
+--  An off-diagonal element is negligible beside its neighbours'
+--  geometric mean times the precision, which keeps the eigenvalues of a
+--  graded matrix to high relative accuracy where its structure allows
+--  it, as Demmel and Kahan show in "Accurate singular values of
+--  bidiagonal matrices", SIAM J. Sci. Stat. Comput. 11 (1990).  An
+--  unreduced block near the overflow or underflow threshold is scaled by
+--  a power of 2 first and back after.
+import core/math
+
+--  The steps the iteration takes at most, per eigenvalue: LAPACK's 30.
+tridiagonal_steps: usize = 30
+
+--  The eigenvalues of a symmetric 2×2 block and the rotation that takes
+--  it to diagonal form: `larger`, the one larger in magnitude,
+--  `smaller`, and `(c, s)`, the unit eigenvector of `larger`.
+pair_eigen: type (item: type is math.floating) = struct
+    larger: item
+    smaller: item
+    c: item
+    s: item
+end pair_eigen
+
+--  The eigensystem of `[a b; b c]`, LAPACK's laev2.  The larger
+--  eigenvalue is `(a + c ± √((a - c)² + 4b²))/2` with the root's sign
+--  the sum's, so it suffers no cancellation, and the smaller is the
+--  determinant over it, formed as `(a·c - b²)/larger` with the larger of
+--  `a` and `c` divided first.  The eigenvector is `(larger - c, b)` or
+--  `(b, larger - a)`, whichever difference is a sum of two numbers of
+--  one sign, normalized.
+symmetric_pair: (item: type is math.floating, a: item, b: item, c: item)
+                -> (p: pair_eigen(item)) =
+    zero: item = item(0)
+    one: item = item(1)
+    half: item = item(0.5)
+    sum := a + c
+    difference := a - c
+    root := math.hypot(difference, item(2) * b)
+    mut larger := half * root
+    mut smaller := -half * root
+    if sum <> zero then
+        larger = half * (sum + math.copy_sign(root, sum))
+        big := if math.abs(a) > math.abs(c) then a else c end if
+        small := if math.abs(a) > math.abs(c) then c else a end if
+        smaller = (big / larger) * small - (b / larger) * b
+    end if
+    --  The root's sign is the sum's, or positive for a zero sum.
+    positive := not (sum < zero)
+    mut x := zero
+    mut y := zero
+    if (difference >= zero) == positive then
+        x = half * (difference + (if positive then root else -root end if))
+        y = b
+    else
+        x = b
+        y = half * ((if positive then root else -root end if) - difference)
+    end if
+    norm := math.hypot(x, y)
+    if norm == zero then
+        p = (larger: larger, smaller: smaller, c: one, s: zero)
+    else
+        p = (larger: larger, smaller: smaller, c: x / norm, s: y / norm)
+    end if
+end symmetric_pair
+
+--  `v`'s elements times 2 to the power `power`, exactly but where they
+--  are subnormal.
+scale_by_power_of_two: (item: type is math.floating, v: vector(item), power: i32)
+                       -> none =
+    if power == 0 then
+        return
+    end if
+    mut at: usize = 0
+    for i in 0..<v.length do
+        v.values[at] = math.scale(v.values[at], power)
+        at += v.step
+    end for
+end scale_by_power_of_two
+
+--  The power of 2 that takes `norm` within a factor of 2 of `target`.
+power_toward: (item: type is math.floating, norm: item, target: item)
+              -> (power: i32) =
+    (fraction: norm_fraction, power: norm_power) := math.split(norm)
+    (fraction: target_fraction, power: target_power) := math.split(target)
+    _ = norm_fraction
+    _ = target_fraction
+    power = target_power - norm_power
+end power_toward
+
+--  The largest magnitude among `t`'s elements from `first` to `last`.
+block_norm: (item: type is math.floating, t: symmetric_tridiagonal(item),
+             first: usize, last: usize) -> (norm: item) =
+    norm = math.max(norm_infinity(segment(t.diagonal, first, last - first + 1)),
+                    norm_infinity(segment(t.off_diagonal, first, last - first)))
+end block_norm
+
+--  The power of 2 a block of largest magnitude `norm` is scaled by:
+--  down when its squares could overflow, up when they could underflow
+--  past the precision, 0 between.
+tridiagonal_power: (item: type is math.floating, norm: item) -> (power: i32) =
+    eps := roundoff_of(item: item)
+    least := least_normal_of(item: item)
+    most := math.sqrt(item(1) / least) / item(3)
+    fewest := math.sqrt(least) / (eps * eps)
+    power = 0
+    if norm > most then
+        power = power_toward(norm, most)
+    elsif norm < fewest and norm > item(0) then
+        power = power_toward(norm, fewest)
+    end if
+end tridiagonal_power
+
+--  The end of the unreduced block that starts at `first`: the first
+--  index from `first` whose off-diagonal element is zero or negligible
+--  beside its neighbours, which is set to zero, or the last index.
+block_end: (item: type is math.floating, t: symmetric_tridiagonal(item),
+            first: usize) -> (last: usize) =
+    d := t.diagonal
+    e := t.off_diagonal
+    n := d.length
+    eps := roundoff_of(item: item)
+    last = first
+    while last + 1 < n do
+        here := math.abs(e.values[last * e.step])
+        if here == item(0) then
+            return
+        end if
+        if here <= math.sqrt(math.abs(d.values[last * d.step]))
+                   * math.sqrt(math.abs(d.values[(last + 1) * d.step])) * eps then
+            e.values[last * e.step] = item(0)
+            return
+        end if
+        inc last
+    end while
+end block_end
+
+--  Wilkinson's shift for the block's end at `at`, its neighbour `next`
+--  and their off-diagonal element `between`: the eigenvalue of the 2×2
+--  block nearer `at`.
+wilkinson_shift: (item: type is math.floating, at: item, next: item, between: item)
+                 -> (shift: item) =
+    g := (next - at) / (item(2) * between)
+    r := math.hypot(g, item(1))
+    shift = at - between / (g + math.copy_sign(r, g))
+end wilkinson_shift
+
+--  The number of nonzero elements of `e`: after an iteration that did
+--  not converge, the eigenvalues it did not find.
+nonzero_count: (item: type is math.floating, e: vector(item)) -> (count: usize) =
+    count = 0
+    for i in 0..<e.length do
+        if e.values[i * e.step] <> item(0) then
+            inc count
+        end if
+    end for
+end nonzero_count
+
+--  `d` sorted ascending in place by heapsort.
+sort_ascending: (item: type is math.floating, d: vector(item)) -> none =
+    n := d.length
+    if n < 2 then
+        return
+    end if
+    --  Sift element `root` down the heap of the first `size` elements.
+    mut start := n / 2
+    mut size := n
+    loop do
+        if start > 0 then
+            dec start
+        else
+            dec size
+            if size == 0 then
+                return
+            end if
+            kept := d.values[size * d.step]
+            d.values[size * d.step] = d.values[0]
+            d.values[0] = kept
+        end if
+        mut root := start
+        loop do
+            mut child := 2 * root + 1
+            break when child >= size
+            if child + 1 < size
+              and d.values[(child + 1) * d.step] > d.values[child * d.step] then
+                inc child
+            end if
+            break when not (d.values[child * d.step] > d.values[root * d.step])
+            kept := d.values[root * d.step]
+            d.values[root * d.step] = d.values[child * d.step]
+            d.values[child * d.step] = kept
+            root = child
+        end loop
+    end loop
+end sort_ascending
+
+--  `d` sorted ascending by selection, the columns of `vectors` moved
+--  with their eigenvalues: one exchange for each element out of place.
+sort_with_vectors: (item: type is math.floating, d: vector(item),
+                    vectors: matrix(item)) -> none =
+    n := d.length
+    for i in 0..<n do
+        mut least := i
+        mut value := d.values[i * d.step]
+        for j in i + 1..<n do
+            if d.values[j * d.step] < value then
+                least = j
+                value = d.values[j * d.step]
+            end if
+        end for
+        if least <> i then
+            d.values[least * d.step] = d.values[i * d.step]
+            d.values[i * d.step] = value
+            swap(column(vectors, i), column(vectors, least))
+        end if
+    end for
+end sort_with_vectors
+
+--- Replace the diagonal of the symmetric tridiagonal `into` with its
+--- eigenvalues in ascending order, LAPACK's sterf: Pal, Walker and
+--- Kahan's root-free QL and QR iterations with Wilkinson's shift, on the
+--- squares of the off-diagonal elements, which the iteration
+--- overwrites.  Fails with `not_converged` when `30·n` steps leave
+--- eigenvalues unfound: the diagonal then holds the eigenvalues found
+--- and the diagonal of the part not reduced, in no order, and the
+--- off-diagonal is not meaningful but for its nonzero elements, one for
+--- each eigenvalue not found.  Stops the program when the lengths
+--- disagree.
+public tridiagonal_eigenvalues: (item: type is math.floating,
+                                 into: symmetric_tridiagonal(item),
+                                 caller where: site) -> none ! not_converged =
+    n := order_of_symmetric(into, where: where)
+    d := into.diagonal
+    e := into.off_diagonal
+    if n < 2 then
+        return
+    end if
+    zero: item = item(0)
+    one: item = item(1)
+    eps := roundoff_of(item: item)
+    eps2 := eps * eps
+    most_steps := tridiagonal_steps * n
+    mut steps: usize = 0
+    mut next: usize = 0
+    while next < n do
+        if next > 0 then
+            e.values[(next - 1) * e.step] = zero
+        end if
+        first := next
+        last := block_end(into, first)
+        next = last + 1
+        if last == first then
+            continue
+        end if
+        norm := block_norm(into, first, last)
+        if norm == zero then
+            continue
+        end if
+        power := tridiagonal_power(norm)
+        scale_by_power_of_two(segment(d, first, last - first + 1), power)
+        scale_by_power_of_two(segment(e, first, last - first), power)
+        for i in first..<last do
+            x := e.values[i * e.step]
+            e.values[i * e.step] = x * x
+        end for
+        mut l := first
+        mut lend := last
+        if math.abs(d.values[lend * d.step]) < math.abs(d.values[l * d.step]) then
+            l = last
+            lend = first
+        end if
+        if lend > l then
+            --  QL: from the top of the block.
+            loop do
+                mut m := l
+                while m < lend do
+                    break when math.abs(e.values[m * e.step])
+                      <= eps2 * math.abs(d.values[m * d.step] * d.values[(m + 1) * d.step])
+                    inc m
+                end while
+                if m < lend then
+                    e.values[m * e.step] = zero
+                end if
+                if m == l then
+                    inc l
+                    break when l > lend
+                    continue
+                end if
+                if m == l + 1 then
+                    p := symmetric_pair(d.values[l * d.step],
+                                        math.sqrt(e.values[l * e.step]),
+                                        d.values[(l + 1) * d.step])
+                    d.values[l * d.step] = p.larger
+                    d.values[(l + 1) * d.step] = p.smaller
+                    e.values[l * e.step] = zero
+                    l += 2
+                    break when l > lend
+                    continue
+                end if
+                break when steps == most_steps
+                inc steps
+                rte := math.sqrt(e.values[l * e.step])
+                sigma := wilkinson_shift(d.values[l * d.step], d.values[(l + 1) * d.step], rte)
+                mut c := one
+                mut s := zero
+                mut gamma := d.values[m * d.step] - sigma
+                mut p := gamma * gamma
+                for step in 0..<m - l do
+                    i := m - 1 - step
+                    bb := e.values[i * e.step]
+                    r := p + bb
+                    if step > 0 then
+                        e.values[(i + 1) * e.step] = s * r
+                    end if
+                    old_c := c
+                    c = p / r
+                    s = bb / r
+                    old_gamma := gamma
+                    alpha := d.values[i * d.step]
+                    gamma = c * (alpha - sigma) - s * old_gamma
+                    d.values[(i + 1) * d.step] = old_gamma + (alpha - gamma)
+                    if c <> zero then
+                        p = (gamma * gamma) / c
+                    else
+                        p = old_c * bb
+                    end if
+                end for
+                e.values[l * e.step] = s * p
+                d.values[l * d.step] = sigma + gamma
+            end loop
+        else
+            --  QR: from the bottom of the block.
+            loop do
+                mut m := l
+                while m > lend do
+                    break when math.abs(e.values[(m - 1) * e.step])
+                      <= eps2 * math.abs(d.values[m * d.step] * d.values[(m - 1) * d.step])
+                    dec m
+                end while
+                if m > lend then
+                    e.values[(m - 1) * e.step] = zero
+                end if
+                if m == l then
+                    break when l == lend
+                    dec l
+                    continue
+                end if
+                if m + 1 == l then
+                    p := symmetric_pair(d.values[l * d.step],
+                                        math.sqrt(e.values[(l - 1) * e.step]),
+                                        d.values[(l - 1) * d.step])
+                    d.values[l * d.step] = p.larger
+                    d.values[(l - 1) * d.step] = p.smaller
+                    e.values[(l - 1) * e.step] = zero
+                    break when l - 1 == lend
+                    l -= 2
+                    continue
+                end if
+                break when steps == most_steps
+                inc steps
+                rte := math.sqrt(e.values[(l - 1) * e.step])
+                sigma := wilkinson_shift(d.values[l * d.step], d.values[(l - 1) * d.step], rte)
+                mut c := one
+                mut s := zero
+                mut gamma := d.values[m * d.step] - sigma
+                mut p := gamma * gamma
+                for i in m..<l do
+                    bb := e.values[i * e.step]
+                    r := p + bb
+                    if i > m then
+                        e.values[(i - 1) * e.step] = s * r
+                    end if
+                    old_c := c
+                    c = p / r
+                    s = bb / r
+                    old_gamma := gamma
+                    alpha := d.values[(i + 1) * d.step]
+                    gamma = c * (alpha - sigma) - s * old_gamma
+                    d.values[i * d.step] = old_gamma + (alpha - gamma)
+                    if c <> zero then
+                        p = (gamma * gamma) / c
+                    else
+                        p = old_c * bb
+                    end if
+                end for
+                e.values[(l - 1) * e.step] = s * p
+                d.values[l * d.step] = sigma + gamma
+            end loop
+        end if
+        scale_by_power_of_two(segment(d, first, last - first + 1), -power)
+        if steps == most_steps then
+            fail not_converged when nonzero_count(e) > 0
+        end if
+    end while
+    sort_ascending(d)
+end tridiagonal_eigenvalues
+
+--- Replace the diagonal of the symmetric tridiagonal `into` with its
+--- eigenvalues in ascending order and `vectors`, of `n` columns, with
+--- `vectors·Z`, `Z`'s columns the unit eigenvectors in the same order,
+--- LAPACK's steqr with `COMPZ = 'V'`: given the identity, `vectors`
+--- becomes the eigenvectors; given the `Q` of
+--- `dense.form_tridiagonal_q`, those of the matrix it reduced.  The
+--- implicitly shifted QL and QR iterations with Wilkinson's shift, each
+--- rotation applied to two columns of `vectors` as it is made, so no
+--- scratch is needed; the off-diagonal is overwritten.  Fails with
+--- `not_converged` when `30·n` steps leave eigenvalues unfound: then
+--- `into` is a tridiagonal matrix, its diagonal unordered and an
+--- off-diagonal element nonzero for each eigenvalue not found, which
+--- `vectors` takes to the given one as on success.  Stops the program
+--- when `vectors` has not `n` columns or the lengths disagree.
+public tridiagonal_eigen: (item: type is math.floating,
+                           into: symmetric_tridiagonal(item),
+                           vectors: matrix(item), caller where: site)
+                          -> none ! not_converged =
+    n := order_of_symmetric(into, where: where)
+    require(vectors.columns == n, where: where)
+    d := into.diagonal
+    e := into.off_diagonal
+    if n < 2 then
+        return
+    end if
+    zero: item = item(0)
+    one: item = item(1)
+    two: item = item(2)
+    eps := roundoff_of(item: item)
+    eps2 := eps * eps
+    least := least_normal_of(item: item)
+    most_steps := tridiagonal_steps * n
+    mut steps: usize = 0
+    mut next: usize = 0
+    while next < n do
+        if next > 0 then
+            e.values[(next - 1) * e.step] = zero
+        end if
+        first := next
+        last := block_end(into, first)
+        next = last + 1
+        if last == first then
+            continue
+        end if
+        norm := block_norm(into, first, last)
+        if norm == zero then
+            continue
+        end if
+        power := tridiagonal_power(norm)
+        scale_by_power_of_two(segment(d, first, last - first + 1), power)
+        scale_by_power_of_two(segment(e, first, last - first), power)
+        mut l := first
+        mut lend := last
+        if math.abs(d.values[lend * d.step]) < math.abs(d.values[l * d.step]) then
+            l = last
+            lend = first
+        end if
+        if lend > l then
+            --  QL: from the top of the block.
+            loop do
+                mut m := l
+                while m < lend do
+                    x := math.abs(e.values[m * e.step])
+                    break when x * x <= (eps2 * math.abs(d.values[m * d.step]))
+                                        * math.abs(d.values[(m + 1) * d.step]) + least
+                    inc m
+                end while
+                if m < lend then
+                    e.values[m * e.step] = zero
+                end if
+                if m == l then
+                    inc l
+                    break when l > lend
+                    continue
+                end if
+                if m == l + 1 then
+                    p := symmetric_pair(d.values[l * d.step], e.values[l * e.step],
+                                        d.values[(l + 1) * d.step])
+                    rotate(column(vectors, l), column(vectors, l + 1), p.c, p.s)
+                    d.values[l * d.step] = p.larger
+                    d.values[(l + 1) * d.step] = p.smaller
+                    e.values[l * e.step] = zero
+                    l += 2
+                    break when l > lend
+                    continue
+                end if
+                break when steps == most_steps
+                inc steps
+                mut g := wilkinson_shift(d.values[l * d.step], d.values[(l + 1) * d.step],
+                                         e.values[l * e.step])
+                g = d.values[m * d.step] - g
+                mut s := one
+                mut c := one
+                mut p := zero
+                for step in 0..<m - l do
+                    i := m - 1 - step
+                    f := s * e.values[i * e.step]
+                    b := c * e.values[i * e.step]
+                    turn := rotation(g, f)
+                    c = turn.c
+                    s = turn.s
+                    if step > 0 then
+                        e.values[(i + 1) * e.step] = turn.r
+                    end if
+                    g = d.values[(i + 1) * d.step] - p
+                    r := (d.values[i * d.step] - g) * s + two * c * b
+                    p = s * r
+                    d.values[(i + 1) * d.step] = g + p
+                    g = c * r - b
+                    rotate(column(vectors, i + 1), column(vectors, i), c, s)
+                end for
+                d.values[l * d.step] = d.values[l * d.step] - p
+                e.values[l * e.step] = g
+            end loop
+        else
+            --  QR: from the bottom of the block.
+            loop do
+                mut m := l
+                while m > lend do
+                    x := math.abs(e.values[(m - 1) * e.step])
+                    break when x * x <= (eps2 * math.abs(d.values[m * d.step]))
+                                        * math.abs(d.values[(m - 1) * d.step]) + least
+                    dec m
+                end while
+                if m > lend then
+                    e.values[(m - 1) * e.step] = zero
+                end if
+                if m == l then
+                    break when l == lend
+                    dec l
+                    continue
+                end if
+                if m + 1 == l then
+                    p := symmetric_pair(d.values[(l - 1) * d.step], e.values[(l - 1) * e.step],
+                                        d.values[l * d.step])
+                    rotate(column(vectors, l - 1), column(vectors, l), p.c, p.s)
+                    d.values[(l - 1) * d.step] = p.larger
+                    d.values[l * d.step] = p.smaller
+                    e.values[(l - 1) * e.step] = zero
+                    break when l - 1 == lend
+                    l -= 2
+                    continue
+                end if
+                break when steps == most_steps
+                inc steps
+                mut g := wilkinson_shift(d.values[l * d.step], d.values[(l - 1) * d.step],
+                                         e.values[(l - 1) * e.step])
+                g = d.values[m * d.step] - g
+                mut s := one
+                mut c := one
+                mut p := zero
+                for i in m..<l do
+                    f := s * e.values[i * e.step]
+                    b := c * e.values[i * e.step]
+                    turn := rotation(g, f)
+                    c = turn.c
+                    s = turn.s
+                    if i > m then
+                        e.values[(i - 1) * e.step] = turn.r
+                    end if
+                    g = d.values[i * d.step] - p
+                    r := (d.values[(i + 1) * d.step] - g) * s + two * c * b
+                    p = s * r
+                    d.values[i * d.step] = g + p
+                    g = c * r - b
+                    rotate(column(vectors, i), column(vectors, i + 1), c, s)
+                end for
+                d.values[l * d.step] = d.values[l * d.step] - p
+                e.values[(l - 1) * e.step] = g
+            end loop
+        end if
+        scale_by_power_of_two(segment(d, first, last - first + 1), -power)
+        scale_by_power_of_two(segment(e, first, last - first), -power)
+        if steps == most_steps then
+            fail not_converged when nonzero_count(e) > 0
+        end if
+    end while
+    sort_with_vectors(d, vectors)
+end tridiagonal_eigen

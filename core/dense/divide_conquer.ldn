@@ -1,0 +1,599 @@
+--  The eigenvalues and eigenvectors of a symmetric tridiagonal matrix by
+--  divide and conquer: torn in two by a rank-one change, each half solved,
+--  and the halves' solutions merged by the eigensystem of a diagonal
+--  matrix plus a rank-one one, whose eigenvalues are the roots of a
+--  secular equation.
+--
+--  The division is Cuppen's, "A divide and conquer method for the
+--  symmetric tridiagonal eigenproblem", Numer. Math. 36 (1981): with `β`
+--  the off-diagonal element between the halves, `T = diag(T₁, T₂) +
+--  |β|·u·uᵀ`, `u` one at the end of the first half and `β`'s sign at the
+--  start of the second, `T₁` and `T₂` each less `|β|` in the corner `u`
+--  touches.  The halves are torn again until they are at most
+--  `split_leaf` long, solved by the QL iteration, and merged back pair by
+--  pair: with `Qᵢ·Dᵢ·Qᵢᵀ` the halves' eigensystems, `T` is `Q·(D +
+--  ρ·z·zᵀ)·Qᵀ` for `Q = diag(Q₁, Q₂)`, `z` the last row of `Q₁` beside
+--  the first of `Q₂`.  A weight `zᵢ` that is negligible, or two poles so
+--  close that a rotation of them zeros one weight with a negligible
+--  error, deflate, as Dongarra and Sorensen, "A fully parallel algorithm
+--  for the symmetric eigenvalue problem", SIAM J. Sci. Stat. Comput. 8
+--  (1987), deflate them: their eigenpairs are the halves' own.  The rest
+--  are the roots of `1 + ρ·Σ zⱼ²/(dⱼ - λ) = 0`, found from the nearer of
+--  each root's two poles, so that every `dⱼ - λ` is computed without
+--  cancellation, by Li's "middle way" iteration ("Solving secular
+--  equations stably and efficiently", LAPACK Working Note 89, 1993) with
+--  bisection to keep it in its interval.  The eigenvectors are Gu and
+--  Eisenstat's, "A divide-and-conquer algorithm for the symmetric
+--  tridiagonal eigenproblem", SIAM J. Matrix Anal. Appl. 16 (1995): the
+--  weights are recomputed from the roots by Löwner's formula, so the
+--  vectors `ẑ ./ (d - λ)` are orthogonal to working precision however
+--  close the roots, and `Q` times them is the merge's work, done through
+--  `dense.multiply` on the blocks of `Q` the halves leave nonzero.
+import core/math
+
+--  The order at and below which a block is solved by the QL iteration.
+split_leaf: usize = 25
+
+--  The steps the secular equation's iteration takes at most for one root.
+secular_steps: usize = 80
+
+--- How many elements of scratch `dense.tridiagonal_eigen_split` is
+--- fastest with for a matrix of `order`: none at or below 25, which it
+--- solves by the QL iteration; otherwise `2·n² + 4·n`, its minimum, and
+--- `dense.multiply`'s packing.
+public tridiagonal_eigen_split_scratch: (order: usize) -> (length: usize) =
+    length = 0
+    if order > split_leaf then
+        length = split_minimum(order) + product_scratch(order, order, order)
+    end if
+end tridiagonal_eigen_split_scratch
+
+--- How many indices `dense.tridiagonal_eigen_split` needs for a matrix
+--- of `order`: none at or below 25, otherwise `6·n`.
+public tridiagonal_eigen_split_indices: (order: usize) -> (count: usize) =
+    count = 0
+    if order > split_leaf then
+        count = 6 * order
+    end if
+end tridiagonal_eigen_split_indices
+
+split_minimum: (order: usize) -> (length: usize) =
+    length = 2 * order * order + 4 * order
+end split_minimum
+
+--  The root of the secular equation `1/ρ + Σ zⱼ²/(dⱼ - λ) = 0` between
+--  poles `i` and `i + 1`, or beyond the last when `i` is the last,
+--  LAPACK's laed4: `λ`, and `delta[j] = dⱼ - λ`, computed from the pole
+--  nearer the root, the origin, as `(dⱼ - d_origin) - τ` with `τ = λ -
+--  d_origin`, so that the differences the eigenvectors are made of are
+--  exact but for one rounding.  Each step fits `c + s/(d_a - λ) +
+--  t/(d_b - λ)` to the function's value and to its two halves'
+--  derivatives at the two poles beside the root and takes its zero, Li's
+--  middle way; a step that leaves the interval known to hold the root
+--  is a bisection of it.
+secular_root: (item: type is math.floating, poles: vector(item),
+               weights: vector(item), rho: item, i: usize, delta: vector(item))
+              -> (lambda: item) ! not_converged =
+    k := poles.length
+    zero: item = item(0)
+    one: item = item(1)
+    half: item = item(0.5)
+    if k == 1 then
+        w := weights.values[0]
+        delta.values[0] = -(rho * w * w)
+        lambda = poles.values[0] + rho * w * w
+        return
+    end if
+    eps := roundoff_of(item: item)
+    inverse_rho := one / rho
+    last := i + 1 == k
+    --  The two poles the model fits, `a` below `b`.
+    a := if last then k - 2 else i end if
+    b := a + 1
+    mut origin := i
+    mut low := zero
+    mut high := zero
+    if last then
+        mut total := zero
+        for j in 0..<k do
+            w := weights.values[j * weights.step]
+            total = total + w * w
+        end for
+        high = rho * total
+    else
+        gap := poles.values[(i + 1) * poles.step] - poles.values[i * poles.step]
+        middle := half * gap
+        here := poles.values[i * poles.step]
+        mut value := inverse_rho
+        for j in 0..<k do
+            w := weights.values[j * weights.step]
+            value = value + w * w / ((poles.values[j * poles.step] - here) - middle)
+        end for
+        if value > zero then
+            high = middle
+        else
+            origin = i + 1
+            low = -middle
+        end if
+    end if
+    --  The poles' distances from the origin.
+    at_origin := poles.values[origin * poles.step]
+    for j in 0..<k do
+        delta.values[j * delta.step] = poles.values[j * poles.step] - at_origin
+    end for
+    --  The low end is a pole when the origin is the lower pole or the
+    --  root the last; the high end when the origin is the upper pole.
+    mut low_is_pole := origin == i
+    mut high_is_pole := origin <> i
+    pa := delta.values[a * delta.step]
+    pb := delta.values[b * delta.step]
+    wa := weights.values[a * weights.step]
+    wb := weights.values[b * weights.step]
+    --  A first guess: the model's zero with the other poles' terms
+    --  frozen at the interval's middle.
+    mut tau := half * (low + high)
+    mut frozen := inverse_rho
+    for j in 0..<k do
+        if j <> a and j <> b then
+            w := weights.values[j * weights.step]
+            frozen = frozen + w * w / (delta.values[j * delta.step] - tau)
+        end if
+    end for
+    guess := quadratic_zero(frozen,
+                            -(frozen * (pa + pb) + wa * wa + wb * wb),
+                            frozen * pa * pb + wa * wa * pb + wb * wb * pa,
+                            low, high)
+    if guess.found then
+        tau = guess.root
+    end if
+    mut steps: usize = 0
+    loop do
+        --  The function, its derivative and a bound on its rounding.
+        mut lower_sum := zero
+        mut lower_slope := zero
+        mut upper_sum := zero
+        mut upper_slope := zero
+        for j in 0..<k do
+            w := weights.values[j * weights.step]
+            distance := delta.values[j * delta.step] - tau
+            term := w / distance
+            if j <= a then
+                lower_sum = lower_sum + w * term
+                lower_slope = lower_slope + term * term
+            else
+                upper_sum = upper_sum + w * term
+                upper_slope = upper_slope + term * term
+            end if
+        end for
+        value := inverse_rho + lower_sum + upper_sum
+        slope := lower_slope + upper_slope
+        bound := item(8) * (upper_sum - lower_sum + inverse_rho) + item(3) * math.abs(value)
+                 + math.abs(tau) * slope
+        break when math.abs(value) <= eps * bound
+        if value < zero then
+            low = tau
+            low_is_pole = false
+        else
+            high = tau
+            high_is_pole = false
+        end if
+        middle := half * (low + high)
+        if middle == low or middle == high then
+            --  The interval holds no number between its ends: the one
+            --  not a pole is the root.
+            tau = if low_is_pole then high else low end if
+            break
+        end if
+        inc steps
+        fail not_converged when steps > secular_steps
+        da := pa - tau
+        db := pb - tau
+        model := quadratic_zero(value - da * lower_slope - db * upper_slope,
+                                -((da + db) * value - da * db * slope),
+                                da * db * value, low - tau, high - tau)
+        mut next := middle
+        if model.found then
+            next = tau + model.root
+        else
+            newton := tau - value / slope
+            if newton > low and newton < high then
+                next = newton
+            end if
+        end if
+        if not (next > low and next < high) then
+            next = middle
+        end if
+        tau = next
+    end loop
+    for j in 0..<k do
+        delta.values[j * delta.step] = delta.values[j * delta.step] - tau
+    end for
+    lambda = at_origin + tau
+end secular_root
+
+--  A zero of `a·x² + b·x + c` strictly between `low` and `high`: the one
+--  nearer zero when both are, `found` false when neither is.
+quadratic: type (item: type is math.floating) = struct
+    root: item
+    found: bool
+end quadratic
+
+quadratic_zero: (item: type is math.floating, a: item, b: item, c: item,
+                 low: item, high: item) -> (q: quadratic(item)) =
+    zero: item = item(0)
+    q = (root: zero, found: false)
+    if a == zero then
+        if b <> zero then
+            x := -c / b
+            q = (root: x, found: x > low and x < high)
+        end if
+        return
+    end if
+    mut discriminant := b * b - item(4) * a * c
+    if discriminant < zero then
+        discriminant = zero
+    end if
+    s := -(item(0.5)) * (b + math.copy_sign(math.sqrt(discriminant), b))
+    first := s / a
+    if first > low and first < high then
+        q = (root: first, found: true)
+    end if
+    if s <> zero then
+        second := c / s
+        if second > low and second < high
+          and (not q.found or math.abs(second) < math.abs(first)) then
+            q = (root: second, found: true)
+        end if
+    end if
+end quadratic_zero
+
+--  Merge the eigensystems of two halves, LAPACK's laed1 with laed2 and
+--  laed3: `d` holds the first `n1` eigenvalues and the rest the second
+--  half's, `z`'s columns their eigenvectors, block diagonal, and
+--  `order[0..n1)` and `order[n1..n)` each half's ascending order, the
+--  second's counted from its own start; `rho` is the off-diagonal
+--  element the halves were torn at.  On return `d` and `z` are the merged
+--  eigenvalues and vectors and `order` their ascending order.  Deflated
+--  eigenpairs follow the others, which are not moved but by the
+--  products.
+merge_halves: (item: type is math.floating, d: vector(item), z: matrix(item),
+               n1: usize, rho: item, order: []mut usize, scratch: []mut item,
+               indices: []mut usize) -> none ! not_converged =
+    n := d.length
+    n2 := n - n1
+    zero: item = item(0)
+    one: item = item(1)
+    weights := scratch[0..<n]
+    poles := scratch[n..<2 * n]
+    kept_weights := scratch[2 * n..<3 * n]
+    spare := scratch[3 * n..<4 * n]
+    merged := indices[0..<n]
+    kinds := indices[n..<2 * n]
+    kept := indices[2 * n..<3 * n]
+    dropped := indices[3 * n..<4 * n]
+    --  z, scaled to unit length, and ρ to match.
+    root_half := item(math.sqrt_half)
+    for j in 0..<n1 do
+        weights[j] = z.values[(n1 - 1) * z.row_step + j * z.column_step] * root_half
+    end for
+    second_sign := if rho < zero then -root_half else root_half end if
+    for j in n1..<n do
+        weights[j] = z.values[n1 * z.row_step + j * z.column_step] * second_sign
+    end for
+    r := item(2) * math.abs(rho)
+    --  The two halves' orders merged.
+    mut x: usize = 0
+    mut y := n1
+    for p in 0..<n do
+        if y == n or (x < n1 and d.values[order[x] * d.step]
+                                 <= d.values[(order[y] + n1) * d.step]) then
+            merged[p] = order[x]
+            inc x
+        else
+            merged[p] = order[y] + n1
+            inc y
+        end if
+    end for
+    mut biggest := zero
+    mut heaviest := zero
+    for j in 0..<n do
+        biggest = math.max(biggest, math.abs(d.values[j * d.step]))
+        heaviest = math.max(heaviest, math.abs(weights[j]))
+    end for
+    tolerance := item(8) * roundoff_of(item: item) * math.max(biggest, heaviest)
+    if r * heaviest <= tolerance then
+        --  The change is negligible: every eigenpair deflates.
+        for p in 0..<n do
+            order[p] = merged[p]
+        end for
+        return
+    end if
+    --  Deflation.  Kinds: 1 nonzero in the first half's rows only, 3 in
+    --  the second's, 2 in both after a rotation of one of each.
+    for j in 0..<n do
+        kinds[j] = if j < n1 then 1 else 3 end if
+    end for
+    mut kept_count: usize = 0
+    mut dropped_count: usize = 0
+    mut previous := n
+    for p in 0..<n do
+        j := merged[p]
+        if r * math.abs(weights[j]) <= tolerance then
+            dropped[dropped_count] = j
+            inc dropped_count
+            continue
+        end if
+        if previous == n then
+            previous = j
+            continue
+        end if
+        mut s := weights[previous]
+        mut c := weights[j]
+        length := math.hypot(c, s)
+        t := d.values[j * d.step] - d.values[previous * d.step]
+        c = c / length
+        s = -s / length
+        if math.abs(t * c * s) <= tolerance then
+            --  The rotation that moves `previous`'s weight onto `j` leaves
+            --  `previous` an eigenpair to working accuracy.
+            weights[j] = length
+            weights[previous] = zero
+            if kinds[j] <> kinds[previous] then
+                kinds[j] = 2
+            end if
+            rotate(column(z, previous), column(z, j), c, s)
+            dp := d.values[previous * d.step]
+            dj := d.values[j * d.step]
+            d.values[previous * d.step] = dp * c * c + dj * s * s
+            d.values[j * d.step] = dp * s * s + dj * c * c
+            dropped[dropped_count] = previous
+            inc dropped_count
+        else
+            kept[kept_count] = previous
+            inc kept_count
+        end if
+        previous = j
+    end for
+    if previous <> n then
+        kept[kept_count] = previous
+        inc kept_count
+    end if
+    k := kept_count
+    --  The deflated in ascending order; a rotation can have moved one.
+    for q in 1..<dropped_count do
+        moving := dropped[q]
+        value := d.values[moving * d.step]
+        mut at := q
+        while at > 0 and d.values[dropped[at - 1] * d.step] > value do
+            dropped[at] = dropped[at - 1]
+            dec at
+        end while
+        dropped[at] = moving
+    end for
+    --  The kept columns grouped by kind; `merged` becomes each kept
+    --  column's row in the group order, `kinds` the group order's columns.
+    mut counts: [4]usize = zeroed
+    for i in 0..<k do
+        inc counts[kinds[kept[i]]]
+    end for
+    first_count := counts[1]
+    both_count := counts[2]
+    second_count := counts[3]
+    mut next_row: [4]usize = zeroed
+    next_row[1] = 0
+    next_row[2] = first_count
+    next_row[3] = first_count + both_count
+    for i in 0..<k do
+        kind := kinds[kept[i]]
+        merged[i] = next_row[kind]
+        inc next_row[kind]
+    end for
+    for i in 0..<k do
+        kinds[merged[i]] = kept[i]
+    end for
+    --  The old vectors the products read, and the deflated ones.
+    upper_columns := first_count + both_count
+    lower_columns := both_count + second_count
+    upper_at: usize = 4 * n
+    lower_at := upper_at + n1 * upper_columns
+    deflated_at := lower_at + n2 * lower_columns
+    upper := columns_over(scratch[upper_at..<lower_at], n1, upper_columns)
+    lower_part := columns_over(scratch[lower_at..<deflated_at], n2, lower_columns)
+    deflated := columns_over(scratch[deflated_at..<deflated_at + n * (n - k)], n, n - k)
+    for g in 0..<upper_columns do
+        copy(column(upper, g), segment(column(z, kinds[g]), 0, n1))
+    end for
+    for g in 0..<lower_columns do
+        copy(column(lower_part, g), segment(column(z, kinds[first_count + g]), n1, n2))
+    end for
+    for q in 0..<dropped_count do
+        copy(column(deflated, q), column(z, dropped[q]))
+        spare[q] = d.values[dropped[q] * d.step]
+    end for
+    for i in 0..<k do
+        poles[i] = d.values[kept[i] * d.step]
+        kept_weights[i] = weights[kept[i]]
+    end for
+    pole_vector := vector_over(poles[0..<k])
+    weight_vector := vector_over(kept_weights[0..<k])
+    --  The roots, column `j` of `v` their distances from the poles.
+    v_at := 4 * n + n * n
+    v := columns_over(scratch[v_at..<v_at + k * k], k, k)
+    for j in 0..<k do
+        d.values[j * d.step] = try secular_root(pole_vector, weight_vector, r, j, column(v, j))
+    end for
+    --  Löwner's weights from the roots.
+    for i in 0..<k do
+        mut product := v.values[i * v.row_step + i * v.column_step]
+        pole := poles[i]
+        for j in 0..<k do
+            if j <> i then
+                product = product * (v.values[i * v.row_step + j * v.column_step]
+                                     / (pole - poles[j]))
+            end if
+        end for
+        weights[i] = math.copy_sign(math.sqrt(-product), kept_weights[i])
+    end for
+    --  The vectors `ẑ ./ (d - λⱼ)`, normalized, their rows in group order.
+    for j in 0..<k do
+        for i in 0..<k do
+            spare[dropped_count + i] = weights[i] / v.values[i * v.row_step + j * v.column_step]
+        end for
+        norm := norm_two(vector_over(spare[dropped_count..<dropped_count + k]))
+        for i in 0..<k do
+            v.values[merged[i] * v.row_step + j * v.column_step] =
+                spare[dropped_count + i] / norm
+        end for
+    end for
+    products := scratch[v_at + k * k..<lenof scratch]
+    multiply(block(z, 0, 0, n1, k), one, upper, block(v, 0, 0, upper_columns, k),
+             zero, products)
+    multiply(block(z, n1, 0, n2, k), one, lower_part,
+             block(v, first_count, 0, lower_columns, k), zero, products)
+    copy_matrix(block(z, 0, k, n, n - k), deflated)
+    for q in 0..<dropped_count do
+        d.values[(k + q) * d.step] = spare[q]
+    end for
+    --  The roots and the deflated, each ascending, merged.
+    mut x2: usize = 0
+    mut y2 := k
+    for p in 0..<n do
+        if y2 == n or (x2 < k and d.values[x2 * d.step] <= d.values[y2 * d.step]) then
+            order[p] = x2
+            inc x2
+        else
+            order[p] = y2
+            inc y2
+        end if
+    end for
+end merge_halves
+
+--  The eigensystem of an unreduced `t`, its largest magnitude near 1, by
+--  division into leaves and merges, LAPACK's laed0: `z` starts as the
+--  identity and ends as the eigenvectors, `t.diagonal` as the eigenvalues
+--  in ascending order.
+divide_and_conquer: (item: type is math.floating, t: symmetric_tridiagonal(item),
+                     z: matrix(item), scratch: []mut item, indices: []mut usize)
+                    -> none ! not_converged =
+    d := t.diagonal
+    e := t.off_diagonal
+    n := d.length
+    ends := indices[0..<n]
+    order := indices[n..<2 * n]
+    work := indices[2 * n..<6 * n]
+    --  The leaves' sizes, halved until the last, the largest, fits.
+    mut count: usize = 1
+    ends[0] = n
+    while ends[count - 1] > split_leaf do
+        for step in 0..<count do
+            j := count - 1 - step
+            size := ends[j]
+            ends[2 * j + 1] = (size + 1) / 2
+            ends[2 * j] = size / 2
+        end for
+        count = 2 * count
+    end while
+    for j in 1..<count do
+        ends[j] = ends[j] + ends[j - 1]
+    end for
+    --  Tear between the leaves.
+    for j in 0..<count - 1 do
+        at := ends[j] - 1
+        beta := math.abs(e.values[at * e.step])
+        d.values[at * d.step] = d.values[at * d.step] - beta
+        d.values[(at + 1) * d.step] = d.values[(at + 1) * d.step] - beta
+    end for
+    for j in 0..<count do
+        start := if j == 0 then usize(0) else ends[j - 1] end if
+        size := ends[j] - start
+        leaf: symmetric_tridiagonal(item) = (diagonal: segment(d, start, size),
+                                             off_diagonal: segment(e, start, beside(size)))
+        try tridiagonal_eigen(leaf, block(z, start, start, size, size))
+        for p in 0..<size do
+            order[start + p] = p
+        end for
+    end for
+    --  Merge pairs of neighbours until one is left.
+    while count > 1 do
+        for j in 0..<count / 2 do
+            start := if j == 0 then usize(0) else ends[2 * j - 1] end if
+            middle := ends[2 * j]
+            finish := ends[2 * j + 1]
+            size := finish - start
+            try merge_halves(segment(d, start, size), block(z, start, start, size, size),
+                             middle - start, e.values[(middle - 1) * e.step],
+                             order[start..<finish], scratch, work)
+        end for
+        for j in 0..<count / 2 do
+            ends[j] = ends[2 * j + 1]
+        end for
+        count = count / 2
+    end while
+    --  Put the eigenpairs in their order.
+    sorted := columns_over(scratch[0..<n * n], n, n)
+    values := scratch[n * n..<n * n + n]
+    for p in 0..<n do
+        copy(column(sorted, p), column(z, order[p]))
+        values[p] = d.values[order[p] * d.step]
+    end for
+    copy_matrix(z, sorted)
+    copy(d, vector_over(values))
+end divide_and_conquer
+
+--- Replace the diagonal of the symmetric tridiagonal `into` with its
+--- eigenvalues in ascending order and `vectors`, of `n` rows and
+--- columns, with its unit eigenvectors in the same order, LAPACK's stedc
+--- with `COMPZ = 'I'`: by divide and conquer, Cuppen's division with Gu
+--- and Eisenstat's eigenvectors, whose merges are matrix products through
+--- `dense.multiply`.  The off-diagonal is overwritten.  A matrix of 25
+--- or fewer, or each unreduced block that small, is solved by the QL
+--- iteration of `dense.tridiagonal_eigen`.  `scratch` and `indices` are
+--- `dense.tridiagonal_eigen_split_scratch` and
+--- `dense.tridiagonal_eigen_split_indices` long for the fastest solve;
+--- the scratch's minimum is `2·n² + 4·n` above 25, its rest
+--- `dense.multiply`'s packing.  Fails with `not_converged` when the QL
+--- iteration of a leaf or the iteration of a secular equation's root does
+--- not converge, and then neither `into` nor `vectors` is meaningful.
+--- Stops the program when `vectors` is not square of `n`, the lengths
+--- disagree, or `scratch` or `indices` is shorter than its minimum.
+public tridiagonal_eigen_split: (item: type is math.floating,
+                                 into: symmetric_tridiagonal(item),
+                                 vectors: matrix(item), scratch: []mut item,
+                                 indices: []mut usize, caller where: site)
+                                -> none ! not_converged =
+    n := order_of_symmetric(into, where: where)
+    require(vectors.rows == n and vectors.columns == n, where: where)
+    set_identity(vectors)
+    if n <= split_leaf then
+        try tridiagonal_eigen(into, vectors)
+        return
+    end if
+    require(lenof scratch >= split_minimum(n) and lenof indices >= 6 * n, where: where)
+    d := into.diagonal
+    e := into.off_diagonal
+    mut next: usize = 0
+    while next < n do
+        first := next
+        last := block_end(into, first)
+        next = last + 1
+        size := last - first + 1
+        if size == 1 then
+            continue
+        end if
+        piece: symmetric_tridiagonal(item) = (diagonal: segment(d, first, size),
+                                              off_diagonal: segment(e, first, size - 1))
+        piece_vectors := block(vectors, first, first, size, size)
+        if size <= split_leaf then
+            try tridiagonal_eigen(piece, piece_vectors)
+            continue
+        end if
+        --  Scaled to a largest magnitude near 1, which the deflation's
+        --  tolerances assume.
+        power := power_toward(block_norm(into, first, last), item(1))
+        scale_by_power_of_two(piece.diagonal, power)
+        scale_by_power_of_two(piece.off_diagonal, power)
+        try divide_and_conquer(piece, piece_vectors, scratch, indices)
+        scale_by_power_of_two(piece.diagonal, -power)
+    end while
+    sort_with_vectors(d, vectors)
+end tridiagonal_eigen_split

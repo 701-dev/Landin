@@ -1,0 +1,176 @@
+--  The eigenvalues, and on request the eigenvectors, of a dense symmetric
+--  matrix: its reduction to tridiagonal form, the tridiagonal matrix's
+--  eigensystem, and the reduction's `Q` applied to its eigenvectors.
+--
+--  A matrix whose largest magnitude is near the square root of the
+--  overflow or underflow threshold is scaled by a power of 2 first, so
+--  that the reduction's products neither overflow nor lose their digits,
+--  and its eigenvalues scaled back, as LAPACK's drivers do.  The values
+--  alone come from the root-free QL iteration; the vectors from divide
+--  and conquer when the caller's scratch holds it, which at the orders
+--  where the time matters is several times faster than the QL iteration
+--  with rotations, and from that iteration otherwise.
+import core/math
+
+--  The power of 2 a symmetric matrix whose triangle `part` has the
+--  largest magnitude `norm` is scaled by: toward the square root of the
+--  least normal number when it is below it, and toward its reciprocal
+--  when it is above.
+symmetric_power: (item: type is math.floating, norm: item) -> (power: i32) =
+    least := least_normal_of(item: item)
+    eps := roundoff_of(item: item)
+    smallest := math.sqrt(least / eps)
+    largest := math.sqrt(item(1) / (least / eps))
+    power = 0
+    if norm > item(0) and norm < smallest then
+        power = power_toward(norm, smallest)
+    elsif norm > largest then
+        power = power_toward(norm, largest)
+    end if
+end symmetric_power
+
+--  The largest magnitude in the lower triangle of `a`.
+lower_norm_max: (item: type is math.floating, a: matrix(item)) -> (norm: item) =
+    norm = item(0)
+    for j in 0..<a.columns do
+        norm = math.max(norm, norm_infinity(segment(column(a, j), j, a.rows - j)))
+    end for
+end lower_norm_max
+
+--  The lower triangle of `a` times 2 to the power `power`.
+scale_lower: (item: type is math.floating, a: matrix(item), power: i32) -> none =
+    if power <> 0 then
+        for j in 0..<a.columns do
+            scale_by_power_of_two(segment(column(a, j), j, a.rows - j), power)
+        end for
+    end if
+end scale_lower
+
+--- How many elements of scratch `dense.symmetric_eigenvalues` is
+--- fastest with for a matrix of `order`: the off-diagonal and the
+--- reflectors' scales, `2·(n - 1)`, its minimum, and the reduction's.
+public symmetric_eigenvalues_scratch: (order: usize) -> (length: usize) =
+    length = 2 * beside(order) + tridiagonal_reduction_scratch(order)
+end symmetric_eigenvalues_scratch
+
+--- Replace `values`, of `n` elements, with the eigenvalues of the
+--- symmetric `into`, of which the triangle `part` is read, in ascending
+--- order, LAPACK's syev with `JOBZ = 'N'`: `dense.reduce_tridiagonal`,
+--- then the root-free QL iteration of `dense.tridiagonal_eigenvalues`.
+--- The triangle `part` is overwritten by the reduction.  `scratch` holds
+--- the tridiagonal matrix's off-diagonal and the reflectors' scales,
+--- `2·(n - 1)` elements, at least, and the reduction's own scratch after
+--- them; `dense.symmetric_eigenvalues_scratch` gives the fastest length.
+--- Fails with `not_converged` when the iteration does not converge, as
+--- `dense.tridiagonal_eigenvalues` does: `values` then holds the
+--- eigenvalues found and the diagonal of the part not reduced, in no
+--- order.  Stops the program when `into` is not square of `values`'s
+--- length or `scratch` is shorter than its minimum.
+public symmetric_eigenvalues: (item: type is math.floating, into: matrix(item),
+                               part: triangle, values: vector(item),
+                               scratch: []mut item, caller where: site)
+                              -> none ! not_converged =
+    n := values.length
+    k := beside(n)
+    require(into.rows == n and into.columns == n and lenof scratch >= 2 * k,
+            where: where)
+    if n == 0 then
+        return
+    end if
+    a := lower_view(into, part)
+    power := symmetric_power(lower_norm_max(a))
+    scale_lower(a, power)
+    off := vector_over(scratch[0..<k])
+    t: symmetric_tridiagonal(item) = (diagonal: values, off_diagonal: off)
+    reduce_tridiagonal(a, lower, t, vector_over(scratch[k..<2 * k]),
+                       scratch[2 * k..<lenof scratch])
+    tridiagonal_eigenvalues(t) else (problem)
+        scale_by_power_of_two(values, -power)
+        fail problem
+    end
+    scale_by_power_of_two(values, -power)
+end symmetric_eigenvalues
+
+--- How many elements of scratch `dense.symmetric_eigen` is fastest with
+--- for a matrix of `order`, the length that takes it to divide and
+--- conquer: the off-diagonal and the scales, `2·(n - 1)`, the
+--- tridiagonal matrix's eigenvectors, `n²`, and
+--- `dense.tridiagonal_eigen_split`'s scratch, or, at 25 and below, the
+--- forming of `Q`'s.
+public symmetric_eigen_scratch: (order: usize) -> (length: usize) =
+    k := beside(order)
+    length = 2 * k
+    if order > split_leaf then
+        length = length + order * order
+                 + greatest_of(tridiagonal_eigen_split_scratch(order),
+                               greatest_of(tridiagonal_reduction_scratch(order),
+                                           multiply_tridiagonal_q_scratch(order, order)))
+    else
+        length = length + greatest_of(tridiagonal_reduction_scratch(order),
+                                      tridiagonal_q_scratch(order))
+    end if
+end symmetric_eigen_scratch
+
+--- How many indices `dense.symmetric_eigen` needs to divide and conquer
+--- for a matrix of `order`: `dense.tridiagonal_eigen_split_indices`.
+public symmetric_eigen_indices: (order: usize) -> (count: usize) =
+    count = tridiagonal_eigen_split_indices(order)
+end symmetric_eigen_indices
+
+--  Whether a scratch of `room` elements and `count` indices take a
+--  matrix of `order` to divide and conquer.
+divides: (order: usize, room: usize, count: usize) -> (yes: bool) =
+    yes = order > split_leaf and count >= tridiagonal_eigen_split_indices(order)
+          and room >= 2 * beside(order) + order * order + split_minimum(order)
+end divides
+
+--- Replace `values`, of `n` elements, with the eigenvalues of the
+--- symmetric `into`, of which the triangle `part` is read, in ascending
+--- order, and `into` with their unit eigenvectors, column `j` for
+--- `values[j]`: `A = V·diag(values)·Vᵀ`.  Reduced by
+--- `dense.reduce_tridiagonal`; then, when `scratch` and `indices` hold
+--- it, the tridiagonal matrix's eigenvectors by divide and conquer,
+--- `dense.tridiagonal_eigen_split`, and the reduction's `Q` applied to
+--- them, LAPACK's syevd with `JOBZ = 'V'`; otherwise `Q` formed in
+--- `into` and the QL iteration's rotations applied to it,
+--- `dense.tridiagonal_eigen`, LAPACK's syev, which needs no scratch but
+--- the off-diagonal and the scales, `2·(n - 1)` elements, the minimum.
+--- `dense.symmetric_eigen_scratch` and `dense.symmetric_eigen_indices`
+--- give the lengths that divide and conquer, the faster at every order
+--- above 25: below them, the scratch the reduction and `Q` are fastest
+--- with.  Fails with `not_converged` when the iteration does not
+--- converge, as `dense.tridiagonal_eigen_split` or
+--- `dense.tridiagonal_eigen` fails, and then neither `values` nor `into`
+--- is meaningful.  Stops the program when `into` is not square of
+--- `values`'s length or `scratch` is shorter than its minimum.
+public symmetric_eigen: (item: type is math.floating, into: matrix(item),
+                         part: triangle, values: vector(item), scratch: []mut item,
+                         indices: []mut usize, caller where: site)
+                        -> none ! not_converged =
+    n := values.length
+    k := beside(n)
+    require(into.rows == n and into.columns == n and lenof scratch >= 2 * k,
+            where: where)
+    if n == 0 then
+        return
+    end if
+    a := lower_view(into, part)
+    power := symmetric_power(lower_norm_max(a))
+    scale_lower(a, power)
+    off := vector_over(scratch[0..<k])
+    scales := vector_over(scratch[k..<2 * k])
+    rest := scratch[2 * k..<lenof scratch]
+    t: symmetric_tridiagonal(item) = (diagonal: values, off_diagonal: off)
+    reduce_tridiagonal(a, lower, t, scales, rest)
+    if divides(n, lenof scratch, lenof indices) then
+        vectors := columns_over(rest[0..<n * n], n, n)
+        after := rest[n * n..<lenof rest]
+        try tridiagonal_eigen_split(t, vectors, after, indices)
+        multiply_tridiagonal_q(vectors, left, into, part, scales, after)
+        copy_matrix(into, vectors)
+    else
+        form_tridiagonal_q(into, part, scales, rest)
+        try tridiagonal_eigen(t, into)
+    end if
+    scale_by_power_of_two(values, -power)
+end symmetric_eigen
