@@ -60,6 +60,13 @@ class AddFixtureTest(unittest.TestCase):
         finally:
             add_fixture.subprocess.run = saved
 
+    def test_the_inventory_keeps_its_text_unescaped(self):
+        #  Writing a row back must not escape other rows' dashes and accents.
+        text = add_fixture.corpus_text(
+            {"fixtures": {"runtime/old": {"reason": "Moré–Garbow"}}})
+        self.assertIn("Moré–Garbow", text)
+        self.assertNotIn("\\u", text)
+
     def test_a_runtime_fixture_starts_executing(self):
         self.assertEqual(add_fixture.corpus_row(
             meta("runtime/new"), None, None), {"mode": "execute"})

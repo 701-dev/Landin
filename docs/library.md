@@ -260,6 +260,9 @@ The library covers:
   variable, `core/calculus`; polynomials, their roots and Chebyshev series,
   `core/polynomial`; and interpolation by polynomials, splines and tables,
   `core/interpolation`;
+- minimizing a function of many variables, with or without bounds,
+  nonlinear least squares, systems of nonlinear equations and linear
+  programs, `core/optimize`;
 - initial value problems of ordinary differential equations, stiff ones
   and events among them, `core/ode`;
 - vectors and matrices of two to four elements, rotations as matrices,
@@ -3354,6 +3357,101 @@ hold each routine to its stated bound on every target.
 
 [Executable example](../compiler/tests/fixtures/runtime/interpolation-splines/main.ldn)
 
+## core/optimize
+
+What is done to a function of many variables: its least value, with or
+without bounds on the variables, the least sum of squares of many
+functions, the zeros of a system of equations and the optimum of a
+linear program, over `f32` and `f64`. The function is a function value
+given a context, as `calculus`'s routines take one: `f(by, x, gradient)`
+returns the function's value at `x` and, when `gradient` is not empty,
+writes its gradient there too, NLopt's convention. `derivatives` says
+where the gradient comes from: `given`, and the routine asks `f` for it;
+or `forward` or `central`, and the routine computes it by differences
+and always passes `f` an empty `gradient`, so a function that has no
+gradient ignores the argument. Many functions whose sum of squares is
+sought, or a system of equations, are `f(by, x, residuals, jacobian)`:
+it writes its values into `residuals` and, when `jacobian` has rows,
+their derivatives there, row `i` those of value `i`.
+
+| Call | What it does |
+|---|---|
+| `optimize.bfgs`, `optimize.bfgs_scratch` | The least value near a point by the BFGS method, which keeps the whole inverse Hessian, n² of scratch for n variables, with a line search for the strong Wolfe conditions. |
+| `optimize.limited_memory_bfgs`, `optimize.limited_memory_scratch`, `optimize.limited_memory_indices` | The least value with every variable within its bounds, by the limited-memory BFGS method of Byrd, Lu, Nocedal and Zhu, which keeps the last `history` pairs of steps and gradient changes. Empty `lower` and `upper` are no bounds. |
+| `optimize.conjugate_gradients`, `optimize.conjugate_scratch` | The least value by nonlinear conjugate gradients, which keep six vectors, with the `method`'s β. |
+| `optimize.conjugate_kind`, `optimize.fletcher_reeves`, `optimize.polak_ribiere`, `optimize.hager_zhang` | How conjugate gradients make their next direction: Fletcher and Reeves's β, Polak and Ribière's kept at least 0, the one to reach for, or Hager and Zhang's, which descends whatever the line search does. |
+| `optimize.nelder_mead`, `optimize.nelder_mead_scratch` | The least value by Nelder and Mead's simplex search with Gao and Han's coefficients, which compares values and needs no derivatives. The first simplex is `x` and `x` moved along each axis by `step` times the larger of 1 and that element's magnitude. |
+| `optimize.gauss_newton`, `optimize.gauss_newton_scratch`, `optimize.gauss_newton_indices` | The least sum of squares of `residuals` functions by Gauss–Newton's method with a line search, each step a least squares solution, of least norm where the Jacobian is rank deficient. It can converge slowly or not at all where the least sum is not near 0. |
+| `optimize.levenberg_marquardt`, `optimize.levenberg_marquardt_scratch` | The least sum of squares by Levenberg and Marquardt's method with Nielsen's update of its damping and Moré's scaling, each step a least squares problem solved by QR. |
+| `optimize.newton`, `optimize.hybrid`, `optimize.equations_scratch`, `optimize.equations_indices` | A zero of n functions of n variables: by Newton's method with a line search, taking the steepest descent of the sum of squares where the Jacobian is singular; or by Powell's hybrid method, a dogleg within a trust region with Broyden's updates between evaluations of the Jacobian, which spends few evaluations when the Jacobian is differenced. |
+| `optimize.linear_program`, `optimize.linear_program_scratch`, `optimize.linear_program_indices` | The optimum of a linear program by the simplex method in two phases on a dense tableau, with Bland's rule after a pivot that did not move, so it does not cycle. |
+| `optimize.relation`, `optimize.at_most`, `optimize.equal`, `optimize.at_least` | How a row of a linear program stands to its bound. |
+| `optimize.derivative_source`, `optimize.given`, `optimize.forward`, `optimize.central` | Where the gradient or the Jacobian comes from: the function writes it, or the routine differences it, forward at one evaluation more for each variable or centrally at two, about twice as accurate. |
+| `optimize.outcome`, `optimize.converged`, `optimize.stalled`, `optimize.limit_reached` | How a minimization, a fit or a solve ended. |
+| `optimize.result` | What a method returns: `value`, the function at the point left in `x`, or for least squares and systems the sum of the squares of the residuals there; `evaluations`; `iterations`; and the `outcome`. |
+| `optimize.program_outcome`, `optimize.optimal`, `optimize.infeasible`, `optimize.unbounded`, `optimize.program_result` | How a linear program ended, and what `linear_program` returns: `value`, the objective at the point left in `x`, `iterations`, its pivots, and the `outcome`. |
+
+```landin
+import core/dense
+import core/optimize
+
+--  core/optimize at f32: Nelder and Mead's simplex search finds the
+--  least of a quadratic of two variables, and the simplex method the
+--  optimum of a linear program of two rows, (x, y) = (2, 6) for the
+--  Wyndor glass problem's last two rows.
+--  Nelder–Mead never asks for the gradient, so `bowl` writes none.
+bowl: (by: f32, x: []f32, gradient: []mut f32) -> (value: f32) =
+    a := x[0] - f32(1.0)
+    b := x[1] + f32(0.5)
+    value = a * a + by * b * b
+end bowl
+
+near: (a: f32, b: f32) -> (yes: bool) =
+    yes = a - b < f32(0.0001) and b - a < f32(0.0001)
+end near
+
+exercise: () -> (ok: bool) =
+    ok = false
+    mut scratch: [15]f32 = zeroed
+    mut x: [2]f32 = [f32(-1.0), f32(2.0)]
+    found := optimize.nelder_mead(f: bowl, by: f32(4.0), x: x, step: f32(0.5),
+                                  tolerance: f32(0.00001), limit: 400, scratch: scratch)
+    return when found.outcome <> optimize.converged
+    return when not (near(x[0], f32(1.0)) and near(x[1], f32(-0.5)))
+```
+
+A method starts from the point it is given in `x` and leaves the best
+point it found there. How it ended is reported, never a failure:
+`converged` when its stopping test held, `stalled` when no step could
+make progress at the arithmetic's precision, which is how a method ends
+when its tolerance cannot be met, and `limit_reached` when it spent its
+`limit` of evaluations first. Every result counts the calls of `f`, the
+ones the differences made included, which is what a method costs when
+`f` is dear. Scratch too short, shapes that disagree or a negative
+tolerance are mistakes in the calling program and stop it, reported at
+the call.
+
+A linear program is the least of cᵀx over x ≥ 0, with each row of the
+constraints `at_most`, `equal` to or `at_least` its bound; it ends
+`optimal`, `infeasible`, when no point meets its rows, `unbounded`, when
+the objective decreases without bound over the points that do, or
+`limit_reached`, when its `limit` of pivots ran out. Work space is the
+caller's: `scratch` of items and, for some routines, `indices`, of the
+lengths the function beside each routine gives. Nothing allocates,
+nothing keeps state between calls, and nothing is ported: each routine
+is written from the published method its doc comment names. The
+`optimize-*` fixtures hold the methods on the 35 test problems of Moré,
+Garbow and Hillstrom and on small linear programs on every target, and
+[the measurements](../compiler/tests/optimize/README.md) record each
+run's evaluations and the minimum it reached.
+
+Reach for `limited_memory_bfgs` for most smooth problems, and wherever
+the variables have bounds; `bfgs` where the variables are few;
+`levenberg_marquardt` for least squares; `hybrid` for a system of
+equations; and `nelder_mead` where there are no derivatives and the
+variables are few.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-optimize/main.ldn)
 ## core/ode
 
 Initial value problems of ordinary differential equations over `f32` and

@@ -49353,6 +49353,116 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** the fixtures' rows of `compiler/tests/cortex-m/corpus.json`.
 
+
+### D3756 — Optimization is one module, `core/optimize`, by what it solves rather than by method
+
+**The tour said** nothing; the roadmap asks for minimizers, least squares, systems of equations and linear programs. D3676 split the functions of one variable into three modules by what each works on, and the maintainer's question that chose them has optimization a module of its own beside them by default.
+
+**Chosen:** one module, `core/optimize`, holds every method the roadmap asks for, one file for each family: the line search and the shared types in `optimize.ldn`, `quasi_newton.ldn`, `conjugate.ldn`, `nelder_mead.ldn`, `least_squares.ldn`, `equations.ldn` and `linear.ldn`. They share the derivative convention, the line search, the result and the outcomes, and a program that fits a curve often tries a minimizer on the same function. Its name is the verb of what a program asks of it, as `core/sort`'s is.
+
+**The alternatives:** a module for each kind of problem, `core/minimize`, `core/least_squares`, `core/equations` and `core/linear_program`, four imports for one family whose types and line search are shared; and putting them in `core/calculus`, whose functions are of one variable.
+
+**Pinned by** `runtime/library-shared-optimize` and the `optimize-*` fixtures.
+
+### D3757 — A function of many variables writes its gradient when asked, NLopt's convention, and differences stand in for one it does not have
+
+**The tour said** nothing; D3677 gave the functions of one variable a function value with a context, and a generic routine has no function value (D138), so the library cannot wrap a caller's function in another.
+
+**Chosen:** a minimizer takes `f: (by: context, x: []item, gradient: []mut item) -> (value: item)`: `f` returns its value at `x` and, when `gradient` is not empty, writes its gradient there, as NLopt's objective does with a null `grad`. A least squares method or a solver takes `f: (by, x, residuals, jacobian: dense.matrix(item)) -> none`, writing the residuals and, when `jacobian` has rows, their `m` by `n` Jacobian. `derivatives`, `given`, `forward` or `central`, says where the derivatives come from: with `given` the routine asks `f`; with the other two it always passes an empty gradient, or a Jacobian of no rows, and differences instead, each variable moved by `sqrt(epsilon)·max(|xⱼ|, 1)` forward or `cbrt(epsilon)·max(|xⱼ|, 1)` centrally, the step rounded to one `x` can take and turned back from a bound it would cross. Every evaluation the differences make is counted in the result's `evaluations`. A function that cannot give derivatives ignores the gradient argument, so one function serves both.
+
+**The alternatives:** two function values, one for the value and one for the gradient, which the caller of a function without a gradient must still write; an entry point for each source of derivatives, which doubles every routine's public names; and a separate routine that differences a function, which a generic routine cannot hand back as a function value.
+
+**Pinned by** `runtime/optimize-differences` and `runtime/optimize-bounds`, which run with each source.
+
+### D3758 — A method reports how it ended, `converged`, `stalled` or `limit_reached`, and counts its evaluations; it does not fail
+
+**The tour said** at [0940] that a foreseeable condition is represented and recovered from; D3660 has the Krylov solvers report rather than fail.
+
+**Chosen:** every method returns `optimize.result(item)`: the function's `value` at the point it leaves in `x`, for least squares and systems the sum of the squares of the residuals; `evaluations`, the calls of `f`, the differences' included; `iterations`; and an `outcome`. `converged` is the method's stopping test: the gradient's largest element at most `tolerance` for the minimizers, the projected gradient's for bounds, `Jᵀ·r`'s for least squares, the residuals' for systems, and for Nelder–Mead every point and value of the simplex within `tolerance` of the best. `stalled` is a method that can find no step making progress, which is how one ends at the arithmetic's precision when the tolerance cannot be met, and `limit_reached` one whose `limit` of evaluations ran out. The point left is the best found in every case. A linear program ends `optimal`, `infeasible`, `unbounded` or `limit_reached` in `optimize.program_result`, its `iterations` the pivots. No routine fails, so `core/failure` and `hosted/system` gain no atom. A mistake in the call, scratch too short, shapes that disagree, a negative or NaN tolerance, stops the program at the call.
+
+**The alternatives:** failures for a method that did not converge, which lose the point and the evaluations a caller wants and make a slow problem an error; failures `optimize.infeasible` and `optimize.unbounded` for a linear program, which would add two atoms every program asking for an atom's words checks, for answers a caller of a linear program expects to meet; and stopping tests on the change of value or of `x`, which stop on a slow stretch far from a minimum.
+
+**Pinned by** the `optimize-*` fixtures, whose tables hold every run's outcome.
+
+### D3759 — The line search finds a step meeting the strong Wolfe conditions by doubling and cubic interpolation, at most 40 evaluations
+
+**The tour said** nothing.
+
+**Chosen:** BFGS, the limited-memory BFGS and conjugate gradients search along each direction for a step meeting `f(a) <= f(0) + 10^-4·a·f'(0)` and `|f'(a)| <= c2·|f'(0)|`, `f` the function along the line and `a` the step, `c2` 0.9 for the quasi-Newton methods and 0.1 for conjugate gradients, by Nocedal and Wright's Algorithms 3.5 and 3.6: the step doubles up to a longest one until the conditions hold or an interval is known to hold such a step, which is narrowed by the minimum of the cubic through its ends kept in its middle eight tenths. A value or slope that is not finite counts as too large. The search stops when the interval's width no longer moves `x` at its precision or after 40 evaluations, as L-BFGS-B's driver gives MINPACK-2's dcsrch 20, and takes the best step with sufficient decrease found; with none the method stalls. Gauss–Newton's and Newton's methods backtrack from the whole step by the parabola's least, kept within a tenth and a half, until the sum of squares decreases by 10^-4 of its prediction.
+
+**The alternatives:** Moré and Thuente's dcsrch, which keeps an interval of uncertainty with more cases and is the one L-BFGS-B ships, for the same conditions; and narrowing until the interval is within epsilon of its ends, which on a problem already at its precision spent the whole budget of 20000 evaluations in one search before the 40-evaluation limit and the width test.
+
+**Pinned by** the evaluation tables of `runtime/optimize-quasi-newton` and `runtime/optimize-conjugate`.
+
+### D3760 — BFGS keeps the whole inverse Hessian; the limited-memory BFGS is Byrd, Lu, Nocedal and Zhu's with bounds, its middle matrix factored by LU
+
+**The tour said** nothing; the roadmap asks for BFGS and limited-memory BFGS with bounds.
+
+**Chosen:** `optimize.bfgs` keeps `H` in `n²` of scratch, the identity scaled by `sᵀy/yᵀy` after the first step, and skips an update whose `sᵀy` is not positive. `optimize.limited_memory_bfgs` is the 1995 algorithm: the compact representation `B = theta·I − W·M·Wᵀ` of the last `history` pairs, the generalized Cauchy point along the projected steepest descent with its breakpoints taken from a heap in the caller's `indices`, the subspace step by the direct primal method truncated to the bounds, and the line search never past a bound. `M`'s inverse, `[−D Lᵀ; L theta·SᵀS]`, and the reduced matrix `I − (1/theta)·M·Wᵀ·Z·Zᵀ·W` are factored by `dense.factor_lu`; a pair whose `sᵀy` is not above `epsilon·yᵀy` is not kept, and a direction that does not descend or a failed search clears the pairs once before the method stalls. With no bounds, `lower` and `upper` empty, it is the unconstrained method.
+
+**The alternatives:** the two-loop recursion without bounds beside a bounded method, a second routine for the case one already covers; Morales and Nocedal's 2011 projection of the subspace step, which changes the iterates the 1995 paper describes for a gain on some problems; and the Cholesky factorizations of the 2m by 2m matrices the authors' code uses, which need `M`'s structure kept by hand where LU takes it as it comes.
+
+**Pinned by** `runtime/optimize-bounds` and `runtime/optimize-quasi-newton`.
+
+### D3761 — Conjugate gradients take Fletcher–Reeves's, Polak–Ribière's or Hager–Zhang's beta, and restart every `n` steps but Hager–Zhang's
+
+**The tour said** nothing; the roadmap asks for nonlinear conjugate gradients.
+
+**Chosen:** `optimize.conjugate_gradients` takes `method`: `fletcher_reeves`, `polak_ribiere`, kept at least 0, the one to reach for, or `hager_zhang`, their (1.2) with the truncation of (1.6), eta = 0.01. The first two start again from `−g` every `n` iterations; every method does when a direction would not descend. The first step is at most 1 in the gradient's largest element, each later one the step before times the ratio of the slopes, Nocedal and Wright's (3.60).
+
+**The alternatives:** one beta only, which leaves no way to compare them on a caller's problem; and Hager and Zhang's own line search, approximate Wolfe conditions, which would be a second line search for one method.
+
+**Pinned by** `runtime/optimize-conjugate`.
+
+### D3762 — Nelder–Mead takes Gao and Han's adaptive coefficients and a first simplex of `step·max(|xᵢ|, 1)` along each axis
+
+**The tour said** nothing.
+
+**Chosen:** `optimize.nelder_mead` is Lagarias, Reeds, Wright and Wright's statement of the method, with Gao and Han's coefficients for `n` variables, reflection 1, expansion `1 + 2/n`, contraction `3/4 − 1/(2n)` and shrinking `1 − 1/n`, which are the classic 1, 2, ½ and ½ for two. The first simplex is `x` and `x` moved along each axis by `step·max(|xᵢ|, 1)`. It converges when every point and value of the simplex is within `tolerance` of the best's, and stalls when a shrink leaves the simplex as it was. Its function takes the same signature as the other minimizers' and is always passed an empty gradient.
+
+**The alternatives:** the classic coefficients at every `n`, which stall on the larger problems of the set; SciPy's first simplex, 5% of each nonzero element and 0.00025 for a zero one, which ties the step to a fixed constant; and separate tolerances for points and values.
+
+**Pinned by** `runtime/optimize-nelder-mead`.
+
+### D3763 — Gauss–Newton solves each step by QR of least norm and searches back; Levenberg–Marquardt is Nielsen's damping with Moré's scaling, each step a least squares problem
+
+**The tour said** nothing; the roadmap asks for Gauss–Newton and Levenberg–Marquardt.
+
+**Chosen:** `optimize.gauss_newton` solves `J·p = −r` by `dense.solve_least_squares_rank`, of least norm when `J` is rank deficient to `max(m, n)·epsilon`, and backtracks as D3759 says. `optimize.levenberg_marquardt` is Madsen, Nielsen and Tingleff's Algorithm 3.16, `mu` from 10^-3 multiplied by `max(1/3, 1 − (2rho − 1)³)` after a step taken and by a doubling factor after one refused, with the damping `mu·D²`, `D` the largest norm each column of `J` has had, Moré's scaling; each step is the least squares solution of `[J; sqrt(mu)·D]·h = [−r; 0]` by `dense.solve_least_squares`, so `JᵀJ` is never formed. With the Jacobian given, each trial point is evaluated with it, one call, and with differences the Jacobian is differenced only at a point taken.
+
+**The alternatives:** Moré's trust region with its own `lmpar`, MINPACK's lmder, which needs a QR factorization updated by rotations that `core/dense` does not have; the normal equations `(JᵀJ + mu·D²)·h = −Jᵀ·r` by Cholesky, which square the condition number; and Marquardt's diagonal `mu·diag(JᵀJ)`, which a column that turns zero leaves undamped.
+
+**Pinned by** `runtime/optimize-least-squares` and `runtime/optimize-differences`.
+
+### D3764 — Newton's method for a system falls back to steepest descent where `J` is singular; Powell's hybrid method is hybrj's dogleg with Broyden's updates
+
+**The tour said** nothing; the roadmap asks for Newton's method and Powell's hybrid method.
+
+**Chosen:** `optimize.newton` takes the solution of `J·p = −r` by LU, or `−Jᵀ·r` where `J` is singular or so near it that its step does not descend, as on Brown's almost-linear function after its first step, and backtracks on the sum of squares as Dennis and Schnabel's Algorithm 6.5.1 does. `optimize.hybrid` follows MINPACK's hybrj: a dogleg between the Newton step and the scaled steepest descent's least within a trust region in the norm scaled by each column's largest norm, the region updated by the ratio of the actual decrease to the predicted, a step taken at a ratio of 10^-4, Broyden's rank-one update after every step, and the Jacobian evaluated again after two refusals in a row or five steps of poor progress. The Jacobian is kept whole and solved by LU each step.
+
+**The alternatives:** hybrj's QR factorization updated by rotations with Broyden's update applied to the factors, which needs the rank-one QR update `core/dense` leaves out (D3455's roadmap); and a Jacobian evaluated every step, which loses the economy that makes the method the one to use with differences.
+
+**Pinned by** `runtime/optimize-equations`.
+
+### D3765 — A linear program is the least of `cᵀ·x` over `x >= 0` with rows at most, equal to or at least their bounds, by the two-phase simplex method with Bland's rule after a degenerate pivot
+
+**The tour said** nothing; the roadmap asks for dense linear programs by the simplex method.
+
+**Chosen:** `optimize.linear_program(costs, constraints, relations, bounds, x, tolerance, limit, scratch, indices)` takes each row's `relation`, `at_most`, `equal` or `at_least`, and keeps `x >= 0`. The dense tableau, `(m + 2)` rows by `n + 2m + 1` columns of the caller's scratch, holds a slack and an artificial column for every row; a row with a negative bound is negated, the first phase minimizes the artificial variables' sum, an artificial variable left basic at 0 is pivoted out where its row allows and its column never enters the second phase. The entering column is Dantzig's, the most negative reduced cost, except after a pivot that did not move, when it is Bland's, the first negative one, and the leaving row the least ratio and then the least basic column, so the method does not cycle. Elements and reduced costs within `tolerance` of 0 count as 0.
+
+**The alternatives:** the revised simplex method over an LU factorization of the basis, which pays for a sparse or large program the roadmap does not ask for; Bland's rule throughout, which takes many more pivots; lower and upper bounds on each variable, which a program writes as rows; and failures for infeasible and unbounded programs, D3758's alternative.
+
+**Pinned by** `runtime/optimize-linear-programs`, which meets Beale's cycling example and a Klee–Minty cube, and `runtime/library-shared-optimize`.
+
+### D3766 — The methods are held to the Moré–Garbow–Hillstrom problems run by run: how each ended, which minimum it reached and its evaluations
+
+**The tour said** nothing; the roadmap asks for the Moré–Garbow–Hillstrom problems and small linear programs solved to stated tolerances on every target, evaluations recorded.
+
+**Chosen:** `compiler/tests/optimize/problems` holds the paper's 35 problems as residuals with analytic Jacobians, and `compiler/tests/optimize/answers.py` defines them again in mpmath, independently, which `runtime/optimize-problems` holds the module to at each start. `compiler/tests/optimize/minima.py` refines every minimum the methods reach to 30 digits, by Levenberg–Marquardt in mpmath from the point found, the global ones and the local ones the paper names. Each `optimize-*` fixture runs its methods on every problem from its standard start and holds each run's outcome, the minimum it reached, if any, within 10^-8 relative and 10^-12 absolute at f64, and its evaluations, exactly; compiler/tests/optimize/README.md records them, so a change that makes a method spend more or reach less shows as a change of the table. A run that reaches no minimum is recorded so rather than left out. The problems with as many residuals as variables are the systems'; one fixture runs the methods at f32, and one with each gradient and Jacobian by differences. The fixtures keep their scratch and the objective's work space in their modules' storage, so a firmware lane's stack holds them; they are past Cortex-M0's 32 KiB and execute on the Cortex-M7 and Xtensa lanes, the slower ones in a stride of their runs there as the LAPACK fixtures stride, and `library-shared-optimize`, Nelder–Mead and a linear program at f32, executes on Cortex-M0.
+
+**The alternatives:** holding only the runs that reach the global minimum, which hides what a method does on the rest; the paper's printed minima, six digits, which cannot tell a minimum reached to 10^-8 from one missed; and tolerances on the point, which several problems with a valley of minima do not determine.
+
+**Pinned by** the `optimize-*` fixtures and compiler/tests/optimize/README.md.
 ### D3776 — Differential equations are `core/ode`, the system a function value over slices given a context, the state advanced in place
 
 **The tour said** nothing; the roadmap asks for initial value problems, and the default for the functions of one variable's modules (D3676) makes its methods a module of their own beside `core/calculus`.

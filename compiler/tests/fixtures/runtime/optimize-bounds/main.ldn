@@ -1,0 +1,168 @@
+--  core/optimize's limited-memory BFGS with bounds on four problems
+--  whose constrained minima are closed forms, at f64 and f32, with the
+--  gradient given and by forward and central differences:
+--  1. Σ (xᵢ − i)² over five variables within [0, 2.5], least at
+--     (1, 2, 2.5, 2.5, 2.5), 8.75, three upper bounds active;
+--  2. Rosenbrock's function with x₀ ≤ 1/2, least at (1/2, 1/4), 1/4;
+--  3. x₀² + x₀·x₁ + x₁² − 3·x₀ with x ≥ 0 and x₁ ≥ 1, least at (1, 1),
+--     0, the lower bound of x₁ active;
+--  4. Σ eˣⁱ − 2·xᵢ over three variables within [−1, 1/2], [1, 2] and
+--     [0, 1], least at (1/2, 1, ln 2), e^½ + e − 2·ln 2 − 1, one bound
+--     active at each end and one variable free.
+--  Each run converges, its point within the bounds, and its value is
+--  within 10⁻¹¹ at f64 and 10⁻⁵ at f32 of the least, relative above 1,
+--  and the evaluations each spent are the ones recorded in
+--  compiler/tests/optimize/README.md, the same on every target.  The
+--  program exits 42 when every check holds and otherwise with the
+--  number of the first that did not, from 1.
+import core/math
+import core/optimize
+
+problems: usize = 4
+
+sizes: [4]usize = [5, 2, 2, 3]
+lowers: [12]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, -1.0e300, -1.0e300, 0.0, 1.0, -1.0, 1.0, 0.0]
+uppers: [12]f64 = [2.5, 2.5, 2.5, 2.5, 2.5, 0.5, 1.0e300, 1.0e300, 1.0e300, 0.5, 2.0, 1.0]
+starts: [12]f64 = [2.0, 0.0, 1.0, 1.5, 0.5, -1.2, 1.0, 3.0, 3.0, 0.0, 1.5, 0.5]
+--  The least values: 8.75, 1/4, 0, and e^½ + e − 2·ln 2 − 1.
+leasts: [4]f64 = [8.75, 0.25, 0.0, 0x1.fb0fba54c7b80p+0]
+
+--  Each problem's function and gradient, generic over the width.
+problem: (item: type is math.floating, which: usize, x: []item, gradient: []mut item)
+         -> (value: item) =
+    value = item(0)
+    wanted := lenof gradient > 0
+    if which == 0 then
+        for i in 0..<lenof x do
+            d := x[i] - item(i + 1)
+            value = value + d * d
+            if wanted then
+                gradient[i] = item(2) * d
+            end if
+        end for
+    elsif which == 1 then
+        a := x[1] - x[0] * x[0]
+        b := item(1) - x[0]
+        value = item(100) * a * a + b * b
+        if wanted then
+            gradient[0] = -item(400) * x[0] * a - item(2) * b
+            gradient[1] = item(200) * a
+        end if
+    elsif which == 2 then
+        value = x[0] * x[0] + x[0] * x[1] + x[1] * x[1] - item(3) * x[0]
+        if wanted then
+            gradient[0] = item(2) * x[0] + x[1] - item(3)
+            gradient[1] = x[0] + item(2) * x[1]
+        end if
+    else
+        for i in 0..<lenof x do
+            e := math.exp(x[i])
+            value = value + e - item(2) * x[i]
+            if wanted then
+                gradient[i] = e - item(2)
+            end if
+        end for
+    end if
+end problem
+
+wide: (by: usize, x: []f64, gradient: []mut f64) -> (value: f64) =
+    value = problem(item: f64, which: by, x: x, gradient: gradient)
+end wide
+
+narrow: (by: usize, x: []f32, gradient: []mut f32) -> (value: f32) =
+    value = problem(item: f32, which: by, x: x, gradient: gradient)
+end narrow
+
+--  A bound of f64's 10³⁰⁰ is none, an infinity in either width.
+bound: (item: type is math.floating, x: f64) -> (value: item) =
+    value = if x >= 1.0e300 then math.infinity(item: item)
+            elsif x <= -1.0e300 then -math.infinity(item: item)
+            else math.from_f64(item: item, x: x) end if
+end bound
+
+--  Run every problem with each kind of derivative, writing each count of
+--  evaluations to `counts`; the first check that failed, from 1, or 0.
+exercise: (item: type is math.floating, f: (by: usize, x: []item, gradient: []mut item)
+                                           -> (value: item),
+           tolerance: item, gradient_tolerance: item, counts: []mut usize)
+          -> (failed: u8) =
+    failed = 0
+    mut x: [5]item = zeroed
+    mut lower: [5]item = zeroed
+    mut upper: [5]item = zeroed
+    mut scratch: [5 * 8 + 2 * 5 * 5 + 2 * 10 * 10 + 6 * 10]item = zeroed
+    mut indices: [5 + 4 * 5]usize = zeroed
+    mut at: usize = 0
+    mut first: usize = 0
+    for which in usize(0)..<problems do
+        n := sizes[which]
+        for kind in usize(0)..<3 do
+            source: optimize.derivative_source = if kind == 0 then optimize.given
+                                                 elsif kind == 1 then optimize.forward
+                                                 else optimize.central end if
+            for i in 0..<n do
+                x[i] = math.from_f64(item: item, x: starts[first + i])
+                lower[i] = bound(item: item, x: lowers[first + i])
+                upper[i] = bound(item: item, x: uppers[first + i])
+            end for
+            found := optimize.limited_memory_bfgs(f: f, by: which, x: x[0..<n],
+                                                  lower: lower[0..<n], upper: upper[0..<n],
+                                                  history: 5, derivatives: source,
+                                                  tolerance: gradient_tolerance, limit: 2000,
+                                                  scratch: scratch, indices: indices)
+            if found.outcome <> optimize.converged then
+                failed = 1
+                return
+            end if
+            for i in 0..<n do
+                if x[i] < lower[i] or x[i] > upper[i] then
+                    failed = 2
+                    return
+                end if
+            end for
+            least := math.from_f64(item: item, x: leasts[which])
+            if math.abs(found.value - least) > tolerance * math.max(math.abs(least), item(1)) then
+                failed = 3
+                return
+            end if
+            counts[at] = found.evaluations
+            inc at
+        end for
+        first += n
+    end for
+end exercise
+
+--  The evaluations of each run in `exercise`'s order, at f64 and f32.
+spent_wide: [12]usize = [3, 18, 37, 33, 99, 161, 5, 15, 22, 6, 24, 32]
+spent_narrow: [12]usize = [3, 24, 37, 32, 99, 172, 5, 15, 22, 5, 20, 27]
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    mut counts: [12]usize = zeroed
+    failed = exercise(f: wide, tolerance: f64(1.0e-11), gradient_tolerance: f64(1.0e-6),
+                      counts: counts)
+    return when failed <> 0
+    for i in usize(0)..<12 do
+        if counts[i] <> spent_wide[i] then
+            failed = 4
+            return
+        end if
+    end for
+    failed = exercise(f: narrow, tolerance: f32(0.00001), gradient_tolerance: f32(0.003),
+                      counts: counts)
+    if failed <> 0 then
+        failed = failed + 10
+        return
+    end if
+    for i in usize(0)..<12 do
+        if counts[i] <> spent_narrow[i] then
+            failed = 14
+            return
+        end if
+    end for
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

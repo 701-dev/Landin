@@ -1,0 +1,340 @@
+--  Problems 20 to 35, the paper's problems of variable n, at the sizes
+--  problems.ldn's header gives; each reads n and m from its residual
+--  counts, so its loops are written for any n.
+import core/dense
+import core/math
+
+--  Watson (20), n = 6, m = 31: for i = 1 to 29, t_i = i/29 and
+--  f_i = sum_{j=2..n} (j - 1) x_j t_i^(j-2) - (sum_{j=1..n} x_j t_i^(j-1))^2 - 1;
+--  f_30 = x_1, f_31 = x_2 - x_1^2 - 1.
+watson: (item: type is math.floating, x: []item, r: []mut item,
+         jacobian: dense.matrix(item)) -> none =
+    n := variables(20)
+    for i in usize(0)..<29 do
+        t := item(i + 1) / item(29)
+        mut slope := item(0)
+        mut sum := item(0)
+        mut power := item(1)
+        for j in 0..<n do
+            --  power is t^j, j from 0.
+            if j > 0 then
+                slope = slope + item(j) * x[j] * power / t
+            end if
+            sum = sum + x[j] * power
+            power = power * t
+        end for
+        r[i] = slope - sum * sum - item(1)
+        power = item(1)
+        for j in 0..<n do
+            derivative := if j > 0 then item(j) * power / t else item(0) end if
+            put(jacobian, i, j, derivative - item(2) * sum * power)
+            power = power * t
+        end for
+    end for
+    r[29] = x[0]
+    r[30] = x[1] - x[0] * x[0] - item(1)
+    put(jacobian, usize(29), usize(0), item(1))
+    put(jacobian, usize(30), usize(0), -item(2) * x[0])
+    put(jacobian, usize(30), usize(1), item(1))
+end watson
+
+--  Penalty I (23), n = 10, m = 11: f_i = a^(1/2) (x_i - 1) for
+--  i = 1 to n, f_(n+1) = sum x_j^2 - 1/4, a = 10^-5.
+penalty_1: (item: type is math.floating, x: []item, r: []mut item,
+            jacobian: dense.matrix(item)) -> none =
+    n := variables(23)
+    root_a := math.sqrt(item(0.00001))
+    mut sum := item(0)
+    for j in 0..<n do
+        r[j] = root_a * (x[j] - item(1))
+        put(jacobian, j, j, root_a)
+        put(jacobian, n, j, item(2) * x[j])
+        sum = sum + x[j] * x[j]
+    end for
+    r[n] = sum - item(0.25)
+end penalty_1
+
+--  Penalty II (24), n = 10, m = 20, a = 10^-5:
+--  f_1 = x_1 - 0.2;
+--  f_i = a^(1/2) (e^(x_i/10) + e^(x_(i-1)/10) - y_i) for i = 2 to n,
+--  y_i = e^(i/10) + e^((i-1)/10);
+--  f_i = a^(1/2) (e^(x_(i-n+1)/10) - e^(-1/10)) for i = n+1 to 2n-1;
+--  f_2n = sum_j (n - j + 1) x_j^2 - 1.
+penalty_2: (item: type is math.floating, x: []item, r: []mut item,
+            jacobian: dense.matrix(item)) -> none =
+    n := variables(24)
+    root_a := math.sqrt(item(0.00001))
+    tenth := item(1) / item(10)
+    r[0] = x[0] - item(0.2)
+    put(jacobian, usize(0), usize(0), item(1))
+    for i in 1..<n do
+        y := math.exp(item(i + 1) * tenth) + math.exp(item(i) * tenth)
+        a := math.exp(x[i] * tenth)
+        b := math.exp(x[i - 1] * tenth)
+        r[i] = root_a * (a + b - y)
+        put(jacobian, i, i, root_a * a * tenth)
+        put(jacobian, i, i - 1, root_a * b * tenth)
+    end for
+    for i in n..<2 * n - 1 do
+        a := math.exp(x[i - n + 1] * tenth)
+        r[i] = root_a * (a - math.exp(-tenth))
+        put(jacobian, i, i - n + 1, root_a * a * tenth)
+    end for
+    mut sum := item(0)
+    for j in 0..<n do
+        weight := item(n - j)
+        sum = sum + weight * x[j] * x[j]
+        put(jacobian, 2 * n - 1, j, item(2) * weight * x[j])
+    end for
+    r[2 * n - 1] = sum - item(1)
+end penalty_2
+
+--  Variably dimensioned (25), n = 10, m = 12: f_i = x_i - 1 for i = 1
+--  to n, f_(n+1) = sum_j j (x_j - 1), f_(n+2) = f_(n+1)^2.
+variably_dimensioned: (item: type is math.floating, x: []item, r: []mut item,
+                       jacobian: dense.matrix(item)) -> none =
+    n := variables(25)
+    mut sum := item(0)
+    for j in 0..<n do
+        r[j] = x[j] - item(1)
+        put(jacobian, j, j, item(1))
+        sum = sum + item(j + 1) * (x[j] - item(1))
+    end for
+    r[n] = sum
+    r[n + 1] = sum * sum
+    for j in 0..<n do
+        put(jacobian, n, j, item(j + 1))
+        put(jacobian, n + 1, j, item(2) * sum * item(j + 1))
+    end for
+end variably_dimensioned
+
+--  Trigonometric (26), n = m = 10:
+--  f_i = n - sum_j cos x_j + i (1 - cos x_i) - sin x_i.
+trigonometric: (item: type is math.floating, x: []item, r: []mut item,
+                jacobian: dense.matrix(item)) -> none =
+    n := variables(26)
+    mut sum := item(0)
+    for j in 0..<n do
+        sum = sum + math.cos(x[j])
+    end for
+    for i in 0..<n do
+        k := item(i + 1)
+        cosine := math.cos(x[i])
+        sine := math.sin(x[i])
+        r[i] = item(n) - sum + k * (item(1) - cosine) - sine
+        for j in 0..<n do
+            put(jacobian, i, j, math.sin(x[j]))
+        end for
+        put(jacobian, i, i, sine + k * sine - cosine)
+    end for
+end trigonometric
+
+--  Brown almost-linear (27), n = m = 10:
+--  f_i = x_i + sum_j x_j - (n + 1) for i < n, f_n = prod_j x_j - 1.
+brown_almost_linear: (item: type is math.floating, x: []item, r: []mut item,
+                      jacobian: dense.matrix(item)) -> none =
+    n := variables(27)
+    mut sum := item(0)
+    mut product := item(1)
+    for j in 0..<n do
+        sum = sum + x[j]
+        product = product * x[j]
+    end for
+    for i in 0..<n - 1 do
+        r[i] = x[i] + sum - item(n + 1)
+        for j in 0..<n do
+            put(jacobian, i, j, if i == j then item(2) else item(1) end if)
+        end for
+    end for
+    r[n - 1] = product - item(1)
+    for j in 0..<n do
+        --  The product of the others, without dividing by x_j.
+        mut others := item(1)
+        for k in 0..<n do
+            if k <> j then
+                others = others * x[k]
+            end if
+        end for
+        put(jacobian, n - 1, j, others)
+    end for
+end brown_almost_linear
+
+--  Discrete boundary value (28), n = m = 10, h = 1/(n + 1), t_i = i h:
+--  f_i = 2 x_i - x_(i-1) - x_(i+1) + h^2 (x_i + t_i + 1)^3 / 2,
+--  x_0 = x_(n+1) = 0.
+discrete_boundary: (item: type is math.floating, x: []item, r: []mut item,
+                    jacobian: dense.matrix(item)) -> none =
+    n := variables(28)
+    h := item(1) / item(n + 1)
+    for i in 0..<n do
+        t := item(i + 1) * h
+        u := x[i] + t + item(1)
+        left := if i > 0 then x[i - 1] else item(0) end if
+        right := if i + 1 < n then x[i + 1] else item(0) end if
+        r[i] = item(2) * x[i] - left - right + h * h * u * u * u / item(2)
+        put(jacobian, i, i, item(2) + item(3) * h * h * u * u / item(2))
+        if i > 0 then
+            put(jacobian, i, i - 1, -item(1))
+        end if
+        if i + 1 < n then
+            put(jacobian, i, i + 1, -item(1))
+        end if
+    end for
+end discrete_boundary
+
+--  Discrete integral equation (29), n = m = 10, h and t_i as for (28):
+--  f_i = x_i + h [(1 - t_i) sum_{j<=i} t_j (x_j + t_j + 1)^3
+--        + t_i sum_{j>i} (1 - t_j) (x_j + t_j + 1)^3] / 2.
+discrete_integral: (item: type is math.floating, x: []item, r: []mut item,
+                    jacobian: dense.matrix(item)) -> none =
+    n := variables(29)
+    h := item(1) / item(n + 1)
+    for i in 0..<n do
+        ti := item(i + 1) * h
+        mut below := item(0)
+        mut above := item(0)
+        for j in 0..<n do
+            tj := item(j + 1) * h
+            u := x[j] + tj + item(1)
+            weight := if j <= i then (item(1) - ti) * tj else ti * (item(1) - tj) end if
+            if j <= i then
+                below = below + tj * u * u * u
+            else
+                above = above + (item(1) - tj) * u * u * u
+            end if
+            derivative := h * weight * item(3) * u * u / item(2)
+            put(jacobian, i, j, if i == j then item(1) + derivative else derivative end if)
+        end for
+        r[i] = x[i] + h * ((item(1) - ti) * below + ti * above) / item(2)
+    end for
+end discrete_integral
+
+--  Broyden tridiagonal (30), n = m = 10:
+--  f_i = (3 - 2 x_i) x_i - x_(i-1) - 2 x_(i+1) + 1, x_0 = x_(n+1) = 0.
+broyden_tridiagonal: (item: type is math.floating, x: []item, r: []mut item,
+                      jacobian: dense.matrix(item)) -> none =
+    n := variables(30)
+    for i in 0..<n do
+        left := if i > 0 then x[i - 1] else item(0) end if
+        right := if i + 1 < n then x[i + 1] else item(0) end if
+        r[i] = (item(3) - item(2) * x[i]) * x[i] - left - item(2) * right + item(1)
+        put(jacobian, i, i, item(3) - item(4) * x[i])
+        if i > 0 then
+            put(jacobian, i, i - 1, -item(1))
+        end if
+        if i + 1 < n then
+            put(jacobian, i, i + 1, -item(2))
+        end if
+    end for
+end broyden_tridiagonal
+
+--  Broyden banded (31), n = m = 10, m_l = 5, m_u = 1:
+--  f_i = x_i (2 + 5 x_i^2) + 1 - sum_{j in J_i} x_j (1 + x_j),
+--  J_i = {j : j <> i, max(1, i - m_l) <= j <= min(n, i + m_u)}.
+broyden_banded: (item: type is math.floating, x: []item, r: []mut item,
+                 jacobian: dense.matrix(item)) -> none =
+    n := variables(31)
+    for i in 0..<n do
+        first: usize = if i > 5 then i - 5 else 0 end if
+        last: usize = if i + 2 < n then i + 2 else n end if
+        mut sum := item(0)
+        for j in first..<last do
+            if j <> i then
+                sum = sum + x[j] * (item(1) + x[j])
+                put(jacobian, i, j, -(item(1) + item(2) * x[j]))
+            end if
+        end for
+        r[i] = x[i] * (item(2) + item(5) * x[i] * x[i]) + item(1) - sum
+        put(jacobian, i, i, item(2) + item(15) * x[i] * x[i])
+    end for
+end broyden_banded
+
+--  Linear function, full rank (32), n = 5, m = 10:
+--  f_i = x_i - (2/m) sum_j x_j - 1 for i <= n, -(2/m) sum_j x_j - 1 after.
+linear_full_rank: (item: type is math.floating, x: []item, r: []mut item,
+                   jacobian: dense.matrix(item)) -> none =
+    n := variables(32)
+    m := residual_count(32)
+    mut sum := item(0)
+    for j in 0..<n do
+        sum = sum + x[j]
+    end for
+    share := item(2) / item(m)
+    for i in 0..<m do
+        r[i] = (if i < n then x[i] else item(0) end if) - share * sum - item(1)
+        for j in 0..<n do
+            put(jacobian, i, j, if i == j then item(1) - share else -share end if)
+        end for
+    end for
+end linear_full_rank
+
+--  Linear function, rank 1 (33), n = 5, m = 10:
+--  f_i = i (sum_j j x_j) - 1.
+linear_rank_1: (item: type is math.floating, x: []item, r: []mut item,
+                jacobian: dense.matrix(item)) -> none =
+    n := variables(33)
+    m := residual_count(33)
+    mut sum := item(0)
+    for j in 0..<n do
+        sum = sum + item(j + 1) * x[j]
+    end for
+    for i in 0..<m do
+        r[i] = item(i + 1) * sum - item(1)
+        for j in 0..<n do
+            put(jacobian, i, j, item((i + 1) * (j + 1)))
+        end for
+    end for
+end linear_rank_1
+
+--  Linear function, rank 1 with zero columns and rows (34), n = 5,
+--  m = 10: f_1 = f_m = -1, f_i = (i - 1) (sum_{j=2..n-1} j x_j) - 1
+--  between.
+linear_rank_1_zero: (item: type is math.floating, x: []item, r: []mut item,
+                     jacobian: dense.matrix(item)) -> none =
+    n := variables(34)
+    m := residual_count(34)
+    mut sum := item(0)
+    for j in 1..<n - 1 do
+        sum = sum + item(j + 1) * x[j]
+    end for
+    r[0] = -item(1)
+    r[m - 1] = -item(1)
+    for i in 1..<m - 1 do
+        r[i] = item(i) * sum - item(1)
+        for j in 1..<n - 1 do
+            put(jacobian, i, j, item(i * (j + 1)))
+        end for
+    end for
+end linear_rank_1_zero
+
+--  Chebyquad (35), n = m = 8: f_i = (1/n) sum_j T_i(x_j) - ∫_0^1 T_i,
+--  T_i the Chebyshev polynomial shifted to [0, 1], whose integral is 0
+--  for odd i and -1/(i^2 - 1) for even i.  T_i and its derivative by
+--  the three-term recurrence.
+chebyquad: (item: type is math.floating, x: []item, r: []mut item,
+            jacobian: dense.matrix(item)) -> none =
+    n := variables(35)
+    m := residual_count(35)
+    scale := item(1) / item(n)
+    for i in 0..<m do
+        k := item(i + 1)
+        r[i] = if i % 2 == 1 then item(1) / (k * k - item(1)) else item(0) end if
+    end for
+    for j in 0..<n do
+        y := item(2) * x[j] - item(1)
+        mut before := item(1)
+        mut current := y
+        mut slope_before := item(0)
+        mut slope := item(2)
+        for i in 0..<m do
+            r[i] = r[i] + scale * current
+            put(jacobian, i, j, scale * slope)
+            next := item(2) * y * current - before
+            slope_next := item(4) * current + item(2) * y * slope - slope_before
+            before = current
+            current = next
+            slope_before = slope
+            slope = slope_next
+        end for
+    end for
+end chebyquad
