@@ -1679,6 +1679,9 @@ cost n-body 16 instructions through `energy`'s short inner loop; a gap
 is now weighed as if it ran every round of its loop. `SR-2360`'s
 completion, mandelbrot at or below its 46,972,891 of before R16.47 with
 `in_set` copied, is met, and the row is deleted.
+Landed in batch-7 on gate 46337339644 and boards 46337347489, which recorded the figures it
+moved, the RV32 boards' `fractional-f32` cycles, 0.8% to 1.7% fewer
+on the ESP32-C3, the ESP32-C5 and the RP2350's Hazard3.
 
 ### R16.49 — `f64` values in rv64gc's float registers
 
@@ -3944,6 +3947,12 @@ hold and which only a program reaching it refused. Filed: `SR-2380`, every
 program asking for an atom's words now checks `core/dense` too; SR-2381,
 Xtensa images past 256 KiB of code do not link; SR-2382, a two-line
 call's bare `else` divides an `if` arm without L0110.
+Landed in batch-7 on gate 46337339644 and boards 46337347489. Its 456 `build-modes`
+requests, about six seconds each on the merged tree against under one for
+the corpus's others, left the four shards' slowest no margin under their
+45 minutes, so `main` took the comparison to six shards first (D3635), in
+which the batch's took 17.5 to 29.9 minutes; R22.52 retired `SR-2380`
+in the same batch.
 
 ### R22.17 — Eigenvalues and singular values
 
@@ -4012,6 +4021,9 @@ and the angles', whose `f32` sine and cosine reduce in `f64`
 (`SR-1950`, restated), at none, 44.4 KB at `f32`; the Cortex-M7 lane
 executes them (D3482). Filed: `SR-2390`, RV32's images of float code
 1.5 to 1.8 times Cortex-M0's.
+Landed in batch-7 on gate 46337339644 and boards 46337347489, beside R22.16's `core/dense`
+and R16.48's RISC-V change, after which one RV32 limit's reason quotes
+the size R16.48 gives.
 
 ### R22.19 — Sparse matrices and iterative solvers
 
@@ -5660,6 +5672,15 @@ Q-562. `check.py` holds `hosted/system/failures.ldn`'s arms to
 `failure.reason`; with that and the checking it asked, `SR-2380` is
 retired. The build-modes jobs' minutes
 against batch 6's are the gate's to report.
+Landed in batch-7 on gate 46337339644 and boards 46337347489. Its shorter trap chains took
+`runtime/library-shared-args`'s Cortex-M image at `none/off` under
+32 KiB, 288 bytes over before, and the AN505 then ran it past its 4 KiB
+stack; `compiler/tests/cortex-m/corpus.json` records that limit. The same
+chains moved the routines after them in arm64's pidigits image, and the
+first boards run timed `armv8-a/speed-auto/pidigits` at 1.40 times the
+base on a GitHub arm64 runner, with the same instruction count, and on
+both core types of an arm64 host of the project's 0.99 and 1.00:
+placement, which the next run's timing passed.
 
 ### R22.60 — Regular expressions
 
