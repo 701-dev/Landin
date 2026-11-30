@@ -1,0 +1,28 @@
+The modules in this directory are datasets of the UCI Machine Learning
+Repository, https://archive.ics.uci.edu, written as Landin source by
+scripts/learn_datasets.py from the zip archives it names by URL and
+SHA-256. Only their notation is changed: each value is written as the
+shortest Landin float literal that reads back to the nearest f64 to the
+file's decimal, a class is counted from 0 in the order the dataset's
+description lists the classes, and the Zoo data's first column, each
+animal's name, is left out. The rows keep the file's order; nothing is
+added or reordered.
+
+The datasets are under the Creative Commons Attribution 4.0
+International licence, https://creativecommons.org/licenses/by/4.0/,
+and the repository asks that each be cited:
+
+  R. A. Fisher, "Iris", UCI Machine Learning Repository, 1936,
+  https://doi.org/10.24432/C56C76; the module holds the file
+  bezdekIris.data, with the two values James C. Bezdek et al. corrected
+  in "Will the real iris data please stand up?", IEEE Transactions on
+  Fuzzy Systems 7(3), 1999, 368-369.
+
+  Stefan Aeberhard and M. Forina, "Wine", UCI Machine Learning
+  Repository, 1991, https://doi.org/10.24432/C5PC7J
+
+  Thomas Brooks, D. Pope and Michael Marcolini, "Airfoil Self-Noise",
+  UCI Machine Learning Repository, 1989, https://doi.org/10.24432/C5VW2C
+
+  Richard Forsyth, "Zoo", UCI Machine Learning Repository, 1990,
+  https://doi.org/10.24432/C5R59V
