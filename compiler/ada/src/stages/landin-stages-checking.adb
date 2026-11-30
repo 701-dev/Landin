@@ -567,6 +567,28 @@ package body Landin.Stages.Checking is
 
       Refused_Conformances : Refused_Conformance_Vectors.Vector;
 
+      --  A concept entry selected through a routine view's evidence before
+      --  Validate_Conformance_Entries populated the providers: a local's
+      --  `:=` typed in the second declaration pass instantiates a generic
+      --  routine and discovers the calls in its body then.  The selection
+      --  is typed by the concept's own signature at once, and its evidence
+      --  is noted here once the table holds the entry.
+      type Unfrozen_Selection is record
+         Source       : Landin.Source.Source_Id := Landin.Source.No_Source;
+         Node         : Syn.Node_Id := Syn.No_Node;
+         View         : Landin.Checking.Routine_Instance_Id :=
+           Landin.Checking.No_Routine_Instance;
+         Evidence     : Landin.Checking.Conformance_Id :=
+           Landin.Checking.No_Conformance;
+         Which        : Positive := 1;
+         Run_Position : Positive := 1;
+      end record;
+
+      package Unfrozen_Selection_Vectors is new Ada.Containers.Vectors
+        (Index_Type => Positive, Element_Type => Unfrozen_Selection);
+
+      Unfrozen_Selections : Unfrozen_Selection_Vectors.Vector;
+
       type Formal_Actual is record
          Formal       : Res.Declaration_Id := Res.No_Declaration;
          Value        : Type_Descriptor;
@@ -20356,15 +20378,29 @@ package body Landin.Stages.Checking is
                         Positive (Direct_Entry));
                   end if;
                   declare
+                     --  A local's `:=` is typed in the second declaration
+                     --  pass, before Validate_Conformance_Entries has
+                     --  populated the providers, and when its value is a
+                     --  generic call the calls in that routine's body are
+                     --  discovered then, `math.sqrt(item.to_f64(x))` among
+                     --  them.  Until the table holds the entry, the exact
+                     --  concept signature below types the selection, as it
+                     --  does an erased call.
+                     Frozen : constant Boolean :=
+                       Direct_Entry
+                         <= Landin.Checking.Conformance_Entry_Count
+                              (Types.all, Evidence);
                      Provider_Instance : constant
                        Landin.Checking.Routine_Instance_Id :=
-                         Landin.Checking.Conformance_Provider_Instance
-                           (Types.all, Evidence,
-                            Positive (Direct_Entry));
+                         (if Frozen
+                          then Landin.Checking.Conformance_Provider_Instance
+                            (Types.all, Evidence, Positive (Direct_Entry))
+                          else Landin.Checking.No_Routine_Instance);
                      Provider : constant Res.Declaration_Id :=
-                       Landin.Checking.Conformance_Provider_Declaration
-                         (Types.all, Evidence,
-                          Positive (Direct_Entry));
+                       (if Frozen
+                        then Landin.Checking.Conformance_Provider_Declaration
+                          (Types.all, Evidence, Positive (Direct_Entry))
+                        else Res.No_Declaration);
                      Signature : Landin.Checking.Signature_Id :=
                        (if Provider_Instance
                               /= Landin.Checking.No_Routine_Instance
@@ -20383,13 +20419,37 @@ package body Landin.Stages.Checking is
                         Signature := Exact_Concept_Entry_Signature
                           (Evidence, Positive (Direct_Entry));
                      end if;
+                     --  Unfrozen, the selection notes the concept's
+                     --  signature, and its evidence waits in
+                     --  Unfrozen_Selections; a later selection of the same
+                     --  node keeps that signature, a node holding only one.
                      if Signature /= Landin.Checking.No_Signature then
-                        Landin.Checking.Note_Evidence_Selection
-                          (Types.all, Of_Tree, Selection, Evidence,
-                           Positive (Direct_Entry),
-                           Positive (Evidence_Position));
-                        Landin.Checking.Note_Signature
-                          (Types.all, Of_Tree, Selection, Signature);
+                        if Landin.Checking.Signature_Of
+                             (Types.all, Of_Tree, Selection)
+                           /= Landin.Checking.No_Signature
+                        then
+                           Signature := Landin.Checking.Signature_Of
+                             (Types.all, Of_Tree, Selection);
+                        else
+                           Landin.Checking.Note_Signature
+                             (Types.all, Of_Tree, Selection, Signature);
+                        end if;
+                        if Frozen then
+                           Landin.Checking.Note_Evidence_Selection
+                             (Types.all, Of_Tree, Selection, Evidence,
+                              Positive (Direct_Entry),
+                              Positive (Evidence_Position));
+                        else
+                           Unfrozen_Selections.Append
+                             (Unfrozen_Selection'
+                               (Source       => Syn.Source_Of (Of_Tree),
+                                Node         => Selection,
+                                View         => Current,
+                                Evidence     => Evidence,
+                                Which        => Positive (Direct_Entry),
+                                Run_Position =>
+                                  Positive (Evidence_Position)));
+                        end if;
                      end if;
                      return Signature;
                   end;
@@ -44910,16 +44970,6 @@ package body Landin.Stages.Checking is
          end if;
       end loop;
 
-      --  Ordinary conformance providers are frozen before a generic body
-      --  discovers `T.entry` calls, and pass two below already does: a
-      --  local's `:=` that calls a generic routine instantiates it, and its
-      --  body's calls are discovered then, an argument such as
-      --  `item.to_f64(x)` selecting an entry of the caller's evidence.  The
-      --  providers are declared functions, whose signatures pass one has
-      --  settled, with whatever they name; table order remains the concept
-      --  declaration's rather than the conformance label order.
-      Validate_Conformance_Entries;
-
       --  Pass two: [1790]'s `:=` form, in declaration order so a cycle is
       --  reported at the same declaration every time.
       for Id in Res.Declaration_Id'(1)
@@ -44935,6 +44985,32 @@ package body Landin.Stages.Checking is
             Infer (Id);
          end if;
       end loop;
+
+      --  Ordinary conformance providers are frozen before a generic body
+      --  discovers `T.entry` calls.  The declarations they may name are
+      --  settled above; table order remains the concept declaration's
+      --  rather than the conformance label order.
+      Validate_Conformance_Entries;
+      for Pending of Unfrozen_Selections loop
+         declare
+            Previous : Landin.Checking.Routine_Instance_Id;
+            Pending_Tree : constant not null access constant Syn.Tree :=
+              Tree_For (Pending.Source);
+         begin
+            Landin.Checking.Activate_Routine_View
+              (Types.all, Pending.View, Previous);
+            if Landin.Checking.Evidence_Of
+                 (Types.all, Pending_Tree.all, Pending.Node)
+               = Landin.Checking.No_Conformance
+            then
+               Landin.Checking.Note_Evidence_Selection
+                 (Types.all, Pending_Tree.all, Pending.Node,
+                  Pending.Evidence, Pending.Which, Pending.Run_Position);
+            end if;
+            Landin.Checking.Restore_Routine_View (Types.all, Previous);
+         end;
+      end loop;
+      Unfrozen_Selections.Clear;
 
       Find_Reached_Bodies;
 

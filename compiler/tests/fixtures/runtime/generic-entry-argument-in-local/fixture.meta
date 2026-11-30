@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: a local bound by := to a generic call whose body passes a concept entry's result to another generic routine is checked after the conformances' entries are frozen, at f32 and f64
+summary: a local bound by := to a generic call whose body passes a concept entry's result to another generic routine is typed before the conformances' providers are populated, by the entry's own signature, at f32 and f64
 program: main.ldn
 root: ../../../../..
 status: 42
