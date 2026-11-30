@@ -96,10 +96,15 @@ end linear_intercept
 --- SciPy's `lstsq` takes for its default.  The intercept is the targets'
 --- mean less the coefficients' combination of the features' means.  One
 --- sample, or a constant column, gives rank 0 or less than `columns`;
---- no samples is a mistake.  NaN in the data or targets gives NaN
---- results.  On NASA's airfoil self-noise data, 1503 samples of 5
---- features, the coefficients and intercept are within 2^-40 relative
---- of scikit-learn 1.8.0's at f64 and 2^-11 at f32 (the fixture
+--- no samples is a mistake.  NaN in the data or the targets makes the
+--- intercept NaN, and the rank and coefficients meaningless.  Many rows
+--- raise the threshold: at f32 with 1503 rows it is 1.8 x 10^-4, so
+--- features of very different scales, which give the centred data a
+--- condition near its inverse, should be standardized first.  On NASA's
+--- airfoil self-noise data, 1503 samples of 5 features, the coefficients
+--- and intercept are within 2^-40 relative of scikit-learn 1.8.0's at
+--- f64, and within 2^-11 at f32 for the features standardized, whose
+--- raw condition, 3.8 x 10^5, passes f32's threshold (the fixture
 --- learn-linear).  Stops the program unless `data` has at least one
 --- row, `targets` has its rows, `coefficients` its columns, `indices`
 --- at least its columns and `scratch` is at least as long as
@@ -159,10 +164,13 @@ end fit_least_squares
 --- positive definite in exact arithmetic whatever the data, a constant
 --- feature taking a coefficient of 0; when rounding or NaN or an
 --- infinity in the data make the factorization fail, every coefficient
---- and the intercept are NaN.  On NASA's airfoil self-noise data, 1503
+--- and the intercept are NaN.  The normal equations square the
+--- data's condition, so at f32 features of very different scales should
+--- be standardized first.  On NASA's airfoil self-noise data, 1503
 --- samples of 5 features, with alpha 10, the coefficients and intercept
---- are within 2^-40 relative of scikit-learn 1.8.0's at f64 and 2^-11
---- at f32 (the fixture learn-linear).  Stops the program unless `data`
+--- are within 2^-40 relative of scikit-learn 1.8.0's at f64, and within
+--- 2^-11 at f32 for the features standardized (the fixture
+--- learn-linear).  Stops the program unless `data`
 --- has at least one row, `targets` has its rows, `coefficients` its
 --- columns, `alpha` is positive and `scratch` is
 --- `learn.ridge_scratch(columns)` long.

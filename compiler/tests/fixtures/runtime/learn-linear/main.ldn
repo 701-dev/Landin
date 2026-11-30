@@ -6,36 +6,48 @@
 --  predictions; and ridge regression with alpha 10, as `Ridge`.  At f64
 --  on the raw features; at f32 on the features standardized, as
 --  `StandardScaler`, since the raw data's condition, 3.8e5, passes the
---  rank threshold eps*max(rows, columns) SciPy's lstsq takes, which
---  fit_least_squares takes too, at f32.  On iris: the petal width on a
---  design that repeats sepal length, of rank 3, whose least-norm
---  coefficients split the repeated one in two; ridge on three features
---  and a constant column, whose coefficient is exactly 0; and a NaN in
---  the data, which makes ridge's results NaN.  At f64 every value is
---  within 2^-40 relative of scikit-learn's, at f32 within 2^-11.  The
---  program exits 42 when every check holds and otherwise with the number
---  of the first that did not, from 1.
+--  rank threshold eps*max(rows, columns) that SciPy's lstsq and
+--  fit_least_squares take, at f32.  On iris: the petal width on a design
+--  that repeats sepal length, of rank 3, whose least-norm coefficients
+--  split the repeated one in two; ridge on three features and a constant
+--  column, whose coefficient is exactly 0; a NaN in the data, which makes
+--  ridge's results NaN; and a NaN target, which makes the least-squares
+--  intercept NaN.  At f64 every value is within 2^-40 relative of
+--  scikit-learn's, at f32 within 2^-11.  The program exits 42 when every
+--  check holds and otherwise with the number of the first that did not,
+--  from 1.
 import compiler/tests/learn/datasets/airfoil
 import compiler/tests/learn/datasets/iris
 import core/dense
 import core/learn
 import core/math
 
-airfoil_least_squares: [6]f64 = [-0x1.501f7665d5c52p-10, -0x1.b0099f4b62ba2p-2, -0x1.1d8106c963463p+5, 0x1.99008e1030890p-4, -0x1.2699dd98e5908p+7, 0x1.09aae8974ab29p+7]
+airfoil_least_squares: [6]f64 = [-0x1.501f7665d5c52p-10, -0x1.b0099f4b62ba2p-2,
+                                 -0x1.1d8106c963463p+5, 0x1.99008e1030890p-4,
+                                 -0x1.2699dd98e5908p+7, 0x1.09aae8974ab29p+7]
 
-airfoil_ridge: [6]f64 = [-0x1.38afe1cd95e0ep-10, -0x1.0bc5cc45c8b4ap-1, -0x1.388b689c9cf5ap+4, 0x1.98d198e631642p-4, -0x1.0c0dbe2453989p+1, 0x1.02e165b109fa5p+7]
+airfoil_ridge: [6]f64 = [-0x1.38afe1cd95e0ep-10, -0x1.0bc5cc45c8b4ap-1, -0x1.388b689c9cf5ap+4,
+                         0x1.98d198e631642p-4, -0x1.0c0dbe2453989p+1, 0x1.02e165b109fa5p+7]
 
-airfoil_predictions: [4]f64 = [0x1.fea165cf1819ap+6, 0x1.fd9acd3a988aap+6, 0x1.fc528e80f917ep+6, 0x1.fa87037d19dd9p+6]
+airfoil_predictions: [4]f64 = [0x1.fea165cf1819ap+6, 0x1.fd9acd3a988aap+6, 0x1.fc528e80f917ep+6,
+                               0x1.fa87037d19dd9p+6]
 
-airfoil_scaled_least_squares: [6]f64 = [-0x1.029e3749524ecp+2, -0x1.3f80192437812p+1, -0x1.ab286a8c441b2p+1, 0x1.8df2ef0a3721fp+0, -0x1.efb7600820187p+0, 0x1.f358016268afcp+6]
+airfoil_scaled_least_squares: [6]f64 = [-0x1.029e3749524ecp+2, -0x1.3f80192437812p+1,
+                                        -0x1.ab286a8c441b2p+1, 0x1.8df2ef0a3721fp+0,
+                                        -0x1.efb7600820187p+0, 0x1.f358016268afcp+6]
 
-airfoil_scaled_ridge: [6]f64 = [-0x1.ff8aa2624c837p+1, -0x1.3696accc52b24p+1, -0x1.a453839b1e315p+1, 0x1.88b271444294ep+0, -0x1.f433016014f09p+0, 0x1.f358016268afcp+6]
+airfoil_scaled_ridge: [6]f64 = [-0x1.ff8aa2624c837p+1, -0x1.3696accc52b24p+1,
+                                -0x1.a453839b1e315p+1, 0x1.88b271444294ep+0, -0x1.f433016014f09p+0,
+                                0x1.f358016268afcp+6]
 
-airfoil_scaled_predictions: [4]f64 = [0x1.fea165cf1819bp+6, 0x1.fd9acd3a988abp+6, 0x1.fc528e80f917ep+6, 0x1.fa87037d19ddap+6]
+airfoil_scaled_predictions: [4]f64 = [0x1.fea165cf1819bp+6, 0x1.fd9acd3a988abp+6,
+                                      0x1.fc528e80f917ep+6, 0x1.fa87037d19ddap+6]
 
-iris_repeated: [5]f64 = [-0x1.a87b1d82de241p-4, 0x1.c85a54e3fbe40p-3, 0x1.0c549f3cb7e4dp-1, -0x1.a87b1d82de245p-4, -0x1.ec2647c9cb600p-3]
+iris_repeated: [5]f64 = [-0x1.a87b1d82de241p-4, 0x1.c85a54e3fbe40p-3, 0x1.0c549f3cb7e4dp-1,
+                         -0x1.a87b1d82de245p-4, -0x1.ec2647c9cb600p-3]
 
-iris_constant_ridge: [5]f64 = [-0x1.6627f3c6fb151p-3, 0x1.8b0389835f53ap-3, 0x1.035e8d21117a4p-1, 0x0.0p+0, -0x1.16bc0550eab58p-2]
+iris_constant_ridge: [5]f64 = [-0x1.6627f3c6fb151p-3, 0x1.8b0389835f53ap-3, 0x1.035e8d21117a4p-1,
+                               0x0.0p+0, -0x1.16bc0550eab58p-2]
 
 --  The tolerances, relative: about 16 times the largest error measured,
 --  2^-44 at f64 and 2^-15 at f32.
@@ -206,6 +218,13 @@ checks: (item: type is math.floating, s: storage(item), first: usize, tolerance:
         failed = first + 7
         return
     end if
+    load_iris(s, [0, 1, 2, 0], 0.0)
+    petals[5] = math.nan(item: item)
+    unknown := learn.fit_least_squares(repeated, petals, four, s.work, indices[0..<8])
+    if not math.is_nan(unknown.intercept) then
+        failed = first + 8
+        return
+    end if
 end checks
 
 public main: () -> (code: i32) =
@@ -215,7 +234,7 @@ public main: () -> (code: i32) =
                             work: work_narrow[0..<12000], out: out_narrow[0..<8])
     mut failed := checks(wide, 1, tolerance_wide, 0, false)
     if failed == 0 then
-        failed = checks(narrow, 9, tolerance_narrow, 4, true)
+        failed = checks(narrow, 10, tolerance_narrow, 4, true)
     end if
     code = if failed == 0 then 42 else i32(failed) end if
 end main
