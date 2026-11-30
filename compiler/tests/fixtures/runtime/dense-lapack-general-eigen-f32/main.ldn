@@ -55,7 +55,7 @@ fixed if compiler.os == freestanding then
     nmax: usize = 10
     stride: usize = 3
     extra: usize = 0
-    room: usize = 400
+    room: usize = 1000
 else
     nmax: usize = 80
     stride: usize = 1
