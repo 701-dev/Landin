@@ -192,8 +192,12 @@ checks: (item: type is math.floating, s: storage(item), first: usize, tolerance:
     repeated := dense.rows_over(s.data[0..<iris.samples * 4], iris.samples, 4)
     petals := s.targets[0..<iris.samples]
     four := s.out[0..<4]
-    least := learn.fit_least_squares(repeated, petals, four,
-                                     s.work,
+    fastest := learn.least_squares_scratch(iris.samples, 4)
+    if fastest > lenof s.work then
+        failed = first + 4
+        return
+    end if
+    least := learn.fit_least_squares(repeated, petals, four, s.work[0..<fastest],
                                      indices[0..<8])
     if least.rank <> 3 then
         failed = first + 4
