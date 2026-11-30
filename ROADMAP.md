@@ -6057,7 +6057,7 @@ recorded.
 
 ### R22.72 — Differential equations
 
-Status: planned
+Status: complete
 Depends on: R22.16, R22.70
 
 Initial value problems of ordinary differential equations: fixed-step
@@ -6072,6 +6072,33 @@ R22.75's.
 Exit evidence: problems with known solutions within tolerance, stiff
 problems such as Robertson's and van der Pol's among them, on every
 target; steps and evaluations recorded.
+
+Done: `core/ode` holds every method, its system a function value over
+slices given a context and its state advanced in place in the caller's
+scratch (D3776, Q-612's default). An adaptive integration is a stepper
+the caller advances, or `ode.solve` and `ode.solve_until`, every result
+saying why it stopped and what it spent (D3777). Bogacki and Shampine's
+3(2) and Dormand and Prince's 5(4) pairs, with dense output, take
+exactly SciPy's RK23 and RK45 steps on the fixtures' problems (D3778);
+Rodas5P over `core/dense`'s LU solves the stiff ones, its Jacobian the
+caller's or by differences scaled to the absolute tolerance, under
+Gustafsson's controller (D3779). Events are located on the dense output
+by `calculus.next_root`, `calculus.root`'s Brent search a step at a time,
+since a generic routine has no function value; R22.70's evaluation
+counts are unchanged (D3780). Five fixed-step Runge–Kutta methods and
+Störmer–Verlet and Forest–Ruth for separable mechanics complete it
+(D3781). Five `ode-*` fixtures hold every method at both widths to bounds
+stated in tolerances on problems with known solutions, Robertson's,
+van der Pol's, Prothero and Robinson's and Kepler's orbit among them,
+every count pinned in `compiler/tests/ode/README.md` (D3782); they execute
+on the Cortex-M7 and both Xtensa lanes and are image limits on Cortex-M0
+and RV32, where `library-shared-ode` executes. A review of the module
+found an accepted step too small to move time, interpolation after a
+refused stop reading the refused attempt, a zero absolute tolerance
+refusing every step, an event restarted from its own state met again
+and a scratch length misstated; each is fixed, the restart held by
+`ode-events`. Filed: nothing;
+naming a routine `fixed` is merged into `SR-2173`.
 
 ### R22.73 — Fourier transforms and signals
 

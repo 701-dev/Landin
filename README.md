@@ -568,7 +568,8 @@ run records and what the gate checks for each target.
   eigenvalues and singular values, and a matrix's exponential and square
   root, roots, minima, derivatives and integrals of a function of one
   variable, polynomials and their roots, interpolation by polynomials and
-  splines, sparse matrices and their iterative solvers, small vectors,
+  splines, ordinary differential equations, stiff ones and events among
+  them, sparse matrices and their iterative solvers, small vectors,
   rotations and transforms, Unicode text, numbers written for CLDR's locales,
   integers and rationals of any size, regular
   expressions, command-line arguments parsed against a table with their

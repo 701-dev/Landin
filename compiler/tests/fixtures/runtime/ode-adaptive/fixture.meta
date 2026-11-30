@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/ode's adaptive methods, Bogacki and Shampine's and Dormand and Prince's pairs and Rodas5P, solve the harmonic oscillator forward and back, y' = -2ty² and Kepler's orbit to known solutions within twenty times the tolerance, six hundred for the orbit, their dense output too, at f64 and f32, with the steps and evaluations recorded
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

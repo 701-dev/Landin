@@ -1,0 +1,47 @@
+import core/ode
+
+--  core/ode at f32 with no function of core/math's: y' = -y from 1 at
+--  t = 0 to t = 1, whose solution is e^-t, by ten steps of the classical
+--  Runge–Kutta method, within its error of e^-1; and the harmonic
+--  oscillator, H = (p² + q²)/2, over one period by fifty Störmer–Verlet
+--  steps, its energy within h² of 1/2.
+decay: (by: f32, t: f32, y: []f32, slope: []mut f32) -> none =
+    slope[0] = -by * y[0]
+end decay
+
+velocity: (by: f32, p: []f32, rate: []mut f32) -> none =
+    rate[0] = p[0]
+end velocity
+
+force: (by: f32, q: []f32, rate: []mut f32) -> none =
+    rate[0] = -by * q[0]
+end force
+
+exercise: () -> (ok: bool) =
+    ok = false
+    mut y: [1]f32 = [1.0]
+    mut scratch: [5]f32 = zeroed
+    result := ode.fixed_step(ode.runge_kutta, decay, f32(1.0), f32(0.0), f32(1.0), 10, y,
+                             scratch[0..<ode.fixed_scratch(ode.runge_kutta, 1)])
+    return when result.evaluations <> 40 or result.reached <> f32(1.0)
+    --  e^-1.
+    error := y[0] - f32(0.36787944)
+    return when error > f32(0.000001) or error < f32(-0.000001)
+    mut q: [1]f32 = [1.0]
+    mut p: [1]f32 = [0.0]
+    period := f32(6.2831855)
+    orbit := ode.symplectic(ode.verlet, velocity, force, f32(1.0), f32(0.0), period, 50, q, p,
+                            scratch[0..<ode.symplectic_scratch(1)])
+    return when orbit.evaluations <> 101
+    h := period / f32(50.0)
+    energy := (q[0] * q[0] + p[0] * p[0]) / f32(2.0) - f32(0.5)
+    ok = energy < h * h and energy > -h * h
+end exercise
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := exercise()
+    if ok then
+        code = 42
+    end if
+end main

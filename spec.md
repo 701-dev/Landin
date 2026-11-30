@@ -49327,6 +49327,76 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** the fixtures' rows of `compiler/tests/cortex-m/corpus.json`.
 
+### D3776 — Differential equations are `core/ode`, the system a function value over slices given a context, the state advanced in place
+
+**The tour said** nothing; the roadmap asks for initial value problems, and the default for the functions of one variable's modules (D3676) makes its methods a module of their own beside `core/calculus`.
+
+**Chosen:** `core/ode` holds every method. A system of `size` equations is `f: (by: context, t: item, y: []item, slope: []mut item) -> none`, writing y' at (t, y) into `slope`, with `by` passed to every call as `calculus`'s functions take it (D3677), generic over `math.floating` and over the context. The state is the caller's slice, advanced in place; every vector the methods keep is in the caller's `scratch`, whose length `ode.stepper_scratch`, `ode.fixed_scratch` and `ode.symplectic_scratch` give, and the stiff method's pivots in a `[]mut usize` that `ode.stepper_pivots` sizes. Nothing allocates. The module's name is the maintainer's, asked in the roadmap's questions, and this is the default.
+
+**The alternatives:** a system returning its slope by value, which a system of any size cannot; `core/calculus`, which works on functions of one variable; and a stored state of the module's own, which would need an allocator.
+
+**Pinned by** `runtime/ode-adaptive` and `runtime/library-shared-ode`.
+
+### D3777 — An adaptive integration is a stepper the caller advances, its drivers `solve` and `solve_until`, and why it stopped is said rather than failed
+
+**The tour said** nothing.
+
+**Chosen:** `ode.start_stepper` makes an `ode.stepper` of a method over the caller's state and scratch, and `ode.step` advances it one step, trying as many as the tolerance refuses, true when it advanced and false once it has stopped; `ode.interpolate` gives the state anywhere in the last step. `ode.solve` drives one to `finish`, writing the state at the caller's times, and `ode.solve_until` to the first event. Every result is an `ode.run`: where it reached, why it stopped, `finished`, `event`, `step_limit` or `step_too_small`, and its steps, rejected steps and evaluations of the system, the Jacobian and the event, as `calculus`'s results count theirs. A stepper that cannot go on, the step it would try next under sixteen floats of time short of `finish`, checked before every attempt so that time and state never part, or its step limit reached, stops with its state at its last step and says so in `ending`, as `calculus.integrate` says `converged` (D3681), rather than failing, which would lose where it got to. A state that is empty, scratch too short, a start or finish that is not finite, a negative or NaN tolerance, both tolerances zero, or a largest step not above zero is a mistake and stops the program at the call; either tolerance alone may be zero, a zero component under a zero scale counting no error. `ode.interpolate` after a stop that followed a refused attempt, which overwrote the last step's dense output, stops the program too. `finish` may be before `start`.
+
+**The alternatives:** failing `ode.step_too_small`, whose payload-free atom could not say where; one routine taking an optional event and optional output, which needs a function value no generic routine can supply (D138); and a callback a step, which the stepper makes unnecessary.
+
+**Pinned by** `runtime/ode-adaptive`, `runtime/ode-stiff` and `runtime/ode-events`.
+
+### D3778 — The explicit pairs are Bogacki and Shampine's 3(2) and Dormand and Prince's 5(4), under the standard step control from Hairer's starting step
+
+**The tour said** nothing.
+
+**Chosen:** `bogacki_shampine` and `dormand_prince`, each first same as last, the step taken by the higher order and the error estimated by the difference; Bogacki and Shampine's dense output is the cubic Hermite interpolant of the step's ends, Dormand and Prince's Shampine's quartic with his optimal c6. The error is the root mean square over the components of each one's estimate over `absolute + relative·max(|y0|, |y1|)`, a step taken when it is at most 1, and the next step `h·0.9·err^(-1/(q+1))`, q the embedded order, the factor kept within [0.2, 10] and at most 1 just after a refusal. The first step, unless the control gives one, is Hairer, Nørsett and Wanner's from the sizes of y, f and f's change over a trial step. On `runtime/ode-adaptive`'s problems at f64 the pairs take exactly the steps and evaluations SciPy 1.17.1's RK23 and RK45 take, and end with the same errors.
+
+**The alternatives:** a PI controller, which Hairer's DOPRI5 uses and which changes few steps on these problems; and Dormand and Prince's 8(5,3), whose 12 stages pay only at tolerances near the width's precision.
+
+**Pinned by** `runtime/ode-adaptive`.
+
+### D3779 — The stiff method is Rodas5P over `core/dense`'s LU, its Jacobian the caller's or by differences scaled to the absolute tolerance, under Gustafsson's controller
+
+**The tour said** nothing; the roadmap asks for an implicit method over `core/dense`'s factorizations.
+
+**Chosen:** `rodas`, Steinebach's Rodas5P (BIT 63, 2023), a Rosenbrock method of order 5 with an embedded one of order 4, L-stable and stiffly accurate, in Hairer and Wanner's form: each step factors W = I/(h·gamma) - J once by `dense.factor_lu` and solves with it eight times, with the derivative of f in t for a system that depends on t, and its dense output is of order 4. Its coefficients are Steinebach's, as the Julia package OrdinaryDiffEq tabulates them to seventeen digits, checked by order 5 observed with them. `ode.step_jacobian` takes the caller's Jacobian and derivative in t; `ode.step` and the drivers difference them forward, `size` + 1 evaluations, a component's increment sqrt(eps)·max(|v|, absolute) and time's sqrt(eps)·max(|t|, 1): Hairer and Wanner's sqrt(eps·max(10^-5, |v|)) overshoots a component as small as Robertson's 10^-13, and took 10,443 steps where the analytic Jacobian takes 388. The Jacobian is formed once a step and kept through refusals. After a step the next is the lesser of the standard controller's and Gustafsson's predictive one's, which cut van der Pol's refusals from 137 to 39 at 10^-4. A W singular to the arithmetic refuses the step and shrinks it fivefold.
+
+**The alternatives:** Radau IIA of order 5, which needs complex or 3n by 3n factorizations and simplified Newton iterations with their own convergence control; BDF of variable order, whose order and step control are far larger; Hairer and Wanner's Rodas4, whose published coefficients were not at hand; and an implicit Runge–Kutta method with Newton iterations, which costs more a step than a Rosenbrock method's linear solves.
+
+**Pinned by** `runtime/ode-stiff`.
+
+### D3780 — Dense output is not error controlled, and an event is located on it by `calculus`'s Brent search a step at a time
+
+**The tour said** nothing; the roadmap asks for events located by `core/calculus`'s roots.
+
+**Chosen:** `ode.solve_until` evaluates the event function `g(by, t, y)` at the start and at each step's end, and at the first step over which it changes sign the way asked, `rising`, `falling` or `crossing`, a zero counting as below zero as for `calculus.root` (D3678), locates the time on the step's dense output by Brent's method to four floats of the time and stops there, the event terminal. Of Brent's last bracket it takes the end on the side the sign change leads to, so that a stepper started again from the event does not meet it again; an event function zero at `start` meets a `rising` change at once if it then rises, as a zero counts as below. `calculus.root` is rewritten over `calculus.start_root` and `calculus.next_root`, Brent's `zero` a step at a time by reverse communication, as `dense.estimate_norm_one` is (D3459), its evaluations unchanged, because a generic routine has no function value (D138) and `core/ode` cannot hand `calculus.root` an interpolant generic over the width. The step control holds each step's end to the tolerance, not the dense output between: on Prothero and Robinson's problem, whose ends are exact, the steps grow tenfold and the dense output strays by 1.8·10^-4 within a step, so an event wanted to a tolerance there bounds the step with `largest_step`, as Hairer and Wanner's codes, SciPy and MATLAB leave it. A sign change and its reverse within one step are not seen.
+
+**The alternatives:** a residual check of the dense output at each step's midpoint, as Rodas5Pr makes, which costs an evaluation a step and, scaled by a stiff Jacobian, forces steps far shorter than the solution needs; Brent's method written again inside `core/ode`; and events that do not stop, which a caller gets by starting again from the event.
+
+**Pinned by** `runtime/ode-events` and `runtime/calculus-roots`.
+
+### D3781 — Fixed steps are five explicit Runge–Kutta methods and two symplectic ones for separable mechanics
+
+**The tour said** nothing; the roadmap asks for fixed-step Runge–Kutta and symplectic integrators for mechanics.
+
+**Chosen:** `ode.fixed_step` takes N equal steps of `euler`, `midpoint`, `heun`, `runge_kutta` or `three_eighths`, the last landing on `finish` exactly. `ode.symplectic` integrates H(q, p) = T(p) + V(q) given `velocity`, the derivative of T in p, and `force`, minus that of V in q, by `verlet`, Störmer and Verlet's kick, drift and kick, or `forest_ruth`, Forest and Ruth's triple jump of Verlet steps, of order 4, the force at a step's end the next step's first; the system is autonomous, as a time-dependent force would not keep the energy anyway.
+
+**The alternatives:** a Butcher tableau the caller gives, which the five cover for teaching and the adaptive pairs for use; Yoshida's order-6 composition, whose coefficients are known only to fifteen digits; and symplectic Runge–Kutta methods for non-separable Hamiltonians, which are implicit.
+
+**Pinned by** `runtime/ode-fixed` and `runtime/ode-symplectic`.
+
+### D3782 — The fixtures hold every method at both widths to bounds stated in tolerances, every count pinned
+
+**The tour said** nothing; the roadmap asks for problems with known solutions within tolerance, Robertson's and van der Pol's among them, on every target, steps and evaluations recorded.
+
+**Chosen:** each `ode-*` fixture runs its checks at f64 and f32 and holds every count exactly, recorded in `compiler/tests/ode/README.md`. The tolerance bounds a step's error, not the end's, so each fixture states how many tolerances its ends may be from the solution: twenty, and six hundred for one period of Kepler's orbit, whose phase error the close pass sweeps into position. Robertson's references are the Bari test set's published values; van der Pol's from (2, -0.66) is SciPy's Radau IIA at 10^-13, LSODA agreeing within 10^-11. At f32 van der Pol's fast jump near t = 0.807 needs steps finer than f32 resolves time, and the fixture holds that `rodas` stops there with `step_too_small`. The fixed-step methods are held to their orders, observed within a quarter, at step counts each width resolves. Every `ode-*` fixture executes at every profile on the Cortex-M7 lane and on both Xtensa lanes; with both widths and the soft float each is past the 32 KiB of Cortex-M0 and the RV32 lanes, `ode-fixed` at `none/off` alone on Cortex-M0, which `compiler/tests/cortex-m/corpus.json` records with each size. `library-shared-ode`, the module's small consumer, takes fixed and symplectic steps at f32 and executes on Cortex-M0, the Cortex-M33 and both RV32 lanes at every profile. A program that uses a stepper carries every adaptive method, Rodas5P and `core/dense`'s LU among them, since the method is chosen at run time: about 50 KB on Cortex-M0, which the small consumer leaves out.
+
+**The alternatives:** a global error bounded by the tolerance itself, which no method's local control gives; and van der Pol's at a milder stiffness for f32, which would not test the stiffness the problem is chosen for.
+
+**Pinned by** the `ode-*` fixtures.
+
 ### D2754 — A float is written as the shortest text that reads back, laid out as a Landin float literal
 
 **The tour said** at [0210] that a float literal always has a point, and nothing about writing a float as text; `core/text` wrote only integers.

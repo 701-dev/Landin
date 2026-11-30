@@ -1222,6 +1222,25 @@ injector as arguments, as providers.
   Cortex-M0's 32 KiB and run on the Cortex-M7 lane, the modules' small
   consumers on Cortex-M0 (D3687). Cubature in several dimensions, rational
   and minimax approximation and symbolic differentiation are not covered.
+- **Differential equations.** `core/ode` solves initial value problems
+  of a system given as a function value over slices with a context, its
+  state advanced in place in the caller's scratch (D3776): by a stepper
+  the caller advances, or `ode.solve` to the end with the state written at
+  the caller's times, each result saying why it stopped and the steps,
+  rejections and evaluations it spent (D3777). The adaptive methods are
+  Bogacki and Shampine's 3(2) and Dormand and Prince's 5(4) explicit
+  pairs with dense output, taking exactly SciPy's steps (D3778), and for
+  stiff systems Rodas5P over `core/dense`'s LU, its Jacobian the caller's
+  or by differences (D3779). `ode.solve_until` stops at the first sign
+  change of an event function, located on the dense output by
+  `calculus.next_root`, Brent's method a step at a time (D3780).
+  `ode.fixed_step` takes equal steps of five explicit Runge–Kutta methods
+  and `ode.symplectic` of Störmer–Verlet or Forest–Ruth for separable
+  mechanics (D3781). Robertson's and van der Pol's stiff problems,
+  Kepler's orbit and others with known solutions hold each method within
+  a stated number of tolerances, every count recorded, on every target at
+  f64 and f32 (D3782). Boundary value problems, delay, stochastic and
+  differential-algebraic equations are not covered.
 - **Sparse matrices and iterative solvers.** `core/sparse` has
   `sparse.matrix`, a view over the caller's `starts`, `indices` and
   `values` generic over `f32` and `f64`, compressed by rows or by columns
