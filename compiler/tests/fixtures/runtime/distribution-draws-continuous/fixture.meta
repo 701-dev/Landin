@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/distribution's draws from the ten continuous families, at 23 parameter sets with fixed seeds, pass a chi-squared test of fit at p = 0.001 over ten bins of equal probability and hold their mean and variance within four standard errors, against SciPy 1.17.1's quantiles and moments; the first draws are pinned, a digest shows them the same bits on every target, and f32 draws are the f64 ones rounded once
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

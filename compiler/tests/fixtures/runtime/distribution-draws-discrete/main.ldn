@@ -1,0 +1,288 @@
+--  core/distribution's draws from the four discrete families, each at
+--  two to six parameter sets and its own seed, among them the
+--  boundaries where the binomial and Poisson draws turn from inversion
+--  to Hörmann's transformed rejection, n·p and the mean at 9.9 and 10,
+--  and a binomial chance above 1/2, which draws the failures.  Each
+--  set's 1000 draws pass a chi-squared test of fit at p = 0.001 over
+--  bins of consecutive counts, each of about a tenth of the probability
+--  and the last open above, and their mean and variance are within four
+--  standard errors of the family's; the bins, their probabilities, the
+--  critical values, the moments and the standard errors are computed
+--  outside the program by compiler/tests/statistics/answers_draws.py
+--  with SciPy 1.17.1.  The statistics are computed here.  Each set's
+--  first three draws are pinned as Linux x86-64 drew them, and a digest
+--  of every draw is the same on every target.  A parameter given at f32
+--  draws what its value widened to f64 draws, and one outside its
+--  domain gives `distribution.no_count` and draws nothing.  The program
+--  exits 42 when every check holds and otherwise with the number of the
+--  first that did not: 50 + 8 times the set + the check for a set's
+--  checks.
+import core/distribution
+import core/math
+import core/random
+
+--  The sets, by family as `draw` numbers them:
+--   0: binomial(20, 0.3)
+--   1: binomial(100, 0.099)
+--   2: binomial(100, 0.1)
+--   3: binomial(1000, 0.5)
+--   4: binomial(50, 0.9)
+--   5: binomial(200, 0.75)
+--   6: poisson(0.5)
+--   7: poisson(9.99)
+--   8: poisson(10.0)
+--   9: poisson(1000.0)
+--  10: geometric(0.3)
+--  11: geometric(0.01)
+--  12: negative_binomial(0.5, 0.3)
+--  13: negative_binomial(5.0, 0.5)
+--  14: negative_binomial(50.0, 0.2)
+sets: usize = 15
+families: [15]u8 = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3]
+trials: [15]u64 = [20, 100, 100, 1000, 50, 200, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+firsts: [15]f64 = [0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+                   0x1.0000000000000p-1, 0x1.3fae147ae147bp+3, 0x1.4000000000000p+3,
+                   0x1.f400000000000p+9, 0x1.0000000000000p+0, 0x1.0000000000000p+0,
+                   0x1.0000000000000p-1, 0x1.4000000000000p+2, 0x1.9000000000000p+5]
+chances: [15]f64 = [0x1.3333333333333p-2, 0x1.95810624dd2f2p-4, 0x1.999999999999ap-4,
+                    0x1.0000000000000p-1, 0x1.ccccccccccccdp-1, 0x1.8000000000000p-1, 0x0.0p+0,
+                    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x1.3333333333333p-2, 0x1.47ae147ae147bp-7,
+                    0x1.3333333333333p-2, 0x1.0000000000000p-1, 0x1.999999999999ap-3]
+
+--  The draws in each set.
+draws: usize = 1000
+
+--  Set `s`'s bins are `tops[starts[s]..<starts[s + 1]]`: each bin holds
+--  the counts above the one before's top and up to its own, the last
+--  every count above.
+starts: [16]usize = [0, 7, 14, 21, 30, 37, 46, 49, 56, 63, 73, 79, 89, 93, 101, 110]
+no_count: u64 = 18446744073709551615
+tops: [110]u64 = [3, 4, 5, 6, 7, 8, no_count, 6, 8, 9, 10, 11, 13, no_count, 6, 8, 9, 10, 11, 13,
+                  no_count, 480, 487, 492, 497, 501, 506, 511, 518, no_count, 42, 43, 44, 45, 46,
+                  47, no_count, 142, 145, 147, 149, 151, 153, 155, 158, no_count, 0, 1, no_count,
+                  6, 8, 9, 10, 11, 13, no_count, 6, 8, 9, 10, 11, 13, no_count, 960, 974, 984, 993,
+                  1001, 1010, 1019, 1030, 1048, no_count, 0, 1, 2, 3, 5, no_count, 10, 22, 36, 52,
+                  71, 94, 124, 168, 247, no_count, 0, 1, 2, no_count, 1, 2, 3, 4, 5, 6, 8,
+                  no_count, 161, 174, 184, 193, 201, 210, 220, 233, no_count]
+
+--  Each bin's probability, and each set's chi-squared quantile at 0.999
+--  for one degree of freedom fewer than its bins.
+chances_of_bins: [110]f64 = [0x1.b6a0a732d3a38p-4, 0x1.0b1a26dd2f921p-3, 0x1.6e4fc045488ddp-3,
+                             0x1.887a04dc849aap-3, 0x1.50689673df5dcp-3, 0x1.d491acfcd28b8p-4,
+                             0x1.d034a6eaa1a08p-4, 0x1.f9ea234e1d1f8p-4, 0x1.ac7b88b41f660p-3,
+                             0x1.0df0762a72ca8p-3, 0x1.0de8cab59c26cp-3, 0x1.e54c2f6261368p-4,
+                             0x1.58d1ac48fd0b4p-3, 0x1.de7cc1952ae4ep-4, 0x1.dfde910d70228p-4,
+                             0x1.a1370bbe8d0fap-3, 0x1.0b17b0675e626p-3, 0x1.0e0f6b40b1e84p-3,
+                             0x1.eb04c301437e0p-4, 0x1.627d10ea745b0p-3, 0x1.fb663b4f28f51p-4,
+                             0x1.bd5587df0ffd0p-4, 0x1.b1b00142d4ce0p-4, 0x1.a60730bf1cb78p-4,
+                             0x1.e9acbf2caa208p-4, 0x1.9c0d4148ffea0p-4, 0x1.f27d18215ad60p-4,
+                             0x1.b63a066def3f0p-4, 0x1.ccf4888e33110p-4, 0x1.ef8d9e8bd74d3p-4,
+                             0x1.f44e6736f46e6p-4, 0x1.b8d837484742ep-4, 0x1.3b9aca7c78d52p-3,
+                             0x1.7ab9bfc891010p-3, 0x1.727e0f17af3dcp-3, 0x1.1bc80b8f6afe4p-3,
+                             0x1.c9a417a87c2a6p-4, 0x1.c8901bc91fe5dp-4, 0x1.e2c8a254d6dc5p-4,
+                             0x1.bad533bbc684ap-4, 0x1.fe8eeadab5584p-4, 0x1.097a90c82b428p-3,
+                             0x1.f0bbbd3594510p-4, 0x1.a0d5a34c159f0p-4, 0x1.ad5d3d4f31610p-4,
+                             0x1.495f63ea5b8b3p-4, 0x1.368b2fc6f960ap-1, 0x1.368b2fc6f960ap-2,
+                             0x1.7179c2ac4f788p-4, 0x1.0bd2d6d63b132p-3, 0x1.a019752b112cap-3,
+                             0x1.007b05702dcacp-3, 0x1.00395cba900c4p-3, 0x1.d16565de80848p-4,
+                             0x1.56969e2cd2828p-3, 0x1.141600b7e3249p-3, 0x1.0a8795d45ca4bp-3,
+                             0x1.9f15c7493c10bp-3, 0x1.0039b0be96da8p-3, 0x1.0039b0be96d9ap-3,
+                             0x1.d1dd415a86a40p-4, 0x1.576cf3759b0e4p-3, 0x1.1593ad425b363p-3,
+                             0x1.af21abcf0261ep-4, 0x1.af3ce063a7580p-4, 0x1.a573c4b68b7d2p-4,
+                             0x1.b6bd18a662ed4p-4, 0x1.9b809cdf87e5cp-4, 0x1.c5f10a77bf368p-4,
+                             0x1.9baab7f138128p-4, 0x1.9b1387ab374c0p-4, 0x1.a988cb7917030p-4,
+                             0x1.03b7e4039a5dep-4, 0x1.3333333333333p-2, 0x1.ae147ae147ae2p-3,
+                             0x1.2d0e560418934p-3, 0x1.a57a786c22688p-4, 0x1.f58f2e05ccc80p-4,
+                             0x1.e1e3eaf6837fcp-4, 0x1.acb1cb719e064p-4, 0x1.a0a950702cdbcp-4,
+                             0x1.aaa9205d2bc18p-4, 0x1.a37b158181dd8p-4, 0x1.a1fa5e9cd02c0p-4,
+                             0x1.99fd852f6aec0p-4, 0x1.9a5f0d814aef0p-4, 0x1.a0c5ec865ddd0p-4,
+                             0x1.9aa2093eed788p-4, 0x1.52c1c72cb622bp-4, 0x1.186f174f88472p-1,
+                             0x1.889b8708f1fe4p-3, 0x1.9c3ce762fe150p-4, 0x1.4789a8076ddaap-3,
+                             0x1.c000000000000p-4, 0x1.e000000000000p-4, 0x1.1800000000000p-3,
+                             0x1.1800000000000p-3, 0x1.f800000000000p-4, 0x1.a400000000000p-4,
+                             0x1.20c0000000000p-3, 0x1.1140000000000p-3, 0x1.b273fe6998296p-4,
+                             0x1.bb63947c1a284p-4, 0x1.c496bf450e842p-4, 0x1.c9393a92149ecp-4,
+                             0x1.9ef66f8df2b78p-4, 0x1.bae886f8ca478p-4, 0x1.ad0356fd3e408p-4,
+                             0x1.aabd4da8235d8p-4, 0x1.295c6c0b85f75p-3]
+criticals: [15]f64 = [0x1.6752ebe183fc7p+4, 0x1.6752ebe183fc7p+4, 0x1.6752ebe183fc7p+4,
+                      0x1.a1fde05fe2e3ep+4, 0x1.6752ebe183fc7p+4, 0x1.a1fde05fe2e3ep+4,
+                      0x1.ba18a998fffa0p+3, 0x1.6752ebe183fc7p+4, 0x1.6752ebe183fc7p+4,
+                      0x1.be08de0833f3cp+4, 0x1.483d76912744fp+4, 0x1.be08de0833f3cp+4,
+                      0x1.044280e2bdaadp+4, 0x1.8526724c912f6p+4, 0x1.a1fde05fe2e3ep+4]
+
+--  Each set's mean, variance, and four standard errors of the sample's
+--  mean and variance, from the family's second and fourth moments.
+moments: [60]f64 = [0x1.8000000000000p+2, 0x1.0cccccccccccdp+2, 0x1.09737dd890188p-2,
+                    0x1.7aacd647196ccp-1, 0x1.3cccccccccccdp+3, 0x1.1d6fd21ff2e49p+3,
+                    0x1.82d8fe4b1b348p-2, 0x1.9dc56611c7b5ep+0, 0x1.4000000000000p+3,
+                    0x1.2000000000000p+3, 0x1.8494a75f057abp-2, 0x1.a1629d5df2116p+0,
+                    0x1.f400000000000p+8, 0x1.f400000000000p+7, 0x1.0000000000000p+1,
+                    0x1.659789c98f706p+5, 0x1.6800000000000p+5, 0x1.2000000000000p+2,
+                    0x1.12c49dd0cc1e9p-2, 0x1.a68db6e667f0ap-1, 0x1.2c00000000000p+7,
+                    0x1.2c00000000000p+5, 0x1.8c97ef43f7248p-1, 0x1.acf795efe34fep+2,
+                    0x1.0000000000000p-1, 0x1.0000000000000p-1, 0x1.6e5b7d16657e1p-4,
+                    0x1.030dc4ea03a72p-3, 0x1.3fae147ae147bp+3, 0x1.3fae147ae147bp+3,
+                    0x1.996528785708ap-2, 0x1.d4cc33f8ec0eep+0, 0x1.4000000000000p+3,
+                    0x1.4000000000000p+3, 0x1.999999999999ap-2, 0x1.d54178e8830d5p+0,
+                    0x1.f400000000000p+9, 0x1.f400000000000p+9, 0x1.0000000000000p+2,
+                    0x1.65dc3d2429520p+7, 0x1.2aaaaaaaaaaabp+1, 0x1.f1c71c71c71c7p+2,
+                    0x1.693bb5fcff871p-2, 0x1.67081328a6dfcp+1, 0x1.8c00000000000p+6,
+                    0x1.3560000000000p+13, 0x1.92be1ae1f8271p+3, 0x1.babe8778898dap+11,
+                    0x1.2aaaaaaaaaaabp+0, 0x1.f1c71c71c71c7p+1, 0x1.fedc678f7baf9p-3,
+                    0x1.db7d8a12609c6p+0, 0x1.4000000000000p+2, 0x1.4000000000000p+3,
+                    0x1.999999999999ap-2, 0x1.261f21ab573f3p+1, 0x1.9000000000000p+7,
+                    0x1.f3ffffffffffep+9, 0x1.fffffffffffffp+1, 0x1.706f3d19b96ddp+7]
+
+--  Each set's first three draws, as Linux x86-64 drew them.
+pinned: [45]u64 = [10, 6, 5, 10, 11, 13, 9, 12, 6, 479, 495, 510, 45, 42, 43, 153, 151, 152, 1, 0,
+                   1, 13, 5, 7, 4, 8, 11, 976, 982, 1048, 4, 4, 2, 19, 38, 30, 0, 0, 0, 1, 14, 5,
+                   174, 173, 214]
+
+--  A 64-bit FNV-1a digest of every draw of every set, as Linux x86-64
+--  drew them: the same on every target.
+expected_digest: u64 = 0x19c198ba78147ead
+
+--  A draw from family `family` with its parameters.
+draw: (item: type is math.floating, family: u8, inout source: random.generator, count: u64,
+       first: item, chance: item) -> (value: u64) =
+    value = if family == 0 then distribution.binomial_draw(source, trials: count, chance: chance)
+            elsif family == 1 then distribution.poisson_draw(source, mean: first)
+            elsif family == 2 then distribution.geometric_draw(source, chance: chance)
+            else distribution.negative_binomial_draw(source, successes: first,
+                                                     chance: chance) end if
+end draw
+
+--  The digest's step: each byte of `bits`, least significant first.
+fold: (inout hash: u64, bits: u64) -> none =
+    for shift in u64(0)..<8 do
+        hash = (hash ^ ((bits >> (shift * 8)) & 0xff)) *% 0x100000001b3
+    end for
+end fold
+
+--  Set `set`'s checks, folding its draws into `hash`: the pinned draws,
+--  the test of fit, the mean and the variance.  The first check that
+--  failed, from 1, or 0.
+check_set: (set: usize, inout hash: u64) -> (failed: u8) =
+    failed = 0
+    mut source := random.new(u64(2000 + set))
+    mut counts: [16]u32 = zeroed
+    first := starts[set]
+    bins := starts[set + 1] - first
+    mut mean: f64 = 0.0
+    mut squares: f64 = 0.0
+    for count in usize(0)..<draws do
+        k := draw(item: f64, family: families[set], source: source, count: trials[set],
+                  first: firsts[set], chance: chances[set])
+        fold(hash, k)
+        if count < 3 and k <> pinned[set * 3 + count] then
+            failed = 1
+            return
+        end if
+        mut bin: usize = 0
+        while k > tops[first + bin] do
+            inc bin
+        end while
+        counts[bin] += 1
+        x := f64(k)
+        delta := x - mean
+        mean = mean + delta / f64(count + 1)
+        squares = squares + delta * (x - mean)
+    end for
+    mut statistic: f64 = 0.0
+    for bin in usize(0)..<bins do
+        expected := f64(draws) * chances_of_bins[first + bin]
+        d := f64(counts[bin]) - expected
+        statistic = statistic + d * d / expected
+    end for
+    if not (statistic <= criticals[set]) then
+        failed = 2
+        return
+    end if
+    if not (math.abs(mean - moments[set * 4]) <= moments[set * 4 + 2]) then
+        failed = 3
+        return
+    end if
+    variance := squares / f64(draws - 1)
+    if not (math.abs(variance - moments[set * 4 + 1]) <= moments[set * 4 + 3]) then
+        failed = 4
+        return
+    end if
+end check_set
+
+--  Whether set `set`'s first twenty draws with its parameters at f32 are
+--  the draws with those values at f64.
+narrow_matches: (set: usize) -> (yes: bool) =
+    yes = false
+    mut wide := random.new(u64(2000 + set))
+    mut narrow := random.new(u64(2000 + set))
+    a := math.from_f64(item: f32, x: firsts[set])
+    c := math.from_f64(item: f32, x: chances[set])
+    for count in usize(0)..<20 do
+        _ = count
+        x := draw(item: f64, family: families[set], source: wide, count: trials[set],
+                  first: f32.to_f64(a), chance: f32.to_f64(c))
+        y := draw(item: f32, family: families[set], source: narrow, count: trials[set], first: a,
+                  chance: c)
+        return when x <> y
+    end for
+    yes = true
+end narrow_matches
+
+--  Whether a parameter outside its domain gives `no_count` and leaves the
+--  generator as it was, and the edges of each domain draw what they must.
+refuses: (item: type is math.floating) -> (yes: bool) =
+    yes = false
+    mut source := random.new(7)
+    mut fresh := random.new(7)
+    one := item(1)
+    zero := item(0)
+    return when distribution.binomial_draw(source, trials: 5, chance: one + one) <> no_count
+    return when distribution.poisson_draw(source, mean: zero - one) <> no_count
+    return when distribution.poisson_draw(source, mean: math.infinity(item: item)) <> no_count
+    return when distribution.geometric_draw(source, chance: zero) <> no_count
+    return when distribution.negative_binomial_draw(source, successes: zero,
+                                                    chance: one) <> no_count
+    return when distribution.negative_binomial_draw(source, successes: one,
+                                                    chance: math.nan(item: item)) <> no_count
+    --  The certain draws use no randomness either.
+    return when distribution.binomial_draw(source, trials: 5, chance: one) <> 5
+    return when distribution.binomial_draw(source, trials: 5, chance: zero) <> 0
+    return when distribution.poisson_draw(source, mean: zero) <> 0
+    return when distribution.geometric_draw(source, chance: one) <> 0
+    return when distribution.negative_binomial_draw(source, successes: one, chance: one) <> 0
+    yes = random.next(source) == random.next(fresh)
+end refuses
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    failed = 0
+    mut hash: u64 = 0xcbf29ce484222325
+    for set in usize(0)..<sets do
+        found := check_set(set, hash)
+        if found <> 0 then
+            failed = u8(50 + set * 8) + found
+            return
+        end if
+        if not narrow_matches(set) then
+            failed = u8(50 + set * 8) + 5
+            return
+        end if
+    end for
+    if hash <> expected_digest then
+        failed = 1
+        return
+    end if
+    if not refuses(item: f64) then
+        failed = 2
+        return
+    end if
+    if not refuses(item: f32) then
+        failed = 3
+        return
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

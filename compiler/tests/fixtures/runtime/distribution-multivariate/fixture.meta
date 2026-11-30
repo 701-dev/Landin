@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/distribution's three-dimensional normal at f64 and f32 factors its covariance, gives the log density and density at three points within its tolerance of mpmath's 40-digit values (SciPy 1.17.1 agreeing), refuses an indefinite covariance and one holding a NaN, and draws 2000 vectors whose sample mean and covariance lie within four standard errors, the first draws pinned
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290, 1040

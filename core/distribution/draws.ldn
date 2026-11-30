@@ -1,0 +1,450 @@
+--  Draws from every family over `core/random`'s generator.  Each draw
+--  is made at f64 and the continuous ones rounded once to the width
+--  asked for, so a seed gives the same values at f32 as the f64 ones
+--  rounded, and, as `core/math` is the same on every target, the same
+--  bits on every target.  The discrete draws return a `u64`.  A
+--  parameter outside its family's domain gives NaN, or `no_count` for a
+--  discrete draw, and draws nothing.
+import core/math
+import core/random
+
+--  A uniform draw in (0, 1]: one less `random.unit_f64`, so that its
+--  logarithm is finite.
+draws_unit_open: (inout source: random.generator) -> (u: f64) =
+    u = 1.0 - random.unit_f64(source)
+end draws_unit_open
+
+--  A standard gamma draw of shape `shape` > 0 and its logarithm.
+draws_gamma_value: type = struct
+    value: f64
+    log: f64
+end draws_gamma_value
+
+--  A draw from the gamma distribution of shape `shape` and scale 1, and
+--  its logarithm, by Marsaglia and Tsang's method ("A simple method for
+--  generating gamma variables", ACM Transactions on Mathematical
+--  Software 26(3), 2000): for shape a >= 1, d = a - 1/3 and c = 1 /
+--  sqrt(9d), a normal x with v = (1 + cx)³ > 0 is kept when a uniform u
+--  is below 1 - 0.0331x⁴, the squeeze, or log u < x²/2 + d(1 - v + log v),
+--  and d·v is the draw.  Below 1 a draw of shape a + 1 times u^(1/a), the
+--  authors' boost, taken in logarithms, so that the logarithm stays
+--  finite where the draw underflows.
+draws_gamma_f64: (inout source: random.generator, shape: f64) -> (drawn: draws_gamma_value) =
+    boosted := if shape < 1.0 then shape + 1.0 else shape end if
+    d := boosted - 1.0 / 3.0
+    c := 1.0 / math.sqrt(9.0 * d)
+    loop do
+        x := random.normal(source)
+        t := 1.0 + c * x
+        if t > 0.0 then
+            v := t * t * t
+            u := draws_unit_open(source)
+            xx := x * x
+            if u < 1.0 - 0.0331 * xx * xx
+              or math.log(u) < 0.5 * xx + d * (1.0 - v + math.log(v)) then
+                drawn = (value: d * v, log: math.log(d) + math.log(v))
+                break
+            end if
+        end if
+    end loop
+    if shape < 1.0 then
+        drawn.log = drawn.log + math.log(draws_unit_open(source)) / shape
+        drawn.value = math.exp(drawn.log)
+    end if
+end draws_gamma_f64
+
+--  Whether a parameter is positive and finite.
+draws_positive: (x: f64) -> (yes: bool) =
+    yes = x > 0.0 and math.is_finite(x)
+end draws_positive
+
+--- A draw from the uniform distribution on [`low`, `high`): `low` (1 -
+--- u) + `high` u for u drawn by `random.unit_f64`, which needs no width
+--- `high` - `low` and so no overflow, drawn again in the rare case that
+--- it rounds to `high` in the width asked for.  NaN unless `low` <
+--- `high`, both finite.
+public uniform_draw: (item: type is math.floating, inout source: random.generator, low: item,
+                      high: item) -> (value: item) =
+    l := item.to_f64(low)
+    h := item.to_f64(high)
+    if not (l < h and math.is_finite(l) and math.is_finite(h)) then
+        value = item.from_f64(not_a_number())
+        return
+    end if
+    loop do
+        u := random.unit_f64(source)
+        value = item.from_f64(l * (1.0 - u) + h * u)
+        return when value >= low and value < high
+    end loop
+end uniform_draw
+
+--- A draw from the normal distribution of mean `mean` and standard
+--- deviation `deviation`: `mean` + `deviation` z for z drawn by
+--- `random.normal`, Marsaglia's polar method.  NaN unless `mean` is
+--- finite and `deviation` positive and finite.
+public normal_draw: (item: type is math.floating, inout source: random.generator, mean: item,
+                     deviation: item) -> (value: item) =
+    m := item.to_f64(mean)
+    d := item.to_f64(deviation)
+    if not (math.is_finite(m) and draws_positive(d)) then
+        value = item.from_f64(not_a_number())
+        return
+    end if
+    value = item.from_f64(m + d * random.normal(source))
+end normal_draw
+
+--- A draw from the log-normal distribution whose logarithm has mean
+--- `mean` and standard deviation `deviation`: the exponential of
+--- `normal_draw`'s value, taken at f64.  NaN where `normal_draw` is.
+public log_normal_draw: (item: type is math.floating, inout source: random.generator,
+                         mean: item, deviation: item) -> (value: item) =
+    m := item.to_f64(mean)
+    d := item.to_f64(deviation)
+    if not (math.is_finite(m) and draws_positive(d)) then
+        value = item.from_f64(not_a_number())
+        return
+    end if
+    value = item.from_f64(math.exp(m + d * random.normal(source)))
+end log_normal_draw
+
+--- A draw from the exponential distribution of rate `rate`, mean 1 /
+--- `rate`: `random.exponential`'s draw, by inversion, over `rate`.  NaN
+--- unless `rate` is positive and finite.
+public exponential_draw: (item: type is math.floating, inout source: random.generator,
+                          rate: item) -> (value: item) =
+    r := item.to_f64(rate)
+    if not draws_positive(r) then
+        value = item.from_f64(not_a_number())
+        return
+    end if
+    value = item.from_f64(random.exponential(source) / r)
+end exponential_draw
+
+--- A draw from the gamma distribution of shape `shape` and scale
+--- `scale`, mean `shape` times `scale`, by Marsaglia and Tsang's method
+--- ("A simple method for generating gamma variables", 2000): a cubed
+--- transform of a normal draw kept or drawn again by a squeeze and a
+--- logarithmic test, which keeps at least 95% of its normal draws for
+--- shapes of 1 and more, as the authors show; below 1 the method's draw
+--- at shape + 1 times u^(1/shape).  A small shape's draw underflows to 0
+--- when it is below the least f64.  NaN unless both are positive and
+--- finite.
+public gamma_draw: (item: type is math.floating, inout source: random.generator, shape: item,
+                    scale: item) -> (value: item) =
+    a := item.to_f64(shape)
+    s := item.to_f64(scale)
+    if not (draws_positive(a) and draws_positive(s)) then
+        value = item.from_f64(not_a_number())
+        return
+    end if
+    drawn := draws_gamma_f64(source, a)
+    value = item.from_f64(drawn.value * s)
+end gamma_draw
+
+--- A draw from the beta distribution of shapes `a` and `b`: X / (X + Y)
+--- for X and Y gamma draws of shapes `a` and `b`, `gamma_draw`'s
+--- method, taken through their logarithms as 1 / (1 + e^(log Y - log
+--- X)), so that small shapes, whose gamma draws underflow, still give
+--- the ratio.  NaN unless both are positive and finite.
+public beta_draw: (item: type is math.floating, inout source: random.generator, a: item,
+                   b: item) -> (value: item) =
+    p := item.to_f64(a)
+    q := item.to_f64(b)
+    if not (draws_positive(p) and draws_positive(q)) then
+        value = item.from_f64(not_a_number())
+        return
+    end if
+    gx := draws_gamma_f64(source, p)
+    gy := draws_gamma_f64(source, q)
+    x := gx.log
+    y := gy.log
+    if x <= y then
+        r := math.exp(x - y)
+        value = item.from_f64(r / (1.0 + r))
+    else
+        value = item.from_f64(1.0 / (1.0 + math.exp(y - x)))
+    end if
+end beta_draw
+
+--- A draw from the chi-squared distribution of `degrees` degrees of
+--- freedom: twice a gamma draw of shape `degrees` / 2, `gamma_draw`'s
+--- method.  NaN unless `degrees` is positive and finite.
+public chi_squared_draw: (item: type is math.floating, inout source: random.generator,
+                          degrees: item) -> (value: item) =
+    k := item.to_f64(degrees)
+    if not draws_positive(k) then
+        value = item.from_f64(not_a_number())
+        return
+    end if
+    drawn := draws_gamma_f64(source, 0.5 * k)
+    value = item.from_f64(2.0 * drawn.value)
+end chi_squared_draw
+
+--- A draw from Student's t distribution of `degrees` degrees of
+--- freedom: z / sqrt(V / ν), z drawn by `random.normal` and then V a
+--- chi-squared draw of ν degrees.  NaN unless `degrees` is positive and
+--- finite.
+public student_t_draw: (item: type is math.floating, inout source: random.generator,
+                        degrees: item) -> (value: item) =
+    k := item.to_f64(degrees)
+    if not draws_positive(k) then
+        value = item.from_f64(not_a_number())
+        return
+    end if
+    z := random.normal(source)
+    drawn := draws_gamma_f64(source, 0.5 * k)
+    v := 2.0 * drawn.value
+    value = item.from_f64(z / math.sqrt(v / k))
+end student_t_draw
+
+--- A draw from Snedecor's F distribution of `numerator` and
+--- `denominator` degrees of freedom: (U / m) / (V / n) for chi-squared
+--- draws U and V of m and n degrees, made in that order, taken as
+--- e^(log U - log V) n / m so that small degrees do not underflow.  NaN
+--- unless both are positive and finite.
+public f_draw: (item: type is math.floating, inout source: random.generator, numerator: item,
+                denominator: item) -> (value: item) =
+    m := item.to_f64(numerator)
+    n := item.to_f64(denominator)
+    if not (draws_positive(m) and draws_positive(n)) then
+        value = item.from_f64(not_a_number())
+        return
+    end if
+    u := draws_gamma_f64(source, 0.5 * m)
+    v := draws_gamma_f64(source, 0.5 * n)
+    value = item.from_f64(math.exp(u.log - v.log) * (n / m))
+end f_draw
+
+--- A draw from the Weibull distribution of shape `shape` and scale
+--- `scale`, by inversion: `scale` E^(1 / `shape`) for E drawn by
+--- `random.exponential`.  NaN unless both are positive and finite.
+public weibull_draw: (item: type is math.floating, inout source: random.generator, shape: item,
+                      scale: item) -> (value: item) =
+    k := item.to_f64(shape)
+    s := item.to_f64(scale)
+    if not (draws_positive(k) and draws_positive(s)) then
+        value = item.from_f64(not_a_number())
+        return
+    end if
+    value = item.from_f64(s * math.pow(random.exponential(source), 1.0 / k))
+end weibull_draw
+
+--  Below this mean, or the binomial's n·min(p, 1 - p), a draw is by
+--  inversion; at or above it by transformed rejection, which Hörmann
+--  states for means of 10 and more.
+draws_inversion_limit: f64 = 10.0
+
+--  The most counts inversion walks before it draws again: a count past
+--  it has a chance below 10^-100 at means below `draws_inversion_limit`,
+--  and a walk can pass it only when rounding left the uniform above the
+--  sum of the masses.
+draws_inversion_steps: u64 = 200
+
+--  2^62, above which a Poisson mean is not drawn.
+draws_largest_mean: f64 = 0x1.0p+62
+
+--  A binomial draw of `trials` trials of chance `p` <= 1/2, n·p below
+--  `draws_inversion_limit`, by inversion: the masses from (1 - p)^n by
+--  their ratio (n - k)/(k + 1) · p/(1 - p), subtracted from a uniform
+--  until it falls below one.
+draws_binomial_inversion: (inout source: random.generator, trials: u64, p: f64) -> (k: u64) =
+    n := f64(trials)
+    ratio := p / (1.0 - p)
+    first := math.exp(n * math.log1p(0.0 - p))
+    loop do
+        mut u: f64 = random.unit_f64(source)
+        mut mass: f64 = first
+        k = 0
+        loop do
+            return when u < mass
+            u = u - mass
+            break when k >= trials or k >= draws_inversion_steps
+            mass = mass * ((n - f64(k)) / (f64(k) + 1.0)) * ratio
+            inc k
+        end loop
+    end loop
+end draws_binomial_inversion
+
+--  A binomial draw of `trials` trials of chance `p` <= 1/2, n·p at least
+--  `draws_inversion_limit`, by Hörmann's BTRS, transformed rejection with
+--  a squeeze ("The generation of binomial random variates", Journal of
+--  Statistical Computation and Simulation 46, 1993): a count from two
+--  uniforms through his hat, kept at once inside the squeeze and
+--  otherwise when the second uniform under the hat is below the
+--  logarithm of the mass ratio to the mode.
+draws_binomial_rejection: (inout source: random.generator, trials: u64, p: f64) -> (k: u64) =
+    n := f64(trials)
+    q := 1.0 - p
+    spq := math.sqrt(n * p * q)
+    b := 1.15 + 2.53 * spq
+    a := -0.0873 + 0.0248 * b + 0.01 * p
+    c := n * p + 0.5
+    vr := 0.92 - 4.2 / b
+    alpha := (2.83 + 5.1 / b) * spq
+    lpq := math.log(p / q)
+    mode := math.floor((n + 1.0) * p)
+    h := math.log_gamma(mode + 1.0) + math.log_gamma(n - mode + 1.0)
+    loop do
+        u := random.unit_f64(source) - 0.5
+        v := random.unit_f64(source)
+        us := 0.5 - math.abs(u)
+        if us > 0.0 then
+            kf := math.floor((2.0 * a / us + b) * u + c)
+            if kf >= 0.0 and kf <= n then
+                if us >= 0.07 and v <= vr then
+                    k = u64(kf)
+                    return
+                end if
+                w := math.log(v * alpha / (a / (us * us) + b))
+                if w <= h - math.log_gamma(kf + 1.0) - math.log_gamma(n - kf + 1.0)
+                        + (kf - mode) * lpq then
+                    k = u64(kf)
+                    return
+                end if
+            end if
+        end if
+    end loop
+end draws_binomial_rejection
+
+--- A draw from the binomial distribution: the successes in `trials`
+--- trials of chance `chance`.  With p the lesser of `chance` and 1 -
+--- `chance`, it draws by inversion where n·p is below 10, the masses
+--- from (1 - p)^n by their ratios, and otherwise by Hörmann's BTRS
+--- ("The generation of binomial random variates", 1993), transformed
+--- rejection; where `chance` is above 1/2 it draws the failures.
+--- `no_count` unless `chance` is in [0, 1].
+public binomial_draw: (item: type is math.floating, inout source: random.generator,
+                       trials: u64, chance: item) -> (value: u64) =
+    c := item.to_f64(chance)
+    if not (c >= 0.0 and c <= 1.0) then
+        value = no_count
+        return
+    end if
+    flip := c > 0.5
+    p := if flip then 1.0 - c else c end if
+    if p == 0.0 or trials == 0 then
+        value = 0
+    elsif f64(trials) * p < draws_inversion_limit then
+        value = draws_binomial_inversion(source, trials, p)
+    else
+        value = draws_binomial_rejection(source, trials, p)
+    end if
+    if flip then
+        value = trials - value
+    end if
+end binomial_draw
+
+--  A Poisson draw of mean `mean`, 0 <= mean < 2^62.  Below
+--  `draws_inversion_limit` by inversion, the masses from e^-m by their
+--  ratios m / (k + 1); above it by Hörmann's PTRS, transformed rejection
+--  with a squeeze ("The transformed rejection method for generating
+--  Poisson random variables", Insurance: Mathematics and Economics 12,
+--  1993).
+draws_poisson_f64: (inout source: random.generator, mean: f64) -> (k: u64) =
+    if mean == 0.0 then
+        k = 0
+        return
+    end if
+    if mean < draws_inversion_limit then
+        first := math.exp(0.0 - mean)
+        loop do
+            mut u: f64 = random.unit_f64(source)
+            mut mass: f64 = first
+            k = 0
+            loop do
+                return when u < mass
+                u = u - mass
+                break when k >= draws_inversion_steps
+                inc k
+                mass = mass * mean / f64(k)
+            end loop
+        end loop
+    end if
+    root := math.sqrt(mean)
+    log_mean := math.log(mean)
+    b := 0.931 + 2.53 * root
+    a := -0.059 + 0.02483 * b
+    log_inverse_alpha := math.log(1.1239 + 1.1328 / (b - 3.4))
+    vr := 0.9277 - 3.6224 / (b - 2.0)
+    loop do
+        u := random.unit_f64(source) - 0.5
+        v := random.unit_f64(source)
+        us := 0.5 - math.abs(u)
+        if us > 0.0 then
+            kf := math.floor((2.0 * a / us + b) * u + mean + 0.43)
+            if kf >= 0.0 then
+                if us >= 0.07 and v <= vr then
+                    k = u64(kf)
+                    return
+                end if
+                if not (us < 0.013 and v > us) then
+                    w := math.log(v) + log_inverse_alpha - math.log(a / (us * us) + b)
+                    if w <= 0.0 - mean + kf * log_mean - math.log_gamma(kf + 1.0) then
+                        k = u64(kf)
+                        return
+                    end if
+                end if
+            end if
+        end if
+    end loop
+end draws_poisson_f64
+
+--- A draw from the Poisson distribution of mean `mean`.  Below a mean of
+--- 10 by inversion, the masses from e^-m by their ratios; from 10 by
+--- Hörmann's PTRS ("The transformed rejection method for generating
+--- Poisson random variables", 1993), transformed rejection.  `no_count`
+--- unless `mean` is at least 0 and below 2^62.
+public poisson_draw: (item: type is math.floating, inout source: random.generator, mean: item)
+                     -> (value: u64) =
+    m := item.to_f64(mean)
+    if not (m >= 0.0 and m < draws_largest_mean) then
+        value = no_count
+        return
+    end if
+    value = draws_poisson_f64(source, m)
+end poisson_draw
+
+--- A draw from the geometric distribution: the failures before the
+--- first success, each trial succeeding with chance `chance`.  By
+--- inversion, floor(log u / log1p(-c)) for u drawn in (0, 1], a single
+--- uniform at every chance.  `no_count` unless `chance` is in (0, 1], and
+--- for a draw of 2^64 or more, which only a chance below about 2^-58
+--- makes.
+public geometric_draw: (item: type is math.floating, inout source: random.generator,
+                        chance: item) -> (value: u64) =
+    c := item.to_f64(chance)
+    if not (c > 0.0 and c <= 1.0) then
+        value = no_count
+        return
+    end if
+    if c == 1.0 then
+        value = 0
+        return
+    end if
+    k := math.floor(math.log(draws_unit_open(source)) / math.log1p(0.0 - c))
+    value = if k < 0x1.0p+64 then u64(k) else no_count end if
+end geometric_draw
+
+--- A draw from the negative binomial distribution: the failures before
+--- the `successes`-th success, each trial succeeding with chance
+--- `chance`.  It is the Poisson mixture over a gamma: a Poisson draw,
+--- `poisson_draw`'s method, whose mean is a gamma draw of shape
+--- `successes` and scale (1 - c) / c, `gamma_draw`'s method.  `no_count`
+--- unless `successes` is positive and finite and `chance` in (0, 1], and
+--- where that mean is 2^62 or more.
+public negative_binomial_draw: (item: type is math.floating, inout source: random.generator,
+                                successes: item, chance: item) -> (value: u64) =
+    r := item.to_f64(successes)
+    c := item.to_f64(chance)
+    if not (draws_positive(r) and c > 0.0 and c <= 1.0) then
+        value = no_count
+        return
+    end if
+    if c == 1.0 then
+        value = 0
+        return
+    end if
+    drawn := draws_gamma_f64(source, r)
+    mean := drawn.value * ((1.0 - c) / c)
+    value = if mean < draws_largest_mean then draws_poisson_f64(source, mean) else no_count end if
+end negative_binomial_draw
