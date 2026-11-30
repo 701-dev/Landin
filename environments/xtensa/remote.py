@@ -38,6 +38,7 @@ class Remote:
         self.socket = connection
         self.transcript = []
         self.clock = None
+        self.looks = 0
 
     def byte(self):
         result = self.socket.recv(1)
@@ -150,30 +151,78 @@ class Starved(RuntimeError):
     """The host kept the guest from running for STARVED times its limit."""
 
 
-def stopped_after(remote, process, timeout):
+#  How often, in wall seconds, a running guest is interrupted to see whether
+#  it has reached one of the loops it parks in.  The loops are found by
+#  their PC rather than by breakpoints: QEMU translates every instruction of
+#  a page holding a breakpoint as a block of its own, so a breakpoint
+#  sharing a page with libgcc's soft float ran runtime/special-beta's
+#  arithmetic at a tenth of its speed, past the 20-second limit, where an
+#  image a few hundred bytes shorter kept the helpers on the page before.
+PARK_POLL = 0.05
+
+
+def parking(symbols, names):
+    """[(start, end)] of the named loops in SYMBOLS, each to the next symbol."""
+    addresses = sorted(set(symbols.values()))
+    found = []
+    for name in names:
+        start = symbols.get(name)
+        if start is None:
+            continue
+        later = [address for address in addresses if address > start]
+        found.append((start, later[0] if later else start + 1))
+    return found
+
+
+def parked_at(loops, pc):
+    """The start of the loop in LOOPS that holds PC, or None."""
+    return next((start for start, end in loops if start <= pc < end), None)
+
+
+def stopped_after(remote, process, timeout, loops=()):
     """Continue the guest and wait for its stop on the guest clock.
 
-    TimeoutError when the guest's own time reaches TIMEOUT, Starved when the
-    wall time reaches STARVED times it first."""
+    The guest stops at a breakpoint or a trap, or is interrupted where its
+    PC is in one of LOOPS, which it parks in; then the reply is `S05` as a
+    breakpoint's would be.  TimeoutError when the guest's own time reaches
+    TIMEOUT, Starved when the wall time reaches STARVED times it first."""
     clock = GuestClock(process)
     remote.clock = clock
     payload = b'c'
-    remote.socket.sendall(b'$c#%02x' % (sum(payload) & 255))
     while True:
-        ready, _, _ = select.select([remote.socket], [], [], CLOCK_POLL)
-        if ready:
-            #  QEMU acknowledges `c` at once and stops later: an
-            #  acknowledgement is consumed here, so the wait stays on the
-            #  guest clock.  A stop packet arrives whole; reading it is
-            #  bounded by the connection's own timeout, as every reply is.
-            if remote.socket.recv(1, socket.MSG_PEEK) == b'+':
-                remote.socket.recv(1)
-                continue
-            return remote.reply('c')
-        if clock.seconds() >= timeout:
-            raise TimeoutError('guest time')
-        if clock.wall() >= STARVED * timeout:
-            raise Starved('guest time')
+        remote.socket.sendall(b'$c#%02x' % (sum(payload) & 255))
+        look = time.monotonic() + PARK_POLL
+        while True:
+            wait = CLOCK_POLL if not loops else max(0.0, min(CLOCK_POLL, look - time.monotonic()))
+            ready, _, _ = select.select([remote.socket], [], [], wait)
+            if ready:
+                #  QEMU acknowledges `c` at once and stops later: an
+                #  acknowledgement is consumed here, so the wait stays on the
+                #  guest clock.  A stop packet arrives whole; reading it is
+                #  bounded by the connection's own timeout, as every reply is.
+                if remote.socket.recv(1, socket.MSG_PEEK) == b'+':
+                    remote.socket.recv(1)
+                    continue
+                return remote.reply('c')
+            if clock.seconds() >= timeout:
+                raise TimeoutError('guest time')
+            if clock.wall() >= STARVED * timeout:
+                raise Starved('guest time')
+            if loops and time.monotonic() >= look:
+                break
+        #  The looks are counted, not kept in the transcript: one every
+        #  PARK_POLL seconds would make it most of the observation.
+        kept = len(remote.transcript)
+        remote.socket.sendall(b'\x03')
+        reply = remote.reply('interrupt to look for a parked guest')
+        if reply.startswith(('S05', 'T05')):
+            #  The guest stopped by itself as it was interrupted.
+            return reply
+        pc = int.from_bytes(bytes.fromhex(remote.command('g'))[:4], 'little')
+        del remote.transcript[kept:]
+        remote.looks += 1
+        if parked_at(loops, pc) is not None:
+            return 'S05'
 
 
 #  The bytes of the remote protocol's `g` packet that hold the PC and the
@@ -275,11 +324,11 @@ def observe_once(qemu, chip, elf, symbols, output, timeout, extra_breakpoint,
                 startup = {'initial_pc': initial_pc, 'entry_pc': entry, 'selected_pc': initial_pc,
                            'method': 'generic ELF loader reset'}
             stop = symbols['_landin_firmware_stopped']
-            if remote.command('Z0,%x,3' % stop) != 'OK':
-                raise RuntimeError('QEMU refused the stopped-label breakpoint')
             completed = symbols.get('_landin_xtensa_fixture_stopped')
-            if completed is not None and remote.command('Z0,%x,3' % completed) != 'OK':
-                raise RuntimeError('QEMU refused the fixture-completion breakpoint')
+            #  Both stops are loops the guest parks in, found by its PC
+            #  (PARK_POLL says why they are not breakpoints).
+            loops = parking(symbols, ('_landin_firmware_stopped',
+                                      '_landin_xtensa_fixture_stopped'))
             if extra_breakpoint is not None and remote.command(
                     'Z0,%x,3' % extra_breakpoint) != 'OK':
                 raise RuntimeError('QEMU refused the negative-control breakpoint')
@@ -288,7 +337,7 @@ def observe_once(qemu, chip, elf, symbols, output, timeout, extra_breakpoint,
             if remote.command('M%x,%x:%s' % (bottom, len(guard), guard.hex())) != 'OK':
                 raise RuntimeError('QEMU refused the stack guard write')
             continued = True
-            stopped = stopped_after(remote, process, timeout)
+            stopped = stopped_after(remote, process, timeout, loops)
             if not stopped.startswith(('S05', 'T05')):
                 raise RuntimeError('QEMU stopped unexpectedly: ' + stopped)
             # Both pinned core-esp32{,s3}/gdb-config.inc.c maps put the
@@ -298,6 +347,9 @@ def observe_once(qemu, chip, elf, symbols, output, timeout, extra_breakpoint,
             if len(registers) < 4:
                 raise RuntimeError('QEMU returned no program counter')
             pc = int.from_bytes(registers[:4], 'little')
+            #  A parked guest is somewhere in its loop; it stopped at the loop.
+            parked = parked_at(loops, pc)
+            pc = pc if parked is None else parked
             values = {name: remote.word(address) for name, address in symbols.items()
                       if name in ('_landin_firmware_trap_count',
                                   '_landin_firmware_trap_cause',
@@ -319,7 +371,8 @@ def observe_once(qemu, chip, elf, symbols, output, timeout, extra_breakpoint,
                       'guest_clock': {'kind': remote.clock.kind,
                                       'seconds': round(remote.clock.seconds(), 2),
                                       'wall_seconds': round(remote.clock.wall(), 2),
-                                      'limit_seconds': timeout}}
+                                      'limit_seconds': timeout,
+                                      'looks': remote.looks}}
             premature = (pc == stop and completed is not None
                          and not values['_landin_firmware_trap_count'])
             if premature or (pc != stop and (completed is None or pc != completed)):
