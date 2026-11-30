@@ -273,5 +273,59 @@ class GeneratorRefusals(unittest.TestCase):
                              [("r.md", 5, "this row has 1 cells, not 2")])
 
 
+class DealtChecks(unittest.TestCase):
+    """run_checks reports in the order written, whatever the job count."""
+
+    def checks(self):
+        import time
+
+        def slow(name, wait):
+            time.sleep(wait)
+            print("%s printed" % name)
+            return [(name, 1, "a problem")]
+
+        #  The first is the slowest, so a report in order of completion
+        #  would put it last.
+        return [(slow, ("first", 0.3)), (slow, ("second", 0.0)),
+                (slow, ("third", 0.1))]
+
+    def report(self, jobs):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            problems = CHECK.run_checks(self.checks(), jobs)
+        return problems, output.getvalue()
+
+    def test_several_jobs_report_as_one_does(self):
+        serial = self.report(1)
+        self.assertEqual([path for path, _, _ in serial[0]],
+                         ["first", "second", "third"])
+        self.assertEqual(serial[1], "first printed\nsecond printed\n"
+                                    "third printed\n")
+        self.assertEqual(self.report(3), serial)
+
+    def test_a_check_that_raises_fails_the_run(self):
+        def broken():
+            raise ValueError("no answer")
+
+        with self.assertRaisesRegex(CHECK.DealtCheckFailed,
+                                    "broken raised in a worker(.|\\n)*"
+                                    "ValueError: no answer"):
+            CHECK.run_checks([(broken, ()), (broken, ())], 2)
+
+    def test_a_worker_that_dies_fails_the_run(self):
+        def dies():
+            os._exit(3)
+
+        with self.assertRaisesRegex(CHECK.DealtCheckFailed, "status 3"):
+            CHECK.run_checks([(dies, ()), (dies, ())], 2)
+
+    def test_the_environment_names_the_job_count(self):
+        with patch.dict(os.environ, {CHECK.CHECK_JOBS: "3"}):
+            self.assertEqual(CHECK.check_jobs(), 3)
+        with patch.dict(os.environ, {CHECK.CHECK_JOBS: "many"}):
+            self.assertIn(CHECK.check_jobs(), range(1, 9))
+        self.assertIn(CHECK.CHECK_JOBS, CHECK.usage())
+
+
 if __name__ == "__main__":
     unittest.main()
