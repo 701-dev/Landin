@@ -1,6 +1,6 @@
 The module in this directory is translated from Reference-LAPACK
 v3.12.1: TESTING/MATGEN's dlaran.f, dlarnd.f, dlatm1.f, dlagge.f,
-dlagsy.f, dlarot.f and dlatms.f, SRC's dlaruv.f, dlarnv.f and dlartg.f90,
+dlagsy.f, dlarot.f, dlatms.f, dlatmr.f, dlatm2.f, dlatme.f and dlarge.f, SRC's dlaruv.f, dlarnv.f and dlartg.f90,
 and TESTING/LIN's dlatb4.f, dget04.f and dget06.f, with their s-routine
 twins, written once for f64 and f32. Its licence follows.
 
