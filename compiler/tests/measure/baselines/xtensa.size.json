@@ -29,6 +29,26 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32/none-all/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9936,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32/none-all/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 20280,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 3512
+   }
+  },
   "xtensa-esp32/none-all/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 1024,
@@ -159,6 +179,26 @@
     ".text": 4356,
     ".rodata": 12,
     ".bss": 440
+   }
+  },
+  "xtensa-esp32/none-auto/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9936,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32/none-auto/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 20280,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 3512
    }
   },
   "xtensa-esp32/none-auto/fractional-angle-f32": {
@@ -293,6 +333,26 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32/none-off/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9968,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32/none-off/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 20312,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 3512
+   }
+  },
   "xtensa-esp32/none-off/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 1024,
@@ -424,6 +484,26 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32/size-all/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9408,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32/size-all/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 10844,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
+   }
+  },
   "xtensa-esp32/size-all/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 1024,
@@ -551,6 +631,26 @@
     ".landin_entry": 4,
     ".text": 4196,
     ".bss": 440
+   }
+  },
+  "xtensa-esp32/size-auto/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9408,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32/size-auto/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 10844,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
    }
   },
   "xtensa-esp32/size-auto/fractional-angle-f32": {
@@ -682,6 +782,26 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32/size-off/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9452,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32/size-off/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 10896,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
+   }
+  },
   "xtensa-esp32/size-off/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 1024,
@@ -809,6 +929,26 @@
     ".landin_entry": 4,
     ".text": 4196,
     ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-all/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9304,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32/speed-all/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 16936,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
    }
   },
   "xtensa-esp32/speed-all/fractional-angle-f32": {
@@ -940,6 +1080,26 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32/speed-auto/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9304,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32/speed-auto/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 16936,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
+   }
+  },
   "xtensa-esp32/speed-auto/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 1024,
@@ -1067,6 +1227,26 @@
     ".landin_entry": 4,
     ".text": 4196,
     ".bss": 440
+   }
+  },
+  "xtensa-esp32/speed-off/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 9348,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32/speed-off/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 16988,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
    }
   },
   "xtensa-esp32/speed-off/fractional-angle-f32": {
@@ -1197,6 +1377,26 @@
     ".text": 6040,
     ".rodata": 12,
     ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-all/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11620,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32s3/none-all/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 21956,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 3512
    }
   },
   "xtensa-esp32s3/none-all/fractional-angle-f32": {
@@ -1331,6 +1531,26 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32s3/none-auto/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11620,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32s3/none-auto/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 21956,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 3512
+   }
+  },
   "xtensa-esp32s3/none-auto/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 1024,
@@ -1461,6 +1681,26 @@
     ".text": 6040,
     ".rodata": 12,
     ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/none-off/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11652,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32s3/none-off/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 21988,
+    ".rodata": 52,
+    ".data": 112,
+    ".bss": 3512
    }
   },
   "xtensa-esp32s3/none-off/fractional-angle-f32": {
@@ -1594,6 +1834,26 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32s3/size-all/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11092,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32s3/size-all/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 12520,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
+   }
+  },
   "xtensa-esp32s3/size-all/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 1024,
@@ -1721,6 +1981,26 @@
     ".landin_entry": 4,
     ".text": 5880,
     ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/size-auto/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11092,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32s3/size-auto/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 12520,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
    }
   },
   "xtensa-esp32s3/size-auto/fractional-angle-f32": {
@@ -1852,6 +2132,26 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32s3/size-off/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11136,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32s3/size-off/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 12572,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
+   }
+  },
   "xtensa-esp32s3/size-off/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 1024,
@@ -1979,6 +2279,26 @@
     ".landin_entry": 4,
     ".text": 5880,
     ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-all/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 10988,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32s3/speed-all/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 18612,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
    }
   },
   "xtensa-esp32s3/speed-all/fractional-angle-f32": {
@@ -2110,6 +2430,26 @@
     ".bss": 440
    }
   },
+  "xtensa-esp32s3/speed-auto/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 10988,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32s3/speed-auto/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 18612,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
+   }
+  },
   "xtensa-esp32s3/speed-auto/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 1024,
@@ -2237,6 +2577,26 @@
     ".landin_entry": 4,
     ".text": 5880,
     ".bss": 440
+   }
+  },
+  "xtensa-esp32s3/speed-off/fourier-q15": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 11032,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 1976
+   }
+  },
+  "xtensa-esp32s3/speed-off/fourier-q31": {
+   "sections": {
+    ".isr_vector": 1024,
+    ".landin_entry": 4,
+    ".text": 18664,
+    ".rodata": 44,
+    ".data": 112,
+    ".bss": 3512
    }
   },
   "xtensa-esp32s3/speed-off/fractional-angle-f32": {

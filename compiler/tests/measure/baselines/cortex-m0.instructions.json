@@ -11,6 +11,12 @@
   "armv6-m/none-all/fannkuch-redux": {
    "instructions": 8314855
   },
+  "armv6-m/none-all/fourier-q15": {
+   "instructions": 5507942
+  },
+  "armv6-m/none-all/fourier-q31": {
+   "instructions": 10106966
+  },
   "armv6-m/none-all/fractional-angle-f32": {
    "instructions": 322784
   },
@@ -52,6 +58,12 @@
   },
   "armv6-m/none-auto/fannkuch-redux": {
    "instructions": 8314855
+  },
+  "armv6-m/none-auto/fourier-q15": {
+   "instructions": 5507942
+  },
+  "armv6-m/none-auto/fourier-q31": {
+   "instructions": 10106966
   },
   "armv6-m/none-auto/fractional-angle-f32": {
    "instructions": 322784
@@ -95,6 +107,12 @@
   "armv6-m/none-off/fannkuch-redux": {
    "instructions": 8314855
   },
+  "armv6-m/none-off/fourier-q15": {
+   "instructions": 5509100
+  },
+  "armv6-m/none-off/fourier-q31": {
+   "instructions": 10108124
+  },
   "armv6-m/none-off/fractional-angle-f32": {
    "instructions": 322976
   },
@@ -136,6 +154,12 @@
   },
   "armv6-m/size-all/fannkuch-redux": {
    "instructions": 3038919
+  },
+  "armv6-m/size-all/fourier-q15": {
+   "instructions": 3073598
+  },
+  "armv6-m/size-all/fourier-q31": {
+   "instructions": 7450101
   },
   "armv6-m/size-all/fractional-angle-f32": {
    "instructions": 294453
@@ -179,6 +203,12 @@
   "armv6-m/size-auto/fannkuch-redux": {
    "instructions": 3038919
   },
+  "armv6-m/size-auto/fourier-q15": {
+   "instructions": 3073598
+  },
+  "armv6-m/size-auto/fourier-q31": {
+   "instructions": 7450101
+  },
   "armv6-m/size-auto/fractional-angle-f32": {
    "instructions": 294453
   },
@@ -220,6 +250,12 @@
   },
   "armv6-m/size-off/fannkuch-redux": {
    "instructions": 3038919
+  },
+  "armv6-m/size-off/fourier-q15": {
+   "instructions": 3074888
+  },
+  "armv6-m/size-off/fourier-q31": {
+   "instructions": 7451647
   },
   "armv6-m/size-off/fractional-angle-f32": {
    "instructions": 294581
@@ -263,6 +299,12 @@
   "armv6-m/speed-all/fannkuch-redux": {
    "instructions": 2967692
   },
+  "armv6-m/speed-all/fourier-q15": {
+   "instructions": 3045219
+  },
+  "armv6-m/speed-all/fourier-q31": {
+   "instructions": 7436061
+  },
   "armv6-m/speed-all/fractional-angle-f32": {
    "instructions": 294015
   },
@@ -304,6 +346,12 @@
   },
   "armv6-m/speed-auto/fannkuch-redux": {
    "instructions": 2967692
+  },
+  "armv6-m/speed-auto/fourier-q15": {
+   "instructions": 3045219
+  },
+  "armv6-m/speed-auto/fourier-q31": {
+   "instructions": 7436061
   },
   "armv6-m/speed-auto/fractional-angle-f32": {
    "instructions": 294015
@@ -347,6 +395,12 @@
   "armv6-m/speed-off/fannkuch-redux": {
    "instructions": 2967692
   },
+  "armv6-m/speed-off/fourier-q15": {
+   "instructions": 3046509
+  },
+  "armv6-m/speed-off/fourier-q31": {
+   "instructions": 7437607
+  },
   "armv6-m/speed-off/fractional-angle-f32": {
    "instructions": 294143
   },
@@ -388,6 +442,12 @@
   },
   "armv7-m/none-all/fannkuch-redux": {
    "instructions": 7889175
+  },
+  "armv7-m/none-all/fourier-q15": {
+   "instructions": 4881256
+  },
+  "armv7-m/none-all/fourier-q31": {
+   "instructions": 6304514
   },
   "armv7-m/none-all/fractional-angle-f32": {
    "instructions": 203696
@@ -431,6 +491,12 @@
   "armv7-m/none-auto/fannkuch-redux": {
    "instructions": 7889175
   },
+  "armv7-m/none-auto/fourier-q15": {
+   "instructions": 4881256
+  },
+  "armv7-m/none-auto/fourier-q31": {
+   "instructions": 6304514
+  },
   "armv7-m/none-auto/fractional-angle-f32": {
    "instructions": 203696
   },
@@ -472,6 +538,12 @@
   },
   "armv7-m/none-off/fannkuch-redux": {
    "instructions": 7889175
+  },
+  "armv7-m/none-off/fourier-q15": {
+   "instructions": 4882414
+  },
+  "armv7-m/none-off/fourier-q31": {
+   "instructions": 6305672
   },
   "armv7-m/none-off/fractional-angle-f32": {
    "instructions": 203888
@@ -515,6 +587,12 @@
   "armv7-m/size-all/fannkuch-redux": {
    "instructions": 2711567
   },
+  "armv7-m/size-all/fourier-q15": {
+   "instructions": 2437624
+  },
+  "armv7-m/size-all/fourier-q31": {
+   "instructions": 3706404
+  },
   "armv7-m/size-all/fractional-angle-f32": {
    "instructions": 156176
   },
@@ -556,6 +634,12 @@
   },
   "armv7-m/size-auto/fannkuch-redux": {
    "instructions": 2711567
+  },
+  "armv7-m/size-auto/fourier-q15": {
+   "instructions": 2437624
+  },
+  "armv7-m/size-auto/fourier-q31": {
+   "instructions": 3706404
   },
   "armv7-m/size-auto/fractional-angle-f32": {
    "instructions": 156176
@@ -599,6 +683,12 @@
   "armv7-m/size-off/fannkuch-redux": {
    "instructions": 2711567
   },
+  "armv7-m/size-off/fourier-q15": {
+   "instructions": 2438914
+  },
+  "armv7-m/size-off/fourier-q31": {
+   "instructions": 3707950
+  },
   "armv7-m/size-off/fractional-angle-f32": {
    "instructions": 156304
   },
@@ -640,6 +730,12 @@
   },
   "armv7-m/speed-all/fannkuch-redux": {
    "instructions": 2579463
+  },
+  "armv7-m/speed-all/fourier-q15": {
+   "instructions": 2373938
+  },
+  "armv7-m/speed-all/fourier-q31": {
+   "instructions": 3654444
   },
   "armv7-m/speed-all/fractional-angle-f32": {
    "instructions": 154858
@@ -683,6 +779,12 @@
   "armv7-m/speed-auto/fannkuch-redux": {
    "instructions": 2579463
   },
+  "armv7-m/speed-auto/fourier-q15": {
+   "instructions": 2373938
+  },
+  "armv7-m/speed-auto/fourier-q31": {
+   "instructions": 3654444
+  },
   "armv7-m/speed-auto/fractional-angle-f32": {
    "instructions": 154858
   },
@@ -724,6 +826,12 @@
   },
   "armv7-m/speed-off/fannkuch-redux": {
    "instructions": 2579463
+  },
+  "armv7-m/speed-off/fourier-q15": {
+   "instructions": 2375226
+  },
+  "armv7-m/speed-off/fourier-q31": {
+   "instructions": 3655988
   },
   "armv7-m/speed-off/fractional-angle-f32": {
    "instructions": 154986
@@ -767,6 +875,12 @@
   "armv7e-m+fpv5-d16/none-all/fannkuch-redux": {
    "instructions": 7889227
   },
+  "armv7e-m+fpv5-d16/none-all/fourier-q15": {
+   "instructions": 4881308
+  },
+  "armv7e-m+fpv5-d16/none-all/fourier-q31": {
+   "instructions": 6329686
+  },
   "armv7e-m+fpv5-d16/none-all/fractional-angle-f32": {
    "instructions": 130600
   },
@@ -808,6 +922,12 @@
   },
   "armv7e-m+fpv5-d16/none-auto/fannkuch-redux": {
    "instructions": 7889227
+  },
+  "armv7e-m+fpv5-d16/none-auto/fourier-q15": {
+   "instructions": 4881308
+  },
+  "armv7e-m+fpv5-d16/none-auto/fourier-q31": {
+   "instructions": 6329686
   },
   "armv7e-m+fpv5-d16/none-auto/fractional-angle-f32": {
    "instructions": 130600
@@ -851,6 +971,12 @@
   "armv7e-m+fpv5-d16/none-off/fannkuch-redux": {
    "instructions": 7889227
   },
+  "armv7e-m+fpv5-d16/none-off/fourier-q15": {
+   "instructions": 4882466
+  },
+  "armv7e-m+fpv5-d16/none-off/fourier-q31": {
+   "instructions": 6330844
+  },
   "armv7e-m+fpv5-d16/none-off/fractional-angle-f32": {
    "instructions": 130792
   },
@@ -892,6 +1018,12 @@
   },
   "armv7e-m+fpv5-d16/size-all/fannkuch-redux": {
    "instructions": 2711619
+  },
+  "armv7e-m+fpv5-d16/size-all/fourier-q15": {
+   "instructions": 2437676
+  },
+  "armv7e-m+fpv5-d16/size-all/fourier-q31": {
+   "instructions": 3731192
   },
   "armv7e-m+fpv5-d16/size-all/fractional-angle-f32": {
    "instructions": 53802
@@ -935,6 +1067,12 @@
   "armv7e-m+fpv5-d16/size-auto/fannkuch-redux": {
    "instructions": 2711619
   },
+  "armv7e-m+fpv5-d16/size-auto/fourier-q15": {
+   "instructions": 2437676
+  },
+  "armv7e-m+fpv5-d16/size-auto/fourier-q31": {
+   "instructions": 3731192
+  },
   "armv7e-m+fpv5-d16/size-auto/fractional-angle-f32": {
    "instructions": 53802
   },
@@ -976,6 +1114,12 @@
   },
   "armv7e-m+fpv5-d16/size-off/fannkuch-redux": {
    "instructions": 2711619
+  },
+  "armv7e-m+fpv5-d16/size-off/fourier-q15": {
+   "instructions": 2438966
+  },
+  "armv7e-m+fpv5-d16/size-off/fourier-q31": {
+   "instructions": 3732738
   },
   "armv7e-m+fpv5-d16/size-off/fractional-angle-f32": {
    "instructions": 54058
@@ -1019,6 +1163,12 @@
   "armv7e-m+fpv5-d16/speed-all/fannkuch-redux": {
    "instructions": 2579515
   },
+  "armv7e-m+fpv5-d16/speed-all/fourier-q15": {
+   "instructions": 2373990
+  },
+  "armv7e-m+fpv5-d16/speed-all/fourier-q31": {
+   "instructions": 3679232
+  },
   "armv7e-m+fpv5-d16/speed-all/fractional-angle-f32": {
    "instructions": 53313
   },
@@ -1060,6 +1210,12 @@
   },
   "armv7e-m+fpv5-d16/speed-auto/fannkuch-redux": {
    "instructions": 2579515
+  },
+  "armv7e-m+fpv5-d16/speed-auto/fourier-q15": {
+   "instructions": 2373990
+  },
+  "armv7e-m+fpv5-d16/speed-auto/fourier-q31": {
+   "instructions": 3679232
   },
   "armv7e-m+fpv5-d16/speed-auto/fractional-angle-f32": {
    "instructions": 53313
@@ -1103,6 +1259,12 @@
   "armv7e-m+fpv5-d16/speed-off/fannkuch-redux": {
    "instructions": 2579515
   },
+  "armv7e-m+fpv5-d16/speed-off/fourier-q15": {
+   "instructions": 2375278
+  },
+  "armv7e-m+fpv5-d16/speed-off/fourier-q31": {
+   "instructions": 3680776
+  },
   "armv7e-m+fpv5-d16/speed-off/fractional-angle-f32": {
    "instructions": 53569
   },
@@ -1144,6 +1306,12 @@
   },
   "armv8-m.main/none-all/fannkuch-redux": {
    "instructions": 7889175
+  },
+  "armv8-m.main/none-all/fourier-q15": {
+   "instructions": 4881256
+  },
+  "armv8-m.main/none-all/fourier-q31": {
+   "instructions": 6318568
   },
   "armv8-m.main/none-all/fractional-angle-f32": {
    "instructions": 203696
@@ -1187,6 +1355,12 @@
   "armv8-m.main/none-auto/fannkuch-redux": {
    "instructions": 7889175
   },
+  "armv8-m.main/none-auto/fourier-q15": {
+   "instructions": 4881256
+  },
+  "armv8-m.main/none-auto/fourier-q31": {
+   "instructions": 6318568
+  },
   "armv8-m.main/none-auto/fractional-angle-f32": {
    "instructions": 203696
   },
@@ -1228,6 +1402,12 @@
   },
   "armv8-m.main/none-off/fannkuch-redux": {
    "instructions": 7889175
+  },
+  "armv8-m.main/none-off/fourier-q15": {
+   "instructions": 4882414
+  },
+  "armv8-m.main/none-off/fourier-q31": {
+   "instructions": 6319726
   },
   "armv8-m.main/none-off/fractional-angle-f32": {
    "instructions": 203888
@@ -1271,6 +1451,12 @@
   "armv8-m.main/size-all/fannkuch-redux": {
    "instructions": 2711567
   },
+  "armv8-m.main/size-all/fourier-q15": {
+   "instructions": 2437624
+  },
+  "armv8-m.main/size-all/fourier-q31": {
+   "instructions": 3720330
+  },
   "armv8-m.main/size-all/fractional-angle-f32": {
    "instructions": 156176
   },
@@ -1312,6 +1498,12 @@
   },
   "armv8-m.main/size-auto/fannkuch-redux": {
    "instructions": 2711567
+  },
+  "armv8-m.main/size-auto/fourier-q15": {
+   "instructions": 2437624
+  },
+  "armv8-m.main/size-auto/fourier-q31": {
+   "instructions": 3720330
   },
   "armv8-m.main/size-auto/fractional-angle-f32": {
    "instructions": 156176
@@ -1355,6 +1547,12 @@
   "armv8-m.main/size-off/fannkuch-redux": {
    "instructions": 2711567
   },
+  "armv8-m.main/size-off/fourier-q15": {
+   "instructions": 2438914
+  },
+  "armv8-m.main/size-off/fourier-q31": {
+   "instructions": 3721876
+  },
   "armv8-m.main/size-off/fractional-angle-f32": {
    "instructions": 156304
   },
@@ -1396,6 +1594,12 @@
   },
   "armv8-m.main/speed-all/fannkuch-redux": {
    "instructions": 2579463
+  },
+  "armv8-m.main/speed-all/fourier-q15": {
+   "instructions": 2373938
+  },
+  "armv8-m.main/speed-all/fourier-q31": {
+   "instructions": 3668370
   },
   "armv8-m.main/speed-all/fractional-angle-f32": {
    "instructions": 154858
@@ -1439,6 +1643,12 @@
   "armv8-m.main/speed-auto/fannkuch-redux": {
    "instructions": 2579463
   },
+  "armv8-m.main/speed-auto/fourier-q15": {
+   "instructions": 2373938
+  },
+  "armv8-m.main/speed-auto/fourier-q31": {
+   "instructions": 3668370
+  },
   "armv8-m.main/speed-auto/fractional-angle-f32": {
    "instructions": 154858
   },
@@ -1480,6 +1690,12 @@
   },
   "armv8-m.main/speed-off/fannkuch-redux": {
    "instructions": 2579463
+  },
+  "armv8-m.main/speed-off/fourier-q15": {
+   "instructions": 2375226
+  },
+  "armv8-m.main/speed-off/fourier-q31": {
+   "instructions": 3669914
   },
   "armv8-m.main/speed-off/fractional-angle-f32": {
    "instructions": 154986
