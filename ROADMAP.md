@@ -1685,7 +1685,7 @@ on the ESP32-C3, the ESP32-C5 and the RP2350's Hazard3.
 
 ### R16.49 — `f64` values in rv64gc's float registers
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 The RISC-V backend holds every value, `f64` included, in the seventeen
