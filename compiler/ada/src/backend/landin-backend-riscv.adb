@@ -315,8 +315,10 @@ package body Landin.Backend.RiscV is
       return Named;
    end Named_Outside_Saves;
 
-   --  A set of the integer registers x0-x31, the Nth bit x(N).
-   type Register_Mask is mod 2 ** 32;
+   --  A set of the integer registers x0-x31, the Nth bit x(N), and at
+   --  XLEN 64 of the float registers f0-f31, the (32 + N)th bit f(N), as
+   --  DWARF numbers them (D3696).
+   type Register_Mask is mod 2 ** 64;
    function Bit (Number : Natural) return Register_Mask
      is (2 ** Number);
 
@@ -324,7 +326,7 @@ package body Landin.Backend.RiscV is
    function Held_Count (Held : Register_Mask) return Natural is
       Count : Natural := 0;
    begin
-      for Number in 0 .. 31 loop
+      for Number in 0 .. 63 loop
          if (Held and Bit (Number)) /= 0 then
             Count := Count + 1;
          end if;
@@ -341,11 +343,28 @@ package body Landin.Backend.RiscV is
    procedure Free_Masks is new Ada.Unchecked_Deallocation
      (Write_Masks, Write_Masks_Access);
 
-   --  Registers x1, x5-x7, x10-x17 and x28-x31, which a call may change.
+   --  Registers x1, x5-x7, x10-x17 and x28-x31, which a call may change,
+   --  and the float registers LP64D does not preserve, f0-f7, f10-f17 and
+   --  f28-f31.
    Caller_Saved : constant Register_Mask :=
      Bit (1) or Bit (5) or Bit (6) or Bit (7) or Bit (10) or Bit (11)
      or Bit (12) or Bit (13) or Bit (14) or Bit (15) or Bit (16)
-     or Bit (17) or Bit (28) or Bit (29) or Bit (30) or Bit (31);
+     or Bit (17) or Bit (28) or Bit (29) or Bit (30) or Bit (31)
+     or 16#FF# * Bit (32) or 16#FF# * Bit (42) or 16#F# * Bit (60);
+
+   --  D3696: a float register f(N), numbered 32 + N.
+   subtype Float_Register is Natural range 32 .. 63;
+
+   --  A register as the assembler spells it, xN or fN.
+   function Register_Name (Number : Natural) return String
+     is ((if Number in Float_Register then "f" & Trimmed
+            (Natural'Image (Number - 32))
+          else "x" & Trimmed (Natural'Image (Number))));
+
+   --  Whether Name spells a float register.
+   function Is_Float_Name (Name : String) return Boolean
+     is (Name'Length >= 2 and then Name (Name'First) = 'f'
+         and then Name (Name'First + 1) in '0' .. '9' | 't' | 's' | 'a');
 
    --  D1503: the registers a slot or value may be held in, in the order
    --  they are offered: a7 down to a0, which cost no save and leave the
@@ -360,6 +379,14 @@ package body Landin.Backend.RiscV is
    type Register_List is array (Positive range <>) of Natural;
    Offered : constant Register_List :=
      [17, 16, 15, 14, 13, 12, 11, 10, 9, 18, 19, 22, 20, 21, 23, 24, 25];
+   --  D3696: at XLEN 64 a float value or slot is offered the float
+   --  registers LP64D does not preserve, which cost no save, ft0-ft7,
+   --  ft8-ft11 and fa0-fa5, before the integer ones; fa6 and fa7, f16 and
+   --  f17, are selection's float operands and are never held.
+   Float_Offered : constant Register_List :=
+     [32, 33, 34, 35, 36, 37, 38, 39, 60, 61, 62, 63,
+      42, 43, 44, 45, 46, 47];
+   Every_Offered : constant Register_List := Offered & Float_Offered;
    subtype Argument_Register is Natural range 10 .. 17;
 
    --  At XLEN 32 an eight-byte location takes a pair, its low word in a
@@ -414,6 +441,28 @@ package body Landin.Backend.RiscV is
                      => C in '0' .. '9')
          then
             return Integer'Value (Name (Name'First + 1 .. Name'Last));
+         elsif Name'Length in 2 .. 3 and then Name (Name'First) = 'f'
+           and then (for all C of Name (Name'First + 1 .. Name'Last)
+                     => C in '0' .. '9')
+         then
+            return 32 + Integer'Value (Name (Name'First + 1 .. Name'Last));
+         elsif Name'Length in 3 .. 4 and then Name (Name'First) = 'f'
+           and then Name (Name'First + 1) in 't' | 's' | 'a'
+           and then (for all C of Name (Name'First + 2 .. Name'Last)
+                     => C in '0' .. '9')
+         then
+            --  LP64D's float names: ft0-ft7 are f0-f7 and ft8-ft11
+            --  f28-f31, fs0-fs1 f8-f9 and fs2-fs11 f18-f27, fa0-fa7
+            --  f10-f17.
+            declare
+               N : constant Natural :=
+                 Natural'Value (Name (Name'First + 2 .. Name'Last));
+            begin
+               return 32 + (case Name (Name'First + 1) is
+                  when 't' => (if N <= 7 then N else N + 20),
+                  when 's' => (if N <= 1 then N + 8 else N + 16),
+                  when others => N + 10);
+            end;
          elsif Name = "fp" then
             return 8;
          end if;
@@ -461,7 +510,7 @@ package body Landin.Backend.RiscV is
             return (if Calls then Caller_Saved else 0);
          end if;
          return (if Calls then Caller_Saved else 0)
-           or (if Target in 1 .. 31 then Bit (Target) else 0);
+           or (if Target in 1 .. 63 then Bit (Target) else 0);
       end;
    end Written_By;
 
@@ -728,7 +777,10 @@ package body Landin.Backend.RiscV is
          Ada.Containers.Count_Type (Slot_Count));
       Result.Saves := Declared (Of_Unit, Item, Facts);
       declare
-         type Prefix_Table is array (Offered'Range) of
+         --  D3696: RV32 has no float registers to offer.
+         Candidates : constant Register_List :=
+           (if Pairs then Offered else Every_Offered);
+         type Prefix_Table is array (Candidates'Range) of
            Count_Buffers.Buffer (Value_Count + 2);
          --  For each offered register, how many positions before each
          --  position write it: Prefix (I).Data (P + 1) counts positions
@@ -760,22 +812,37 @@ package body Landin.Backend.RiscV is
          Interval_Slots : Counts renames Interval_Data.Data.all;
          Opening : Counts renames Opening_Data.Data.all;
          Free_Homes : array (Held_Size) of Natural := [others => 0];
-         Busy_Until : array (0 .. 31) of Natural := [others => 0];
-         Placed : array (0 .. 31) of Reservations.Map;
-         Upcoming : array (0 .. 31) of Reservations.Cursor :=
+         Busy_Until : array (0 .. 63) of Natural := [others => 0];
+         Placed : array (0 .. 63) of Reservations.Map;
+         Upcoming : array (0 .. 63) of Reservations.Cursor :=
            [others => Reservations.No_Element];
          Saving : constant Boolean := not Pairs or else Use_Of.Traffic >= 12;
 
          function Wide (Kind : Landin.Types.Type_Kind) return Boolean is
            (Pairs and then Size_Of (Kind, Facts) = Landin.Targets.Byte_8);
 
+         --  D3696: the registers a location of Kind is offered, in order:
+         --  a float one the float registers first and then the integer
+         --  ones, any other the integer ones alone.  A float register
+         --  holds only a float location.
+         function Offered_To (Kind : Landin.Types.Type_Kind)
+           return Register_List
+           is (if not Pairs and then Kind in Landin.Types.Float_Name
+               then Float_Offered & Offered else Offered);
+         function Admits (Number : Natural; Kind : Landin.Types.Type_Kind)
+           return Boolean
+           is (Number not in Float_Register
+               or else Kind in Landin.Types.Float_Name);
+         function Slot_Kind (Index : Positive) return Landin.Types.Type_Kind
+           is (Landin.IR.Type_Of (Of_Unit, Item, Landin.IR.Slot_Id (Index)));
+
          --  Whether the text writes register Number at some position from
          --  First through Last.
          function Written (Number, First, Last : Natural) return Boolean;
          function Written (Number, First, Last : Natural) return Boolean is
          begin
-            for Index in Offered'Range loop
-               if Offered (Index) = Number then
+            for Index in Candidates'Range loop
+               if Candidates (Index) = Number then
                   return Prefix (Index).Data (Last + 2)
                     > Prefix (Index).Data (First + 1);
                end if;
@@ -786,7 +853,8 @@ package body Landin.Backend.RiscV is
          --  Whether a location from First through Last may hold Number.
          function Fits_One (Number, First, Last : Natural) return Boolean is
            (not Written (Number, First, Last)
-            and then (Number in Argument_Register or else Saving));
+            and then (Number in Argument_Register | Float_Register
+                      or else Saving));
 
          --  The same of a pair at Number when Wide.
          function Fits
@@ -940,7 +1008,7 @@ package body Landin.Backend.RiscV is
                   end if;
                   Gap := (others => <>);
                end if;
-               for Number of Offered loop
+               for Number of Offered_To (Slot_Kind (Index)) loop
                   exit when Slot.Register /= 0;
                   if Fits (Number, Span.First, Span.Last, Pair)
                     and then Arrives (Index, Number)
@@ -973,7 +1041,7 @@ package body Landin.Backend.RiscV is
                Place (Position);
             end loop;
             Interval_Slots := [others => 0];
-            for Number of Offered loop
+            for Number of Candidates loop
                for Cursor in Placed (Number).Iterate loop
                   Interval_Slots (Reservations.Element (Cursor).Slot) := 1;
                end loop;
@@ -985,7 +1053,7 @@ package body Landin.Backend.RiscV is
          --  through their last position.
          procedure Open (Position : Natural) is
          begin
-            for Number of Offered loop
+            for Number of Candidates loop
                if Reservations.Has_Element (Upcoming (Number))
                  and then Reservations.Key (Upcoming (Number)) = Position
                then
@@ -1207,6 +1275,7 @@ package body Landin.Backend.RiscV is
             procedure Take (Number : Natural) is
             begin
                if Slot.Register = 0
+                 and then Admits (Number, Slot_Kind (Index))
                  and then Fits (Number, Position, Last, Pair)
                then
                   Slot.Register := Number;
@@ -1235,7 +1304,7 @@ package body Landin.Backend.RiscV is
             then
                Take (Stored);
             end if;
-            for Number of Offered loop
+            for Number of Offered_To (Slot_Kind (Index)) loop
                if Clear (Number, Position, Last, Pair) then
                   Take (Number);
                end if;
@@ -1247,11 +1316,11 @@ package body Landin.Backend.RiscV is
             end if;
          end Open_Span;
       begin
-         for Index in Offered'Range loop
+         for Index in Candidates'Range loop
             for Position in 0 .. Value_Count loop
                Prefix (Index).Data (Position + 2) :=
                  Prefix (Index).Data (Position + 1)
-                 + (if (Writes (Position) and Bit (Offered (Index))) /= 0
+                 + (if (Writes (Position) and Bit (Candidates (Index))) /= 0
                     then 1 else 0);
             end loop;
          end loop;
@@ -1318,6 +1387,7 @@ package body Landin.Backend.RiscV is
                      procedure Share (Number : Natural) is
                      begin
                         if Place.Register = 0 and then Number /= 0
+                          and then Admits (Number, Kind)
                           and then Fits (Number, Position + 1, Last, Pair)
                         then
                            Place.Register := Number;
@@ -1346,7 +1416,7 @@ package body Landin.Backend.RiscV is
                            Share (Stored_Late (Index, Position));
                            Place.Replaces := Place.Register /= 0;
                         end if;
-                        for Number of Offered loop
+                        for Number of Offered_To (Kind) loop
                            exit when Place.Register /= 0;
                            if Clear (Number, Position + 1, Last, Pair)
                              and then Busy_Until (Number) < Position
@@ -1771,7 +1841,7 @@ package body Landin.Backend.RiscV is
    is
       Into_Slots : Write_Masks_Access := Slot_Writes (Plan, Writes);
       package Count_Buffers renames Landin.Backend.Placement.Count_Buffers;
-      type Prefix_Table is array (0 .. 31) of
+      type Prefix_Table is array (0 .. 63) of
         Count_Buffers.Buffer (Writes'Length + 1);
       --  For each register Plan holds, how many positions before each
       --  write it: Prefix (R).Data (P + 1) counts positions zero through
@@ -1892,7 +1962,7 @@ package body Landin.Backend.RiscV is
       Into.Kept_Homes := True;
       if Found_At /= Natural'Last then
          declare
-            Name : constant String := "x" & Trimmed (Natural'Image (Found));
+            Name : constant String := Register_Name (Found);
          begin
             Into.Refused_Register := [others => ' '];
             Into.Refused_Register (1 .. Name'Length) := Name;
@@ -2019,7 +2089,13 @@ package body Landin.Backend.RiscV is
       LF : constant Character := Character'Val (10);
       Register : constant Natural := Plan.Slots (Positive (Slot)).Register;
    begin
-      if Register /= 0 then
+      --  D3696: a float slot in a float register is that register, which
+      --  DWARF numbers past 31 and so names with DW_OP_regx.
+      if Register in Float_Register then
+         return (if Address_Only then ""
+                 else HT & ".byte 0x90" & LF & HT & ".uleb128 "
+                   & Trimmed (Natural'Image (Register)) & LF);
+      elsif Register /= 0 then
          if Indirect or else not Address_Only then
             return HT & ".byte " & Trimmed (Natural'Image
               ((if Indirect then 16#70# else 16#50#) + Register)) & LF
@@ -2617,10 +2693,21 @@ package body Landin.Backend.RiscV is
          Emit ("la " & Register & ", " & Name);
       end Address;
 
+      --  D3696: a float register's load or store, at Offset from Base.
+      function Float_Memory
+        (Store : Boolean; Size : Held_Size; Register, Base : String;
+         Offset : Integer := 0) return String
+        is ((if Store then "fs" else "fl")
+            & (if Size = Landin.Targets.Byte_4 then "w " else "d ")
+            & Register & ", " & Trimmed (Integer'Image (Offset)) & "("
+            & Base & ")");
+
       procedure Memory
         (Store : Boolean; Size : Held_Size; Register, Base : String) is
       begin
-         if Pairs and then Size = Landin.Targets.Byte_8 then
+         if Is_Float_Name (Register) then
+            Emit (Float_Memory (Store, Size, Register, Base));
+         elsif Pairs and then Size = Landin.Targets.Byte_8 then
             --  The high word first, so a pair loaded through its own low
             --  register still reads its base.
             Emit (RiscV_Instructions.Memory
@@ -2702,7 +2789,10 @@ package body Landin.Backend.RiscV is
         (Store : Boolean; Size : Held_Size; Register : String;
          Offset : Landin.Targets.Byte_Count) is
       begin
-         if Offset <= 2032 and then Pairs
+         if Offset <= 2032 and then Is_Float_Name (Register) then
+            Emit (Float_Memory
+              (Store, Size, Register, "x8", -Integer (Offset + 16)));
+         elsif Offset <= 2032 and then Pairs
            and then Size = Landin.Targets.Byte_8
          then
             Emit (RiscV_Instructions.Memory
@@ -4167,10 +4257,79 @@ package body Landin.Backend.RiscV is
          procedure Epilogue;
          procedure Finish_Exit;
 
+         --  D3696: a location held in register Held, of Size, read into
+         --  the register Register names (Move_Out) or written from it
+         --  (Move_In), either of them integer or float.  A float's bits
+         --  cross files with fmv; an integer register holds an f32's
+         --  zero-extended, as a load from its frame cell leaves it, and
+         --  a float register an f32 NaN-boxed, as flw and fmv.w.x leave
+         --  it.  Move_In of an integer register into an integer one is
+         --  the caller's.
+         procedure Move_Out
+           (Held : Natural; Register : String; Size : Held_Size);
+         procedure Move_In
+           (Held : Natural; Register : String; Size : Held_Size);
+
+         procedure Move_Out
+           (Held : Natural; Register : String; Size : Held_Size)
+         is
+            Name : constant String := Register_Name (Held);
+            Short : constant Boolean := Size = Landin.Targets.Byte_4;
+         begin
+            if Name = Register then
+               return;
+            elsif Held in Float_Register and then Is_Float_Name (Register)
+            then
+               Emit ((if Short then "fmv.s " else "fmv.d ") & Register
+                 & ", " & Name);
+            elsif Held in Float_Register then
+               Emit ((if Short then "fmv.x.w " else "fmv.x.d ") & Register
+                 & ", " & Name);
+               if Short then
+                  Extract (Register, Register, 0, 32);
+               end if;
+            elsif Is_Float_Name (Register) then
+               Emit ((if Short then "fmv.w.x " else "fmv.d.x ") & Register
+                 & ", " & Name);
+            else
+               Emit ("mv " & Register & ", " & Name);
+            end if;
+         end Move_Out;
+
+         procedure Move_In
+           (Held : Natural; Register : String; Size : Held_Size)
+         is
+            Name : constant String := Register_Name (Held);
+            Short : constant Boolean := Size = Landin.Targets.Byte_4;
+         begin
+            if Name = Register then
+               return;
+            elsif Held in Float_Register and then Is_Float_Name (Register)
+            then
+               Emit ((if Short then "fmv.s " else "fmv.d ") & Name & ", "
+                 & Register);
+            elsif Held in Float_Register then
+               Emit ((if Short then "fmv.w.x " else "fmv.d.x ") & Name
+                 & ", " & Register);
+            else
+               Emit ((if Short then "fmv.x.w " else "fmv.x.d ") & Name
+                 & ", " & Register);
+               if Short then
+                  Extract (Name, Name, 0, 32);
+               end if;
+            end if;
+         end Move_In;
+
          procedure Load_Value
            (Value : Landin.IR.Value_Id; Register : String := "x5") is
          begin
-            if Plan.Values (Positive (Value)).Register /= 0 then
+            if Plan.Values (Positive (Value)).Register in Float_Register
+              or else (Plan.Values (Positive (Value)).Register /= 0
+                       and then Is_Float_Name (Register))
+            then
+               Move_Out (Plan.Values (Positive (Value)).Register, Register,
+                         Size_Of_Value (Value));
+            elsif Plan.Values (Positive (Value)).Register /= 0 then
                if Register /= "x" & Image
                  (Plan.Values (Positive (Value)).Register)
                then
@@ -4197,6 +4356,16 @@ package body Landin.Backend.RiscV is
             Atoms : constant Landin.IR.Atom_Set_Id :=
               Landin.IR.Atom_Set_Of (Of_Unit, Item, Value);
          begin
+            if Plan.Values (Positive (Value)).Register in Float_Register
+              or else (Plan.Values (Positive (Value)).Register /= 0
+                       and then Is_Float_Name (Register))
+            then
+               Intended := True;
+               Move_In (Plan.Values (Positive (Value)).Register, Register,
+                        Size_Of_Value (Value));
+               Intended := False;
+               return;
+            end if;
             if not Atom_Validated
               and then Landin.IR.Validates_Atoms (Of_Unit, Item, Value)
             then
@@ -4269,6 +4438,13 @@ package body Landin.Backend.RiscV is
          is
             Held : constant Natural := Plan.Slots (Positive (Slot)).Register;
          begin
+            if Held in Float_Register
+              or else (Held /= 0 and then Is_Float_Name (Register))
+            then
+               Move_Out (Held, Register, Size_Of
+                 (Landin.IR.Type_Of (Of_Unit, Item, Slot), Facts));
+               return;
+            end if;
             if Held /= 0 then
                if Register /= "x" & Image (Held) then
                   Emit ("mv " & Register & ", x" & Image (Held));
@@ -4293,6 +4469,14 @@ package body Landin.Backend.RiscV is
             Bits : constant Natural :=
               8 * Natural (Landin.Targets.Bytes (Size));
          begin
+            if Held in Float_Register
+              or else (Held /= 0 and then Is_Float_Name (Register))
+            then
+               Intended := True;
+               Move_In (Held, Register, Size);
+               Intended := False;
+               return;
+            end if;
             if Held /= 0 then
                if Register /= "x" & Image (Held) then
                   Intended := True;
@@ -4377,7 +4561,7 @@ package body Landin.Backend.RiscV is
          is
             Held : constant Natural := Plan.Values (Positive (Value)).Register;
          begin
-            if Held /= 0
+            if Held /= 0 and then Held not in Float_Register
               and then Plan.Values (Positive (Value)).High = 0
               and then not
                 (Scalar in Landin.Types.I8 | Landin.Types.I16
@@ -4398,6 +4582,8 @@ package body Landin.Backend.RiscV is
            (Value : Landin.IR.Value_Id; Default : String := "x5")
             return String
            is (if Plan.Values (Positive (Value)).Register /= 0
+                 and then Plan.Values (Positive (Value)).Register
+                   not in Float_Register
                  and then Plan.Values (Positive (Value)).High = 0
                  and then not Landin.IR.Validates_Atoms (Of_Unit, Item, Value)
                then "x" & Image (Plan.Values (Positive (Value)).Register)
@@ -4411,7 +4597,18 @@ package body Landin.Backend.RiscV is
          is
             Into : constant String := Result_In (Value);
          begin
-            if Into /= "x5" then
+            if Number = 0
+              and then Plan.Values (Positive (Value)).Register
+                in Float_Register
+            then
+               --  D3696: a float zero held in a float register.
+               Intended := True;
+               Emit ((if Size_Of_Value (Value) = Landin.Targets.Byte_4
+                      then "fmv.w.x " else "fmv.d.x ")
+                 & Register_Name (Plan.Values (Positive (Value)).Register)
+                 & ", zero");
+               Intended := False;
+            elsif Into /= "x5" then
                Intended := True;
                Immediate (Into, Number);
                Intended := False;
@@ -5573,30 +5770,93 @@ package body Landin.Backend.RiscV is
                Which, Payload : Natural; Nested : Landin.IR.Path_Step_Array;
                Below : Landin.IR.Path_Step_Array := Landin.IR.No_Path_Steps);
 
+            --  D3696: an operand into float register f(Register), from
+            --  wherever it is held or from its home.
             procedure FP_Load (Which : Positive; Register : String) is
             begin
-               Emit ((if Kind (Operand (Which)) = Landin.Types.F32
-                      then "fmv.w.x " else "fmv.d.x ")
-                 & "f" & Register & ", " & Operand_In (Operand (Which), "x5"));
+               Load_Value (Operand (Which), "f" & Register);
             end FP_Load;
 
-            --  An f64 result is its register's every bit; an f32 one,
-            --  which fmv.x.w sign-extends, is zero-extended by Store_Value.
-            procedure FP_Save is
-               Into : constant String := Result_In (Value);
+            --  The float register an operation reads operand Which in:
+            --  the one it is held in, else f(Scratch) loaded with it.
+            function FP_Operand (Which : Positive; Scratch : String)
+              return String;
+            function FP_Operand (Which : Positive; Scratch : String)
+              return String is
             begin
-               if Kind (Value) /= Landin.Types.F32 and then Into /= "x5"
-                 and then not Pairs
+               if Plan.Values (Positive (Operand (Which))).Register
+                 in Float_Register
                then
-                  Intended := True;
-                  Emit ("fmv.x.d " & Into & ", f16");
-                  Intended := False;
-               else
-                  Emit ((if Kind (Value) = Landin.Types.F32
-                         then "fmv.x.w " else "fmv.x.d ") & "x5, f16");
-                  Store_Value (Value);
+                  return Register_Name
+                    (Plan.Values (Positive (Operand (Which))).Register);
+               end if;
+               FP_Load (Which, Scratch);
+               return "f" & Scratch;
+            end FP_Operand;
+
+            --  The float register an operation writes its float result
+            --  to: the one the result is held in, else f16, from which
+            --  FP_Save puts it where it lives.
+            function FP_Into return String
+              is (if Plan.Values (Positive (Value)).Register in Float_Register
+                  then Register_Name (Plan.Values (Positive (Value)).Register)
+                  else "f16");
+
+            --  One float instruction writing FP_Into: a held result's own
+            --  register is the location's intended write.
+            procedure FP_Emit (Instruction : String);
+            procedure FP_Emit (Instruction : String) is
+            begin
+               Intended := FP_Into /= "f16";
+               Emit (Instruction);
+               Intended := False;
+            end FP_Emit;
+
+            --  The result from f16 to where it lives, or nothing when it
+            --  was computed where it is held.
+            procedure FP_Save is
+            begin
+               if FP_Into = "f16" then
+                  Store_Value (Value, "f16");
                end if;
             end FP_Save;
+
+            --  D3696: the result loaded from memory at Base, straight into
+            --  the float register it is held in, else through x5.
+            procedure Memory_Load (Base : String);
+            procedure Memory_Load (Base : String) is
+               Held : constant Natural :=
+                 Plan.Values (Positive (Value)).Register;
+            begin
+               if Held in Float_Register then
+                  Intended := True;
+                  Memory (False, Size_Of_Value (Value), Register_Name (Held),
+                          Base);
+                  Intended := False;
+               else
+                  Memory (False, Size_Of_Value (Value), "x5", Base);
+                  Store_Value (Value);
+               end if;
+            end Memory_Load;
+
+            --  Stored stored to memory at Base, from the float register it
+            --  is held in, else through x5.
+            procedure Memory_Store
+              (Stored : Landin.IR.Value_Id; Base : String);
+            procedure Memory_Store
+              (Stored : Landin.IR.Value_Id; Base : String)
+            is
+               Held : constant Natural :=
+                 Plan.Values (Positive (Stored)).Register;
+            begin
+               if Held in Float_Register then
+                  Memory (True, Size_Of_Value (Stored), Register_Name (Held),
+                          Base);
+               else
+                  Load_Value (Stored);
+                  Memory (True, Size_Of_Value (Stored), "x5", Base);
+               end if;
+            end Memory_Store;
 
             procedure Index_Address
               (Storage : Landin.IR.Storage; Field : Natural;
@@ -6516,6 +6776,17 @@ package body Landin.Backend.RiscV is
                          .Register;
                   begin
                      if Held = 0
+                       and then Plan.Values (Positive (Value)).Register
+                         in Float_Register
+                     then
+                        --  D3696: a float cell loaded straight into the
+                        --  float register its value is held in.
+                        Intended := True;
+                        Load_Slot (Landin.IR.Slot_Of (Of_Unit, Item, Value),
+                          Register_Name
+                            (Plan.Values (Positive (Value)).Register));
+                        Intended := False;
+                     elsif Held = 0
                        or else Landin.IR.Validates_Atoms
                          (Of_Unit, Item, Value)
                      then
@@ -6529,7 +6800,7 @@ package body Landin.Backend.RiscV is
                         Load_Slot (Landin.IR.Slot_Of (Of_Unit, Item, Value));
                         Store_Value (Value);
                      else
-                        Store_Value (Value, "x" & Image (Held),
+                        Store_Value (Value, Register_Name (Held),
                                      Extended => True);
                      end if;
                   end;
@@ -6543,9 +6814,23 @@ package body Landin.Backend.RiscV is
                      Source : constant Natural :=
                        Plan.Values (Positive (Operand (1))).Register;
                   begin
-                     if Held = 0 or else Source = 0 then
+                     if Held = 0 and then Source in Float_Register then
+                        Store_Slot (Landin.IR.Slot_Of (Of_Unit, Item, Value),
+                                    Register_Name (Source));
+                     elsif Held in Float_Register and then Source = 0 then
+                        Intended := True;
+                        Load_Value (Operand (1), Register_Name (Held));
+                        Intended := False;
+                     elsif Held = 0 or else Source = 0 then
                         Load_Value (Operand (1));
                         Store_Slot (Landin.IR.Slot_Of (Of_Unit, Item, Value));
+                     elsif Held in Float_Register
+                       or else Source in Float_Register
+                     then
+                        --  D3696: across files, or from one float
+                        --  register to another.
+                        Store_Slot (Landin.IR.Slot_Of (Of_Unit, Item, Value),
+                                    Register_Name (Source));
                      elsif Held /= Source then
                         Intended := True;
                         Emit ("mv x" & Image (Held) & ", x" & Image (Source));
@@ -6791,28 +7076,26 @@ package body Landin.Backend.RiscV is
                   Load_Value (Operand (1), "x6");
                   if Unaligned_Indirect then
                      Byte_Memory (False, Size_Of_Value (Value), "x5", "x6");
+                     Store_Value (Value);
                   else
-                     Memory (False, Size_Of_Value (Value), "x5", "x6");
+                     Memory_Load ("x6");
                   end if;
-                  Store_Value (Value);
                when Landin.IR.Store_Indirect =>
                   Load_Value (Operand (1), "x6");
-                  Load_Value (Operand (2));
                   if Unaligned_Indirect then
+                     Load_Value (Operand (2));
                      Byte_Memory
                        (True, Size_Of_Value (Operand (2)), "x5", "x6");
                   else
-                     Memory (True, Size_Of_Value (Operand (2)), "x5", "x6");
+                     Memory_Store (Operand (2), "x6");
                   end if;
                when Landin.IR.Load_Datum | Landin.IR.Store_Datum =>
                   Datum_Address
                     ("x6", Landin.IR.Datum_Of (Of_Unit, Item, Value));
                   if Op = Landin.IR.Load_Datum then
-                     Memory (False, Size_Of_Value (Value), "x5", "x6");
-                     Store_Value (Value);
+                     Memory_Load ("x6");
                   else
-                     Load_Value (Operand (1));
-                     Memory (True, Size_Of_Value (Operand (1)), "x5", "x6");
+                     Memory_Store (Operand (1), "x6");
                   end if;
                when Landin.IR.Load_Field | Landin.IR.Store_Field =>
                   declare
@@ -6886,11 +7169,9 @@ package body Landin.Backend.RiscV is
                           (True, Size_Of_Value (Operand (1)), "x5", "x6");
                      end if;
                   elsif Op = Landin.IR.Load_Field then
-                     Memory (False, Size_Of_Value (Value), "x5", "x6");
-                     Store_Value (Value);
+                     Memory_Load ("x6");
                   else
-                     Load_Value (Operand (1));
-                     Memory (True, Size_Of_Value (Operand (1)), "x5", "x6");
+                     Memory_Store (Operand (1), "x6");
                   end if;
                when Landin.IR.Load_Element | Landin.IR.Store_Element =>
                   declare
@@ -6981,11 +7262,9 @@ package body Landin.Backend.RiscV is
                           (True, Size_Of_Value (Operand (2)), "x5", "x6");
                      end if;
                   elsif Op = Landin.IR.Load_Element then
-                     Memory (False, Size_Of_Value (Value), "x5", "x6");
-                     Store_Value (Value);
+                     Memory_Load ("x6");
                   else
-                     Load_Value (Operand (2));
-                     Memory (True, Size_Of_Value (Operand (2)), "x5", "x6");
+                     Memory_Store (Operand (2), "x6");
                   end if;
                when Landin.IR.Copy_Array | Landin.IR.Copy_Variant =>
                   declare
@@ -7164,34 +7443,51 @@ package body Landin.Backend.RiscV is
                when Landin.IR.Square_Root =>
                   --  D3195: F's and D's square root, IEEE 754's, which
                   --  checking admits only at a level with the extension.
-                  FP_Load (1, "16");
-                  Emit ("fsqrt." & FP (Kind (Value)) & " f16, f16, rne");
+                  declare
+                     Source : constant String := FP_Operand (1, "16");
+                  begin
+                     FP_Emit ("fsqrt." & FP (Kind (Value)) & " " & FP_Into
+                       & ", " & Source & ", rne");
+                  end;
                   FP_Save;
                when Landin.IR.Negation | Landin.IR.Complement |
                  Landin.IR.Logical_Not =>
-                  Load_Value (Operand (1));
-                  if Op = Landin.IR.Logical_Not then
-                     Emit ("xori x5, x5, 1");
-                  elsif Op = Landin.IR.Complement then
-                     Emit ("not x5, x5");
-                  elsif Kind (Value) in Landin.Types.Float_Name then
-                     Immediate ("x6", (if Kind (Value) = Landin.Types.F32
-                       then 2 ** 31 else 2 ** 63));
-                     Emit ("xor x5, x5, x6");
+                  if Op = Landin.IR.Negation and then not Pairs
+                    and then Kind (Value) in Landin.Types.Float_Name
+                  then
+                     --  D3696: the sign flipped where the operand is.
+                     declare
+                        Source : constant String := FP_Operand (1, "16");
+                     begin
+                        FP_Emit ("fneg." & FP (Kind (Value)) & " " & FP_Into
+                          & ", " & Source);
+                     end;
+                     FP_Save;
                   else
-                     Extend ("x5", Kind (Value));
-                     Add_Sub ("x5", "zero", "x5", Subtract => True,
-                       Flags =>
-                         (if Unchecked then No_Flags
-                          elsif Landin.Types.Is_Signed (Kind (Value))
-                          then Overflow else Carry));
-                     if not Unchecked then
-                        Branch ((if Landin.Types.Is_Signed (Kind (Value))
-                          then "vs" else "cc"), Trap);
-                        Check_Fit ("x5", Kind (Value));
+                     Load_Value (Operand (1));
+                     if Op = Landin.IR.Logical_Not then
+                        Emit ("xori x5, x5, 1");
+                     elsif Op = Landin.IR.Complement then
+                        Emit ("not x5, x5");
+                     elsif Kind (Value) in Landin.Types.Float_Name then
+                        Immediate ("x6", (if Kind (Value) = Landin.Types.F32
+                          then 2 ** 31 else 2 ** 63));
+                        Emit ("xor x5, x5, x6");
+                     else
+                        Extend ("x5", Kind (Value));
+                        Add_Sub ("x5", "zero", "x5", Subtract => True,
+                          Flags =>
+                            (if Unchecked then No_Flags
+                             elsif Landin.Types.Is_Signed (Kind (Value))
+                             then Overflow else Carry));
+                        if not Unchecked then
+                           Branch ((if Landin.Types.Is_Signed (Kind (Value))
+                             then "vs" else "cc"), Trap);
+                           Check_Fit ("x5", Kind (Value));
+                        end if;
                      end if;
+                     Store_Value (Value);
                   end if;
-                  Store_Value (Value);
                when Landin.IR.Rotate_Left =>
                   --  Simplification forms one only for x86-64 and arm64.
                   raise Compiler_Defect with
@@ -7203,16 +7499,20 @@ package body Landin.Backend.RiscV is
                   | Landin.IR.Bitwise_Or | Landin.IR.Bitwise_Xor
                   | Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
                   if Kind (Value) in Landin.Types.Float_Name then
-                     FP_Load (1, "16");
-                     FP_Load (2, "17");
-                     Emit ((case Op is
-                       when Landin.IR.Add => "fadd.",
-                       when Landin.IR.Subtract => "fsub.",
-                       when Landin.IR.Multiply => "fmul.",
-                       when Landin.IR.Divide => "fdiv.",
-                       when others => raise Compiler_Defect with
-                         "invalid float operation")
-                       & FP (Kind (Value)) & " f16, f16, f17, rne");
+                     declare
+                        Left : constant String := FP_Operand (1, "16");
+                        Right : constant String := FP_Operand (2, "17");
+                     begin
+                        FP_Emit ((case Op is
+                          when Landin.IR.Add => "fadd.",
+                          when Landin.IR.Subtract => "fsub.",
+                          when Landin.IR.Multiply => "fmul.",
+                          when Landin.IR.Divide => "fdiv.",
+                          when others => raise Compiler_Defect with
+                            "invalid float operation")
+                          & FP (Kind (Value)) & " " & FP_Into & ", " & Left
+                          & ", " & Right & ", rne");
+                     end;
                      FP_Save;
                   else
                      declare
@@ -7399,9 +7699,12 @@ package body Landin.Backend.RiscV is
                             "invalid comparison");
                   begin
                      if Float then
-                        FP_Load (1, "16");
-                        FP_Load (2, "17");
-                        Compare_Float (FP (Scalar), "f16", "f17");
+                        declare
+                           Left : constant String := FP_Operand (1, "16");
+                           Right : constant String := FP_Operand (2, "17");
+                        begin
+                           Compare_Float (FP (Scalar), Left, Right);
+                        end;
                      else
                         declare
                            Left : constant String :=
@@ -7507,17 +7810,20 @@ package body Landin.Backend.RiscV is
                      Into_Float : constant Boolean := Into_Type
                        in Landin.Types.Float_Name;
                      Done : constant String := Fresh;
+                     --  D3696: a float operand is read where it is held,
+                     --  else in f16; an integer one in x5.
+                     Source : constant String :=
+                       (if From_Float then FP_Operand (1, "16") else "x5");
                   begin
-                     Load_Value (Operand (1));
-                     Extend ("x5", From);
-                     if From_Float then
-                        FP_Load (1, "16");
+                     if not From_Float then
+                        Load_Value (Operand (1));
+                        Extend ("x5", From);
                      end if;
                      if From_Float and Into_Float then
                         if From /= Into_Type then
                            Emit ("fsflags zero");
-                           Emit ("fcvt." & FP (Into_Type) & "." & FP (From)
-                             & " f16, f16"
+                           FP_Emit ("fcvt." & FP (Into_Type) & "." & FP (From)
+                             & " " & FP_Into & ", " & Source
                              & (if Into_Type = Landin.Types.F32
                                 then ", rne" else ""));
                            if Into_Type = Landin.Types.F32 then
@@ -7525,27 +7831,32 @@ package body Landin.Backend.RiscV is
                               Emit ("andi x6, x6, 4");
                               Emit ("bnez x6, " & Trap);
                            end if;
+                           FP_Save;
+                        else
+                           Store_Value (Value, Source);
                         end if;
-                        FP_Save;
                      elsif Into_Float then
-                        Emit ("fcvt." & FP (Into_Type)
+                        FP_Emit ("fcvt." & FP (Into_Type)
                           & (if From in Landin.Types.Integer_Name
                              and then Landin.Types.Is_Signed (From)
-                             then ".l" else ".lu") & " f16, x5, rne");
+                             then ".l" else ".lu") & " " & FP_Into
+                          & ", x5, rne");
                         FP_Save;
                      elsif Into_Type = Landin.Types.Bool then
                         if From_Float then
                            Emit ((if From = Landin.Types.F32
                                   then "fmv.w.x " else "fmv.d.x ")
                              & "f17, zero");
-                           Emit ("feq." & FP (From) & " x6, f16, f17");
+                           Emit ("feq." & FP (From) & " x6, " & Source
+                             & ", f17");
                            Emit ("bnez x6, " & Done & "_zero");
                            Immediate ("x6", (if From = Landin.Types.F32
                              then 16#3f80_0000# else 16#3ff0_0000_0000_0000#));
                            Emit ((if From = Landin.Types.F32
                                   then "fmv.w.x " else "fmv.d.x ")
                              & "f17, x6");
-                           Emit ("feq." & FP (From) & " x6, f16, f17");
+                           Emit ("feq." & FP (From) & " x6, " & Source
+                             & ", f17");
                            Emit ("beqz x6, " & Trap);
                            Emit ("li x5, 1");
                            Emit ("j " & Done);
@@ -7567,7 +7878,7 @@ package body Landin.Backend.RiscV is
                            --  either unrepresentable endpoint raise invalid.
                            Emit ("fsflags zero");
                            Emit ("fcvt." & (if Signed then "l." else "lu.")
-                             & FP (From) & " x5, f16, rtz");
+                             & FP (From) & " x5, " & Source & ", rtz");
                            Emit ("frflags x6");
                            Emit ("andi x6, x6, 16");
                            Emit ("bnez x6, " & Trap);
@@ -8183,11 +8494,11 @@ package body Landin.Backend.RiscV is
                         Intended := True;
                         if Offset <= 2032 then
                            Frame_Memory
-                             (False, Size, "x" & Image (Place.Register),
+                             (False, Size, Register_Name (Place.Register),
                               Offset);
                         else
                            Frame_Address (Offset, "x5");
-                           Memory (False, Size, "x" & Image (Place.Register),
+                           Memory (False, Size, Register_Name (Place.Register),
                                    "x5");
                         end if;
                         Intended := False;
@@ -8210,11 +8521,11 @@ package body Landin.Backend.RiscV is
                      begin
                         if Offset <= 2032 then
                            Frame_Memory (True, Size,
-                                         "x" & Image (Place.Register),
+                                         Register_Name (Place.Register),
                                          Offset);
                         else
                            Frame_Address (Offset, "x5");
-                           Memory (True, Size, "x" & Image (Place.Register),
+                           Memory (True, Size, Register_Name (Place.Register),
                                    "x5");
                         end if;
                      end;
