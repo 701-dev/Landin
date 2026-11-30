@@ -23,6 +23,7 @@ beta_pi: f64 = 0x1.921fb54442d18p1
 beta_half_pi: f64 = 0x1.921fb54442d18p0
 beta_epsilon: f64 = 0x1.0p-52
 beta_least_normal: f64 = 0x1.0p-1022
+beta_least_subnormal: f64 = 0x1.0p-1074
 beta_largest: f64 = 0x1.fffffffffffffp1023
 beta_iterations: i32 = 1000000
 
@@ -1535,6 +1536,20 @@ beta_inverse: (a0: f64, b0: f64, p0: f64, q0: f64, p_exact: bool) -> (result: f6
     end if
     if x <> x then
         x = 0.5
+    end if
+    --  Below a = 1 the root can lie under the least subnormal, x moving as
+    --  p^(1/a), and Halley's iteration would bisect down every exponent
+    --  to reach it.  Where I_x(a, b) at the least subnormal already
+    --  reaches p the root rounds to it or to zero, I_x growing as x^a
+    --  there; otherwise the subnormal bounds the bracket from below.
+    if a < 1.0 then
+        at_least := beta_incomplete(a, b, beta_least_subnormal, false)
+        if at_least >= p then
+            x = if at_least * math.pow(2.0, -a) >= p then 0.0 else beta_least_subnormal end if
+            result = if invert then 1.0 - x else x end if
+            return
+        end if
+        lower = math.max(lower, beta_least_subnormal)
     end if
     x = beta_halley(a, b, math.min(p, q), not (p < q), x, lower, upper)
     --  Below a = 1 Halley's iteration leaves P's rounding over a in x; the

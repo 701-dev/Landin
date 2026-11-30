@@ -146,7 +146,8 @@ class EntrySources(unittest.TestCase):
 #  given, answers what the oracle asks, and on `c` either stops at the
 #  firmware's stopped label, runs without stopping, or never runs, as
 #  FAKE_QEMU_MODE says: `never`, `second` (never on its first start, then
-#  stops), or `hang`.
+#  stops), `hang`, or `park` (runs into the fixture's completion loop and
+#  stays there, as a guest does, never stopping by itself).
 FAKE_QEMU = r"""
 import os, socket, sys
 args = sys.argv[1:]
@@ -158,7 +159,7 @@ starts = (int(open(state).read()) if os.path.exists(state) else 0) + 1
 open(state, 'w').write(str(starts))
 mode = os.environ['FAKE_QEMU_MODE']
 stops = mode == 'second' and starts == 2
-runs = stops or mode == 'hang'
+runs = stops or mode in ('hang', 'park')
 stop = int(os.environ['FAKE_QEMU_STOP'], 16)
 registers = [0x40000400] + [0] * 156
 memory = {}
@@ -200,7 +201,8 @@ while True:
         #  QEMU acknowledges `c` at once, before the guest stops.
         connection.sendall(b'+')
         if runs:
-            registers[0], registers[2] = (stop if stops else 0x40000440), 0x3ffe0000
+            registers[0], registers[2] = (stop if stops else 0x40000608 if mode == 'park'
+                                          else 0x40000440), 0x3ffe0000
         if stops:
             send('T05thread:01;', ack=False)
     elif text == '\x03':
@@ -220,6 +222,9 @@ class GuestStarts(unittest.TestCase):
                        'FAKE_QEMU_STATE': str(directory / 'starts')}
         symbols = {'_landin_firmware_stopped': 0x40000500,
                    '_landin_firmware_stack_bottom': 0x3ffc0000}
+        if mode == 'park':
+            symbols.update({'_landin_xtensa_fixture_stopped': 0x40000600,
+                            '_landin_xtensa_fixture_next': 0x40000640})
         from unittest.mock import patch
         with patch.dict('os.environ', environment):
             try:
@@ -244,6 +249,13 @@ class GuestStarts(unittest.TestCase):
         self.assertIsInstance(result, dict)
         self.assertEqual((result['starts'], result['stop_pc']), (2, 0x40000500))
         self.assertTrue((output / 'not-started-1.json').is_file())
+
+    def test_a_guest_parked_in_its_completion_loop_is_found_without_a_breakpoint(self):
+        result, output = self.observe('park')
+        self.assertIsInstance(result, dict)
+        self.assertEqual(result['stop_pc'], 0x40000600)
+        self.assertGreaterEqual(result['guest_clock']['looks'], 1)
+        self.assertFalse(any(sent.startswith('Z0') for sent, _ in result['remote']))
 
     def test_a_guest_that_ran_and_did_not_stop_timed_out(self):
         error, output = self.observe('hang')
