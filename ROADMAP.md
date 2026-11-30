@@ -6032,7 +6032,7 @@ the rig.
 
 ### R22.74 — Statistics and probability
 
-Status: planned
+Status: active
 Depends on: R22.12, R22.16, R22.70
 
 Descriptive statistics, streaming and stable: mean, variance and higher
