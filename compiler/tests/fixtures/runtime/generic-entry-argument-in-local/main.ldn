@@ -1,0 +1,22 @@
+--  A local bound by `:=` is typed before any body is checked, and when
+--  its value is a generic call, that routine's instance is made then and
+--  the generic calls in its body are discovered with it.  Here `halved`'s
+--  body passes `item.to_f64(x)`, an entry of `math.floating` selected
+--  through the caller's evidence, to the generic `math.sqrt`, while the
+--  evidence's providers are not yet populated: the selection is typed by
+--  the concept entry's own signature, where the checker once read the
+--  empty table and stopped with an internal defect.  The program exits
+--  42 when both values are right, and otherwise with the number of the
+--  first that is not, from 1.
+import core/math
+
+--  The square root of `x` at f64, halved, in `x`'s width.
+halved: (item: type is math.floating, x: item) -> (result: item) =
+    result = item.from_f64(math.sqrt(item.to_f64(x)) / 2.0)
+end halved
+
+public main: () -> (code: i32) =
+    wide := halved(x: f64(16.0))
+    narrow := halved(x: f32(36.0))
+    code = if wide <> 2.0 then 1 elsif narrow <> f32(3.0) then 2 else 42 end if
+end main

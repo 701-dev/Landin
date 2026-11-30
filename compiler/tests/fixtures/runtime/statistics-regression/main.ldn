@@ -1,0 +1,483 @@
+--  core/statistics's linear regression against values computed outside
+--  the program by compiler/tests/statistics/answers_regression.py, with
+--  mpmath at 60 digits from the data as the program holds them (SciPy
+--  1.17.1, NumPy 2.4.4, mpmath 1.4.1, statsmodels 0.14.6).
+--  `linear_regression` and `coefficient_test` on Longley's data from
+--  NIST's Statistical Reference Datasets at f64, whose design has
+--  condition 4.9e9, and on a well-conditioned set of 20 rows made of
+--  values f32 holds exactly, with an intercept and without, at f64 and
+--  f32: the coefficients, their standard errors, t statistics and p,
+--  the residual variance and degrees of freedom, R^2 and adjusted R^2,
+--  and the F statistic and its p.  `simple_regression` on NIST's Norris
+--  data at f64 and the made set's line at both widths.  Each answer is
+--  within a relative tolerance about 16 times the largest error
+--  measured: 2^-36 for Longley, where NIST's certified coefficients and
+--  standard errors are held to it too, 2^-40 for the made set at f64,
+--  2^-27 for Norris, whose p of 4.7 x 10^-90 moves by 5.8 x 10^-10
+--  relative with the last bit of its correlation of 1 - 3.1 x 10^-6,
+--  and 2^-13 at f32, where the made line's p of 2 x 10^-13 moves by
+--  1.3 x 10^-5.  Then the edges: a design with
+--  a zero column fails with `dense.singular`; as many rows as columns
+--  gives the exact solution and a NaN residual variance; two pairs give
+--  their line with p 0 or 1; equal xs give a NaN correlation; and the
+--  one-sided tests' p are the two-sided p's halves.  The program exits
+--  42 when every check holds and otherwise with the number of the first
+--  that did not, from 1.
+import core/dense
+import core/math
+import core/statistics
+
+longley_design: [112]f64 = [0x1.0000000000000p+0, 0x1.4c00000000000p+6, 0x1.c998800000000p+17,
+                            0x1.2680000000000p+11, 0x1.8d80000000000p+10, 0x1.a458000000000p+16,
+                            0x1.e6c0000000000p+10, 0x1.0000000000000p+0, 0x1.6200000000000p+6,
+                            0x1.fab1000000000p+17, 0x1.22a0000000000p+11, 0x1.6c00000000000p+10,
+                            0x1.a858000000000p+16, 0x1.e700000000000p+10, 0x1.0000000000000p+0,
+                            0x1.60ccccccccccdp+6, 0x1.f803000000000p+17, 0x1.cc40000000000p+11,
+                            0x1.9400000000000p+10, 0x1.accd000000000p+16, 0x1.e740000000000p+10,
+                            0x1.0000000000000p+0, 0x1.6600000000000p+6, 0x1.15edc00000000p+18,
+                            0x1.a2e0000000000p+11, 0x1.9c80000000000p+10, 0x1.b151000000000p+16,
+                            0x1.e780000000000p+10, 0x1.0000000000000p+0, 0x1.80ccccccccccdp+6,
+                            0x1.4143c00000000p+18, 0x1.0660000000000p+11, 0x1.8360000000000p+11,
+                            0x1.b5cb000000000p+16, 0x1.e7c0000000000p+10, 0x1.0000000000000p+0,
+                            0x1.8866666666666p+6, 0x1.52ddc00000000p+18, 0x1.e300000000000p+10,
+                            0x1.c140000000000p+11, 0x1.ba76000000000p+16, 0x1.e800000000000p+10,
+                            0x1.0000000000000p+0, 0x1.8c00000000000p+6, 0x1.64d2400000000p+18,
+                            0x1.d380000000000p+10, 0x1.bb60000000000p+11, 0x1.c196000000000p+16,
+                            0x1.e840000000000p+10, 0x1.0000000000000p+0, 0x1.9000000000000p+6,
+                            0x1.629a000000000p+18, 0x1.bf40000000000p+11, 0x1.a2c0000000000p+11,
+                            0x1.c5fb000000000p+16, 0x1.e880000000000p+10, 0x1.0000000000000p+0,
+                            0x1.94ccccccccccdp+6, 0x1.8427400000000p+18, 0x1.6b00000000000p+11,
+                            0x1.7d00000000000p+11, 0x1.ca8c000000000p+16, 0x1.e8c0000000000p+10,
+                            0x1.0000000000000p+0, 0x1.a266666666666p+6, 0x1.995b000000000p+18,
+                            0x1.60c0000000000p+11, 0x1.6520000000000p+11, 0x1.cfce000000000p+16,
+                            0x1.e900000000000p+10, 0x1.0000000000000p+0, 0x1.b19999999999ap+6,
+                            0x1.b064400000000p+18, 0x1.6f00000000000p+11, 0x1.5dc0000000000p+11,
+                            0x1.d67d000000000p+16, 0x1.e940000000000p+10, 0x1.0000000000000p+0,
+                            0x1.bb33333333333p+6, 0x1.b220800000000p+18, 0x1.2490000000000p+12,
+                            0x1.49a0000000000p+11, 0x1.dc5e000000000p+16, 0x1.e980000000000p+10,
+                            0x1.0000000000000p+0, 0x1.c266666666666p+6, 0x1.d764000000000p+18,
+                            0x1.dca0000000000p+11, 0x1.3f00000000000p+11, 0x1.e1e6000000000p+16,
+                            0x1.e9c0000000000p+10, 0x1.0000000000000p+0, 0x1.c8ccccccccccdp+6,
+                            0x1.ead2400000000p+18, 0x1.eb60000000000p+11, 0x1.3a40000000000p+11,
+                            0x1.e9b8000000000p+16, 0x1.ea00000000000p+10, 0x1.0000000000000p+0,
+                            0x1.ceccccccccccdp+6, 0x1.fa07400000000p+18, 0x1.2c60000000000p+12,
+                            0x1.4180000000000p+11, 0x1.f36c000000000p+16, 0x1.ea40000000000p+10,
+                            0x1.0000000000000p+0, 0x1.d39999999999ap+6, 0x1.0ef1c00000000p+19,
+                            0x1.f4e0000000000p+11, 0x1.6160000000000p+11, 0x1.fc21000000000p+16,
+                            0x1.ea80000000000p+10]
+
+longley_response: [16]f64 = [0x1.d746000000000p+15, 0x1.dd84000000000p+15, 0x1.d616000000000p+15,
+                             0x1.de06000000000p+15, 0x1.edea000000000p+15, 0x1.f12e000000000p+15,
+                             0x1.fbba000000000p+15, 0x1.f222000000000p+15, 0x1.01e3000000000p+16,
+                             0x1.0911000000000p+16, 0x1.0a49000000000p+16, 0x1.03d1000000000p+16,
+                             0x1.0c2f000000000p+16, 0x1.0fbc000000000p+16, 0x1.0ed3000000000p+16,
+                             0x1.1397000000000p+16]
+
+longley_answers: [35]f64 = [-0x1.a9149513a6f8fp+21, 0x1.e1fadb8ec27c3p+3, -0x1.256e4374331bdp-5,
+                            -0x1.0296e3e4e61d0p+1, -0x1.08818e53dbeeep+0, -0x1.a2a513cf26911p-5,
+                            0x1.c949b198a26d4p+10, 0x1.b2c68c4682f80p+19, 0x1.53a8e24d6390fp+6,
+                            0x1.125bbbe2f0919p-5, 0x1.f41f0bd0488f9p-2, 0x1.b6d55f5941dedp-3,
+                            0x1.ceff7746666bap-3, 0x1.c77a7eeb76f6fp+8, -0x1.f49530a549810p+1,
+                            0x1.6b441f82bcdccp-3, -0x1.11cbd24500b51p+0, -0x1.08bb39ce02e33p+2,
+                            -0x1.349b684689f66p+2, -0x1.cef3e70c72ef5p-3, 0x1.010456b47b65ep+2,
+                            0x1.d2ab5297afc01p-9, 0x1.b9ed986183fbap-1, 0x1.402f76cde3182p-2,
+                            0x1.4c47902e44b22p-9, 0x1.ef1ec2f0a6111p-11, 0x1.a7053b84bfa39p-1,
+                            0x1.8e0a3612c874cp-9, 0x1.6b0801942e864p+16, 0x1.2000000000000p+3,
+                            0x1.8000000000000p+2, 0x1.fdaf6c91073aap-1, 0x1.fc245f9c6161bp-1,
+                            0x1.4a490bfdf8d29p+8, 0x1.11fffe6cf2737p-31]
+
+longley_certified: [14]f64 = [-0x1.a9149513a6f93p+21, 0x1.e1fadb8ec27b6p+3, -0x1.256e4374331bap-5,
+                              -0x1.0296e3e4e61dbp+1, -0x1.08818e53dbee5p+0, -0x1.a2a513cf26910p-5,
+                              0x1.c949b198a26cbp+10, 0x1.b2c68c4682f83p+19, 0x1.53a8e24d6390bp+6,
+                              0x1.125bbbe2f091cp-5, 0x1.f41f0bd0488f2p-2, 0x1.b6d55f5941de3p-3,
+                              0x1.ceff7746666b3p-3, 0x1.c77a7eeb76f6fp+8]
+
+made_design: [60]f64 = [0x1.0000000000000p+0, -0x1.4000000000000p+1, -0x1.4000000000000p-1,
+                        0x1.0000000000000p+0, -0x1.2000000000000p+1, 0x1.0000000000000p-2,
+                        0x1.0000000000000p+0, -0x1.0000000000000p+1, -0x1.0000000000000p-2,
+                        0x1.0000000000000p+0, -0x1.c000000000000p+0, 0x1.4000000000000p-1,
+                        0x1.0000000000000p+0, -0x1.8000000000000p+0, 0x1.0000000000000p-3,
+                        0x1.0000000000000p+0, -0x1.4000000000000p+0, -0x1.8000000000000p-2,
+                        0x1.0000000000000p+0, -0x1.0000000000000p+0, 0x1.0000000000000p-1,
+                        0x1.0000000000000p+0, -0x1.8000000000000p-1, 0x0.0p+0,
+                        0x1.0000000000000p+0, -0x1.0000000000000p-1, -0x1.0000000000000p-1,
+                        0x1.0000000000000p+0, -0x1.0000000000000p-2, 0x1.8000000000000p-2,
+                        0x1.0000000000000p+0, 0x0.0p+0, -0x1.0000000000000p-3,
+                        0x1.0000000000000p+0, 0x1.0000000000000p-2, -0x1.4000000000000p-1,
+                        0x1.0000000000000p+0, 0x1.0000000000000p-1, 0x1.0000000000000p-2,
+                        0x1.0000000000000p+0, 0x1.8000000000000p-1, -0x1.0000000000000p-2,
+                        0x1.0000000000000p+0, 0x1.0000000000000p+0, 0x1.4000000000000p-1,
+                        0x1.0000000000000p+0, 0x1.4000000000000p+0, 0x1.0000000000000p-3,
+                        0x1.0000000000000p+0, 0x1.8000000000000p+0, -0x1.8000000000000p-2,
+                        0x1.0000000000000p+0, 0x1.c000000000000p+0, 0x1.0000000000000p-1,
+                        0x1.0000000000000p+0, 0x1.0000000000000p+1, 0x0.0p+0, 0x1.0000000000000p+0,
+                        0x1.2000000000000p+1, -0x1.0000000000000p-1]
+
+made_response: [20]f64 = [-0x1.4000000000000p-2, -0x1.4000000000000p-3, 0x1.4000000000000p-3,
+                          -0x1.c000000000000p-3, 0x1.8000000000000p-4, 0x1.e000000000000p-1,
+                          0x1.2000000000000p-1, 0x1.c000000000000p-1, 0x1.3000000000000p+0,
+                          0x1.5800000000000p+0, 0x1.a800000000000p+0, 0x1.f800000000000p+0,
+                          0x1.9800000000000p+0, 0x1.3800000000000p+1, 0x1.0800000000000p+1,
+                          0x1.3000000000000p+1, 0x1.5800000000000p+1, 0x1.2800000000000p+1,
+                          0x1.9400000000000p+1, 0x1.bc00000000000p+1]
+
+made_answers_wide: [19]f64 = [0x1.7faef487fa9b5p+0, 0x1.85be981a31000p-1, -0x1.d832381291da7p-2,
+                              0x1.33c5fcaa5e87ep-5, 0x1.a9364d4d1e8ffp-6, 0x1.7a83fa959632fp-4,
+                              0x1.3f23f8626e979p+5, 0x1.d54b144690cf8p+4, -0x1.3f5bd19915af1p+2,
+                              0x1.c4b97043b1baep-59, 0x1.32e11f119ff11p-51, 0x1.d5585d0369d39p-14,
+                              0x1.caa62ab7ede1ep-6, 0x1.1000000000000p+4, 0x1.0000000000000p+1,
+                              0x1.f655ff4f62d79p-1, 0x1.f532f02b8c969p-1, 0x1.b9d3e5a58c444p+8,
+                              0x1.3efd6437a469dp-49]
+
+made_answers_narrow: [19]f64 = [0x1.7faef40000000p+0, 0x1.85be980000000p-1, -0x1.d832380000000p-2,
+                                0x1.33c5fc0000000p-5, 0x1.a9364e0000000p-6, 0x1.7a83fa0000000p-4,
+                                0x1.3f23f80000000p+5, 0x1.d54b140000000p+4, -0x1.3f5bd20000000p+2,
+                                0x1.c4b9700000000p-59, 0x1.32e1200000000p-51,
+                                0x1.d5585e0000000p-14, 0x1.caa62a0000000p-6, 0x1.1000000000000p+4,
+                                0x1.0000000000000p+1, 0x1.f656000000000p-1, 0x1.f532f00000000p-1,
+                                0x1.b9d3e60000000p+8, 0x1.3efd640000000p-49]
+
+made_through_zero_wide: [15]f64 = [0x1.580f3daaf1013p-1, -0x1.254243972b751p-1,
+                                   0x1.f4906d21cad9ep-3, 0x1.bf0d2c3fb6c68p-1,
+                                   0x1.5feb7d5d0090fp+1, -0x1.4fdd34a0f6875p-1,
+                                   0x1.b03543c544dfap-7, 0x1.0a4ebbab4eeafp-1,
+                                   0x1.402e892f0bf62p+1, 0x1.2000000000000p+4,
+                                   0x1.0000000000000p+1, 0x1.3a034af672fa3p-2,
+                                   0x1.d64034ce54d6ap-3, 0x1.fd81937ca5cd3p+1,
+                                   0x1.2f59b7e7f4c16p-5]
+
+made_through_zero_narrow: [15]f64 = [0x1.580f3e0000000p-1, -0x1.2542440000000p-1,
+                                     0x1.f4906e0000000p-3, 0x1.bf0d2c0000000p-1,
+                                     0x1.5feb7e0000000p+1, -0x1.4fdd340000000p-1,
+                                     0x1.b035440000000p-7, 0x1.0a4ebc0000000p-1,
+                                     0x1.402e8a0000000p+1, 0x1.2000000000000p+4,
+                                     0x1.0000000000000p+1, 0x1.3a034a0000000p-2,
+                                     0x1.d640340000000p-3, 0x1.fd81940000000p+1,
+                                     0x1.2f59b80000000p-5]
+
+norris_x: [36]f64 = [0x1.999999999999ap-3, 0x1.5166666666666p+8, 0x1.d8ccccccccccdp+6,
+                     0x1.ba4cccccccccdp+9, 0x1.4333333333333p+3, 0x1.c500000000000p+7,
+                     0x1.4d26666666666p+9, 0x1.f226666666666p+9, 0x1.c09999999999ap+8,
+                     0x1.8480000000000p+9, 0x1.171999999999ap+9, 0x1.999999999999ap-2,
+                     0x1.3333333333333p-1, 0x1.83c0000000000p+9, 0x1.4d73333333333p+9,
+                     0x1.5200000000000p+8, 0x1.bf80000000000p+8, 0x1.7333333333333p+3,
+                     0x1.1600000000000p+9, 0x1.c833333333333p+7, 0x1.f1e6666666666p+9,
+                     0x1.bbccccccccccdp+9, 0x1.e0ccccccccccdp+6, 0x1.3333333333333p-2,
+                     0x1.3333333333333p-2, 0x1.1666666666666p+9, 0x1.531999999999ap+8,
+                     0x1.bb9999999999ap+9, 0x1.f380000000000p+9, 0x1.8580000000000p+9,
+                     0x1.6333333333333p+3, 0x1.d933333333333p+6, 0x1.ca66666666666p+7,
+                     0x1.4e8cccccccccdp+9, 0x1.c0e6666666666p+8, 0x1.0000000000000p-1]
+
+norris_y: [36]f64 = [0x1.999999999999ap-4, 0x1.52ccccccccccdp+8, 0x1.d866666666666p+6,
+                     0x1.bc00000000000p+9, 0x1.2666666666666p+3, 0x1.c833333333333p+7,
+                     0x1.4e40000000000p+9, 0x1.f340000000000p+9, 0x1.c11999999999ap+8,
+                     0x1.8573333333333p+9, 0x1.179999999999ap+9, 0x1.3333333333333p-2,
+                     0x1.999999999999ap-4, 0x1.850cccccccccdp+9, 0x1.4e66666666666p+9,
+                     0x1.534cccccccccdp+8, 0x1.c0e6666666666p+8, 0x1.599999999999ap+3,
+                     0x1.16d999999999ap+9, 0x1.c89999999999ap+7, 0x1.f300000000000p+9,
+                     0x1.bc66666666666p+9, 0x1.de66666666666p+6, 0x1.3333333333333p-2,
+                     0x1.3333333333333p-1, 0x1.16ccccccccccdp+9, 0x1.534cccccccccdp+8,
+                     0x1.bc00000000000p+9, 0x1.f340000000000p+9, 0x1.8573333333333p+9,
+                     0x1.4666666666666p+3, 0x1.d666666666666p+6, 0x1.c9ccccccccccdp+7,
+                     0x1.4e33333333333p+9, 0x1.c133333333333p+8, 0x1.999999999999ap-3]
+
+norris_answers: [6]f64 = [0x1.008aba502b602p+0, -0x1.0c9e6b7b61ef8p-2, 0x1.ffff9712bbab0p-1,
+                          0x1.2f5fd5d9df29fp-297, 0x1.c2acb682d644dp-12, 0x1.dccfce71e32cdp-3]
+
+made_line_wide: [6]f64 = [0x1.8563b48c20564p-1, 0x1.812308158ed23p+0, 0x1.f3f2dac6df019p-1,
+                          0x1.b37ed51987b99p-43, 0x1.445e83ebdc72fp-5, 0x1.d55b09eb412dep-5]
+
+made_line_narrow: [6]f64 = [0x1.8563b40000000p-1, 0x1.8123080000000p+0, 0x1.f3f2da0000000p-1,
+                            0x1.b37ed60000000p-43, 0x1.445e840000000p-5, 0x1.d55b0a0000000p-5]
+
+--  The worst relative error each group of checks met, for measuring the
+--  tolerances above.
+mut worst: [12]f64 = zeroed
+
+mut values_wide: [112]f64 = zeroed
+mut response_wide: [36]f64 = zeroed
+mut coefficients_wide: [7]f64 = zeroed
+mut errors_wide: [7]f64 = zeroed
+mut work_wide: [1024]f64 = zeroed
+mut values_narrow: [60]f32 = zeroed
+mut response_narrow: [36]f32 = zeroed
+mut coefficients_narrow: [7]f32 = zeroed
+mut errors_narrow: [7]f32 = zeroed
+mut work_narrow: [1024]f32 = zeroed
+
+--  Whether `got` is within `tolerance` relative of `want`, the error
+--  kept in `worst[group]`.
+close: (item: type is math.floating, got: item, want: f64, tolerance: f64, group: usize)
+       -> (yes: bool) =
+    g := math.to_f64(got)
+    error := math.abs(g - want) / math.abs(want)
+    if want == 0.0 then
+        yes = g == 0.0
+    else
+        worst[group] = math.max(worst[group], error)
+        yes = error <= tolerance
+    end if
+end close
+
+--  The storage one width's checks use.
+storage: type (item: type is math.floating) = struct
+    values: []mut item
+    response: []mut item
+    coefficients: []mut item
+    errors: []mut item
+    work: []mut item
+end storage
+
+--  Fit `response` on `design`, `rows` by `columns` laid out by rows,
+--  and compare every result with `answers`, laid out as the script
+--  prints them.
+fit_matches: (item: type is math.floating, s: storage(item), design: []f64, response: []f64,
+              rows: usize, columns: usize, intercept: bool, answers: []f64, tolerance: f64,
+              group: usize) -> (yes: bool) =
+    yes = false
+    for i in 0..<rows * columns do
+        s.values[i] = math.from_f64(item: item, x: design[i])
+    end for
+    for i in 0..<rows do
+        s.response[i] = math.from_f64(item: item, x: response[i])
+    end for
+    x := dense.rows_over(s.values[0..<rows * columns], rows, columns)
+    length := statistics.regression_scratch(rows, columns)
+    if length > lenof s.work then
+        return
+    end if
+    c := s.coefficients[0..<columns]
+    e := s.errors[0..<columns]
+    w := s.work[0..<length]
+    f := statistics.linear_regression(x, s.response[0..<rows], intercept, c, e, w) else begin
+        return
+    end
+    p := columns
+    for i in 0..<p do
+        t := statistics.coefficient_test(s.coefficients[i], s.errors[i], f.residual_degrees,
+                                         statistics.two_sided)
+        if not (close(s.coefficients[i], answers[i], tolerance, group)
+                and close(s.errors[i], answers[p + i], tolerance, group)
+                and close(t.statistic, answers[2 * p + i], tolerance, group)
+                and close(t.p, answers[3 * p + i], tolerance, group)
+                and t.degrees == f.residual_degrees) then
+            return
+        end if
+    end for
+    yes = close(f.residual_variance, answers[4 * p], tolerance, group)
+          and close(f.residual_degrees, answers[4 * p + 1], 0.0, group)
+          and close(f.model_degrees, answers[4 * p + 2], 0.0, group)
+          and close(f.r_squared, answers[4 * p + 3], tolerance, group)
+          and close(f.adjusted_r_squared, answers[4 * p + 4], tolerance, group)
+          and close(f.f_statistic, answers[4 * p + 5], tolerance, group)
+          and close(f.f_p, answers[4 * p + 6], tolerance, group)
+end fit_matches
+
+--  The line through `xs` and `ys` compared with `answers`: slope,
+--  intercept, correlation, p and the two standard errors.
+line_matches: (item: type is math.floating, s: storage(item), xs: []f64, ys: []f64,
+               answers: []f64, tolerance: f64, group: usize) -> (yes: bool) =
+    n := lenof xs
+    for i in 0..<n do
+        s.values[i] = math.from_f64(item: item, x: xs[i])
+        s.response[i] = math.from_f64(item: item, x: ys[i])
+    end for
+    l := statistics.simple_regression(s.values[0..<n], s.response[0..<n], statistics.two_sided)
+    yes = close(l.slope, answers[0], tolerance, group)
+          and close(l.intercept, answers[1], tolerance, group)
+          and close(l.correlation, answers[2], tolerance, group)
+          and close(l.p, answers[3], tolerance, group)
+          and close(l.slope_error, answers[4], tolerance, group)
+          and close(l.intercept_error, answers[5], tolerance, group)
+end line_matches
+
+--  Whether the fit of the three rows `s` holds, whose second column is
+--  zero, fails with `dense.singular`.
+refuses: (item: type is math.floating, s: storage(item)) -> (yes: bool) =
+    yes = true
+    x := dense.rows_over(s.values[0..<6], 3, 2)
+    c := s.coefficients[0..<2]
+    e := s.errors[0..<2]
+    w := s.work[0..<5]
+    _ = statistics.linear_regression(x, s.response[0..<3], true, c, e, w) else begin
+        return
+    end
+    yes = false
+end refuses
+
+--  The edges, at one width: the first check that failed, from 1, or 0.
+edges: (item: type is math.floating, s: storage(item)) -> (failed: u8) =
+    failed = 0
+    zero := item(0)
+    one := item(1)
+    --  A zero column: R has an exact zero on its diagonal.
+    for i in usize(0)..<3 do
+        s.values[2 * i] = one
+        s.values[2 * i + 1] = zero
+        s.response[i] = math.from_f64(item: item, x: f64(i))
+    end for
+    if not refuses(s) then
+        failed = 1
+        return
+    end if
+    --  Two rows, two columns: y = 1 + 2x through (1, 3) and (2, 5).
+    s.values[0] = one
+    s.values[1] = one
+    s.values[2] = one
+    s.values[3] = item(2)
+    s.response[0] = item(3)
+    s.response[1] = item(5)
+    square := dense.rows_over(s.values[0..<4], 2, 2)
+    c := s.coefficients[0..<2]
+    e := s.errors[0..<2]
+    w := s.work[0..<4]
+    f := statistics.linear_regression(square, s.response[0..<2], true, c, e, w) else begin
+        failed = 2
+        return
+    end
+    if not (math.abs(s.coefficients[0] - one) <= item(64) * math.epsilon(item: item)
+            and math.abs(s.coefficients[1] - item(2)) <= item(64) * math.epsilon(item: item)
+            and math.is_nan(f.residual_variance) and math.is_nan(s.errors[0])
+            and f.residual_degrees == zero) then
+        failed = 3
+        return
+    end if
+    --  Two pairs: the line through them, p 0, and p 1 when level.
+    s.values[0] = one
+    s.values[1] = item(3)
+    s.response[0] = item(2)
+    s.response[1] = item(6)
+    l := statistics.simple_regression(s.values[0..<2], s.response[0..<2], statistics.two_sided)
+    if not (l.slope == item(2) and l.intercept == zero and l.correlation == one
+            and l.p == zero and l.slope_error == zero and l.intercept_error == zero) then
+        failed = 4
+        return
+    end if
+    s.response[1] = item(2)
+    level := statistics.simple_regression(s.values[0..<2], s.response[0..<2],
+                                          statistics.two_sided)
+    if not (level.slope == zero and level.p == one and math.is_nan(level.correlation)) then
+        failed = 5
+        return
+    end if
+    --  Equal xs: no line.
+    for i in usize(0)..<3 do
+        s.values[i] = item(2)
+        s.response[i] = math.from_f64(item: item, x: f64(i))
+    end for
+    flat := statistics.simple_regression(s.values[0..<3], s.response[0..<3],
+                                         statistics.two_sided)
+    if not (math.is_nan(flat.correlation) and math.is_nan(flat.p)
+            and math.is_nan(flat.slope_error)) then
+        failed = 6
+        return
+    end if
+end edges
+
+--  The one-sided p's of the made set's second coefficient and of its
+--  line's slope: each side's p and the other's sum to 1, and the
+--  smaller is half the two-sided p, within `tolerance` relative.
+sides: (item: type is math.floating, s: storage(item), tolerance: f64) -> (yes: bool) =
+    estimate := s.coefficients[1]
+    error := s.errors[1]
+    degrees := item(17)
+    both := statistics.coefficient_test(estimate, error, degrees, statistics.two_sided)
+    up := statistics.coefficient_test(estimate, error, degrees, statistics.greater)
+    down := statistics.coefficient_test(estimate, error, degrees, statistics.less)
+    half := both.p / item(2)
+    smaller := math.min(up.p, down.p)
+    yes = math.abs(math.to_f64(smaller) - math.to_f64(half)) <= tolerance * math.to_f64(half)
+          and math.abs(math.to_f64(up.p + down.p) - 1.0) <= tolerance
+end sides
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    wide: storage(f64) = (values: values_wide[0..<112], response: response_wide[0..<36],
+                          coefficients: coefficients_wide[0..<7], errors: errors_wide[0..<7],
+                          work: work_wide[0..<1024])
+    narrow: storage(f32) = (values: values_narrow[0..<60], response: response_narrow[0..<36],
+                            coefficients: coefficients_narrow[0..<7], errors: errors_narrow[0..<7],
+                            work: work_narrow[0..<1024])
+    longley: f64 = 0x1.0p-36
+    f64_close: f64 = 0x1.0p-40
+    norris: f64 = 0x1.0p-27
+    f32_close: f64 = 0x1.0p-13
+    failed = 0
+    if not fit_matches(wide, longley_design, longley_response, 16, 7, true, longley_answers,
+                       longley, 0) then
+        failed = 1
+        return
+    end if
+    for i in usize(0)..<14 do
+        if not close(if i < 7 then coefficients_wide[i] else errors_wide[i - 7] end if,
+                     longley_certified[i], longley, 1) then
+            failed = 2
+            return
+        end if
+    end for
+    if not fit_matches(wide, made_design, made_response, 20, 3, true, made_answers_wide,
+                       f64_close, 2) then
+        failed = 3
+        return
+    end if
+    if not sides(wide, f64_close) then
+        failed = 4
+        return
+    end if
+    mut through_zero: [40]f64 = zeroed
+    for i in usize(0)..<60 do
+        if i % 3 <> 0 then
+            through_zero[(i / 3) * 2 + i % 3 - 1] = made_design[i]
+        end if
+    end for
+    if not fit_matches(wide, through_zero, made_response, 20, 2, false,
+                       made_through_zero_wide, f64_close, 3) then
+        failed = 5
+        return
+    end if
+    if not fit_matches(narrow, made_design, made_response, 20, 3, true, made_answers_narrow,
+                       f32_close, 4) then
+        failed = 6
+        return
+    end if
+    if not sides(narrow, f32_close) then
+        failed = 7
+        return
+    end if
+    if not fit_matches(narrow, through_zero, made_response, 20, 2, false,
+                       made_through_zero_narrow, f32_close, 5) then
+        failed = 8
+        return
+    end if
+    if not line_matches(wide, norris_x, norris_y, norris_answers, norris, 6) then
+        failed = 9
+        return
+    end if
+    mut line_x: [20]f64 = zeroed
+    for i in usize(0)..<20 do
+        line_x[i] = made_design[3 * i + 1]
+    end for
+    if not line_matches(wide, line_x, made_response, made_line_wide, f64_close, 7) then
+        failed = 10
+        return
+    end if
+    if not line_matches(narrow, line_x, made_response, made_line_narrow, f32_close, 8) then
+        failed = 11
+        return
+    end if
+    edge := edges(wide)
+    if edge <> 0 then
+        failed = 20 + edge
+        return
+    end if
+    edge_narrow := edges(narrow)
+    if edge_narrow <> 0 then
+        failed = 30 + edge_narrow
+        return
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

@@ -1,0 +1,333 @@
+--  core/statistics's ranks and rank tests at f64 and f32, against the
+--  values SciPy 1.17.1 defines: `ranks` as rankdata's average ranks with
+--  the tie sum, on data with ties; Mann and Whitney's U test as
+--  mannwhitneyu with method='asymptotic' and, without ties and with one,
+--  'exact'; Wilcoxon's signed-rank test as wilcoxon with
+--  zero_method='wilcox' and method='asymptotic', on differences with
+--  zeros and tied magnitudes; Kruskal and Wallis's H test as kruskal; and
+--  Spearman's correlation as spearmanr, with ties and a perfect monotone
+--  pair; each for the three alternatives where the test has them.  Every
+--  datum is a short binary fraction, the same at both widths.  Ranks and
+--  tie sums are exact, the statistic is within `statistic_ulps` and the
+--  p-value within `p_ulps`, relative, in units of the width's ε, and the
+--  degrees of freedom are exact, or NaN for the tests without them.  The
+--  values below are the ones compiler/tests/statistics/answers_tests.py
+--  prints.  The program exits 42 when every check holds and otherwise
+--  with the number of the first that did not, from 1.
+import core/math
+import core/statistics
+
+--  answers_tests.py: rank
+rank_pool: [38]f64 = [3.0, 1.0, 4.0,
+                      1.0, 5.0, 9.0,
+                      2.0, 6.0, 5.0,
+                      3.0, 5.0, 4.5,
+                      1.5, 6.0, 1.5,
+                      8.0, 11.0, 3.0,
+                      10.0, 8.0, 4.5,
+                      8.0, 2.5, 2.5,
+                      2.5, 2.5, 2.5,
+                      2.5, 2.5, 2.5,
+                      7.0, -1.0, 0.0,
+                      0.5, 4.0, 1.0,
+                      2.0, 3.0]
+rank_first: [3]usize = [0, 22, 30]
+rank_count: [3]usize = [11, 4, 4]
+rank_answer: [3]usize = [11, 26, 34]
+rank_ties: [3]f64 = [36.0, 60.0, 0.0]
+
+--  answers_tests.py: case
+case_pool: [188]f64 = [1.5, 2.25, 3.0,
+                       4.75, 7.0, 8.5,
+                       3.0, 5.5, 6.25,
+                       9.0, 9.75, 10.5,
+                       11.0, 1.0, 2.0,
+                       2.0, 3.0, 3.0,
+                       3.0, 2.0, 3.0,
+                       4.0, 4.0, 5.0,
+                       0.5, 1.5, 2.5,
+                       3.5, 1.0, 2.0,
+                       3.0, 4.0, 5.0,
+                       6.0, 7.0, 8.0,
+                       9.0, 10.0, 4.0,
+                       7.0, 1.0, 9.0,
+                       12.0, 2.0, 3.0,
+                       5.0, 6.0, 8.0,
+                       10.0, 11.0, 13.0,
+                       1.0, 4.0, 2.0,
+                       3.0, 1.5, -2.0,
+                       0.0, 3.0, 3.0,
+                       -1.0, 4.0, 0.0,
+                       2.5, 0.25, -0.5,
+                       0.75, 1.25, -1.5,
+                       2.0, 2.25, -0.25,
+                       3.0, 1.0, -3.0,
+                       -2.0, -1.0, -4.0,
+                       0.5, -5.0, -6.0,
+                       0.125, -0.125, 0.375,
+                       0.5, -0.5, 0.5,
+                       0.875, 1.0, -1.25,
+                       1.5, 1.75, 2.0,
+                       2.5, 3.0, 4.5,
+                       5.0, 6.25, 7.0,
+                       3.0, 8.0, 9.5,
+                       6.25, 10.0, 11.0,
+                       1.0, 1.0, 2.0,
+                       2.0, 2.0, 3.0,
+                       3.0, 1.0, 3.0,
+                       4.0, 4.0, 4.0,
+                       10.0, 12.0, 9.5,
+                       14.0, 11.0, 15.0,
+                       16.5, 13.0, 18.0,
+                       1.0, 5.0, 2.0,
+                       6.0, 7.0, 3.0,
+                       4.0, 8.0, 9.0,
+                       0.5, 1.0, 2.0,
+                       3.0, 4.0, 5.0,
+                       6.0, 2.0, 1.0,
+                       4.0, 3.0, 6.0,
+                       6.0, 10.0, 20.0,
+                       30.0, 40.0, 50.0,
+                       60.0, 70.0, 80.0,
+                       8.0, 6.0, 7.0,
+                       5.0, 3.0, 4.0,
+                       1.0, 2.0, 1.0,
+                       1.0, 2.0, 3.0,
+                       3.0, 4.0, 5.0,
+                       2.5, 1.0, 2.5,
+                       4.0, 3.0, 3.0,
+                       7.0, 0.5, 1.5,
+                       2.5, 3.5, 4.5,
+                       1.0, 4.0, 9.0,
+                       16.0, 25.0]
+case_kind: [53]u8 = [0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0,
+                     1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0,
+                     1, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                     2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4,
+                     4, 4, 4, 4, 4]
+case_first: [53]usize = [0, 0, 0, 0, 0, 0, 13, 13, 13, 24, 24, 24,
+                         24, 24, 24, 38, 38, 38, 38, 38, 38, 51, 51, 51,
+                         51, 51, 51, 55, 55, 55, 64, 64, 64, 74, 74, 74,
+                         81, 81, 81, 93, 105, 117, 126, 136, 136, 136, 148, 148,
+                         148, 164, 164, 164, 178]
+case_count: [53]usize = [6, 6, 6, 6, 6, 6, 6, 6, 6, 4, 4, 4,
+                         4, 4, 4, 5, 5, 5, 5, 5, 5, 2, 2, 2,
+                         2, 2, 2, 9, 9, 9, 10, 10, 10, 7, 7, 7,
+                         12, 12, 12, 12, 12, 9, 10, 6, 6, 6, 8, 8,
+                         8, 7, 7, 7, 5]
+case_second: [53]usize = [6, 6, 6, 6, 6, 6, 19, 19, 19, 28, 28, 28,
+                          28, 28, 28, 43, 43, 43, 43, 43, 43, 53, 53, 53,
+                          53, 53, 53, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 3, 6, 8, 142, 142, 142, 156, 156,
+                          156, 171, 171, 171, 183]
+case_other: [53]usize = [7, 7, 7, 7, 7, 7, 5, 5, 5, 10, 10, 10,
+                         10, 10, 10, 8, 8, 8, 8, 8, 8, 2, 2, 2,
+                         2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                         0, 0, 0, 3, 3, 2, 4, 6, 6, 6, 8, 8,
+                         8, 7, 7, 7, 5]
+case_side: [53]u8 = [0, 0, 1, 1, 2, 2, 0, 1, 2, 0, 0, 1,
+                     1, 2, 2, 0, 0, 1, 1, 2, 2, 0, 0, 1,
+                     1, 2, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2,
+                     0, 1, 2, 0, 0, 0, 0, 0, 1, 2, 0, 1,
+                     2, 0, 1, 2, 0]
+case_statistic: [53]f64 = [7.5, 7.5, 7.5,
+                           7.5, 7.5, 7.5,
+                           5.5, 5.5, 5.5,
+                           6.0, 6.0, 6.0,
+                           6.0, 6.0, 6.0,
+                           18.0, 18.0, 18.0,
+                           18.0, 18.0, 18.0,
+                           2.0, 2.0, 2.0,
+                           2.0, 2.0, 2.0,
+                           4.0, 24.0, 24.0,
+                           11.5, 43.5, 43.5,
+                           1.0, 1.0, 1.0,
+                           15.5, 62.5, 62.5,
+                           0x1.ffa3b21e498e1p+2, 0x1.32a1907f6e5d5p+2, 0x1.7851eb851eb85p+1,
+                           0x1.3c8253c8253c8p+0, 0x1.bd439fafe2cd8p-1, 0x1.bd439fafe2cd8p-1,
+                           0x1.bd439fafe2cd8p-1, -0x1.db6db6db6db6ep-1, -0x1.db6db6db6db6ep-1,
+                           -0x1.db6db6db6db6ep-1, 0x1.c71c71c71c71cp-1, 0x1.c71c71c71c71cp-1,
+                           0x1.c71c71c71c71cp-1, 1.0]
+case_p: [53]f64 = [0x1.01c0e603256f2p-4, 0x1.2cc157b864407p-4, 0x1.01c0e603256f2p-5,
+                   0x1.2cc157b864407p-5, 0x1.f46d85d5b0a8cp-1, 0x1.f70c880e52598p-1,
+                   0x1.6b5f0c5d564e4p-4, 0x1.6b5f0c5d564e4p-5, 0x1.f101209ee9650p-1,
+                   0x1.ccb3390e74d5fp-5, 0x1.b9ed132e4a2a7p-5, 0x1.ccb3390e74d5fp-6,
+                   0x1.b9ed132e4a2a7p-6, 0x1.f5ae92bd3f2c4p-1, 0x1.f6cb0f99b3c9dp-1,
+                   0x1.a703b68aebca9p-1, 0x1.aa77bec1bd903p-1, 0x1.a703b68aebca9p-2,
+                   0x1.aa77bec1bd903p-2, 0x1.491d89b2ded73p-1, 0x1.469d2400cbafap-1,
+                   1.0, 1.0, 0x1.4d2cc968fcce0p-1,
+                   0x1.5555555555555p-1, 0x1.4d2cc968fcce0p-1, 0x1.5555555555555p-1,
+                   0x1.723e951e008d2p-4, 0x1.e8dc16ae1ff73p-1, 0x1.723e951e008d2p-5,
+                   0x1.a4a279d5aab4ap-4, 0x1.e5b5d862a554bp-1, 0x1.a4a279d5aab4ap-5,
+                   0x1.ca9e2f04432fcp-6, 0x1.ca9e2f04432fcp-7, 0x1.f8d58743eef34p-1,
+                   0x1.092d2390e3534p-4, 0x1.ef6d2dc6f1cadp-1, 0x1.092d2390e3534p-5,
+                   0x1.2cee0f8b1800cp-6, 0x1.753c62c31a717p-4, 0x1.61f0388253aeep-4,
+                   0x1.7d1473dfdbb44p-1, 0x1.8f6418245d004p-6, 0x1.f9c26f9f6e8c0p-1,
+                   0x1.8f6418245d004p-7, 0x1.c471a0fbfe7a1p-11, 0x1.c471a0fbfe7a1p-12,
+                   0x1.ffc771cbe0803p-1, 0x1.e77ff10bebdc8p-8, 0x1.fe18800ef4142p-1,
+                   0x1.e77ff10bebdc8p-9, 0.0]
+case_degrees: [53]f64 = [0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         0.0, 0.0, 0.0,
+                         2.0, 2.0, 1.0,
+                         3.0, 4.0, 4.0,
+                         4.0, 6.0, 6.0,
+                         6.0, 5.0, 5.0,
+                         5.0, 3.0]
+
+case_sizes: [12]usize = [3, 4, 5, 4, 3, 5, 4, 5, 2, 3, 2, 3]
+
+--  The bounds, in units of the width's ε, relative to the reference.
+statistic_ulps: f64 = 4.0
+p_ulps: f64 = 32.0
+
+mut wide_x: [16]f64 = zeroed
+mut wide_y: [16]f64 = zeroed
+mut wide_ranks: [32]f64 = zeroed
+mut narrow_x: [16]f32 = zeroed
+mut narrow_y: [16]f32 = zeroed
+mut narrow_ranks: [32]f32 = zeroed
+mut order: [32]usize = zeroed
+mut counts: [32]f64 = zeroed
+
+--  The alternative a case's code names: 0, 1 and 2 for two-sided, less
+--  and greater.
+side_of: (code: u8) -> (side: statistics.alternative) =
+    side = statistics.two_sided
+    if code == 1 then
+        side = statistics.less
+    elsif code == 2 then
+        side = statistics.greater
+    end if
+end side_of
+
+--  How far `found` is from `want`, in units of the width's ε relative
+--  to `want`; 0 where both are zero.
+error_of: (item: type is math.floating, found: item, want: f64) -> (ulps: f64) =
+    d := math.abs(item.to_f64(found) - want)
+    ulps = if d == 0.0 then 0.0
+           else d / (math.abs(want) * item.to_f64(math.epsilon(item: item))) end if
+end error_of
+
+--  `count` values of `pool` from `first`, written to `into` at its width.
+load: (item: type is math.floating, pool: []f64, first: usize, count: usize, into: []mut item)
+      -> (view: []mut item from into) =
+    for i in usize(0)..<count do
+        into[i] = math.from_f64(item: item, x: pool[first + i])
+    end for
+    view = into[0..<count]
+end load
+
+--  The edge values the doc comments state, each NaN: a NaN among the
+--  ranked values, every difference zero, an empty sample, every value
+--  equal and a constant sample's correlation.  Returns the first check
+--  that failed, from 1, or 0.
+edges: (item: type is math.floating, ranks: []mut item) -> (failed: u8) =
+    failed = 0
+    nan := math.nan(item: item)
+    with_nan: [3]item = [item(1), nan, item(2)]
+    zeros: [3]item = [item(0), item(0), item(0)]
+    same: [4]item = [item(5), item(5), item(5), item(5)]
+    some: [4]item = [item(1), item(2), item(3), item(4)]
+    ties := statistics.ranks(with_nan, ranks[0..<3], order)
+    if not (math.is_nan(ties) and math.is_nan(ranks[0]) and math.is_nan(ranks[2])) then
+        failed = 6
+        return
+    end if
+    w := statistics.wilcoxon(zeros, statistics.two_sided, order, ranks)
+    if not math.is_nan(w.p) then
+        failed = 7
+        return
+    end if
+    empty: []item = []
+    m := statistics.mann_whitney(some, empty, statistics.less, order, ranks)
+    n := statistics.mann_whitney(with_nan, some, statistics.two_sided, order, ranks)
+    if not (math.is_nan(m.p) and math.is_nan(n.p)) then
+        failed = 8
+        return
+    end if
+    sizes: [2]usize = [2, 2]
+    k := statistics.kruskal_wallis(same, sizes, order, ranks)
+    if not math.is_nan(k.statistic) then
+        failed = 9
+        return
+    end if
+    r := statistics.spearman(same, some, statistics.two_sided, order, ranks)
+    if not (math.is_nan(r.statistic) and math.is_nan(r.p)) then
+        failed = 10
+    end if
+end edges
+
+--  Run every case, returning the first check that failed, from 1, or 0.
+exercise: (item: type is math.floating, xs_store: []mut item, ys_store: []mut item,
+           ranks: []mut item) -> (failed: u8) =
+    failed = 0
+    for count, c in rank_count do
+        values := load(item: item, pool: rank_pool, first: rank_first[c], count: count,
+                       into: xs_store)
+        ties := statistics.ranks(values, ranks[0..<count], order)
+        if item.to_f64(ties) <> rank_ties[c] then
+            failed = 1
+            return
+        end if
+        for i in usize(0)..<count do
+            if item.to_f64(ranks[i]) <> rank_pool[rank_answer[c] + i] then
+                failed = 2
+                return
+            end if
+        end for
+    end for
+    for kind, c in case_kind do
+        xs := load(item: item, pool: case_pool, first: case_first[c], count: case_count[c],
+                   into: xs_store)
+        ys := load(item: item, pool: case_pool, first: case_second[c], count: case_other[c],
+                   into: ys_store)
+        side := side_of(case_side[c])
+        groups: usize = if kind == 3 then case_other[c] else 0 end if
+        group_start: usize = if kind == 3 then case_second[c] else 0 end if
+        sizes := case_sizes[group_start..<group_start + groups]
+        r := if kind == 0 then statistics.mann_whitney(xs, ys, side, order, ranks)
+             elsif kind == 1 then statistics.mann_whitney_exact(xs, ys, side, order, ranks,
+                                                                counts)
+             elsif kind == 2 then statistics.wilcoxon(xs, side, order, ranks)
+             elsif kind == 3 then statistics.kruskal_wallis(xs, sizes, order, ranks)
+             else statistics.spearman(xs, ys, side, order, ranks) end if
+        if error_of(r.statistic, case_statistic[c]) > statistic_ulps then
+            failed = 3
+            return
+        end if
+        if error_of(r.p, case_p[c]) > p_ulps then
+            failed = 4
+            return
+        end if
+        if (if kind <= 2 then not math.is_nan(r.degrees)
+            else item.to_f64(r.degrees) <> case_degrees[c] end if) then
+            failed = 5
+            return
+        end if
+    end for
+    failed = edges(item: item, ranks: ranks)
+end exercise
+
+public main: () -> (code: i32) =
+    code = 42
+    wide := exercise(item: f64, xs_store: wide_x, ys_store: wide_y, ranks: wide_ranks)
+    if wide <> 0 then
+        code = i32(wide)
+        return
+    end if
+    narrow := exercise(item: f32, xs_store: narrow_x, ys_store: narrow_y, ranks: narrow_ranks)
+    if narrow <> 0 then
+        code = 20 + i32(narrow)
+    end if
+end main

@@ -34414,6 +34414,32 @@ fewer requests, a choice about the corpus rather than the gate.
 the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
 that the shards together are every request once.
 
+### D3876 — A slow build-modes shard is a slow runner, and it says so
+
+**The discrepancy:** batch 9's gate 46412540247 ran the six shards'
+comparisons in 20.5, 21.7, 38.5, 25.6, 21.3 and 26.1 minutes. That
+looked like requests piling into one shard. But the shards held 5,548
+to 5,661 of the 33,676 requests each. In the six gates since D3635,
+shard 3 took between 16 and 39 minutes over the same requests, and
+every shard was both fast and slow. Shard 3 also ran about 1.9 times
+slower than the fast shards from its first minute. The work was
+balanced and the runner was slow, but nothing in the job's log could
+show which runner a shard had landed on.
+
+**Chosen:** D1374's dealing by digest stays. Before it starts,
+`emit_manifest.py modes` prints how many requests it has, how many
+workers it uses and the host processor's model name. Whether more
+shards or a longer limit should absorb a slow runner was the
+maintainer's question, answered with a seventh shard.
+
+**The alternatives:** dealing by measured cost, which balances work
+that is already balanced and cannot know which runner a shard will
+get; and printing the processor from the workflow, which the
+comparison's own log line does without a change to the gate.
+
+**Pinned by** `scripts/tests/test_host_determinism.py`'s `BuildModes`,
+that a run names its requests, workers and processor.
+
 ### D3896 — The build-mode comparison runs in seven shards
 
 **The discrepancy:** batch 9's gate 46412540247 ran D3635's six
@@ -49360,6 +49386,315 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** the fixtures' rows of `compiler/tests/cortex-m/corpus.json`.
 
+### D3816 — `core/complex`'s `tanh` and `tan` take both parts from one `expm1`, and `core/math` gives its reduced argument
+
+**The tour said** nothing; D2636 stated `tanh` and `tan` within about 6 units in a part, `sinh`'s error counted twice in Kahan's form, where the other functions are within 3.6.
+
+**Chosen:** with E = e^(2|x|) - 1 from one `expm1`, `tanh(x + iy)` is `(E(E + 2) + i·2(1 + E)·sin 2y) / (E^2 + 4(1 + E)·cos^2 y)`, so that E's error cancels between numerator and denominator, the denominator adds two terms that are never negative, and the sums and quotients are taken to twice the precision with exact sums and fused multiply-adds. `cos^2 y` comes from y's remainder r after the nearest multiple of pi/2, as `sin^2 r = r^2·(sin r / r)^2` in an odd quadrant and one less that in an even one, where it is at most a half; the remainder is to twice f64's precision from `core/math`'s own reduction, which `math.reduce_half_pi(x: f64)` now makes public as the quadrant and a pair `high + low`. At f32 the parts are rounded once from f64's. `tanh` is within 2.28 units in each part at f64, `tan` within 2.32, and a million random f32 inputs were all correctly rounded.
+
+**The alternatives:** Kahan's form with `t = tan y`, whose `1 + t^2` doubles the tangent's error and was measured at 5.6 units even with E in place of `sinh`; `cos^2 y` as `(1 + cos 2y)/2`, whose cancellation near the poles left 4.5; and a reduction of core/complex's own, which would copy core/math's Payne-Hanek tables.
+
+**Pinned by** `runtime/complex-tanh` and `runtime/complex-tangent`, whose bounds are 3 units at f64 and 1 at f32, and compiler/tests/math/README.md's measurements.
+
+### D3817 — `core/complex`'s `pow` takes `log z` to twice the precision, so its error does not grow with |w·log z|
+
+**The tour said** nothing; D2636 stated `pow`'s error as growing with |w·log z|, 19 units of the larger part for parts of `z` up to 4 and of `w` up to 2, since `w·log z` was rounded before its exponential.
+
+**Chosen:** for finite `z` and `w`, `z` nonzero, `ln |z|` and `arg z` are formed as pairs to about twice the precision: |z|^2 summed exactly and scaled to [1/sqrt 2, sqrt 2), its logarithm from the series of `atanh((m - 1)/(m + 1))`, and the argument from the series of `atan` after two halvings of the angle, each series summed in pairs. The exponent's parts `a·L - b·theta` and `a·theta + b·L` are pairs too, and the result is `e^re·(cos im + i·sin im)`, each high part's function taken once and its low part added to first order. A zero, infinite or NaN part keeps `exp(w·log z)`, and at f32 the parts are rounded once from f64's. The error is 3.44 units of the larger part at f64, for parts of `z` up to 100 and of `w` up to 1000 as for the small ones.
+
+**The alternatives:** `core/math`'s own `pow` on |z|^a with a correction, which still needs the argument to twice the precision; and tables of constants for the logarithm and the arctangent, which would need generating and checking for little speed in a routine that is not a kernel.
+
+**Pinned by** `runtime/complex-pow`, whose bound is 4 units of the larger part at f64 and 1 at f32.
+
+### D3818 — `core/fourier` makes a plan once in the caller's storage and transforms in place with the caller's work space
+
+**The tour said** nothing; the library's linear algebra takes its scratch from the caller and states how much a call needs (D2700).
+
+**Chosen:** one module, `core/fourier`. `fourier.prepare(item, length, storage, work)` makes a `fourier.plan(item)` whose tables are slices of `storage`, so a plan lives no longer than its storage and is only read once made; `fourier.forward` and `fourier.inverse` transform in place with `work`; `storage_length` and `work_length` say how much of each a length needs, and the real, cosine and fixed-point plans have their own. The forward transform is `X[k] = sum of x[j]·e^(-2 pi i jk/n)` and the inverse divides by n, so one undoes the other. A plan of another length, or storage or work too short, stops the program at the caller's call, as `core/dense`'s mistakes do. Every routine is generic over `math.floating` and computes at the data's own width.
+
+**The alternatives:** an allocator passed to `prepare`, which a firmware program without a heap could not use; tables recomputed by every call, which costs a sine and a cosine per point; and an unscaled inverse, FFTW's, whose user must divide by n.
+
+**Pinned by** `runtime/fourier-complex-f64` and `-f32`, and `runtime/library-shared-fourier`.
+
+### D3819 — Lengths of small prime factors take Stockham's passes and others Bluestein's method, from tables whose angles are reduced exactly
+
+**The tour said** nothing; the roadmap asks for the transform of any length with an error growing with log n.
+
+**Chosen:** a length whose prime factors are all at most 31 is transformed by Stockham's self-sorting passes between the data and the work space, radix 4, then 2, 3 and each odd prime, the odd primes summed directly; any other length by Bluestein's method, as a circular convolution with the chirp `e^(-pi i k^2/n)` over the next power of two at least 2n - 1, the chirp's transform kept in the plan and divided there by its length. Each table entry `e^(-2 pi i·a/b)` is folded into the first octant in whole numbers, `k^2` reduced modulo 2n for the chirp, and its cosine and sine summed from their Taylor series in f64, then rounded once to the format; `core/math`'s sine, with its Payne-Hanek reduction, is not linked. The relative error of every transform the fixtures try is within 0.77 units of the last place times log2 n at either width.
+
+**The alternatives:** radix 2 alone with Bluestein for every other length, which costs a factor of six or more for lengths such as 360 or 1000; a recursive decimation, which needs a bit-reversal or a second buffer anyway; Rader's algorithm for prime lengths, which still needs an arbitrary-length convolution; and tables from `math.cos` and `math.sin` of a rounded angle, whose image does not fit firmware.
+
+**Pinned by** `runtime/fourier-complex-f64` and `-f32`, which try every length from 1 to 36 and others to 128, four of them Bluestein's, and `runtime/fourier-real-f64` and `-f32`, to 256, against a direct transform summed to twice f64's precision, within 1.5 units times log2 n.
+
+### D3820 — Real data take half their spectrum, and two dimensions are rows and then columns
+
+**The tour said** nothing.
+
+**Chosen:** `fourier.forward_real` gives the first n/2 + 1 values of a real sequence's transform, from a complex transform of half the length of its even and odd samples for an even n, and of the whole length for an odd one; `fourier.inverse_real` takes them back, the imaginary parts of the first value, and of the middle one for an even n, taken as zero. `fourier.forward_plane` and `inverse_plane` transform data held row by row through a plan for the rows' length and one for the columns', each column gathered into the work space; `forward_real_plane` and `inverse_real_plane` transform the rows as real data into rows of `columns/2 + 1` values, the inverse overwriting its input.
+
+**The alternatives:** a real transform into n values, half of them conjugates; and planes laid out column by column, which no other library module uses.
+
+**Pinned by** `runtime/fourier-real-f64` and `-f32`.
+
+### D3821 — The cosine transforms of types II and III are FFTW's REDFT10 and REDFT01, by Makhoul's reordering
+
+**The tour said** nothing.
+
+**Chosen:** `fourier.cosine_ii` gives `2·sum of x[j]·cos(pi(2j + 1)k/(2n))` and `fourier.cosine_iii` gives `x[0] + 2·sum over j from 1 of x[j]·cos(pi·j(2k + 1)/(2n))`, so that type III of type II is 2n times the data, each through one complex transform of the same length by Makhoul's reordering and a table of `e^(-pi i k/(2n))` in a `fourier.cosine_plan`.
+
+**The alternatives:** the orthonormal scaling, which is its own inverse but matches neither FFTW nor most texts' unnormalized sums; and a real transform of length 4n, which costs four times as much.
+
+**Pinned by** `runtime/fourier-cosine-f64` and `-f32`, against the direct sums to twice f64's precision, within 2 units times log2 n.
+
+### D3822 — Convolution and correlation are of real sequences, every overlap, directly or by transform
+
+**The tour said** nothing.
+
+**Chosen:** `fourier.convolve_direct` and `fourier.correlate_direct` give all n + m - 1 values, `sum of x[j]·y[k - j]` and `sum of x[j + k - (m - 1)]·y[j]`, NumPy's `convolve` and `correlate(x, y, "full")` for real data; `fourier.convolve` and `fourier.correlate` give the same by transform through a real plan at least n + m - 1 long, with a real scratch of that length and a complex one `convolve_work_length` says. Each value by transform is within a few units times log2 of the plan's length of the product of the sequences' norms.
+
+**The alternatives:** complex sequences, which double every buffer for the common case of real signals and which the complex transform already serves; and the valid or same-length windows, which the caller cuts from the full result.
+
+**Pinned by** `runtime/fourier-convolution`, exact on sequences of whole numbers and within 2 units times log2 n by transform at both widths.
+
+### D3823 — The fixed-point transform halves each pass, through a concept `core/fourier` declares for Q15 and Q31
+
+**The tour said** nothing; D3375 made `core/fractional`'s routines generic over `fractional.format`, and the roadmap asks for the transform in Q15 and Q31 through it.
+
+**Chosen:** `fourier.fraction_plan` holds a power-of-two length up to 65536 and its twiddles, `fractional.cos` and `fractional.sin` of `-2k/n` half-turns, which either format holds exactly; `fourier.forward_fraction` transforms `fourier.fraction_number`s in place by radix-2 passes after the bit-reversed permutation, each butterfly summed exactly and its halves rounded once to nearest, a tie upward, and saturated, so the forward transform is divided by n and nothing overflows while the inputs' magnitudes stay below 1; `inverse_fraction` does the same with the conjugate twiddles. The twiddle of index 0, which neither format holds, is never multiplied by. The passes are each width's own integer routine, entries of `fourier.fraction_format`, a concept `core/fourier` declares and conforms `fractional.q15` and `fractional.q31` to, as [1280] allows any module to; Q15's products are 32-bit and its sums 64, Q31's products and sums 64-bit, a product halved before its sum.
+
+**The alternatives:** the butterflies through `fractional.multiply` and `fractional.add`, which round three times where one suffices; scaling only where a pass would overflow, which makes the result's scale depend on the data; and entries added to `fractional.format`, which would put the transform in the module of the arithmetic.
+
+**Pinned by** `runtime/fourier-fraction-q15` and `-q31`, within 0.5·log2 n + 1 units of a direct transform divided by n for every power of two to 256.
+
+### D3824 — The transforms' evidence is a direct transform in twice f64's precision inside each fixture, and the fixed-point one's cost is two timed workloads
+
+**The tour said** nothing; the roadmap asks for transforms against a direct transform in higher precision, error growing with log n, on every target, and the Q15 transform's cycles on Cortex-M0 on the rig; D3381 timed `core/fractional` by firmware workloads.
+
+**Chosen:** each `fourier-*` fixture computes its reference in the program, with exact sums and fused multiply-adds of its own and each `e^(-2 pi i·jk/n)` folded in whole numbers and summed from its Taylor series, so the check leans on nothing it checks and needs no tables carried in; it bounds the relative error by a few units times log2 n. The fixtures hold one width each where they are large and are image limits on Cortex-M0, executing on the Cortex-M7 and Xtensa lanes; the fixed-point ones and `library-shared-fourier` execute on Cortex-M0. `runtime/firmware-fourier-q15` and `-q31` prepare a 256-point plan and take the forward and inverse transforms, leaving a checksum, and join docs/measurement.md's firmware set, so the gate's board steps time them on every board, the RP2040's Cortex-M0+ among them. There is no f32 workload: a plan's f64 tables and the soft float take it past RV32's 32 KiB at `none`, 51,628 bytes, and a workload of the set is built at every level of every firmware target, as D3381 found for soft-float sine.
+
+**The alternatives:** reference tables from mpmath carried in the fixtures, too large for firmware at the lengths that show the growth; and one measurement on the rig, which no later change would be held to.
+
+**Pinned by** the `fourier-*` fixtures and the two workloads in `compiler/tests/measure/workloads.json`.
+
+### D3825 — Filters are `core/filter`, beside `core/fourier`
+
+**The tour said** nothing; the roadmap asks for window functions, FIR filters, IIR filters as biquad sections and their design.
+
+**Chosen:** one module, `core/filter`: windows, running FIR filters and cascades of second-order sections, their frequency responses, the windowed-sinc and Butterworth designs, and the Q15 and Q31 sections, in `filter.ldn`, `design.ldn` and `fractions.ldn`. Windows live here, as what tapers a filter's taps; a spectrum that wants one imports `core/filter`.
+
+**The alternatives:** `core/signal`, which binds `signal` as `core/io/signal` does, so a program importing both would be refused L0200 unless it renamed one; `core/dsp`, an abbreviation; and the filters inside `core/fourier`, which a firmware filter would then import with the transforms.
+
+**Pinned by** every `filter-*` fixture's `import core/filter`.
+
+### D3826 — A frequency is a fraction of the Nyquist frequency
+
+**The tour said** nothing.
+
+**Chosen:** every frequency a design or a response takes runs from 0, a constant, to 1, the Nyquist frequency, as SciPy's designs count it by default and as `core/fractional` counts an angle in half-turns.
+
+**The alternatives:** cycles per sample, 0 to 0.5; radians per sample, 0 to pi; and a sample rate argument, SciPy's `fs`, a parameter on every call for a division the caller can do.
+
+**Pinned by** `runtime/filter-fir-design` and `runtime/filter-butterworth`, whose tables are SciPy's at those frequencies.
+
+### D3827 — A window is one of ten shapes with one parameter, and a design takes the shape rather than a filled slice
+
+**The tour said** nothing.
+
+**Chosen:** `filter.shape` is `rectangular`, `bartlett`, `hann`, `hamming`, `blackman`, `blackman_harris`, `flat_top`, `tukey`, `gaussian` or `kaiser`, and `filter.window(values, kind, parameter, periodic)` writes one, the parameter being Tukey's tapered fraction, the Gaussian's deviation in samples or Kaiser's beta, as SciPy's are, and ignored by the others. A symmetric window is computed for its first half and mirrored, so its halves are the same bits; a periodic one is the first N of the symmetric N + 1, SciPy's `fftbins`; a window of one point is 1. Bartlett's is SciPy's `bartlett`, zero at its ends, and the flat top SciPy's five terms. The cosine sums reduce each angle exactly as a whole multiple of pi/(N - 1). The windowed designs take the shape and its parameter and weight each tap as they go.
+
+**The alternatives:** a routine per shape, ten names, after which the designs would need a window as a function value or a filled slice; and a filled slice passed to the design, a second slice of the taps' length on firmware.
+
+**Pinned by** `runtime/filter-windows`, every shape in both forms at both widths with the halves' bits, and `runtime/filter-fir-design`.
+
+### D3828 — Kaiser's I0 is the window's own power series, and his formulas give beta and the length
+
+**The tour said** nothing.
+
+**Chosen:** I0 is the sum of ((x/2)^k/k!)^2, every term positive, summed until a term no longer changes the sum, so a firmware program windowing by Kaiser takes nothing of `core/special`; it overflows only past a beta of about 700 at f64 and 90 at f32, far beyond any filter's. `filter.kaiser_beta` and `filter.kaiser_length` are Kaiser's 1974 formulas, as SciPy's `kaiser_beta` and `kaiserord`, and an attenuation below 8 dB stops the program, as `kaiserord` raises.
+
+**The alternatives:** `core/special`'s Bessel I, accurate to a few units but a thousand lines in the image; and Abramowitz and Stegun's polynomial, accurate to about 10^-7.
+
+**Pinned by** `runtime/filter-windows`: Kaiser's window at beta 14, `kaiser_beta` at four attenuations and `kaiser_length` at four points.
+
+### D3829 — The windowed-sinc designs are SciPy's `firwin`, refusing an even length that must pass Nyquist
+
+**The tour said** nothing.
+
+**Chosen:** `filter.windowed_lowpass`, `windowed_highpass`, `windowed_bandpass` and `windowed_bandstop` take the ideal response's sinc differences over the passband about the middle tap, times the window, scaled to a gain of exactly 1 at 0 for a lowpass and a bandstop, at Nyquist for a highpass and at the passband's centre for a bandpass, as `firwin` with `scale=True` gives. A highpass or bandstop of an even number of taps stops the program, since a symmetric filter of even length is zero at Nyquist, as `firwin` raises.
+
+**The alternatives:** no scaling, `firwin`'s `scale=False`; and least-squares or Parks-McClellan designs, which the item leaves out.
+
+**Pinned by** `runtime/filter-fir-design`, taps within 2^-50 at f64 and 2^-20 at f32 of `firwin`'s relative to the largest, and responses within 2^-48 and 2^-19 of `freqz`.
+
+### D3830 — A section is b0, b1, b2, a1 and a2, run in direct form II transposed as SciPy's `sosfilt`
+
+**The tour said** nothing.
+
+**Chosen:** `filter.section(item)` holds b0, b1, b2, a1 and a2 for the denominator 1 + a1·z^-1 + a2·z^-2, SciPy's and MATLAB's sign, a0 being 1; `filter.cascade` runs the sections in direct form II transposed with two state values each, from `filter.cascade_state`, so a stream continues across blocks. `filter.fir` in floating point keeps `fractional.fir`'s state, the last `lenof taps - 1` inputs, oldest first.
+
+**The alternatives:** direct form I in floating point, four states a section; a0 kept in the struct; and another order of the state.
+
+**Pinned by** `runtime/filter-run`, against `lfilter` and `sosfilt` within 2^-48 at f64 and 2^-19 at f32, blocks of 13, 1 and 26 giving the bits of one block.
+
+### D3831 — Butterworth's designs are the bilinear transform with prewarping, each section of unit gain, ordered by pole radius
+
+**The tour said** nothing.
+
+**Chosen:** the analog prototype's poles are scaled for a lowpass, inverted for a highpass, and split by the band's quadratic for a bandpass or bandstop, the edges prewarped by tan(pi·f/2); each analog quadratic is mapped by the bilinear transform in closed form, its numerator the band's, and its gain set to 1 at 0, Nyquist or the band's centre from the analog section's value there, so no sum cancels near a pole. An odd lowpass or highpass order has one first-order section. Sections are sorted by their largest pole's radius, ascending, as SciPy's `zpk2sos` orders them, and an order counts as SciPy's `butter` counts it, a band design of order N having N sections; `filter.butterworth_sections` gives the count. Unlike SciPy, which puts the whole gain in the first section, every section is normalized, so that each keeps its scale in fixed point; the response is the same.
+
+**The alternatives:** SciPy's gain in the first section, a tiny numerator Q15 cannot hold for a narrow lowpass; poles and zeros as output; and a search for the nearest pairing, which Butterworth's zeros, all at 1, -1 or the band's centre, do not need.
+
+**Pinned by** `runtime/filter-butterworth`: five designs, coefficients within 2^-49 at f64 and 2^-21 at f32 of the design compiler/tests/filter/references.py computes from SciPy's poles with mpmath, and responses within 2^-46 and 2^-19 of `sosfreqz` of SciPy's sections; and `runtime/library-shared-filter`.
+
+### D3832 — A Q15 or Q31 section is direct form I with a shift of its own, its five products summed exactly and rounded once
+
+**The tour said** nothing; D3379 sums `core/fractional`'s FIR filter exactly and rounds once.
+
+**Chosen:** `filter.fractional_section(item)` holds the five coefficients in the format and a `shift`, the coefficients being the float ones over 2^shift; `filter.to_fractional` takes for each section the least shift from 0 that brings every coefficient into [-1, 1), so 2 is held as a half and not saturated, and rounds each by `fractional.from_f64`. `filter.fractional_cascade` runs direct form I, y = 2^shift times the five products' sum, summed exactly, in an i64 at Q15 and split at bit 31 at Q31 as `fractional.fir` sums, then rounded once, a tie upward, and saturated, the saturated y kept as the next state; at Q31 the sum's high part is held to its range before the shift, so five full-scale products at a shift of 30 saturate rather than overflow. A shift past 14 at Q15 or 30 at Q31, or a coefficient that is not finite, stops the program. The dispatch is `filter.fractional_kernel`, a concept refining `fractional.format` that `core/filter` declares and conforms Q15 and Q31 to. A Q15 or Q31 FIR filter is `fractional.fir`.
+
+**The alternatives:** one shift for the whole cascade, CMSIS-DSP's `postShift`, which costs a section needing none its precision; direct form II transposed in fixed point, whose states need more than the format; truncation; and wrapping on overflow.
+
+**Pinned by** `runtime/filter-fractional-q15` and `-q31`, three designs' coefficients and shifts exact and their outputs exact against an integer simulation, a full-scale step saturating, blocks of 11, 1 and 20 the same bits; and `runtime/filter-fractional-quantize`, the Q31 overflow and a power of two's shift.
+
+### D3833 — A response is the complex value at one frequency, its angles reduced exactly
+
+**The tour said** nothing.
+
+**Chosen:** `filter.fir_response(taps, frequency)` is the sum of taps[k]·e^(-i·pi·f·k) and `filter.cascade_response(sections, frequency)` the product of each section's numerator over its denominator at e^(-i·pi·f), as `core/complex` numbers. Each angle f·k is reduced modulo 2 by `math.remainder_nearest` with the product's rounding error added back by `math.fma`, so it is within a float at any length, where its error otherwise grows with k; the windowed designs reduce their angles the same way. A frequency outside 0 to 1 stops the program.
+
+**The alternatives:** a whole grid written into a slice, `freqz`'s `worN`, which a caller gets by a loop; and the magnitude alone.
+
+**Pinned by** `runtime/filter-fir-design` and `runtime/filter-butterworth`.
+
+### D3834 — The filters' evidence is SciPy's values carried in eight fixtures
+
+**The tour said** nothing; the roadmap asks for filters against reference responses on every target.
+
+**Chosen:** compiler/tests/filter/references.py computes the windows, designs, outputs and responses with SciPy, NumPy and mpmath, the versions named in its README, and the eight `filter-*` and `library-shared-filter` fixtures carry them as hexadecimal floats and integers. The floating-point fixtures are past Cortex-M0's 32 KiB and execute on the Cortex-M7 and Xtensa lanes; the Q15, Q31 and quantizing ones and the small consumer execute on Cortex-M0.
+
+**The alternatives:** references computed in the program, which would make the check lean on the arithmetic it checks; and one fixture holding everything, past every firmware lane's image.
+
+**Pinned by** the fixtures' rows of `compiler/tests/cortex-m/corpus.json`.
+
+### D3835 — A filter's mistaken operand stops the program at the call
+
+**The tour said** nothing; the library's other numerical modules stop a program at the caller's call on operands that are a mistake.
+
+**Chosen:** a window parameter that is NaN, a Gaussian deviation that is not positive and finite, a Kaiser beta that is negative or not finite, a windowed design whose taps have no gain to scale, a Kaiser length past 2^31, a Butterworth edge whose prewarped square is not a normal float or band edges that do not increase each stop the program at the call; the I0 series ends on NaN or an infinity rather than looping, and the section count is checked without `order + 1` overflowing.
+
+**The alternatives:** failure atoms, for conditions a correct program never meets; and results of NaN, which a firmware filter would run on silently.
+
+**Pinned by** the routines' requirements, read in review; each would need a trapping fixture of its own.
+
+### D3756 — Optimization is one module, `core/optimize`, by what it solves rather than by method
+
+**The tour said** nothing; the roadmap asks for minimizers, least squares, systems of equations and linear programs. D3676 split the functions of one variable into three modules by what each works on, and the maintainer's question that chose them has optimization a module of its own beside them by default.
+
+**Chosen:** one module, `core/optimize`, holds every method the roadmap asks for, one file for each family: the line search and the shared types in `optimize.ldn`, `quasi_newton.ldn`, `conjugate.ldn`, `nelder_mead.ldn`, `least_squares.ldn`, `equations.ldn` and `linear.ldn`. They share the derivative convention, the line search, the result and the outcomes, and a program that fits a curve often tries a minimizer on the same function. Its name is the verb of what a program asks of it, as `core/sort`'s is.
+
+**The alternatives:** a module for each kind of problem, `core/minimize`, `core/least_squares`, `core/equations` and `core/linear_program`, four imports for one family whose types and line search are shared; and putting them in `core/calculus`, whose functions are of one variable.
+
+**Pinned by** `runtime/library-shared-optimize` and the `optimize-*` fixtures.
+
+### D3757 — A function of many variables writes its gradient when asked, NLopt's convention, and differences stand in for one it does not have
+
+**The tour said** nothing; D3677 gave the functions of one variable a function value with a context, and a generic routine has no function value (D138), so the library cannot wrap a caller's function in another.
+
+**Chosen:** a minimizer takes `f: (by: context, x: []item, gradient: []mut item) -> (value: item)`: `f` returns its value at `x` and, when `gradient` is not empty, writes its gradient there, as NLopt's objective does with a null `grad`. A least squares method or a solver takes `f: (by, x, residuals, jacobian: dense.matrix(item)) -> none`, writing the residuals and, when `jacobian` has rows, their `m` by `n` Jacobian. `derivatives`, `given`, `forward` or `central`, says where the derivatives come from: with `given` the routine asks `f`; with the other two it always passes an empty gradient, or a Jacobian of no rows, and differences instead, each variable moved by `sqrt(epsilon)·max(|xⱼ|, 1)` forward or `cbrt(epsilon)·max(|xⱼ|, 1)` centrally, the step rounded to one `x` can take and turned back from a bound it would cross. Every evaluation the differences make is counted in the result's `evaluations`. A function that cannot give derivatives ignores the gradient argument, so one function serves both.
+
+**The alternatives:** two function values, one for the value and one for the gradient, which the caller of a function without a gradient must still write; an entry point for each source of derivatives, which doubles every routine's public names; and a separate routine that differences a function, which a generic routine cannot hand back as a function value.
+
+**Pinned by** `runtime/optimize-differences` and `runtime/optimize-bounds`, which run with each source.
+
+### D3758 — A method reports how it ended, `converged`, `stalled` or `limit_reached`, and counts its evaluations; it does not fail
+
+**The tour said** at [0940] that a foreseeable condition is represented and recovered from; D3660 has the Krylov solvers report rather than fail.
+
+**Chosen:** every method returns `optimize.result(item)`: the function's `value` at the point it leaves in `x`, for least squares and systems the sum of the squares of the residuals; `evaluations`, the calls of `f`, the differences' included; `iterations`; and an `outcome`. `converged` is the method's stopping test: the gradient's largest element at most `tolerance` for the minimizers, the projected gradient's for bounds, `Jᵀ·r`'s for least squares, the residuals' for systems, and for Nelder–Mead every point and value of the simplex within `tolerance` of the best. `stalled` is a method that can find no step making progress, which is how one ends at the arithmetic's precision when the tolerance cannot be met, and `limit_reached` one whose `limit` of evaluations ran out. The point left is the best found in every case. A linear program ends `optimal`, `infeasible`, `unbounded` or `limit_reached` in `optimize.program_result`, its `iterations` the pivots. No routine fails, so `core/failure` and `hosted/system` gain no atom. A mistake in the call, scratch too short, shapes that disagree, a negative or NaN tolerance, stops the program at the call.
+
+**The alternatives:** failures for a method that did not converge, which lose the point and the evaluations a caller wants and make a slow problem an error; failures `optimize.infeasible` and `optimize.unbounded` for a linear program, which would add two atoms every program asking for an atom's words checks, for answers a caller of a linear program expects to meet; and stopping tests on the change of value or of `x`, which stop on a slow stretch far from a minimum.
+
+**Pinned by** the `optimize-*` fixtures, whose tables hold every run's outcome.
+
+### D3759 — The line search finds a step meeting the strong Wolfe conditions by doubling and cubic interpolation, at most 40 evaluations
+
+**The tour said** nothing.
+
+**Chosen:** BFGS, the limited-memory BFGS and conjugate gradients search along each direction for a step meeting `f(a) <= f(0) + 10^-4·a·f'(0)` and `|f'(a)| <= c2·|f'(0)|`, `f` the function along the line and `a` the step, `c2` 0.9 for the quasi-Newton methods and 0.1 for conjugate gradients, by Nocedal and Wright's Algorithms 3.5 and 3.6: the step doubles up to a longest one until the conditions hold or an interval is known to hold such a step, which is narrowed by the minimum of the cubic through its ends kept in its middle eight tenths. A value or slope that is not finite counts as too large. The search stops when the interval's width no longer moves `x` at its precision or after 40 evaluations, as L-BFGS-B's driver gives MINPACK-2's dcsrch 20, and takes the best step with sufficient decrease found; with none the method stalls. Gauss–Newton's and Newton's methods backtrack from the whole step by the parabola's least, kept within a tenth and a half, until the sum of squares decreases by 10^-4 of its prediction.
+
+**The alternatives:** Moré and Thuente's dcsrch, which keeps an interval of uncertainty with more cases and is the one L-BFGS-B ships, for the same conditions; and narrowing until the interval is within epsilon of its ends, which on a problem already at its precision spent the whole budget of 20000 evaluations in one search before the 40-evaluation limit and the width test.
+
+**Pinned by** the evaluation tables of `runtime/optimize-quasi-newton` and `runtime/optimize-conjugate`.
+
+### D3760 — BFGS keeps the whole inverse Hessian; the limited-memory BFGS is Byrd, Lu, Nocedal and Zhu's with bounds, its middle matrix factored by LU
+
+**The tour said** nothing; the roadmap asks for BFGS and limited-memory BFGS with bounds.
+
+**Chosen:** `optimize.bfgs` keeps `H` in `n²` of scratch, the identity scaled by `sᵀy/yᵀy` after the first step, and skips an update whose `sᵀy` is not positive. `optimize.limited_memory_bfgs` is the 1995 algorithm: the compact representation `B = theta·I − W·M·Wᵀ` of the last `history` pairs, the generalized Cauchy point along the projected steepest descent with its breakpoints taken from a heap in the caller's `indices`, the subspace step by the direct primal method truncated to the bounds, and the line search never past a bound. `M`'s inverse, `[−D Lᵀ; L theta·SᵀS]`, and the reduced matrix `I − (1/theta)·M·Wᵀ·Z·Zᵀ·W` are factored by `dense.factor_lu`; a pair whose `sᵀy` is not above `epsilon·yᵀy` is not kept, and a direction that does not descend or a failed search clears the pairs once before the method stalls. With no bounds, `lower` and `upper` empty, it is the unconstrained method.
+
+**The alternatives:** the two-loop recursion without bounds beside a bounded method, a second routine for the case one already covers; Morales and Nocedal's 2011 projection of the subspace step, which changes the iterates the 1995 paper describes for a gain on some problems; and the Cholesky factorizations of the 2m by 2m matrices the authors' code uses, which need `M`'s structure kept by hand where LU takes it as it comes.
+
+**Pinned by** `runtime/optimize-bounds` and `runtime/optimize-quasi-newton`.
+
+### D3761 — Conjugate gradients take Fletcher–Reeves's, Polak–Ribière's or Hager–Zhang's beta, and restart every `n` steps but Hager–Zhang's
+
+**The tour said** nothing; the roadmap asks for nonlinear conjugate gradients.
+
+**Chosen:** `optimize.conjugate_gradients` takes `method`: `fletcher_reeves`, `polak_ribiere`, kept at least 0, the one to reach for, or `hager_zhang`, their (1.2) with the truncation of (1.6), eta = 0.01. The first two start again from `−g` every `n` iterations; every method does when a direction would not descend. The first step is at most 1 in the gradient's largest element, each later one the step before times the ratio of the slopes, Nocedal and Wright's (3.60).
+
+**The alternatives:** one beta only, which leaves no way to compare them on a caller's problem; and Hager and Zhang's own line search, approximate Wolfe conditions, which would be a second line search for one method.
+
+**Pinned by** `runtime/optimize-conjugate`.
+
+### D3762 — Nelder–Mead takes Gao and Han's adaptive coefficients and a first simplex of `step·max(|xᵢ|, 1)` along each axis
+
+**The tour said** nothing.
+
+**Chosen:** `optimize.nelder_mead` is Lagarias, Reeds, Wright and Wright's statement of the method, with Gao and Han's coefficients for `n` variables, reflection 1, expansion `1 + 2/n`, contraction `3/4 − 1/(2n)` and shrinking `1 − 1/n`, which are the classic 1, 2, ½ and ½ for two. The first simplex is `x` and `x` moved along each axis by `step·max(|xᵢ|, 1)`. It converges when every point and value of the simplex is within `tolerance` of the best's, and stalls when a shrink leaves the simplex as it was. Its function takes the same signature as the other minimizers' and is always passed an empty gradient.
+
+**The alternatives:** the classic coefficients at every `n`, which stall on the larger problems of the set; SciPy's first simplex, 5% of each nonzero element and 0.00025 for a zero one, which ties the step to a fixed constant; and separate tolerances for points and values.
+
+**Pinned by** `runtime/optimize-nelder-mead`.
+
+### D3763 — Gauss–Newton solves each step by QR of least norm and searches back; Levenberg–Marquardt is Nielsen's damping with Moré's scaling, each step a least squares problem
+
+**The tour said** nothing; the roadmap asks for Gauss–Newton and Levenberg–Marquardt.
+
+**Chosen:** `optimize.gauss_newton` solves `J·p = −r` by `dense.solve_least_squares_rank`, of least norm when `J` is rank deficient to `max(m, n)·epsilon`, and backtracks as D3759 says. `optimize.levenberg_marquardt` is Madsen, Nielsen and Tingleff's Algorithm 3.16, `mu` from 10^-3 multiplied by `max(1/3, 1 − (2rho − 1)³)` after a step taken and by a doubling factor after one refused, with the damping `mu·D²`, `D` the largest norm each column of `J` has had, Moré's scaling; each step is the least squares solution of `[J; sqrt(mu)·D]·h = [−r; 0]` by `dense.solve_least_squares`, so `JᵀJ` is never formed. With the Jacobian given, each trial point is evaluated with it, one call, and with differences the Jacobian is differenced only at a point taken.
+
+**The alternatives:** Moré's trust region with its own `lmpar`, MINPACK's lmder, which needs a QR factorization updated by rotations that `core/dense` does not have; the normal equations `(JᵀJ + mu·D²)·h = −Jᵀ·r` by Cholesky, which square the condition number; and Marquardt's diagonal `mu·diag(JᵀJ)`, which a column that turns zero leaves undamped.
+
+**Pinned by** `runtime/optimize-least-squares` and `runtime/optimize-differences`.
+
+### D3764 — Newton's method for a system falls back to steepest descent where `J` is singular; Powell's hybrid method is hybrj's dogleg with Broyden's updates
+
+**The tour said** nothing; the roadmap asks for Newton's method and Powell's hybrid method.
+
+**Chosen:** `optimize.newton` takes the solution of `J·p = −r` by LU, or `−Jᵀ·r` where `J` is singular or so near it that its step does not descend, as on Brown's almost-linear function after its first step, and backtracks on the sum of squares as Dennis and Schnabel's Algorithm 6.5.1 does. `optimize.hybrid` follows MINPACK's hybrj: a dogleg between the Newton step and the scaled steepest descent's least within a trust region in the norm scaled by each column's largest norm, the region updated by the ratio of the actual decrease to the predicted, a step taken at a ratio of 10^-4, Broyden's rank-one update after every step, and the Jacobian evaluated again after two refusals in a row or five steps of poor progress. The Jacobian is kept whole and solved by LU each step.
+
+**The alternatives:** hybrj's QR factorization updated by rotations with Broyden's update applied to the factors, which needs the rank-one QR update `core/dense` leaves out (D3455's roadmap); and a Jacobian evaluated every step, which loses the economy that makes the method the one to use with differences.
+
+**Pinned by** `runtime/optimize-equations`.
+
+### D3765 — A linear program is the least of `cᵀ·x` over `x >= 0` with rows at most, equal to or at least their bounds, by the two-phase simplex method with Bland's rule after a degenerate pivot
+
+**The tour said** nothing; the roadmap asks for dense linear programs by the simplex method.
+
+**Chosen:** `optimize.linear_program(costs, constraints, relations, bounds, x, tolerance, limit, scratch, indices)` takes each row's `relation`, `at_most`, `equal` or `at_least`, and keeps `x >= 0`. The dense tableau, `(m + 2)` rows by `n + 2m + 1` columns of the caller's scratch, holds a slack and an artificial column for every row; a row with a negative bound is negated, the first phase minimizes the artificial variables' sum, an artificial variable left basic at 0 is pivoted out where its row allows and its column never enters the second phase. The entering column is Dantzig's, the most negative reduced cost, except after a pivot that did not move, when it is Bland's, the first negative one, and the leaving row the least ratio and then the least basic column, so the method does not cycle. Elements and reduced costs within `tolerance` of 0 count as 0.
+
+**The alternatives:** the revised simplex method over an LU factorization of the basis, which pays for a sparse or large program the roadmap does not ask for; Bland's rule throughout, which takes many more pivots; lower and upper bounds on each variable, which a program writes as rows; and failures for infeasible and unbounded programs, D3758's alternative.
+
+**Pinned by** `runtime/optimize-linear-programs`, which meets Beale's cycling example and a Klee–Minty cube, and `runtime/library-shared-optimize`.
+
+### D3766 — The methods are held to the Moré–Garbow–Hillstrom problems run by run: how each ended, which minimum it reached and its evaluations
+
+**The tour said** nothing; the roadmap asks for the Moré–Garbow–Hillstrom problems and small linear programs solved to stated tolerances on every target, evaluations recorded.
+
+**Chosen:** `compiler/tests/optimize/problems` holds the paper's 35 problems as residuals with analytic Jacobians, and `compiler/tests/optimize/answers.py` defines them again in mpmath, independently, which `runtime/optimize-problems` holds the module to at each start. `compiler/tests/optimize/minima.py` refines every minimum the methods reach to 30 digits, by Levenberg–Marquardt in mpmath from the point found, the global ones and the local ones the paper names. Each `optimize-*` fixture runs its methods on every problem from its standard start and holds each run's outcome, the minimum it reached, if any, within 10^-8 relative and 10^-12 absolute at f64, and its evaluations, exactly; compiler/tests/optimize/README.md records them, so a change that makes a method spend more or reach less shows as a change of the table. A run that reaches no minimum is recorded so rather than left out. The problems with as many residuals as variables are the systems'; one fixture runs the methods at f32, and one with each gradient and Jacobian by differences. The fixtures keep their scratch and the objective's work space in their modules' storage, so a firmware lane's stack holds them; they are past Cortex-M0's 32 KiB and execute on the Cortex-M7 and Xtensa lanes, the slower ones in a stride of their runs there as the LAPACK fixtures stride, and `library-shared-optimize`, Nelder–Mead and a linear program at f32, executes on Cortex-M0.
+
+**The alternatives:** holding only the runs that reach the global minimum, which hides what a method does on the rest; the paper's printed minima, six digits, which cannot tell a minimum reached to 10^-8 from one missed; and tolerances on the point, which several problems with a valley of minima do not determine.
+
+**Pinned by** the `optimize-*` fixtures and compiler/tests/optimize/README.md.
 ### D3776 — Differential equations are `core/ode`, the system a function value over slices given a context, the state advanced in place
 
 **The tour said** nothing; the roadmap asks for initial value problems, and the default for the functions of one variable's modules (D3676) makes its methods a module of their own beside `core/calculus`.
@@ -49429,6 +49764,186 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** a global error bounded by the tolerance itself, which no method's local control gives; and van der Pol's at a milder stiffness for f32, which would not test the stiffness the problem is chosen for.
 
 **Pinned by** the `ode-*` fixtures.
+
+### D3836 — The empty accumulators are `zeroed`; there is no constructor
+
+**The tour said** nothing; the streaming statistics need an accumulator that starts empty.
+
+**Chosen:** `statistics.moments(item)` and `statistics.pairs(item)` are public structs whose all-zero value is the empty accumulator: `mut m: statistics.moments(f64) = zeroed`. `add` and `add_pair` read `count` first, so zero fields are a valid empty state, and the accessors (`mean`, `variance`, `covariance`, `correlation` and the rest) define every edge value from `count`, so a reader meets the zero mean of an empty accumulator only by reading the field. `combine` and `combine_pairs` accept an empty accumulator on either side, and `moments_of` and `pairs_of` of empty slices give the empty one.
+
+**The alternatives:** a constructor, `statistics.no_moments(item: f64)` or `empty_moments(item:)`, which is a second way to write the same value and names the width twice; and a struct literal with every field, which makes the caller list five or six zeros.
+
+**Pinned by** `runtime/statistics-moments`, `runtime/statistics-correlation` and `runtime/library-shared-statistics`.
+
+### D3837 — The edge values of the moments follow SciPy's, with the skewness and kurtosis biased and the adjusted forms named
+
+**The tour said** nothing; the roadmap asks for the central moments and does not say what empty, single-valued or constant data give.
+
+**Chosen:** with no values `mean`, `variance`, `population_variance`, `deviation`, `skewness` and `kurtosis` are NaN, as are the covariances and r. With one value `variance` and `deviation` are NaN, `population_variance` and `population_covariance` are 0, and `skewness`, `kurtosis` and r are NaN. Constant data have central sums of exactly 0 (both methods: Welford's deltas are 0, and the two-pass mean is the common value), so the variance is 0 and the skewness, kurtosis and r are NaN, as SciPy gives. The test is `m2 == 0` exactly, not SciPy's relative threshold. A NaN or an infinity among the data makes the mean what their sum would be and the central sums NaN; for pairs, only the affected variable's mean is affected. `skewness` g1 and `kurtosis` g2 (excess) are the biased forms, SciPy's defaults; `adjusted_skewness` G1 = g1 sqrt(n(n - 1))/(n - 2), for n >= 3, and `adjusted_kurtosis` G2 = ((n + 1) g2 + 6)(n - 1)/((n - 2)(n - 3)), for n >= 4, are SciPy's bias=False and the spreadsheets' SKEW and KURT. `correlation` is held to [-1, 1].
+
+**The alternatives:** 0 for the skewness of constant data, which some packages give; the names `sample_skewness`, which "sample" makes ambiguous with the data, and `unbiased_skewness`, which G1 is not in general; a `bias` flag, where two names say it; and a failure atom on empty input, which a numeric domain does not call for (D3853).
+
+**Pinned by** `runtime/statistics-moments` and `runtime/statistics-correlation`.
+
+### D3838 — Quantile positions and histogram edges are formed at f64
+
+**The tour said** nothing; the roadmap asks for quantiles of sorted data and histograms and names NumPy's as the reference.
+
+**Chosen:** `quantile` takes sorted data and forms the position h = (n - 1) p at f64 for both widths, then interpolates in the data's width as NumPy's `linear` method does, a + (b - a) t, or b - (b - a)(1 - t) where t >= 1/2, and a where a == b; `median` is `quantile(sorted, 1/2)`. A NaN at either end of the sorted data, where `sort.sort`'s total order puts every NaN, gives NaN. `histogram` computes the edges lower + i w at f64, w = (upper - lower)/bins, rounds each once to the width, closes the last bin at `upper`, places each value by comparing it with those edges, overwrites `counts` and returns `outside` with the values below, above and missing; it stops the program unless `lower` is below `upper`, their distance is finite and `counts` is not empty.
+
+**The alternatives:** forming h in the data's width, which is what NumPy does for f32 data, rounds the position for chances f32 does not hold and past 2^24 values cannot name every order statistic, where f64 holds the index exactly for any slice a target can address; binning by floor((x - lower)/w) alone, which misplaces values on rounded edges; accumulating into `counts` across calls, where streaming histograms can sum two `counts` arrays; and NaN for a bad range, which hides a mistake in the call's shape (D3853).
+
+**Pinned by** `runtime/statistics-quantiles`.
+
+### D3839 — Every continuous family has a `_log_density`
+
+**The tour said** nothing; the roadmap asks for densities and for likelihoods to be computed from them.
+
+**Chosen:** all ten continuous families (uniform, normal, log-normal, exponential, gamma, beta, chi-squared, Student's t, F and Weibull) have `F_log_density(x, parameters...)` beside `F_density`, with -infinity outside the support and the logarithm of the edge value at an end, +infinity where the density is infinite. Each family's f64 core computes an exponent and a factor, and the logarithm is taken from them without forming the density, so it stays finite and accurate where the density underflows, such as a normal beyond 38 deviations or a gamma of large shape far from its mode. The discrete families have `F_log_mass` for the same reason.
+
+**The alternatives:** log-densities for the families where a likelihood is common (normal, gamma, beta, Student's t) only, which makes the caller remember which have one; and none, leaving `log(density)` to the caller, which fails exactly where a likelihood needs it, once the density underflows.
+
+**Pinned by** `runtime/distribution-continuous-symmetric`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-exponential`, `runtime/distribution-continuous-beta` and `runtime/distribution-discrete`.
+
+### D3840 — The gamma, beta and Student's t densities take Loader's saddle-point form, and every density's exponent is a pair of floats
+
+**The tour said** nothing; the roadmap asks for densities accurate in the tails and near the mode of large shapes.
+
+**Chosen:** the gamma density from a shape of 2 up, the beta density where both shapes are at least 2, and Student's t from 2 degrees up are computed in Loader's form (2000): Stirling's error term s(n) and the deviance bd0(n, m) = n log(n/m) + m - n, the latter by its series in v = (n - m)/(n + m) where |v| < 1/4. s(n) is its asymptotic series from 12 up and below that a sum of s(m) - s(m + 1) = the sum over j of u^(2j)/(2j + 1), u = 1/(2m + 1), with no cancellation. Every density's exponent is carried as a pair of floats, (x - mean)/deviation, x/scale, log x (by m 2^k reduction and `log1p`) and log1p(t^2/n) (by 2 atanh(w/(2 + w))) included, and the density is formed as exp(high)(1 + low) times the factor, or through logarithms where the factor alone would overflow or underflow. Against mpmath on 400 random inputs a routine, densities above 1e-20 are within 10.3 to 26.7 ulp for the gamma, chi-squared, beta, Student's t, F and Weibull families and log-densities within 7 ulp of max(|result|, 1); below 1e-20 the error grows with the exponent.
+
+**The alternatives:** the direct exp((k - 1) log x - x - log Gamma(k)), which measured hundreds of ulp off near the mode at shapes of 1000; Loader's form with plain floats for the exponent, which measured 100 to 1000 ulp off in the tails, where the exponent is several hundred and its rounding is the result's relative error; and R's later `ebd0` tables.
+
+**Pinned by** `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-beta` and `runtime/distribution-continuous-student-t`.
+
+### D3841 — Quantiles find both tails directly, Student's t and F through the beta inverse
+
+**The tour said** nothing; the roadmap asks for the quantiles of each family from below and from above.
+
+**Chosen:** Student's t quantile is t = +-sqrt(n y/z) with I_z(n/2, 1/2) = 2p, z from `special.beta_lower_inverse` and, where z > 1/2, y = 1 - z from `special.beta_upper_inverse(1/2, n/2, 2p)` rather than by subtraction; F's quantile is (n/m) z/(1 - z) found the same way; infinite degrees give the normal for t, and F requires finite degrees (NaN otherwise). The normal quantile is sqrt 2 erfc^-1(2p) with one Newton step on the tail, carried as a pair into mean + deviation z and into the log-normal's exp; Weibull's quantile carries the logarithm of -log(1 - p) as a pair and divides it by the shape. The log-normal quantile's largest error is 37 ulp with the step, 122 without, at p = 1e-264, where mean and deviation z nearly cancel.
+
+**The alternatives:** Hill's algorithm 396 for t, an approximation that needs its own refinement; 1 - z by subtraction, which loses all of the beta inverse's accuracy where z is near 1, that is for |t| below about 1 and an F quantile near 0; the normal quantile without the Newton step; and a limit for infinite F degrees, which would need its own chi-squared limits in both directions and was left out.
+
+**Pinned by** `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-beta`, `runtime/distribution-continuous-symmetric` and `runtime/distribution-continuous-exponential`.
+
+### D3842 — A distribution function's rounded argument is corrected by its first-order term, and `beta_inverse` finishes with Newton's method in the lower tail
+
+**The tour said** nothing; the distribution functions stand on `core/special`, whose arguments the families round.
+
+**Chosen:** where a distribution function's argument must be rounded before `core/special` sees it, x/scale for the gamma, t^2/(n + t^2) or n/(n + t^2) for Student's t, m x/(m x + n) or its complement for F, and z/sqrt 2 for the normal, the argument is found as a pair and the density at it times the low part is added. The slope multiplies the argument's rounding by up to t^2/2 or the shape (500 ulp measured in a gamma tail at shape 3000, 300 ulp for t at n = 10^4). `core/special`'s `beta_inverse` (D3575) gets a final Newton iteration on log I in log x, in the lower tail below x = 1/2, where Halley's result misses p by more than 2^-30 of it: Halley's iteration from a poor first estimate stopped tens of decades from the root for p below about 1e-200 (a = 2.5, b = 100: 3.1e-82, root near 1e-121). The arcsine's complement below x = 1/2 is acos(sqrt x), and Q(a, x) at a half-integer a corrects erfc(sqrt x) for sqrt's rounding by the same first-order term.
+
+**The alternatives:** passing the rounded argument and stating the error as its rounding times the slope; and leaving the beta inverse as Boost.Math has it, which fails the same way for such p. The fix is in the module that owns the defect, and inputs where Halley converged are unchanged.
+
+**Pinned by** `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-beta` and `runtime/special-beta`.
+
+### D3843 — The discrete families' masses are Loader's, their tails are the special functions', their quantiles are searched, and `no_count` stands for a count that does not exist
+
+**The tour said** nothing; the roadmap asks for the binomial, Poisson, geometric and negative binomial families, and a `u64` count has no NaN.
+
+**Chosen:** masses by Loader's saddle-point form: Stirling's error from a table of 31 half-integer entries to 15, `log_gamma` at other n up to 15 and the series above, and the deviance x log(x/m) + m - x by its series where |x - m| < 0.1(x + m); log(2 pi x (n - x)/n) is formed with n - x taken before the division, since log1p(-x/n) lost 13 bits near k = n. The negative binomial mass is r/(r + k) times the binomial form of r successes in r + k trials, and its expansion in k/r where k < 1e-10 r. The geometric mass and upper tail use `pow(1 - c, .)` where c >= 1/2, so 1 - c is exact. Binomial below is `beta_upper(k + 1, n - k, c)` and above `beta_lower`, so the chance enters exactly; Poisson is Q(k + 1, m) and P(k + 1, m); negative binomial I_c(r, k + 1) and its complement. A quantile is the least k with F(k) >= p (or above(k) <= q), searched from a Cornish-Fisher guess by doubling to a bracket and bisecting, so it is exact for F as computed. `distribution.no_count`, 2^64 - 1, is the quantile at p = 1 (q = 0) of an unbounded family and the result for a parameter or probability outside its domain, for quantiles and draws alike.
+
+**The alternatives:** R's `ebd0` for the deviance, whose tables are larger for an error already near 10 |log p| ulp; log-gamma differences for the masses, whose relative error grows as eps log Gamma(n); a failure atom or a stop for a domain error (D3853); and the computed finite k at p = 1, which depends on where F rounds to 1.
+
+**Pinned by** `runtime/distribution-discrete`.
+
+### D3844 — The multivariate normal is described by its covariance's Cholesky factor, and its density takes scratch
+
+**The tour said** nothing; the roadmap asks for the multivariate normal's density and draws.
+
+**Chosen:** `multivariate_normal_factor(covariance)` factors in place, lower triangle, by `dense.factor_cholesky` with no scratch, failing `dense.not_positive_definite` (also for a NaN) and stopping the program when the matrix is not square. `multivariate_normal_log_density(x, mean, factor, scratch)` and `multivariate_normal_density` take `scratch` of at least d elements, which hold z = L^-1 (x - mean) by forward substitution, summed at f64 and rounded once; `x`, `mean` and the draw's `into` are `dense.vector`s and the factor a `dense.matrix`. `multivariate_normal_draw(source, mean, factor, into)` writes the normal draws z into `into` and overwrites each element, from the last up, with mean + L z at f64, so it needs no scratch. There is no distribution function: the probability of a box under a correlated normal is an integral these routines leave out.
+
+**The alternatives:** a density without scratch, impossible without O(d) storage or recomputation, since each z_i needs every earlier z_j; a solve by `dense.solve_triangular` in the item's width, whose sums are f32 at f32; and slices in place of the dense views.
+
+**Pinned by** `runtime/distribution-multivariate`.
+
+### D3845 — Draws are made at f64 by published methods and rounded once
+
+**The tour said** nothing; the roadmap asks for draws from every family over `core/random`'s generator.
+
+**Chosen:** every continuous draw is made at f64 and rounded once, so a seed gives the f32 values as the f64 ones rounded and the same bits on every target. Uniform is low(1 - u) + high u, redrawn if it rounds to `high`; normal is `random.normal` (polar); log-normal its exp; exponential and Weibull by inversion; gamma by Marsaglia and Tsang (2000), with the u^(1/a) boost below shape 1, carried in logarithms; beta from two gamma logarithms as 1/(1 + e^(log Y - log X)), one method for all shapes with no underflow at small ones; chi-squared 2 gamma(k/2); t as z/sqrt(V/nu), the normal drawn first; F as e^(log U - log V) n/m. Binomial is by inversion where n min(p, 1 - p) < 10, the walk capped at 200 and redrawn, otherwise by Hoermann's BTRS (1993), the failures drawn where p > 1/2. Poisson is by inversion below a mean of 10, Hoermann's PTRS (1993) from 10, and `no_count` from 2^62. Geometric is floor(log u/log1p(-c)), `no_count` from 2^64. Negative binomial is Poisson(gamma(r, (1 - c)/c)). Discrete draws are generic over the parameter's width, computed at f64, and return `u64`. A domain error draws nothing and leaves the generator as it was.
+
+**The alternatives:** Johnk's method or Cheng's BB and BC for the beta; BTPE for the binomial; Ahrens and Dieter for the Poisson; and ziggurat normals, which would change `core/random`'s choice.
+
+**Pinned by** `runtime/distribution-draws-continuous`, `runtime/distribution-draws-discrete` and `runtime/distribution-multivariate`.
+
+### D3846 — The tests compute their statistic at f64 and are held to the exact values of SciPy's definitions
+
+**The tour said** nothing; the roadmap asks for the standard tests with SciPy as the reference most readers have.
+
+**Chosen:** every test forms its statistic at f64, its p-value by `core/distribution` at f64, and its degrees of freedom, and rounds the three once to the data's width (`tests_result`); the rank tests read ranks held at the data's width (D3847). The fixtures' references are the statistics and p-values as SciPy 1.17.1 defines them, recomputed from the data to 40 digits with mpmath and rounded to f64, and SciPy's own f64 result is asserted to agree with each within 2^-36 relative. Where the textbook formula cancels the routine uses a form that does not: Kruskal-Wallis's H is 12/(N(N + 1)) times the sum of (R_g - n_g(N + 1)/2)^2/n_g, not 12/(N(N + 1)) times the sum of R_g^2/n_g less 3(N + 1); the rank tests' z numerators and Spearman's centered ranks are exact. Spearman's rho of a perfectly monotone pair is exactly +-1 with p = 0, where SciPy gives about 1e-24.
+
+**The alternatives:** computing in the data's own width, as the descriptive statistics do, whose f32 statistic would carry an error the p-value amplifies; and holding the fixtures to SciPy's printed f64 results, which carry SciPy's distribution functions' error, so a fixture would state SciPy's error rather than the routine's.
+
+**Pinned by** `runtime/statistics-t-tests`, `runtime/statistics-chi-squared` and `runtime/statistics-rank-tests`.
+
+### D3847 — The rank tests take the caller's scratch and sort indices themselves, with ranks in the data's width
+
+**The tour said** nothing; the roadmap asks for the rank tests and that nothing allocate.
+
+**Chosen:** `ranks(values, into, order)` and every rank test take `order: []mut usize` and `ranks: []mut item`, their lengths in the doc comments (the total sample size, and twice it for `spearman`), with no companion length function since the lengths are the data's. The indices are heapsorted by a private sift over `values[order[i]]`, and the ranks overwrite the copied values in place, a tie group's values all read before its ranks are written. Ranks are the data's width, exact halves of whole numbers at f32 below 2^23 values; the tie sum, the sum of t^3 - t, is accumulated at f64. A NaN among the values makes every rank and the tie sum NaN, as `scipy.stats.rankdata`, and with it the p-value. `chi_squared_fit` does not compare the totals of observed and expected, which SciPy refuses beyond 1e-8 relative: the statistic is defined either way and the caller scales. `chi_squared_independence(table, correction, expected)` writes the expected counts to a caller matrix, and a table of one row or column gives X^2 = 0 and p = 1, as SciPy.
+
+**The alternatives:** `core/sort.sort_by` with a comparison over the values, which a generic routine cannot be passed as (D138), so one per width would be two public helpers; a `*_scratch` companion as `core/dense` has; and ranks always f64, which puts an f64 scratch slice in a generic signature and gives `ranks` a result at a width other than the data's.
+
+**Pinned by** `runtime/statistics-rank-tests` and `runtime/statistics-chi-squared`.
+
+### D3848 — The rank tests give SciPy's asymptotic p-values with its default corrections, and Mann-Whitney's exact p-value is a separate routine
+
+**The tour said** nothing; the roadmap asks for the rank tests and does not say which p-value each gives.
+
+**Chosen:** `mann_whitney`, `wilcoxon`, `kruskal_wallis` and `spearman` give SciPy's asymptotic p-values with its default corrections: `mannwhitneyu` with use_continuity=True and the tie term; `wilcoxon` with zero_method='wilcox' (zeros dropped before ranking), correction=False and the tie term; `kruskal` with its tie divisor; `spearmanr` by t with n - 2 degrees. `mann_whitney_exact` is SciPy's method='exact': P(U >= k) from the frequencies of U, the coefficients of the Gaussian binomial coefficient [N choose n]_q built as the product of (1 - q^(m + i))/(1 - q^i), truncated at the degree needed, in caller f64 scratch of floor(nm/2) + 1 elements, in O(n^2 m). The counts are whole numbers, exact while C(N, n) < 2^53 and NaN beyond; with ties it truncates U to its whole part and uses the untied distribution, as SciPy does, and its doc comment points to `mann_whitney` there. The statistics are SciPy's: U1 for Mann-Whitney, min(R+, R-) two-sided and R+ one-sided for Wilcoxon.
+
+**The alternatives:** asymptotic p-values only; also the exact signed-rank distribution, which SciPy's `wilcoxon` takes by default for fewer than 51 differences without ties or zeros, and the exact Kruskal-Wallis and Spearman permutation p-values; and switching automatically between exact and asymptotic as `method='auto'` does, which would let a result change method silently between two calls where the caller knows whether the data have ties.
+
+**Pinned by** `runtime/statistics-rank-tests`.
+
+### D3849 — The Kolmogorov and Smirnov distributions are public beside the tests, with the caller's scratch
+
+**The tour said** nothing; the roadmap asks for the Kolmogorov-Smirnov tests.
+
+**Chosen:** `core/statistics` exposes `kolmogorov_above(statistic, count, scratch)`, P(D_n >= d), SciPy's `kstwo.sf`, and `smirnov_above(statistic, count)`, P(D_n^+ >= d), `ksone.sf`, named on the family scheme `F_above(x, parameters...)` (D3852), with `kolmogorov_scratch(count)`. The one-sample test takes `alternative`: `two_sided` by Kolmogorov's distribution, `greater` and `less` by Smirnov's, a Birnbaum-Tingey exact sum, as `ks_1samp` with method='exact'. The regimes are Simard and L'Ecuyer's with SciPy's limits (Ruben and Gambino, Durbin's matrix, Pomeranz, twice the one-sided tail, Pelz and Good), so the two-sided value is SciPy's within 2^-40 relative at the fixtures' points and the one-sided within 7e-14. Scratch is `[]mut f64` for both widths, since the distribution is computed at f64, and at most 28,680 elements (n = 100,000), 1,128 up to n = 140; the routines require `kolmogorov_scratch(count)` whatever the statistic, so a call that passed once always passes.
+
+**The alternatives:** the distributions private, with p-values reachable only through the tests; the distributions in `core/distribution`, which has no tests on data; scratch of `item`; and requiring only what the statistic's regime needs, which would stop a program only on some data.
+
+**Pinned by** `runtime/statistics-kolmogorov-smirnov` and `runtime/statistics-kolmogorov-smirnov-large`.
+
+### D3850 — `linear_regression` factors the design itself, and the intercept is a flag
+
+**The tour said** nothing; the roadmap asks for least-squares regression with standard errors.
+
+**Chosen:** `linear_regression(factors, response, intercept, coefficients, errors, scratch)`, which fails with `dense.singular`, calls `dense.factor_qr`, `multiply_q_transposed` and `solve_triangular`, not `dense.solve_least_squares`, and overwrites the design with its QR, as `core/dense`'s `factors` do; the response is copied into scratch, of at least `rows + columns` elements, and `regression_scratch` gives the fastest length. The standard errors come from the rows of R^-1 (`invert_triangular` in place) and the residual sum of squares from the tail of Q^T y. The caller says `intercept: bool`: R^2 is then about the response's mean and the F test leaves that column out. An exact zero on R's diagonal fails with `dense.singular`; with n = p the residual variance, the standard errors and what follows `r_squared` are NaN. The per-coefficient t and p are `coefficient_test(estimate, error, degrees, side)`, not arrays of the fit.
+
+**The alternatives:** `dense.solve_least_squares`, which may scale the design into range without telling the caller, so R belongs to the scaled design and the standard errors are wrong by the factor; detecting a constant column as statsmodels does, which guesses where a flag states; and copying the design into scratch, which doubles its storage.
+
+**Pinned by** `runtime/statistics-regression`.
+
+### D3851 — The two-sample Kolmogorov-Smirnov p-value averages the share of lattice paths that touched the bound, and a perfect correlation's p is 0
+
+**The tour said** nothing; the roadmap asks for the two-sample test, as `ks_2samp`'s 'auto' computes it.
+
+**Chosen:** the p-value is exact when neither sample exceeds 10,000 (SciPy's 'auto'), by a dynamic program over the lattice that holds for each point the share of the paths to it that have touched the boundary: 1 where the point is outside, otherwise the weighted mean (o w[o - 1, u] + u w[o, u - 1])/(o + u) of its two predecessors. It takes O(mn) time and a scratch of one more than the smaller sample, averages numbers in [0, 1] so nothing cancels, and keeps a small p relative. The statistic and the bound are exact integers n i - m j. Above 10,000 it is `kolmogorov_above` at mn/(m + n) rounded half to even, two-sided, and Hodges' exp(-2 z^2 - 2 z (m + 2n)/(3 sqrt(mn(m + n)))) for one side, as SciPy; the exact p is within 2^-40 relative of SciPy's at the fixtures' points. `simple_regression` gives p = 0 for a correlation of exactly +-1, where SciPy adds 1e-20 to 1 -+ r.
+
+**The alternatives:** counting paths and dividing by C(m + n, n), which overflows and cancels in the two-sided inclusion-exclusion; and 1 - P(inside), which loses a small p.
+
+**Pinned by** `runtime/statistics-kolmogorov-smirnov` and `runtime/statistics-regression`.
+
+### D3852 — Statistics and probability are two modules, `core/distribution` for what a family's parameters determine and `core/statistics` for what data determine
+
+**The tour said** nothing; the roadmap asks for statistics and probability in the library, and naming its modules is the maintainer's, asked among the roadmap's questions; the maintainer chose these two.
+
+**Chosen:** `core/distribution` holds what is known of a family of distributions given its parameters: densities or masses, distribution functions from below and from above, quantiles of both, and draws from `core/random`'s generator. A family's routines share its name as a prefix: `normal_density`, `normal_below`, `normal_above`, `normal_quantile`, `normal_quantile_above` and `normal_draw`, with the parameters in the same order after `x`, `p` or `q`. `core/statistics` holds what is computed from data: moments, quantiles, histograms, covariance and correlation, the tests with their p-values, and regression. The tests and the regression import `core/distribution` for their p-values, and nothing in `core/distribution` reads data.
+
+**The alternatives:** one `core/statistics` holding both, which gives a program that only draws from a normal the whole of the tests and the regression with it; and three modules with the tests and regression in a `core/inference`, which splits routines that share their accumulators, their `alternative` and their result type, for a division no caller needs.
+
+**Pinned by** `runtime/library-shared-statistics` and `runtime/library-shared-distribution`.
+
+### D3853 — The distribution functions and p-values compute at f64 for both widths and round once; a parameter outside its domain gives NaN, and a mistake in a call's shape stops the program at the call
+
+**The tour said** nothing; D3295 fixed the rule for the special functions, which the distribution functions stand on.
+
+**Chosen:** every routine of `core/distribution` is generic over `math.floating` and computes at f64 for both widths, so an f32 result is the f64 one rounded once, as `core/special`'s are (D3295), and the p-values of `core/statistics`' tests are `core/distribution`'s at f64 rounded once. A parameter outside its family's domain, or a probability outside [0, 1], gives NaN; for a discrete family's quantile or draw, which is a `u64`, it gives `distribution.no_count` (D3843). A mistake in a call's shape, such as slices of unequal length, a matrix that is not square or scratch that is too short, stops the program, reported at the call through a `caller` parameter ([1560]). `multivariate_normal_factor` alone fails, with `dense.not_positive_definite`, since a covariance's definiteness is a property of the data.
+
+**The alternatives:** a routine per width with its own constants, which D3295 declined for the special functions; and a failure atom for a parameter outside its domain, which a numeric domain does not call for and which would make every p-value a `try`.
+
+**Pinned by** `runtime/distribution-continuous-symmetric`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-exponential` and `runtime/distribution-continuous-beta`.
 
 ### D2754 — A float is written as the shortest text that reads back, laid out as a Landin float literal
 

@@ -1,0 +1,44 @@
+import core/sort
+import core/statistics
+
+--  core/statistics at f32: eight readings near 1000, their mean and
+--  variance streamed and in two passes, their lower quartile once sorted,
+--  and a histogram of four bins with one reading above its range.  The
+--  program exits 42 when every check holds, and otherwise with the number
+--  of the first that did not, from 1.
+readings: [8]f32 = [1004.0, 1007.0, 1013.0, 1016.0, 1004.0, 1007.0, 1013.0, 1030.0]
+
+--  Whether `x` is within `by` of `y`.
+near: (x: f32, y: f32, by: f32) -> (yes: bool) =
+    yes = x - y < by and y - x < by
+end near
+
+--  The first check that failed, from 1, or 0.
+exercise: () -> (failed: u8) =
+    mut m: statistics.moments(f32) = zeroed
+    for x in readings do
+        statistics.add(m, x)
+    end for
+    whole := statistics.moments_of(readings[0..<8])
+    --  The variance is 519.5 / 7.  Streamed, its error is bounded by n ε
+    --  times the condition 1 + mean / deviation, about 120, so 0.005; the
+    --  two passes keep it within a few ulp.
+    variance := statistics.variance(m)
+    mut sorted: [8]f32 = readings
+    sort.sort(sorted[0..<8])
+    lower := statistics.quantile(sorted[0..<8], f32(0.25))
+    mut bins: [4]u64 = zeroed
+    rest := statistics.histogram(readings[0..<8], f32(1000.0), f32(1020.0), bins[0..<4])
+    failed = if statistics.mean(m) <> f32(1011.75) or statistics.mean(whole) <> f32(1011.75) then 1
+             elsif not near(variance, f32(74.2142857), f32(0.005)) then 2
+             elsif not near(statistics.variance(whole), f32(74.2142857), f32(0.00004)) then 3
+             elsif lower <> f32(1006.25) then 4
+             elsif bins[0] <> 2 or bins[1] <> 2 or bins[2] <> 2 or bins[3] <> 1 then 5
+             elsif rest.above <> 1 or rest.below <> 0 or rest.missing <> 0 then 6
+             else 0 end if
+end exercise
+
+public main: () -> (code: i32) =
+    failed := exercise()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

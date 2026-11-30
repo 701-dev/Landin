@@ -1,0 +1,171 @@
+--  core/filter's FIR filter and cascade of sections run over a signal at
+--  both widths: the Hamming lowpass of 21 taps against scipy.signal.
+--  lfilter, and the Butterworth lowpass of order 5 and bandpass of order 3
+--  against scipy.signal.sosfilt, every output within 2^-48 at f64 and
+--  2^-19 at f32 of scipy's, relative to the signal's largest magnitude,
+--  1; and each filter run over the signal in blocks of 13, 1 and 26
+--  samples, its state carried between them, giving the same bits as in
+--  one block; and cascade_state's length for three sections.  The tables
+--  are compiler/tests/filter/references.py's.  The program exits 42 when
+--  every check holds and otherwise with the number of the first that did
+--  not, from 1.
+import core/filter
+import core/math
+
+--  The input, 40 multiples of 2^-10 from numpy's generator at seed 73.
+input: [40]f64 = [0x1.468p-1, -0x1.0p-6, 0x1.218p-1,
+                  -0x1.93p-2, -0x1.e2p-1, -0x1.dap-2,
+                  0x1.d7p-1, 0x1.f08p-1, 0x1.96p-2,
+                  -0x1.1fp-1, 0x1.ap-7, -0x1.df8p-1,
+                  -0x1.48p-1, 0x1.6bp-1, 0x1.89p-2,
+                  -0x1.518p-1, 0x1.5f8p-1, 0x1.5f8p-1,
+                  -0x1.368p-1, 0x1.c9p-2, -0x1.358p-1,
+                  -0x1.afp-1, -0x1.2ep-1, -0x1.96p-1,
+                  0x1.508p-1, -0x1.84p-4, -0x1.f8p-5,
+                  0x1.f1p-2, 0x1.1cp-3, -0x1.898p-1,
+                  -0x1.62p-3, -0x1.498p-1, 0x1.ddp-2,
+                  0x1.168p-1, 0x1.66p-3, -0x1.68p-2,
+                  -0x1.72p-2, 0x1.39p-1, -0x1.e8p-4,
+                  -0x1.8a8p-1]
+--  scipy.signal.lfilter of the Hamming lowpass of 21 taps at 0.3.
+fir_output: [40]f64 = [0x1.5fa6a0173e9d6p-61, 0x1.e99e6f5a9fdbfp-10, 0x1.060f681dc841bp-8,
+                       0x1.0423c77bc6a05p-8, -0x1.6a1b6646e001fp-8, -0x1.967f5c3c03179p-6,
+                       -0x1.23a342a962e8fp-5, -0x1.e26d25a1b83d4p-11, 0x1.a012f4caec8e1p-4,
+                       0x1.e047025250dcdp-3, 0x1.2caf0e9b9b385p-2, 0x1.8042f7213cbf9p-3,
+                       -0x1.eaca0a4634411p-5, -0x1.21249034c1c8p-2, -0x1.2573c3c0474bep-2,
+                       -0x1.cf4f871e7b6cap-6, 0x1.47b060ae47b9ep-2, 0x1.f98a2d7d026dbp-2,
+                       0x1.651aa6d848cf5p-2, -0x1.420e1b4884c4bp-6, -0x1.6ffa8a15758aap-2,
+                       -0x1.e1f1781cd8298p-2, -0x1.5792ef079b49dp-2, -0x1.45bd72dd226b9p-4,
+                       0x1.36429c731d95p-3, 0x1.281dd68a6e5a2p-2, 0x1.4c4137a37a33ep-2,
+                       0x1.0803f29aef59fp-2, 0x1.4511f428e23eap-4, -0x1.888b792c51292p-3,
+                       -0x1.e42b5c91538e8p-2, -0x1.4686852d3732fp-1, -0x1.3543128225101p-1,
+                       -0x1.89090fc77a2f3p-2, -0x1.5330784867613p-4, 0x1.41f2a93f723a2p-3,
+                       0x1.d0fbc8042e466p-3, 0x1.bc4dbf2554859p-4, -0x1.c75f115feea1cp-4,
+                       -0x1.24a1eed6890dap-2]
+--  scipy.signal.sosfilt of the lowpass of order 5 and of the bandpass of
+--  order 3 from 0.15 to 0.4, each by its sections as `sections` holds them.
+lowpass_output: [40]f64 = [0x1.acd02293eae2dp-11, 0x1.aa2ea7e9ba295p-8, 0x1.9a429136aa09ap-6,
+                           0x1.01c992b3026d5p-4, 0x1.d7db85dc45cfdp-4, 0x1.42d28a49c751cp-3,
+                           0x1.3bca88754ef48p-3, 0x1.64b8e2ac2da8dp-4, -0x1.cdfe91c3967fap-7,
+                           -0x1.560ecb37a17acp-4, -0x1.1eb2a00e548bdp-4, 0x1.4f6179a0e5ccap-6,
+                           0x1.0635a53557791p-3, 0x1.6db48fd2ac77cp-3, 0x1.0d4ce3c34671dp-3,
+                           0x1.d6b1fe1b81e5ep-8, -0x1.0930798edcd3bp-3, -0x1.b5b9f08d66eb7p-3,
+                           -0x1.b00a2aace3642p-3, -0x1.f8137d79aae16p-4, 0x1.d7b02c61d184cp-7,
+                           0x1.2838c14c321fbp-3, 0x1.ae8988232f76bp-3, 0x1.60f9e7a801586p-3,
+                           0x1.b77087630ed21p-6, -0x1.7e103aac09939p-3, -0x1.924abbce6b0a6p-2,
+                           -0x1.0770d3499d6aap-1, -0x1.042143bc6b91dp-1, -0x1.85212db8e808dp-2,
+                           -0x1.73b2cdd09cd2dp-3, 0x1.503393fca3904p-7, 0x1.f849ebb9ce61fp-4,
+                           0x1.ff9a9787eb462p-4, 0x1.4de93ecf04965p-5, -0x1.03299dd4a4bbbp-4,
+                           -0x1.fbfbed5a51451p-4, -0x1.e6831cfeb334p-4, -0x1.0f5356a38e2ebp-4,
+                           -0x1.a50192184c4ep-12]
+bandpass_output: [40]f64 = [0x1.4b171b93b6f02p-6, 0x1.016c535ccf48fp-4, 0x1.cfcfc54e2be85p-5,
+                            -0x1.6ffcaf911c01cp-5, -0x1.a876915480c83p-3, -0x1.3c10547b4a95ap-2,
+                            -0x1.dc71b115fc6ebp-4, 0x1.9182077df9b16p-2, 0x1.732d5d9e1ff76p-1,
+                            0x1.76769aa45826ap-2, -0x1.c50e74a9d6897p-2, -0x1.c27f2b6c7225p-1,
+                            -0x1.247654dcf9c63p-1, 0x1.fa55bbe58f27ep-4, 0x1.5cec48635622cp-1,
+                            0x1.6d4c27d6c38dfp-1, 0x1.9dff1837c41ecp-3, -0x1.30bc50d2260f7p-2,
+                            -0x1.6e6ab9cafaffp-2, -0x1.b7cfd96fd2556p-3, -0x1.4f25b3bbd83a5p-3,
+                            -0x1.7132141347b72p-3, -0x1.1f1a81130bf98p-3, 0x1.7e54a3c966228p-5,
+                            0x1.60d7106ed60aep-2, 0x1.2429a784e6f0bp-1, 0x1.e4463466a803dp-2,
+                            0x1.f35f1efbe664p-6, -0x1.8c44ebbf39df4p-2, -0x1.0511a22ec04b6p-1,
+                            -0x1.bcfae8dc526cfp-2, -0x1.0dc2e41a3e1dp-2, 0x1.6a5b095b04c28p-6,
+                            0x1.7c76c5aa3f518p-2, 0x1.1e33ab8855efep-1, 0x1.5f8664d0b5b77p-2,
+                            -0x1.4997651a541fcp-3, -0x1.d4de12195b00ap-2, -0x1.f89eb5848dc63p-3,
+                            0x1.eb151d50d13dep-4]
+
+--  The lengths of the blocks the signal is run in.
+blocks: [3]usize = [13, 1, 26]
+
+--  The largest error of each filter's output, or 1 when a run in blocks
+--  differs from the run in one.
+errors: (item: type is math.floating) -> (fir_error: f64, lowpass_error: f64,
+                                          bandpass_error: f64) =
+    fir_error = 0.0
+    lowpass_error = 0.0
+    bandpass_error = 0.0
+    mut x: [40]item = zeroed
+    for i in usize(0)..<40 do
+        x[i] = math.from_f64(item: item, x: input[i])
+    end for
+    mut taps: [21]item = zeroed
+    filter.windowed_lowpass(taps: taps, cutoff: math.from_f64(item: item, x: 0.3),
+                            kind: filter.hamming, parameter: item(0))
+    mut state: [20]item = zeroed
+    mut whole: [40]item = zeroed
+    filter.fir(taps: taps, state: state, input: x, output: whole)
+    mut parts: [40]item = zeroed
+    state = zeroed
+    mut at: usize = 0
+    for b in usize(0)..<3 do
+        filter.fir(taps: taps, state: state, input: x[at..<at + blocks[b]],
+                   output: parts[at..<at + blocks[b]])
+        at += blocks[b]
+    end for
+    for i in usize(0)..<40 do
+        error := math.abs(math.to_f64(item: item, x: whole[i]) - fir_output[i])
+        fir_error = math.max(fir_error, error)
+        if parts[i] <> whole[i] then
+            fir_error = 1.0
+        end if
+    end for
+    mut low: [3]filter.section(item) = zeroed
+    filter.butterworth_lowpass(sections: low, order: 5, cutoff: math.from_f64(item: item, x: 0.2))
+    mut band: [3]filter.section(item) = zeroed
+    filter.butterworth_bandpass(sections: band, order: 3,
+                                lower: math.from_f64(item: item, x: 0.15),
+                                upper: math.from_f64(item: item, x: 0.4))
+    for which in usize(0)..<2 do
+        sections := if which == 0 then low[0..<3] else band[0..<3] end if
+        mut held: [6]item = zeroed
+        filter.cascade(sections: sections, state: held, input: x, output: whole)
+        held = zeroed
+        at = 0
+        for b in usize(0)..<3 do
+            filter.cascade(sections: sections, state: held, input: x[at..<at + blocks[b]],
+                           output: parts[at..<at + blocks[b]])
+            at += blocks[b]
+        end for
+        mut worst: f64 = 0.0
+        for i in usize(0)..<40 do
+            expected := if which == 0 then lowpass_output[i] else bandpass_output[i] end if
+            worst = math.max(worst, math.abs(math.to_f64(item: item, x: whole[i]) - expected))
+            if parts[i] <> whole[i] then
+                worst = 1.0
+            end if
+        end for
+        if which == 0 then
+            lowpass_error = worst
+        else
+            bandpass_error = worst
+        end if
+    end for
+end errors
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    failed = 0
+    wide := math.scale(x: f64(1.0), power: -48)
+    narrow := math.scale(x: f64(1.0), power: -19)
+    (fir_error: a, lowpass_error: b, bandpass_error: c) := errors(item: f64)
+    (fir_error: d, lowpass_error: e, bandpass_error: f) := errors(item: f32)
+    if not (a <= wide) then
+        failed = 1
+    elsif not (b <= wide) then
+        failed = 2
+    elsif not (c <= wide) then
+        failed = 3
+    elsif not (d <= narrow) then
+        failed = 4
+    elsif not (e <= narrow) then
+        failed = 5
+    elsif not (f <= narrow) then
+        failed = 6
+    elsif filter.cascade_state(sections: 3) <> 6 then
+        failed = 7
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

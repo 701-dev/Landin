@@ -8,7 +8,7 @@
 --  status says whether it is the one the host computes.
 import core/fractional
 
---- fractional.q31he hash of every result, which a debugger reads by its symbol.
+--- The hash of every result, which a debugger reads by its symbol.
 mut checksum: u32 = 0
 
 expected: u32 = 0x8723ed55

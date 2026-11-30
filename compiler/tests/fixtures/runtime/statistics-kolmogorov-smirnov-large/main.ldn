@@ -1,0 +1,157 @@
+--  core/statistics's Kolmogorov-Smirnov distributions and two-sample
+--  test at sizes the firmware targets do not hold, against SciPy 1.17.1
+--  (NumPy 2.4.4), whose values compiler/tests/statistics/answers_smirnov.py
+--  printed with `large`.  At f64 and f32: `kolmogorov_above` and
+--  `smirnov_above` at seven points of sizes 100,000 and 200,000, which
+--  take Durbin's matrix of order 101, Pelz and Good's series, twice the
+--  one-sided tail summed over 10^5 terms, and zero, against SciPy's
+--  `kstwo.sf` and `ksone.sf`; and `kolmogorov_smirnov_two` on samples of
+--  12,000 and 60 and of 10,001 and 400 values, which take the
+--  asymptotic distributions, against `ks_2samp`.  The tolerances are
+--  those of the statistics-kolmogorov-smirnov fixture.  The program exits
+--  42 when every check holds and otherwise with the number of the first
+--  that did not, from 1.  On firmware, whose emulators give a run 20
+--  seconds, soft float finishes none of these sizes in time, so there the
+--  program checks nothing and exits 42: the statistics-kolmogorov-smirnov
+--  fixture holds the same routines at sizes firmware runs, and the hosted
+--  targets check every point here.
+import core/math
+import core/statistics
+
+fixed if compiler.os == freestanding then
+    hosted: bool = false
+else
+    hosted: bool = true
+end if
+
+counts: [7]usize = [100000, 100000, 100000, 100000, 100000, 200000, 200000]
+
+statistics: [7]f64 = [0x1.0624dd2f1a9fcp-11, 0x1.89374bc6a7efap-9, 0x1.89374bc6a7efap-8,
+                      0x1.47ae147ae147bp-6, 0x1.1eb851eb851ecp-4, 0x1.0624dd2f1a9fcp-9,
+                      0x1.26e978d4fdf3bp-8]
+
+two_wide: [7]f64 = [0x1.0000000000000p+0, 0x1.5056db5db0f7ep-2, 0x1.85d8e0139382cp-10,
+                    0x1.7825ae5e1e9e6p-115, 0.0, 0x1.998cb7726e0bep-2, 0x1.3d525c1fa4954p-11]
+
+two_narrow: [7]f64 = [0x1.0000000000000p+0, 0x1.5056da0000000p-2, 0x1.85d8dc0000000p-10,
+                      0x1.7826060000000p-115, 0.0, 0x1.998cb40000000p-2,
+                      0x1.3d526a0000000p-11]
+
+one_wide: [7]f64 = [0x1.e6de00f676fa9p-1, 0x1.51db1a4392120p-3, 0x1.85d8e0139382cp-11,
+                    0x1.7825ae5e1e9e6p-116, 0.0, 0x1.9ceeead299b37p-3, 0x1.3d525c1fa4954p-12]
+
+one_narrow: [7]f64 = [0x1.e6de000000000p-1, 0x1.51db1a0000000p-3, 0x1.85d8dc0000000p-11,
+                      0x1.7826060000000p-116, 0.0, 0x1.9ceee60000000p-3,
+                      0x1.3d526a0000000p-12]
+
+two_sample_answers: [24]f64 = [0x1.1111111111110p-4, 0x1.df595dc1eda1ep-1, 0x1.71529a485cd7cp-5,
+                               0x1.85b8ae222d2b1p-1, 0x1.1111111111110p-4, 0x1.200160035f4b4p-1,
+                               0x1.1111120000000p-4, 0x1.df595e0000000p-1, 0x1.71529a0000000p-5,
+                               0x1.85b8ae0000000p-1, 0x1.1111120000000p-4, 0x1.2001600000000p-1,
+                               0x1.43f611751bb90p-4, 0x1.f51cb2509e74ap-7, 0x1.61dbe859143f6p-7,
+                               0x1.d09593bd6063ap-1, 0x1.43f611751bb90p-4, 0x1.f885ba4ef0402p-8,
+                               0x1.43f6120000000p-4, 0x1.f51cb20000000p-7, 0x1.61dbe80000000p-7,
+                               0x1.d095940000000p-1, 0x1.43f6120000000p-4, 0x1.f885ba0000000p-8]
+
+--  The two-sample cases, as the script's LARGE_TWO_SAMPLE.
+two_first: [2]usize = [12000, 10001]
+two_second: [2]usize = [60, 400]
+two_shift: [2]f64 = [0.04, 0.01]
+
+mut work: [28680]f64 = zeroed
+mut first_wide: [12000]f64 = zeroed
+mut first_narrow: [12000]f32 = zeroed
+mut second_wide: [400]f64 = zeroed
+mut second_narrow: [400]f32 = zeroed
+
+--  Whether `got` is within `relative` of `want` and `absolute` more.
+near: (item: type is math.floating, got: item, want: f64, relative: f64, absolute: f64)
+      -> (yes: bool) =
+    yes = math.abs(math.to_f64(got) - want) <= relative * math.abs(want) + absolute
+end near
+
+--  The distributions at every point: the first check that failed, from
+--  1, or 0.
+distributions: (item: type is math.floating, two: []f64, one: []f64, relative: f64,
+                absolute: f64) -> (failed: u8) =
+    failed = 0
+    for k in 0..<lenof counts do
+        n := counts[k]
+        d := math.from_f64(item: item, x: statistics[k])
+        p := statistics.kolmogorov_above(d, n, work[0..<statistics.kolmogorov_scratch(n)])
+        if not near(p, two[k], relative, absolute) then
+            failed = u8(2 * k + 1)
+            return
+        end if
+        if not near(statistics.smirnov_above(d, n), one[k], relative, absolute) then
+            failed = u8(2 * k + 2)
+            return
+        end if
+    end for
+end distributions
+
+--  The side of check `k`: two-sided, greater, less.
+side_of: (k: usize) -> (side: statistics.alternative) =
+    side = if k == 0 then statistics.two_sided elsif k == 1 then statistics.greater
+           else statistics.less end if
+end side_of
+
+--  The two-sample tests at one width, `width` 0 for f64 and 1 for f32.
+two_samples: (item: type is math.floating, first: []mut item, second: []mut item,
+              width: usize, relative: f64, absolute: f64, statistic: f64) -> (failed: u8) =
+    failed = 0
+    for c in 0..<lenof two_first do
+        m := two_first[c]
+        n := two_second[c]
+        for i in 0..<m do
+            u := (f64(i) + 0.5) / f64(m)
+            first[i] = math.from_f64(item: item, x: u + u * u / 4.0)
+        end for
+        for j in 0..<n do
+            v := (f64(j) + 1.0 / 3.0) / f64(n)
+            second[j] = math.from_f64(item: item, x: v + two_shift[c] + v * v / 8.0)
+        end for
+        length := statistics.kolmogorov_smirnov_two_scratch(m, n)
+        for k in usize(0)..<3 do
+            side := side_of(k)
+            r := statistics.kolmogorov_smirnov_two(first[0..<m], second[0..<n], side,
+                                                   work[0..<length])
+            at := c * 12 + width * 6 + k * 2
+            if not (near(r.statistic, two_sample_answers[at], 0.0, statistic)
+                    and near(r.p, two_sample_answers[at + 1], relative, absolute)) then
+                failed = u8(c * 3 + k + 1)
+                return
+            end if
+        end for
+    end for
+end two_samples
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    failed = distributions(item: f64, two: two_wide, one: one_wide, relative: 0x1.0p-40,
+                           absolute: 0x1.0p-46)
+    return when failed <> 0
+    failed = distributions(item: f32, two: two_narrow, one: one_narrow, relative: 0x1.0p-22,
+                           absolute: 0.0)
+    if failed <> 0 then
+        failed += 20
+        return
+    end if
+    failed = two_samples(first_wide[0..<12000], second_wide[0..<400], 0, 0x1.0p-40,
+                         0x1.0p-46, 0x1.0p-50)
+    if failed <> 0 then
+        failed += 50
+        return
+    end if
+    failed = two_samples(first_narrow[0..<12000], second_narrow[0..<400], 1, 0x1.0p-22, 0.0,
+                         0x1.0p-24)
+    if failed <> 0 then
+        failed += 60
+        return
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := if hosted then run() else 0 end if
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

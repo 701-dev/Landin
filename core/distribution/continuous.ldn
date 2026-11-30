@@ -1,0 +1,1764 @@
+--  The continuous families: uniform, normal, log-normal, exponential,
+--  gamma, beta, chi-squared, Student's t, Snedecor's F and Weibull.  For
+--  each, `_density` and `_log_density`, the distribution function from
+--  below and from above, and the quantiles of both; the draws are in
+--  draws.ldn.
+--
+--  Each routine's f64 core is private and takes f64 for both widths.
+--  Where a value is a product of large and nearly cancelling factors, the
+--  density of a gamma or beta of large shapes near its mode, Student's t
+--  of many degrees, it is computed in Loader's saddle-point form (C.
+--  Loader, "Fast and accurate computation of binomial probabilities",
+--  2000): Stirling's error term and the deviance bd0, so that no large
+--  logarithm is formed and subtracted.  The exponent of a density is kept
+--  as a pair of floats, the standardized deviation (x - mean) / deviation
+--  too, so that the rounding of a large exponent does not reach the
+--  result.
+import core/math
+import core/special
+
+--  A value high + low, |low| <= half an ulp of high.
+continuous_pair: type = struct
+    high: f64
+    low: f64
+end continuous_pair
+
+continuous_root_two: f64 = 0x1.6a09e667f3bcdp+0
+continuous_root_two_low: f64 = -0x1.bdd3413b26456p-54
+continuous_root_half: f64 = 0x1.6a09e667f3bcdp-1
+continuous_root_half_low: f64 = -0x1.bdd3413b26456p-55
+--  1 / sqrt(2 pi), log sqrt(2 pi), 2 / sqrt(pi) and 1 / sqrt(pi).
+continuous_inverse_root_two_pi: f64 = 0x1.9884533d43651p-2
+continuous_log_root_two_pi: f64 = 0x1.d67f1c864beb5p-1
+continuous_log_root_two_pi_low: f64 = -0x1.65b5a1b7ff5dfp-55
+continuous_ln_two: f64 = 0x1.62e42fefa39efp-1
+continuous_ln_two_low: f64 = 0x1.abc9e3b39803fp-56
+continuous_two_over_root_pi: f64 = 0x1.20dd750429b6dp+0
+continuous_inverse_root_pi: f64 = 0x1.20dd750429b6dp-1
+
+--  a + b exactly, as a pair (Knuth's two-sum).
+continuous_two_sum: (a: f64, b: f64) -> (sum: continuous_pair) =
+    s := a + b
+    v := s - a
+    e := (a - (s - v)) + (b - v)
+    sum = (high: s, low: e)
+end continuous_two_sum
+
+--  a * b as a pair, exactly where neither operand nor the product is near
+--  the ends of the exponent range (Dekker's product, splitting each
+--  operand into halves of 26 bits), and as the rounded product with no
+--  low part elsewhere.
+continuous_product: (a: f64, b: f64) -> (product: continuous_pair) =
+    p := a * b
+    if math.abs(a) < 0x1.0p995 and math.abs(b) < 0x1.0p995 and math.abs(p) > 0x1.0p-900
+      and math.abs(p) < 0x1.0p1000 then
+        split: f64 = 0x1.0p27 + 1.0
+        ca := split * a
+        ah := ca - (ca - a)
+        al := a - ah
+        cb := split * b
+        bh := cb - (cb - b)
+        bl := b - bh
+        product = (high: p, low: ((ah * bh - p) + ah * bl + al * bh) + al * bl)
+    else
+        product = (high: p, low: 0.0)
+    end if
+end continuous_product
+
+--  The sum of two pairs, renormalized.
+continuous_add: (a: continuous_pair, b: continuous_pair) -> (sum: continuous_pair) =
+    s := continuous_two_sum(a.high, b.high)
+    sum = continuous_two_sum(s.high, s.low + a.low + b.low)
+end continuous_add
+
+--  A pair times a float.
+continuous_scale: (a: continuous_pair, b: f64) -> (product: continuous_pair) =
+    p := continuous_product(a.high, b)
+    product = continuous_two_sum(p.high, p.low + a.low * b)
+end continuous_scale
+
+--  (k - 1) l, as k l - l where k - 1 would round, below 1/2.
+continuous_less_one: (l: continuous_pair, k: f64) -> (product: continuous_pair) =
+    product = if k >= 0.5 then continuous_scale(l, k - 1.0)
+              else continuous_add(continuous_scale(l, k), continuous_negate(l)) end if
+end continuous_less_one
+
+--  x / d as a pair, the low part the division's remainder over d.
+continuous_ratio: (x: continuous_pair, d: f64) -> (quotient: continuous_pair) =
+    h := x.high / d
+    if math.abs(h) > 0x1.0p-900 and math.abs(h) < 0x1.0p990 and math.abs(d) > 0x1.0p-900
+      and math.abs(d) < 0x1.0p990 then
+        r := continuous_product(h, d)
+        quotient = continuous_two_sum(h, (((x.high - r.high) - r.low) + x.low) / d)
+    else
+        quotient = (high: h, low: 0.0)
+    end if
+end continuous_ratio
+
+--  The product of two pairs.
+continuous_multiply: (a: continuous_pair, b: continuous_pair) -> (product: continuous_pair) =
+    p := continuous_product(a.high, b.high)
+    product = continuous_two_sum(p.high, p.low + (a.high * b.low + a.low * b.high))
+end continuous_multiply
+
+--  The quotient of two pairs.
+continuous_divide: (a: continuous_pair, b: continuous_pair) -> (quotient: continuous_pair) =
+    h := a.high / b.high
+    if math.abs(h) > 0x1.0p-900 and math.abs(h) < 0x1.0p990 and math.abs(b.high) > 0x1.0p-900
+      and math.abs(b.high) < 0x1.0p990 then
+        r := continuous_add(a, continuous_negate(continuous_scale(b, h)))
+        quotient = continuous_two_sum(h, (r.high + r.low) / b.high)
+    else
+        quotient = (high: h, low: 0.0)
+    end if
+end continuous_divide
+
+--  log1p(w) for the pair w, as a pair: where w is in (-1/2, 3), 2
+--  atanh(s) at s = w / (2 + w), a pair, as 2s + 2(s^3/3 + s^5/5 + ...),
+--  the rounding of the sum relative to its small terms; else the
+--  logarithm of the pair 1 + w.
+continuous_log1p: (w: continuous_pair) -> (result: continuous_pair) =
+    if w.high > -0.5 and w.high < 3.0 then
+        s := continuous_divide(w, continuous_add(continuous_two_sum(2.0, w.high),
+                                                 continuous_single(w.low)))
+        s2 := s.high * s.high
+        mut power: f64 = s.high * s2
+        mut sum: f64 = 0.0
+        mut j: f64 = 1.0
+        mut term: f64 = power / 3.0
+        while math.abs(term) > math.abs(sum) * 0x1.0p-56 do
+            sum += term
+            power *= s2
+            j += 1.0
+            term = power / (2.0 * j + 1.0)
+        end while
+        result = continuous_two_sum(2.0 * s.high, 2.0 * s.low + 2.0 * sum)
+    else
+        result = continuous_log(continuous_add(continuous_two_sum(1.0, w.high),
+                                               continuous_single(w.low)))
+    end if
+end continuous_log1p
+
+--  The natural logarithm of x.high + x.low, a positive finite pair, as
+--  a pair: x.high = m 2^k with m in [sqrt(1/2), sqrt 2), then k log 2, a
+--  pair, plus log1p(m - 1), m - 1 exact, plus x.low / x.high.  The error
+--  is that of log1p, within an ulp of a value below 0.35 in magnitude,
+--  however large the logarithm.
+continuous_log: (x: continuous_pair) -> (result: continuous_pair) =
+    (fraction: f, power: e) := math.split(x.high)
+    mut m: f64 = f
+    mut k: f64 = f64(e)
+    if m < continuous_root_half then
+        m = 2.0 * m
+        k -= 1.0
+    end if
+    c := continuous_product(k, continuous_ln_two)
+    result = continuous_add(c, continuous_two_sum(math.log1p(m - 1.0),
+                                                  k * continuous_ln_two_low + x.low / x.high))
+end continuous_log
+
+--  -a.
+continuous_negate: (a: continuous_pair) -> (result: continuous_pair) =
+    result = (high: -a.high, low: -a.low)
+end continuous_negate
+
+--  A float as a pair with no low part.
+continuous_single: (x: f64) -> (result: continuous_pair) =
+    result = (high: x, low: 0.0)
+end continuous_single
+
+--  A density given as exp(exponent) * factor / over, computed as that
+--  product while the exponential and the quotient stay in the normal
+--  range, and otherwise as the exponential of the logarithm, which
+--  reaches results whose factors would overflow or underflow apart.
+continuous_assemble: (exponent: continuous_pair, factor: f64, over: f64) -> (density: f64) =
+    if exponent.high > -700.0 and exponent.high < 700.0 then
+        density = math.exp(exponent.high) * (1.0 + exponent.low) * factor / over
+        return when math.is_finite(density) and density > 0x1.0p-1000
+    end if
+    if math.is_nan(exponent.high) then
+        density = exponent.high
+    elsif exponent.high == -f64.infinity or factor == 0.0 then
+        density = 0.0
+    else
+        e := continuous_add(exponent, continuous_two_sum(math.log(factor), -math.log(over)))
+        density = math.exp(e.high) * (1.0 + e.low)
+    end if
+end continuous_assemble
+
+--  The logarithm of the same density.
+continuous_assemble_log: (exponent: continuous_pair, factor: f64, over: f64) -> (result: f64) =
+    if math.is_nan(exponent.high) or exponent.high == -f64.infinity then
+        result = exponent.high
+    else
+        s := continuous_add(exponent, continuous_two_sum(math.log(factor), -math.log(over)))
+        result = s.high + s.low
+    end if
+end continuous_assemble_log
+
+--  B(2j) / (2j (2j - 1)) for j from 1: the coefficients of Stirling's
+--  series for log Γ, in 1/n, 1/n^3, ...
+continuous_stirling_terms: [8]f64 = [
+    0x1.5555555555555p-4, -0x1.6c16c16c16c17p-9, 0x1.a01a01a01a01ap-11,
+    -0x1.3813813813814p-11, 0x1.b951e2b18ff23p-11, -0x1.f6ab0d9993c7dp-10,
+    0x1.a41a41a41a41ap-8, -0x1.e4286cb0f5398p-6
+]
+
+--  Stirling's error term, log n! - log(sqrt(2 pi n) (n / e)^n), for n
+--  not below 1.  From 12 up, its asymptotic series to the term in
+--  n^-15, whose remainder is below 2^-62 there.  Below 12, the sum of
+--  the differences s(m) - s(m + 1) = (m + 1/2) log(1 + 1/m) - 1 up to
+--  12, each taken as the series sum of u^(2j) / (2j + 1), j >= 1, at u =
+--  1 / (2m + 1), which has no cancellation.
+continuous_stirling_f64: (n: f64) -> (s: f64) =
+    mut m: f64 = n
+    s = 0.0
+    while m < 12.0 do
+        u := 1.0 / (2.0 * m + 1.0)
+        u2 := u * u
+        mut power: f64 = u2
+        mut term: f64 = u2 / 3.0
+        mut sum: f64 = 0.0
+        mut j: f64 = 1.0
+        while term > sum * 0x1.0p-56 do
+            sum += term
+            power *= u2
+            j += 1.0
+            term = power / (2.0 * j + 1.0)
+        end while
+        s += sum
+        m += 1.0
+    end while
+    w := 1.0 / m
+    w2 := w * w
+    mut series: f64 = 0.0
+    for i in usize(0)..<8 do
+        series = continuous_stirling_terms[7 - i] + w2 * series
+    end for
+    s += w * series
+end continuous_stirling_f64
+
+--  Loader's deviance bd0(n, m) = n log(n / m) + m - n, for positive n
+--  and m: where v = (n - m) / (n + m) is below 1/4 in magnitude, (n - m)
+--  v + 2n (v^3 / 3 + v^5 / 5 + ...), which has no cancellation; else
+--  the definition, with the ratio and its logarithm kept as pairs.
+continuous_deviance: (n: f64, m: continuous_pair) -> (d: continuous_pair) =
+    s := continuous_two_sum(n, -m.high)
+    delta := continuous_two_sum(s.high, s.low - m.low)
+    total := n + m.high
+    if math.abs(delta.high) < 0.25 * total then
+        v := delta.high / total
+        v2 := v * v
+        mut power: f64 = v * v2
+        mut sum: f64 = 0.0
+        mut j: f64 = 1.0
+        mut term: f64 = power / 3.0
+        while math.abs(term) > math.abs(sum) * 0x1.0p-56 do
+            sum += term
+            power *= v2
+            j += 1.0
+            term = power / (2.0 * j + 1.0)
+        end while
+        d = continuous_add(continuous_product(delta.high, v),
+                           continuous_two_sum(2.0 * n * sum, delta.low * v))
+    else
+        r := continuous_ratio(continuous_single(n), m.high)
+        l := continuous_log(continuous_two_sum(r.high, r.low - r.high * (m.low / m.high)))
+        d = continuous_add(continuous_scale(l, n), continuous_negate(delta))
+    end if
+end continuous_deviance
+
+--  The logarithm of the Poisson term m^n e^-m / Γ(n + 1), for n not
+--  below 1 and m a positive pair, as exponent and factor: exp(-s(n) -
+--  bd0(n, m)) / sqrt(2 pi n).
+continuous_poisson_exponent: (n: f64, m: continuous_pair) -> (exponent: continuous_pair) =
+    d := continuous_deviance(n, m)
+    exponent = continuous_two_sum(-d.high, -d.low - continuous_stirling_f64(n))
+end continuous_poisson_exponent
+
+--  The unit-scale gamma density y^(k-1) e^-y / Γ(k) at a positive
+--  finite pair y, as exponent and factor.  Shapes from 2 up in Loader's
+--  form, the Poisson term of n = k - 1 at y; below 2, where no term is
+--  large but log Γ(k), as the logarithms' sum.
+continuous_gamma_parts: (k: f64, y: continuous_pair) -> (exponent: continuous_pair, factor: f64) =
+    if k >= 2.0 then
+        n := k - 1.0
+        exponent = continuous_poisson_exponent(n, y)
+        factor = continuous_inverse_root_two_pi / math.sqrt(n)
+    else
+        l := continuous_log(y)
+        e := continuous_add(continuous_less_one(l, k), continuous_negate(y))
+        exponent = continuous_two_sum(e.high, e.low - math.log_gamma(k))
+        factor = 1.0
+    end if
+end continuous_gamma_parts
+
+--  Whether a scale, deviation, rate or shape is positive and finite.
+continuous_positive: (x: f64) -> (yes: bool) =
+    yes = x > 0.0 and x < f64.infinity
+end continuous_positive
+
+--  Whether p is a probability, in [0, 1].
+continuous_probability: (p: f64) -> (yes: bool) =
+    yes = p >= 0.0 and p <= 1.0
+end continuous_probability
+
+--  The gamma density of shape k and scale theta, its logarithm when
+--  `logarithm`.
+continuous_gamma_density_f64: (x: f64, k: f64, theta: f64, logarithm: bool) -> (result: f64) =
+    if not (continuous_positive(k) and continuous_positive(theta)) or math.is_nan(x) then
+        result = not_a_number()
+    elsif x < 0.0 or x == f64.infinity then
+        result = if logarithm then -f64.infinity else 0.0 end if
+    elsif x == 0.0 then
+        density: f64 = if k < 1.0 then f64.infinity elsif k == 1.0 then 1.0 / theta else 0.0 end if
+        result = if logarithm then math.log(density) else density end if
+    else
+        y := continuous_ratio(continuous_single(x), theta)
+        if y.high == 0.0 or y.high == f64.infinity then
+            result = continuous_gamma_log_fallback(x, k, theta)
+            result = if logarithm then result else math.exp(result) end if
+            return
+        end if
+        parts := continuous_gamma_parts(k, y)
+        result = if logarithm then continuous_assemble_log(parts.exponent, parts.factor, theta)
+                 else continuous_assemble(parts.exponent, parts.factor, theta) end if
+    end if
+end continuous_gamma_density_f64
+
+--  log of the gamma density where x / theta leaves the range of f64.
+continuous_gamma_log_fallback: (x: f64, k: f64, theta: f64) -> (result: f64) =
+    lx := math.log(x)
+    lt := math.log(theta)
+    result = (k - 1.0) * (lx - lt) - math.exp(lx - lt) - math.log_gamma(k) - lt
+end continuous_gamma_log_fallback
+
+--  P(X <= x) and P(X > x) for the gamma of shape k and scale theta.
+continuous_gamma_tails_f64: (x: f64, k: f64, theta: f64) -> (below: f64, above: f64) =
+    if not (continuous_positive(k) and continuous_positive(theta)) or math.is_nan(x) then
+        below = not_a_number()
+        above = below
+    elsif x <= 0.0 then
+        below = 0.0
+        above = 1.0
+    else
+        y := continuous_ratio(continuous_single(x), theta)
+        below = special.gamma_lower(k, y.high)
+        above = special.gamma_upper(k, y.high)
+        if y.low <> 0.0 and y.high < f64.infinity then
+            --  The first-order term of x / theta's rounding: the density
+            --  at the rounded quotient times its remainder.
+            parts := continuous_gamma_parts(k, continuous_single(y.high))
+            step := continuous_assemble(parts.exponent, parts.factor, 1.0) * y.low
+            below += step
+            above -= step
+        end if
+    end if
+end continuous_gamma_tails_f64
+
+--  The gamma quantile of lower probability p, or of upper probability p
+--  when `upper`.
+continuous_gamma_quantile_f64: (p: f64, k: f64, theta: f64, upper: bool) -> (x: f64) =
+    if not (continuous_positive(k) and continuous_positive(theta) and continuous_probability(p))
+    then
+        x = not_a_number()
+    elsif upper then
+        x = theta * special.gamma_upper_inverse(k, p)
+    else
+        x = theta * special.gamma_lower_inverse(k, p)
+    end if
+end continuous_gamma_quantile_f64
+
+--  The beta density of a and b at x, its logarithm when `logarithm`;
+--  y is 1 - x, each a pair, so that neither tail loses to 1 - x's
+--  rounding.  Where a and b are both at least 2, Loader's binomial form
+--  (a + b - 1) times the binomial term of a - 1 successes in n = a + b - 2
+--  at x; else the logarithms' sum less log B(a, b).
+continuous_beta_core: (a: f64, b: f64, x: continuous_pair, y: continuous_pair, logarithm: bool)
+                      -> (result: f64) =
+    if x.high == 0.0 or y.high == 0.0 then
+        --  At an end: infinite below a shape of 1, 0 above it, and at 1
+        --  the other shape, 1 / B(1, b) = b.
+        near: f64 = if x.high == 0.0 then a else b end if
+        other: f64 = if x.high == 0.0 then b else a end if
+        density: f64 = if near < 1.0 then f64.infinity elsif near == 1.0 then other else 0.0 end if
+        result = if logarithm then math.log(density) else density end if
+    elsif a >= 2.0 and b >= 2.0 then
+        k := a - 1.0
+        l := b - 1.0
+        n := continuous_two_sum(k, l)
+        nx := continuous_add(continuous_product(n.high, x.high),
+                             continuous_single(n.low * x.high + n.high * x.low))
+        ny := continuous_add(continuous_product(n.high, y.high),
+                             continuous_single(n.low * y.high + n.high * y.low))
+        e := continuous_add(continuous_deviance(k, nx), continuous_deviance(l, ny))
+        s := continuous_stirling_f64(n.high) - continuous_stirling_f64(k)
+             - continuous_stirling_f64(l)
+        exponent := continuous_two_sum(-e.high, s - e.low)
+        factor := (a + b - 1.0) * continuous_inverse_root_two_pi * math.sqrt(n.high / k / l)
+        result = if logarithm then continuous_assemble_log(exponent, factor, 1.0)
+                 else continuous_assemble(exponent, factor, 1.0) end if
+    else
+        lx := continuous_log(x)
+        ly := continuous_log(y)
+        e := continuous_add(continuous_less_one(lx, a), continuous_less_one(ly, b))
+        exponent := continuous_two_sum(e.high, e.low - special.log_beta(a, b))
+        result = if logarithm then continuous_assemble_log(exponent, 1.0, 1.0)
+                 else continuous_assemble(exponent, 1.0, 1.0) end if
+    end if
+end continuous_beta_core
+
+continuous_beta_density_f64: (x: f64, a: f64, b: f64, logarithm: bool) -> (result: f64) =
+    if not (continuous_positive(a) and continuous_positive(b)) or math.is_nan(x) then
+        result = not_a_number()
+    elsif x < 0.0 or x > 1.0 then
+        result = if logarithm then -f64.infinity else 0.0 end if
+    else
+        result = continuous_beta_core(a, b, continuous_single(x), continuous_two_sum(1.0, -x),
+                                      logarithm)
+    end if
+end continuous_beta_density_f64
+
+continuous_beta_quantile_f64: (p: f64, a: f64, b: f64, upper: bool) -> (x: f64) =
+    if not (continuous_positive(a) and continuous_positive(b) and continuous_probability(p)) then
+        x = not_a_number()
+    elsif upper then
+        x = special.beta_upper_inverse(a, b, p)
+    else
+        x = special.beta_lower_inverse(a, b, p)
+    end if
+end continuous_beta_quantile_f64
+
+--  (x - mean) / deviation as a pair, for finite x.
+continuous_standard: (x: f64, mean: f64, deviation: f64) -> (z: continuous_pair) =
+    z = continuous_ratio(continuous_two_sum(x, -mean), deviation)
+end continuous_standard
+
+--  -z^2 / 2 as a pair.
+continuous_half_square: (z: continuous_pair) -> (e: continuous_pair) =
+    if math.abs(z.high) > 0x1.0p500 then
+        e = (high: -f64.infinity, low: 0.0)
+    else
+        s := continuous_product(z.high, z.high)
+        e = continuous_two_sum(-0.5 * s.high, -0.5 * s.low - z.high * z.low)
+    end if
+end continuous_half_square
+
+--  The normal density at the standardized pair z, divided by `over`, or
+--  its logarithm.
+continuous_normal_at: (z: continuous_pair, over: f64, logarithm: bool) -> (result: f64) =
+    e := continuous_half_square(z)
+    if logarithm then
+        r := continuous_add(continuous_two_sum(e.high, -continuous_log_root_two_pi),
+                            continuous_two_sum(e.low - continuous_log_root_two_pi_low,
+                                               -math.log(over)))
+        result = r.high + r.low
+    else
+        result = continuous_assemble(e, continuous_inverse_root_two_pi, over)
+    end if
+end continuous_normal_at
+
+--  P(Z > z) for the standard normal Z at the pair z: erfc(t) / 2 at t =
+--  z / sqrt 2, a pair, with the first-order term of t's low part, -t.low
+--  2 / sqrt(pi) exp(-t^2), so that the rounding of z / sqrt 2, which
+--  erfc's slope multiplies by 2t, is removed.
+continuous_normal_tail: (z: continuous_pair) -> (q: f64) =
+    p := continuous_product(z.high, continuous_root_half)
+    t := continuous_two_sum(p.high, p.low + z.high * continuous_root_half_low
+                                    + z.low * continuous_root_half)
+    q = 0.5 * math.erfc(t.high)
+    if math.abs(t.high) < 27.5 then
+        q -= 0.5 * t.low * continuous_two_over_root_pi * math.exp(-t.high * t.high)
+    end if
+end continuous_normal_tail
+
+--  Whether mean and deviation are a normal family's.
+continuous_normal_family: (mean: f64, deviation: f64) -> (yes: bool) =
+    yes = math.is_finite(mean) and continuous_positive(deviation)
+end continuous_normal_family
+
+--  P(X <= x) or P(X > x) for the normal family.
+continuous_normal_tails_f64: (x: f64, mean: f64, deviation: f64, upper: bool) -> (p: f64) =
+    if not continuous_normal_family(mean, deviation) or math.is_nan(x) then
+        p = not_a_number()
+    elsif math.is_infinite(x) then
+        p = if (x > 0.0) == upper then 0.0 else 1.0 end if
+    else
+        z := continuous_standard(x, mean, deviation)
+        p = continuous_normal_tail(if upper then z else continuous_negate(z) end if)
+    end if
+end continuous_normal_tails_f64
+
+--  The standard normal quantile of lower probability p, or of upper
+--  probability p when `upper`, as a pair: -+sqrt 2 erfc^-1(2p), the
+--  product by sqrt 2 carried to a pair.  p in (0, 1).
+--  Then one step of Newton's method on the tail itself, which takes
+--  erfc^-1's error relative to z, multiplied by |z| in z, down to erfc's
+--  relative to the tail, divided by |z|.
+continuous_normal_point: (p: f64, upper: bool) -> (z: continuous_pair) =
+    y := special.inverse_erfc(2.0 * p)
+    s := if upper then y else -y end if
+    r := continuous_product(s, continuous_root_two)
+    z = continuous_two_sum(r.high, r.low + s * continuous_root_two_low)
+    density := continuous_assemble(continuous_half_square(z), continuous_inverse_root_two_pi, 1.0)
+    if density > 0x1.0p-1000 then
+        --  The tail of the side p is on: P(Z > z) when `upper`, else
+        --  P(Z <= z) = P(Z > -z).
+        tail := if upper then continuous_normal_tail(z)
+                else continuous_normal_tail(continuous_negate(z)) end if
+        step := (tail - p) / density
+        z = continuous_two_sum(z.high, z.low + (if upper then step else -step end if))
+    end if
+end continuous_normal_point
+
+--  mean + deviation z, rounded once.
+continuous_shift: (z: continuous_pair, mean: f64, deviation: f64) -> (x: f64) =
+    r := continuous_add(continuous_scale(z, deviation), continuous_single(mean))
+    x = r.high + r.low
+end continuous_shift
+
+continuous_normal_quantile_f64: (p: f64, mean: f64, deviation: f64, upper: bool) -> (x: f64) =
+    if not (continuous_normal_family(mean, deviation) and continuous_probability(p)) then
+        x = not_a_number()
+    elsif p == 0.0 or p == 1.0 then
+        x = if (p == 0.0) == upper then f64.infinity else -f64.infinity end if
+    else
+        x = continuous_shift(continuous_normal_point(p, upper), mean, deviation)
+    end if
+end continuous_normal_quantile_f64
+
+continuous_normal_density_f64: (x: f64, mean: f64, deviation: f64, logarithm: bool)
+                               -> (result: f64) =
+    if not continuous_normal_family(mean, deviation) or math.is_nan(x) then
+        result = not_a_number()
+    elsif math.is_infinite(x) then
+        result = if logarithm then -f64.infinity else 0.0 end if
+    else
+        result = continuous_normal_at(continuous_standard(x, mean, deviation), deviation,
+                                      logarithm)
+    end if
+end continuous_normal_density_f64
+
+--  (log x - mean) / deviation as a pair, x positive and finite.
+continuous_log_standard: (x: f64, mean: f64, deviation: f64) -> (z: continuous_pair) =
+    l := continuous_log(continuous_single(x))
+    z = continuous_ratio(continuous_add(l, continuous_single(-mean)), deviation)
+end continuous_log_standard
+
+continuous_log_normal_density_f64: (x: f64, mean: f64, deviation: f64, logarithm: bool)
+                                   -> (result: f64) =
+    if not continuous_normal_family(mean, deviation) or math.is_nan(x) then
+        result = not_a_number()
+    elsif x <= 0.0 or x == f64.infinity then
+        result = if logarithm then -f64.infinity else 0.0 end if
+    else
+        z := continuous_log_standard(x, mean, deviation)
+        if logarithm then
+            l := continuous_log(continuous_single(x))
+            r := continuous_normal_at(z, deviation, true)
+            result = r - l.high - l.low
+        else
+            e := continuous_half_square(z)
+            over := deviation * x
+            if over < f64.infinity and over > 0x1.0p-1000 then
+                result = continuous_assemble(e, continuous_inverse_root_two_pi, over)
+            else
+                l := continuous_log(continuous_single(x))
+                ex := continuous_add(e, continuous_negate(l))
+                result = continuous_assemble(ex, continuous_inverse_root_two_pi, deviation)
+            end if
+        end if
+    end if
+end continuous_log_normal_density_f64
+
+continuous_log_normal_tails_f64: (x: f64, mean: f64, deviation: f64, upper: bool) -> (p: f64) =
+    if not continuous_normal_family(mean, deviation) or math.is_nan(x) then
+        p = not_a_number()
+    elsif x <= 0.0 then
+        p = if upper then 1.0 else 0.0 end if
+    elsif x == f64.infinity then
+        p = if upper then 0.0 else 1.0 end if
+    else
+        z := continuous_log_standard(x, mean, deviation)
+        p = continuous_normal_tail(if upper then z else continuous_negate(z) end if)
+    end if
+end continuous_log_normal_tails_f64
+
+--  exp(mean + deviation z), the exponent carried as a pair.
+continuous_log_normal_quantile_f64: (p: f64, mean: f64, deviation: f64, upper: bool)
+                                    -> (x: f64) =
+    if not (continuous_normal_family(mean, deviation) and continuous_probability(p)) then
+        x = not_a_number()
+    elsif p == 0.0 or p == 1.0 then
+        x = if (p == 0.0) == upper then f64.infinity else 0.0 end if
+    else
+        r := continuous_add(continuous_scale(continuous_normal_point(p, upper), deviation),
+                            continuous_single(mean))
+        x = math.exp(r.high) * (1.0 + r.low)
+    end if
+end continuous_log_normal_quantile_f64
+
+--  The uniform family on [low, high].
+continuous_uniform_family: (low: f64, high: f64) -> (yes: bool) =
+    yes = math.is_finite(low) and math.is_finite(high) and low < high
+end continuous_uniform_family
+
+continuous_uniform_density_f64: (x: f64, low: f64, high: f64, logarithm: bool) -> (result: f64) =
+    if not continuous_uniform_family(low, high) or math.is_nan(x) then
+        result = not_a_number()
+    elsif x < low or x > high then
+        result = if logarithm then -f64.infinity else 0.0 end if
+    else
+        width := high - low
+        result = if logarithm then -math.log(width) else 1.0 / width end if
+    end if
+end continuous_uniform_density_f64
+
+--  P(X <= x), or P(X > x) when `upper`, on [low, high].
+continuous_uniform_tails_f64: (x: f64, low: f64, high: f64, upper: bool) -> (p: f64) =
+    if not continuous_uniform_family(low, high) or math.is_nan(x) then
+        p = not_a_number()
+    elsif x <= low then
+        p = if upper then 1.0 else 0.0 end if
+    elsif x >= high then
+        p = if upper then 0.0 else 1.0 end if
+    else
+        width := high - low
+        p = if upper then (high - x) / width else (x - low) / width end if
+    end if
+end continuous_uniform_tails_f64
+
+--  The uniform quantile: low + p (high - low) for p up to 1/2 and high -
+--  (1 - p) (high - low) above, so that each end is reached exactly; with
+--  `upper` the same from the other end.
+continuous_uniform_quantile_f64: (p: f64, low: f64, high: f64, upper: bool) -> (x: f64) =
+    if not (continuous_uniform_family(low, high) and continuous_probability(p)) then
+        x = not_a_number()
+    else
+        --  The probability below x, measured from the nearer end.
+        from_low := if upper then 1.0 - p else p end if
+        width := high - low
+        if not math.is_finite(width) then
+            x = (1.0 - from_low) * low + from_low * high
+        else
+            --  The width as a pair, so that its rounding is not
+            --  multiplied into the result.
+            w := continuous_two_sum(high, -low)
+            if from_low <= 0.5 then
+                x = continuous_shift(w, low, from_low)
+            else
+                x = continuous_shift(w, high, -(if upper then p else 1.0 - p end if))
+            end if
+        end if
+        x = math.min(math.max(x, low), high)
+    end if
+end continuous_uniform_quantile_f64
+
+--  The exponential family: rate * x as a pair u, exp(-u) and -expm1(-u)
+--  each with the first-order term of u's low part.
+continuous_exponential_density_f64: (x: f64, rate: f64, logarithm: bool) -> (result: f64) =
+    if not continuous_positive(rate) or math.is_nan(x) then
+        result = not_a_number()
+    elsif x < 0.0 or x == f64.infinity then
+        result = if logarithm then -f64.infinity else 0.0 end if
+    else
+        u := continuous_product(rate, x)
+        e := continuous_negate(u)
+        result = if logarithm then continuous_assemble_log(e, rate, 1.0)
+                 else continuous_assemble(e, rate, 1.0) end if
+    end if
+end continuous_exponential_density_f64
+
+--  exp(-u) or -expm1(-u) at the pair u, u not below zero.
+continuous_exponential_tail: (u: continuous_pair, upper: bool) -> (p: f64) =
+    if upper then
+        p = math.exp(-u.high) * (1.0 - u.low)
+    else
+        p = u.low * math.exp(-u.high) - math.expm1(-u.high)
+    end if
+end continuous_exponential_tail
+
+continuous_exponential_tails_f64: (x: f64, rate: f64, upper: bool) -> (p: f64) =
+    if not continuous_positive(rate) or math.is_nan(x) then
+        p = not_a_number()
+    elsif x <= 0.0 then
+        p = if upper then 1.0 else 0.0 end if
+    else
+        p = continuous_exponential_tail(continuous_product(rate, x), upper)
+    end if
+end continuous_exponential_tails_f64
+
+continuous_exponential_quantile_f64: (p: f64, rate: f64, upper: bool) -> (x: f64) =
+    if not (continuous_positive(rate) and continuous_probability(p)) then
+        x = not_a_number()
+    elsif upper then
+        x = -math.log(p) / rate
+    else
+        x = -math.log1p(-p) / rate
+    end if
+    x = if x == 0.0 then 0.0 else x end if
+end continuous_exponential_quantile_f64
+
+--  The Weibull family of shape k and scale lambda: u = (x / lambda)^k,
+--  with the ratio's remainder carried into it, and its tails as the
+--  exponential's.
+continuous_weibull_power: (x: f64, k: f64, lambda: f64)
+                          -> (u: continuous_pair, y: continuous_pair) =
+    r := continuous_ratio(continuous_single(x), lambda)
+    y = r
+    if r.high > 0x1.0p-1000 and r.high < 0x1.0p1000 then
+        h := math.pow(r.high, k)
+        u = continuous_two_sum(h, h * k * (r.low / r.high))
+    else
+        --  x / lambda is subnormal or near overflow: through logarithms.
+        l := continuous_add(continuous_log(continuous_single(x)),
+                            continuous_negate(continuous_log(continuous_single(lambda))))
+        e := continuous_scale(l, k)
+        u = continuous_single(math.exp(e.high) * (1.0 + e.low))
+    end if
+end continuous_weibull_power
+
+continuous_weibull_family: (k: f64, lambda: f64) -> (yes: bool) =
+    yes = continuous_positive(k) and continuous_positive(lambda)
+end continuous_weibull_family
+
+--  k / lambda (x / lambda)^(k - 1) exp(-(x / lambda)^k).
+continuous_weibull_density_f64: (x: f64, k: f64, lambda: f64, logarithm: bool)
+                                -> (result: f64) =
+    if not continuous_weibull_family(k, lambda) or math.is_nan(x) then
+        result = not_a_number()
+    elsif x < 0.0 or x == f64.infinity then
+        result = if logarithm then -f64.infinity else 0.0 end if
+    elsif x == 0.0 then
+        density: f64 = if k < 1.0 then f64.infinity
+                       elsif k == 1.0 then 1.0 / lambda else 0.0 end if
+        result = if logarithm then math.log(density) else density end if
+    else
+        power := continuous_weibull_power(x, k, lambda)
+        y := power.y
+        u := power.u
+        e := continuous_negate(u)
+        if not (y.high > 0.0 and y.high < f64.infinity) then
+            l := math.log(x) - math.log(lambda)
+            lr := math.log(k) - math.log(lambda) + (k - 1.0) * l - math.exp(k * l)
+            result = if logarithm then lr else math.exp(lr) end if
+        elsif not logarithm and u.high > 0x1.0p-1000 then
+            --  k / lambda y^(k-1) = k u / x, with u's low part.
+            result = continuous_assemble(e, k * (u.high + u.low), x)
+        else
+            l := continuous_log(y)
+            t := continuous_add(continuous_less_one(l, k), e)
+            result = if logarithm then continuous_assemble_log(t, k, lambda)
+                     else continuous_assemble(t, k, lambda) end if
+        end if
+    end if
+end continuous_weibull_density_f64
+
+continuous_weibull_tails_f64: (x: f64, k: f64, lambda: f64, upper: bool) -> (p: f64) =
+    if not continuous_weibull_family(k, lambda) or math.is_nan(x) then
+        p = not_a_number()
+    elsif x <= 0.0 then
+        p = if upper then 1.0 else 0.0 end if
+    elsif x == f64.infinity then
+        p = if upper then 0.0 else 1.0 end if
+    else
+        power := continuous_weibull_power(x, k, lambda)
+        p = continuous_exponential_tail(power.u, upper)
+    end if
+end continuous_weibull_tails_f64
+
+--  lambda (-log(1 - p))^(1/k), or lambda (-log q)^(1/k).
+continuous_weibull_quantile_f64: (p: f64, k: f64, lambda: f64, upper: bool) -> (x: f64) =
+    if not (continuous_weibull_family(k, lambda) and continuous_probability(p)) then
+        x = not_a_number()
+    else
+        --  t = -log(1 - p), then x = lambda exp(log(t) / k), the
+        --  logarithm carried as a pair so that its rounding is not
+        --  divided by a small shape into the result.
+        t := if upper then -math.log(p) else -math.log1p(-p) end if
+        if t == 0.0 or t == f64.infinity then
+            x = t
+        else
+            mut l: continuous_pair = continuous_log(continuous_single(t))
+            if upper and p > 0x1.0p-1000 and p < 0.5 then
+                --  -log p as a pair, then its logarithm.
+                lp := continuous_log(continuous_single(p))
+                l = continuous_log(continuous_negate(lp))
+            end if
+            e := continuous_ratio(l, k)
+            x = lambda * (math.exp(e.high) * (1.0 + e.low))
+        end if
+    end if
+end continuous_weibull_quantile_f64
+
+--  Student's t density of `degrees` degrees of freedom at t:
+--  Γ((n+1)/2) / (Γ(n/2) sqrt(n pi)) (1 + t^2/n)^(-(n+1)/2).  From 2
+--  degrees, the ratio of gammas as sqrt(a) exp(s(a + 1/2) - s(a) -
+--  bd0(a, a + 1/2)) at a = n / 2, Loader's form, so that it stays exact
+--  as n grows; below, by log Γ.  The power as exp of -(n+1)/2 log1p(t^2
+--  / n).  At infinite degrees, the normal density.
+continuous_student_t_density_f64: (t: f64, degrees: f64, logarithm: bool) -> (result: f64) =
+    if not (degrees > 0.0) or math.is_nan(t) then
+        result = not_a_number()
+    elsif math.is_infinite(t) then
+        result = if logarithm then -f64.infinity else 0.0 end if
+    elsif degrees == f64.infinity then
+        result = continuous_normal_at(continuous_single(t), 1.0, logarithm)
+    else
+        n := degrees
+        mut power: continuous_pair = (high: 0.0, low: 0.0)
+        if math.abs(t) < 0x1.0p500 then
+            power = continuous_log1p(continuous_ratio(continuous_product(t, t), n))
+        else
+            --  log(t^2 / n) + log1p(n / t^2), t^2 / n beyond f64's range.
+            lt := continuous_log(continuous_single(math.abs(t)))
+            ln := continuous_log(continuous_single(n))
+            twice := continuous_add(continuous_scale(lt, 2.0), continuous_negate(ln))
+            power = continuous_add(twice, continuous_single(math.log1p(n / t / t)))
+        end if
+        half := continuous_two_sum(0.5 * n, 0.5)
+        tail := continuous_negate(continuous_multiply(half, power))
+        mut factor: f64 = 0.0
+        mut exponent: continuous_pair = (high: 0.0, low: 0.0)
+        if n >= 2.0 then
+            a := 0.5 * n
+            d := continuous_deviance(a, continuous_two_sum(a, 0.5))
+            s := continuous_stirling_f64(a + 0.5) - continuous_stirling_f64(a)
+            exponent = continuous_add(tail, continuous_two_sum(-d.high, s - d.low))
+            factor = continuous_inverse_root_two_pi
+        else
+            g := math.log_gamma(half.high) - math.log_gamma(0.5 * n)
+            exponent = continuous_add(tail, continuous_single(g))
+            factor = continuous_inverse_root_pi / math.sqrt(n)
+        end if
+        result = if logarithm then continuous_assemble_log(exponent, factor, 1.0)
+                 else continuous_assemble(exponent, factor, 1.0) end if
+    end if
+end continuous_student_t_density_f64
+
+--  The beta density of a and b at x, a float in (0, 1).
+continuous_beta_at: (a: f64, b: f64, x: f64) -> (density: f64) =
+    density = continuous_beta_core(a, b, continuous_single(x), continuous_two_sum(1.0, -x), false)
+end continuous_beta_at
+
+--  P(T > |t|) for Student's t of `degrees` degrees of freedom, by the
+--  incomplete beta function of whichever of x = t^2 / (n + t^2) and 1 -
+--  x = n / (n + t^2) is below 1/2.  Each is found as a pair, and its low
+--  part's first-order term, the beta density times it, added, so that
+--  its rounding, which the function's slope multiplies by about t^2 / 2
+--  in relative terms, is removed.  Beyond |t| = 2^500, where t^2 would
+--  overflow, the leading term of I_y(n/2, 1/2) for small y, y^(n/2) / ((n
+--  / 2) B(n/2, 1/2)), in logarithms.
+continuous_student_t_tail_f64: (t: f64, degrees: f64) -> (q: f64) =
+    n := degrees
+    a := 0.5 * n
+    if math.abs(t) >= 0x1.0p500 then
+        --  a log y - log(a B(a, 1/2)), log y = log n - 2 log |t| as pairs.
+        lt := continuous_log(continuous_single(math.abs(t)))
+        ln := continuous_log(continuous_single(n))
+        ly := continuous_add(ln, continuous_negate(continuous_scale(lt, 2.0)))
+        e := continuous_add(continuous_scale(ly, a),
+                            continuous_single(-math.log(a) - special.log_beta(a, 0.5)))
+        q = 0.5 * (math.exp(e.high) * (1.0 + e.low))
+        return
+    end if
+    t2 := continuous_product(t, t)
+    s := continuous_add(t2, continuous_single(n))
+    if t2.high < n then
+        x := continuous_divide(t2, s)
+        q = 0.5 * special.beta_upper(0.5, a, x.high)
+        if x.low <> 0.0 and x.high > 0.0 then
+            q -= 0.5 * continuous_beta_at(0.5, a, x.high) * x.low
+        end if
+    else
+        y := continuous_divide(continuous_single(n), s)
+        q = 0.5 * special.beta_lower(a, 0.5, y.high)
+        if y.low <> 0.0 and y.high > 0.0 and y.high < 1.0 then
+            q += 0.5 * continuous_beta_at(a, 0.5, y.high) * y.low
+        end if
+    end if
+end continuous_student_t_tail_f64
+
+--  P(T <= t) for Student's t, NaN unless `degrees` is positive; the
+--  normal's at infinite degrees.
+continuous_student_t_below_f64: (t: f64, degrees: f64) -> (p: f64) =
+    if not (degrees > 0.0) or math.is_nan(t) then
+        p = not_a_number()
+    elsif degrees == f64.infinity then
+        p = continuous_normal_tail(continuous_single(-t))
+    elsif math.is_infinite(t) then
+        p = if t > 0.0 then 1.0 else 0.0 end if
+    elsif t < 0.0 then
+        p = continuous_student_t_tail_f64(t, degrees)
+    else
+        p = 1.0 - continuous_student_t_tail_f64(t, degrees)
+    end if
+end continuous_student_t_below_f64
+
+--  Student's t quantile of lower probability p, by the inverse of the
+--  incomplete beta function: for p below 1/2, t = -sqrt(n y / z) where
+--  I_z(n/2, 1/2) = 2p and y = 1 - z, the smaller of the two found
+--  directly; above 1/2, the negated quantile of 1 - p.
+continuous_student_t_quantile_f64: (p: f64, degrees: f64, upper: bool) -> (t: f64) =
+    if not (degrees > 0.0 and continuous_probability(p)) then
+        t = not_a_number()
+    elsif degrees == f64.infinity then
+        t = continuous_normal_quantile_f64(p, 0.0, 1.0, upper)
+    elsif p == 0.0 or p == 1.0 then
+        t = if (p == 0.0) == upper then f64.infinity else -f64.infinity end if
+    elsif p == 0.5 then
+        t = 0.0
+    else
+        --  The lower tail's probability, and the sign of the result.
+        mut tail: f64 = p
+        mut sign: f64 = if upper then 1.0 else -1.0 end if
+        if p > 0.5 then
+            tail = 1.0 - p
+            sign = -sign
+        end if
+        a := 0.5 * degrees
+        z := special.beta_lower_inverse(a, 0.5, 2.0 * tail)
+        if z < 0x1.0p-1000 then
+            --  z near or below the least float: from the leading term of
+            --  I_z(a, 1/2) = z^a / (a B(a, 1/2)) for small z, log z, and
+            --  t^2 = n (1 - z) / z = n / z, in logarithms.
+            lp := continuous_log(continuous_single(2.0 * tail))
+            sum := continuous_add(lp, continuous_two_sum(math.log(a), special.log_beta(a, 0.5)))
+            lz := continuous_ratio(sum, a)
+            ln := continuous_log(continuous_single(degrees))
+            e := continuous_add(ln, continuous_negate(lz))
+            t = sign * (math.exp(0.5 * e.high) * (1.0 + 0.5 * e.low))
+            return
+        end if
+        mut y: f64 = 1.0 - z
+        if z > 0.5 then
+            y = special.beta_upper_inverse(0.5, 0.5 * degrees, 2.0 * tail)
+        end if
+        t = sign * math.sqrt(degrees * (y / z))
+        if not math.is_finite(t) and z > 0.0 then
+            t = sign * math.sqrt(degrees) * math.sqrt(y) / math.sqrt(z)
+        end if
+    end if
+end continuous_student_t_quantile_f64
+
+--  P(F <= x) and P(F > x) for Snedecor's F of `m` and `n` degrees of
+--  freedom: I_z(m/2, n/2) at z = m x / (m x + n), and its complement
+--  through 1 - z = n / (m x + n), whichever does not round near 1.
+continuous_f_tails_f64: (x: f64, m: f64, n: f64) -> (below: f64, above: f64) =
+    if not (continuous_positive(m) and continuous_positive(n)) or math.is_nan(x) then
+        below = not_a_number()
+        above = below
+    elsif x <= 0.0 then
+        below = 0.0
+        above = 1.0
+    elsif x == f64.infinity then
+        below = 1.0
+        above = 0.0
+    else
+        mx := continuous_product(m, x)
+        a := 0.5 * m
+        b := 0.5 * n
+        if mx.high == f64.infinity then
+            w := n / m / x
+            below = special.beta_upper(b, a, w)
+            above = special.beta_lower(b, a, w)
+            return
+        end if
+        s := continuous_add(mx, continuous_single(n))
+        --  z = m x / (m x + n) or 1 - z = n / (m x + n), whichever is
+        --  below 1/2, as a pair, its low part's first-order term added.
+        if mx.high < n then
+            z := continuous_divide(mx, s)
+            below = special.beta_lower(a, b, z.high)
+            above = special.beta_upper(a, b, z.high)
+            if z.low <> 0.0 and z.high > 0.0 then
+                step := continuous_beta_at(a, b, z.high) * z.low
+                below += step
+                above -= step
+            end if
+        else
+            w := continuous_divide(continuous_single(n), s)
+            below = special.beta_upper(b, a, w.high)
+            above = special.beta_lower(b, a, w.high)
+            if w.low <> 0.0 and w.high > 0.0 then
+                step := continuous_beta_at(b, a, w.high) * w.low
+                below -= step
+                above += step
+            end if
+        end if
+    end if
+end continuous_f_tails_f64
+
+--  Snedecor's F density, by the beta density of m/2 and n/2 at z = m x
+--  / (m x + n), with 1 - z = n / (m x + n) found directly, times dz/dx =
+--  (m / n) (1 - z)^2.
+continuous_f_density_f64: (x: f64, m: f64, n: f64, logarithm: bool) -> (result: f64) =
+    if not (continuous_positive(m) and continuous_positive(n)) or math.is_nan(x) then
+        result = not_a_number()
+    elsif x < 0.0 or x == f64.infinity then
+        result = if logarithm then -f64.infinity else 0.0 end if
+    elsif x == 0.0 then
+        density: f64 = if m < 2.0 then f64.infinity elsif m == 2.0 then 1.0 else 0.0 end if
+        result = if logarithm then math.log(density) else density end if
+    else
+        --  z = m x / (m x + n) and 1 - z = n / (m x + n), each a pair.
+        mx := continuous_product(m, x)
+        sum := continuous_add(mx, continuous_single(n))
+        z := continuous_divide(mx, sum)
+        w := continuous_divide(continuous_single(n), sum)
+        if not (z.high > 0.0 and w.high > 0.0 and sum.high < f64.infinity) then
+            --  Beyond the range of f64 in z or 1 - z: the density's
+            --  logarithm from its definition.
+            lr := math.log(m) - math.log(n) + math.log(x)
+            l := (0.5 * m) * lr - (0.5 * (m + n)) * math.log1p(math.exp(lr)) - math.log(x)
+                 - special.log_beta(0.5 * m, 0.5 * n)
+            result = if logarithm then l else math.exp(l) end if
+            return
+        end if
+        lw := continuous_log(w)
+        b := continuous_beta_core(0.5 * m, 0.5 * n, z, w, true)
+        l := b + 2.0 * (lw.high + lw.low) + math.log(m / n)
+        if logarithm then
+            result = l
+        else
+            d := continuous_beta_core(0.5 * m, 0.5 * n, z, w, false)
+            result = d * w.high * (w.high * (m / n))
+            if not (result > 0x1.0p-1000 and result < f64.infinity) then
+                result = math.exp(l)
+            end if
+        end if
+    end if
+end continuous_f_density_f64
+
+--  Snedecor's F quantile: z from the incomplete beta function's
+--  inverse, and 1 - z from the other inverse where z is above 1/2, so
+--  that x = (n / m) z / (1 - z) keeps its accuracy at both ends.
+continuous_f_quantile_f64: (p: f64, m: f64, n: f64, upper: bool) -> (x: f64) =
+    if not (continuous_positive(m) and continuous_positive(n) and continuous_probability(p)) then
+        x = not_a_number()
+    elsif p == 0.0 or p == 1.0 then
+        x = if (p == 0.0) == upper then f64.infinity else 0.0 end if
+    else
+        a := 0.5 * m
+        b := 0.5 * n
+        z := if upper then special.beta_upper_inverse(a, b, p)
+             else special.beta_lower_inverse(a, b, p) end if
+        mut w: f64 = 1.0 - z
+        if z > 0.5 then
+            w = if upper then special.beta_lower_inverse(b, a, p)
+                else special.beta_upper_inverse(b, a, p) end if
+        end if
+        x = (n / m) * (z / w)
+        if not math.is_finite(x) or (x == 0.0 and z > 0.0) then
+            x = math.exp(math.log(n / m) + math.log(z) - math.log(w))
+        end if
+    end if
+end continuous_f_quantile_f64
+
+--- The uniform density on [`low`, `high`]: 1 / (high - low) inside the
+--- interval, its ends included, and 0 outside.  NaN unless `low` and
+--- `high` are finite and `low` is below `high`.  Correctly rounded but
+--- where high - low rounds.
+public uniform_density: (item: type is math.floating, x: item, low: item, high: item)
+                        -> (density: item) =
+    density = item.from_f64(continuous_uniform_density_f64(item.to_f64(x), item.to_f64(low),
+                                                           item.to_f64(high), false))
+end uniform_density
+
+--- The logarithm of `uniform_density`: -log(high - low) inside the
+--- interval and -infinity outside.
+public uniform_log_density: (item: type is math.floating, x: item, low: item, high: item)
+                            -> (result: item) =
+    result = item.from_f64(continuous_uniform_density_f64(item.to_f64(x), item.to_f64(low),
+                                                          item.to_f64(high), true))
+end uniform_log_density
+
+--- The uniform distribution function: (x - low) / (high - low) on the
+--- interval, 0 below it and 1 above.  NaN where `uniform_density` is.
+public uniform_below: (item: type is math.floating, x: item, low: item, high: item)
+                      -> (p: item) =
+    p = item.from_f64(continuous_uniform_tails_f64(item.to_f64(x), item.to_f64(low),
+                                                   item.to_f64(high), false))
+end uniform_below
+
+--- The probability that a uniform value on [`low`, `high`] is above
+--- `x`, (high - x) / (high - low).
+public uniform_above: (item: type is math.floating, x: item, low: item, high: item)
+                      -> (q: item) =
+    q = item.from_f64(continuous_uniform_tails_f64(item.to_f64(x), item.to_f64(low),
+                                                   item.to_f64(high), true))
+end uniform_above
+
+--- The uniform quantile: low + p (high - low), taken from `high` where
+--- `p` is above 1/2, so that both ends are reached exactly: `low` at 0
+--- and `high` at 1.  NaN for `p` outside [0, 1].
+public uniform_quantile: (item: type is math.floating, p: item, low: item, high: item)
+                         -> (x: item) =
+    x = item.from_f64(continuous_uniform_quantile_f64(item.to_f64(p), item.to_f64(low),
+                                                      item.to_f64(high), false))
+end uniform_quantile
+
+--- The `x` with `uniform_above(x)` equal to `q`: high - q (high - low).
+public uniform_quantile_above: (item: type is math.floating, q: item, low: item, high: item)
+                               -> (x: item) =
+    x = item.from_f64(continuous_uniform_quantile_f64(item.to_f64(q), item.to_f64(low),
+                                                      item.to_f64(high), true))
+end uniform_quantile_above
+
+--- The normal density of mean `mean` and standard deviation `deviation` at
+--- `x`, exp(-z^2 / 2) / (deviation sqrt(2 pi)) at z = (x - mean) / deviation:
+--- 0 at an infinite `x`.  NaN unless `mean` is finite and `deviation` positive
+--- and finite. z and z^2 are carried as pairs of floats, so the error does not
+--- grow with z.  Measured against mpmath at 40 digits on 400 random inputs,
+--- `mean` in [-10, 10] and `deviation` in [2^-10, 2^10] and `x` the quantile
+--- of a probability drawn uniformly from (0, 1) or log-uniformly down to
+--- 1e-300, from either end: within 3.18 ulp at f64; correctly rounded at f32
+--- on every input.
+public normal_density: (item: type is math.floating, x: item, mean: item, deviation: item)
+                       -> (density: item) =
+    density = item.from_f64(continuous_normal_density_f64(item.to_f64(x), item.to_f64(mean),
+                                                          item.to_f64(deviation), false))
+end normal_density
+
+--- The logarithm of `normal_density`, -z^2 / 2 - log(deviation sqrt(2 pi)),
+--- finite wherever `x` is.  Measured against mpmath at 40 digits on 400 random
+--- inputs, `mean` in [-10, 10] and `deviation` in [2^-10, 2^10] and `x` the
+--- quantile of a probability drawn uniformly from (0, 1) or log-uniformly down
+--- to 1e-300, from either end: within 1.79 ulp of max(|result|, 1) at f64;
+--- correctly rounded at f32 on every input.
+public normal_log_density: (item: type is math.floating, x: item, mean: item, deviation: item)
+                           -> (result: item) =
+    result = item.from_f64(continuous_normal_density_f64(item.to_f64(x), item.to_f64(mean),
+                                                         item.to_f64(deviation), true))
+end normal_log_density
+
+--- The normal distribution function: the probability that a normal value of
+--- mean `mean` and standard deviation `deviation` is at or below `x`, erfc(-z
+--- / sqrt 2) / 2.  NaN where `normal_density` is. z / sqrt 2 is carried as a
+--- pair and its low part's first-order term added, so that the error does not
+--- grow with z.  Measured against mpmath at 40 digits on 400 random inputs,
+--- `mean` in [-10, 10] and `deviation` in [2^-10, 2^10] and `x` the quantile
+--- of a probability drawn uniformly from (0, 1) or log-uniformly down to
+--- 1e-300, from either end: within 1.77 ulp at f64; correctly rounded at f32
+--- on every input.
+public normal_below: (item: type is math.floating, x: item, mean: item, deviation: item)
+                     -> (p: item) =
+    p = item.from_f64(continuous_normal_tails_f64(item.to_f64(x), item.to_f64(mean),
+                                                  item.to_f64(deviation), false))
+end normal_below
+
+--- The probability that a normal value of mean `mean` and standard deviation
+--- `deviation` is above `x`, computed directly, so that it keeps its accuracy
+--- where it is small.  NaN where `normal_below` is.  Measured against mpmath
+--- at 40 digits on 400 random inputs, `mean` in [-10, 10] and `deviation` in
+--- [2^-10, 2^10] and `x` the quantile of a probability drawn uniformly from
+--- (0, 1) or log-uniformly down to 1e-300, from either end: within 1.99 ulp at
+--- f64; correctly rounded at f32 on every input.
+public normal_above: (item: type is math.floating, x: item, mean: item, deviation: item)
+                     -> (q: item) =
+    q = item.from_f64(continuous_normal_tails_f64(item.to_f64(x), item.to_f64(mean),
+                                                  item.to_f64(deviation), true))
+end normal_above
+
+--- The normal quantile: the `x` at which `normal_below` is `p`, mean -
+--- deviation sqrt 2 erfc^-1(2p) by `core/special`'s `inverse_erfc`: -infinity
+--- at 0, +infinity at 1, NaN for `p` outside [0, 1] or where `normal_density`
+--- is NaN. Measured against mpmath at 40 digits on 400 random inputs, `mean`
+--- in [-10, 10] and `deviation` in [2^-10, 2^10] and `p` drawn uniformly from
+--- (0, 1) or log-uniformly down to 1e-300: within 10.5 ulp at f64, the largest
+--- where the location and the scaled deviate nearly cancel; correctly rounded
+--- at f32 on every input.
+public normal_quantile: (item: type is math.floating, p: item, mean: item, deviation: item)
+                        -> (x: item) =
+    x = item.from_f64(continuous_normal_quantile_f64(item.to_f64(p), item.to_f64(mean),
+                                                     item.to_f64(deviation), false))
+end normal_quantile
+
+--- The `x` at which `normal_above` is `q`, accurate for small `q`: +infinity
+--- at 0 and -infinity at 1.  Measured against mpmath at 40 digits on 400
+--- random inputs, `mean` in [-10, 10] and `deviation` in [2^-10, 2^10] and `q`
+--- drawn uniformly from (0, 1) or log-uniformly down to 1e-300: within 9.34
+--- ulp at f64, the largest where the location and the scaled deviate nearly
+--- cancel; correctly rounded at f32 on every input.
+public normal_quantile_above: (item: type is math.floating, q: item, mean: item,
+                               deviation: item) -> (x: item) =
+    x = item.from_f64(continuous_normal_quantile_f64(item.to_f64(q), item.to_f64(mean),
+                                                     item.to_f64(deviation), true))
+end normal_quantile_above
+
+--- The log-normal density at `x`, of a value whose logarithm is normal of mean
+--- `mean` and standard deviation `deviation`: the normal density of log x over
+--- x, 0 at and below zero.  NaN where `normal_density` is. log x is carried as
+--- a pair, so the error does not grow with it.  Measured against mpmath at 40
+--- digits on 400 random inputs, `mean` in [-5, 5] and `deviation` in [2^-6, 8]
+--- and `x` the quantile of a probability drawn uniformly from (0, 1) or
+--- log-uniformly down to 1e-300, from either end: within 223 ulp at f64, and
+--- 15.6 where the result is above 1e-20; beyond, the error grows with the
+--- exponent, as the result's sensitivity to `x` does; correctly rounded at f32
+--- on every input.
+public log_normal_density: (item: type is math.floating, x: item, mean: item, deviation: item)
+                           -> (density: item) =
+    density = item.from_f64(continuous_log_normal_density_f64(item.to_f64(x), item.to_f64(mean),
+                                                              item.to_f64(deviation), false))
+end log_normal_density
+
+--- The logarithm of `log_normal_density`, -infinity at and below zero.
+--- Measured against mpmath at 40 digits on 400 random inputs, `mean` in [-5,
+--- 5] and `deviation` in [2^-6, 8] and `x` the quantile of a probability drawn
+--- uniformly from (0, 1) or log-uniformly down to 1e-300, from either end:
+--- within 6.97 ulp of max(|result|, 1) at f64; correctly rounded at f32 on
+--- every input.
+public log_normal_log_density: (item: type is math.floating, x: item, mean: item,
+                                deviation: item) -> (result: item) =
+    result = item.from_f64(continuous_log_normal_density_f64(item.to_f64(x), item.to_f64(mean),
+                                                             item.to_f64(deviation), true))
+end log_normal_log_density
+
+--- The log-normal distribution function: `normal_below` at log x, 0 at and
+--- below zero.  Measured against mpmath at 40 digits on 400 random inputs,
+--- `mean` in [-5, 5] and `deviation` in [2^-6, 8] and `x` the quantile of a
+--- probability drawn uniformly from (0, 1) or log-uniformly down to 1e-300,
+--- from either end: within 110 ulp at f64, and 11.2 where the result is above
+--- 1e-20; beyond, the error grows with the exponent, as the result's
+--- sensitivity to `x` does; correctly rounded at f32 on every input.
+public log_normal_below: (item: type is math.floating, x: item, mean: item, deviation: item)
+                         -> (p: item) =
+    p = item.from_f64(continuous_log_normal_tails_f64(item.to_f64(x), item.to_f64(mean),
+                                                      item.to_f64(deviation), false))
+end log_normal_below
+
+--- The probability that a log-normal value is above `x`, computed directly.
+--- Measured against mpmath at 40 digits on 400 random inputs, `mean` in [-5,
+--- 5] and `deviation` in [2^-6, 8] and `x` the quantile of a probability drawn
+--- uniformly from (0, 1) or log-uniformly down to 1e-300, from either end:
+--- within 128 ulp at f64, and 9.1 where the result is above 1e-20; beyond, the
+--- error grows with the exponent, as the result's sensitivity to `x` does;
+--- correctly rounded at f32 on every input.
+public log_normal_above: (item: type is math.floating, x: item, mean: item, deviation: item)
+                         -> (q: item) =
+    q = item.from_f64(continuous_log_normal_tails_f64(item.to_f64(x), item.to_f64(mean),
+                                                      item.to_f64(deviation), true))
+end log_normal_above
+
+--- The log-normal quantile, exp(mean + deviation z) at the normal quantile z,
+--- the exponent carried as a pair: 0 at `p` = 0 and +infinity at 1.  Measured
+--- against mpmath at 40 digits on 400 random inputs, `mean` in [-5, 5] and
+--- `deviation` in [2^-6, 8] and `p` drawn uniformly from (0, 1) or
+--- log-uniformly down to 1e-300: within 37.1 ulp at f64, the largest where the
+--- location and the scaled deviate nearly cancel; correctly rounded at f32 on
+--- every input.
+public log_normal_quantile: (item: type is math.floating, p: item, mean: item, deviation: item)
+                            -> (x: item) =
+    x = item.from_f64(continuous_log_normal_quantile_f64(item.to_f64(p), item.to_f64(mean),
+                                                         item.to_f64(deviation), false))
+end log_normal_quantile
+
+--- The `x` at which `log_normal_above` is `q`.  Measured against mpmath at 40
+--- digits on 400 random inputs, `mean` in [-5, 5] and `deviation` in [2^-6, 8]
+--- and `q` drawn uniformly from (0, 1) or log-uniformly down to 1e-300: within
+--- 12.9 ulp at f64; correctly rounded at f32 on every input.
+public log_normal_quantile_above: (item: type is math.floating, q: item, mean: item,
+                                   deviation: item) -> (x: item) =
+    x = item.from_f64(continuous_log_normal_quantile_f64(item.to_f64(q), item.to_f64(mean),
+                                                         item.to_f64(deviation), true))
+end log_normal_quantile_above
+
+--- The exponential density of rate `rate`, rate e^(-rate x), from `x` = 0 up
+--- and 0 below.  NaN unless `rate` is positive and finite. rate x is carried
+--- as a pair.  Measured against mpmath at 40 digits on 400 random inputs,
+--- `rate` in [2^-10, 2^10] and `x` the quantile of a probability drawn
+--- uniformly from (0, 1) or log-uniformly down to 1e-300, from either end:
+--- within 2.21 ulp at f64; correctly rounded at f32 on every input.
+public exponential_density: (item: type is math.floating, x: item, rate: item)
+                            -> (density: item) =
+    density = item.from_f64(continuous_exponential_density_f64(item.to_f64(x),
+                                                               item.to_f64(rate), false))
+end exponential_density
+
+--- The logarithm of `exponential_density`, log rate - rate x.  Measured
+--- against mpmath at 40 digits on 400 random inputs, `rate` in [2^-10, 2^10]
+--- and `x` the quantile of a probability drawn uniformly from (0, 1) or
+--- log-uniformly down to 1e-300, from either end: within 1.94 ulp of
+--- max(|result|, 1) at f64; correctly rounded at f32 on every input.
+public exponential_log_density: (item: type is math.floating, x: item, rate: item)
+                                -> (result: item) =
+    result = item.from_f64(continuous_exponential_density_f64(item.to_f64(x),
+                                                              item.to_f64(rate), true))
+end exponential_log_density
+
+--- The exponential distribution function, 1 - e^(-rate x) by `expm1`.
+--- Measured against mpmath at 40 digits on 400 random inputs, `rate` in
+--- [2^-10, 2^10] and `x` the quantile of a probability drawn uniformly from
+--- (0, 1) or log-uniformly down to 1e-300, from either end: within 0.95 ulp at
+--- f64; correctly rounded at f32 on every input.
+public exponential_below: (item: type is math.floating, x: item, rate: item) -> (p: item) =
+    p = item.from_f64(continuous_exponential_tails_f64(item.to_f64(x), item.to_f64(rate), false))
+end exponential_below
+
+--- The probability that an exponential value is above `x`, e^(-rate x).
+--- Measured against mpmath at 40 digits on 400 random inputs, `rate` in
+--- [2^-10, 2^10] and `x` the quantile of a probability drawn uniformly from
+--- (0, 1) or log-uniformly down to 1e-300, from either end: within 1.38 ulp at
+--- f64; correctly rounded at f32 on every input.
+public exponential_above: (item: type is math.floating, x: item, rate: item) -> (q: item) =
+    q = item.from_f64(continuous_exponential_tails_f64(item.to_f64(x), item.to_f64(rate), true))
+end exponential_above
+
+--- The exponential quantile, -log1p(-p) / rate: 0 at `p` = 0 and +infinity at
+--- 1.  Measured against mpmath at 40 digits on 400 random inputs, `rate` in
+--- [2^-10, 2^10] and `p` drawn uniformly from (0, 1) or log-uniformly down to
+--- 1e-300: within 1.02 ulp at f64; correctly rounded at f32 on every input.
+public exponential_quantile: (item: type is math.floating, p: item, rate: item) -> (x: item) =
+    x = item.from_f64(continuous_exponential_quantile_f64(item.to_f64(p), item.to_f64(rate),
+                                                          false))
+end exponential_quantile
+
+--- The `x` at which `exponential_above` is `q`, -log(q) / rate.  Measured
+--- against mpmath at 40 digits on 400 random inputs, `rate` in [2^-10, 2^10]
+--- and `q` drawn uniformly from (0, 1) or log-uniformly down to 1e-300: within
+--- 1.14 ulp at f64; correctly rounded at f32 on every input.
+public exponential_quantile_above: (item: type is math.floating, q: item, rate: item)
+                                   -> (x: item) =
+    x = item.from_f64(continuous_exponential_quantile_f64(item.to_f64(q), item.to_f64(rate),
+                                                          true))
+end exponential_quantile_above
+
+--- The gamma density of shape `shape` and scale `scale`, x^(k-1) e^(-x/scale)
+--- / (Γ(k) scale^k): 0 below zero; at zero +infinity for a shape below 1, 1 /
+--- scale at 1 and 0 above.  NaN unless both are positive and finite.  From a
+--- shape of 2 up in Loader's saddle-point form (C. Loader, "Fast and accurate
+--- computation of binomial probabilities", 2000), from Stirling's error term
+--- and the deviance of k - 1 from x / scale, whose error does not grow with
+--- the shape near the mode.  Measured against mpmath at 40 digits on 400
+--- random inputs, `shape` in [2^-6, 2^12] and `scale` in [1/16, 16] and `x`
+--- the quantile of a probability drawn uniformly from (0, 1) or log-uniformly
+--- down to 1e-300, from either end: within 163 ulp at f64, and 22.3 where the
+--- result is above 1e-20; beyond, the error grows with the exponent, as the
+--- result's sensitivity to `x` does; correctly rounded at f32 on every input.
+public gamma_density: (item: type is math.floating, x: item, shape: item, scale: item)
+                      -> (density: item) =
+    density = item.from_f64(continuous_gamma_density_f64(item.to_f64(x), item.to_f64(shape),
+                                                         item.to_f64(scale), false))
+end gamma_density
+
+--- The logarithm of `gamma_density`.  Measured against mpmath at 40 digits on
+--- 400 random inputs, `shape` in [2^-6, 2^12] and `scale` in [1/16, 16] and
+--- `x` the quantile of a probability drawn uniformly from (0, 1) or
+--- log-uniformly down to 1e-300, from either end: within 1.9 ulp of
+--- max(|result|, 1) at f64; correctly rounded at f32 on every input.
+public gamma_log_density: (item: type is math.floating, x: item, shape: item, scale: item)
+                          -> (result: item) =
+    result = item.from_f64(continuous_gamma_density_f64(item.to_f64(x), item.to_f64(shape),
+                                                        item.to_f64(scale), true))
+end gamma_log_density
+
+--- The gamma distribution function, `core/special`'s `gamma_lower` at (shape,
+--- x / scale).  NaN where `gamma_density` is.  Measured against mpmath at 40
+--- digits on 400 random inputs, `shape` in [2^-6, 2^12] and `scale` in [1/16,
+--- 16] and `x` the quantile of a probability drawn uniformly from (0, 1) or
+--- log-uniformly down to 1e-300, from either end: within 5.69 ulp at f64;
+--- correctly rounded at f32 on every input.
+public gamma_below: (item: type is math.floating, x: item, shape: item, scale: item)
+                    -> (p: item) =
+    t := continuous_gamma_tails_f64(item.to_f64(x), item.to_f64(shape), item.to_f64(scale))
+    p = item.from_f64(t.below)
+end gamma_below
+
+--- The probability that a gamma value is above `x`, `gamma_upper`.  Measured
+--- against mpmath at 40 digits on 400 random inputs, `shape` in [2^-6, 2^12]
+--- and `scale` in [1/16, 16] and `x` the quantile of a probability drawn
+--- uniformly from (0, 1) or log-uniformly down to 1e-300, from either end:
+--- within 5.53 ulp at f64; correctly rounded at f32 on every input.
+public gamma_above: (item: type is math.floating, x: item, shape: item, scale: item)
+                    -> (q: item) =
+    t := continuous_gamma_tails_f64(item.to_f64(x), item.to_f64(shape), item.to_f64(scale))
+    q = item.from_f64(t.above)
+end gamma_above
+
+--- The gamma quantile, scale times `gamma_lower_inverse(shape, p)`: 0 at `p` =
+--- 0 and +infinity at 1.  Measured against mpmath at 40 digits on 400 random
+--- inputs, `shape` in [2^-6, 2^12] and `scale` in [1/16, 16] and `p` drawn
+--- uniformly from (0, 1) or log-uniformly down to 1e-300: within 6.04 ulp at
+--- f64; correctly rounded at f32 on every input.
+public gamma_quantile: (item: type is math.floating, p: item, shape: item, scale: item)
+                       -> (x: item) =
+    x = item.from_f64(continuous_gamma_quantile_f64(item.to_f64(p), item.to_f64(shape),
+                                                    item.to_f64(scale), false))
+end gamma_quantile
+
+--- The `x` at which `gamma_above` is `q`, scale times
+--- `gamma_upper_inverse(shape, q)`.  Measured against mpmath at 40 digits on
+--- 400 random inputs, `shape` in [2^-6, 2^12] and `scale` in [1/16, 16] and
+--- `q` drawn uniformly from (0, 1) or log-uniformly down to 1e-300: within
+--- 4.68 ulp at f64; correctly rounded at f32 on every input.
+public gamma_quantile_above: (item: type is math.floating, q: item, shape: item, scale: item)
+                             -> (x: item) =
+    x = item.from_f64(continuous_gamma_quantile_f64(item.to_f64(q), item.to_f64(shape),
+                                                    item.to_f64(scale), true))
+end gamma_quantile_above
+
+--- The chi-squared density of `degrees` degrees of freedom, the gamma density
+--- of shape degrees / 2 and scale 2.  NaN unless `degrees` is positive and
+--- finite.  Measured against mpmath at 40 digits on 400 random inputs,
+--- `degrees` in [2^-6, 2^13] and `x` the quantile of a probability drawn
+--- uniformly from (0, 1) or log-uniformly down to 1e-300, from either end:
+--- within 130 ulp at f64, and 16 where the result is above 1e-20; beyond, the
+--- error grows with the exponent, as the result's sensitivity to `x` does;
+--- correctly rounded at f32 on every input.
+public chi_squared_density: (item: type is math.floating, x: item, degrees: item)
+                            -> (density: item) =
+    density = item.from_f64(continuous_gamma_density_f64(item.to_f64(x),
+                                                         0.5 * item.to_f64(degrees), 2.0, false))
+end chi_squared_density
+
+--- The logarithm of `chi_squared_density`.  Measured against mpmath at 40
+--- digits on 400 random inputs, `degrees` in [2^-6, 2^13] and `x` the quantile
+--- of a probability drawn uniformly from (0, 1) or log-uniformly down to
+--- 1e-300, from either end: within 1.27 ulp of max(|result|, 1) at f64;
+--- correctly rounded at f32 on every input.
+public chi_squared_log_density: (item: type is math.floating, x: item, degrees: item)
+                                -> (result: item) =
+    result = item.from_f64(continuous_gamma_density_f64(item.to_f64(x),
+                                                        0.5 * item.to_f64(degrees), 2.0, true))
+end chi_squared_log_density
+
+--- The chi-squared distribution function of `degrees` degrees of freedom,
+--- P(degrees / 2, x / 2): the probability of a value at or below `x`.  NaN
+--- unless `degrees` is positive and finite.  Measured against mpmath at 40
+--- digits on 400 random inputs, `degrees` in [2^-6, 2^13] and `x` the quantile
+--- of a probability drawn uniformly from (0, 1) or log-uniformly down to
+--- 1e-300, from either end: within 7.78 ulp at f64; correctly rounded at f32
+--- on every input.
+public chi_squared_below: (item: type is math.floating, x: item, degrees: item) -> (p: item) =
+    t := continuous_gamma_tails_f64(item.to_f64(x), 0.5 * item.to_f64(degrees), 2.0)
+    p = item.from_f64(t.below)
+end chi_squared_below
+
+--- The probability that a chi-squared value of `degrees` degrees of freedom is
+--- above `x`, Q(degrees / 2, x / 2).  Measured against mpmath at 40 digits on
+--- 400 random inputs, `degrees` in [2^-6, 2^13] and `x` the quantile of a
+--- probability drawn uniformly from (0, 1) or log-uniformly down to 1e-300,
+--- from either end: within 8.17 ulp at f64; correctly rounded at f32 on every
+--- input.
+public chi_squared_above: (item: type is math.floating, x: item, degrees: item) -> (q: item) =
+    t := continuous_gamma_tails_f64(item.to_f64(x), 0.5 * item.to_f64(degrees), 2.0)
+    q = item.from_f64(t.above)
+end chi_squared_above
+
+--- The chi-squared quantile, 2 `gamma_lower_inverse(degrees / 2, p)`.
+--- Measured against mpmath at 40 digits on 400 random inputs, `degrees` in
+--- [2^-6, 2^13] and `p` drawn uniformly from (0, 1) or log-uniformly down to
+--- 1e-300: within 4.3 ulp at f64; correctly rounded at f32 on every input.
+public chi_squared_quantile: (item: type is math.floating, p: item, degrees: item)
+                             -> (x: item) =
+    x = item.from_f64(continuous_gamma_quantile_f64(item.to_f64(p), 0.5 * item.to_f64(degrees),
+                                                    2.0, false))
+end chi_squared_quantile
+
+--- The `x` at which `chi_squared_above` is `q`.  Measured against mpmath at 40
+--- digits on 400 random inputs, `degrees` in [2^-6, 2^13] and `q` drawn
+--- uniformly from (0, 1) or log-uniformly down to 1e-300: within 5.46 ulp at
+--- f64; correctly rounded at f32 on every input.
+public chi_squared_quantile_above: (item: type is math.floating, q: item, degrees: item)
+                                   -> (x: item) =
+    x = item.from_f64(continuous_gamma_quantile_f64(item.to_f64(q), 0.5 * item.to_f64(degrees),
+                                                    2.0, true))
+end chi_squared_quantile_above
+
+--- The beta density of shapes `a` and `b` on [0, 1], x^(a-1) (1-x)^(b-1) /
+--- B(a, b): 0 outside; at 0 +infinity for `a` below 1, `b` at 1 and 0 above,
+--- and at 1 the same with the shapes exchanged.  NaN unless both are positive
+--- and finite.  Where both shapes are at least 2, Loader's binomial
+--- saddle-point form, whose error does not grow with them near the mode.
+--- Measured against mpmath at 40 digits on 400 random inputs, `a` and `b` in
+--- [2^-6, 2^12] and `x` the quantile of a probability drawn uniformly from (0,
+--- 1) or log-uniformly down to 1e-300, from either end: within 343 ulp at f64,
+--- and 26.7 where the result is above 1e-20; beyond, the error grows with the
+--- exponent, as the result's sensitivity to `x` does; correctly rounded at f32
+--- on every input.
+public beta_density: (item: type is math.floating, x: item, a: item, b: item)
+                     -> (density: item) =
+    density = item.from_f64(continuous_beta_density_f64(item.to_f64(x), item.to_f64(a),
+                                                        item.to_f64(b), false))
+end beta_density
+
+--- The logarithm of `beta_density`.  Measured against mpmath at 40 digits on
+--- 400 random inputs, `a` and `b` in [2^-6, 2^12] and `x` the quantile of a
+--- probability drawn uniformly from (0, 1) or log-uniformly down to 1e-300,
+--- from either end: within 2.56 ulp of max(|result|, 1) at f64; correctly
+--- rounded at f32 on every input.
+public beta_log_density: (item: type is math.floating, x: item, a: item, b: item)
+                         -> (result: item) =
+    result = item.from_f64(continuous_beta_density_f64(item.to_f64(x), item.to_f64(a),
+                                                       item.to_f64(b), true))
+end beta_log_density
+
+--- The beta distribution function, `core/special`'s `beta_lower(a, b, x)`, 0
+--- below 0 and 1 above 1.  NaN where `beta_density` is.  Measured against
+--- mpmath at 40 digits on 400 random inputs, `a` and `b` in [2^-6, 2^12] and
+--- `x` the quantile of a probability drawn uniformly from (0, 1) or
+--- log-uniformly down to 1e-300, from either end: within 10.9 ulp at f64;
+--- correctly rounded at f32 on every input.
+public beta_below: (item: type is math.floating, x: item, a: item, b: item) -> (p: item) =
+    xf := item.to_f64(x)
+    af := item.to_f64(a)
+    bf := item.to_f64(b)
+    p = item.from_f64(if not (continuous_positive(af) and continuous_positive(bf))
+      or math.is_nan(xf) then not_a_number()
+                      elsif xf <= 0.0 then 0.0
+                      elsif xf >= 1.0 then 1.0
+                      else special.beta_lower(af, bf, xf) end if)
+end beta_below
+
+--- The probability that a beta value is above `x`, `beta_upper(a, b, x)`.
+--- Measured against mpmath at 40 digits on 400 random inputs, `a` and `b` in
+--- [2^-6, 2^12] and `x` the quantile of a probability drawn uniformly from (0,
+--- 1) or log-uniformly down to 1e-300, from either end: within 12.8 ulp at
+--- f64; correctly rounded at f32 on every input.
+public beta_above: (item: type is math.floating, x: item, a: item, b: item) -> (q: item) =
+    xf := item.to_f64(x)
+    af := item.to_f64(a)
+    bf := item.to_f64(b)
+    q = item.from_f64(if not (continuous_positive(af) and continuous_positive(bf))
+      or math.is_nan(xf) then not_a_number()
+                      elsif xf <= 0.0 then 1.0
+                      elsif xf >= 1.0 then 0.0
+                      else special.beta_upper(af, bf, xf) end if)
+end beta_above
+
+--- The beta quantile, `beta_lower_inverse(a, b, p)`.  Measured against mpmath
+--- at 40 digits on 400 random inputs, `a` and `b` in [2^-6, 2^12] and `p`
+--- drawn uniformly from (0, 1) or log-uniformly down to 1e-300: within 21.5
+--- ulp at f64; correctly rounded at f32 on every input.
+public beta_quantile: (item: type is math.floating, p: item, a: item, b: item) -> (x: item) =
+    x = item.from_f64(continuous_beta_quantile_f64(item.to_f64(p), item.to_f64(a),
+                                                   item.to_f64(b), false))
+end beta_quantile
+
+--- The `x` at which `beta_above` is `q`, `beta_upper_inverse(a, b, q)`.
+--- Measured against mpmath at 40 digits on 400 random inputs, `a` and `b` in
+--- [2^-6, 2^12] and `q` drawn uniformly from (0, 1) or log-uniformly down to
+--- 1e-300: within 16.7 ulp at f64; correctly rounded at f32 on every input.
+public beta_quantile_above: (item: type is math.floating, q: item, a: item, b: item)
+                            -> (x: item) =
+    x = item.from_f64(continuous_beta_quantile_f64(item.to_f64(q), item.to_f64(a),
+                                                   item.to_f64(b), true))
+end beta_quantile_above
+
+--- Student's t density of `degrees` degrees of freedom at `x`, the normal
+--- density at infinite degrees: 0 at an infinite `x`.  NaN unless `degrees` is
+--- positive.  From 2 degrees, the ratio of gamma functions in Loader's form,
+--- whose error does not grow with the degrees.  Measured against mpmath at 40
+--- digits on 400 random inputs, `degrees` in [1/16, 2^20], and infinite in 3%
+--- of them and `x` the quantile of a probability drawn uniformly from (0, 1)
+--- or log-uniformly down to 1e-300, from either end: within 95.5 ulp at f64,
+--- and 10.3 where the result is above 1e-20; beyond, the error grows with the
+--- exponent, as the result's sensitivity to `x` does; correctly rounded at f32
+--- on every input.
+public student_t_density: (item: type is math.floating, x: item, degrees: item)
+                          -> (density: item) =
+    density = item.from_f64(continuous_student_t_density_f64(item.to_f64(x),
+                                                             item.to_f64(degrees), false))
+end student_t_density
+
+--- The logarithm of `student_t_density`.  Measured against mpmath at 40 digits
+--- on 400 random inputs, `degrees` in [1/16, 2^20], and infinite in 3% of them
+--- and `x` the quantile of a probability drawn uniformly from (0, 1) or
+--- log-uniformly down to 1e-300, from either end: within 1.01 ulp of
+--- max(|result|, 1) at f64; correctly rounded at f32 on every input.
+public student_t_log_density: (item: type is math.floating, x: item, degrees: item)
+                              -> (result: item) =
+    result = item.from_f64(continuous_student_t_density_f64(item.to_f64(x),
+                                                            item.to_f64(degrees), true))
+end student_t_log_density
+
+--- Student's t distribution function of `degrees` degrees of freedom: the
+--- probability of a value at or below `x`, by the incomplete beta function,
+--- and the normal's at infinite degrees.  NaN unless `degrees` is positive.
+--- Measured against mpmath at 40 digits on 400 random inputs, `degrees` in
+--- [1/16, 2^20], and infinite in 3% of them and `x` the quantile of a
+--- probability drawn uniformly from (0, 1) or log-uniformly down to 1e-300,
+--- from either end: within 4.54 ulp at f64; correctly rounded at f32 on every
+--- input.
+public student_t_below: (item: type is math.floating, x: item, degrees: item) -> (p: item) =
+    p = item.from_f64(continuous_student_t_below_f64(item.to_f64(x), item.to_f64(degrees)))
+end student_t_below
+
+--- The probability that Student's t of `degrees` degrees of freedom is above
+--- `x`.  NaN unless `degrees` is positive.  Measured against mpmath at 40
+--- digits on 400 random inputs, `degrees` in [1/16, 2^20], and infinite in 3%
+--- of them and `x` the quantile of a probability drawn uniformly from (0, 1)
+--- or log-uniformly down to 1e-300, from either end: within 3.96 ulp at f64;
+--- correctly rounded at f32 on every input.
+public student_t_above: (item: type is math.floating, x: item, degrees: item) -> (q: item) =
+    q = item.from_f64(continuous_student_t_below_f64(-item.to_f64(x), item.to_f64(degrees)))
+end student_t_above
+
+--- Student's t quantile: the `x` at which `student_t_below` is `p`, by the
+--- inverse of the incomplete beta function, both of its tails found directly;
+--- -infinity at 0, 0 at 1/2, +infinity at 1, and the normal quantile at
+--- infinite degrees.  Measured against mpmath at 40 digits on 400 random
+--- inputs, `degrees` in [1/16, 2^20], and infinite in 3% of them and `p` drawn
+--- uniformly from (0, 1) or log-uniformly down to 1e-300: within 18.3 ulp at
+--- f64; correctly rounded at f32 on every input.
+public student_t_quantile: (item: type is math.floating, p: item, degrees: item) -> (x: item) =
+    x = item.from_f64(continuous_student_t_quantile_f64(item.to_f64(p), item.to_f64(degrees),
+                                                        false))
+end student_t_quantile
+
+--- The `x` at which `student_t_above` is `q`.  Measured against mpmath at 40
+--- digits on 400 random inputs, `degrees` in [1/16, 2^20], and infinite in 3%
+--- of them and `q` drawn uniformly from (0, 1) or log-uniformly down to
+--- 1e-300: within 13.4 ulp at f64; correctly rounded at f32 on every input.
+public student_t_quantile_above: (item: type is math.floating, q: item, degrees: item)
+                                 -> (x: item) =
+    x = item.from_f64(continuous_student_t_quantile_f64(item.to_f64(q), item.to_f64(degrees),
+                                                        true))
+end student_t_quantile_above
+
+--- Snedecor's F density of `numerator` and `denominator` degrees of freedom:
+--- the beta density of their halves at m x / (m x + n), with 1 - z computed
+--- directly, times its derivative.  At zero, +infinity for a numerator below
+--- 2, 1 at 2 and 0 above.  NaN unless both are positive and finite.  Measured
+--- against mpmath at 40 digits on 400 random inputs, both degrees in [1/16,
+--- 2^12] and `x` the quantile of a probability drawn uniformly from (0, 1) or
+--- log-uniformly down to 1e-300, from either end: within 145 ulp at f64, and
+--- 14.3 where the result is above 1e-20; beyond, the error grows with the
+--- exponent, as the result's sensitivity to `x` does; correctly rounded at f32
+--- on every input.
+public f_density: (item: type is math.floating, x: item, numerator: item, denominator: item)
+                  -> (density: item) =
+    density = item.from_f64(continuous_f_density_f64(item.to_f64(x), item.to_f64(numerator),
+                                                     item.to_f64(denominator), false))
+end f_density
+
+--- The logarithm of `f_density`.  Measured against mpmath at 40 digits on 400
+--- random inputs, both degrees in [1/16, 2^12] and `x` the quantile of a
+--- probability drawn uniformly from (0, 1) or log-uniformly down to 1e-300,
+--- from either end: within 6.72 ulp of max(|result|, 1) at f64; correctly
+--- rounded at f32 on every input.
+public f_log_density: (item: type is math.floating, x: item, numerator: item,
+                       denominator: item) -> (result: item) =
+    result = item.from_f64(continuous_f_density_f64(item.to_f64(x), item.to_f64(numerator),
+                                                    item.to_f64(denominator), true))
+end f_log_density
+
+--- Snedecor's F distribution function of `numerator` and `denominator` degrees
+--- of freedom: the probability of a value at or below `x`.  NaN unless both
+--- are positive and finite.  Measured against mpmath at 40 digits on 400
+--- random inputs, both degrees in [1/16, 2^12] and `x` the quantile of a
+--- probability drawn uniformly from (0, 1) or log-uniformly down to 1e-300,
+--- from either end: within 16 ulp at f64; correctly rounded at f32 on every
+--- input.
+public f_below: (item: type is math.floating, x: item, numerator: item, denominator: item)
+                -> (p: item) =
+    t := continuous_f_tails_f64(item.to_f64(x), item.to_f64(numerator),
+                                item.to_f64(denominator))
+    p = item.from_f64(t.below)
+end f_below
+
+--- The probability that Snedecor's F of `numerator` and `denominator` degrees
+--- of freedom is above `x`.  Measured against mpmath at 40 digits on 400
+--- random inputs, both degrees in [1/16, 2^12] and `x` the quantile of a
+--- probability drawn uniformly from (0, 1) or log-uniformly down to 1e-300,
+--- from either end: within 18.1 ulp at f64; correctly rounded at f32 on every
+--- input.
+public f_above: (item: type is math.floating, x: item, numerator: item, denominator: item)
+                -> (q: item) =
+    t := continuous_f_tails_f64(item.to_f64(x), item.to_f64(numerator),
+                                item.to_f64(denominator))
+    q = item.from_f64(t.above)
+end f_above
+
+--- Snedecor's F quantile, (n / m) z / (1 - z) with z and 1 - z each from an
+--- inverse of the incomplete beta function: 0 at `p` = 0 and +infinity at 1.
+--- Measured against mpmath at 40 digits on 400 random inputs, both degrees in
+--- [1/16, 2^12] and `p` drawn uniformly from (0, 1) or log-uniformly down to
+--- 1e-300: within 17.9 ulp at f64; correctly rounded at f32 on every input.
+public f_quantile: (item: type is math.floating, p: item, numerator: item, denominator: item)
+                   -> (x: item) =
+    x = item.from_f64(continuous_f_quantile_f64(item.to_f64(p), item.to_f64(numerator),
+                                                item.to_f64(denominator), false))
+end f_quantile
+
+--- The `x` at which `f_above` is `q`.  Measured against mpmath at 40 digits on
+--- 400 random inputs, both degrees in [1/16, 2^12] and `q` drawn uniformly
+--- from (0, 1) or log-uniformly down to 1e-300: within 12.3 ulp at f64;
+--- correctly rounded at f32 on every input.
+public f_quantile_above: (item: type is math.floating, q: item, numerator: item,
+                          denominator: item) -> (x: item) =
+    x = item.from_f64(continuous_f_quantile_f64(item.to_f64(q), item.to_f64(numerator),
+                                                item.to_f64(denominator), true))
+end f_quantile_above
+
+--- The Weibull density of shape `shape` and scale `scale`, (k / scale) (x /
+--- scale)^(k-1) exp(-(x / scale)^k): 0 below zero; at zero +infinity for a
+--- shape below 1, 1 / scale at 1 and 0 above.  NaN unless both are positive
+--- and finite.  Measured against mpmath at 40 digits on 400 random inputs,
+--- `shape` in [1/16, 32] and `scale` in [1/16, 16] and `x` the quantile of a
+--- probability drawn uniformly from (0, 1) or log-uniformly down to 1e-300,
+--- from either end: within 447 ulp at f64, and 13.1 where the result is above
+--- 1e-20; beyond, the error grows with the exponent, as the result's
+--- sensitivity to `x` does; correctly rounded at f32 on every input.
+public weibull_density: (item: type is math.floating, x: item, shape: item, scale: item)
+                        -> (density: item) =
+    density = item.from_f64(continuous_weibull_density_f64(item.to_f64(x), item.to_f64(shape),
+                                                           item.to_f64(scale), false))
+end weibull_density
+
+--- The logarithm of `weibull_density`.  Measured against mpmath at 40 digits
+--- on 400 random inputs, `shape` in [1/16, 32] and `scale` in [1/16, 16] and
+--- `x` the quantile of a probability drawn uniformly from (0, 1) or
+--- log-uniformly down to 1e-300, from either end: within 1.81 ulp of
+--- max(|result|, 1) at f64; correctly rounded at f32 on every input.
+public weibull_log_density: (item: type is math.floating, x: item, shape: item, scale: item)
+                            -> (result: item) =
+    result = item.from_f64(continuous_weibull_density_f64(item.to_f64(x), item.to_f64(shape),
+                                                          item.to_f64(scale), true))
+end weibull_log_density
+
+--- The Weibull distribution function, 1 - exp(-(x / scale)^k) by `expm1`.
+--- Measured against mpmath at 40 digits on 400 random inputs, `shape` in
+--- [1/16, 32] and `scale` in [1/16, 16] and `x` the quantile of a probability
+--- drawn uniformly from (0, 1) or log-uniformly down to 1e-300, from either
+--- end: within 1.44 ulp at f64; correctly rounded at f32 on every input.
+public weibull_below: (item: type is math.floating, x: item, shape: item, scale: item)
+                      -> (p: item) =
+    p = item.from_f64(continuous_weibull_tails_f64(item.to_f64(x), item.to_f64(shape),
+                                                   item.to_f64(scale), false))
+end weibull_below
+
+--- The probability that a Weibull value is above `x`, exp(-(x / scale)^k).
+--- Measured against mpmath at 40 digits on 400 random inputs, `shape` in
+--- [1/16, 32] and `scale` in [1/16, 16] and `x` the quantile of a probability
+--- drawn uniformly from (0, 1) or log-uniformly down to 1e-300, from either
+--- end: within 367 ulp at f64, and 3.64 where the result is above 1e-20;
+--- beyond, the error grows with the exponent, as the result's sensitivity to
+--- `x` does; correctly rounded at f32 on every input.
+public weibull_above: (item: type is math.floating, x: item, shape: item, scale: item)
+                      -> (q: item) =
+    q = item.from_f64(continuous_weibull_tails_f64(item.to_f64(x), item.to_f64(shape),
+                                                   item.to_f64(scale), true))
+end weibull_above
+
+--- The Weibull quantile, scale (-log1p(-p))^(1/k): 0 at `p` = 0 and +infinity
+--- at 1.  Measured against mpmath at 40 digits on 400 random inputs, `shape`
+--- in [1/16, 32] and `scale` in [1/16, 16] and `p` drawn uniformly from (0, 1)
+--- or log-uniformly down to 1e-300: within 8.98 ulp at f64; correctly rounded
+--- at f32 on every input.
+public weibull_quantile: (item: type is math.floating, p: item, shape: item, scale: item)
+                         -> (x: item) =
+    x = item.from_f64(continuous_weibull_quantile_f64(item.to_f64(p), item.to_f64(shape),
+                                                      item.to_f64(scale), false))
+end weibull_quantile
+
+--- The `x` at which `weibull_above` is `q`, scale (-log q)^(1/k).  Measured
+--- against mpmath at 40 digits on 400 random inputs, `shape` in [1/16, 32] and
+--- `scale` in [1/16, 16] and `q` drawn uniformly from (0, 1) or log-uniformly
+--- down to 1e-300: within 3.53 ulp at f64; correctly rounded at f32 on every
+--- input.
+public weibull_quantile_above: (item: type is math.floating, q: item, shape: item,
+                                scale: item) -> (x: item) =
+    x = item.from_f64(continuous_weibull_quantile_f64(item.to_f64(q), item.to_f64(shape),
+                                                      item.to_f64(scale), true))
+end weibull_quantile_above

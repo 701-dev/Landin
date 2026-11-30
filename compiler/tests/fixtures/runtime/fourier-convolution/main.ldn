@@ -1,0 +1,180 @@
+--  core/fourier's convolution and correlation at f64 and f32, directly and
+--  by transform.  On sequences of small whole numbers, whose sums every
+--  width holds exactly, the direct routines give the exact convolution
+--  and correlation, computed here in integers; by transform, through a
+--  real plan of the shortest length and of the next power of two, each
+--  value is within 2 units of the format's last place times log₂ of the
+--  plan's length of ‖x‖·‖y‖, as it is on pseudo-random data in [-1, 1)
+--  against the direct routines.  The program exits 42 when every check
+--  holds and otherwise with the number of the first that did not, from 1.
+import core/complex
+import core/fourier
+import core/math
+
+--  A linear congruential generator's top 53 bits, as a float in [-1, 1).
+mut seed: u64 = 0x853c49e6748fea9b
+next: () -> (x: f64) =
+    seed = seed *% 6364136223846793005 +% 1442695040888963407
+    x = f64(seed >> 11) * 0x1.0p-52 - 1.0
+end next
+
+--  A whole number from -8 to 8.
+small: () -> (x: i64) =
+    seed = seed *% 6364136223846793005 +% 1442695040888963407
+    x = i64(seed >> 59) - 8
+end small
+
+--  Large arrays in module storage, which a firmware stack cannot hold.
+mut whole_x: [100]i64 = zeroed
+mut whole_y: [100]i64 = zeroed
+mut exact: [200]i64 = zeroed
+mut x64: [100]f64 = zeroed
+mut y64: [100]f64 = zeroed
+mut direct64: [200]f64 = zeroed
+mut through64: [200]f64 = zeroed
+mut padded64: [256]f64 = zeroed
+mut storage64: [700]complex.number(f64) = zeroed
+mut work64: [1000]complex.number(f64) = zeroed
+mut x32: [100]f32 = zeroed
+mut y32: [100]f32 = zeroed
+mut direct32: [200]f32 = zeroed
+mut through32: [200]f32 = zeroed
+mut padded32: [256]f32 = zeroed
+mut storage32: [700]complex.number(f32) = zeroed
+mut work32: [1000]complex.number(f32) = zeroed
+
+--  log₂ n, at least 1.
+log_2: (n: usize) -> (bits: f64) =
+    mut b: f64 = 0.0
+    mut m := n
+    while m > 1 do
+        m = (m + 1) / 2
+        b = b + 1.0
+    end while
+    bits = math.max(b, 1.0)
+end log_2
+
+power_of_two_above: (n: usize) -> (m: usize) =
+    m = 1
+    while m < n do
+        m = m * 2
+    end while
+end power_of_two_above
+
+norm: (item: type is math.floating, x: []item) -> (value: f64) =
+    mut sum: f64 = 0.0
+    for j in 0..<lenof x do
+        sum = sum + f64(x[j]) * f64(x[j])
+    end for
+    value = math.sqrt(sum)
+end norm
+
+--  Whether `got` is within the bound of `want` throughout.
+close: (item: type is math.floating, got: []item, want: []item, scale: f64, length: usize,
+        unit: f64) -> (ok: bool) =
+    limit := 2.0 * log_2(length) * unit * scale
+    ok = true
+    for k in 0..<lenof got do
+        if math.abs(f64(got[k]) - f64(want[k])) > limit then
+            ok = false
+        end if
+    end for
+end close
+
+--  The exact convolution, or correlation, of the whole numbers.
+exactly: (n: usize, m: usize, correlation: bool) -> none =
+    for k in 0..<n + m - 1 do
+        mut sum: i64 = 0
+        for j in 0..<m do
+            --  convolution: x[k - j]·y[j]; correlation: x[j + k - (m - 1)]·y[j]
+            if correlation then
+                if j + k >= m - 1 and j + k - (m - 1) < n then
+                    sum = sum + whole_x[j + k - (m - 1)] * whole_y[j]
+                end if
+            elsif k >= j and k - j < n then
+                sum = sum + whole_x[k - j] * whole_y[j]
+            end if
+        end for
+        exact[k] = sum
+    end for
+end exactly
+
+--  Each width's direct and transformed results, on whole numbers against
+--  the exact ones and on random data against each other, through a plan
+--  of `length`.
+check: (item: type is math.floating, n: usize, m: usize, length: usize, unit: f64,
+        x: []mut item, y: []mut item, direct: []mut item, through: []mut item,
+        padded: []mut item, storage: []mut complex.number(item),
+        work: []mut complex.number(item)) -> (ok: bool) =
+    count := n + m - 1
+    p := fourier.prepare_real(item: item, length: length, storage: storage, work: work)
+    ok = true
+    for pass in 0..<4 do
+        correlation := pass % 2 == 1
+        random := pass >= 2
+        if random then
+            for j in 0..<n do
+                x[j] = item(next())
+            end for
+            for j in 0..<m do
+                y[j] = item(next())
+            end for
+        else
+            for j in 0..<n do
+                x[j] = item(whole_x[j])
+            end for
+            for j in 0..<m do
+                y[j] = item(whole_y[j])
+            end for
+            exactly(n, m, correlation)
+        end if
+        if correlation then
+            fourier.correlate_direct(x[0..<n], y[0..<m], direct[0..<count])
+            fourier.correlate(p, x[0..<n], y[0..<m], through[0..<count], padded, work)
+        else
+            fourier.convolve_direct(x[0..<n], y[0..<m], direct[0..<count])
+            fourier.convolve(p, x[0..<n], y[0..<m], through[0..<count], padded, work)
+        end if
+        if not random then
+            for k in 0..<count do
+                if f64(direct[k]) <> f64(exact[k]) then
+                    ok = false
+                end if
+            end for
+        end if
+        scale := norm(x[0..<n]) * norm(y[0..<m])
+        if not close(through[0..<count], direct[0..<count], scale, length, unit) then
+            ok = false
+        end if
+    end for
+end check
+
+public main: () -> (code: i32) =
+    shapes: [14]usize = [1, 1, 5, 3, 16, 16, 37, 10, 100, 31, 64, 1, 3, 50]
+    for index in usize(0)..<7 do
+        n := shapes[2 * index]
+        m := shapes[2 * index + 1]
+        for j in 0..<n do
+            whole_x[j] = small()
+        end for
+        for j in 0..<m do
+            whole_y[j] = small()
+        end for
+        for shortest in usize(0)..<2 do
+            length := if shortest == 0 then n + m - 1 else power_of_two_above(n + m - 1) end if
+            code = i32(4 * index + 2 * shortest) + 1
+            if not check(item: f64, n: n, m: m, length: length, unit: 0x1.0p-53, x: x64, y: y64,
+                         direct: direct64, through: through64, padded: padded64,
+                         storage: storage64, work: work64) then
+                return
+            end if
+            code = code + 1
+            if not check(item: f32, n: n, m: m, length: length, unit: 0x1.0p-24, x: x32, y: y32,
+                         direct: direct32, through: through32, padded: padded32,
+                         storage: storage32, work: work32) then
+                return
+            end if
+        end for
+    end for
+    code = 42
+end main

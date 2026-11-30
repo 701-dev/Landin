@@ -1,0 +1,205 @@
+--  core/fourier's cosine transforms at f64, against the direct sums to
+--  about twice f64's precision with each cosine's argument reduced
+--  exactly, of pseudo-random data in [-1, 1): for every length from 1 to
+--  16, and 20, 31, 32, 37, 64, 100 and 128, type II, `2·Σ x[j]·cos(π·(2j +
+--  1)·k/(2n))`, and type III, `x[0] + 2·Σ x[j]·cos(π·j·(2k + 1)/(2n))`, each
+--  within 2.0 units of the format's last place times log₂ n in relative
+--  error, ‖y - y_ref‖/‖y_ref‖, and type III of type II's result within the
+--  same of 2n times the data.  The program exits 42 when every check holds
+--  and otherwise with the number of the first length that did not, from 1.
+import core/complex
+import core/fourier
+import core/math
+
+--  Numbers to about twice f64's precision, `high + low`, for the
+--  reference transforms: Knuth's exact sum and the fused multiply-add's
+--  exact product, written here rather than taken from the library, so
+--  that the check does not lean on what it checks.
+pair: type = struct
+    high: f64
+    low: f64
+end pair
+
+quick: (a: f64, b: f64) -> (r: pair) =
+    s := a + b
+    r = (high: s, low: b - (s - a))
+end quick
+
+add: (a: pair, b: pair) -> (r: pair) =
+    s := a.high + b.high
+    v := s - a.high
+    e := (a.high - (s - v)) + (b.high - v)
+    r = quick(s, e + a.low + b.low)
+end add
+
+multiply: (a: pair, b: pair) -> (r: pair) =
+    p := a.high * b.high
+    e := math.fma(a.high, b.high, -p) + (a.high * b.low + a.low * b.high)
+    r = quick(p, e)
+end multiply
+
+whole: (a: f64) -> (r: pair) =
+    r = (high: a, low: 0.0)
+end whole
+
+negative: (a: pair) -> (r: pair) =
+    r = (high: -a.high, low: -a.low)
+end negative
+
+--  cos and sin of 2π·a/b to about twice f64's precision, the angle folded
+--  into [0, π/4] in whole numbers and each summed from its Taylor series.
+cosine_sine: (index: u64, count: u64) -> (c: pair, s: pair) =
+    mut a := index % count
+    mut b := count
+    mut conjugate := false
+    if 2 * a > b then
+        a = b - a
+        conjugate = true
+    end if
+    mut reflect := false
+    if 4 * a > b then
+        a = b - 2 * a
+        b = 2 * b
+        reflect = true
+    end if
+    mut swap := false
+    if 8 * a > b then
+        a = b - 4 * a
+        b = 4 * b
+        swap = true
+    end if
+    q := f64(a) / f64(b)
+    fraction := quick(q, math.fma(-q, f64(b), f64(a)) / f64(b))
+    two_pi: pair = (high: 0x1.921fb54442d18p+2, low: 0x1.1a62633145c07p-52)
+    angle := multiply(fraction, two_pi)
+    square := multiply(angle, angle)
+    --  Both series to the term in angle^30, below 2^-110 at π/4.
+    mut cs := whole(1.0)
+    mut ss := whole(1.0)
+    mut k: u64 = 15
+    while k >= 1 do
+        --  cs = 1 - square/((2k-1)(2k))·cs, ss = 1 - square/((2k)(2k+1))·ss
+        dc := f64((2 * k - 1) * (2 * k))
+        ds := f64((2 * k) * (2 * k + 1))
+        tc := multiply(square, cs)
+        ts := multiply(square, ss)
+        cs = add(whole(1.0), negative(quick(tc.high / dc, (math.fma(-(tc.high / dc), dc, tc.high) + tc.low) / dc)))
+        ss = add(whole(1.0), negative(quick(ts.high / ds, (math.fma(-(ts.high / ds), ds, ts.high) + ts.low) / ds)))
+        k = k - 1
+    end while
+    mut co := cs
+    mut si := multiply(angle, ss)
+    if swap then
+        t := co
+        co = si
+        si = t
+    end if
+    if reflect then
+        co = negative(co)
+    end if
+    if conjugate then
+        si = negative(si)
+    end if
+    c = co
+    s = si
+end cosine_sine
+
+--  A linear congruential generator's top 53 bits, as a float in [-1, 1).
+mut seed: u64 = 0x853c49e6748fea9b
+next: () -> (x: f64) =
+    seed = seed *% 6364136223846793005 +% 1442695040888963407
+    x = f64(seed >> 11) * 0x1.0p-52 - 1.0
+end next
+
+--  Large arrays in module storage, which a firmware stack cannot hold.
+mut samples: [128]f64 = zeroed
+mut values: [128]f64 = zeroed
+mut reference_high: [128]f64 = zeroed
+mut reference_low: [128]f64 = zeroed
+mut cosines: [512]pair = zeroed
+mut storage: [400]complex.number(f64) = zeroed
+mut work: [400]complex.number(f64) = zeroed
+
+--  ‖values - reference‖/‖reference‖ in units of the format's epsilon.
+error_of: (n: usize, unit: f64) -> (units: f64) =
+    mut difference: f64 = 0.0
+    mut norm: f64 = 0.0
+    for k in 0..<n do
+        d := (f64(values[k]) - reference_high[k]) - reference_low[k]
+        difference = difference + d * d
+        norm = norm + reference_high[k] * reference_high[k]
+    end for
+    units = if norm == 0.0 then 0.0 else math.sqrt(difference / norm) / unit end if
+end error_of
+
+--  log₂ n, at least 1.
+log_2: (n: usize) -> (bits: f64) =
+    mut b: f64 = 0.0
+    mut m := n
+    while m > 1 do
+        m = (m + 1) / 2
+        b = b + 1.0
+    end while
+    bits = math.max(b, 1.0)
+end log_2
+
+within: (units: f64, count: usize) -> (ok: bool) =
+    ok = units <= 2.0 * log_2(count)
+end within
+
+--  2·Σ x[j]·cos(2π·t/(4n)) over j, t = (2j + 1)·k for type II or j·(2k + 1)
+--  for type III, whose first term is x[0] alone.
+direct: (n: usize, third: bool) -> none =
+    for t in 0..<4 * n do
+        (c: c, s: s) := cosine_sine(u64(t), 4 * u64(n))
+        cosines[t] = c
+    end for
+    for k in 0..<n do
+        mut sum := whole(0.0)
+        for j in 0..<n do
+            t := if third then j * (2 * k + 1) % (4 * n) else (2 * j + 1) * k % (4 * n) end if
+            term := multiply(whole(f64(samples[j])), cosines[t])
+            sum = add(sum, if third and j == 0 then whole(f64(samples[0])) else add(term, term) end if)
+        end for
+        reference_high[k] = sum.high
+        reference_low[k] = sum.low
+    end for
+end direct
+
+check: (n: usize, unit: f64) -> (ok: bool) =
+    p := fourier.prepare_cosine(item: f64, length: n, storage: storage, work: work)
+    for j in 0..<n do
+        samples[j] = f64(next())
+        values[j] = samples[j]
+    end for
+    direct(n, false)
+    fourier.cosine_ii(p, values[0..<n], work)
+    second := error_of(n, unit)
+    fourier.cosine_iii(p, values[0..<n], work)
+    for k in 0..<n do
+        reference_high[k] = f64(samples[k]) * f64(2 * n)
+        reference_low[k] = 0.0
+    end for
+    round_trip := error_of(n, unit)
+    for j in 0..<n do
+        samples[j] = f64(next())
+        values[j] = samples[j]
+    end for
+    direct(n, true)
+    fourier.cosine_iii(p, values[0..<n], work)
+    third := error_of(n, unit)
+    ok = within(second, n) and within(round_trip, n) and within(third, n)
+end check
+
+public main: () -> (code: i32) =
+    unit: f64 = 0x1.0p-53
+    lengths: [23]usize = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                          20, 31, 32, 37, 64, 100, 128]
+    for index in usize(0)..<23 do
+        if not check(lengths[index], unit) then
+            code = i32(index) + 1
+            return
+        end if
+    end for
+    code = 42
+end main

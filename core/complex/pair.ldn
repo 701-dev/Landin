@@ -1,0 +1,174 @@
+--  Numbers to about twice a format's precision, each a pair `high + low`
+--  with |low| at most half a unit in `high`'s last place, for `pow`, whose
+--  logarithm must be exact well past the format before a product with the
+--  exponent: the logarithm's magnitude and its argument, each from a
+--  series summed in pairs, as Dekker's and Knuth's exact sums and fused
+--  multiply-adds form them.
+import core/math
+
+--  A pair: value high + low.
+pair: type (item: type is math.floating) = struct
+    high: item
+    low: item
+end pair
+
+--  a + b as a pair, for |a| ≥ |b| or a zero.
+quick_sum: (item: type is math.floating, a: item, b: item) -> (result: pair(item)) =
+    s := a + b
+    result = (high: s, low: b - (s - a))
+end quick_sum
+
+pair_add: (item: type is math.floating, a: pair(item), b: pair(item)) -> (result: pair(item)) =
+    (sum: s, error: e) := two_sum(a.high, b.high)
+    result = quick_sum(s, e + (a.low + b.low))
+end pair_add
+
+pair_multiply: (item: type is math.floating, a: pair(item), b: pair(item)) -> (result: pair(item)) =
+    p := a.high * b.high
+    e := math.fma(a.high, b.high, -p) + (a.high * b.low + a.low * b.high)
+    result = quick_sum(p, e)
+end pair_multiply
+
+pair_divide: (item: type is math.floating, a: pair(item), b: pair(item)) -> (result: pair(item)) =
+    q := a.high / b.high
+    r := math.fma(-q, b.high, a.high) + (a.low - q * b.low)
+    result = quick_sum(q, r / b.high)
+end pair_divide
+
+pair_sqrt: (item: type is math.floating, a: pair(item)) -> (result: pair(item)) =
+    s := math.sqrt(a.high)
+    r := math.fma(-s, s, a.high) + a.low
+    result = quick_sum(s, r / (s + s))
+end pair_sqrt
+
+pair_negate: (item: type is math.floating, a: pair(item)) -> (result: pair(item)) =
+    result = (high: -a.high, low: -a.low)
+end pair_negate
+
+--  a·2^power, exactly but where it underflows.
+pair_scale: (item: type is math.floating, a: pair(item), power: i32) -> (result: pair(item)) =
+    result = (high: math.scale(a.high, power), low: math.scale(a.low, power))
+end pair_scale
+
+whole: (item: type is math.floating, a: item) -> (result: pair(item)) =
+    result = (high: a, low: item(0))
+end whole
+
+--  1/n for a whole n, as a pair.
+reciprocal: (item: type is math.floating, n: item) -> (result: pair(item)) =
+    q := item(1) / n
+    result = quick_sum(q, math.fma(-q, n, item(1)) / n)
+end reciprocal
+
+--  Σ (sign·v)^k / (2k + first) for k from 0, v at most 2^-4.6, summed in
+--  pairs from the far end, to the term below 2^-106 of the first.
+odd_series: (item: type is math.floating, v: pair(item), first: i32, alternate: bool)
+            -> (result: pair(item)) =
+    terms: i32 = 24
+    step: pair(item) = if alternate then pair_negate(v) else v end if
+    mut sum := reciprocal(item(2 * (terms - 1) + first))
+    mut k := terms - 2
+    while k >= 0 do
+        sum = pair_add(pair_multiply(sum, step), reciprocal(item(2 * k + first)))
+        k = k - 1
+    end while
+    result = sum
+end odd_series
+
+--  ln 2 and π/2 as pairs.
+ln_2_pair: (item: type is math.floating) -> (result: pair(item)) =
+    result = quick_sum(math.from_f64(item: item, x: 0x1.62e42fefa39efp-1),
+                       math.from_f64(item: item, x: 0x1.abc9e3b39803fp-56))
+end ln_2_pair
+
+half_pi_pair: (item: type is math.floating) -> (result: pair(item)) =
+    result = quick_sum(math.from_f64(item: item, x: 0x1.921fb54442d18p+0),
+                       math.from_f64(item: item, x: 0x1.1a62633145c07p-54))
+end half_pi_pair
+
+--  ln |z| for a finite nonzero z = x + iy, as a pair: z is scaled by 2^-e
+--  to a larger part in [1, 2), |z|² = m·2^k summed exactly with m in
+--  [1/√2, √2), and ln |z| = (e + k/2)·ln 2 + atanh(d) with d = (m - 1)/(m +
+--  1), at most 0.172, whose series is summed in pairs.
+log_magnitude_pair: (item: type is math.floating, x: item, y: item) -> (result: pair(item)) =
+    a := math.max(math.abs(x), math.abs(y))
+    b := math.min(math.abs(x), math.abs(y))
+    e := exponent(a)
+    s := math.scale(a, -e)
+    t := math.scale(b, -e)
+    square := s * s
+    other := t * t
+    (sum: m_high, error: m_error) := two_sum(square, other)
+    mut m := quick_sum(m_high, m_error + (math.fma(s, s, -square) + math.fma(t, t, -other)))
+    --  m in [1, 8): halve it to [1/√2, √2).
+    mut k: i32 = 0
+    root_2: item = math.from_f64(item: item, x: 0x1.6a09e667f3bcdp+0)
+    while m.high >= root_2 do
+        m = pair_scale(m, -1)
+        k = k + 1
+    end while
+    one: item = item(1)
+    numerator := quick_sum(m.high - one, m.low)
+    (sum: d_high, error: d_error) := two_sum(m.high, one)
+    denominator := quick_sum(d_high, d_error + m.low)
+    d := pair_divide(numerator, denominator)
+    series := odd_series(pair_multiply(d, d), 1, false)
+    atanh_d := pair_multiply(d, series)
+    --  (2e + k)·(ln 2)/2, the whole number exact in the format.
+    count := item(2 * e + k)
+    half_ln_2 := ln_2_pair(item: item)
+    scaled := pair_multiply(whole(count), pair_scale(half_ln_2, -1))
+    result = pair_add(scaled, atanh_d)
+end log_magnitude_pair
+
+--  atan(q) for q in [0, 1] as a pair: q is halved twice in angle,
+--  q/(1 + √(1 + q²)), to at most tan(π/16), whose series is summed in pairs.
+atan_pair: (item: type is math.floating, q: pair(item)) -> (result: pair(item)) =
+    one := whole(item(1))
+    mut r := q
+    mut left := 2
+    while left > 0 do
+        root := pair_sqrt(pair_add(one, pair_multiply(r, r)))
+        r = pair_divide(r, pair_add(one, root))
+        dec left
+    end while
+    series := odd_series(pair_multiply(r, r), 1, true)
+    product := pair_multiply(r, series)
+    result = pair_scale(product, 2)
+end atan_pair
+
+--  The argument of a finite nonzero z = x + iy, in [-π, π], as a pair, with
+--  `math.atan2`'s signs: the angle of the smaller part over the larger, in
+--  [0, π/4], taken from π/2 or π by the octant.
+arg_pair: (item: type is math.floating, x: item, y: item) -> (result: pair(item)) =
+    a := math.abs(x)
+    b := math.abs(y)
+    zero: item = item(0)
+    if b == zero then
+        angle := math.atan2(y, x)
+        result = (high: angle, low: zero)
+        return
+    end if
+    steep := b > a
+    top := if steep then a else b end if
+    bottom := if steep then b else a end if
+    --  top / bottom as a pair, its scale the parts' own, so nothing
+    --  underflows that the quotient keeps.
+    e := exponent(bottom)
+    n := math.scale(top, -e)
+    d := math.scale(bottom, -e)
+    q := n / d
+    mut angle := atan_pair(quick_sum(q, math.fma(-q, d, n) / d))
+    half_pi := half_pi_pair(item: item)
+    if steep then
+        angle = pair_add(half_pi, pair_negate(angle))
+    end if
+    if x < zero then
+        pi := pair_scale(half_pi, 1)
+        angle = pair_add(pi, pair_negate(angle))
+    end if
+    if y < zero then
+        angle = pair_negate(angle)
+    end if
+    result = angle
+end arg_pair
