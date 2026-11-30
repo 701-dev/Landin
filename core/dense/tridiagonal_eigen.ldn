@@ -13,13 +13,12 @@
 --  graded matrix is chased from its small end.  The root-free form is
 --  Pal, Walker and Kahan's, as Parlett's section 8.15 gives it: it works
 --  on the squares of the off-diagonal, so a step takes no square root.
---  An off-diagonal element is negligible beside its neighbours'
---  geometric mean times the precision, which keeps the eigenvalues of a
---  graded matrix to high relative accuracy where its structure allows
---  it, as Demmel and Kahan show in "Accurate singular values of
---  bidiagonal matrices", SIAM J. Sci. Stat. Comput. 11 (1990).  An
---  unreduced block near the overflow or underflow threshold is scaled by
---  a power of 2 first and back after.
+--  An off-diagonal element is negligible, and the matrix splits there,
+--  when it is below the geometric mean of its two diagonal neighbours
+--  times the precision, a test relative to the elements beside it rather
+--  than to the whole matrix's norm.  An unreduced block near the
+--  overflow or underflow threshold is scaled by a power of 2 first and
+--  back after.
 import core/math
 
 --  The steps the iteration takes at most, per eigenvalue: LAPACK's 30.
