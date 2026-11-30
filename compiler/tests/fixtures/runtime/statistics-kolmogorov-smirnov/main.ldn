@@ -16,7 +16,7 @@
 --  results rounded once.  Then the edges: empty samples, NaN values and
 --  statistics, statistics of 0 and 1, and identical samples.  The
 --  program exits 42 when every check holds and otherwise with the number
---  of the first that did not, from 1.
+--  of the first that did not, from 1, a number that is never 42.
 import core/distribution
 import core/math
 import core/statistics
@@ -410,7 +410,7 @@ run: () -> (failed: u8) =
     end if
     failed = one_samples(narrow, 1, at_narrow, 4, uniform_narrow, normal_narrow)
     if failed <> 0 then
-        failed += 40
+        failed += 140
         return
     end if
     failed = two_samples(wide, 0, at_wide, 2)

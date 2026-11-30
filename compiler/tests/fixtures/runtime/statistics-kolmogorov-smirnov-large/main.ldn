@@ -130,7 +130,7 @@ run: () -> (failed: u8) =
     failed = two_samples(first_wide[0..<12000], second_wide[0..<400], 0, 0x1.0p-40,
                          0x1.0p-46, 0x1.0p-50)
     if failed <> 0 then
-        failed += 40
+        failed += 50
         return
     end if
     failed = two_samples(first_narrow[0..<12000], second_narrow[0..<400], 1, 0x1.0p-22, 0.0,
