@@ -610,8 +610,10 @@ beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
     mut invert: bool = inv
     mut fract: f64 = 0.0
     if a == 0.5 and b == 0.5 then
-        --  The arcsine distribution.
-        result = if invert then math.asin(math.sqrt(y)) / beta_half_pi
+        --  The arcsine distribution.  Below x = 1/2, where 1 - x rounds,
+        --  its complement as acos(sqrt x), equal to asin(sqrt(1 - x)).
+        result = if invert and x0 < 0.5 then math.acos(math.sqrt(x)) / beta_half_pi
+                 elsif invert then math.asin(math.sqrt(y)) / beta_half_pi
                  else math.asin(math.sqrt(x)) / beta_half_pi end if
         return
     end if
