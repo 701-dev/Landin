@@ -1,0 +1,180 @@
+--  core/distribution's multivariate normal in three dimensions, at f64
+--  and f32.  The covariance factors, and the logarithm of the density
+--  at three points, the mean among them and one far in the tail, is
+--  within 64 units of the f64 epsilon, or 16 of the f32 one, relative
+--  where it is above 1, of the value computed to 40 digits with mpmath
+--  by compiler/tests/statistics/answers_discrete.py, which SciPy 1.17.1's
+--  multivariate_normal.logpdf agrees with to two units in the last
+--  place; the density is its exponential to the same relative
+--  tolerance.  A covariance that is not positive definite, and one
+--  holding a NaN, are refused with dense.not_positive_definite.  From
+--  seed 3000, 2000 draws have a sample mean within four standard errors
+--  of the mean and a sample covariance within four standard errors of
+--  the covariance, bounds the script computes, and the first two draws
+--  at f64 are pinned as Linux x86-64 drew them, so a change to the
+--  method shows.  The program exits 42 when every check holds and
+--  otherwise with the number of the first that did not, 1 to 8 at f64
+--  and 11 to 18 at f32.
+import core/dense
+import core/distribution
+import core/math
+import core/random
+
+--  The covariance, by rows, and the mean, each exact at f32.
+covariance: [9]f64 = [4.0, 1.25, -0.5, 1.25, 2.0, 0.375, -0.5, 0.375, 1.0]
+means: [3]f64 = [1.0, -2.0, 0.5]
+
+--  The points, and the logarithm of the density at each, to 40 digits
+--  rounded to f64.
+points: [9]f64 = [1.0, -2.0, 0.5, 3.0, 0.0, -1.0, -4.0, 5.0, 6.0]
+log_densities: [3]f64 = [-0x1.c6aa3f709332ep+1, -0x1.a2d2ad946a360p+2, -0x1.01aa3b9bb94d4p+5]
+
+--  The draws, and four standard errors of their sample mean, sqrt(Σ_ii
+--  / n), and of their sample covariance, sqrt((Σ_ii Σ_jj + Σ_ij²) / n).
+draws: usize = 2000
+mean_bounds: [3]f64 = [0x1.6e5b7d16657e1p-3, 0x1.030dc4ea03a72p-3, 0x1.6e5b7d16657e1p-4]
+covariance_bounds: [9]f64 = [0x1.030dc4ea03a72p-1, 0x1.1b3972a75ef4cp-2, 0x1.79a1ee347e9bbp-3,
+                             0x1.1b3972a75ef4cp-2, 0x1.030dc4ea03a72p-2, 0x1.0c01a68e2e56ep-3,
+                             0x1.79a1ee347e9bbp-3, 0x1.0c01a68e2e56ep-3, 0x1.030dc4ea03a72p-3]
+
+--  The first two draws at f64 from seed 3000, as Linux x86-64 drew them.
+pinned: [6]f64 = [0x1.edb5ec3eeb512p+0, -0x1.3f54a457cbb7cp+1, 0x1.e46294ae7e9f2p-2,
+                  0x1.f7bb086fedb48p+0, -0x1.9691edab21898p+1, 0x1.f2967163f42f6p-1]
+
+--  Covariances that are not positive definite: one with a negative
+--  eigenvalue, and one holding a NaN, written where it is read.
+indefinite: [9]f64 = [1.0, 2.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+
+mut values_wide: [9]f64 = zeroed
+mut mean_wide: [3]f64 = zeroed
+mut x_wide: [3]f64 = zeroed
+mut scratch_wide: [3]f64 = zeroed
+mut into_wide: [3]f64 = zeroed
+mut values_narrow: [9]f32 = zeroed
+mut mean_narrow: [3]f32 = zeroed
+mut x_narrow: [3]f32 = zeroed
+mut scratch_narrow: [3]f32 = zeroed
+mut into_narrow: [3]f32 = zeroed
+
+--  Whether `found` is within `tolerance` of `expected`, relative where
+--  `expected` is above 1.
+close: (item: type is math.floating, found: item, expected: item, tolerance: item)
+       -> (yes: bool) =
+    yes = math.abs(found - expected) <= tolerance * math.max(math.abs(expected), item(1))
+end close
+
+--  Whether factoring `m` fails with `dense.not_positive_definite`.
+refuses: (item: type is math.floating, m: dense.matrix(item)) -> (yes: bool) =
+    yes = false
+    distribution.multivariate_normal_factor(m) else begin
+        yes = true
+    end
+end refuses
+
+--  Every check at one width, over its storage.  The first check that
+--  failed, from 1, or 0.
+check: (item: type is math.floating, values: []mut item, mean: []mut item, x: []mut item,
+        scratch: []mut item, into: []mut item) -> (failed: u8) =
+    failed = 0
+    for value, i in values do
+        value = math.from_f64(item: item, x: covariance[i])
+    end for
+    for value, i in mean do
+        value = math.from_f64(item: item, x: means[i])
+    end for
+    m := dense.rows_over(values, 3, 3)
+    distribution.multivariate_normal_factor(m) else begin
+        failed = 1
+        return
+    end
+    wide := math.precision(item: item) > 24
+    tolerance := math.epsilon(item: item) * (if wide then item(64) else item(16) end if)
+    for point in usize(0)..<3 do
+        for i in usize(0)..<3 do
+            x[i] = math.from_f64(item: item, x: points[point * 3 + i])
+        end for
+        expected := math.from_f64(item: item, x: log_densities[point])
+        found := distribution.multivariate_normal_log_density(dense.vector_over(x),
+                                                              dense.vector_over(mean), m, scratch)
+        if not close(found, expected, tolerance) then
+            failed = 2
+            return
+        end if
+        density := distribution.multivariate_normal_density(dense.vector_over(x),
+                                                            dense.vector_over(mean), m, scratch)
+        exact := math.from_f64(item: item, x: math.exp(log_densities[point]))
+        if not (math.abs(density - exact)
+                <= exact * tolerance * math.max(math.abs(expected), item(1))) then
+            failed = 3
+            return
+        end if
+    end for
+    --  The draws' running mean and co-moments, at f64.
+    mut source := random.new(3000)
+    mut average: [3]f64 = zeroed
+    mut moments: [9]f64 = zeroed
+    mut deltas: [3]f64 = zeroed
+    for count in usize(0)..<draws do
+        distribution.multivariate_normal_draw(source, dense.vector_over(mean), m,
+                                              dense.vector_over(into))
+        if wide and count < 2 then
+            for i in usize(0)..<3 do
+                if item.to_f64(into[i]) <> pinned[count * 3 + i] then
+                    failed = 4
+                    return
+                end if
+            end for
+        end if
+        n := f64(count + 1)
+        for i in usize(0)..<3 do
+            deltas[i] = item.to_f64(into[i]) - average[i]
+            average[i] = average[i] + deltas[i] / n
+        end for
+        for i in usize(0)..<3 do
+            for j in usize(0)..<3 do
+                moments[i * 3 + j] = moments[i * 3 + j]
+                                     + deltas[i] * (item.to_f64(into[j]) - average[j])
+            end for
+        end for
+    end for
+    for i in usize(0)..<3 do
+        if not (math.abs(average[i] - means[i]) <= mean_bounds[i]) then
+            failed = 5
+            return
+        end if
+    end for
+    for i in usize(0)..<9 do
+        sample := moments[i] / f64(draws - 1)
+        if not (math.abs(sample - covariance[i]) <= covariance_bounds[i]) then
+            failed = 6
+            return
+        end if
+    end for
+    for value, i in values do
+        value = math.from_f64(item: item, x: indefinite[i])
+    end for
+    if not refuses(m) then
+        failed = 7
+        return
+    end if
+    for value, i in values do
+        value = math.from_f64(item: item, x: covariance[i])
+    end for
+    values[3] = math.nan(item: item)
+    if not refuses(m) then
+        failed = 8
+    end if
+end check
+
+public main: () -> (code: i32) =
+    mut failed: u8 = check(item: f64, values: values_wide, mean: mean_wide, x: x_wide,
+                           scratch: scratch_wide, into: into_wide)
+    if failed == 0 then
+        failed = check(item: f32, values: values_narrow, mean: mean_narrow, x: x_narrow,
+                       scratch: scratch_narrow, into: into_narrow)
+        if failed <> 0 then
+            failed = failed + 10
+        end if
+    end if
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
