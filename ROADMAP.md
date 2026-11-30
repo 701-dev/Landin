@@ -1707,7 +1707,7 @@ combination over its own.
 
 ### R16.50 — x86-64 floats kept in their registers
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 SR-1978's scalar costs on x86-64 at speed: `core/dense`'s `kernel` in
