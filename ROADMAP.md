@@ -6009,7 +6009,7 @@ target; steps and evaluations recorded.
 
 ### R22.73 — Fourier transforms and signals
 
-Status: planned
+Status: active
 Depends on: R22.11, R22.14
 
 The fast Fourier transform of any length, by mixed radix and Bluestein's
