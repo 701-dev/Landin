@@ -1127,7 +1127,11 @@ injector as arguments, as providers.
   C's Annex G (D2635). Nothing is ported: each routine is written from the
   mathematics and published methods (D2637). Each routine's error is
   stated for each part and checked against MPC on every target the gate
-  runs (D2636). On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
+  runs (D2636): `tan` and `tanh` within 2.3 units at `f64`, from one
+  `expm1` and a cosine squared beside its poles through
+  `math.reduce_half_pi` (D3816), and `pow` within 3.5 of the larger part
+  whatever |w·log z|, its logarithm taken to twice the precision (D3817);
+  at `f32` these three round the `f64` result once. On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
   at `f32`; the larger functions pass 32 KiB and run on the Cortex-M7
   emulator lane instead.
 - **Fixed point.** `core/fractional` has the Q15 and Q31 fractions
@@ -1145,6 +1149,25 @@ injector as arguments, as providers.
   Cortex-M0 a q15 sine takes about a quarter of soft float's
   instructions; firmware workloads at q15, q31 and soft-float f32 time
   the same signal work and trigonometry on every board (D3381).
+- **Fourier transforms.** `core/fourier` transforms complex data of any
+  length in place, forward and inverse, the inverse divided by n,
+  through a plan made once in storage the caller gives and used with work
+  space the caller gives (D3818): Stockham's mixed-radix passes where the
+  length's prime factors are at most 31 and Bluestein's method otherwise,
+  from tables whose angles are reduced exactly in whole numbers, so that
+  the relative error grows with log n (D3819). Real data are transformed
+  into half their spectrum and back, and both kinds in two dimensions
+  (D3820); the cosine transforms of types II and III are scaled as FFTW's
+  (D3821); and real sequences are convolved and correlated directly or by
+  transform (D3822). In Q15 and Q31 a power-of-two length is transformed
+  in place, each pass halving its results with one rounding (D3823).
+  Fixtures hold every transform against a direct one summed to twice
+  f64's precision, within 1.5 units of the last place times log₂ n, and the
+  fixed-point one within 0.5·log₂ n + 1 units, on every target; firmware
+  workloads time a 256-point transform at q15, q31 and soft-float f32 on
+  every board (D3824). Transforms in more than two dimensions, wavelets,
+  the other cosine and sine transforms and number-theoretic transforms
+  are not covered.
 - **Dense vectors and matrices.** `core/dense` has `dense.vector` and
   `dense.matrix`, views over the caller's storage generic over `f32` and
   `f64`, with a step for rows and one for columns, so either layout, a

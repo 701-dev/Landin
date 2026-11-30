@@ -563,7 +563,8 @@ run records and what the gate checks for each target.
   stackful fibres on every native target.
 - **The library:** `core` modules of allocators, containers, text, I/O,
   time, networking, random numbers, atomic cells, the elementary
-  mathematical functions, complex numbers, dense linear algebra's vectors
+  mathematical functions, complex numbers, Fourier transforms,
+  convolution and correlation, dense linear algebra's vectors
   and matrices with LAPACK's factorizations, solves and least squares,
   roots, minima, derivatives and integrals of a function of one variable,
   polynomials and their roots, interpolation by polynomials and splines,

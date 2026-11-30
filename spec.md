@@ -49137,6 +49137,96 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** the fixtures' rows of `compiler/tests/cortex-m/corpus.json`.
 
+### D3816 — `core/complex`'s `tanh` and `tan` take both parts from one `expm1`, and `core/math` gives its reduced argument
+
+**The tour said** nothing; D2636 stated `tanh` and `tan` within about 6 units in a part, `sinh`'s error counted twice in Kahan's form, where the other functions are within 3.6.
+
+**Chosen:** with E = e^(2|x|) - 1 from one `expm1`, `tanh(x + iy)` is `(E(E + 2) + i·2(1 + E)·sin 2y) / (E^2 + 4(1 + E)·cos^2 y)`, so that E's error cancels between numerator and denominator, the denominator adds two terms that are never negative, and the sums and quotients are taken to twice the precision with exact sums and fused multiply-adds. `cos^2 y` comes from y's remainder r after the nearest multiple of pi/2, as `sin^2 r = r^2·(sin r / r)^2` in an odd quadrant and one less that in an even one, where it is at most a half; the remainder is to twice f64's precision from `core/math`'s own reduction, which `math.reduce_half_pi(x: f64)` now makes public as the quadrant and a pair `high + low`. At f32 the parts are rounded once from f64's. `tanh` is within 2.28 units in each part at f64, `tan` within 2.32, and a million random f32 inputs were all correctly rounded.
+
+**The alternatives:** Kahan's form with `t = tan y`, whose `1 + t^2` doubles the tangent's error and was measured at 5.6 units even with E in place of `sinh`; `cos^2 y` as `(1 + cos 2y)/2`, whose cancellation near the poles left 4.5; and a reduction of core/complex's own, which would copy core/math's Payne-Hanek tables.
+
+**Pinned by** `runtime/complex-tanh` and `runtime/complex-tangent`, whose bounds are 3 units at f64 and 1 at f32, and compiler/tests/math/README.md's measurements.
+
+### D3817 — `core/complex`'s `pow` takes `log z` to twice the precision, so its error does not grow with |w·log z|
+
+**The tour said** nothing; D2636 stated `pow`'s error as growing with |w·log z|, 19 units of the larger part for parts of `z` up to 4 and of `w` up to 2, since `w·log z` was rounded before its exponential.
+
+**Chosen:** for finite `z` and `w`, `z` nonzero, `ln |z|` and `arg z` are formed as pairs to about twice the precision: |z|^2 summed exactly and scaled to [1/sqrt 2, sqrt 2), its logarithm from the series of `atanh((m - 1)/(m + 1))`, and the argument from the series of `atan` after two halvings of the angle, each series summed in pairs. The exponent's parts `a·L - b·theta` and `a·theta + b·L` are pairs too, and the result is `e^re·(cos im + i·sin im)`, each high part's function taken once and its low part added to first order. A zero, infinite or NaN part keeps `exp(w·log z)`, and at f32 the parts are rounded once from f64's. The error is 3.44 units of the larger part at f64, for parts of `z` up to 100 and of `w` up to 1000 as for the small ones.
+
+**The alternatives:** `core/math`'s own `pow` on |z|^a with a correction, which still needs the argument to twice the precision; and tables of constants for the logarithm and the arctangent, which would need generating and checking for little speed in a routine that is not a kernel.
+
+**Pinned by** `runtime/complex-pow`, whose bound is 4 units of the larger part at f64 and 1 at f32.
+
+### D3818 — `core/fourier` makes a plan once in the caller's storage and transforms in place with the caller's work space
+
+**The tour said** nothing; the library's linear algebra takes its scratch from the caller and states how much a call needs (D2700).
+
+**Chosen:** one module, `core/fourier`. `fourier.prepare(item, length, storage, work)` makes a `fourier.plan(item)` whose tables are slices of `storage`, so a plan lives no longer than its storage and is only read once made; `fourier.forward` and `fourier.inverse` transform in place with `work`; `storage_length` and `work_length` say how much of each a length needs, and the real, cosine and fixed-point plans have their own. The forward transform is `X[k] = sum of x[j]·e^(-2 pi i jk/n)` and the inverse divides by n, so one undoes the other. A plan of another length, or storage or work too short, stops the program at the caller's call, as `core/dense`'s mistakes do. Every routine is generic over `math.floating` and computes at the data's own width.
+
+**The alternatives:** an allocator passed to `prepare`, which a firmware program without a heap could not use; tables recomputed by every call, which costs a sine and a cosine per point; and an unscaled inverse, FFTW's, whose user must divide by n.
+
+**Pinned by** `runtime/fourier-complex-f64` and `-f32`, and `runtime/library-shared-fourier`.
+
+### D3819 — Lengths of small prime factors take Stockham's passes and others Bluestein's method, from tables whose angles are reduced exactly
+
+**The tour said** nothing; the roadmap asks for the transform of any length with an error growing with log n.
+
+**Chosen:** a length whose prime factors are all at most 31 is transformed by Stockham's self-sorting passes between the data and the work space, radix 4, then 2, 3 and each odd prime, the odd primes summed directly; any other length by Bluestein's method, as a circular convolution with the chirp `e^(-pi i k^2/n)` over the next power of two at least 2n - 1, the chirp's transform kept in the plan and divided there by its length. Each table entry `e^(-2 pi i·a/b)` is folded into the first octant in whole numbers, `k^2` reduced modulo 2n for the chirp, and its cosine and sine summed from their Taylor series in f64, then rounded once to the format; `core/math`'s sine, with its Payne-Hanek reduction, is not linked. The relative error of every transform the fixtures try is within 0.77 units of the last place times log2 n at either width.
+
+**The alternatives:** radix 2 alone with Bluestein for every other length, which costs a factor of six or more for lengths such as 360 or 1000; a recursive decimation, which needs a bit-reversal or a second buffer anyway; Rader's algorithm for prime lengths, which still needs an arbitrary-length convolution; and tables from `math.cos` and `math.sin` of a rounded angle, whose image does not fit firmware.
+
+**Pinned by** `runtime/fourier-complex-f64` and `-f32`, which try every length from 1 to 36 and others to 512, five of them Bluestein's, against a direct transform summed to twice f64's precision, within 1.5 units times log2 n.
+
+### D3820 — Real data take half their spectrum, and two dimensions are rows and then columns
+
+**The tour said** nothing.
+
+**Chosen:** `fourier.forward_real` gives the first n/2 + 1 values of a real sequence's transform, from a complex transform of half the length of its even and odd samples for an even n, and of the whole length for an odd one; `fourier.inverse_real` takes them back, the imaginary parts of the first value, and of the middle one for an even n, taken as zero. `fourier.forward_plane` and `inverse_plane` transform data held row by row through a plan for the rows' length and one for the columns', each column gathered into the work space; `forward_real_plane` and `inverse_real_plane` transform the rows as real data into rows of `columns/2 + 1` values, the inverse overwriting its input.
+
+**The alternatives:** a real transform into n values, half of them conjugates; and planes laid out column by column, which no other library module uses.
+
+**Pinned by** `runtime/fourier-real-f64` and `-f32`.
+
+### D3821 — The cosine transforms of types II and III are FFTW's REDFT10 and REDFT01, by Makhoul's reordering
+
+**The tour said** nothing.
+
+**Chosen:** `fourier.cosine_ii` gives `2·sum of x[j]·cos(pi(2j + 1)k/(2n))` and `fourier.cosine_iii` gives `x[0] + 2·sum over j from 1 of x[j]·cos(pi·j(2k + 1)/(2n))`, so that type III of type II is 2n times the data, each through one complex transform of the same length by Makhoul's reordering and a table of `e^(-pi i k/(2n))` in a `fourier.cosine_plan`.
+
+**The alternatives:** the orthonormal scaling, which is its own inverse but matches neither FFTW nor most texts' unnormalized sums; and a real transform of length 4n, which costs four times as much.
+
+**Pinned by** `runtime/fourier-cosine-f64` and `-f32`, against the direct sums to twice f64's precision, within 2 units times log2 n.
+
+### D3822 — Convolution and correlation are of real sequences, every overlap, directly or by transform
+
+**The tour said** nothing.
+
+**Chosen:** `fourier.convolve_direct` and `fourier.correlate_direct` give all n + m - 1 values, `sum of x[j]·y[k - j]` and `sum of x[j + k - (m - 1)]·y[j]`, NumPy's `convolve` and `correlate(x, y, "full")` for real data; `fourier.convolve` and `fourier.correlate` give the same by transform through a real plan at least n + m - 1 long, with a real scratch of that length and a complex one `convolve_work_length` says. Each value by transform is within a few units times log2 of the plan's length of the product of the sequences' norms.
+
+**The alternatives:** complex sequences, which double every buffer for the common case of real signals and which the complex transform already serves; and the valid or same-length windows, which the caller cuts from the full result.
+
+**Pinned by** `runtime/fourier-convolution`, exact on sequences of whole numbers and within 2 units times log2 n by transform at both widths.
+
+### D3823 — The fixed-point transform halves each pass, through a concept `core/fourier` declares for Q15 and Q31
+
+**The tour said** nothing; D3375 made `core/fractional`'s routines generic over `fractional.format`, and the roadmap asks for the transform in Q15 and Q31 through it.
+
+**Chosen:** `fourier.fraction_plan` holds a power-of-two length up to 65536 and its twiddles, `fractional.cos` and `fractional.sin` of `-2k/n` half-turns, which either format holds exactly; `fourier.forward_fraction` transforms `fourier.fraction_number`s in place by radix-2 passes after the bit-reversed permutation, each butterfly summed exactly and its halves rounded once to nearest, a tie upward, and saturated, so the forward transform is divided by n and nothing overflows while the inputs' magnitudes stay below 1; `inverse_fraction` does the same with the conjugate twiddles. The twiddle of index 0, which neither format holds, is never multiplied by. The passes are each width's own integer routine, entries of `fourier.fraction_format`, a concept `core/fourier` declares and conforms `fractional.q15` and `fractional.q31` to, as [1280] allows any module to; Q15's products are 32-bit and its sums 64, Q31's products and sums 64-bit, a product halved before its sum.
+
+**The alternatives:** the butterflies through `fractional.multiply` and `fractional.add`, which round three times where one suffices; scaling only where a pass would overflow, which makes the result's scale depend on the data; and entries added to `fractional.format`, which would put the transform in the module of the arithmetic.
+
+**Pinned by** `runtime/fourier-fraction-q15` and `-q31`, within 0.5·log2 n + 1 units of a direct transform divided by n for every power of two to 256.
+
+### D3824 — The transforms' evidence is a direct transform in twice f64's precision inside each fixture, and the fixed-point one's cost is three timed workloads
+
+**The tour said** nothing; the roadmap asks for transforms against a direct transform in higher precision, error growing with log n, on every target, and the Q15 transform's cycles on Cortex-M0 on the rig; D3381 timed `core/fractional` by firmware workloads.
+
+**Chosen:** each `fourier-*` fixture computes its reference in the program, with exact sums and fused multiply-adds of its own and each `e^(-2 pi i·jk/n)` folded in whole numbers and summed from its Taylor series, so the check leans on nothing it checks and needs no tables carried in; it bounds the relative error by a few units times log2 n. The fixtures hold one width each where they are large and are image limits on Cortex-M0, executing on the Cortex-M7 and Xtensa lanes; the fixed-point ones and `library-shared-fourier` execute on Cortex-M0. `runtime/firmware-fourier-q15`, `-q31` and `-f32` prepare a 256-point plan and take the forward and inverse transforms, leaving a checksum, and join docs/measurement.md's firmware set, so the gate's board steps time them on every board, the RP2040's Cortex-M0+ among them.
+
+**The alternatives:** reference tables from mpmath carried in the fixtures, too large for firmware at the lengths that show the growth; and one measurement on the rig, which no later change would be held to.
+
+**Pinned by** the `fourier-*` fixtures and the three workloads in `compiler/tests/measure/workloads.json`.
+
 ### D2754 — A float is written as the shortest text that reads back, laid out as a Landin float literal
 
 **The tour said** at [0210] that a float literal always has a point, and nothing about writing a float as text; `core/text` wrote only integers.

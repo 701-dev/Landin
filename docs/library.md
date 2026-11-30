@@ -256,6 +256,8 @@ The library covers:
 - a command line parsed against the program's table of options and
   arguments, with its usage and help, `core/args`;
 - complex numbers over `f32` and `f64`, `core/complex`;
+- the discrete Fourier and cosine transforms, convolution and
+  correlation, in floating point and in Q15 and Q31, `core/fourier`;
 - the roots, minima, derivatives and integrals of a function of one
   variable, `core/calculus`; polynomials, their roots and Chebyshev series,
   `core/polynomial`; and interpolation by polynomials, splines and tables,
@@ -3205,15 +3207,16 @@ in the last place of that part of the exact result: zero for `add` and
 `conjugate` and `project`; about 1 for `multiply`; 1.5 or less for `abs`,
 `arg`, `log` and `from_polar`; 2 for `exp` and `sqrt`; up to 3.6 for
 `divide`, `sin`, `cos`, `sinh`, `cosh` and the inverse functions; and
-about 6 for `tan` and `tanh`. `pow`'s error grows with |w·log z|: it is
-within about 19 units of the larger part for parts of `z` up to 4 and of
-`w` up to 2. The `complex-*` fixtures check each bound against MPC's
+2.3 for `tan` and `tanh` at `f64`. `pow` takes `log z` to twice the
+precision, so its error does not grow with |w·log z|: it is within 3.5
+units of the larger part. At `f32`, `tan`, `tanh` and `pow` round the
+`f64` result once. The `complex-*` fixtures check each bound against MPC's
 correctly rounded values on every target the gate runs, and
 [the measurements](../compiler/tests/math/README.md) give the figures.
 
 Nothing is ported. Every routine is written from the mathematics and from
-published methods: Kahan's square root, hyperbolic tangent and inverse
-hyperbolic tangent, and Hull, Fairgrieve and Tang's arcsine and arccosine.
+published methods: Kahan's square root and inverse hyperbolic tangent,
+and Hull, Fairgrieve and Tang's arcsine and arccosine.
 msun's complex code is under a licence whose notice a program would have
 to carry. Results are rounded to nearest. Nothing keeps state, and nothing
 allocates.
@@ -3421,6 +3424,74 @@ values on every target. Nothing is ported, nothing keeps state, and nothing
 allocates.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-fractional/main.ldn)
+
+## core/fourier
+
+The discrete Fourier transform of any length, for complex and real data
+in one and two dimensions, with its inverse; the discrete cosine
+transforms of types II and III; convolution and correlation, directly
+and by transform; and the transform in Q15 and Q31 for firmware, through
+`core/fractional`.
+
+| Call | What it does |
+|---|---|
+| `fourier.prepare`, `fourier.storage_length`, `fourier.work_length` | A `fourier.plan` for complex transforms of one length, its tables made in storage the caller gives, and how much storage and work space a length needs. |
+| `fourier.forward`, `fourier.inverse` | The transform `X[k] = Σ x[j]·e^(-2πi·jk/n)` in place, and its inverse, divided by n, so that one undoes the other. |
+| `fourier.prepare_real`, `fourier.forward_real`, `fourier.inverse_real` | A `fourier.real_plan`, the transform of real data into the first n/2 + 1 values of its conjugate-symmetric spectrum, and back. |
+| `fourier.forward_plane`, `fourier.inverse_plane`, `fourier.forward_real_plane`, `fourier.inverse_real_plane` | The same in two dimensions, of data held row by row, through a plan for the rows and one for the columns. |
+| `fourier.prepare_cosine`, `fourier.cosine_ii`, `fourier.cosine_iii` | A `fourier.cosine_plan` and the cosine transforms of types II and III, scaled as FFTW's REDFT10 and REDFT01, so that type III of type II is 2n times the data. |
+| `fourier.convolve_direct`, `fourier.correlate_direct` | Every overlap of two real sequences, n + m - 1 values, summed directly. |
+| `fourier.convolve`, `fourier.correlate` | The same by transform, through a real plan at least n + m - 1 long. |
+| `fourier.prepare_fraction`, `fourier.forward_fraction`, `fourier.inverse_fraction` | A `fourier.fraction_plan` of a power-of-two length up to 65536 and the transform of `fourier.fraction_number`s in Q15 or Q31, in place, divided by n. |
+
+```landin
+    for j in usize(0)..<8 do
+        data[j] = roots[3 * j % 8]
+    end for
+    p := fourier.prepare(item: f32, length: 8, storage: storage, work: work)
+    fourier.forward(p, data, work)
+    for k in usize(0)..<8 do
+        want: f32 = if k == 3 then 8.0 else 0.0 end if
+        return when not near(data[k].real, want) or not near(data[k].imaginary, f32(0.0))
+    end for
+    fourier.inverse(p, data, work)
+```
+
+A plan is made once for its length, in storage the caller gives, and
+then used for any number of transforms, each with work space the caller
+gives; nothing allocates, and a plan is only read once made. The
+`*_length` routines say how much of each a length needs; a plan of
+another length or work space too short stops the program at the call.
+Every routine takes `f32` or `f64` data, written once over
+`math.floating`, and computes at the data's own width.
+
+A length whose prime factors are all at most 31 is transformed by
+Stockham's self-sorting mixed-radix passes; any other by Bluestein's
+method, as a convolution of the next power of two at least 2n - 1, whose
+storage and work space are larger. The tables of e^(-2πi·k/n) are rounded
+once from values whose angle is reduced exactly to the first octant, so
+the relative error of a transform grows with log n: within 1.5 units of
+the last place times log₂ n against a direct transform in twice f64's
+precision, for every length the `fourier-*` fixtures try, on every
+target. The cosine transforms take one complex transform of the same
+length, by Makhoul's reordering, and the real ones one of half the length
+for an even n.
+
+The fixed-point transform is radix 2 in place, after the bit-reversed
+permutation; each pass halves its results with one rounding, so nothing
+overflows and a part is within 0.5·log₂ n + 1 units of the exact
+transform divided by n. Its twiddles come from `fractional.cos` and
+`fractional.sin` of angles that are exact in half-turns.
+
+Nothing is ported: each routine is written from the published method its
+comment names. Not covered: transforms in more than two dimensions,
+wavelets, the other cosine and sine transforms, number-theoretic
+transforms and complex convolution. On Cortex-M0 the fixed-point
+transform and a small f32 plan fit 32 KiB with a program; the timing
+workloads `firmware-fourier-q15`, `-q31` and `-f32` time a 256-point
+forward and inverse transform on every board.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-fourier/main.ldn)
 
 ## core/big
 

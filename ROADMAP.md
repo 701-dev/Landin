@@ -6018,7 +6018,7 @@ inverse and the DCT-II and DCT-III; convolution and correlation directly
 and by transform; window functions; FIR filters, IIR filters as biquad
 sections, and the design of windowed-sinc and Butterworth filters. The
 transform and filters in Q15 and Q31 through R22.14, for firmware.
-SR-1949's `core/complex` errors, `tanh`, `tan` and `pow`, are brought
+`SR-1949`'s `core/complex` errors, `tanh`, `tan` and `pow`, are brought
 within a few ulp first, since the transforms take its arithmetic and
 `exp` as their kernels (register sweep of 2026-11-26).
 
