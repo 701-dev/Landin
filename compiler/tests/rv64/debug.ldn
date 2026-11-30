@@ -21,4 +21,16 @@ end outer
 public main: () -> (code: i32) =
     call := outer
     code = call(30)
+    blend := scale
+    code = code + blend(code)
 end main
+
+--  D3696: a leaf whose f64 a float register holds over the stop at
+--  speed, which the session asks GDB to name.
+scale: (whole: i32) -> (result: i32) =
+    half: f64 = f64(whole) / 4.0
+    result = 0
+    if half > 100.0 then
+        result = 1
+    end if
+end scale

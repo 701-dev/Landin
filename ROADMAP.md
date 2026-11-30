@@ -1685,7 +1685,7 @@ on the ESP32-C3, the ESP32-C5 and the RP2350's Hazard3.
 
 ### R16.49 — `f64` values in rv64gc's float registers
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 The RISC-V backend holds every value, `f64` included, in the seventeen
@@ -1704,6 +1704,25 @@ spectral-norm among them, measured in instructions against the item's
 base and lower; RV32's images unchanged where they have no D extension;
 a GDB stop showing an `f64` held in a float register; no other
 combination over its own.
+
+Done: at XLEN 64 a float slot or value is offered ft0-ft11 and fa0-fa5
+before the integer registers, D1503's record and check covering both
+files in one set, and a float operation reads and writes its operands
+where they are held; loads and stores of a held float are `fld` and
+`fsd`, a call's arguments and results keep their integer carriers, and
+a float slot in a register is described with `DW_OP_regx` (D3696).
+RV64's float hoisting budget rises from 8 to 16. At rv64gc speed-off
+mandelbrot runs 19,119,156 instructions, from 45,621,561, n-body
+2,584,938, from 3,566,211, and spectral-norm 17,200,218, from
+22,002,464; no RV64 instruction count or `.text` rose, and RV32's
+emission is byte for byte the base's. The RV64 GDB session stops in a
+leaf at `speed` and finds its `f64` in `$ft2`. R16.48's test of a slot
+giving its register up needed the float loop's pressure, which float
+registers removed, and now holds a fixed-point copy of the loop; the
+stale register lists of `docs/ir.md`, RISC-V's offered registers since
+D1687 and x86-64's float budget since D2159, are corrected. `SR-1895` is
+kept, `SR-2223` records the lane command's missing suite, and `SR-2523`
+the address forming left in n-body's `advance`.
 
 ### R16.50 — x86-64 floats kept in their registers
 
@@ -4027,7 +4046,7 @@ the size R16.48 gives.
 
 ### R22.19 — Sparse matrices and iterative solvers
 
-Status: planned
+Status: complete
 Depends on: R22.15
 
 Sparse matrices in compressed row and column form built from triplets,
@@ -4046,6 +4065,45 @@ Exit evidence: each solver reaching its stated residual on a set of
 matrices from the SuiteSparse collection, fetched by hash, on the hosted
 targets, and on a small Poisson problem on Cortex-M0; iterations and
 times recorded.
+
+Done: `core/sparse` holds `sparse.matrix(item)` over `math.floating`,
+a view over the caller's `starts`, `indices` and `values` compressed by
+rows or by columns with each line's indices increasing, its transpose a
+view of the same arrays, the form by columns the one CHOLMOD's and
+UMFPACK's factorizations take, so by Q-68's answer they can stand
+beside it later (D3656); a matrix built from triplets by two counting
+sorts, duplicates summed and stored zeros kept (D3657); its products
+with `core/dense`'s vectors and matrices and its triangular solves, on
+`core/dense`'s triangles and diagonals (D3658); Jacobi, symmetric
+Gauss–Seidel and Saad's IC(0) and ILU(0), which keep the matrix's
+pattern and fail with `dense.singular` or `dense.not_positive_definite`
+(D3659); and conjugate gradients, BiCGSTAB and restarted GMRES, which
+stop on the true residual relative to that of `b` and report their
+iterations, residual and outcome rather than failing (D3660). BiCGSTAB
+starts again from the true residual when its residual turns orthogonal
+to its shadow, which HB/orsirr_1 with Jacobi met after 449 iterations
+(D3661), and GMRES works in place in its scratch, which kept it within
+Cortex-M0's 32 KiB at `size` (D3662). `scripts/sparse_matrices.py` fetches
+eleven matrices of the SuiteSparse collection by SHA-256 and writes them
+as test-support modules under the collection's CC BY 4.0, named in
+`LICENSE`; `runtime/sparse-collection-symmetric` solves six by conjugate
+gradients and `runtime/sparse-collection-general` five by BiCGSTAB and
+GMRES(30), each with every preconditioner where the case converges, to
+a true relative residual of 1e-8 within a tenth and two over the
+iterations recorded in compiler/tests/sparse/README.md, on every hosted
+target, and the first matrices' cases on the Cortex-M7 and Xtensa lanes
+(D3663). `runtime/sparse-poisson-cg`, `-bicgstab` and `-gmres` solve the
+five-point Laplacian of an 8 by 8 grid at f32 with each preconditioner
+on Cortex-M0 at `size` and `speed` in 4 to 13 iterations, their images
+23.8 to 26.7 KB and 14.1 to 19.8 million instructions at `size/auto`,
+`none` an image limit, as every profile is on the RV32 lanes
+(`SR-2390`) (D3664). `scripts/sparse_timing.py` records every case's
+iterations and times on one core: on HB/orsirr_1, of order 1,030,
+BiCGSTAB takes 1451 iterations and 104 ms unpreconditioned and 31 and
+9.7 ms with ILU(0). Met on the way: a struct bound by naming
+a routine's results is refused by `_ =` with L0334, whose note and the
+discard rule say a struct binding may be discarded whole. Filed:
+`SR-2503`.
 
 ### R22.20 — Float text
 

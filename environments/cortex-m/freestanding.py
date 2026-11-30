@@ -23,7 +23,7 @@ MODULES = tuple('core/'+name for name in
                  'fibre', 'fractional', 'geometry',
                  'interpolation', 'io', 'iter', 'line', 'locale', 'map', 'math', 'mem', 'net', 'panic',
                  'polynomial', 'pool', 'random',
-                 'regex', 'region', 'sort', 'special', 'spill', 'text', 'time', 'tree', 'unicode',
+                 'regex', 'region', 'sort', 'sparse', 'special', 'spill', 'text', 'time', 'tree', 'unicode',
                  'vec', 'zone')) + ('platform/cortex_m',)
 #  A core module whose smallest consumer is past the reference profile's
 #  32 KiB of flash: its library-shared fixture runs on the M7 corpus lane
