@@ -4083,8 +4083,8 @@ iterations and times on one core: on HB/orsirr_1, of order 1,030,
 BiCGSTAB takes 1451 iterations and 104 ms unpreconditioned and 31 and
 9.7 ms with ILU(0). Met on the way: a struct bound by naming
 a routine's results is refused by `_ =` with L0334, whose note and the
-discard rule say a struct binding may be discarded whole, a row waiting
-for room under the register's cap.
+discard rule say a struct binding may be discarded whole. Filed:
+`SR-2503`.
 
 ### R22.20 — Float text
 
