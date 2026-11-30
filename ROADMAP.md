@@ -5991,7 +5991,7 @@ recorded.
 
 ### R22.72 — Differential equations
 
-Status: planned
+Status: active
 Depends on: R22.16, R22.70
 
 Initial value problems of ordinary differential equations: fixed-step
