@@ -4027,7 +4027,7 @@ the size R16.48 gives.
 
 ### R22.19 — Sparse matrices and iterative solvers
 
-Status: planned
+Status: active
 Depends on: R22.15
 
 Sparse matrices in compressed row and column form built from triplets,
