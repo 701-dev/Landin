@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the cases of LAPACK's nonsymmetric eigenvalue driver test program, ddrvev, for core/dense's dense.eigenvalues, dense.eigen and dense.eigen_both with the least and the fastest scratch, at f64 over the 21 kinds of dlatms, dlatme and dlatmr matrices, laid out by columns and by rows, every dget22 and normalization ratio below 20 and the partial runs' eigenvalues and vectors equal to the last bit
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

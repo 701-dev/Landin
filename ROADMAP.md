@@ -1729,7 +1729,7 @@ rv64gc's `speed-auto` mandelbrot 45.62M to 19.12M instructions.
 
 ### R16.50 — x86-64 floats kept in their registers
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 SR-1978's scalar costs on x86-64 at speed: `core/dense`'s `kernel` in
@@ -1747,6 +1747,21 @@ registers, the product timed with `scripts/dense_timing.py` before and
 after; an `f64` stored from its float register, n-body's and
 spectral-norm's instructions measured before and after; no other
 combination over its own.
+
+Done: at `size` and `speed` a float stored to an element, a field, a
+datum or through a pointer keeps its XMM register and is written with
+one `movsd` from it (D3736); a float value may take XMM1 to XMM7 where
+no call lies through its last use (D3737); and a float slot stored once
+takes its value's XMM register, as an integer one does (D3738).
+`core/dense`'s kernel round reads and writes no frame cell at `speed`,
+and the product at n=1000 takes 0.316 s, from 0.402 s, 6.6 times
+OpenBLAS's time rather than 8.3. At x86-64-v1 speed-off n-body runs
+1,220,020,942 instructions, from 1,495,021,099, and spectral-norm
+1,441,125,850, from 1,441,211,851, whose sum is stored once a row; no
+x86-64 instruction count or `.text` rose. `SR-1978` keeps the vector
+instructions, `SR-1650` is kept, `SR-2523` gains x86-64's address
+forming, and `SR-2543` records the inlined square root's argument that
+still passes through the frame.
 
 ### The continuous items
 
@@ -3966,7 +3981,7 @@ loaded host (D3466). Found and
 fixed: `hosted/system`'s `system.words` named every library atom but
 none of `core/dense`'s once they were added, which `check.py` does not
 hold and which only a program reaching it refused. Filed: `SR-2380`, every
-program asking for an atom's words now checks `core/dense` too; SR-2381,
+program asking for an atom's words now checks `core/dense` too; `SR-2381`,
 Xtensa images past 256 KiB of code do not link; `SR-2382`, a two-line
 call's bare `else` divides an `if` arm without L0110.
 Landed in batch-7 on gate 46337339644 and boards 46337347489. Its 456 `build-modes`
@@ -3978,7 +3993,7 @@ in the same batch.
 
 ### R22.17 — Eigenvalues and singular values
 
-Status: planned
+Status: complete
 Depends on: R22.16, R22.11
 
 The symmetric eigenproblem by tridiagonal reduction and implicit QL or
@@ -3997,6 +4012,57 @@ other functions of a matrix, and complex matrices (Q-67's answer).
 Exit evidence: LAPACK's residual and orthogonality tests for its
 symmetric, general and SVD paths under its threshold, on every target;
 times at n=1000 recorded against LAPACK over OpenBLAS on one core.
+
+Done: `core/dense` holds the three paths beside the factorizations,
+written from the published methods (D3636). The symmetric: the
+tridiagonal reduction from either triangle, blocked in 32 as `latrd`,
+the upper as the transposed lower (D3638), its `Q` formed and applied,
+the root-free and implicit QL and QR iterations and divide and conquer
+with Gu and Eisenstat's eigenvectors and a secular equation of its own,
+and the drivers `symmetric_eigenvalues` and `symmetric_eigen`, which
+divides and conquers when the scratch holds it. The singular values: the
+bidiagonal reduction blocked as `labrd`, its `Q` and `Pᵀ`, Demmel and
+Kahan's bidiagonal QR, and `singular_values` and
+`singular_value_decomposition`, thin or full by the views, with
+`pseudo_inverse` and `rank` at NumPy's cut-off (D3639). The general:
+`balance` and its undoing, the Hessenberg reduction blocked as `lahr2`,
+the real Schur form by the double shift and, for blocks of 75 and more,
+the multishift QR with aggressive early deflation, its eigenvalues
+`core/complex`'s numbers read from `T` apart, the eigenvectors of `T` and
+of `A`, and the drivers `eigenvalues`, `eigen` and `eigen_both` (D3640).
+An iteration past its bound fails `dense.not_converged` (D3637). On them
+`exponential`, Higham's scaling and squaring to degree 13 (D3641), and
+`square_root`, his real Schur method, failing `dense.no_square_root`
+where no real root exists (D3642). LAPACK 3.12.1's `dchkst`, `ddrvst`,
+`dchkbd`, `ddrvbd`'s DGESVD, `dchkhs`, `ddrvev`, `ddrves` unsorted,
+`dchkbl` and `dchkbk` are translated into seventeen `dense-lapack-*`
+fixtures over the generator, which gains `dlatmr` and `dlatme` held to
+LAPACK's numbers, and `orthogonal`'s `dqrt12` now uses
+`dense.singular_values`; every ratio is under 20 at both widths but the
+symmetric value comparisons at the orders 37 and 70 the fixtures add,
+under `sep.in`'s 50, on every hosted target and in strides on the
+Cortex-M7 and Xtensa emulators, Cortex-M0 and the RV32 lanes recording
+image limits (D3643). `runtime/dense-exponential`,
+`runtime/dense-square-root` and `runtime/dense-pseudo-inverse-f64` and
+`-f32` hold the functions to closed forms and identities, and
+`runtime/dense-eigenvalues` is the library page's example.
+`scripts/lapack_timing.py` times the drivers at n=1000 against LAPACK
+over OpenBLAS on one idle core: 3.8 times for the singular vectors to
+11.3 for the singular values alone, 7.8 for the symmetric eigenvectors
+and 8.0 for the general ones (D3644). Found and fixed: on Cortex-M hard
+float a float parameter arriving on the stack and held in a register was
+loaded before the parallel copy read that register, which failed the
+general eigenvalue fixtures on the Cortex-M7 at `size` and `speed`
+(D3645, amending D3305; `runtime/float-parameters-from-the-stack`); and
+`SR-2381`, the derived Xtensa link script put every literal before all
+code, so the general eigenvalue images past 256 KiB did not link: each
+literal pool now lies beside its code (D3646), no board record moving.
+Filed: SR-2493, `core/dense`'s matrix-vector products and symmetric
+rank-k updates are unpacked loops, where the reductions lose most;
+SR-2494, the timing scripts do not check that their core is idle; and
+SR-2495, a code block in a later subsection of a module's library page
+fails the site's check without saying why. Met again: SR-1979 and
+SR-2173; SR-2292's activation measured.
 
 ### R22.18 — Small vectors, rotations and transforms
 

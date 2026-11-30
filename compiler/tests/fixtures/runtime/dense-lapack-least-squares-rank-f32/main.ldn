@@ -58,15 +58,12 @@
 --     blocking three times: the second and third of DGELS's draw their
 --     data and solve nothing, and of DGELSY's, whose data they share,
 --     only the first runs.
---  4. dqrt12 computes the factor's singular values by one-sided Jacobi
---     rotations rather than dgebd2 and dbdsqr, as
---     compiler/tests/lapack/orthogonal says.
---  5. No error exits (DERRLS, ALAERH's INFO checks): a misused core/dense
+--  4. No error exits (DERRLS, ALAERH's INFO checks): a misused core/dense
 --     routine stops the program.  dense.solve_least_squares fails with
 --     dense.singular on an exactly singular factor, which the full-rank
 --     kinds never give it; such a failure fails the run's residual
 --     check.
---  6. Firmware runs the cases up to 10 and NRHS 1 and 2, every 11th
+--  5. Firmware runs the cases up to 10 and NRHS 1 and 2, every 11th
 --     solve of each driver's loops, the first and last among them, with
 --     every case's data drawn as on a hosted target: the firmware
 --     corpora give a run 20 seconds of an emulator.

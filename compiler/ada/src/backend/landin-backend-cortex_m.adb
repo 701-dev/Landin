@@ -8717,8 +8717,11 @@ package body Landin.Backend.Cortex_M is
          --  that register, so the moves wait until every parameter's
          --  store has read its incoming register, and are then ordered
          --  so that none overwrites a register a later move reads, a
-         --  cycle passing one value through the stack.  Registers are
-         --  counted in single-precision halves, s0 to s31.
+         --  cycle passing one value through the stack.  A float parameter
+         --  that arrives on the stack and is held in a register is loaded
+         --  after the moves, for its register may be one a move still
+         --  reads.  Registers are counted in single-precision halves, s0 to
+         --  s31.
          Float_Moves : declare
             type Float_Move is record
                Target_Low, Target_High : Natural := 0;
@@ -8727,6 +8730,10 @@ package body Landin.Backend.Cortex_M is
             end record;
             Moves : array (1 .. 32) of Float_Move;
             Move_Count : Natural := 0;
+            --  The floats that arrive on the stack and are held in a
+            --  register, read after the moves.
+            Deferred : array (Plan.Arguments'Range) of Boolean :=
+              [others => False];
 
             function Name (Low : Natural; Double : Boolean) return String
             is (if Double then "d" & Trimmed (Natural'Image (Low / 2))
@@ -8835,6 +8842,15 @@ package body Landin.Backend.Cortex_M is
                         VFP_Home (True, Slot_Offset (Layout, Slot),
                                   Arm32_ABI.VFP_Register (Arg, 1));
                      end if;
+                     goto Next_Argument;
+                  end if;
+                  --  A float that arrives on the stack and is held in a
+                  --  register waits for the moves: its register may be a
+                  --  banked parameter's that has not been read yet.
+                  if Arg.Core_Count = 0 and then Slot_VFP (Slot) /= 0
+                    and then not Aggregate and then Home = Landin.IR.No_Slot
+                  then
+                     Deferred (Index) := True;
                      goto Next_Argument;
                   end if;
                   if not Aggregate and then Home = Landin.IR.No_Slot
@@ -9016,6 +9032,33 @@ package body Landin.Backend.Cortex_M is
                   end if;
                end loop;
             end;
+            --  Now that every banked parameter is in its register, the
+            --  floats from the stack go into theirs.
+            for Index in Plan.Arguments'Range loop
+               if Deferred (Index) then
+                  declare
+                     Arg : Arm32_ABI.Location renames Plan.Arguments (Index);
+                     Slot : constant Landin.IR.Slot_Id :=
+                       Landin.IR.Nth_Parameter
+                         (Of_Unit, Item, Index
+                          + (if Plan.Result.Shape.Composite then 1 else 0));
+                  begin
+                     if Probe or Leaf then
+                        Emit ("mov r6, sp");
+                        Immediate ("r2", Pattern
+                          (Homes + Save_Count + Arg.Stack_At));
+                        Emit ("adds r6, r6, r2");
+                     else
+                        Emit ("mov r6, r11");
+                        Add_Offset ("r6", 24 + Arg.Stack_At);
+                     end if;
+                     Memory (False, Size_Of
+                       (Landin.IR.Type_Of (Of_Unit, Item, Slot), Facts),
+                       "r0", "r6");
+                     Store_Slot (Slot);
+                  end;
+               end if;
+            end loop;
          end Float_Moves;
          if Probe then
             Put (Body_Marker);

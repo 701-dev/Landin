@@ -1,0 +1,393 @@
+--  The test ratios of LAPACK's tests of the symmetric eigenproblem,
+--  TESTING/EIG's dsyt21, dstt21, dstech and dstect, translated for
+--  core/dense's views, and the matrices dchkst and ddrvst draw, in
+--  matrices.ldn.  The NOTICE beside this file carries LAPACK's licence.
+--
+--  The reference matrices, the generator's, are laid out by columns; the
+--  views the routines under test wrote may be laid out either way.  A
+--  triangle is read through the lower triangle of a view, the upper one
+--  being the lower of the transposed view, which is also how core/dense
+--  stores the reflectors of an upper triangle: so dsyt21's checks of the
+--  reduction read the reflectors core/dense's way, which for the upper
+--  triangle is not LAPACK's.
+import compiler/tests/lapack/generate
+import core/dense
+import core/math
+
+--- The two ratios a check gives, dsyt21's and dstt21's RESULT(1) and
+--- RESULT(2).
+public pair: type (item: type is math.floating) = struct
+    first: item
+    second: item
+end pair
+
+--- The space a check works in: an `n` by `n` matrix's, and as much
+--- again for a product's packing.
+public room: type (item: type is math.floating) = struct
+    work: []mut item
+    products: []mut item
+end room
+
+--- The lower triangle of `m`'s triangle `part`: `m` for the lower and
+--- its transpose for the upper.
+public lower_of: (item: type is math.floating, m: dense.matrix(item),
+                  part: dense.triangle) -> (l: dense.matrix(item) from m) =
+    l = if part == dense.lower then m else dense.transposed(m) end if
+end lower_of
+
+--  dlansy('1', 'L'): the 1-norm of the symmetric matrix whose lower
+--  triangle `a` holds.
+lower_norm: (item: type is math.floating, a: dense.matrix(item)) -> (value: item) =
+    value = generate.symmetric_norm(a, dense.lower, generate.one_norm)
+end lower_norm
+
+--  dsyt21's and dstt21's ratio of an error's norm to the matrix's.
+error_ratio: (item: type is math.floating, error: item, norm: item, n: usize)
+             -> (ratio: item) =
+    ulp := generate.precision(item: item)
+    order := item(n)
+    if norm > error then
+        ratio = (error / norm) / (order * ulp)
+    elsif norm < item(1) then
+        ratio = (math.min(error, order * norm) / norm) / (order * ulp)
+    else
+        ratio = math.min(error / norm, order) / (order * ulp)
+    end if
+end error_ratio
+
+--  `‖U·Uᵀ - I‖₁` over `n·ulp`, at most 1/ulp: dsyt21's and dstt21's
+--  second ratio.
+orthogonality: (item: type is math.floating, u: dense.matrix(item), r: room(item))
+               -> (ratio: item) =
+    n := u.rows
+    w := dense.columns_over(r.work[0..<n * n], n, n)
+    dense.multiply(w, item(1), u, dense.transposed(u), item(0), r.products)
+    for j in 0..<n do
+        dense.set_element(w, j, j, dense.element(w, j, j) - item(1))
+    end for
+    ratio = math.min(item(n), dense.matrix_norm_one(w)) / (item(n) * generate.precision(item: item))
+end orthogonality
+
+--- dsyt21 with ITYPE 1 and KBAND 0: `‖A - U·D·Uᵀ‖₁ / (n·ulp·‖A‖₁)`, `A`
+--- symmetric, its lower triangle read, and `D` the diagonal `d`, and
+--- `‖U·Uᵀ - I‖₁ / (n·ulp)`.  `a` is the reference matrix, `u` the
+--- routine's eigenvectors.
+public eigen_ratios: (item: type is math.floating, a: dense.matrix(item),
+                      d: dense.vector(item), u: dense.matrix(item), r: room(item))
+                     -> (p: pair(item)) =
+    n := a.rows
+    p = (first: item(0), second: item(0))
+    if n == 0 then
+        return
+    end if
+    unfl := generate.safe_minimum(item: item)
+    norm := math.max(lower_norm(a), unfl)
+    w := dense.columns_over(r.work[0..<n * n], n, n)
+    dense.fill_matrix(w, item(0))
+    for j in 0..<n do
+        for i in j..<n do
+            dense.set_element(w, i, j, dense.element(a, i, j))
+        end for
+    end for
+    for j in 0..<n do
+        dense.add_symmetric_outer(w, dense.lower, -dense.get(d, j), dense.column(u, j))
+    end for
+    p.first = error_ratio(lower_norm(w), norm, n)
+    p.second = orthogonality(u, r)
+end eigen_ratios
+
+--- dsyt21 with ITYPE 2 and KBAND 1, for core/dense's reduction:
+--- `‖V·S·Vᵀ - A‖₁ / (n·ulp·‖A‖₁)` for `S` the tridiagonal of diagonal
+--- `d` and off-diagonal `e` and `V` the product of the reflectors that
+--- `reflectors`'s lower triangle holds below its subdiagonal, their `τ`
+--- in `tau`: each reflector is applied to `S`'s trailing part from both
+--- sides, dlarfy, from the last to the first.  `a` is the reference
+--- matrix's lower triangle, `reflectors` the reduced matrix's lower
+--- triangle as `lower_of` gives it.
+public reduction_ratio: (item: type is math.floating, a: dense.matrix(item),
+                         reflectors: dense.matrix(item), d: dense.vector(item),
+                         e: dense.vector(item), tau: dense.vector(item),
+                         r: room(item)) -> (ratio: item) =
+    n := a.rows
+    ratio = item(0)
+    if n == 0 then
+        return
+    end if
+    one: item = item(1)
+    half: item = item(0.5)
+    unfl := generate.safe_minimum(item: item)
+    norm := math.max(lower_norm(a), unfl)
+    w := dense.columns_over(r.work[0..<n * n], n, n)
+    dense.fill_matrix(w, item(0))
+    dense.set_element(w, n - 1, n - 1, dense.get(d, n - 1))
+    product := dense.vector_over(r.work[n * n..<n * n + n])
+    v_space := r.work[n * n + n..<n * n + 2 * n]
+    for step in 0..<n - 1 do
+        j := n - 2 - step
+        t := dense.get(tau, j)
+        ej := dense.get(e, j)
+        dense.set_element(w, j + 1, j, (one - t) * ej)
+        for i in j + 2..<n do
+            dense.set_element(w, i, j, -t * ej * dense.element(reflectors, i, j))
+        end for
+        --  dlarfy 'L' on the trailing part with v = (1, tail).
+        size := n - j - 1
+        v := dense.vector_over(v_space[0..<size])
+        dense.set(v, 0, one)
+        for i in 1..<size do
+            dense.set(v, i, dense.element(reflectors, j + 1 + i, j))
+        end for
+        trailing := dense.block(w, j + 1, j + 1, size, size)
+        x := dense.segment(product, 0, size)
+        dense.multiply_symmetric_vector(x, one, trailing, dense.lower, v, item(0))
+        alpha := -half * t * dense.dot(x, v)
+        dense.add_scaled(x, alpha, v)
+        dense.add_symmetric_outers(trailing, dense.lower, -t, v, x)
+        dense.set_element(w, j, j, dense.get(d, j))
+    end for
+    for j in 0..<n do
+        for i in j..<n do
+            dense.set_element(w, i, j, dense.element(w, i, j) - dense.element(a, i, j))
+        end for
+    end for
+    ratio = error_ratio(lower_norm(w), norm, n)
+end reduction_ratio
+
+--- dsyt21 with ITYPE 3, for core/dense's reduction: `‖U·Vᵀ - I‖₁ /
+--- (n·ulp)` for `U` the routine's formed `Q` and `V` the product of the
+--- reflectors in `reflectors`'s lower triangle, applied a reflector at
+--- a time from the right, dorm2r.
+public reduction_orthogonality: (item: type is math.floating,
+                                 u: dense.matrix(item),
+                                 reflectors: dense.matrix(item),
+                                 tau: dense.vector(item), r: room(item))
+                                -> (ratio: item) =
+    n := u.rows
+    ratio = item(0)
+    if n < 2 then
+        return
+    end if
+    w := dense.columns_over(r.work[0..<n * n], n, n)
+    dense.copy_matrix(w, u)
+    --  U·Vᵀ = U·Hₙ₋₂·…·H₀: the last reflector first.
+    for step in 0..<n - 1 do
+        j := n - 2 - step
+        tail := dense.segment(dense.column(reflectors, j), j + 2, n - j - 2)
+        dense.apply_reflector(dense.block(w, 0, j + 1, n, n - j - 1), dense.right, tail,
+                              dense.get(tau, j))
+    end for
+    for j in 0..<n do
+        dense.set_element(w, j, j, dense.element(w, j, j) - item(1))
+    end for
+    ratio = dense.matrix_norm_one(w) / (item(n) * generate.precision(item: item))
+    _ = r.products
+end reduction_orthogonality
+
+--- dstt21 with KBAND 0: `‖A - U·S·Uᵀ‖₁ / (n·ulp·‖A‖₁)` for the
+--- tridiagonal `A` of diagonal `ad` and off-diagonal `ae` and `S` the
+--- diagonal `sd`, and `‖U·Uᵀ - I‖₁ / (n·ulp)`.
+public tridiagonal_ratios: (item: type is math.floating, ad: dense.vector(item),
+                            ae: dense.vector(item), sd: dense.vector(item),
+                            u: dense.matrix(item), r: room(item)) -> (p: pair(item)) =
+    n := ad.length
+    p = (first: item(0), second: item(0))
+    if n == 0 then
+        return
+    end if
+    unfl := generate.safe_minimum(item: item)
+    w := dense.columns_over(r.work[0..<n * n], n, n)
+    dense.fill_matrix(w, item(0))
+    mut norm := item(0)
+    mut before := item(0)
+    for j in 0..<n - 1 do
+        dense.set_element(w, j, j, dense.get(ad, j))
+        dense.set_element(w, j + 1, j, dense.get(ae, j))
+        after := math.abs(dense.get(ae, j))
+        norm = math.max(norm, math.abs(dense.get(ad, j)) + before + after)
+        before = after
+    end for
+    dense.set_element(w, n - 1, n - 1, dense.get(ad, n - 1))
+    norm = math.max(norm, math.max(math.abs(dense.get(ad, n - 1)) + before, unfl))
+    for j in 0..<n do
+        dense.add_symmetric_outer(w, dense.lower, -dense.get(sd, j), dense.column(u, j))
+    end for
+    p.first = error_ratio(lower_norm(w), norm, n)
+    p.second = orthogonality(u, r)
+end tridiagonal_ratios
+
+--- dchkst's and ddrvst's comparison of two lists of eigenvalues:
+--- `max|d1 - d2| / max(unfl, ulp·max(|d1|, |d2|, max|d1 - d2|))`.
+public values_ratio: (item: type is math.floating, d1: dense.vector(item),
+                      d2: dense.vector(item)) -> (ratio: item) =
+    mut largest := item(0)
+    mut difference := item(0)
+    for j in 0..<d1.length do
+        x := dense.get(d1, j)
+        y := dense.get(d2, j)
+        largest = math.max(largest, math.max(math.abs(x), math.abs(y)))
+        difference = math.max(difference, math.abs(x - y))
+    end for
+    ratio = difference / math.max(generate.safe_minimum(item: item),
+                                  generate.precision(item: item)
+                                  * math.max(largest, difference))
+end values_ratio
+
+--  dstect: how many eigenvalues of the tridiagonal of diagonal `a` and
+--  off-diagonal `b` are less than `shift`, by Sturm's sequence, scaled
+--  as Kahan's report scales it.
+sturm_count: (item: type is math.floating, a: dense.vector(item),
+              b: dense.vector(item), shift: item) -> (count: usize) =
+    n := a.length
+    zero: item = item(0)
+    one: item = item(1)
+    unfl := generate.safe_minimum(item: item)
+    ovfl := math.largest(item: item)
+    mut biggest := math.abs(dense.get(a, 0))
+    for i in 0..<n - 1 do
+        biggest = math.max(biggest, math.max(math.abs(dense.get(a, i + 1)),
+                                             math.abs(dense.get(b, i))))
+    end for
+    if shift >= item(3) * biggest then
+        count = n
+        return
+    end if
+    if shift < -(item(3) * biggest) then
+        count = 0
+        return
+    end if
+    sun := math.sqrt(unfl)
+    ssun := math.sqrt(sun)
+    sov := math.sqrt(ovfl)
+    tom := ssun * sov
+    mut m1 := one
+    mut m2 := tom / biggest
+    if biggest <= one then
+        m1 = one / biggest
+        m2 = tom
+    end if
+    count = 0
+    sshift := (shift * m1) * m2
+    mut u := (dense.get(a, 0) * m1) * m2 - sshift
+    if u <= sun then
+        if u <= zero then
+            inc count
+            if u > -sun then
+                u = -sun
+            end if
+        else
+            u = sun
+        end if
+    end if
+    for i in 1..<n do
+        tmp := (dense.get(b, i - 1) * m1) * m2
+        u = ((dense.get(a, i) * m1) * m2 - tmp * (tmp / u)) - sshift
+        if u <= sun then
+            if u <= zero then
+                inc count
+                if u > -sun then
+                    u = -sun
+                end if
+            else
+                u = sun
+            end if
+        end if
+    end for
+end sturm_count
+
+--  dstech: whether the eigenvalues `eig` of the tridiagonal of `a` and
+--  `b` are its own to `tolerance` units of ulp of the largest: each
+--  cluster of intervals `eig ± tolerance·ulp·max|eig|` holds as many
+--  eigenvalues by Sturm counts as `eig` puts there.  `work` holds `n`.
+sturm_holds: (item: type is math.floating, a: dense.vector(item),
+              b: dense.vector(item), eig: dense.vector(item), tolerance: item,
+              work: []mut item) -> (holds: bool) =
+    n := a.length
+    holds = true
+    if n == 0 then
+        return
+    end if
+    ulp := generate.precision(item: item)
+    unflep := generate.safe_minimum(item: item) / ulp
+    mut eps := tolerance * ulp
+    mut biggest := math.abs(dense.get(eig, 0))
+    for i in 1..<n do
+        biggest = math.max(biggest, math.abs(dense.get(eig, i)))
+    end for
+    eps = math.max(eps * biggest, unflep)
+    for i in 0..<n do
+        work[i] = dense.get(eig, i)
+    end for
+    --  Selection sort, as dstech's.
+    for i in 0..<n - 1 do
+        mut at: usize = 0
+        mut least := work[0]
+        for j in 1..<n - i do
+            if work[j] < least then
+                at = j
+                least = work[j]
+            end if
+        end for
+        if at <> n - 1 - i then
+            work[at] = work[n - 1 - i]
+            work[n - 1 - i] = least
+        end if
+    end for
+    mut top: usize = 0
+    loop do
+        mut bottom := top
+        upper := work[top] + eps
+        mut lower := work[bottom] - eps
+        while bottom + 1 < n do
+            break when work[bottom + 1] + eps < lower
+            inc bottom
+            lower = work[bottom] - eps
+        end while
+        found := sturm_count(a, b, upper) - sturm_count(a, b, lower)
+        if found <> bottom - top + 1 then
+            holds = false
+            return
+        end if
+        top = bottom + 1
+        break when top >= n
+    end loop
+end sturm_holds
+
+--- dchkst's result 13: the least tolerance, from `threshold·(½ - ulp)`
+--- doubled until dstech holds or `log₂(1/ulp)` doublings are spent, at
+--- which the Sturm counts confirm the eigenvalues `eig` of the
+--- tridiagonal of `a` and `b`.
+public sturm_ratio: (item: type is math.floating, a: dense.vector(item),
+                     b: dense.vector(item), eig: dense.vector(item),
+                     threshold: item, work: []mut item) -> (ratio: item) =
+    ulp := generate.precision(item: item)
+    steps: usize = if sizeof item == 8 then 52 else 23 end if
+    ratio = threshold * (item(0.5) - ulp)
+    for j in 0..<steps + 1 do
+        _ = j
+        break when sturm_holds(a, b, eig, ratio, work)
+        ratio = ratio * item(2)
+    end for
+end sturm_ratio
+
+--- core/dense's own check of the products with the reduction's `Q`:
+--- `‖Qᵀ·U - I‖₁ / (n·ulp)` from the left, or `‖U·Qᵀ - I‖₁ / (n·ulp)`
+--- from the right, for `U` the formed `Q` and `Qᵀ` applied by
+--- dense.multiply_tridiagonal_q_transposed from the reflectors in
+--- `reflectors`'s triangle `part`.
+public product_ratio: (item: type is math.floating, u: dense.matrix(item),
+                       reflectors: dense.matrix(item), part: dense.triangle,
+                       tau: dense.vector(item), on: dense.side,
+                       scratch: []mut item, r: room(item)) -> (ratio: item) =
+    n := u.rows
+    ratio = item(0)
+    if n == 0 then
+        return
+    end if
+    w := dense.columns_over(r.work[0..<n * n], n, n)
+    dense.copy_matrix(w, u)
+    dense.multiply_tridiagonal_q_transposed(w, on, reflectors, part, tau, scratch)
+    for j in 0..<n do
+        dense.set_element(w, j, j, dense.element(w, j, j) - item(1))
+    end for
+    ratio = dense.matrix_norm_one(w) / (item(n) * generate.precision(item: item))
+end product_ratio

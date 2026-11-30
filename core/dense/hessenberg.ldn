@@ -1,0 +1,350 @@
+--  The reduction of a general matrix to upper Hessenberg form by an
+--  orthogonal similarity, `A = Q·H·Qᵀ`, the first step of finding its
+--  eigenvalues: `H` is zero below its first subdiagonal, and `Q` the
+--  product of Householder reflections, as Golub and Van Loan, "Matrix
+--  Computations", 4th ed. (2013), §7.4.3, set it out.  Forming `Q` and
+--  applying it are the QR factorization's own routines on the block that
+--  holds the reflectors.
+--
+--  The reduction is blocked as Quintana-Ortí and van de Geijn, "Improving
+--  the performance of reduction to Hessenberg form", ACM TOMS 32 (2006),
+--  block it: a panel of `hessenberg_block` columns is reduced a reflector
+--  at a time, each column first brought up to date with the reflectors
+--  before it from both sides, while the panel's reflectors gather into
+--  the compact WY form `I - V·T·Vᵀ` and the product `Y = A·V·T`; the rest
+--  of the matrix then takes the whole panel from the right, `A - Y·Vᵀ`,
+--  and from the left through the block form, in `dense.multiply`, where
+--  most of the arithmetic is.  Columns past the last panel are reduced a
+--  reflector at a time, as are small matrices whole.
+import core/math
+
+--  The panel width, chosen by measuring n = 1000 at f64.
+hessenberg_block: usize = 32
+
+--  `C ← C·H` for the reflector `I - τ·v·vᵀ`, `v = (1, tail)`: by columns,
+--  `w = C·v` and `C ← C - τ·w·vᵀ`, when `work` holds `w`; otherwise a row
+--  at a time.
+reflect_right: (item: type is math.floating, c: matrix(item),
+                tail: vector(item), scale_factor: item, work: []mut item)
+               -> none =
+    if scale_factor == item(0) or c.rows == 0 then
+        return
+    end if
+    if lenof work < c.rows then
+        reflect_left(transposed(c), tail, scale_factor)
+        return
+    end if
+    w := vector_over(work[0..<c.rows])
+    first := column(c, 0)
+    copy(w, first)
+    rest := block(c, 0, 1, c.rows, tail.length)
+    multiply_vector(w, item(1), rest, tail, item(1))
+    add_scaled(first, -scale_factor, w)
+    add_outer(rest, -scale_factor, w, tail)
+end reflect_right
+
+--  Reduce columns `start` up to `high - 2` a reflector at a time, LAPACK's
+--  gehd2: reflector `j` zeros column `j` below its subdiagonal, from rows
+--  `j + 2` to `high`, and is applied from the right to the rows before
+--  `high` and from the left to the columns after `j`.
+reduce_unblocked: (item: type is math.floating, a: matrix(item), start: usize,
+                   high: usize, scales: vector(item), work: []mut item) -> none =
+    n := a.columns
+    mut j := start
+    while j + 1 < high do
+        tail := segment(column(a, j), j + 2, high - j - 2)
+        at := (j + 1) * a.row_step + j * a.column_step
+        mut head := a.values[at]
+        tau := make_reflector(head, tail)
+        a.values[at] = head
+        scales.values[j * scales.step] = tau
+        reflect_right(block(a, 0, j + 1, high, high - j - 1), tail, tau, work)
+        reflect_left(block(a, j + 1, j + 1, high - j - 1, n - j - 1), tail, tau)
+        inc j
+    end while
+end reduce_unblocked
+
+--  The room a panel's `T`, its work column and `Y` take, for `width`
+--  columns of a matrix of order `order`.
+panel_room: (order: usize, width: usize) -> (length: usize) =
+    length = width * (width + 1 + order)
+end panel_room
+
+--  The widest panel, at most `wanted`, whose `T`, work column and `Y`
+--  fit `room`; below 2 the reduction goes a reflector at a time.
+panel_width: (room: usize, order: usize, wanted: usize) -> (width: usize) =
+    width = wanted
+    while width > 1 and panel_room(order, width) > room do
+        dec width
+    end while
+end panel_width
+
+--  Reduce the panel of `width` columns from column `p`, LAPACK's lahr2:
+--  `V`, the reflectors, below its subdiagonal; `T`, the block factor, in
+--  `t`; and `Y = A·V·T` over rows 0 to `high`, in `y`.  Each column is
+--  first brought up to date from the right, `A - Y·Vᵀ` over its rows past
+--  `p`, and from the left, `(I - V·Tᵀ·Vᵀ)` applied to it, then reduced;
+--  its reflector's diagonal 1 is stored while the next column reads it.
+--  The rows above `p + 1` of `Y` are formed last, in one product.
+reduce_panel: (item: type is math.floating, a: matrix(item), p: usize,
+               width: usize, high: usize, scales: vector(item), t: matrix(item),
+               w: vector(item), y: matrix(item), rest: []mut item) -> none =
+    one: item = item(1)
+    zero: item = item(0)
+    m := high - p - 1
+    v := block(a, p + 1, p, m, width)
+    mut beta := zero
+    for c in 0..<width do
+        j := p + c
+        x := segment(column(a, j), p + 1, m)
+        if c > 0 then
+            --  From the right: the reflectors before this column, through
+            --  `Y` and row `j` of `V`, whose last element is the 1 stored.
+            multiply_vector(x, -one, block(y, p + 1, 0, m, c),
+                            segment(row(a, j), p, c), one)
+            --  From the left: `x ← (I - V·Tᵀ·Vᵀ)·x`, `V` split into its
+            --  unit triangle `V₁` over `x₁` and the rows `V₂` below.
+            v1 := block(v, 0, 0, c, c)
+            v2 := block(v, c, 0, m - c, c)
+            x1 := segment(x, 0, c)
+            x2 := segment(x, c, m - c)
+            wc := segment(w, 0, c)
+            copy(wc, x1)
+            multiply_triangular_vector(wc, transposed(v1), upper, unit)
+            multiply_vector(wc, one, transposed(v2), x2, one)
+            multiply_triangular_vector(wc, transposed(block(t, 0, 0, c, c)), lower,
+                                       stored)
+            multiply_vector(x2, -one, v2, wc, one)
+            multiply_triangular_vector(wc, v1, lower, unit)
+            subtract(x1, x1, wc)
+            a.values[j * a.row_step + (j - 1) * a.column_step] = beta
+        end if
+        tail := segment(x, c + 1, m - c - 1)
+        head_at := (j + 1) * a.row_step + j * a.column_step
+        mut head := a.values[head_at]
+        tau := make_reflector(head, tail)
+        scales.values[j * scales.step] = tau
+        beta = head
+        a.values[head_at] = one
+        --  Column `c` of `Y` below row `p`: `τ·(A·v - Y·Vᵀ·v)`, `v` this
+        --  reflector, 1 stored at its head.
+        vj := segment(x, c, m - c)
+        yc := segment(column(y, c), p + 1, m)
+        multiply_vector(yc, one, block(a, p + 1, j + 1, m, m - c), vj, zero)
+        tc := segment(column(t, c), 0, c)
+        if c > 0 then
+            multiply_vector(tc, one, transposed(block(v, c, 0, m - c, c)), vj, zero)
+            multiply_vector(yc, -one, block(y, p + 1, 0, m, c), tc, one)
+        end if
+        scale(yc, tau)
+        --  Column `c` of `T`: `-τ·T·Vᵀ·v` above its diagonal `τ`.
+        if c > 0 then
+            scale(tc, -tau)
+            multiply_triangular_vector(tc, block(t, 0, 0, c, c), upper, stored)
+        end if
+        t.values[c * t.row_step + c * t.column_step] = tau
+    end for
+    a.values[(p + width) * a.row_step + (p + width - 1) * a.column_step] = beta
+    --  Rows 0 to `p` of `Y`: `A·V·T` over the columns the reflectors span.
+    top := block(y, 0, 0, p + 1, width)
+    copy_matrix(top, block(a, 0, p + 1, p + 1, width))
+    multiply_triangular(top, right, one, block(v, 0, 0, width, width), lower, unit)
+    if m > width then
+        multiply(top, one, block(a, 0, p + 1 + width, p + 1, m - width),
+                 block(v, width, 0, m - width, width), one, rest)
+    end if
+    multiply_triangular(top, right, one, t, upper, stored)
+end reduce_panel
+
+--- How many elements of scratch `dense.reduce_hessenberg` is fastest
+--- with for a matrix of order `order`.
+public hessenberg_scratch: (order: usize) -> (length: usize) =
+    width := least_of(hessenberg_block, order)
+    length = greatest_of(order,
+                         panel_room(order, width)
+                         + greatest_of(product_scratch(order, order, width),
+                                       product_scratch(order, width, order)))
+end hessenberg_scratch
+
+--- Reduce the square matrix `into` to upper Hessenberg form `H` by the
+--- orthogonal similarity `Qᵀ·A·Q`, LAPACK's gehrd.  `into` must already
+--- be upper triangular outside rows and columns `low` up to `high`, as
+--- `dense.balance` leaves it, or take `low` 0 and `high` its order; only
+--- that block and the rows above it and columns after it change.  `H`
+--- overwrites `into` on and above the first subdiagonal, and `Q` is the
+--- product `H_low·…·H_(high-2)` of reflectors, reflector `j` zeroing
+--- column `j` below its subdiagonal: its tail is stored there, in rows
+--- `j + 2` up to `high`, and its `τ` in `scales[j]`, which is 0 outside
+--- `low` up to `high - 1`.  `dense.form_hessenberg_q` forms `Q` and
+--- `dense.multiply_hessenberg_q` applies it.  Blocked in panels of
+--- `hessenberg_block` columns through `dense.multiply`, with `scratch`
+--- holding a panel's factors and the products' packing;
+--- `dense.hessenberg_scratch` gives the fastest length, a shorter one
+--- cuts narrower panels, and one too short for a panel of two, an empty
+--- one included, reduces a reflector at a time.  Stops the program when
+--- `into` is not square, the bounds pass it, or `scales` is not one
+--- shorter than its order, or empty for an empty matrix.
+public reduce_hessenberg: (item: type is math.floating, into: matrix(item),
+                           low: usize, high: usize, scales: vector(item),
+                           scratch: []mut item, caller where: site) -> none =
+    n := into.rows
+    require(into.columns == n and low <= high and high <= n, where: where)
+    require(scales.length == (if n == 0 then 0 else n - 1 end if), where: where)
+    if n == 0 then
+        return
+    end if
+    fill(scales, item(0))
+    if high <= low + 1 then
+        return
+    end if
+    mut p := low
+    width := panel_width(lenof scratch, n, least_of(hessenberg_block, high - low))
+    if width > 1 then
+        t_length := width * width
+        t := columns_over(scratch[0..<t_length], width, width)
+        w := vector_over(scratch[t_length..<t_length + width])
+        y_at := t_length + width
+        y := columns_over(scratch[y_at..<y_at + n * width], n, width)
+        rest := scratch[y_at + n * width..<lenof scratch]
+        one: item = item(1)
+        while high - p - 1 > width do
+            m := high - p - 1
+            reduce_panel(into, p, width, high, scales, t, w, y, rest)
+            v := block(into, p + 1, p, m, width)
+            --  From the right, the columns after the panel: `A - Y·Vᵀ`,
+            --  the last reflector's 1 stored for the product.
+            last_at := (p + width) * into.row_step + (p + width - 1) * into.column_step
+            beta := into.values[last_at]
+            into.values[last_at] = one
+            multiply(block(into, 0, p + width, high, high - p - width), -one,
+                     block(y, 0, 0, high, width),
+                     transposed(block(v, width - 1, 0, m - width + 1, width)), one,
+                     rest)
+            into.values[last_at] = beta
+            --  From the right, the rows above the panel in its own columns,
+            --  which the panel left.
+            if width > 1 then
+                top := block(y, 0, 0, p + 1, width - 1)
+                multiply_triangular(top, right, one,
+                                    transposed(block(v, 0, 0, width - 1, width - 1)),
+                                    upper, unit)
+                panel_top := block(into, 0, p + 1, p + 1, width - 1)
+                add_matrices(panel_top, one, panel_top, -one, top)
+            end if
+            --  From the left, the columns after the panel: `Qᵀ·A` through
+            --  the block form, `Y`'s room as its work space.
+            apply_block(block(into, p + 1, p + width, m, n - p - width), v, t, true,
+                        scratch[y_at..<lenof scratch], rest)
+            p += width
+        end while
+    end if
+    reduce_unblocked(into, p, high, scales, scratch)
+end reduce_hessenberg
+
+--- Overwrite `into`, holding the reduction `dense.reduce_hessenberg`
+--- made with these `low`, `high` and `scales`, with the orthogonal `Q`
+--- of `A = Q·H·Qᵀ`, LAPACK's orghr: the identity outside rows and
+--- columns `low + 1` up to `high`, and within them the product of the
+--- reflectors, formed by `dense.form_q` with `scratch` as it uses it;
+--- `dense.form_q_scratch` of the block's order gives the fastest length.
+--- Stops the program when `into` is not square, the bounds pass it, or
+--- `scales` is not one shorter than its order.
+public form_hessenberg_q: (item: type is math.floating, into: matrix(item),
+                           low: usize, high: usize, scales: vector(item),
+                           scratch: []mut item, caller where: site) -> none =
+    n := into.rows
+    require(into.columns == n and low <= high and high <= n, where: where)
+    require(scales.length == (if n == 0 then 0 else n - 1 end if), where: where)
+    if n == 0 then
+        return
+    end if
+    zero: item = item(0)
+    --  Each reflector's tail moves one column right, under the diagonal
+    --  of the block `dense.form_q` forms.
+    mut j := high
+    while j > low + 1 do
+        dec j
+        x := column(into, j)
+        fill(segment(x, 0, j + 1), zero)
+        copy(segment(x, j + 1, high - j - 1),
+             segment(column(into, j - 1), j + 1, high - j - 1))
+        fill(segment(x, high, n - high), zero)
+    end while
+    for k in 0..<n do
+        if k <= low or k >= high then
+            x := column(into, k)
+            fill(x, zero)
+            x.values[k * x.step] = item(1)
+        end if
+    end for
+    if high > low + 1 then
+        order := high - low - 1
+        form_q(block(into, low + 1, low + 1, order, order),
+               segment(scales, low, order), scratch)
+    end if
+end form_hessenberg_q
+
+--  The checks the products with a Hessenberg reduction's `Q` share.
+hessenberg_q_fits: (item: type is math.floating, into: matrix(item), on: side,
+                    hessenberg: matrix(item), low: usize, high: usize,
+                    scales: vector(item)) -> (yes: bool) =
+    n := hessenberg.rows
+    order := if on == left then into.rows else into.columns end if
+    yes = hessenberg.columns == n and order == n and low <= high and high <= n
+          and scales.length == (if n == 0 then 0 else n - 1 end if)
+end hessenberg_q_fits
+
+--- `C ← Q·C` when `on` is `left`, or `C ← C·Q` when it is `right`, for
+--- the `Q` of `dense.reduce_hessenberg`, given the reduced matrix
+--- `hessenberg` and its `low`, `high` and `scales`, LAPACK's ormhr: `Q`
+--- is never formed, its reflectors applied as `dense.multiply_q` applies
+--- them, with `scratch` as it uses it; `dense.multiply_q_scratch` of the
+--- reflectors' block order, `high - low - 1`, gives the fastest length.
+--- Stops the program when `into` has not `hessenberg`'s order of rows on
+--- the left, or columns on the right, or the reduction's shapes differ.
+public multiply_hessenberg_q: (item: type is math.floating, into: matrix(item),
+                               on: side, hessenberg: matrix(item), low: usize,
+                               high: usize, scales: vector(item),
+                               scratch: []mut item, caller where: site) -> none =
+    require(hessenberg_q_fits(into, on, hessenberg, low, high, scales),
+            where: where)
+    if high <= low + 1 then
+        return
+    end if
+    order := high - low - 1
+    qr := block(hessenberg, low + 1, low, order, order)
+    taus := segment(scales, low, order)
+    if on == left then
+        multiply_q(block(into, low + 1, 0, order, into.columns), left, qr, taus,
+                   scratch)
+    else
+        multiply_q(block(into, 0, low + 1, into.rows, order), right, qr, taus,
+                   scratch)
+    end if
+end multiply_hessenberg_q
+
+--- `C ← Qᵀ·C` when `on` is `left`, or `C ← C·Qᵀ` when it is `right`,
+--- otherwise as `dense.multiply_hessenberg_q`, LAPACK's ormhr with
+--- `TRANS = 'T'`.
+public multiply_hessenberg_q_transposed: (item: type is math.floating,
+                                          into: matrix(item), on: side,
+                                          hessenberg: matrix(item), low: usize,
+                                          high: usize, scales: vector(item),
+                                          scratch: []mut item, caller where: site)
+                                         -> none =
+    require(hessenberg_q_fits(into, on, hessenberg, low, high, scales),
+            where: where)
+    if high <= low + 1 then
+        return
+    end if
+    order := high - low - 1
+    qr := block(hessenberg, low + 1, low, order, order)
+    taus := segment(scales, low, order)
+    if on == left then
+        multiply_q_transposed(block(into, low + 1, 0, order, into.columns), left, qr,
+                              taus, scratch)
+    else
+        multiply_q_transposed(block(into, 0, low + 1, into.rows, order), right, qr,
+                              taus, scratch)
+    end if
+end multiply_hessenberg_q_transposed
