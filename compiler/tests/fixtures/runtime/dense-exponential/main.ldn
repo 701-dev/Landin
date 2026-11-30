@@ -1,0 +1,236 @@
+--  core/dense's matrix exponential against exponentials known in closed
+--  form, and against the identity e^A·e^-A = I: the zero matrix, a
+--  diagonal one, a nilpotent Jordan block, an upper triangular one, the
+--  generator of a plane rotation at angles whose norms take each Padé
+--  degree and the scaling, Moler and Van Loan's matrix with eigenvalues
+--  -1 and -17, and a 6 by 6 matrix at three scales.  Each result is held
+--  to `‖X - W‖₁ / (κ·n·ε·‖W‖₁)` under 20, LAPACK's form of a test ratio,
+--  with W the closed form computed at the same width and κ the larger of
+--  1 and `‖A‖₁`, the exponential's relative condition number at a normal
+--  matrix, which Higham's backward error bound gives; the largest ratio
+--  any check meets is 2.8, the diagonal's at f64.  The identity is held
+--  to `‖X·Y - I‖₁ / (n·ε·‖X‖₁·‖Y‖₁)` under 20.  Every matrix is laid out
+--  by columns and by rows.  Run at f64 and at f32, the program exits 42
+--  when every check holds, and otherwise with the number of the first
+--  that did not, plus 20 laid out by rows, plus 50 at f32.
+import core/dense
+import core/math
+
+order_limit: usize = 6
+threshold: f64 = 20.0
+
+mut wide_a: [36]f64 = zeroed
+mut wide_b: [36]f64 = zeroed
+mut wide_c: [36]f64 = zeroed
+mut wide_s: [600]f64 = zeroed
+mut narrow_a: [36]f32 = zeroed
+mut narrow_b: [36]f32 = zeroed
+mut narrow_c: [36]f32 = zeroed
+mut narrow_s: [600]f32 = zeroed
+mut pivots: [6]usize = zeroed
+
+--  The arrays one width's checks use.
+work: type (item: type is math.floating) = struct
+    a: []mut item
+    b: []mut item
+    c: []mut item
+    s: []mut item
+end work
+
+--  The precision's epsilon, LAPACK's dlamch('E').
+epsilon: (item: type is math.floating) -> (value: item) =
+    value = if sizeof item == 8 then math.scale(item(1), -53)
+            else math.scale(item(1), -24) end if
+end epsilon
+
+--  An `n` by `n` matrix over `values`, by columns or by rows.
+over: (item: type is math.floating, values: []mut item, n: usize,
+       by_rows: bool) -> (m: dense.matrix(item) from values) =
+    if by_rows then
+        m = dense.rows_over(values[0..<n * n], n, n)
+    else
+        m = dense.columns_over(values[0..<n * n], n, n)
+    end if
+end over
+
+--  The exponential of `a` in place, with the scratch it needs.
+exponentiate: (item: type is math.floating, a: dense.matrix(item),
+               w: work(item)) -> none =
+    dense.exponential(a, w.s[0..<dense.exponential_scratch(a.rows)],
+                      pivots[0..<a.rows])
+end exponentiate
+
+--  The exponential's relative condition number in the 1-norm for a
+--  normal matrix, `‖A‖₁`, at least 1: the factor its relative error may
+--  have over the unit roundoff.
+condition: (item: type is math.floating, a: dense.matrix(item)) -> (value: item) =
+    value = math.max(item(1), dense.matrix_norm_one(a))
+end condition
+
+--  Whether `‖x - want‖₁ / (κ·n·ε·‖want‖₁)` is under the threshold; `x`
+--  is overwritten by the difference.
+near: (item: type is math.floating, x: dense.matrix(item),
+       want: dense.matrix(item), kappa: item) -> (yes: bool) =
+    n := x.rows
+    scale := kappa * dense.matrix_norm_one(want)
+    dense.add_matrices(x, item(1), x, item(-1), want)
+    difference := dense.matrix_norm_one(x)
+    yes = difference <= item(threshold) * item(n) * epsilon(item: item) * scale
+end near
+
+--  The checks on one layout; the first failed check's number.
+check: (item: type is math.floating, w: work(item), by_rows: bool)
+       -> (failed: i32) =
+    failed = 0
+    one: item = item(1)
+    --  1: e^0 = I, exactly.
+    a := over(w.a, 3, by_rows)
+    dense.fill_matrix(a, item(0))
+    exponentiate(a, w)
+    failed = 1
+    for i in 0..<usize(3) do
+        for j in 0..<usize(3) do
+            want := if i == j then one else item(0) end if
+            return when dense.element(a, i, j) <> want
+        end for
+    end for
+    --  2: a diagonal matrix's exponential is its diagonal's.
+    d := over(w.a, 4, by_rows)
+    want := over(w.b, 4, by_rows)
+    values: [4]f64 = [-3.0, 0.5, 2.0, 7.0]
+    dense.fill_matrix(d, item(0))
+    dense.fill_matrix(want, item(0))
+    for i in 0..<usize(4) do
+        dense.set_element(d, i, i, item(values[i]))
+        dense.set_element(want, i, i, math.exp(item(values[i])))
+    end for
+    k_d := condition(d)
+    exponentiate(d, w)
+    failed = 2
+    return when not near(d, want, k_d)
+    --  3: a nilpotent Jordan block, e^N = I + N + N²/2.
+    j3 := over(w.a, 3, by_rows)
+    w3 := over(w.b, 3, by_rows)
+    dense.fill_matrix(j3, item(0))
+    dense.set_element(j3, 0, 1, one)
+    dense.set_element(j3, 1, 2, one)
+    dense.set_identity(w3)
+    dense.set_element(w3, 0, 1, one)
+    dense.set_element(w3, 1, 2, one)
+    dense.set_element(w3, 0, 2, item(0.5))
+    k_j3 := condition(j3)
+    exponentiate(j3, w)
+    failed = 3
+    return when not near(j3, w3, k_j3)
+    --  4: [1 2; 0 3] has exponential [e, e³ - e; 0, e³].
+    t := over(w.a, 2, by_rows)
+    wt := over(w.b, 2, by_rows)
+    dense.set_element(t, 0, 0, one)
+    dense.set_element(t, 0, 1, item(2))
+    dense.set_element(t, 1, 0, item(0))
+    dense.set_element(t, 1, 1, item(3))
+    e1 := math.exp(one)
+    e3 := math.exp(item(3))
+    dense.set_element(wt, 0, 0, e1)
+    dense.set_element(wt, 0, 1, e3 - e1)
+    dense.set_element(wt, 1, 0, item(0))
+    dense.set_element(wt, 1, 1, e3)
+    k_t := condition(t)
+    exponentiate(t, w)
+    failed = 4
+    return when not near(t, wt, k_t)
+    --  5 to 10: [0 -θ; θ 0] is the plane rotation by θ, its norm θ
+    --  meeting each degree's bound in turn and then the scaling.
+    angles: [6]f64 = [0.005, 0.2, 0.9, 2.0, 5.0, 40.0]
+    for k in 0..<usize(6) do
+        theta := item(angles[k])
+        r := over(w.a, 2, by_rows)
+        wr := over(w.b, 2, by_rows)
+        dense.set_element(r, 0, 0, item(0))
+        dense.set_element(r, 0, 1, -theta)
+        dense.set_element(r, 1, 0, theta)
+        dense.set_element(r, 1, 1, item(0))
+        c := math.cos(theta)
+        s := math.sin(theta)
+        dense.set_element(wr, 0, 0, c)
+        dense.set_element(wr, 0, 1, -s)
+        dense.set_element(wr, 1, 0, s)
+        dense.set_element(wr, 1, 1, c)
+        k_r := condition(r)
+        exponentiate(r, w)
+        failed = 5 + i32(k)
+        return when not near(r, wr, k_r)
+    end for
+    --  11: Moler and Van Loan's [-49 24; -64 31] = V·diag(-1, -17)·V⁻¹
+    --  with V = [1 3; 2 4] and V⁻¹ = [-2 3/2; 1 -1/2].
+    m := over(w.a, 2, by_rows)
+    wm := over(w.b, 2, by_rows)
+    dense.set_element(m, 0, 0, item(-49))
+    dense.set_element(m, 0, 1, item(24))
+    dense.set_element(m, 1, 0, item(-64))
+    dense.set_element(m, 1, 1, item(31))
+    p := math.exp(item(-1))
+    q := math.exp(item(-17))
+    dense.set_element(wm, 0, 0, item(-2) * p + item(3) * q)
+    dense.set_element(wm, 0, 1, item(1.5) * p - item(1.5) * q)
+    dense.set_element(wm, 1, 0, item(-4) * p + item(4) * q)
+    dense.set_element(wm, 1, 1, item(3) * p - item(2) * q)
+    k_m := condition(m)
+    exponentiate(m, w)
+    failed = 11
+    return when not near(m, wm, k_m)
+    --  12 to 14: e^A·e^-A = I for a 6 by 6 matrix of small integers
+    --  scaled to 1-norms near 0.1, 1 and 10.
+    scales: [3]f64 = [0.004, 0.04, 0.4]
+    for k in 0..<usize(3) do
+        n := order_limit
+        x := over(w.a, n, by_rows)
+        y := over(w.b, n, by_rows)
+        for i in 0..<n do
+            for jj in 0..<n do
+                entry := i32((7 * i + 3 * jj * jj + 5) % 11) - 5
+                v := item(scales[k]) * item(entry)
+                dense.set_element(x, i, jj, v)
+                dense.set_element(y, i, jj, -v)
+            end for
+        end for
+        exponentiate(x, w)
+        exponentiate(y, w)
+        product := over(w.c, n, by_rows)
+        dense.set_identity(product)
+        bound := dense.matrix_norm_one(x) * dense.matrix_norm_one(y)
+        dense.multiply(product, one, x, y, item(-1), w.s[0..<0])
+        residual := dense.matrix_norm_one(product)
+        failed = 12 + i32(k)
+        return when not (residual <= item(threshold) * item(n) * epsilon(item: item) * bound)
+    end for
+    failed = 0
+end check
+
+--  Both layouts at one width.
+check_width: (item: type is math.floating, w: work(item)) -> (failed: i32) =
+    failed = check(w, false)
+    if failed == 0 then
+        failed = check(w, true)
+        if failed <> 0 then
+            failed += 20
+        end if
+    end if
+end check_width
+
+public main: () -> (code: i32) =
+    code = 42
+    wide: work(f64) = (a: wide_a[0..<36], b: wide_b[0..<36], c: wide_c[0..<36],
+                       s: wide_s[0..<600])
+    failed_wide := check_width(wide)
+    if failed_wide <> 0 then
+        code = failed_wide
+        return
+    end if
+    narrow: work(f32) = (a: narrow_a[0..<36], b: narrow_b[0..<36],
+                         c: narrow_c[0..<36], s: narrow_s[0..<600])
+    failed_narrow := check_width(narrow)
+    if failed_narrow <> 0 then
+        code = failed_narrow + 50
+    end if
+end main

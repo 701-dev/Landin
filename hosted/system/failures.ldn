@@ -75,6 +75,8 @@ fixed if compiler.os <> windows then
             calculus.not_bracketed: failure.words(calculus.not_bracketed)
             dense.singular: failure.words(dense.singular)
             dense.not_positive_definite: failure.words(dense.not_positive_definite)
+            dense.not_converged: failure.words(dense.not_converged)
+            dense.no_square_root: failure.words(dense.no_square_root)
             encoding.malformed: failure.words(encoding.malformed)
             encoding.unmappable: failure.words(encoding.unmappable)
             _ (rest): posix.words(rest)

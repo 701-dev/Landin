@@ -1,0 +1,41 @@
+--  A float parameter past the float registers arrives on the stack, and
+--  used the most it is held in the first register offered, which on the
+--  hard-float Cortex-M lanes is d7, where the eighth f64 parameter
+--  arrives: the entry loads it only after the parameters' parallel copy
+--  has read their incoming registers, so every parameter keeps its own
+--  value.  Before that, `nine` returned the sum with `h` replaced by `i`
+--  on the Cortex-M7 at size and speed.  `seventeen` is the same past the
+--  sixteen single-precision registers.
+nine: (a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64,
+       count: i32) -> (result: f64) =
+    mut sum: f64 = 0.0
+    for k in 0..<count do
+        sum = sum + i * i * i + i * i + i + a + 2.0 * b + 3.0 * c + 4.0 * d + 5.0 * e
+              + 6.0 * f + 7.0 * g + 8.0 * h
+    end for
+    result = sum
+end nine
+
+seventeen: (a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32, i: f32,
+            j: f32, k: f32, l: f32, m: f32, n: f32, o: f32, p: f32, q: f32, count: i32)
+           -> (result: f32) =
+    mut sum: f32 = 0.0
+    for t in 0..<count do
+        sum = sum + q * q * q + q * q + q + a + b + c + d + e + f + g + h + i + j + k + l
+              + m + n + o + 16.0 * p
+    end for
+    result = sum
+end seventeen
+
+public main: () -> (code: i32) =
+    code = 42
+    r := nine(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 100.0, 2.0, 2)
+    if r <> 2.0 * (8.0 + 4.0 + 2.0 + 28.0 + 800.0) then
+        code = 1
+    end if
+    s := seventeen(f32(1.0), 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                   1.0, 10.0, 2.0, 2)
+    if s <> f32(2.0) * (8.0 + 4.0 + 2.0 + 15.0 + 160.0) then
+        code = 2
+    end if
+end main

@@ -1,0 +1,995 @@
+--  The shifted QR algorithm for large Hessenberg matrices: many shifts
+--  at once in a chain of small bulges, and aggressive early deflation,
+--  as Braman, Byers and Mathias describe them in "The multishift QR
+--  algorithm.  Part I: Maintaining well-focused shifts and level 3
+--  performance" and "Part II: Aggressive early deflation", SIAM J.
+--  Matrix Anal. Appl. 23 (2002).
+--
+--  Each step first looks at a window of the active block's last rows:
+--  their Schur form, found by the double-shift iteration of
+--  `dense.schur`, and the spike the window's first subdiagonal element
+--  makes of its first row show which of its eigenvalues have converged,
+--  those whose spike element is negligible; the others are moved up the
+--  window by swapping diagonal blocks, as Bai and Demmel's "On swapping
+--  diagonal blocks in real Schur form", Linear Algebra Appl. 186 (1993),
+--  sets out, and the window is returned to Hessenberg form.  The
+--  eigenvalues that did not converge are the shifts of a sweep: their
+--  pairs make double-shift bulges three rows apart, chased down the
+--  block together.  The chain is chased through one window of the
+--  diagonal at a time, its reflections applied within the window and
+--  gathered into one orthogonal matrix, which is applied to the rest of
+--  the rows and columns, and to the Schur vectors, by `dense.multiply`.
+--  Blocks smaller than `multishift_least` take the double-shift
+--  iteration alone.
+import core/math
+
+--  The smallest active block the multishift iteration takes; the
+--  fraction of a window that, deflated, makes the sweep unnecessary, in
+--  per cent; the steps without deflation after which the window grows,
+--  and after which a sweep takes exceptional shifts.  LAPACK's iparmq
+--  values.
+multishift_least: usize = 75
+nibble_percent: usize = 14
+window_growth_after: usize = 5
+multishift_exceptional: usize = 6
+
+--  How many shifts a sweep takes for an active block of `order`, as
+--  LAPACK's iparmq chooses them: about `order / log₂(order)` up to 590,
+--  then 64, 128 and 256.
+shift_count: (order: usize) -> (count: usize) =
+    if order < 30 then
+        count = 2
+    elsif order < 60 then
+        count = 4
+    elsif order < 150 then
+        count = 10
+    elsif order < 590 then
+        mut e: usize = 0
+        mut p: usize = 1
+        while p * 2 <= order do
+            p *= 2
+            inc e
+        end while
+        if order * order >= 2 * p * p then
+            inc e
+        end if
+        count = greatest_of(10, order / e)
+    elsif order < 3000 then
+        count = 64
+    elsif order < 6000 then
+        count = 128
+    else
+        count = 256
+    end if
+    count = greatest_of(2, count - count % 2)
+end shift_count
+
+--  The deflation window for an active block of `order` and `shifts`
+--  shifts, as iparmq chooses it.
+window_size: (order: usize, shifts: usize) -> (size: usize) =
+    size = if order <= 500 then shifts else 3 * shifts / 2 end if
+end window_size
+
+--  The sizes one iteration over a matrix of `order` works with: the
+--  shifts of a sweep, the deflation window and its largest growth, and
+--  the side of a sweep's window.
+plan: type = struct
+    shifts: usize
+    window: usize
+    widest: usize
+    sweep_side: usize
+end plan
+
+plan_for: (order: usize, n: usize) -> (p: plan) =
+    shifts := least_of(shift_count(order), greatest_of(2, (n - 3) / 6))
+    even := greatest_of(2, shifts - shifts % 2)
+    window := least_of(least_of(window_size(order, even), order), (n - 1) / 3)
+    widest := least_of(least_of((n - 1) / 3, 3 * window), order)
+    p = (shifts: even, window: window, widest: greatest_of(widest, window),
+         sweep_side: 3 * even + 3)
+end plan_for
+
+--  The room the iteration's matrices take beside the shifts.
+plan_room: (p: plan) -> (length: usize) =
+    w := p.widest
+    s := p.sweep_side
+    length = greatest_of(3 * w * w + 2 * w, 2 * s * s)
+end plan_room
+
+--  The room the products and the window's Hessenberg reduction take.
+plan_work: (p: plan, n: usize) -> (length: usize) =
+    w := p.widest
+    s := p.sweep_side
+    length = greatest_of(greatest_of(product_scratch(n, s, s), product_scratch(s, n, s)),
+                         greatest_of(product_scratch(n, w, w), product_scratch(w, n, w)))
+    length = greatest_of(length, greatest_of(hessenberg_scratch(w), multiply_q_scratch(w, w)))
+end plan_work
+
+--- How many elements of scratch `dense.schur` and
+--- `dense.hessenberg_eigenvalues` are fastest with for a matrix of order
+--- `order`: the multishift iteration's room, for orders from
+--- `multishift_least`; below, none.
+public schur_scratch: (order: usize) -> (length: usize) =
+    length = 0
+    if order >= multishift_least then
+        p := plan_for(order, order)
+        length = 2 * order + plan_room(p) + plan_work(p, order)
+    end if
+end schur_scratch
+
+--  The solution of the Sylvester equation `A·X - X·B = scale·C` for `A`
+--  of order `p` and `B` of order `q`, each 1 or 2, LAPACK's lasy2: the
+--  system of `p·q` unknowns solved by Gaussian elimination with complete
+--  pivoting, a pivot below its least taken as the least, and `scale` at
+--  most 1 keeping the solution finite.  `x` holds `X` by columns.
+small_sylvester: type (item: type is math.floating) = struct
+    x: [4]item
+    scale: item
+end small_sylvester
+
+solve_small_sylvester: (item: type is math.floating, a: matrix(item), b: matrix(item),
+                        c: matrix(item)) -> (s: small_sylvester(item)) =
+    p := a.rows
+    q := b.rows
+    k := p * q
+    zero: item = item(0)
+    one: item = item(1)
+    eps := item(2) * roundoff_of(item: item)
+    tiny := least_normal_of(item: item) / eps
+    mut m: [16]item = zeroed
+    mut rhs: [4]item = zeroed
+    mut largest := zero
+    for j in 0..<q do
+        for i in 0..<p do
+            row := i + p * j
+            rhs[row] = at(c, i, j)
+            for l in 0..<q do
+                for r in 0..<p do
+                    column_at := r + p * l
+                    mut value := zero
+                    if j == l then
+                        value = at(a, i, r)
+                    end if
+                    if i == r then
+                        value = value - at(b, l, j)
+                    end if
+                    m[row * 4 + column_at] = value
+                end for
+            end for
+        end for
+    end for
+    for i in 0..<p do
+        for j in 0..<p do
+            largest = math.max(largest, math.abs(at(a, i, j)))
+        end for
+    end for
+    for i in 0..<q do
+        for j in 0..<q do
+            largest = math.max(largest, math.abs(at(b, i, j)))
+        end for
+    end for
+    least := math.max(eps * largest, tiny)
+    mut order_of: [4]usize = [0, 1, 2, 3]
+    for step in 0..<k do
+        mut pr := step
+        mut pc := step
+        mut big := zero
+        for r in step..<k do
+            for cc in step..<k do
+                if math.abs(m[r * 4 + cc]) > big then
+                    big = math.abs(m[r * 4 + cc])
+                    pr = r
+                    pc = cc
+                end if
+            end for
+        end for
+        if pr <> step then
+            for cc in 0..<k do
+                saved := m[step * 4 + cc]
+                m[step * 4 + cc] = m[pr * 4 + cc]
+                m[pr * 4 + cc] = saved
+            end for
+            saved_rhs := rhs[step]
+            rhs[step] = rhs[pr]
+            rhs[pr] = saved_rhs
+        end if
+        if pc <> step then
+            for r in 0..<k do
+                saved := m[r * 4 + step]
+                m[r * 4 + step] = m[r * 4 + pc]
+                m[r * 4 + pc] = saved
+            end for
+            saved_index := order_of[step]
+            order_of[step] = order_of[pc]
+            order_of[pc] = saved_index
+        end if
+        if math.abs(m[step * 4 + step]) < least then
+            m[step * 4 + step] = least
+        end if
+        for r in step + 1..<k do
+            f := m[r * 4 + step] / m[step * 4 + step]
+            rhs[r] = rhs[r] - f * rhs[step]
+            for cc in step + 1..<k do
+                m[r * 4 + cc] = m[r * 4 + cc] - f * m[step * 4 + cc]
+            end for
+        end for
+    end for
+    mut scale := one
+    mut bmax := zero
+    for i in 0..<k do
+        bmax = math.max(bmax, math.abs(rhs[i]))
+    end for
+    for i in 0..<k do
+        if item(8) * tiny * math.abs(rhs[i]) > math.abs(m[i * 4 + i]) then
+            scale = (one / item(8)) / bmax
+        end if
+    end for
+    for i in 0..<k do
+        rhs[i] = rhs[i] * scale
+    end for
+    mut y: [4]item = zeroed
+    mut step := k
+    while step > 0 do
+        dec step
+        mut total := rhs[step]
+        for cc in step + 1..<k do
+            total = total - m[step * 4 + cc] * y[cc]
+        end for
+        y[step] = total / m[step * 4 + step]
+    end while
+    mut x: [4]item = zeroed
+    for i in 0..<k do
+        x[order_of[i]] = y[i]
+    end for
+    s = (x: x, scale: scale)
+end solve_small_sylvester
+
+--  `C ← (I - τ·u·uᵀ)·C` for a full `u` of `C.rows` elements.
+reflect_full_left: (item: type is math.floating, c: matrix(item), u: []item, tau: item)
+                   -> none =
+    if tau == item(0) then
+        return
+    end if
+    for j in 0..<c.columns do
+        mut total := item(0)
+        for i in 0..<c.rows do
+            total = total + u[i] * at(c, i, j)
+        end for
+        total = total * tau
+        for i in 0..<c.rows do
+            put(c, i, j, at(c, i, j) - total * u[i])
+        end for
+    end for
+end reflect_full_left
+
+--  `C ← C·(I - τ·u·uᵀ)` for a full `u` of `C.columns` elements.
+reflect_full_right: (item: type is math.floating, c: matrix(item), u: []item, tau: item)
+                    -> none =
+    reflect_full_left(transposed(c), u, tau)
+end reflect_full_right
+
+--  Standardize the 2 by 2 block of `t` at `j`, applying its rotation to
+--  the rest of `t` and to `q`'s columns.
+standardize_at: (item: type is math.floating, t: matrix(item), q: matrix(item),
+                 j: usize) -> none =
+    n := t.rows
+    r := standardize(at(t, j, j), at(t, j, j + 1), at(t, j + 1, j), at(t, j + 1, j + 1))
+    put(t, j, j, r.a)
+    put(t, j, j + 1, r.b)
+    put(t, j + 1, j, r.c)
+    put(t, j + 1, j + 1, r.d)
+    cs := r.rotation.c
+    sn := r.rotation.s
+    if j + 2 < n then
+        rotate(segment(row(t, j), j + 2, n - j - 2), segment(row(t, j + 1), j + 2, n - j - 2),
+               cs, sn)
+    end if
+    rotate(segment(column(t, j), 0, j), segment(column(t, j + 1), 0, j), cs, sn)
+    rotate(column(q, j), column(q, j + 1), cs, sn)
+end standardize_at
+
+--  Swap the adjacent diagonal blocks of the quasi-triangular `t`, of
+--  orders `n1` and `n2` from row `j1`, by an orthogonal similarity also
+--  applied to `q`'s columns, LAPACK's laexc: two 1 by 1 blocks by a
+--  rotation, and blocks of 2 by the reflections that make `[-X; scale·I]`
+--  triangular, `X` the solution of the Sylvester equation of the two
+--  blocks.  The swap is refused, and nothing changes, when it would
+--  disturb the blocks by more than ten units of the precision of their
+--  size; a 2 by 2 block is standardized again after the swap.
+swap_blocks: (item: type is math.floating, t: matrix(item), q: matrix(item), j1: usize,
+              n1: usize, n2: usize) -> (swapped: bool) =
+    n := t.rows
+    zero: item = item(0)
+    swapped = true
+    j2 := j1 + 1
+    if n1 == 1 and n2 == 1 then
+        t11 := at(t, j1, j1)
+        t22 := at(t, j2, j2)
+        g := rotation(at(t, j1, j2), t22 - t11)
+        if j1 + 2 < n then
+            rotate(segment(row(t, j1), j1 + 2, n - j1 - 2),
+                   segment(row(t, j2), j1 + 2, n - j1 - 2), g.c, g.s)
+        end if
+        rotate(segment(column(t, j1), 0, j1), segment(column(t, j2), 0, j1), g.c, g.s)
+        put(t, j1, j1, t22)
+        put(t, j2, j2, t11)
+        rotate(column(q, j1), column(q, j2), g.c, g.s)
+        return
+    end if
+    nd := n1 + n2
+    mut d_values: [16]item = zeroed
+    d := columns_over(d_values[0..<nd * nd], nd, nd)
+    copy_matrix(d, block(t, j1, j1, nd, nd))
+    eps := item(2) * roundoff_of(item: item)
+    tiny := least_normal_of(item: item) / eps
+    threshold := math.max(item(10) * eps * matrix_norm_max(d), tiny)
+    sol := solve_small_sylvester(block(d, 0, 0, n1, n1), block(d, n1, n1, n2, n2),
+                                 block(d, 0, n1, n1, n2))
+    j3 := j1 + 2
+    j4 := j1 + 3
+    if n1 == 1 and n2 == 2 then
+        mut u: [3]item = [sol.scale, sol.x[0], sol.x[1]]
+        mut head := u[2]
+        tau := make_reflector(head, vector_over(u[0..<2]))
+        u[2] = item(1)
+        t11 := at(t, j1, j1)
+        reflect_full_left(d, u[0..<3], tau)
+        reflect_full_right(d, u[0..<3], tau)
+        if math.max(math.max(math.abs(at(d, 2, 0)), math.abs(at(d, 2, 1))),
+                    math.abs(at(d, 2, 2) - t11)) > threshold then
+            swapped = false
+            return
+        end if
+        reflect_full_left(block(t, j1, j1, 3, n - j1), u[0..<3], tau)
+        reflect_full_right(block(t, 0, j1, j2 + 1, 3), u[0..<3], tau)
+        put(t, j3, j1, zero)
+        put(t, j3, j2, zero)
+        put(t, j3, j3, t11)
+        reflect_full_right(block(q, 0, j1, q.rows, 3), u[0..<3], tau)
+    elsif n1 == 2 and n2 == 1 then
+        mut u: [3]item = [-sol.x[0], -sol.x[1], sol.scale]
+        mut head := u[0]
+        tau := make_reflector(head, vector_over(u[1..<3]))
+        u[0] = item(1)
+        t33 := at(t, j3, j3)
+        reflect_full_left(d, u[0..<3], tau)
+        reflect_full_right(d, u[0..<3], tau)
+        if math.max(math.max(math.abs(at(d, 1, 0)), math.abs(at(d, 2, 0))),
+                    math.abs(at(d, 0, 0) - t33)) > threshold then
+            swapped = false
+            return
+        end if
+        reflect_full_right(block(t, 0, j1, j3 + 1, 3), u[0..<3], tau)
+        reflect_full_left(block(t, j1, j2, 3, n - j2), u[0..<3], tau)
+        put(t, j1, j1, t33)
+        put(t, j2, j1, zero)
+        put(t, j3, j1, zero)
+        reflect_full_right(block(q, 0, j1, q.rows, 3), u[0..<3], tau)
+    else
+        mut u1: [3]item = [-sol.x[0], -sol.x[1], sol.scale]
+        mut head1 := u1[0]
+        tau1 := make_reflector(head1, vector_over(u1[1..<3]))
+        u1[0] = item(1)
+        temp := -tau1 * (sol.x[2] + u1[1] * sol.x[3])
+        mut u2: [3]item = [-temp * u1[1] - sol.x[3], -temp * u1[2], sol.scale]
+        mut head2 := u2[0]
+        tau2 := make_reflector(head2, vector_over(u2[1..<3]))
+        u2[0] = item(1)
+        reflect_full_left(block(d, 0, 0, 3, 4), u1[0..<3], tau1)
+        reflect_full_right(block(d, 0, 0, 4, 3), u1[0..<3], tau1)
+        reflect_full_left(block(d, 1, 0, 3, 4), u2[0..<3], tau2)
+        reflect_full_right(block(d, 0, 1, 4, 3), u2[0..<3], tau2)
+        if math.max(math.max(math.abs(at(d, 2, 0)), math.abs(at(d, 2, 1))),
+                    math.max(math.abs(at(d, 3, 0)), math.abs(at(d, 3, 1)))) > threshold then
+            swapped = false
+            return
+        end if
+        reflect_full_left(block(t, j1, j1, 3, n - j1), u1[0..<3], tau1)
+        reflect_full_right(block(t, 0, j1, j4 + 1, 3), u1[0..<3], tau1)
+        reflect_full_left(block(t, j2, j1, 3, n - j1), u2[0..<3], tau2)
+        reflect_full_right(block(t, 0, j2, j4 + 1, 3), u2[0..<3], tau2)
+        put(t, j3, j1, zero)
+        put(t, j3, j2, zero)
+        put(t, j4, j1, zero)
+        put(t, j4, j2, zero)
+        reflect_full_right(block(q, 0, j1, q.rows, 3), u1[0..<3], tau1)
+        reflect_full_right(block(q, 0, j2, q.rows, 3), u2[0..<3], tau2)
+    end if
+    if n2 == 2 then
+        standardize_at(t, q, j1)
+    end if
+    if n1 == 2 then
+        standardize_at(t, q, j1 + n2)
+    end if
+end swap_blocks
+
+--  Where a block moved up ended, and whether it got there.
+moved: type = struct
+    at_row: usize
+    whole: bool
+end moved
+
+--  Move the diagonal block of `t` at row `start` up to row `to` by
+--  swapping it with each block above in turn, LAPACK's trexc moving a
+--  block up; a 2 by 2 block that splits on the way moves on as two.  A
+--  refused swap stops it where it is.
+move_up: (item: type is math.floating, t: matrix(item), q: matrix(item), start: usize,
+          to: usize) -> (m: moved) =
+    n := t.rows
+    zero: item = item(0)
+    mut first := start
+    if first > 0 and at(t, first, first - 1) <> zero then
+        dec first
+    end if
+    mut size: usize = 1
+    if first + 1 < n and at(t, first + 1, first) <> zero then
+        size = 2
+    end if
+    mut last := to
+    if last > 0 and at(t, last, last - 1) <> zero then
+        dec last
+    end if
+    m = (at_row: last, whole: true)
+    if first == last then
+        return
+    end if
+    mut here := first
+    while here > last do
+        mut next: usize = 1
+        if here >= 2 and at(t, here - 1, here - 2) <> zero then
+            next = 2
+        end if
+        if size == 1 or size == 2 then
+            if not swap_blocks(t, q, here - next, next, size) then
+                m = (at_row: here, whole: false)
+                return
+            end if
+            here -= next
+            if size == 2 and at(t, here + 1, here) == zero then
+                size = 3
+            end if
+        else
+            if not swap_blocks(t, q, here - next, next, 1) then
+                m = (at_row: here, whole: false)
+                return
+            end if
+            if next == 1 then
+                _ = swap_blocks(t, q, here, 1, 1)
+                dec here
+            else
+                if at(t, here, here - 1) == zero then
+                    next = 1
+                end if
+                if next == 2 then
+                    if not swap_blocks(t, q, here - 1, 2, 1) then
+                        m = (at_row: here, whole: false)
+                        return
+                    end if
+                    here -= 2
+                else
+                    _ = swap_blocks(t, q, here, 1, 1)
+                    _ = swap_blocks(t, q, here - 1, 1, 1)
+                    here -= 2
+                end if
+            end if
+        end if
+    end while
+    m = (at_row: here, whole: true)
+end move_up
+
+--  The eigenvalues of the 2 by 2 block `[a b; c d]`, through its
+--  standard form, into `re` and `im` at `k` and `k + 1`.
+pair_values: (item: type is math.floating, a: item, b: item, c: item, d: item,
+              re: []mut item, im: []mut item, k: usize) -> none =
+    r := standardize(a, b, c, d)
+    re[k] = r.a
+    re[k + 1] = r.d
+    if r.c == item(0) then
+        im[k] = item(0)
+        im[k + 1] = item(0)
+    else
+        w := math.sqrt(math.abs(r.b)) * math.sqrt(math.abs(r.c))
+        im[k] = w
+        im[k + 1] = -w
+    end if
+end pair_values
+
+--  The matrices and the work space one iteration shares between its
+--  deflation windows and its sweeps.
+multishift_room: type (item: type is math.floating) = struct
+    re: []mut item
+    im: []mut item
+    room: []mut item
+    work: []mut item
+end multishift_room
+
+--  `C ← C·U` for `C` the rows `first` up to `last` of `h`'s columns from
+--  `column` on, `U.rows` wide, a block of rows at a time through
+--  `temp`, which holds `U.rows` rows of them.
+multiply_rows_right: (item: type is math.floating, h: matrix(item), first: usize,
+                      last: usize, column_at: usize, u: matrix(item),
+                      temp: []mut item, work: []mut item) -> none =
+    width := u.rows
+    mut r := first
+    while r < last do
+        count := least_of(width, last - r)
+        c := block(h, r, column_at, count, width)
+        product := columns_over(temp[0..<count * width], count, width)
+        multiply(product, item(1), c, u, item(0), work)
+        copy_matrix(c, product)
+        r += count
+    end while
+end multiply_rows_right
+
+--  `C ← Uᵀ·C` for `C` the columns `first` up to `last` of `h`'s rows
+--  from `row_at` on, `U.rows` high, a block of columns at a time.
+multiply_columns_left: (item: type is math.floating, h: matrix(item), first: usize,
+                        last: usize, row_at: usize, u: matrix(item),
+                        temp: []mut item, work: []mut item) -> none =
+    multiply_rows_right(transposed(h), first, last, row_at, u, temp, work)
+end multiply_columns_left
+
+--  What a deflation window found: how many of its eigenvalues did not
+--  converge, the shifts it leaves in the shift lists, and how many did.
+deflation: type = struct
+    undeflated: usize
+    deflated: usize
+end deflation
+
+--  Aggressive early deflation, LAPACK's laqr3, over the last `size` rows
+--  of the active block `top` up to `end_at` of `h`: the window's Schur
+--  form and the spike decide which of its eigenvalues converged; those
+--  are deflated and the window is put back into Hessenberg form, the
+--  transformation applied to the rest of `h`, `whole` saying how much, and
+--  to `z` when `vectors`.  The window's eigenvalues that did not converge
+--  go into the shift lists at their rows.
+deflate_window: (item: type is math.floating, h: matrix(item), top: usize, end_at: usize,
+                 size: usize, whole: bool, z: matrix(item), vectors: bool,
+                 r: multishift_room(item), least: item, ulp: item) -> (d: deflation) =
+    n := h.rows
+    zero: item = item(0)
+    one: item = item(1)
+    jw := least_of(size, end_at - top)
+    kwtop := end_at - jw
+    s := if kwtop == top then zero else at(h, kwtop, kwtop - 1) end if
+    if jw == 1 then
+        r.re[kwtop] = at(h, kwtop, kwtop)
+        r.im[kwtop] = zero
+        d = (undeflated: 1, deflated: 0)
+        if math.abs(s) <= math.max(least, ulp * math.abs(at(h, kwtop, kwtop))) then
+            d = (undeflated: 0, deflated: 1)
+            if kwtop > top then
+                put(h, kwtop, kwtop - 1, zero)
+            end if
+        end if
+        return
+    end if
+    square := jw * jw
+    t := columns_over(r.room[0..<square], jw, jw)
+    v := columns_over(r.room[square..<2 * square], jw, jw)
+    temp := r.room[2 * square..<3 * square]
+    spike := vector_over(r.room[3 * square..<3 * square + jw])
+    taus := vector_over(r.room[3 * square + jw..<3 * square + 2 * jw - 1])
+    window := block(h, kwtop, kwtop, jw, jw)
+    copy_matrix(t, window)
+    clear_below(t)
+    set_identity(v)
+    infqr := iterate(t, 0, jw, true, v, true)
+    --  Test the window's eigenvalues from the bottom: a converged one is
+    --  deflated, any other moved up out of the way.
+    mut ns := jw
+    mut ilst := infqr
+    while ilst < ns do
+        pair := ns >= 2 and at(t, ns - 1, ns - 2) <> zero
+        if not pair then
+            mut size_of_value := math.abs(at(t, ns - 1, ns - 1))
+            if size_of_value == zero then
+                size_of_value = math.abs(s)
+            end if
+            if math.abs(s * at(v, 0, ns - 1)) <= math.max(least, ulp * size_of_value) then
+                dec ns
+            else
+                m := move_up(t, v, ns - 1, ilst)
+                ilst = m.at_row + 1
+            end if
+        else
+            mut size_of_value := math.abs(at(t, ns - 1, ns - 1))
+                                 + math.sqrt(math.abs(at(t, ns - 1, ns - 2)))
+                                   * math.sqrt(math.abs(at(t, ns - 2, ns - 1)))
+            if size_of_value == zero then
+                size_of_value = math.abs(s)
+            end if
+            spiked := math.max(math.abs(s * at(v, 0, ns - 1)), math.abs(s * at(v, 0, ns - 2)))
+            if spiked <= math.max(least, ulp * size_of_value) then
+                ns -= 2
+            else
+                m := move_up(t, v, ns - 1, ilst)
+                ilst = m.at_row + 2
+            end if
+        end if
+    end while
+    mut spike_value := s
+    if ns == 0 then
+        spike_value = zero
+    end if
+    --  The window's eigenvalues as shifts, from its Schur form.
+    mut i := jw
+    while i > infqr do
+        k := i - 1
+        if k == infqr or at(t, k, k - 1) == zero then
+            r.re[kwtop + k] = at(t, k, k)
+            r.im[kwtop + k] = zero
+            dec i
+        else
+            pair_values(at(t, k - 1, k - 1), at(t, k - 1, k), at(t, k, k - 1), at(t, k, k),
+                        r.re, r.im, kwtop + k - 1)
+            i -= 2
+        end if
+    end while
+    if ns < jw or spike_value == zero then
+        if ns > 1 and spike_value <> zero then
+            --  Reflect the spike back into the first column, and the
+            --  undeflated block back to Hessenberg form.
+            copy(spike, row(v, 0))
+            scale(segment(spike, 0, ns), spike_value)
+            mut head := get(spike, 0)
+            tau := make_reflector(head, segment(spike, 1, ns - 1))
+            clear_below(t)
+            tail := segment(spike, 1, ns - 1)
+            reflect_left(block(t, 0, 0, ns, jw), tail, tau)
+            reflect_left(transposed(block(t, 0, 0, ns, ns)), tail, tau)
+            reflect_left(transposed(block(v, 0, 0, jw, ns)), tail, tau)
+            reduce_hessenberg(t, 0, ns, taus, r.work)
+        end if
+        if kwtop > 0 then
+            put(h, kwtop, kwtop - 1, spike_value * at(v, 0, 0))
+        end if
+        for j in 0..<jw do
+            for row_at in 0..<least_of(j + 2, jw) do
+                put(window, row_at, j, at(t, row_at, j))
+            end for
+        end for
+        if ns > 1 and spike_value <> zero then
+            multiply_hessenberg_q(block(v, 0, 0, jw, ns), right, block(t, 0, 0, ns, ns), 0, ns,
+                                  segment(taus, 0, ns - 1), r.work)
+        end if
+        top_row: usize = if whole then 0 else top end if
+        multiply_rows_right(h, top_row, kwtop, kwtop, v, temp, r.work)
+        if whole then
+            multiply_columns_left(h, end_at, n, kwtop, v, temp, r.work)
+        end if
+        if vectors then
+            multiply_rows_right(z, 0, z.rows, kwtop, v, temp, r.work)
+        end if
+    end if
+    d = (undeflated: ns - infqr, deflated: jw - ns)
+end deflate_window
+
+--  The first column of `(H - σ₁)·(H - σ₂)` at row `k` of `h`, scaled, for
+--  the shifts `σ₁ = r1 + i·i1` and `σ₂ = r2 + i·i2`, over three rows, or
+--  two when `three` is false, LAPACK's laqr1.
+start_vector: (item: type is math.floating, h: matrix(item), k: usize, three: bool,
+               r1: item, i1: item, r2: item, i2: item, v: []mut item) -> none =
+    zero: item = item(0)
+    h11 := at(h, k, k)
+    h21 := at(h, k + 1, k)
+    if not three then
+        s := math.abs(h11 - r2) + math.abs(i2) + math.abs(h21)
+        if s == zero then
+            v[0] = zero
+            v[1] = zero
+            v[2] = zero
+            return
+        end if
+        h21s := h21 / s
+        v[0] = h21s * at(h, k, k + 1) + (h11 - r1) * ((h11 - r2) / s) - i1 * (i2 / s)
+        v[1] = h21s * (h11 + at(h, k + 1, k + 1) - r1 - r2)
+        v[2] = zero
+        return
+    end if
+    h31 := at(h, k + 2, k)
+    s := math.abs(h11 - r2) + math.abs(i2) + math.abs(h21) + math.abs(h31)
+    if s == zero then
+        v[0] = zero
+        v[1] = zero
+        v[2] = zero
+        return
+    end if
+    h21s := h21 / s
+    h31s := h31 / s
+    v[0] = (h11 - r1) * ((h11 - r2) / s) - i1 * (i2 / s) + at(h, k, k + 1) * h21s
+           + at(h, k, k + 2) * h31s
+    v[1] = h21s * (h11 + at(h, k + 1, k + 1) - r1 - r2) + at(h, k + 1, k + 2) * h31s
+    v[2] = h31s * (h11 + at(h, k + 2, k + 2) - r1 - r2) + h21s * at(h, k + 2, k + 1)
+end start_vector
+
+--  One multishift sweep over the active block `top` up to `end_at` of
+--  `h` with the shifts at rows `first_shift` up to `end_at` of the shift
+--  lists, in pairs, each pair's bulge three rows behind the one before,
+--  LAPACK's laqr5: the chain is chased through windows of the diagonal,
+--  each window's reflections gathered into `U` and applied to the rows
+--  above it, the columns after it and `z`'s columns by `dense.multiply`.
+sweep: (item: type is math.floating, h: matrix(item), top: usize, end_at: usize,
+        first_shift: usize, whole: bool, z: matrix(item), vectors: bool,
+        r: multishift_room(item), side: usize) -> none =
+    n := h.rows
+    zero: item = item(0)
+    bulges := (end_at - first_shift) / 2
+    if bulges == 0 or end_at - top < 3 then
+        return
+    end if
+    bottom := end_at - 1
+    first_row: usize = if whole then 0 else top end if
+    last_column: usize = if whole then n else end_at end if
+    --  Bulge `j` reflects rows `top + t - 3·j` at step `t`, from `top` to
+    --  `bottom - 1`.
+    steps := (bottom - top) + 3 * (bulges - 1)
+    chunk := greatest_of(1, side - 3 * bulges - 3)
+    u_values := r.room[0..<side * side]
+    temp := r.room[side * side..<2 * side * side]
+    mut t0: usize = 0
+    while t0 < steps do
+        t1 := least_of(steps, t0 + chunk)
+        --  The window: from the column the deepest bulge's last step reads
+        --  to the last row its first step reaches.
+        low_row := if t0 >= 3 * (bulges - 1) then top + t0 - 3 * (bulges - 1) else top end if
+        w0 := if low_row > top then low_row - 1 else top end if
+        highest := least_of(top + t1 - 1, bottom - 1)
+        w1 := least_of(highest + 3, bottom) + 1
+        width := w1 - w0
+        u := columns_over(u_values[0..<width * width], width, width)
+        set_identity(u)
+        for t in t0..<t1 do
+            for j in 0..<bulges do
+                if t < 3 * j then
+                    continue
+                end if
+                k := top + t - 3 * j
+                if k > bottom - 1 then
+                    continue
+                end if
+                three := k + 2 <= bottom
+                mut v: [3]item = zeroed
+                if k == top then
+                    at_shift := first_shift + 2 * j
+                    start_vector(h, k, three, r.re[at_shift], r.im[at_shift],
+                                 r.re[at_shift + 1], r.im[at_shift + 1], v[0..<3])
+                else
+                    v[0] = at(h, k, k - 1)
+                    v[1] = at(h, k + 1, k - 1)
+                    v[2] = if three then at(h, k + 2, k - 1) else zero end if
+                end if
+                count: usize = if three then 2 else 1 end if
+                mut head := v[0]
+                tau := make_reflector(head, vector_over(v[1..<1 + count]))
+                if k > top then
+                    put(h, k, k - 1, head)
+                    put(h, k + 1, k - 1, zero)
+                    if three then
+                        put(h, k + 2, k - 1, zero)
+                    end if
+                end if
+                w1v := v[1]
+                w2v := if three then v[2] else zero end if
+                reflect_rows(h, k, k, w1, three, tau, w1v, w2v)
+                reflect_rows(transposed(h), k, w0, least_of(k + 3, bottom) + 1, three, tau, w1v,
+                             w2v)
+                reflect_rows(transposed(u), k - w0, 0, width, three, tau, w1v, w2v)
+            end for
+        end for
+        if w0 > first_row then
+            multiply_rows_right(h, first_row, w0, w0, u, temp, r.work)
+        end if
+        if w1 < last_column then
+            multiply_columns_left(h, w1, last_column, w0, u, temp, r.work)
+        end if
+        if vectors then
+            multiply_rows_right(z, 0, z.rows, w0, u, temp, r.work)
+        end if
+        t0 = t1
+    end while
+end sweep
+
+--  The shifted QR iteration of `iterate` by many shifts at once with
+--  aggressive early deflation, LAPACK's laqr0, for blocks of at least
+--  `multishift_least` rows and scratch that holds its room; others go
+--  to `iterate`.  The result is as `iterate`'s.
+iterate_many: (item: type is math.floating, h: matrix(item), low: usize, high: usize,
+               whole: bool, z: matrix(item), vectors: bool, scratch: []mut item)
+              -> (unfound: usize) =
+    n := h.rows
+    order := high - low
+    unfound = 0
+    if order < multishift_least then
+        unfound = iterate(h, low, high, whole, z, vectors)
+        return
+    end if
+    p := plan_for(order, n)
+    room := plan_room(p)
+    if lenof scratch < 2 * n + room + plan_work(p, n) then
+        unfound = iterate(h, low, high, whole, z, vectors)
+        return
+    end if
+    r: multishift_room(item) = (re: scratch[0..<n], im: scratch[n..<2 * n],
+                                room: scratch[2 * n..<2 * n + room],
+                                work: scratch[2 * n + room..<lenof scratch])
+    zero: item = item(0)
+    ulp := item(2) * roundoff_of(item: item)
+    least := least_normal_of(item: item) * (item(n) / ulp)
+    limit := sweeps_per_order * greatest_of(10, order)
+    mut end_at := high
+    mut since_deflation: usize = 1
+    mut nw := p.window
+    mut shrink: i64 = -1
+    mut steps: usize = 0
+    while end_at > low do
+        if steps > limit then
+            unfound = end_at - low
+            return
+        end if
+        inc steps
+        --  The active block: up from the bottom to a negligible
+        --  subdiagonal element.
+        mut k := end_at - 1
+        while k > low do
+            if negligible(h, k, low, high, least, ulp) then
+                put(h, k, k - 1, zero)
+                break
+            end if
+            dec k
+        end while
+        top := k
+        nh := end_at - top
+        bound := least_of(nh, p.widest)
+        if since_deflation < window_growth_after then
+            nw = least_of(bound, p.window)
+        else
+            nw = least_of(bound, 2 * nw)
+        end if
+        if nw < p.widest then
+            if nw + 1 >= nh then
+                nw = nh
+            else
+                kwtop := end_at - nw
+                if kwtop >= 2 and kwtop - 2 >= top
+                  and math.abs(at(h, kwtop, kwtop - 1)) > math.abs(at(h, kwtop - 1, kwtop - 2)) then
+                    inc nw
+                end if
+            end if
+        end if
+        if since_deflation < window_growth_after then
+            shrink = -1
+        elsif shrink >= 0 or nw >= bound then
+            inc shrink
+            if i64(nw) - shrink < 2 then
+                shrink = 0
+            end if
+            nw = usize(i64(nw) - shrink)
+        end if
+        d := deflate_window(h, top, end_at, nw, whole, z, vectors, r, least, ulp)
+        end_at -= d.deflated
+        mut ks := end_at - d.undeflated
+        if end_at > top and (d.deflated == 0
+                             or (100 * d.deflated <= nw * nibble_percent
+                                 and end_at - top > least_of(multishift_least, p.widest))) then
+            mut ns := least_of(p.shifts, greatest_of(2, end_at - 1 - top))
+            ns -= ns % 2
+            if since_deflation % multishift_exceptional == 0 then
+                ks = end_at - ns
+                mut i := end_at - 1
+                while i >= ks + 1 and i >= top + 2 do
+                    ss := math.abs(at(h, i, i - 1)) + math.abs(at(h, i - 1, i - 2))
+                    aa := item(0.75) * ss + at(h, i, i)
+                    pair_values(aa, ss, item(-0.4375) * ss, aa, r.re, r.im, i - 1)
+                    if i < 2 then
+                        break
+                    end if
+                    i -= 2
+                end while
+                if ks == top then
+                    r.re[ks + 1] = at(h, ks + 1, ks + 1)
+                    r.im[ks + 1] = zero
+                    r.re[ks] = r.re[ks + 1]
+                    r.im[ks] = r.im[ks + 1]
+                end if
+            else
+                if end_at - ks <= ns / 2 then
+                    --  Too few shifts from the window: the eigenvalues of
+                    --  the trailing block of `ns` rows.
+                    ks = end_at - ns
+                    trailing := columns_over(r.room[0..<ns * ns], ns, ns)
+                    copy_matrix(trailing, block(h, ks, ks, ns, ns))
+                    clear_below(trailing)
+                    missing := iterate(trailing, 0, ns, false, trailing, false)
+                    read_shifts(trailing, missing, r.re, r.im, ks)
+                    ks += missing
+                    if ks + 1 >= end_at then
+                        pair_values(at(h, end_at - 2, end_at - 2), at(h, end_at - 2, end_at - 1),
+                                    at(h, end_at - 1, end_at - 2), at(h, end_at - 1, end_at - 1),
+                                    r.re, r.im, end_at - 2)
+                        ks = end_at - 2
+                    end if
+                end if
+                if end_at - ks > ns then
+                    sort_shifts(r.re, r.im, ks, end_at)
+                end if
+                --  Pair real shifts and keep complex pairs together.
+                mut i := end_at - 1
+                while i >= ks + 2 do
+                    if r.im[i] <> -r.im[i - 1] then
+                        sr := r.re[i]
+                        r.re[i] = r.re[i - 1]
+                        r.re[i - 1] = r.re[i - 2]
+                        r.re[i - 2] = sr
+                        si := r.im[i]
+                        r.im[i] = r.im[i - 1]
+                        r.im[i - 1] = r.im[i - 2]
+                        r.im[i - 2] = si
+                    end if
+                    i -= 2
+                end while
+            end if
+            if end_at - ks == 2 and r.im[end_at - 1] == zero then
+                hb := at(h, end_at - 1, end_at - 1)
+                if math.abs(r.re[end_at - 1] - hb) < math.abs(r.re[end_at - 2] - hb) then
+                    r.re[end_at - 2] = r.re[end_at - 1]
+                else
+                    r.re[end_at - 1] = r.re[end_at - 2]
+                end if
+            end if
+            ns = least_of(ns, end_at - ks)
+            ns -= ns % 2
+            ks = end_at - ns
+            sweep(h, top, end_at, ks, whole, z, vectors, r, p.sweep_side)
+        end if
+        if d.deflated > 0 then
+            since_deflation = 1
+        else
+            inc since_deflation
+        end if
+    end while
+end iterate_many
+
+--  The eigenvalues of rows `first` on of the quasi-triangular `t` into
+--  the shift lists from row `at_row + first`.
+read_shifts: (item: type is math.floating, t: matrix(item), first: usize, re: []mut item,
+              im: []mut item, at_row: usize) -> none =
+    n := t.rows
+    mut k := first
+    while k < n do
+        if k + 1 < n and at(t, k + 1, k) <> item(0) then
+            pair_values(at(t, k, k), at(t, k, k + 1), at(t, k + 1, k), at(t, k + 1, k + 1), re, im,
+                        at_row + k)
+            k += 2
+        else
+            re[at_row + k] = at(t, k, k)
+            im[at_row + k] = item(0)
+            inc k
+        end if
+    end while
+end read_shifts
+
+--  Sort the shifts at rows `first` up to `last` by decreasing `|re| +
+--  |im|`, a bubble sort, which keeps a conjugate pair together.
+sort_shifts: (item: type is math.floating, re: []mut item, im: []mut item, first: usize,
+              last: usize) -> none =
+    mut k := last - 1
+    while k > first do
+        mut sorted := true
+        for i in first..<k do
+            if math.abs(re[i]) + math.abs(im[i]) < math.abs(re[i + 1]) + math.abs(im[i + 1]) then
+                sorted = false
+                sr := re[i]
+                re[i] = re[i + 1]
+                re[i + 1] = sr
+                si := im[i]
+                im[i] = im[i + 1]
+                im[i + 1] = si
+            end if
+        end for
+        if sorted then
+            return
+        end if
+        dec k
+    end while
+end sort_shifts

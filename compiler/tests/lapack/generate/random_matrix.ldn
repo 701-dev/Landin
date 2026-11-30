@@ -1,0 +1,146 @@
+--  dlatmr, the test matrix of random elements the eigenvalue and
+--  singular value test programs draw beside dlatms's, with dlatm2,
+--  which draws one element of it.  Only the forms those programs pass
+--  are translated: no grading (GRADE 'N', so no DL, DR, MODEL, CONDL,
+--  MODER or CONDR), no pivoting (PIVTNG 'N', so dlatm3 draws what
+--  dlatm2 draws and is not needed), and the packings 'N', 'U' and 'L'.
+--  The sparsity is translated, though they pass 0.
+import core/math
+
+--  dlatmr's and dlatme's ISEED: each word modulo 4096, the last odd.
+seed_in_range: (inout s: seed) -> none =
+    s.first = (if s.first < 0 then -s.first else s.first end if) % 4096
+    s.second = (if s.second < 0 then -s.second else s.second end if) % 4096
+    s.third = (if s.third < 0 then -s.third else s.third end if) % 4096
+    s.fourth = (if s.fourth < 0 then -s.fourth else s.fourth end if) % 4096
+    if s.fourth % 2 <> 1 then
+        s.fourth += 1
+    end if
+end seed_in_range
+
+--  dlatm2 without grading or pivoting: element (i, j), from 0, of
+--  dlatmr's matrix: 0 outside the band of `kl` and `ku`, 0 when the
+--  sparsity's draw falls below `sparse`, `d[i]` on the diagonal and a
+--  random number of `which` distribution off it.
+random_element: (item: type is math.floating, i: usize, j: usize, kl: usize,
+                 ku: usize, which: distribution, inout s: seed, d: []mut item,
+                 sparse: item) -> (value: item) =
+    value = item(0)
+    if j > i + ku or i > j + kl then
+        return
+    end if
+    if sparse > item(0) then
+        if random_uniform(s, item: item) < sparse then
+            return
+        end if
+    end if
+    value = if i == j then d[i] else random_number(which, s, item: item) end if
+end random_element
+
+--- dlatmr: an `m` by `n` test matrix of random elements into `a`,
+--- leading dimension `lda`.  Its diagonal is the `min(m, n)` values `d`
+--- that dlatm1 makes by `mode` and `cond` from `s` with distribution
+--- `which` (with `signs`, RSIGN 'T', modes 1 to 5 give each a random
+--- sign), scaled so the largest magnitude is `largest` (DMAX) unless
+--- `mode` is 0 or ±6; every other element within `kl` subdiagonals and
+--- `ku` superdiagonals is a random number of `which` distribution, or
+--- 0 with probability `sparse`, and the rest are 0.  A `symmetric`
+--- matrix (SYM 'S') is square, its band equal, its elements drawn
+--- down to the diagonal a column at a time and mirrored; a
+--- `nonsymmetric` one (SYM 'N') is drawn a column at a time.  Then the
+--- matrix is scaled so its largest magnitude is `magnitude` (ANORM),
+--- unless `magnitude` is negative.  `pack` is `full` ('N'), or for a
+--- symmetric matrix `upper_triangle` ('U') or `lower_triangle` ('L'),
+--- the other triangle zero.  Rows m and on of `a` are not touched.
+--- `d` holds min(m, n).  `s` is first brought into dlatmr's range, each
+--- word modulo 4096 and the last odd.  An argument dlatmr refuses, or
+--- one of the forms left out, stops the program, as does a matrix of
+--- zeros asked to have a magnitude above 0 (dlatmr's INFO 2 and 5).
+public random_matrix: (item: type is math.floating, m: usize, n: usize,
+                       which: distribution, inout s: seed, sym: symmetry,
+                       d: []mut item, mode: i32, cond: item, largest: item,
+                       signs: bool, kl: usize, ku: usize, sparse: item,
+                       magnitude: item, pack: packing, a: []mut item,
+                       lda: usize, caller where: site) -> none =
+    if m == 0 or n == 0 then
+        return
+    end if
+    mirrored := sym == symmetric
+    nonrandom := mode <> 0 and mode <> 6 and mode <> -6
+    require(sym <> positive and (not mirrored or (m == n and kl == ku)), where: where)
+    require(mode >= -6 and mode <= 6 and (not nonrandom or cond >= item(1)), where: where)
+    require(sparse >= item(0) and sparse <= item(1), where: where)
+    require(pack == full or (mirrored and (pack == upper_triangle or pack == lower_triangle)),
+            where: where)
+    count := if m < n then m else n end if
+    require(lda >= m and lenof a >= lda * (n - 1) + m and lenof d >= count, where: where)
+    seed_in_range(s)
+    diagonal_values(mode, cond, signs, which, s, d, count)
+    if nonrandom then
+        mut temp := math.abs(d[0])
+        for i in 1..<count do
+            temp = math.max(temp, math.abs(d[i]))
+        end for
+        require(temp <> item(0) or largest == item(0), where: where)
+        alpha := if temp <> item(0) then largest / temp else item(1) end if
+        for i in 0..<count do
+            d[i] = alpha * d[i]
+        end for
+    end if
+    if mirrored then
+        for j in 0..<n do
+            for i in 0..<j + 1 do
+                value := random_element(i, j, kl, ku, which, s, d, sparse)
+                if pack == lower_triangle then
+                    a[j + i * lda] = value
+                    if i <> j then
+                        a[i + j * lda] = item(0)
+                    end if
+                else
+                    a[i + j * lda] = value
+                    if i <> j then
+                        a[j + i * lda] = if pack == full then value else item(0) end if
+                    end if
+                end if
+            end for
+        end for
+    else
+        for j in 0..<n do
+            for i in 0..<m do
+                a[i + j * lda] = random_element(i, j, kl, ku, which, s, d, sparse)
+            end for
+        end for
+    end if
+    if magnitude < item(0) then
+        return
+    end if
+    --  dlange's or dlansy's 'M': the other triangle of a packed one is 0.
+    mut largest_now := item(0)
+    for j in 0..<n do
+        for i in 0..<m do
+            largest_now = math.max(largest_now, math.abs(a[i + j * lda]))
+        end for
+    end for
+    require(not (magnitude > item(0) and largest_now == item(0)), where: where)
+    one := item(1)
+    if (magnitude > one and largest_now < one) or (magnitude < one and largest_now > one) then
+        --  Two scalings, so the scale factor neither overflows nor
+        --  underflows.
+        inverse := one / largest_now
+        for j in 0..<n do
+            for i in 0..<m do
+                a[i + j * lda] = inverse * a[i + j * lda]
+            end for
+            for i in 0..<m do
+                a[i + j * lda] = magnitude * a[i + j * lda]
+            end for
+        end for
+    else
+        factor := magnitude / largest_now
+        for j in 0..<n do
+            for i in 0..<m do
+                a[i + j * lda] = factor * a[i + j * lda]
+            end for
+        end for
+    end if
+end random_matrix

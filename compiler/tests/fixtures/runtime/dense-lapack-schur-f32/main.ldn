@@ -1,0 +1,455 @@
+--  LAPACK's test of the nonsymmetric eigenvalue routines,
+--  TESTING/EIG/dchkhs.f of Reference-LAPACK v3.12.1, translated for
+--  core/dense, with the parameters of its nep.in: N in 0 1 2 3 5 10 16,
+--  its 21 matrix kinds, the five parameter sets NB 1 3 3 3 20 each run
+--  in turn with the seed going on from the last (nep.in's seed code 1,
+--  from dchkee's 0 0 0 1), and the threshold 20.  The NOTICE beside
+--  this file carries LAPACK's licence.
+--
+--  This program runs every case at f32 with slamch('Precision'), 2^-23;
+--  runtime/dense-lapack-schur-f64 is the same text run at f64 with
+--  dlamch's, 2^-52.
+--
+--  For each matrix A, dense.reduce_hessenberg reduces it to H and
+--  dense.form_hessenberg_q forms U, checked by dhst01 (results 1 and
+--  2); dense.hessenberg_eigenvalues finds the eigenvalues W3 of H alone
+--  and dense.schur the Schur form T of H with the Schur vectors UZ = U·Z,
+--  checked by dhst01 for H = Z·T·Zᵀ (3 and 4) and A = UZ·T·UZᵀ (5 and 6);
+--  the eigenvalues dense.schur_eigenvalues reads from T are compared with
+--  W3 (8); dense.schur_eigenvectors finds T's right and left
+--  eigenvectors, checked by dget22 (9 and 10); and
+--  dense.eigenvectors_from_schur finds A's from UZ, checked by dget22
+--  (15 and 16).  The matrices are compiler/tests/lapack/generate's, the
+--  ratios compiler/tests/lapack/nonsymmetric's.  Each case runs twice,
+--  on the routines' matrices laid out by columns with LAPACK's leading
+--  dimension, NMAX, and laid out by rows with NMAX + 1, from the same A.
+--
+--  Where this departs from dchkhs:
+--  1. NB, NBMIN, NX, INMIN, INWIN, INIBL, ISHFTS and IACC22 are
+--     LAPACK's tuning through XLAENV; core/dense's panel width is its
+--     scratch's and its QR iteration has no parameters.  NB 1 runs with
+--     the least scratch each routine takes, a reflector at a time; NB 3
+--     with 3·(4 + NMAX) more, which cuts Hessenberg panels of 3 and
+--     leaves dense.multiply none; NB 20 with the scratch core/dense is
+--     fastest with.  The second and third NB 3 runs are run, on the
+--     matrices the seed draws for them.
+--  2. Results 11 to 14 check, in dchkhs, the eigenvectors of H dhsein
+--     finds by inverse iteration, and those of A dormhr makes of them.
+--     core/dense has no inverse iteration (selecting eigenvalues is left
+--     out of it), so 11 and 12 check by dget22 the eigenvectors of H
+--     made from T's, Z·R and Z·L, and 13 and 14 those of A that
+--     dense.multiply_hessenberg_q makes of them; they are not divided by
+--     N, as dhsein's are.
+--  3. Result 7, dget10's comparison of the Schur form computed with and
+--     without the Schur vectors, is left out: dense.schur always forms
+--     them.  Result 8 compares dense.schur's eigenvalues with
+--     dense.hessenberg_eigenvalues', dhseqr's JOB 'E', not 'S'.
+--  4. dtrevc's 'Some' runs and the comparison of the selected vectors
+--     with all of them are left out: core/dense selects no eigenvalues.
+--     dtrevc 'All' (results 9 and 10) is dense.schur_eigenvectors.
+--  5. Beside dchkhs's results: dget22's normalization error of 9, 10, 15
+--     and 16, which dchkhs only prints, is held under 20 too (17 to
+--     20); and T's form is checked (21): nothing below its first
+--     subdiagonal, no two adjacent subdiagonal elements nonzero, and each
+--     2 by 2 block standard, equal diagonal elements and off-diagonal
+--     elements of opposite signs.  And dense.multiply_hessenberg_q_transposed
+--     is checked to undo dense.multiply_hessenberg_q, from the left on
+--     X (22) and from the right on Y's transpose (23), by dget10.
+--  6. After the five parameter sets, two more at NB 20, the seed going
+--     on: N = 37, past one of the Hessenberg reduction's panels of 32,
+--     every matrix kind; and N = 80, past two, and past the order from
+--     which dense.schur takes many shifts at once with aggressive early
+--     deflation, every seventh kind, the others drawn and not run, to
+--     keep the run within the emulated lanes' time limit.  NB 3's panels
+--     of 3 are crossed at N = 5 and on.
+--  7. No error exits (DERRHS): a misused core/dense routine stops the
+--     program.  A routine that fails with dense.not_converged fails
+--     result 3.
+--  8. Firmware runs N up to 10, every third matrix of the five
+--     parameter sets, with every matrix drawn as on a hosted target, and
+--     not the sixth set: the firmware corpora give a run 20 seconds of
+--     an emulator.
+--
+--  The exit code is 42 when every ratio is under 20, and 9 when the
+--  scratch core/dense is fastest with passes the arrays.  Otherwise it is
+--  10 + r at f64, or 60 + r at f32, for result r (1 to 23) laid out by
+--  columns, and 23 more laid out by rows.
+import compiler/tests/lapack/generate
+import compiler/tests/lapack/nonsymmetric
+import core/complex
+import core/dense
+import core/math
+
+fixed if compiler.os == freestanding then
+    nmax: usize = 10
+    stride: usize = 3
+    extra: usize = 0
+    room: usize = 1000
+else
+    nmax: usize = 80
+    stride: usize = 1
+    extra: usize = 2
+    room: usize = 60000
+end if
+
+threshold: f64 = 20.0
+dimensions: [7]usize = [0, 1, 2, 3, 5, 10, 16]
+blocks: [5]usize = [1, 3, 3, 3, 20]
+past_sizes: [2]usize = [37, 80]
+past_strides: [2]usize = [1, 7]
+kinds: usize = 21
+
+--  dchkhs's KTYPE, KMAGN, KMODE and KCONDS for each matrix kind.
+ktype: [21]i32 = [1, 2, 3, 4, 4, 4, 4, 4, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 9, 9, 9]
+kmagn: [21]i32 = [1, 1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 1, 2, 3]
+kmode: [21]i32 = [0, 0, 0, 4, 3, 1, 4, 4, 4, 3, 1, 5, 4, 3, 1, 5, 5, 5, 4, 3, 1]
+kconds: [21]i32 = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 0, 0, 0]
+
+size: usize = nmax * (nmax + 1)
+
+--  The storage of one width: A as the generator makes it, by columns
+--  with leading dimension NMAX; the routines' matrices in either layout,
+--  H, U, H with its reflectors (UU), T, the Schur vectors, Z = Uᵀ·UZ, the
+--  eigenvectors and the two eigenvalue lists; the checks' two matrices,
+--  the routines' scratch and dense.multiply's; the generator's.
+work: type (item: type is math.floating) = struct
+    a: []mut item
+    h: []mut item
+    u: []mut item
+    uu: []mut item
+    t1: []mut item
+    t2: []mut item
+    uz: []mut item
+    z: []mut item
+    right: []mut item
+    left: []mut item
+    tau: []mut item
+    w1: []mut complex.number(item)
+    w3: []mut complex.number(item)
+    check: []mut item
+    scratch: []mut item
+    products: []mut item
+    gen: []mut item
+end work
+
+greater: (x: usize, y: usize) -> (result: usize) =
+    result = if x > y then x else y end if
+end greater
+
+--  The scratch every routine here is fastest with at NMAX.
+fastest: () -> (length: usize) =
+    length = dense.hessenberg_scratch(nmax)
+    length = greater(length, dense.form_q_scratch(nmax, nmax))
+    length = greater(length, dense.multiply_q_scratch(nmax, nmax))
+    length = greater(length, dense.schur_scratch(nmax))
+    length = greater(length, dense.schur_eigenvectors_scratch(nmax))
+    length = greater(length, dense.product_scratch(nmax, nmax, nmax))
+end fastest
+
+--  The scratch length for NB, as departure 1 says: the least the
+--  eigenvector routines take beside it.
+scratch_for: (nb: usize) -> (length: usize) =
+    least := dense.schur_eigenvectors_scratch(nmax)
+    if nb == 1 then
+        length = least
+    elsif nb < 20 then
+        length = greater(least, nb * (nb + 1 + nmax))
+    else
+        length = fastest()
+    end if
+end scratch_for
+
+--  The layout of the routines' matrices, by columns or by rows.
+view: (item: type is math.floating, storage: []mut item, by_rows: bool, n: usize)
+      -> (m: dense.matrix(item) from storage) =
+    if by_rows then
+        m = dense.matrix_over(storage, n, n, nmax + 1, 1)
+    else
+        m = dense.matrix_over(storage, n, n, 1, nmax)
+    end if
+end view
+
+--  The outcome so far: the first failure's code, 0 while none.
+outcome: type = struct
+    failure: i32
+    count: usize
+end outcome
+
+--  Record result `r` of layout `by_rows`: a ratio not under the
+--  threshold, or NaN, is the failure.
+judge: (item: type is math.floating, inout o: outcome, ratio: item, r: i32,
+        by_rows: bool) -> none =
+    if o.failure == 0 and (not (f64(ratio) < threshold)) then
+        o.failure = r + (if by_rows then 23 else 0 end if)
+    end if
+end judge
+
+--  Result 21: whether `t` is quasi-triangular with standard 2 by 2
+--  blocks, 0 when it is and 1/ulp otherwise.
+form_ratio: (item: type is math.floating, t: dense.matrix(item)) -> (ratio: item) =
+    n := t.rows
+    zero: item = item(0)
+    ratio = item(1) / generate.precision(item: item)
+    for j in 0..<n do
+        for i in j + 2..<n do
+            if dense.element(t, i, j) <> zero then
+                return
+            end if
+        end for
+    end for
+    for k in 0..<n do
+        if k + 1 < n and dense.element(t, k + 1, k) <> zero then
+            if k + 2 < n and dense.element(t, k + 2, k + 1) <> zero then
+                return
+            end if
+            if dense.element(t, k, k) <> dense.element(t, k + 1, k + 1) then
+                return
+            end if
+            if not (dense.element(t, k, k + 1) * dense.element(t, k + 1, k) < zero) then
+                return
+            end if
+        end if
+    end for
+    ratio = zero
+end form_ratio
+
+--  dchkhs's matrix of kind `jtype` (from 1) and order `n` into `w.a`.
+make_matrix: (item: type is math.floating, w: work(item), n: usize, jtype: usize,
+              inout s: generate.seed) -> none =
+    one: item = item(1)
+    zero: item = item(0)
+    ulp := generate.precision(item: item)
+    ulpinv := one / ulp
+    unfl := generate.safe_minimum(item: item)
+    ovfl := math.largest(item: item)
+    rtulpi := one / math.sqrt(ulp)
+    k := jtype - 1
+    itype := ktype[k]
+    imode := kmode[k]
+    mut anorm := one
+    if kmagn[k] == 2 then
+        anorm = (math.sqrt(ovfl) * ulp) * (one / item(n))
+    elsif kmagn[k] == 3 then
+        anorm = math.sqrt(unfl) * item(n) * ulpinv
+    end if
+    a := dense.matrix_over(w.a[0..<size], n, n, 1, nmax)
+    dense.fill_matrix(a, zero)
+    cond := ulpinv
+    d := w.gen[0..<nmax]
+    if itype == 2 then
+        dense.fill(dense.diagonal(a), anorm)
+    elsif itype == 3 then
+        for j in 0..<n do
+            dense.set_element(a, j, j, anorm)
+            if j > 0 then
+                dense.set_element(a, j, j - 1, one)
+            end if
+        end for
+    elsif itype == 4 then
+        generate.test_matrix(n, n, generate.symmetric_uniform, s, generate.symmetric, d,
+                             imode, cond, anorm, 0, 0, generate.full, w.a, nmax,
+                             w.gen[nmax..<4 * nmax])
+    elsif itype == 6 then
+        conds := if kconds[k] == 1 then one elsif kconds[k] == 2 then rtulpi
+                 else zero end if
+        generate.eigenvalue_matrix(n, generate.symmetric_uniform, s, d, imode, cond, one,
+                                   true, true, true, w.gen[nmax..<2 * nmax], 4, conds,
+                                   n, n, anorm, w.a, nmax, w.gen[2 * nmax..<4 * nmax])
+    elsif itype == 9 then
+        generate.random_matrix(n, n, generate.symmetric_uniform, s, generate.nonsymmetric,
+                               d, 6, one, one, true, n, n, zero, anorm, generate.full,
+                               w.a, nmax)
+    end if
+end make_matrix
+
+--  Every result of one matrix in one layout.
+one_layout: (item: type is math.floating, w: work(item), inout o: outcome,
+             a: dense.matrix(item), nb: usize, by_rows: bool) -> none =
+    n := a.rows
+    one: item = item(1)
+    zero: item = item(0)
+    scratch := w.scratch[0..<scratch_for(nb)]
+    h := view(w.h, by_rows, n)
+    u := view(w.u, by_rows, n)
+    uu := view(w.uu, by_rows, n)
+    t1 := view(w.t1, by_rows, n)
+    t2 := view(w.t2, by_rows, n)
+    uz := view(w.uz, by_rows, n)
+    z := view(w.z, by_rows, n)
+    right := view(w.right, by_rows, n)
+    left := view(w.left, by_rows, n)
+    tau := dense.vector_over(w.tau[0..<n - 1])
+    w1 := w.w1[0..<n]
+    w3 := w.w3[0..<n]
+    dense.copy_matrix(h, a)
+    dense.reduce_hessenberg(h, 0, n, tau, scratch)
+    dense.copy_matrix(uu, h)
+    dense.copy_matrix(u, h)
+    dense.form_hessenberg_q(u, 0, n, tau, scratch)
+    for j in 0..<n do
+        for i in j + 2..<n do
+            dense.set_element(h, i, j, zero)
+        end for
+    end for
+    p := nonsymmetric.hessenberg_ratios(a, h, u, w.check, w.products)
+    judge(o, p.first, 1, by_rows)
+    judge(o, p.second, 2, by_rows)
+    dense.copy_matrix(t2, h)
+    dense.hessenberg_eigenvalues(t2, 0, n, w3, scratch) else (problem)
+        _ = problem
+        judge(o, one / generate.precision(item: item), 3, by_rows)
+        return
+    end
+    dense.copy_matrix(t1, h)
+    dense.copy_matrix(uz, u)
+    dense.schur(t1, 0, n, uz, scratch) else (problem)
+        _ = problem
+        judge(o, one / generate.precision(item: item), 3, by_rows)
+        return
+    end
+    dense.schur_eigenvalues(w1, t1)
+    judge(o, form_ratio(t1), 21, by_rows)
+    dense.multiply(z, one, dense.transposed(u), uz, zero, w.products)
+    p3 := nonsymmetric.hessenberg_ratios(h, t1, z, w.check, w.products)
+    judge(o, p3.first, 3, by_rows)
+    judge(o, p3.second, 4, by_rows)
+    p5 := nonsymmetric.hessenberg_ratios(a, t1, uz, w.check, w.products)
+    judge(o, p5.first, 5, by_rows)
+    judge(o, p5.second, 6, by_rows)
+    mut largest := zero
+    mut difference := zero
+    for j in 0..<n do
+        largest = math.max(largest, math.max(math.abs(w1[j].real) + math.abs(w1[j].imaginary),
+                                             math.abs(w3[j].real) + math.abs(w3[j].imaginary)))
+        difference = math.max(difference, math.abs(w1[j].real - w3[j].real)
+                                          + math.abs(w1[j].imaginary - w3[j].imaginary))
+    end for
+    ulp := generate.precision(item: item)
+    judge(o, difference / math.max(generate.safe_minimum(item: item),
+                                   ulp * math.max(largest, difference)), 8, by_rows)
+    dense.schur_eigenvectors(right, dense.right, t1, scratch)
+    p9 := nonsymmetric.eigenvector_ratios(t1, false, right, w1, w.check, w.products)
+    judge(o, p9.first, 9, by_rows)
+    judge(o, p9.second, 17, by_rows)
+    dense.schur_eigenvectors(left, dense.left, t1, scratch)
+    p10 := nonsymmetric.eigenvector_ratios(t1, true, left, w1, w.check, w.products)
+    judge(o, p10.first, 10, by_rows)
+    judge(o, p10.second, 18, by_rows)
+    --  Departure 2: H's eigenvectors from T's, then A's through U.
+    dense.multiply(t2, one, z, right, zero, w.products)
+    p11 := nonsymmetric.eigenvector_ratios(h, false, t2, w1, w.check, w.products)
+    judge(o, p11.first, 11, by_rows)
+    dense.multiply(u, one, z, left, zero, w.products)
+    p12 := nonsymmetric.eigenvector_ratios(h, true, u, w1, w.check, w.products)
+    judge(o, p12.first, 12, by_rows)
+    dense.copy_matrix(z, t2)
+    dense.multiply_hessenberg_q(t2, dense.left, uu, 0, n, tau, scratch)
+    p13 := nonsymmetric.eigenvector_ratios(a, false, t2, w1, w.check, w.products)
+    judge(o, p13.first, 13, by_rows)
+    dense.multiply_hessenberg_q_transposed(t2, dense.left, uu, 0, n, tau, scratch)
+    judge(o, nonsymmetric.difference_ratio(z, t2), 22, by_rows)
+    dense.multiply_hessenberg_q(u, dense.left, uu, 0, n, tau, scratch)
+    p14 := nonsymmetric.eigenvector_ratios(a, true, u, w1, w.check, w.products)
+    judge(o, p14.first, 14, by_rows)
+    --  Departure 5: Yᵀ·Qᵀ·Q is Yᵀ.
+    yt := dense.transposed(u)
+    dense.copy_matrix(z, yt)
+    dense.multiply_hessenberg_q_transposed(yt, dense.right, uu, 0, n, tau, scratch)
+    dense.multiply_hessenberg_q(yt, dense.right, uu, 0, n, tau, scratch)
+    judge(o, nonsymmetric.difference_ratio(z, yt), 23, by_rows)
+    dense.copy_matrix(right, uz)
+    dense.eigenvectors_from_schur(right, dense.right, t1, scratch)
+    p15 := nonsymmetric.eigenvector_ratios(a, false, right, w1, w.check, w.products)
+    judge(o, p15.first, 15, by_rows)
+    judge(o, p15.second, 19, by_rows)
+    dense.copy_matrix(left, uz)
+    dense.eigenvectors_from_schur(left, dense.left, t1, scratch)
+    p16 := nonsymmetric.eigenvector_ratios(a, true, left, w1, w.check, w.products)
+    judge(o, p16.first, 16, by_rows)
+    judge(o, p16.second, 20, by_rows)
+end one_layout
+
+--  One parameter set's run over `sizes`, every `every`-th matrix run and
+--  the others drawn: 0 when all pass, otherwise the failure.
+one_set: (item: type is math.floating, w: work(item), inout o: outcome,
+          sizes: []usize, nb: usize, every: usize, inout s: generate.seed) -> none =
+    for jsize in 0..<lenof sizes do
+        n := sizes[jsize]
+        if n == 0 or n > nmax then
+            continue
+        end if
+        for jtype in 1..<kinds + 1 do
+            make_matrix(w, n, jtype, s)
+            o.count += 1
+            if (o.count - 1) % every <> 0 then
+                continue
+            end if
+            a := dense.matrix_over(w.a[0..<size], n, n, 1, nmax)
+            one_layout(w, o, a, nb, false)
+            one_layout(w, o, a, nb, true)
+            if o.failure <> 0 then
+                return
+            end if
+        end for
+    end for
+end one_set
+
+--  Every case at one width: 0 when all pass, otherwise the failure.
+check_all: (item: type is math.floating, w: work(item)) -> (code: i32) =
+    mut o: outcome = (failure: 0, count: 0)
+    mut s := generate.seed_of(0, 0, 0, 1)
+    for inb in 0..<lenof blocks do
+        one_set(w, o, dimensions[0..<lenof dimensions], blocks[inb], stride, s)
+        if o.failure <> 0 then
+            code = o.failure
+            return
+        end if
+    end for
+    for inb in 0..<extra do
+        o.count = 0
+        one_set(w, o, past_sizes[inb..<inb + 1], 20, past_strides[inb], s)
+        if o.failure <> 0 then
+            code = o.failure
+            return
+        end if
+    end for
+    code = 0
+end check_all
+
+mut a_32: [size]f32 = zeroed
+mut h_32: [size]f32 = zeroed
+mut u_32: [size]f32 = zeroed
+mut uu_32: [size]f32 = zeroed
+mut t1_32: [size]f32 = zeroed
+mut t2_32: [size]f32 = zeroed
+mut uz_32: [size]f32 = zeroed
+mut z_32: [size]f32 = zeroed
+mut right_32: [size]f32 = zeroed
+mut left_32: [size]f32 = zeroed
+mut tau_32: [nmax]f32 = zeroed
+mut w1_32: [nmax]complex.number(f32) = zeroed
+mut w3_32: [nmax]complex.number(f32) = zeroed
+mut check_32: [2 * nmax * nmax]f32 = zeroed
+mut scratch_32: [room]f32 = zeroed
+mut products_32: [room]f32 = zeroed
+mut gen_32: [4 * nmax]f32 = zeroed
+
+public main: () -> (code: i32) =
+    if fastest() > room then
+        code = 9
+        return
+    end if
+    w32: work(f32) = (a: a_32[0..<size], h: h_32[0..<size], u: u_32[0..<size],
+                      uu: uu_32[0..<size], t1: t1_32[0..<size], t2: t2_32[0..<size],
+                      uz: uz_32[0..<size], z: z_32[0..<size], right: right_32[0..<size],
+                      left: left_32[0..<size], tau: tau_32[0..<nmax],
+                      w1: w1_32[0..<nmax], w3: w3_32[0..<nmax],
+                      check: check_32[0..<2 * nmax * nmax], scratch: scratch_32[0..<room],
+                      products: products_32[0..<room], gen: gen_32[0..<4 * nmax])
+    failed := check_all(w32)
+    if failed <> 0 then
+        code = 60 + failed
+        return
+    end if
+    code = 42
+end main
