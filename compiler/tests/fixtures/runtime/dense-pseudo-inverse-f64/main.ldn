@@ -5,9 +5,14 @@
 --  with `r` nonzero values has rank `r` to the precision of the
 --  arithmetic.
 --
---  For each size, at f64 and at f32, and each rank from none to full,
---  the nonzero values spread from 1 down to 1/10 (or are all 1 at a
---  rank of 1), dense.pseudo_inverse's X is held to the four
+--  This program runs every case at f64; runtime/dense-pseudo-inverse-f32
+--  is the same text run at f32.  They are two programs because one
+--  holding both widths passes, at every profile, the 256 KiB of Xtensa
+--  code an l32r's literal reaches.
+--
+--  For each size and each rank from none to full, the nonzero values
+--  spread from 1 down to 1/10 (or are all 1 at a rank of 1),
+--  dense.pseudo_inverse's X is held to the four
 --  Moore-Penrose conditions, each residual in the 1-norm over its own
 --  scale, `max(m, n)·eps` times
 --    1. ‖A·X·A - A‖ over ‖A‖·‖X‖·‖A‖,
@@ -24,8 +29,7 @@
 --
 --  The exit code is 42 when every check holds, and 9 when the scratch
 --  core/dense is fastest with passes the arrays.  Otherwise it is 10 +
---  c for check c (1 to 7) at f64 laid out by columns, 20 + c by rows,
---  and 50 + c and 60 + c at f32.
+--  c for check c (1 to 7) laid out by columns, and 20 + c by rows.
 import compiler/tests/lapack/generate
 import core/dense
 import core/math
@@ -224,15 +228,6 @@ mut q_64: [size]f64 = zeroed
 mut d_64: [nmax]f64 = zeroed
 mut gen_64: [3 * nmax]f64 = zeroed
 mut scratch_64: [room]f64 = zeroed
-mut a_32: [size]f32 = zeroed
-mut al_32: [size]f32 = zeroed
-mut x_32: [size]f32 = zeroed
-mut p_32: [size]f32 = zeroed
-mut q_32: [size]f32 = zeroed
-mut d_32: [nmax]f32 = zeroed
-mut gen_32: [3 * nmax]f32 = zeroed
-mut scratch_32: [room]f32 = zeroed
-
 public main: () -> (code: i32) =
     if fastest() > room then
         code = 9
@@ -244,14 +239,6 @@ public main: () -> (code: i32) =
     failed := check_all(w64)
     if failed <> 0 then
         code = 10 + failed
-        return
-    end if
-    w32: work(f32) = (a: a_32[0..<size], al: al_32[0..<size], x: x_32[0..<size],
-                      p: p_32[0..<size], q: q_32[0..<size], d: d_32[0..<nmax],
-                      gen: gen_32[0..<3 * nmax], scratch: scratch_32[0..<room])
-    failed32 := check_all(w32)
-    if failed32 <> 0 then
-        code = 50 + failed32
         return
     end if
     code = 42
