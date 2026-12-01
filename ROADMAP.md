@@ -6485,6 +6485,12 @@ the C library's from C++, and its `NIX_ENFORCE_NO_NATIVE` drops
 an OpenMP build. `measure.py instructions` takes `--skip` as `size` does.
 The CCX33 lived from 14:41:56Z to 15:05:40Z on 2026-12-01 and the project
 held no server or key after it.
+Landed in batch-13 on gate 46722337526 and boards 46722356592, its first
+push, beside the register sweep of 2026-12-01b; the batch's checks moved
+the growing builder's case into `runtime/core-text-utf8-builder-growing`,
+which brought `core-text-builder` back under Cortex-M0's 32 KiB, and the
+batch recorded the Darwin and FreeBSD sizes and boards' cycles from those
+runs.
 
 ### R22.90 — The library's first costs
 
