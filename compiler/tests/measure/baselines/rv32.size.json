@@ -540,7 +540,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1552,
+    ".text": 1544,
     ".bss": 28
    }
   },
@@ -658,7 +658,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 15888,
+    ".text": 15756,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
@@ -711,7 +711,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1552,
+    ".text": 1544,
     ".bss": 28
    }
   },
@@ -829,7 +829,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 15868,
+    ".text": 15736,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
@@ -882,7 +882,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1552,
+    ".text": 1544,
     ".bss": 28
    }
   },
@@ -1000,7 +1000,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 15908,
+    ".text": 15776,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
@@ -1053,7 +1053,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1480,
+    ".text": 1476,
     ".bss": 28
    }
   },
@@ -1171,7 +1171,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 14520,
+    ".text": 14384,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
@@ -1224,7 +1224,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1480,
+    ".text": 1476,
     ".bss": 28
    }
   },
@@ -1342,7 +1342,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 14520,
+    ".text": 14384,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
@@ -1395,7 +1395,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1480,
+    ".text": 1476,
     ".bss": 28
    }
   },
@@ -1513,7 +1513,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 14548,
+    ".text": 14412,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
@@ -2082,7 +2082,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1552,
+    ".text": 1544,
     ".bss": 28
    }
   },
@@ -2200,7 +2200,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 15888,
+    ".text": 15756,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
@@ -2253,7 +2253,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1552,
+    ".text": 1544,
     ".bss": 28
    }
   },
@@ -2371,7 +2371,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 15868,
+    ".text": 15736,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
@@ -2424,7 +2424,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1552,
+    ".text": 1544,
     ".bss": 28
    }
   },
@@ -2542,7 +2542,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 15908,
+    ".text": 15776,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
@@ -2595,7 +2595,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1480,
+    ".text": 1476,
     ".bss": 28
    }
   },
@@ -2713,7 +2713,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 14520,
+    ".text": 14384,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
@@ -2766,7 +2766,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1480,
+    ".text": 1476,
     ".bss": 28
    }
   },
@@ -2884,7 +2884,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 14520,
+    ".text": 14384,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
@@ -2937,7 +2937,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 1480,
+    ".text": 1476,
     ".bss": 28
    }
   },
@@ -3055,7 +3055,7 @@
    "sections": {
     ".landin_entry": 4,
     ".isr_vector": 64,
-    ".text": 14548,
+    ".text": 14412,
     ".rodata": 1,
     ".data": 92,
     ".bss": 348
