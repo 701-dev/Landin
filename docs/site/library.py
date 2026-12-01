@@ -9,6 +9,7 @@ Compiler tests remain the authority for legality and runtime behavior.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import functools
 import html
 import json
 from pathlib import Path
@@ -61,6 +62,13 @@ def source_name(path):
 
 def code_lines(text):
     """Keep offsets, but blank comments and string contents for structure."""
+    return list(_code_lines(text))
+
+
+@functools.lru_cache(maxsize=None)
+def _code_lines(text):
+    #  Remembered by the text: check.py collects the library three times
+    #  and reads its files once more, and the scan is most of each.
     scanner = Scanner()
     result = []
     for line in text.splitlines():
@@ -68,7 +76,7 @@ def code_lines(text):
                               for cls, part in scanner.scan(line)))
     if scanner.depth or scanner.raw is not None:
         raise ValueError('unterminated comment or string in library source')
-    return result
+    return tuple(result)
 
 
 def attached_docs(lines, index):
