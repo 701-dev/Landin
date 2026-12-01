@@ -65,6 +65,13 @@ notices when copying the corresponding material:
     the Creative Commons Attribution 4.0 International licence; notice
     and citations in compiler/tests/sparse/collection/NOTICE. They are
     tests, linked into no program; core/sparse ports nothing.
+  * The datasets of the UCI Machine Learning Repository under
+    compiler/tests/learn/datasets/, Iris, Wine, Airfoil Self-Noise and
+    Zoo, which scripts/learn_datasets.py writes as test-support modules
+    from the archives it pins by hash: the Creative Commons Attribution
+    4.0 International licence; notice and citations in
+    compiler/tests/learn/datasets/NOTICE. They are tests, linked into no
+    program.
   * Tree-sitter support headers (alloc.h, array.h and parser.h): MIT;
     notice in highlight/tree-sitter/src/tree_sitter/LICENSE.
     highlight/tree-sitter/README.md records their pinned upstream sources.

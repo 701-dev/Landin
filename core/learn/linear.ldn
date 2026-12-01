@@ -1,0 +1,234 @@
+--  Linear regression with an intercept: ordinary least squares by
+--  core/dense's QR factorization with column pivoting, ridge regression
+--  by the Cholesky factorization of the centred normal equations, and
+--  the predictions of either.
+import core/dense
+import core/math
+
+--- What `learn.fit_least_squares` found besides the coefficients: the
+--- `intercept`, and the `rank` of the centred data, the number of
+--- columns the fit found independent, `columns` when it has full rank.
+public linear_fit: type (item: type is math.floating) = struct
+    intercept: item
+    rank: usize
+end linear_fit
+
+--- How many elements of scratch `learn.fit_least_squares` is fastest
+--- with for data of `rows` samples by `columns` features: the centred
+--- data, the targets, the means, the reflectors' scales and
+--- `core/dense`'s `least_squares_rank_scratch` for the fastest solve.
+--- It needs at least `rows·columns + max(rows, columns) + 3·columns +
+--- 2·min(rows, columns)`, and between the two solves in narrower
+--- blocks.
+public least_squares_scratch: (rows: usize, columns: usize) -> (length: usize) =
+    length = linear_least_squares_base(rows, columns)
+             + dense.least_squares_rank_scratch(rows, columns, 1)
+end least_squares_scratch
+
+--  The scratch `learn.fit_least_squares` takes before the solve's.
+linear_least_squares_base: (rows: usize, columns: usize) -> (length: usize) =
+    length = rows * columns + linear_greater(rows, columns) + columns
+             + linear_lesser(rows, columns)
+end linear_least_squares_base
+
+--- How many elements of scratch `learn.fit_ridge` needs for `columns`
+--- features: the centred normal equations' matrix, its right-hand side
+--- and the means.
+public ridge_scratch: (columns: usize) -> (length: usize) =
+    length = columns * columns + 2 * columns
+end ridge_scratch
+
+--  The larger of two counts.
+linear_greater: (a: usize, b: usize) -> (larger: usize) =
+    larger = if a > b then a else b end if
+end linear_greater
+
+--  The smaller of two counts.
+linear_lesser: (a: usize, b: usize) -> (smaller: usize) =
+    smaller = if a < b then a else b end if
+end linear_lesser
+
+--  The mean of each column of `data` into `means`, and the mean of
+--  `targets` returned.
+linear_means: (item: type is math.floating, data: dense.matrix(item), targets: []item,
+               means: []mut item) -> (target_mean: item) =
+    n := data.rows
+    count := item.from_f64(f64(n))
+    for j in 0..<data.columns do
+        mut sum := item(0)
+        for i in 0..<n do
+            sum += dense.element(data, i, j)
+        end for
+        means[j] = sum / count
+    end for
+    mut sum := item(0)
+    for i in 0..<n do
+        sum += targets[i]
+    end for
+    target_mean = sum / count
+end linear_means
+
+--  The intercept that goes with `coefficients` for data whose column
+--  means are `means` and targets' mean `target_mean`.
+linear_intercept: (item: type is math.floating, coefficients: []item, means: []item,
+                   target_mean: item) -> (intercept: item) =
+    intercept = target_mean
+    for j in 0..<lenof coefficients do
+        intercept -= coefficients[j] * means[j]
+    end for
+end linear_intercept
+
+--- The ordinary least-squares fit of `targets` on `data`, `rows`
+--- samples by `columns` features, with an intercept: the coefficients
+--- `b` and intercept `c` that minimize the sum of squares of `targets[i]
+--- - data[i]·b - c`, `b` written into `coefficients`, `columns` long,
+--- and `c` and the rank returned.  Each feature and the targets are
+--- centred on their means, which takes the intercept out of the problem
+--- (Hastie, Tibshirani and Friedman, "The Elements of Statistical
+--- Learning", 2nd ed., 2009, section 3.2), and the centred problem is
+--- solved by `dense.solve_least_squares_rank`, QR with column pivoting:
+--- for centred data of rank r less than `columns`, a constant feature
+--- or one that repeats a combination of others among them, it is the
+--- solution of least norm among the many that fit, scikit-learn's
+--- `LinearRegression` answer, which LAPACK's gelsd gives it.  A column
+--- counts as dependent when the condition estimate of the columns
+--- before it with it passes 1/(ε·max(rows, columns)), the threshold
+--- SciPy's `lstsq` takes for its default.  The intercept is the targets'
+--- mean less the coefficients' combination of the features' means.  One
+--- sample, or a constant column, gives rank 0 or less than `columns`;
+--- no samples is a mistake.  NaN in the data or the targets makes the
+--- intercept NaN, and the rank and coefficients meaningless.  Many rows
+--- raise the threshold: at f32 with 1503 rows it is 1.8 x 10^-4, so
+--- features of very different scales, which give the centred data a
+--- condition near its inverse, should be standardized first.  On NASA's
+--- airfoil self-noise data, 1503 samples of 5 features, the coefficients
+--- and intercept are within 2^-40 relative of scikit-learn 1.8.0's at
+--- f64, and within 2^-11 at f32 for the features standardized, whose
+--- raw condition, 3.8 x 10^5, passes f32's threshold (the fixture
+--- learn-linear).  Stops the program unless `data` has at least one
+--- row, `targets` has its rows, `coefficients` its columns, `indices`
+--- at least its columns and `scratch` is at least as long as
+--- `learn.least_squares_scratch` says it needs.
+public fit_least_squares: (item: type is math.floating, data: dense.matrix(item),
+                           targets: []item, coefficients: []mut item, scratch: []mut item,
+                           indices: []mut usize, caller where: site)
+                          -> (fit: linear_fit(item)) =
+    n := data.rows
+    p := data.columns
+    require(n >= 1 and lenof targets == n and lenof coefficients == p
+            and lenof indices >= p
+            and lenof scratch >= linear_least_squares_base(n, p) + linear_lesser(n, p) + 2 * p,
+            where: where)
+    tall := linear_greater(n, p)
+    short := linear_lesser(n, p)
+    mut at: usize = 0
+    centred := dense.columns_over(scratch[0..<n * p], n, p)
+    at = n * p
+    right := scratch[at..<at + tall]
+    at += tall
+    means := scratch[at..<at + p]
+    at += p
+    scales := dense.vector_over(scratch[at..<at + short])
+    at += short
+    work := scratch[at..<lenof scratch]
+    target_mean := linear_means(data, targets, means)
+    for j in 0..<p do
+        for i in 0..<n do
+            dense.set_element(centred, i, j, dense.element(data, i, j) - means[j])
+        end for
+    end for
+    for i in 0..<tall do
+        right[i] = if i < n then targets[i] - target_mean else item(0) end if
+    end for
+    threshold := math.epsilon(item: item) * item.from_f64(f64(tall))
+    rank := dense.solve_least_squares_rank(dense.columns_over(right, tall, 1), centred,
+                                           threshold, indices[0..<p], scales, work)
+    for j in 0..<p do
+        coefficients[j] = right[j]
+    end for
+    fit = (intercept: linear_intercept(coefficients, means, target_mean), rank: rank)
+end fit_least_squares
+
+--- The ridge regression of `targets` on `data`, `rows` samples by
+--- `columns` features, with an intercept that is not penalized: the
+--- coefficients `b` and intercept `c` that minimize the sum of squares
+--- of `targets[i] - data[i]·b - c` plus `alpha` times `b`'s squared
+--- norm, `b` written into `coefficients`, `columns` long, and `c`
+--- returned.  As Hastie, Tibshirani and Friedman, "The Elements of
+--- Statistical Learning", 2nd ed., 2009, section 3.4.1: the features
+--- and targets are centred on their means, `b` solves `(XᵀX + αI)·b =
+--- Xᵀy` for the centred `X` and `y` by its Cholesky factorization, and
+--- `c` is the targets' mean less `b`'s combination of the features'
+--- means, scikit-learn's `Ridge` with its `cholesky` solver, which it
+--- chooses for dense data.  `alpha` is positive, so the system is
+--- positive definite in exact arithmetic whatever the data, a constant
+--- feature taking a coefficient of 0; when rounding or NaN or an
+--- infinity in the data make the factorization fail, every coefficient
+--- and the intercept are NaN.  The normal equations square the
+--- data's condition, so at f32 features of very different scales should
+--- be standardized first.  On NASA's airfoil self-noise data, 1503
+--- samples of 5 features, with alpha 10, the coefficients and intercept
+--- are within 2^-40 relative of scikit-learn 1.8.0's at f64, and within
+--- 2^-11 at f32 for the features standardized (the fixture
+--- learn-linear).  Stops the program unless `data`
+--- has at least one row, `targets` has its rows, `coefficients` its
+--- columns, `alpha` is positive and `scratch` is
+--- `learn.ridge_scratch(columns)` long.
+public fit_ridge: (item: type is math.floating, data: dense.matrix(item), targets: []item,
+                   alpha: item, coefficients: []mut item, scratch: []mut item,
+                   caller where: site) -> (intercept: item) =
+    n := data.rows
+    p := data.columns
+    require(n >= 1 and lenof targets == n and lenof coefficients == p and alpha > item(0)
+            and lenof scratch >= ridge_scratch(p), where: where)
+    gram := dense.rows_over(scratch[0..<p * p], p, p)
+    right := scratch[p * p..<p * p + p]
+    means := scratch[p * p + p..<p * p + 2 * p]
+    target_mean := linear_means(data, targets, means)
+    for j in 0..<p do
+        mut sum := item(0)
+        for i in 0..<n do
+            sum += (dense.element(data, i, j) - means[j]) * (targets[i] - target_mean)
+        end for
+        right[j] = sum
+        for k in 0..j do
+            mut product := item(0)
+            for i in 0..<n do
+                product += (dense.element(data, i, j) - means[j])
+                           * (dense.element(data, i, k) - means[k])
+            end for
+            dense.set_element(gram, j, k, if j == k then product + alpha else product end if)
+        end for
+    end for
+    dense.factor_cholesky(gram, dense.lower, scratch[0..<0]) else begin
+        for j in 0..<p do
+            coefficients[j] = math.nan(item: item)
+        end for
+        intercept = math.nan(item: item)
+        return
+    end
+    dense.solve_cholesky(dense.columns_over(right, p, 1), gram, dense.lower)
+    for j in 0..<p do
+        coefficients[j] = right[j]
+    end for
+    intercept = linear_intercept(coefficients, means, target_mean)
+end fit_ridge
+
+--- The predictions of a linear model for each sample of `data`, `rows`
+--- by `columns`: `into[i] = data[i]·coefficients + intercept`, the
+--- products summed in order of the features, as the model of
+--- `learn.fit_least_squares` or `learn.fit_ridge` predicts.  Stops the
+--- program unless `coefficients` has `data`'s columns and `into` its
+--- rows.
+public predict_linear: (item: type is math.floating, data: dense.matrix(item),
+                        coefficients: []item, intercept: item, into: []mut item,
+                        caller where: site) -> none =
+    require(lenof coefficients == data.columns and lenof into == data.rows, where: where)
+    for i in 0..<data.rows do
+        mut sum := item(0)
+        for j in 0..<data.columns do
+            sum += dense.element(data, i, j) * coefficients[j]
+        end for
+        into[i] = sum + intercept
+    end for
+end predict_linear

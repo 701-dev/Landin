@@ -1,0 +1,771 @@
+--  core/learn's decision trees against scikit-learn's: classification
+--  trees on Fisher's iris data (Gini's impurity at full depth, the
+--  entropy at depth 3) and on the wine data (Gini's at full depth, the
+--  entropy with at least 10 samples to split and 4 a leaf), and a
+--  regression tree on the airfoil self-noise data at depth 5, each grown
+--  at f64 and at f32.  Every tree's shape, every node's feature, children
+--  and sample count and every class predicted must equal scikit-learn
+--  1.8.0's exactly at both widths, and every threshold the midpoint the
+--  width computes; the class shares and impurities must lie within 2^-46
+--  relative of their exact values at f64 and 2^-19 at f32, the regression
+--  means and impurities within 2^-46 and 2^-15, and scikit-learn's
+--  airfoil predictions within the same.  The answers below are printed
+--  by compiler/tests/learn/answers_trees.py, which names the
+--  `random_state` for which scikit-learn's tree is the one core/learn's
+--  rule grows and proves it node by node.  Then made cases at both
+--  widths, and docs/library.md's example.  The program exits 42 when
+--  every check holds and otherwise with the number of the first that
+--  did not, from 1, skipping 42.
+import compiler/tests/learn/datasets/airfoil
+import compiler/tests/learn/datasets/iris
+import compiler/tests/learn/datasets/wine
+import core/dense
+import core/learn
+import core/math
+
+--  Printed by answers_trees.py with scikit-learn 1.8.0, NumPy 2.4.4,
+--  SciPy 1.17.1 and mpmath 1.4.1.
+
+--  iris_gini: gini, max_depth None, min_samples_split 2,
+--  min_samples_leaf 1, random_state 15; nodes where another
+--  partition ties exactly 1; least relative gap to the next
+--  partition 0.00211; scikit-learn's largest relative difference
+--  from the exact values 1.19e-15.
+iris_gini_shape: [3]usize = [
+    17, 9, 5
+]
+iris_gini_nodes: [68]usize = [
+    2, 1, 2, 150, 0, 0, 0, 50, 3, 3, 12, 100, 2, 4, 7, 54,
+    3, 5, 6, 48, 0, 0, 0, 47, 0, 0, 0, 1, 3, 8, 9, 6,
+    0, 0, 0, 3, 0, 10, 11, 3, 0, 0, 0, 2, 0, 0, 0, 1,
+    2, 13, 16, 46, 0, 14, 15, 3, 0, 0, 0, 1, 0, 0, 0, 2,
+    0, 0, 0, 43
+]
+iris_gini_thresholds: [17]f64 = [
+    0x1.399999999999ap+1, 0.0, 0x1.c000000000000p+0, 0x1.3cccccccccccdp+2,
+    0x1.a666666666666p+0, 0.0, 0.0, 0x1.8cccccccccccdp+0,
+    0.0, 0x1.bcccccccccccdp+2, 0.0, 0.0,
+    0x1.3666666666666p+2, 0x1.7cccccccccccdp+2, 0.0, 0.0,
+    0.0
+]
+iris_gini_thresholds_32: [17]f32 = [
+    0x1.39999a0000000p+1, 0.0, 0x1.c000000000000p+0, 0x1.3ccccc0000000p+2,
+    0x1.a666680000000p+0, 0.0, 0.0, 0x1.8ccccc0000000p+0,
+    0.0, 0x1.bccccc0000000p+2, 0.0, 0.0,
+    0x1.3666680000000p+2, 0x1.7ccccc0000000p+2, 0.0, 0.0,
+    0.0
+]
+iris_gini_values: [51]f64 = [
+    0x1.5555555555555p-2, 0x1.5555555555555p-2, 0x1.5555555555555p-2, 0x1.0000000000000p+0,
+    0.0, 0.0, 0.0, 0x1.0000000000000p-1,
+    0x1.0000000000000p-1, 0.0, 0x1.d097b425ed098p-1, 0x1.7b425ed097b42p-4,
+    0.0, 0x1.f555555555555p-1, 0x1.5555555555555p-6, 0.0,
+    0x1.0000000000000p+0, 0.0, 0.0, 0.0,
+    0x1.0000000000000p+0, 0.0, 0x1.5555555555555p-2, 0x1.5555555555555p-1,
+    0.0, 0.0, 0x1.0000000000000p+0, 0.0,
+    0x1.5555555555555p-1, 0x1.5555555555555p-2, 0.0, 0x1.0000000000000p+0,
+    0.0, 0.0, 0.0, 0x1.0000000000000p+0,
+    0.0, 0x1.642c8590b2164p-6, 0x1.f4de9bd37a6f5p-1, 0.0,
+    0x1.5555555555555p-2, 0x1.5555555555555p-1, 0.0, 0x1.0000000000000p+0,
+    0.0, 0.0, 0.0, 0x1.0000000000000p+0,
+    0.0, 0.0, 0x1.0000000000000p+0
+]
+iris_gini_impurities: [17]f64 = [
+    0x1.5555555555555p-1, 0.0, 0x1.0000000000000p-1, 0x1.582485716d367p-3,
+    0x1.4e38e38e38e39p-5, 0.0, 0.0, 0x1.c71c71c71c71cp-2,
+    0.0, 0x1.c71c71c71c71cp-2, 0.0, 0.0,
+    0x1.5c6e5623cf9b5p-5, 0x1.c71c71c71c71cp-2, 0.0, 0.0,
+    0.0
+]
+iris_gini_predicted: [150]usize = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
+]
+
+--  iris_entropy: entropy, max_depth 3, min_samples_split 2,
+--  min_samples_leaf 1, random_state 4; nodes where another
+--  partition ties exactly 0; least relative gap to the next
+--  partition 0.0437; scikit-learn's largest relative difference
+--  from the exact values 5.7e-16.
+iris_entropy_shape: [3]usize = [
+    9, 5, 3
+]
+iris_entropy_nodes: [36]usize = [
+    2, 1, 2, 150, 0, 0, 0, 50, 3, 3, 6, 100, 2, 4, 5, 54,
+    0, 0, 0, 48, 0, 0, 0, 6, 2, 7, 8, 46, 0, 0, 0, 3,
+    0, 0, 0, 43
+]
+iris_entropy_thresholds: [9]f64 = [
+    0x1.399999999999ap+1, 0.0, 0x1.c000000000000p+0, 0x1.3cccccccccccdp+2,
+    0.0, 0.0, 0x1.3666666666666p+2, 0.0,
+    0.0
+]
+iris_entropy_thresholds_32: [9]f32 = [
+    0x1.39999a0000000p+1, 0.0, 0x1.c000000000000p+0, 0x1.3ccccc0000000p+2,
+    0.0, 0.0, 0x1.3666680000000p+2, 0.0,
+    0.0
+]
+iris_entropy_values: [27]f64 = [
+    0x1.5555555555555p-2, 0x1.5555555555555p-2, 0x1.5555555555555p-2, 0x1.0000000000000p+0,
+    0.0, 0.0, 0.0, 0x1.0000000000000p-1,
+    0x1.0000000000000p-1, 0.0, 0x1.d097b425ed098p-1, 0x1.7b425ed097b42p-4,
+    0.0, 0x1.f555555555555p-1, 0x1.5555555555555p-6, 0.0,
+    0x1.5555555555555p-2, 0x1.5555555555555p-1, 0.0, 0x1.642c8590b2164p-6,
+    0x1.f4de9bd37a6f5p-1, 0.0, 0x1.5555555555555p-2, 0x1.5555555555555p-1,
+    0.0, 0.0, 0x1.0000000000000p+0
+]
+iris_entropy_impurities: [9]f64 = [
+    0x1.95c01a39fbd68p+0, 0.0, 0x1.0000000000000p+0, 0x1.c7bf14f687710p-2,
+    0x1.2b3376533270dp-3, 0x1.d62adf1ea257cp-1, 0x1.357254172a5a1p-3, 0x1.d62adf1ea257cp-1,
+    0.0
+]
+iris_entropy_predicted: [150]usize = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1,
+    1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
+]
+
+--  wine_gini: gini, max_depth None, min_samples_split 2,
+--  min_samples_leaf 1, random_state 360; nodes where another
+--  partition ties exactly 4; least relative gap to the next
+--  partition 0.00415; scikit-learn's largest relative difference
+--  from the exact values 8.54e-16.
+wine_gini_shape: [3]usize = [
+    23, 12, 5
+]
+wine_gini_nodes: [92]usize = [
+    12, 1, 16, 178, 11, 2, 9, 111, 10, 3, 6, 46, 6, 4, 5, 40,
+    0, 0, 0, 39, 0, 0, 0, 1, 0, 7, 8, 6, 0, 0, 0, 5,
+    0, 0, 0, 1, 6, 10, 11, 65, 0, 0, 0, 2, 0, 12, 13, 63,
+    0, 0, 0, 58, 0, 14, 15, 5, 0, 0, 0, 2, 0, 0, 0, 3,
+    6, 17, 20, 67, 1, 18, 19, 8, 0, 0, 0, 2, 0, 0, 0, 6,
+    4, 21, 22, 59, 0, 0, 0, 57, 0, 0, 0, 2
+]
+wine_gini_thresholds: [23]f64 = [
+    0x1.7980000000000p+9, 0x1.0eb851eb851ecp+1, 0x1.deb851eb851ecp-1, 0x1.947ae147ae148p+0,
+    0.0, 0.0, 0x1.b07ae147ae148p+3, 0.0,
+    0.0, 0x1.970a3d70a3d70p-1, 0.0, 0x1.a59999999999ap+3,
+    0.0, 0x1.abae147ae147bp+3, 0.0, 0.0,
+    0x1.151eb851eb852p+1, 0x1.0ae147ae147aep+1, 0.0, 0.0,
+    0x1.0f00000000000p+7, 0.0, 0.0
+]
+wine_gini_thresholds_32: [23]f32 = [
+    0x1.7980000000000p+9, 0x1.0eb8500000000p+1, 0x1.deb8520000000p-1, 0x1.947ae20000000p+0,
+    0.0, 0.0, 0x1.b07ae00000000p+3, 0.0,
+    0.0, 0x1.970a3e0000000p-1, 0.0, 0x1.a599980000000p+3,
+    0.0, 0x1.abae140000000p+3, 0.0, 0.0,
+    0x1.151eb80000000p+1, 0x1.0ae1480000000p+1, 0.0, 0.0,
+    0x1.0f00000000000p+7, 0.0, 0.0
+]
+wine_gini_values: [69]f64 = [
+    0x1.536a6d4da9b53p-2, 0x1.98730e61cc398p-2, 0x1.142284508a114p-2, 0x1.27350b8812735p-6,
+    0x1.350b88127350cp-1, 0x1.83759f2298376p-2, 0.0, 0x1.0b21642c8590bp-3,
+    0x1.bd37a6f4de9bdp-1, 0.0, 0x1.999999999999ap-6, 0x1.f333333333333p-1,
+    0.0, 0.0, 0x1.0000000000000p+0, 0.0,
+    0x1.0000000000000p+0, 0.0, 0.0, 0x1.aaaaaaaaaaaabp-1,
+    0x1.5555555555555p-3, 0.0, 0x1.0000000000000p+0, 0.0,
+    0.0, 0.0, 0x1.0000000000000p+0, 0x1.f81f81f81f820p-6,
+    0x1.e07e07e07e07ep-1, 0x1.f81f81f81f820p-6, 0.0, 0.0,
+    0x1.0000000000000p+0, 0x1.0410410410410p-5, 0x1.efbefbefbefbfp-1, 0.0,
+    0.0, 0x1.0000000000000p+0, 0.0, 0x1.999999999999ap-2,
+    0x1.3333333333333p-1, 0.0, 0x1.0000000000000p+0, 0.0,
+    0.0, 0.0, 0x1.0000000000000p+0, 0.0,
+    0x1.b39503d226358p-1, 0x1.e9131abf0b767p-5, 0x1.6ece540f4898dp-4, 0.0,
+    0x1.0000000000000p-2, 0x1.8000000000000p-1, 0.0, 0x1.0000000000000p+0,
+    0.0, 0.0, 0.0, 0x1.0000000000000p+0,
+    0x1.eea4e1a08ad8fp-1, 0x1.15b1e5f75270dp-5, 0.0, 0x1.0000000000000p+0,
+    0.0, 0.0, 0.0, 0x1.0000000000000p+0,
+    0.0
+]
+wine_gini_impurities: [23]f64 = [
+    0x1.510e72585c4dbp-1, 0x1.f7fad8e03b2cap-2, 0x1.d0931d8514cf2p-3, 0x1.8f5c28f5c28f6p-5,
+    0.0, 0.0, 0x1.1c71c71c71c72p-2, 0.0,
+    0.0, 0x1.e0db198255312p-4, 0.0, 0x1.f79d71b699617p-5,
+    0.0, 0x1.eb851eb851eb8p-2, 0.0, 0.0,
+    0x1.0eff99ce28431p-2, 0x1.8000000000000p-2, 0.0, 0.0,
+    0x1.0c48123d0a38fp-4, 0.0, 0.0
+]
+wine_gini_predicted: [178]usize = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2
+]
+
+--  wine_entropy: entropy, max_depth None, min_samples_split 10,
+--  min_samples_leaf 4, random_state 6; nodes where another
+--  partition ties exactly 1; least relative gap to the next
+--  partition 0.00657; scikit-learn's largest relative difference
+--  from the exact values 3.22e-16.
+wine_entropy_shape: [3]usize = [
+    13, 7, 3
+]
+wine_entropy_nodes: [52]usize = [
+    6, 1, 6, 178, 9, 2, 3, 62, 0, 0, 0, 13, 1, 4, 5, 49,
+    0, 0, 0, 4, 0, 0, 0, 45, 12, 7, 10, 116, 0, 8, 9, 54,
+    0, 0, 0, 50, 0, 0, 0, 4, 9, 11, 12, 62, 0, 0, 0, 4,
+    0, 0, 0, 58
+]
+wine_entropy_thresholds: [13]f64 = [
+    0x1.9333333333334p+0, 0x1.e99999999999ap+1, 0.0, 0x1.83d70a3d70a3ep+0,
+    0.0, 0.0, 0x1.6a40000000000p+9, 0x1.a59999999999ap+3,
+    0.0, 0.0, 0x1.bae147ae147aep+1, 0.0,
+    0.0
+]
+wine_entropy_thresholds_32: [13]f32 = [
+    0x1.9333340000000p+0, 0x1.e999980000000p+1, 0.0, 0x1.83d70a0000000p+0,
+    0.0, 0.0, 0x1.6a40000000000p+9, 0x1.a599980000000p+3,
+    0.0, 0.0, 0x1.bae1480000000p+1, 0.0,
+    0.0
+]
+wine_entropy_values: [39]f64 = [
+    0x1.536a6d4da9b53p-2, 0x1.98730e61cc398p-2, 0x1.142284508a114p-2, 0.0,
+    0x1.ce739ce739ce7p-3, 0x1.8c6318c6318c6p-1, 0.0, 0x1.0000000000000p+0,
+    0.0, 0.0, 0x1.4e5e0a72f0539p-6, 0x1.f58d0fac687d6p-1,
+    0.0, 0x1.0000000000000p-2, 0x1.8000000000000p-1, 0.0,
+    0.0, 0x1.0000000000000p+0, 0x1.0469ee58469eep-1, 0x1.f72c234f72c23p-2,
+    0.0, 0x1.2f684bda12f68p-6, 0x1.f684bda12f685p-1, 0.0,
+    0.0, 0x1.0000000000000p+0, 0.0, 0x1.0000000000000p-2,
+    0x1.8000000000000p-1, 0.0, 0x1.def7bdef7bdefp-1, 0x1.0842108421084p-4,
+    0.0, 0.0, 0x1.0000000000000p+0, 0.0,
+    0x1.0000000000000p+0, 0.0, 0.0
+]
+wine_entropy_impurities: [13]f64 = [
+    0x1.911b43c5bcbd2p+0, 0x1.8a8fe4b487b35p-1, 0.0, 0x1.2659e7fbc07a2p-3,
+    0x1.9f5fd8a9063e3p-1, 0.0, 0x1.ffe3e48449b7cp-1, 0x1.1077175ed592dp-3,
+    0.0, 0x1.9f5fd8a9063e3p-1, 0x1.61666ef3e33b0p-2, 0.0,
+    0.0
+]
+wine_entropy_predicted: [178]usize = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2
+]
+
+--  airfoil: squared_error, max_depth 5, min_samples_split 2,
+--  min_samples_leaf 1, random_state 1; nodes where another
+--  partition ties exactly 2; least relative gap to the next
+--  partition 1.7e-07; scikit-learn's largest relative difference
+--  from the exact values 1.32e-11.
+airfoil_shape: [3]usize = [
+    63, 32, 5
+]
+airfoil_nodes: [252]usize = [
+    0, 1, 32, 1503, 4, 2, 17, 1079, 2, 3, 10, 769, 0, 4, 7, 331,
+    2, 5, 6, 80, 0, 0, 0, 51, 0, 0, 0, 29, 3, 8, 9, 251,
+    0, 0, 0, 131, 0, 0, 0, 120, 0, 11, 14, 438, 1, 12, 13, 312,
+    0, 0, 0, 161, 0, 0, 0, 151, 4, 15, 16, 126, 0, 0, 0, 75,
+    0, 0, 0, 51, 4, 18, 25, 310, 0, 19, 22, 284, 4, 20, 21, 196,
+    0, 0, 0, 27, 0, 0, 0, 169, 2, 23, 24, 88, 0, 0, 0, 48,
+    0, 0, 0, 40, 0, 26, 29, 26, 1, 27, 28, 18, 0, 0, 0, 9,
+    0, 0, 0, 9, 0, 30, 31, 8, 0, 0, 0, 2, 0, 0, 0, 6,
+    4, 33, 48, 424, 0, 34, 41, 112, 4, 35, 38, 54, 4, 36, 37, 36,
+    0, 0, 0, 12, 0, 0, 0, 24, 3, 39, 40, 18, 0, 0, 0, 12,
+    0, 0, 0, 6, 4, 42, 45, 58, 0, 43, 44, 43, 0, 0, 0, 23,
+    0, 0, 0, 20, 0, 46, 47, 15, 0, 0, 0, 6, 0, 0, 0, 9,
+    4, 49, 56, 312, 0, 50, 53, 292, 4, 51, 52, 147, 0, 0, 0, 68,
+    0, 0, 0, 79, 4, 54, 55, 145, 0, 0, 0, 39, 0, 0, 0, 106,
+    4, 57, 60, 20, 4, 58, 59, 14, 0, 0, 0, 4, 0, 0, 0, 10,
+    1, 61, 62, 6, 0, 0, 0, 3, 0, 0, 0, 3
+]
+airfoil_thresholds: [63]f64 = [
+    0x1.bee0000000000p+11, 0x1.fe641e8d89c0ep-7, 0x1.04189374bc6a8p-3, 0x1.6580000000000p+9,
+    0x1.381d7dbf487fcp-4, 0.0, 0.0, 0x1.7c66666666666p+5,
+    0.0, 0.0, 0x1.c200000000000p+10, 0x1.c000000000000p+1,
+    0.0, 0.0, 0x1.22409ca841d30p-8, 0.0,
+    0.0, 0x1.9e5ec58834ed4p-5, 0x1.6440000000000p+10, 0x1.1dc46bd53b306p-6,
+    0.0, 0.0, 0x1.381d7dbf487fcp-4, 0.0,
+    0.0, 0x1.6440000000000p+10, 0x1.c333333333333p+3, 0.0,
+    0.0, 0x1.c200000000000p+10, 0.0, 0.0,
+    0x1.99b0c0a7a575fp-10, 0x1.bee0000000000p+12, 0x1.18b11e3cf9520p-10, 0x1.35511aa4c6f44p-11,
+    0.0, 0.0, 0x1.fb33333333333p+5, 0.0,
+    0.0, 0x1.18b11e3cf9520p-10, 0x1.5f90000000000p+13, 0.0,
+    0.0, 0x1.1940000000000p+13, 0.0, 0.0,
+    0x1.212fe0985bac0p-5, 0x1.6120000000000p+12, 0x1.32706aa13396ep-8, 0.0,
+    0.0, 0x1.54b00596c2cfap-9, 0.0, 0.0,
+    0x1.9e5ec58834ed4p-5, 0x1.3e0e08007f81cp-5, 0.0, 0.0,
+    0x1.c333333333333p+3, 0.0, 0.0
+]
+airfoil_thresholds_32: [63]f32 = [
+    0x1.bee0000000000p+11, 0x1.fe641e0000000p-7, 0x1.0418940000000p-3, 0x1.6580000000000p+9,
+    0x1.381d7e0000000p-4, 0.0, 0.0, 0x1.7c66660000000p+5,
+    0.0, 0.0, 0x1.c200000000000p+10, 0x1.c000000000000p+1,
+    0.0, 0.0, 0x1.22409c0000000p-8, 0.0,
+    0.0, 0x1.9e5ec60000000p-5, 0x1.6440000000000p+10, 0x1.1dc46c0000000p-6,
+    0.0, 0.0, 0x1.381d7e0000000p-4, 0.0,
+    0.0, 0x1.6440000000000p+10, 0x1.c333340000000p+3, 0.0,
+    0.0, 0x1.c200000000000p+10, 0.0, 0.0,
+    0x1.99b0c00000000p-10, 0x1.bee0000000000p+12, 0x1.18b11e0000000p-10, 0x1.35511a0000000p-11,
+    0.0, 0.0, 0x1.fb33340000000p+5, 0.0,
+    0.0, 0x1.18b11e0000000p-10, 0x1.5f90000000000p+13, 0.0,
+    0.0, 0x1.1940000000000p+13, 0.0, 0.0,
+    0x1.212fe00000000p-5, 0x1.6120000000000p+12, 0x1.32706c0000000p-8, 0.0,
+    0.0, 0x1.54b0060000000p-9, 0.0, 0.0,
+    0x1.9e5ec60000000p-5, 0x1.3e0e080000000p-5, 0.0, 0.0,
+    0x1.c333340000000p+3, 0.0, 0.0
+]
+airfoil_values: [63]f64 = [
+    0x1.f358016268af1p+6, 0x1.fa473b683d3d2p+6, 0x1.ff66e89ea9a97p+6, 0x1.034df49a5c6d1p+7,
+    0x1.fbc7525460aa6p+6, 0x1.f182828282828p+6, 0x1.06eb33c3d4c7bp+7, 0x1.0507cd6975b2ep+7,
+    0x1.0315bd0e960d2p+7, 0x1.072785aa87b6dp+7, 0x1.f9f4a04951081p+6, 0x1.ffa3ac308597bp+6,
+    0x1.fa9426365e0e3p+6, 0x1.02847f00ccdabp+7, 0x1.ebe1a7622436cp+6, 0x1.f3f697c53c6e0p+6,
+    0x1.dfff18b24be58p+6, 0x1.ed916d8591b9ap+6, 0x1.f08ae7479f4fbp+6, 0x1.f6b8ca4ad08fcp+6,
+    0x1.e1ec3d9779e4dp+6, 0x1.fa0b753882017p+6, 0x1.e2c79c34e029bp+6, 0x1.ee45810624dd3p+6,
+    0x1.d4fd566cf41f2p+6, 0x1.cd13c5654c175p+6, 0x1.d6cc928bb817bp+6, 0x1.cd123456789acp+6,
+    0x1.e086f0c0f794ap+6, 0x1.b733f7ced9168p+6, 0x1.c2ab020c49ba6p+6, 0x1.b3619f0fb38a9p+6,
+    0x1.e1b26376973e3p+6, 0x1.02d2dc994eb3ap+7, 0x1.09b70087ed305p+7, 0x1.0df928bb817aap+7,
+    0x1.1111735ee402cp+7, 0x1.0c6d0369d036ap+7, 0x1.0132b020c49bap+7, 0x1.fd4ec33e1f671p+6,
+    0x1.06494d242e6bep+7, 0x1.f8d0c5bce90c6p+6, 0x1.001a3e33b9520p+7, 0x1.047a63e822e7bp+7,
+    0x1.f62425aee6320p+6, 0x1.e3a1dc3a6faf3p+6, 0x1.ec1374bc6a7f0p+6, 0x1.de00cbe3c87a0p+6,
+    0x1.d4caa0958e77ap+6, 0x1.d74b5755a6badp+6, 0x1.e058525da695bp+6, 0x1.eb227c15af48ep+6,
+    0x1.d70ec384e9a0ap+6, 0x1.ce1e66f707fafp+6, 0x1.da8f91eee17d7p+6, 0x1.c98a803668414p+6,
+    0x1.b040346dc5d64p+6, 0x1.b5c65d09a7a4cp+6, 0x1.bd39db22d0e56p+6, 0x1.b2cb5dcc63f14p+6,
+    0x1.a35c8057619f1p+6, 0x1.a00369d0369d0p+6, 0x1.a6b596de8ca12p+6
+]
+airfoil_impurities: [63]f64 = [
+    0x1.7c7a77d46bc46p+5, 0x1.00a34f5a48ef8p+5, 0x1.63576153faabbp+4, 0x1.40dce74418b2cp+4,
+    0x1.d99f31da42abep+4, 0x1.2c66dc4e44f17p+4, 0x1.0aaeb194520bbp+4, 0x1.bdbf08a560034p+3,
+    0x1.c2862da10e04bp+3, 0x1.736291ec0000ep+3, 0x1.387b1fac2d08bp+4, 0x1.cf43eca5d7203p+3,
+    0x1.28c9646684c99p+3, 0x1.07f6c88212372p+4, 0x1.d5343efd61b32p+3, 0x1.e333b403c49ccp+2,
+    0x1.494df4cc6205bp+3, 0x1.533110764e219p+5, 0x1.2cffe2f2a195dp+5, 0x1.20db9823ff6c2p+5,
+    0x1.b06f6701ec469p+5, 0x1.c3aef8d888adfp+4, 0x1.7d9fe6f8e7ef8p+4, 0x1.ea99b906466b2p+3,
+    0x1.89258179923d4p+3, 0x1.686f295db9613p+4, 0x1.5867a5fee032ep+3, 0x1.ad76deb60df7ap+0,
+    0x1.00973d0cf5e6ep+3, 0x1.7342ae8e1d64cp+2, 0x1.c7c74751ce293p+1, 0x1.72bcc8a283c47p+1,
+    0x1.debc4e00eb28ap+5, 0x1.f0a7b71d9889fp+4, 0x1.b0885ff51cb9dp+3, 0x1.834f908b223bep+1,
+    0x1.2e2e721833728p+1, 0x1.8ffda3e759e66p+0, 0x1.d300cc1f6f788p+2, 0x1.3364a806eaecdp+2,
+    0x1.49abe0cfe8caep+1, 0x1.a032a1cff4280p+4, 0x1.3154bbd2b62e8p+4, 0x1.ba6fca017a172p+3,
+    0x1.a96b812808b2ep+3, 0x1.01810cfc4197cp+3, 0x1.2f08ef4b35412p+2, 0x1.537327b109bc4p+2,
+    0x1.ec645f56de081p+4, 0x1.a3246cdca6492p+4, 0x1.70c02972d8b3ep+4, 0x1.c0b76929d0a9bp+3,
+    0x1.32935a8d0e7f7p+4, 0x1.2efe47724ba31p+4, 0x1.7ac8e9cd248b3p+3, 0x1.0ae0aa7954da6p+4,
+    0x1.0e52c9d6ce2d8p+3, 0x1.48134ac00a8c4p+2, 0x1.25ef1a9fbe76bp+2, 0x1.b2bc7ef6d60a8p+1,
+    0x1.5d239b2797c67p+0, 0x1.bc991970d274ep-3, 0x1.1c031841e66e4p+0
+]
+airfoil_predicted: [101]f64 = [
+    0x1.fa9426365e0e5p+6, 0x1.fa9426365e0e5p+6, 0x1.fa9426365e0e5p+6, 0x1.c98a803668416p+6,
+    0x1.f3f697c53c6e1p+6, 0x1.c98a803668416p+6, 0x1.f3f697c53c6e1p+6, 0x1.f3f697c53c6e1p+6,
+    0x1.dfff18b24be58p+6, 0x1.dfff18b24be58p+6, 0x1.dfff18b24be58p+6, 0x1.dfff18b24be58p+6,
+    0x1.02847f00ccdafp+7, 0x1.da8f91eee17d5p+6, 0x1.f3f697c53c6e1p+6, 0x1.f3f697c53c6e1p+6,
+    0x1.eb227c15af48dp+6, 0x1.c98a803668416p+6, 0x1.c98a803668416p+6, 0x1.fa9426365e0e5p+6,
+    0x1.02847f00ccdafp+7, 0x1.c98a803668416p+6, 0x1.02847f00ccdafp+7, 0x1.02847f00ccdafp+7,
+    0x1.02847f00ccdafp+7, 0x1.02847f00ccdafp+7, 0x1.02847f00ccdafp+7, 0x1.c98a803668416p+6,
+    0x1.d70ec384e9a0ap+6, 0x1.d70ec384e9a0ap+6, 0x1.dfff18b24be58p+6, 0x1.da8f91eee17d5p+6,
+    0x1.da8f91eee17d5p+6, 0x1.da8f91eee17d5p+6, 0x1.da8f91eee17d5p+6, 0x1.da8f91eee17d5p+6,
+    0x1.c98a803668416p+6, 0x1.02847f00ccdafp+7, 0x1.02847f00ccdafp+7, 0x1.02847f00ccdafp+7,
+    0x1.02847f00ccdafp+7, 0x1.02847f00ccdafp+7, 0x1.fa0b753882015p+6, 0x1.fa0b753882015p+6,
+    0x1.c98a803668416p+6, 0x1.d70ec384e9a0ap+6, 0x1.d70ec384e9a0ap+6, 0x1.d4fd566cf41f2p+6,
+    0x1.b3619f0fb38a9p+6, 0x1.047a63e822e7ap+7, 0x1.f62425aee6320p+6, 0x1.0315bd0e960cfp+7,
+    0x1.072785aa87b6ep+7, 0x1.fd4ec33e1f673p+6, 0x1.072785aa87b6ep+7, 0x1.0315bd0e960cfp+7,
+    0x1.d70ec384e9a0ap+6, 0x1.f182828282828p+6, 0x1.fa0b753882015p+6, 0x1.c98a803668416p+6,
+    0x1.d70ec384e9a0ap+6, 0x1.d70ec384e9a0ap+6, 0x1.ee45810624dd1p+6, 0x1.ee45810624dd1p+6,
+    0x1.ee45810624dd1p+6, 0x1.1111735ee402cp+7, 0x1.047a63e822e7ap+7, 0x1.f62425aee6320p+6,
+    0x1.072785aa87b6ep+7, 0x1.0315bd0e960cfp+7, 0x1.0315bd0e960cfp+7, 0x1.eb227c15af48dp+6,
+    0x1.c98a803668416p+6, 0x1.eb227c15af48dp+6, 0x1.eb227c15af48dp+6, 0x1.d70ec384e9a0ap+6,
+    0x1.0315bd0e960cfp+7, 0x1.e1ec3d9779e4dp+6, 0x1.e1ec3d9779e4dp+6, 0x1.e1ec3d9779e4dp+6,
+    0x1.fa0b753882015p+6, 0x1.fa0b753882015p+6, 0x1.fa0b753882015p+6, 0x1.072785aa87b6ep+7,
+    0x1.072785aa87b6ep+7, 0x1.0315bd0e960cfp+7, 0x1.fd4ec33e1f673p+6, 0x1.da8f91eee17d5p+6,
+    0x1.0315bd0e960cfp+7, 0x1.0315bd0e960cfp+7, 0x1.072785aa87b6ep+7, 0x1.0315bd0e960cfp+7,
+    0x1.06eb33c3d4c7bp+7, 0x1.06eb33c3d4c7bp+7, 0x1.fa0b753882015p+6, 0x1.fa0b753882015p+6,
+    0x1.bd39db22d0e56p+6, 0x1.b2cb5dcc63f13p+6, 0x1.b2cb5dcc63f13p+6, 0x1.d4fd566cf41f2p+6,
+    0x1.a6b596de8ca11p+6
+]
+
+--  The worst relative error each group of checks met, for measuring the
+--  tolerances: shares and impurities at f64 and at f32, regression means
+--  and impurities at f64 and at f32.
+mut worst: [4]f64 = zeroed
+
+mut cells_wide: [7515]f64 = zeroed
+mut cells_narrow: [7515]f32 = zeroed
+mut targets_wide: [1503]f64 = zeroed
+mut targets_narrow: [1503]f32 = zeroed
+mut feature: [355]usize = zeroed
+mut left: [355]usize = zeroed
+mut right: [355]usize = zeroed
+mut samples: [355]usize = zeroed
+mut threshold_wide: [355]f64 = zeroed
+mut threshold_narrow: [355]f32 = zeroed
+mut impurity_wide: [355]f64 = zeroed
+mut impurity_narrow: [355]f32 = zeroed
+mut value_wide: [1065]f64 = zeroed
+mut value_narrow: [1065]f32 = zeroed
+mut scratch_wide: [1509]f64 = zeroed
+mut scratch_narrow: [1509]f32 = zeroed
+mut shares_wide: [3]f64 = zeroed
+mut shares_narrow: [3]f32 = zeroed
+mut indices: [7515]usize = zeroed
+
+--  The arrays one width's trees are grown in.
+storage: type (item: type is math.floating) = struct
+    cells: []mut item
+    targets: []mut item
+    threshold: []mut item
+    impurity: []mut item
+    value: []mut item
+    scratch: []mut item
+    shares: []mut item
+    feature: []mut usize
+    left: []mut usize
+    right: []mut usize
+    samples: []mut usize
+end storage
+
+--  What one tree is checked against, as answers_trees.py prints it.
+answers: type = struct
+    shape: []usize
+    nodes: []usize
+    values: []f64
+    impurities: []f64
+end answers
+
+--  The answers of one tree.
+answers_of: (shape: []usize, nodes: []usize, values: []f64, impurities: []f64)
+            -> (a: answers from shape, nodes, values, impurities) =
+    a = (shape: shape, nodes: nodes, values: values, impurities: impurities)
+end answers_of
+
+--  Whether `got` is within `tolerance` relative of `want`, or of 1 when
+--  `want` is 0, the error kept in `worst[group]`.
+close: (item: type is math.floating, got: item, want: f64, tolerance: f64, group: usize)
+       -> (yes: bool) =
+    g := math.to_f64(got)
+    mut error := math.abs(g - want)
+    if want <> 0.0 then
+        error = error / math.abs(want)
+    end if
+    worst[group] = math.max(worst[group], error)
+    yes = error <= tolerance
+end close
+
+--  The data of `rows` samples of `columns` features, copied to the width.
+load: (item: type is math.floating, s: storage(item), features: []f64, rows: usize,
+       columns: usize) -> (data: dense.matrix(item) from s) =
+    for i in 0..<rows * columns do
+        s.cells[i] = math.from_f64(item: item, x: features[i])
+    end for
+    data = dense.rows_over(s.cells[0..<rows * columns], rows, columns)
+end load
+
+--  A tree of `width` values a node over the storage.
+model_of: (item: type is math.floating, s: storage(item), width: usize)
+          -> (model: learn.decision_tree(item) from s) =
+    model = (feature: s.feature, threshold: s.threshold, left: s.left, right: s.right,
+             samples: s.samples, impurity: s.impurity, value: s.value, width: width)
+end model_of
+
+--  0 when the tree grown into `model` is the answers' in shape, nodes,
+--  thresholds, values and impurities; else which of those five first
+--  differs, from 1.
+structure: (item: type is math.floating, model: learn.decision_tree(item),
+            size: learn.decision_tree_size, a: answers, thresholds: []item, tolerance: f64,
+            group: usize) -> (failed: usize) =
+    failed = 0
+    count := a.shape[0]
+    if size.nodes <> count or size.leaves <> a.shape[1] or size.depth <> a.shape[2] then
+        failed = 1
+        return
+    end if
+    for i in 0..<count do
+        if model.feature[i] <> a.nodes[4 * i] or model.left[i] <> a.nodes[4 * i + 1]
+          or model.right[i] <> a.nodes[4 * i + 2] or model.samples[i] <> a.nodes[4 * i + 3] then
+            failed = 2
+            return
+        end if
+    end for
+    for i in 0..<count do
+        if model.threshold[i] <> thresholds[i] then
+            failed = 3
+            return
+        end if
+    end for
+    for i in 0..<count * model.width do
+        if not close(model.value[i], a.values[i], tolerance, group) then
+            failed = 4
+            return
+        end if
+    end for
+    for i in 0..<count do
+        if not close(model.impurity[i], a.impurities[i], tolerance, group) then
+            failed = 5
+            return
+        end if
+    end for
+end structure
+
+--  Grow a classification tree and check it; 0, or the first failing
+--  part, from 1: the five of `structure`, then 6 for a predicted class
+--  or its shares.
+classified: (item: type is math.floating, s: storage(item), features: []f64, rows: usize,
+             columns: usize, labels: []usize, measure: learn.decision_tree_measure,
+             limits: learn.decision_tree_limits, a: answers, thresholds: []item,
+             predicted: []usize, tolerance: f64, group: usize) -> (failed: usize) =
+    data := load(s, features, rows, columns)
+    model := model_of(s, 3)
+    size := learn.decision_tree_classifier(data, labels, measure, limits, model,
+                                           s.scratch[0..<learn.decision_tree_scratch(rows, 3)],
+                                           indices[0..<learn.decision_tree_indices(rows)])
+    failed = structure(model, size, a, thresholds, tolerance, group)
+    if failed > 0 then
+        return
+    end if
+    for i in 0..<rows do
+        point := dense.row(data, i)
+        if learn.decision_tree_class(model, point) <> predicted[i] then
+            failed = 6
+            return
+        end if
+        learn.decision_tree_proportions(model, point, s.shares[0..<3])
+        leaf := learn.decision_tree_leaf(model, point)
+        for k in 0..<lenof s.shares do
+            if s.shares[k] <> model.value[3 * leaf + k] then
+                failed = 6
+                return
+            end if
+        end for
+    end for
+end classified
+
+--  Grow the airfoil regression tree and check it; 0, or the first
+--  failing part, as `classified`'s, 6 for a prediction.
+regressed: (item: type is math.floating, s: storage(item), limits: learn.decision_tree_limits,
+            a: answers, thresholds: []item, predicted: []f64, tolerance: f64, group: usize)
+           -> (failed: usize) =
+    rows := airfoil.samples
+    data := load(s, airfoil.features, rows, airfoil.width)
+    for i in 0..<rows do
+        s.targets[i] = math.from_f64(item: item, x: airfoil.targets[i])
+    end for
+    model := model_of(s, 1)
+    size := learn.decision_tree_regressor(data, s.targets[0..<rows], limits, model,
+                                          s.scratch[0..<learn.decision_tree_scratch(rows, 1)],
+                                          indices[0..<learn.decision_tree_indices(rows)])
+    failed = structure(model, size, a, thresholds, tolerance, group)
+    if failed > 0 then
+        return
+    end if
+    for k in 0..<lenof predicted do
+        value := learn.decision_tree_value(model, dense.row(data, 15 * k))
+        if not close(value, predicted[k], tolerance, group) then
+            failed = 6
+            return
+        end if
+    end for
+end regressed
+
+--  Every tree at one width; 0, or the first failing check's number
+--  within the width, from 1: six for each tree in turn.
+trees: (item: type is math.floating, s: storage(item), iris_gini_at: []item,
+        iris_entropy_at: []item, wine_gini_at: []item, wine_entropy_at: []item,
+        airfoil_at: []item, shares: f64, means: f64, group: usize) -> (failed: usize) =
+    full_iris: learn.decision_tree_limits = (depth: iris.samples, split: 2, leaf: 1)
+    shallow: learn.decision_tree_limits = (depth: 3, split: 2, leaf: 1)
+    full_wine: learn.decision_tree_limits = (depth: wine.samples, split: 2, leaf: 1)
+    sparing: learn.decision_tree_limits = (depth: wine.samples, split: 10, leaf: 4)
+    regression: learn.decision_tree_limits = (depth: 5, split: 2, leaf: 1)
+    mut a := answers_of(iris_gini_shape, iris_gini_nodes, iris_gini_values, iris_gini_impurities)
+    failed = classified(s, iris.features, iris.samples, iris.width,
+                        iris.labels, learn.gini, full_iris, a, iris_gini_at,
+                        iris_gini_predicted, shares, group)
+    if failed > 0 then
+        return
+    end if
+    a = answers_of(iris_entropy_shape, iris_entropy_nodes, iris_entropy_values,
+                   iris_entropy_impurities)
+    failed = classified(s, iris.features, iris.samples, iris.width,
+                        iris.labels, learn.entropy, shallow, a, iris_entropy_at,
+                        iris_entropy_predicted, shares, group)
+    if failed > 0 then
+        failed += 6
+        return
+    end if
+    a = answers_of(wine_gini_shape, wine_gini_nodes, wine_gini_values, wine_gini_impurities)
+    failed = classified(s, wine.features, wine.samples, wine.width,
+                        wine.labels, learn.gini, full_wine, a, wine_gini_at,
+                        wine_gini_predicted, shares, group)
+    if failed > 0 then
+        failed += 12
+        return
+    end if
+    a = answers_of(wine_entropy_shape, wine_entropy_nodes, wine_entropy_values,
+                   wine_entropy_impurities)
+    failed = classified(s, wine.features, wine.samples, wine.width,
+                        wine.labels, learn.entropy, sparing, a, wine_entropy_at,
+                        wine_entropy_predicted, shares, group)
+    if failed > 0 then
+        failed += 18
+        return
+    end if
+    a = answers_of(airfoil_shape, airfoil_nodes, airfoil_values, airfoil_impurities)
+    failed = regressed(s, regression, a, airfoil_at, airfoil_predicted,
+                       means, group + 2)
+    if failed > 0 then
+        failed += 24
+    end if
+end trees
+
+--  The made cases at one width; 0, or the first failing check, from 1.
+--  Four samples whose classes 0, 1, 1, 0 two splits of feature 0 and two
+--  of feature 1 separate equally well: the first of feature 0 is taken.
+--  A depth of 0 leaves the root alone, its classes tied and the lesser
+--  predicted.  Constant features, or a leaf size more than half the
+--  samples, leave no split.  A regression tree's targets all equal make
+--  it one leaf.  And the node counts `decision_tree_nodes` gives.
+--  Last, six samples that features 0 and 1 split into the same halves,
+--  whose targets' sums, taken in the two features' orders, round so that
+--  feature 1's reduction is the greater by a unit in the last place, at
+--  both widths: the tie is seen and feature 0 kept.
+edges: (item: type is math.floating, s: storage(item)) -> (failed: usize) =
+    failed = 0
+    tied: [8]f64 = [1.0, 4.0, 2.0, 3.0, 3.0, 2.0, 4.0, 1.0]
+    classes: [4]usize = [0, 1, 1, 0]
+    mut data := load(s, tied, 4, 2)
+    mut model := model_of(s, 2)
+    full: learn.decision_tree_limits = (depth: 4, split: 2, leaf: 1)
+    mut size := learn.decision_tree_classifier(data, classes, learn.gini, full, model,
+                                               s.scratch[0..<8], indices[0..<20])
+    if model.feature[0] <> 0 or model.threshold[0] <> item(1.5) or model.samples[1] <> 1
+      or size.leaves <> 3 or size.nodes <> 5 then
+        failed = 1
+        return
+    end if
+    alone: learn.decision_tree_limits = (depth: 0, split: 2, leaf: 1)
+    size = learn.decision_tree_classifier(data, classes, learn.entropy, alone, model,
+                                          s.scratch[0..<8], indices[0..<20])
+    if size.nodes <> 1 or size.depth <> 0 or model.left[0] <> 0 or model.value[0] <> item(0.5)
+      or model.impurity[0] <> item(1)
+      or learn.decision_tree_class(model, dense.row(data, 1)) <> 0 then
+        failed = 2
+        return
+    end if
+    apart: [12]f64 = [1.0, 3.0, 2.0, 1.0, 3.0, 2.0, 4.0, 6.0, 5.0, 4.0, 6.0, 5.0]
+    rounded: [6]f64 = [0.8, 0.0, 0.4, 10.7, 10.2, 10.9]
+    level: [8]f64 = [2.0, 5.0, 2.0, 5.0, 2.0, 5.0, 2.0, 5.0]
+    flat := load(s, level, 4, 2)
+    size = learn.decision_tree_classifier(flat, classes, learn.gini, full, model,
+                                          s.scratch[0..<8], indices[0..<20])
+    if size.nodes <> 1 or model.impurity[0] <> item(0.5) then
+        failed = 3
+        return
+    end if
+    data = load(s, tied, 4, 2)
+    wide_leaf: learn.decision_tree_limits = (depth: 4, split: 2, leaf: 3)
+    size = learn.decision_tree_classifier(data, classes, learn.gini, wide_leaf, model,
+                                          s.scratch[0..<8], indices[0..<20])
+    if size.nodes <> 1 or learn.decision_tree_nodes(4, wide_leaf) <> 1 then
+        failed = 4
+        return
+    end if
+    for i in 0..<lenof classes do
+        s.targets[i] = math.from_f64(item: item, x: 0.1)
+    end for
+    model = model_of(s, 1)
+    size = learn.decision_tree_regressor(data, s.targets[0..<4], full, model, s.scratch[0..<6],
+                                         indices[0..<20])
+    if size.nodes <> 1 or model.impurity[0] <> item(0)
+      or learn.decision_tree_value(model, dense.row(data, 2)) <> s.targets[0] then
+        failed = 5
+        return
+    end if
+    if learn.decision_tree_nodes(150, (depth: 150, split: 2, leaf: 1)) <> 299
+      or learn.decision_tree_nodes(150, (depth: 3, split: 2, leaf: 1)) <> 15
+      or learn.decision_tree_nodes(178, (depth: 178, split: 10, leaf: 4)) <> 87
+      or learn.decision_tree_nodes(0, full) <> 1 then
+        failed = 6
+        return
+    end if
+    for i in 0..<lenof rounded do
+        s.targets[i] = math.from_f64(item: item, x: rounded[i])
+    end for
+    data = load(s, apart, 6, 2)
+    size = learn.decision_tree_regressor(data, s.targets[0..<6], full, model, s.scratch[0..<8],
+                                         indices[0..<30])
+    if model.feature[0] <> 0 or model.threshold[0] <> item(3.5) or model.samples[1] <> 3 then
+        failed = 7
+    end if
+end edges
+
+--  docs/library.md's example: six flowers, petal length and width, and
+--  their species.
+mut petals: [12]f64 = [1.4, 0.2, 1.3, 0.2, 4.7, 1.4, 4.5, 1.5, 6.0, 2.5, 5.1, 1.9]
+species: [6]usize = [0, 0, 1, 1, 2, 2]
+mut query: [2]f64 = [5.0, 1.7]
+
+--  Whether the example grows five nodes and calls the query species 2.
+example: () -> (yes: bool) =
+    data := dense.rows_over(petals[0..<12], 6, 2)
+    limits: learn.decision_tree_limits = (depth: 6, split: 2, leaf: 1)
+    tree: learn.decision_tree(f64) = (feature: feature[0..<11], threshold: threshold_wide[0..<11],
+                                      left: left[0..<11], right: right[0..<11],
+                                      samples: samples[0..<11],
+                                      impurity: impurity_wide[0..<11],
+                                      value: value_wide[0..<33], width: 3)
+    size := learn.decision_tree_classifier(data, species, learn.gini, limits, tree,
+                                           scratch_wide[0..<12], indices[0..<30])
+    class := learn.decision_tree_class(tree, dense.vector_over(query[0..<2]))
+    yes = size.nodes == 5 and class == 2
+end example
+
+public main: () -> (code: i32) =
+    wide: storage(f64) = (cells: cells_wide[0..<7515], targets: targets_wide[0..<1503],
+                          threshold: threshold_wide[0..<355], impurity: impurity_wide[0..<355],
+                          value: value_wide[0..<1065], scratch: scratch_wide[0..<1509],
+                          shares: shares_wide[0..<3], feature: feature[0..<355],
+                          left: left[0..<355], right: right[0..<355], samples: samples[0..<355])
+    narrow: storage(f32) = (cells: cells_narrow[0..<7515], targets: targets_narrow[0..<1503],
+                            threshold: threshold_narrow[0..<355],
+                            impurity: impurity_narrow[0..<355], value: value_narrow[0..<1065],
+                            scratch: scratch_narrow[0..<1509], shares: shares_narrow[0..<3],
+                            feature: feature[0..<355], left: left[0..<355],
+                            right: right[0..<355], samples: samples[0..<355])
+    mut failed := trees(wide, iris_gini_thresholds,
+                        iris_entropy_thresholds,
+                        wine_gini_thresholds,
+                        wine_entropy_thresholds,
+                        airfoil_thresholds, 0x1.0p-46,
+                        0x1.0p-46, 0)
+    if failed == 0 then
+        failed = trees(narrow, iris_gini_thresholds_32,
+                       iris_entropy_thresholds_32,
+                       wine_gini_thresholds_32,
+                       wine_entropy_thresholds_32,
+                       airfoil_thresholds_32, 0x1.0p-19,
+                       0x1.0p-15, 1)
+        if failed > 0 then
+            failed += 30
+        end if
+    end if
+    if failed == 0 then
+        failed = edges(wide)
+        if failed > 0 then
+            failed += 60
+        end if
+    end if
+    if failed == 0 then
+        failed = edges(narrow)
+        if failed > 0 then
+            failed += 67
+        end if
+    end if
+    if failed == 0 and not example() then
+        failed = 74
+    end if
+    if failed >= 42 then
+        inc failed
+    end if
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

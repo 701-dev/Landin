@@ -1373,6 +1373,31 @@ injector as arguments, as providers.
   statistics, the multivariate normal's distribution function, weighted
   statistics, quantiles of unsorted data and F with infinite degrees are
   not covered.
+- **Learning from data.** `core/learn` takes samples by features as a
+  `core/dense` matrix, classes counted from 0, generic over `f32` and
+  `f64`, with every model and all work space the caller's. It has the
+  standard, min-max, max-abs and robust scalings; k-fold and stratified
+  k-fold assignments, a drawn permutation and a split into training and
+  test sets; accuracy, the confusion counts, the mean squared error and
+  the coefficient of determination; k-means by Lloyd's iterations with
+  k-means++ seeding from `core/random`'s generator; principal components
+  by the singular value decomposition, with their variances and the
+  projection onto them; a k-d tree with the k nearest samples and those
+  within a radius, equal to a brute-force search, and the neighbours'
+  majority class and mean target; least squares by pivoted QR, ridge
+  regression by Cholesky and logistic regression, binary and
+  multinomial, by Newton's method; Gaussian and categorical naive Bayes
+  with their log-posteriors; and CART classification and regression
+  trees by Gini's impurity, the entropy or the squared error, under
+  limits of depth and node size. Each is written from its published
+  method and held to scikit-learn 1.8.0's results on the Iris, Wine,
+  Airfoil Self-Noise and Zoo datasets of the UCI repository, fetched by
+  hash, on every target: folds, labels, predicted classes and trees
+  exactly, fitted numbers within 2^-40 relative at f64 and 2^-11 at f32.
+  Neural networks, support vector machines, forests, boosting and other
+  ensembles, Gaussian mixtures, kernel methods, reinforcement learning,
+  the lasso and elastic net, shuffled stratified folds and distances
+  other than the Euclidean are not covered.
 - **Sparse matrices and iterative solvers.** `core/sparse` has
   `sparse.matrix`, a view over the caller's `starts`, `indices` and
   `values` generic over `f32` and `f64`, compressed by rows or by columns
