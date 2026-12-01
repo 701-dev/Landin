@@ -60,6 +60,8 @@ class Comparing(unittest.TestCase):
         agree = library_costs.agree
         self.assertTrue(agree("exact", "42", "42"))
         self.assertFalse(agree("exact", "42", "43"))
+        self.assertTrue(agree("exact", "3145728.0", "3145728"))
+        self.assertFalse(agree("exact", "abc", "abd"))
         self.assertIsNone(agree("none", "1", "2"))
         self.assertIsNone(agree("exact", "1", "-"))
         self.assertTrue(agree("relative 1e-9", "1.0000000001", "1.0"))

@@ -165,7 +165,12 @@ def agree(rule: str, landin: str, reference: str) -> bool | None:
     if rule == "none" or reference == "-":
         return None
     if rule == "exact":
-        return landin == reference
+        #  The same number may be spelled `3145728.0` by one program and
+        #  `3145728` by the other.
+        try:
+            return landin == reference or float(landin) == float(reference)
+        except ValueError:
+            return False
     kind, _, bound = rule.partition(" ")
     require(kind == "relative", f"unknown comparison {rule!r}")
     a, b = float(landin), float(reference)
@@ -197,6 +202,7 @@ def run_command(args) -> int:
     results = {"schema": 1, "host": host(), "core": args.core,
                "refine": identity([args.refine, "--version"]),
                "runs": args.runs, "seconds": args.seconds, "parts": {}}
+    differ = []
     for part in parts(args.part):
         name = part["part"]
         print(f"{name}: building", flush=True)
@@ -252,14 +258,17 @@ def run_command(args) -> int:
                          f", reference {theirs['per_rep'] * 1e6:.2f} us,"
                          f" ratio {ratio:.2f}")
                       + ("" if agreed in (None, True) else ", RESULTS DIFFER"), flush=True)
-                require(agreed is not False, f"{asked}: Landin printed"
-                        f" {mine['result']} and the reference {theirs['result']},"
-                        f" beyond {rule}")
+                if agreed is False:
+                    differ.append(f"{asked}: Landin printed {mine['result']} and the"
+                                  f" reference {theirs['result']}, beyond {rule}")
         results["parts"][name] = entry
         (out / "results.json").write_text(json.dumps(results, indent=1) + "\n")
     (out / "report.md").write_text(report([results]))
     print(f"wrote {out / 'results.json'} and {out / 'report.md'}")
-    return 0
+    #  A pair whose results disagree is timed and kept, and fails the run.
+    for line in differ:
+        print("DIFFER " + line, file=sys.stderr)
+    return 1 if differ else 0
 
 
 # --- the ranked list ---------------------------------------------------------
