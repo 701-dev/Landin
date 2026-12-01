@@ -4793,7 +4793,7 @@
     "runtime/library-shared-pde": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off the image of the grid's assembly, conjugate gradients and libgcc's soft float is past the 32 KiB profile: 44,948 bytes of flash, over by 12,180. Its other profiles fit and execute the whole fixture; this image limit is not runtime evidence.",
+      "reason": "At none/off the image of the grid's assembly, conjugate gradients and libgcc's soft float is past the 32 KiB profile: 44,948 bytes of flash, over by 12,180. Its other profiles fit and execute the whole fixture, about 27.6 KB; the freestanding lane runs it on the M7's map (D3097); this image limit is not runtime evidence.",
       "lanes": {
         "sifive-e": {
           "mode": "limit",
