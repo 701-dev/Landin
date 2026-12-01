@@ -27822,6 +27822,46 @@ buffers out of the controllers' reach.
 `compiler/tests/measure/baselines/stm32h753.cycles.json`, whose keys name
 `text:itcm,data:dtcm,stack:dtcm`.
 
+### D4057 — The library is measured by one hosted workload a part and two firmware workloads, in R16.10's sets
+
+**The tour said** nothing; the roadmap asks that the time and size of the library's own code be measured and held in the gate as R16.10's workloads are, its workloads each module's operations at stated sizes, on every target the namespaces admit.
+
+**Chosen:** five hosted workloads, `library-numbers`, `-linalg`, `-methods`, `-text` and `-data`, each a program `runtime/measure-library-PART` that runs each of its part's operations, and two firmware workloads, `library-float` and `library-integer`, which run what of `core/math`, `core/complex`, `core/polynomial`, `core/bits`, `core/random`, `core/sort` and `core/cmp` fits the 32 KiB reference at every profile on every firmware target. They join `workloads.json`'s hosted and firmware sets, so their size, their instruction counts, their wall time in pairs and their cycles on the boards are held exactly as the other workloads' are, by the same jobs and baselines; the gate's timing run is `all 1`, every operation once at its stated size, and the oracle and the instruction counts take the fixture's own run at its small sizes. A workload's name says whose it is.
+
+**The alternatives:** a workload per operation, about a hundred, which would multiply the measuring jobs and the build-modes comparison by twenty while the gate needs only to see that a part moved; a workload per module, forty, the same at half the scale; a set of its own beside `hosted` and `firmware`, which every measuring script and job would have to learn while it would hold the same figures; and firmware workloads per module, which `core/big`, `core/map` and the f32 trigonometry would not fit.
+
+**Pinned by** `compiler/tests/measure/workloads.json`, the seven fixtures and the baselines under compiler/tests/measure/baselines.
+
+### D4058 — An operation's cost is its repeated run less its empty one, on one core, both programs at the same count
+
+**The tour said** nothing; the roadmap asks for the reference libraries' times on one core for the same operations, and a ranked list against them.
+
+**Chosen:** a part's Landin program and its reference program take the same arguments, `OP REPS`, and make the same inputs by splitmix64 from the operation's seed. An operation's cost is the median wall time of `OP R` less that of `OP 0`, which makes the inputs and any plan the repetitions reuse and runs nothing, over R, each of five runs a fresh copy pinned to one core, the two programs' runs interleaved. R is chosen once from Landin's first run so that `OP R` takes about 0.3 s, and both sides run it; each prints a result folded over its repetitions, which must agree with the other's exactly, within a stated relative bound, or, where the two compute different things by design, not at all, and a run where they disagree is refused. `scripts/library_costs.py` carries it out and writes the ranked list.
+
+**The alternatives:** a timer inside each program around its loop, which needs a clock the freestanding library does not have and charges nothing for what the loop leaves out; timing the whole run, which charges the inputs' making and the process's start to the operation, half of a text operation's run; and R chosen for each side, which would let the two programs do different work.
+
+**Pinned by** `scripts/library_costs.py` and compiler/tests/measure/library-costs.md.
+
+### D4059 — The references are the libraries a C programmer reaches for, at nixpkgs' versions, on one thread
+
+**The tour said** nothing; the roadmap names msun, GMP, OpenBLAS and LAPACK, FFTW, RE2 and PCRE2 among the references.
+
+**Chosen:** msun's routines as openlibm packages them; GMP's `mpz`; OpenBLAS with its LAPACK, its 32-bit-integer build, which GSL can link beside it; FFTW at `FFTW_ESTIMATE`; RE2 and PCRE2 with its JIT, each regular-expression operation compared with both; ICU for Unicode, encodings and locale formatting; GSL where none of those has the operation; klib's `khash`, C++'s standard containers and `qsort` for the data structures; and a plain C loop where no library has the operation, which the operation's reference says. Each is nixpkgs' package at `flake.lock`'s revision, built against with the pinned C and C++ compilers at `-O2 -march=native` without the environment's flags for the firmware toolchains, and held to one thread by its own variables, `OMP_NUM_THREADS` as well as `OPENBLAS_NUM_THREADS` since nixpkgs' build of OpenBLAS ignores the second.
+
+**The alternatives:** FreeBSD's msun built from its source, which openlibm is; Intel's MKL or Eigen for the linear algebra, which a C programmer on another processor than Intel's does not reach for first; and Landin's own earlier routines as the reference, which say nothing about what the library could cost.
+
+**Pinned by** compiler/tests/measure/library/*.json and the reference programs beside them.
+
+### D4060 — A cost goes to R22's lane when the library's algorithm, layout or blocking pays it, and to R16's when the emitted code does
+
+**The tour said** nothing; the roadmap says a cost of the code the compiler emits goes to R16's lane and one of the library's algorithm, data layout or blocking to R22's.
+
+**Chosen:** the ranked list attributes each of its leading costs by what removes it. Where the library computes more than the reference, by a slower algorithm (Euclid's gcd by division, a quadratic decimal conversion, a heap of free indices), unblocked loops or a layout the reference does not use, it is R22's, and R22.90 and the items after it take it. Where the same algorithm costs more because a routine is not inlined, a value crosses a call through memory or an instruction the target has is not selected (a population count, a fused multiply-add on a level that has one), it is R16's, named with the measurement that shows it. Where both pay, the list says which share each does, measured with and without the construct.
+
+**The alternatives:** ranking without attribution, which would leave R22.90 to measure again what this list measured; and attributing by module, which would give the compiler's costs in `core/complex` to the library.
+
+**Pinned by** compiler/tests/measure/library-costs.md.
+
 ### D1403 — Each backend places its own values over one liveness analysis
 
 **The tour said** nothing; D211 leaves where a value lives to the
