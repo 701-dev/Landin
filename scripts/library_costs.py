@@ -54,7 +54,7 @@ FIXTURES = ROOT / "compiler/tests/fixtures"
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "compiler/tests"))
 import fixture_meta  # noqa: E402
-from benchmarks import host, identity, image_size, nix_paths  # noqa: E402
+from benchmarks import fetched_file, host, identity, image_size, nix_paths  # noqa: E402
 from measure import median  # noqa: E402
 
 RUN_LIMIT = 600
@@ -121,6 +121,9 @@ def build_reference(part: dict, out: Path, cc: str, cxx: str) -> tuple[Path, str
     attributes = list(spec.get("nix", []))
     compiler = cxx if spec.get("language") == "c++" else cc
     flags, env = reference_environment(attributes)
+    #  A header from outside nixpkgs, such as klib's khash.h, is the file
+    #  benchmarks.json pins by URL and SHA-256.
+    flags += [f"-I{fetched_file(name).parent}" for name in spec.get("files", [])]
     image = out / f"reference-{part['part']}"
     command = [compiler, *FLAGS, *spec.get("flags", []), str(source), *flags,
                "-o", str(image), *spec.get("link", []), "-lm"]
