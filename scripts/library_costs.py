@@ -193,6 +193,21 @@ def cost(image, operation, reps, runs, core, scratch, env=None):
     return median(full), median(empty), output
 
 
+def calibrated(image, operation, seconds, core, scratch) -> int:
+    """R such that `OP R` takes about SECONDS more than `OP 0`.  A rep
+    whose cost is within the noise of the operation's setup is repeated
+    more until the difference is a tenth of SECONDS, so that R is never
+    taken from a difference of two noisy runs (a sparse matrix's setup of
+    0.3 s once made one rep look free and R three million)."""
+    reps = 1
+    while True:
+        full, empty, _ = cost(image, operation, reps, 1, core, scratch)
+        spent = full - empty
+        if spent >= seconds / 10 or reps >= 10_000_000:
+            return max(1, min(10_000_000, math.ceil(reps * seconds / max(spent, 1e-9))))
+        reps = min(10_000_000, reps * min(100, max(2, math.ceil(seconds / 10 / max(spent, 1e-9)))))
+
+
 def run_command(args) -> int:
     out = Path(args.output)
     images = out / "images"
@@ -223,9 +238,7 @@ def run_command(args) -> int:
                 continue
             #  R from Landin's own cost of one rep, so that `OP R` takes
             #  about --seconds; both sides run the same R.
-            one, none, _ = cost(landin, operation, 1, 1, args.core, scratch)
-            per = max(one - none, 1e-7)
-            reps = max(1, min(10_000_000, math.ceil(args.seconds / per)))
+            reps = calibrated(landin, operation, args.seconds, args.core, scratch)
             full, empty, output = cost(landin, operation, reps, args.runs,
                                        args.core, scratch)
             mine = {"seconds": round(full, 6), "setup": round(empty, 6),
