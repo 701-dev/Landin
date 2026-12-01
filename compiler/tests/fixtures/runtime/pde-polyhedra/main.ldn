@@ -1,0 +1,458 @@
+--  core/pde's finite volumes on a mesh of polyhedra, at f64: the unit
+--  cube in n by n by n boxes, the boxes of every other column split
+--  into two triangular prisms, so that hexahedra and prisms meet across
+--  quadrilateral and triangular faces, its points moved by a smooth map
+--  that keeps its sides, which leaves the hexahedra's faces warped.  On
+--  meshes of n = 6 and 12, 324 and 2,592 cells:
+--
+--  1. the cells' volumes sum to the cube's, and their centres weighted
+--     by volume to its centre;
+--  2. the least-squares gradient of a linear field is exact, given a
+--     value or a normal gradient at the boundary;
+--  3. the steady diffusion −Δφ = s with values on three sides and normal
+--     gradients on three, the non-orthogonal correction assembled from
+--     each solution's gradient six times, converges at order 2;
+--  4. convection and diffusion u·∇φ − 0.1·Δφ = s converge at order 2 by
+--     central interpolation, and u·∇φ − 0.02·Δφ = s at order 1 upwind.
+--
+--  The manufactured solution of 3 and 4 is
+--  φ = sin(πx)·cos(πy)·cos(πz/2) + x·y.  An order is the base-2
+--  logarithm of the ratio of two errors and holds within a quarter;
+--  compiler/tests/pde/README.md records them; firmware runs check 1 on
+--  the coarse mesh alone.  The program exits 42 when every check holds
+--  and otherwise with the number of the first that did not.
+import core/dense
+import core/math
+import core/pde
+import core/sparse
+
+--  Storage for the finest mesh, n = 12: (n + 1)³ points; 3n²/2 cells a
+--  layer, n layers; the faces of the 2n(n + 1) + n²/2 edges of a layer
+--  in each layer, and those of its cells at each of the n + 1 levels.
+largest: usize = 12
+mut points: [6591]f64 = zeroed
+mut face_starts: [7417]usize = zeroed
+mut face_points: [27792]usize = zeroed
+mut owner: [7416]usize = zeroed
+mut neighbour: [6408]usize = zeroed
+mut patch_starts: [7]usize = zeroed
+mut first_cell: [144]usize = zeroed
+mut edge_points: [768]usize = zeroed
+mut edge_owner: [384]usize = zeroed
+mut edge_neighbour: [384]usize = zeroed
+mut edge_patches: [5]usize = zeroed
+mut storage: [61272]f64 = zeroed
+mut scratch: [7776]f64 = zeroed
+mut starts: [2593]usize = zeroed
+mut indices: [15408]usize = zeroed
+mut values: [15408]f64 = zeroed
+mut factors: [15408]f64 = zeroed
+mut source: [2592]f64 = zeroed
+mut diagonal: [2592]usize = zeroed
+mut held: [2592]bool = zeroed
+mut couplings: [12816]usize = zeroed
+mut field: [2592]f64 = zeroed
+mut gradient: [7776]f64 = zeroed
+mut gradient_scratch: [15552]f64 = zeroed
+mut sources: [2592]f64 = zeroed
+mut velocity: [22248]f64 = zeroed
+mut fluxes: [7416]f64 = zeroed
+mut boundary_values: [1008]f64 = zeroed
+mut solve_scratch: [15552]f64 = zeroed
+
+--  Point (i, j, k) of the mesh of n.
+point_of: (n: usize, i: usize, j: usize, k: usize) -> (p: usize) =
+    p = (k * (n + 1) + j) * (n + 1) + i
+end point_of
+
+--  The cell of a layer in square (i, j) that holds its `part` edge: 0
+--  bottom, 1 right, 2 top, 3 left; a split square's first prism holds
+--  its bottom and right sides, its second its top and left ones.
+cell_of: (n: usize, i: usize, j: usize, part: usize) -> (c: usize) =
+    c = first_cell[j * n + i]
+    if (i + j) % 2 == 0 and part >= 2 then
+        inc c
+    end if
+end cell_of
+
+add_edge: (e: usize, p: usize, q: usize, a: usize, b: usize) -> none =
+    edge_points[2 * e] = a
+    edge_points[2 * e + 1] = b
+    edge_owner[e] = if p < q then p else q end if
+    edge_neighbour[e] = if p < q then q else p end if
+end add_edge
+
+--  The edges of a layer, as a mesh of polygons has its faces: the
+--  internal ones, then those of the sides x = 0, x = 1, y = 0 and y = 1;
+--  a point (i, j) is numbered j·(n + 1) + i.  Returns the cells of a
+--  layer and the edges.
+layer: (n: usize) -> (cells: usize, count: usize) =
+    cells = 0
+    for j in 0..<n do
+        for i in 0..<n do
+            first_cell[j * n + i] = cells
+            cells = cells + (if (i + j) % 2 == 0 then usize(2) else usize(1) end if)
+        end for
+    end for
+    count = 0
+    for j in 1..<n do
+        for i in 0..<n do
+            add_edge(count, cell_of(n, i, j - 1, 2), cell_of(n, i, j, 0), j * (n + 1) + i,
+                     j * (n + 1) + i + 1)
+            inc count
+        end for
+    end for
+    for i in 1..<n do
+        for j in 0..<n do
+            add_edge(count, cell_of(n, i - 1, j, 1), cell_of(n, i, j, 3), j * (n + 1) + i,
+                     (j + 1) * (n + 1) + i)
+            inc count
+        end for
+    end for
+    for j in 0..<n do
+        for i in 0..<n do
+            if (i + j) % 2 == 0 then
+                c := first_cell[j * n + i]
+                add_edge(count, c, c + 1, j * (n + 1) + i, (j + 1) * (n + 1) + i + 1)
+                inc count
+            end if
+        end for
+    end for
+    edge_patches[0] = count
+    for side in usize(0)..<4 do
+        for k in 0..<n do
+            i := if side == 0 then usize(0) elsif side == 1 then n else k end if
+            j := if side == 2 then usize(0) elsif side == 3 then n else k end if
+            a := j * (n + 1) + i
+            b := if side < 2 then a + n + 1 else a + 1 end if
+            c := if side == 0 then cell_of(n, 0, k, 3)
+                 elsif side == 1 then cell_of(n, n - 1, k, 1)
+                 elsif side == 2 then cell_of(n, k, 0, 0)
+                 else cell_of(n, k, n - 1, 2) end if
+            edge_points[2 * count] = a
+            edge_points[2 * count + 1] = b
+            edge_owner[count] = c
+            inc count
+        end for
+        edge_patches[side + 1] = count
+    end for
+end layer
+
+--  Face `f`: the quadrilateral standing on edge `e` of layer `k`.
+wall: (n: usize, f: usize, at: usize, e: usize, k: usize) -> (next: usize) =
+    plane := (n + 1) * (n + 1)
+    a := edge_points[2 * e] + k * plane
+    b := edge_points[2 * e + 1] + k * plane
+    face_starts[f] = at
+    face_points[at] = a
+    face_points[at + 1] = b
+    face_points[at + 2] = b + plane
+    face_points[at + 3] = a + plane
+    next = at + 4
+end wall
+
+--  Face `f`: the polygon of layer cell `c`, square (i, j), at level k.
+level: (n: usize, f: usize, at: usize, i: usize, j: usize, part: usize, k: usize)
+       -> (next: usize) =
+    corners: [4]usize = [point_of(n, i, j, k), point_of(n, i + 1, j, k),
+                         point_of(n, i + 1, j + 1, k), point_of(n, i, j + 1, k)]
+    face_starts[f] = at
+    next = at
+    for q in usize(0)..<4 do
+        --  A split square's first prism leaves out corner 3 and its
+        --  second corner 1.
+        if (i + j) % 2 <> 0 or (part == 0 and q <> 3) or (part == 1 and q <> 1) then
+            face_points[next] = corners[q]
+            inc next
+        end if
+    end for
+end level
+
+--  The mesh of n: the walls between cells, the levels between layers,
+--  then the patches x = 0, x = 1, y = 0, y = 1, z = 0 and z = 1.
+build: (n: usize) -> (m: pde.mesh(f64)) ! pde.degenerate =
+    for k in 0..<n + 1 do
+        for j in 0..<n + 1 do
+            for i in 0..<n + 1 do
+                x := f64(i) / f64(n)
+                y := f64(j) / f64(n)
+                z := f64(k) / f64(n)
+                s := 0.06 * math.sin(2.0 * math.pi * x) * math.sin(2.0 * math.pi * y)
+                     * math.sin(2.0 * math.pi * z)
+                p := point_of(n, i, j, k)
+                points[3 * p] = x + s
+                points[3 * p + 1] = y + 0.8 * s
+                points[3 * p + 2] = z + 0.6 * s
+            end for
+        end for
+    end for
+    (cells: per_layer) := layer(n)
+    internal_edges := edge_patches[0]
+    mut f: usize = 0
+    mut at: usize = 0
+    for k in 0..<n do
+        for e in 0..<internal_edges do
+            at = wall(n, f, at, e, k)
+            owner[f] = edge_owner[e] + k * per_layer
+            neighbour[f] = edge_neighbour[e] + k * per_layer
+            inc f
+        end for
+    end for
+    for k in 1..<n do
+        for j in 0..<n do
+            for i in 0..<n do
+                parts: usize = if (i + j) % 2 == 0 then 2 else 1 end if
+                for part in 0..<parts do
+                    c := first_cell[j * n + i] + part
+                    at = level(n, f, at, i, j, part, k)
+                    owner[f] = c + (k - 1) * per_layer
+                    neighbour[f] = c + k * per_layer
+                    inc f
+                end for
+            end for
+        end for
+    end for
+    internal := f
+    patch_starts[0] = f
+    for side in usize(0)..<4 do
+        for k in 0..<n do
+            for e in edge_patches[side]..<edge_patches[side + 1] do
+                at = wall(n, f, at, e, k)
+                owner[f] = edge_owner[e] + k * per_layer
+                inc f
+            end for
+        end for
+        patch_starts[side + 1] = f
+    end for
+    for side in usize(4)..<6 do
+        k := if side == 4 then usize(0) else n end if
+        for j in 0..<n do
+            for i in 0..<n do
+                parts: usize = if (i + j) % 2 == 0 then 2 else 1 end if
+                for part in 0..<parts do
+                    at = level(n, f, at, i, j, part, k)
+                    owner[f] = first_cell[j * n + i] + part
+                               + (if side == 4 then usize(0) else (n - 1) * per_layer end if)
+                    inc f
+                end for
+            end for
+        end for
+        patch_starts[side + 1] = f
+    end for
+    face_starts[f] = at
+    cells := per_layer * n
+    m = try pde.mesh_over(3, points[0..<3 * (n + 1) * (n + 1) * (n + 1)],
+                          face_starts[0..<f + 1], face_points[0..<at], owner[0..<f],
+                          neighbour[0..<internal], patch_starts[0..<7], cells,
+                          storage[0..<pde.mesh_storage(3, cells, f, internal)],
+                          scratch[0..<pde.mesh_scratch(3, cells)])
+end build
+
+--  The manufactured solution, its gradient and its Laplacian.
+exact: (x: f64, y: f64, z: f64) -> (v: f64) =
+    v = math.sin(math.pi * x) * math.cos(math.pi * y) * math.cos(0.5 * math.pi * z) + x * y
+end exact
+
+exact_gradient: (x: f64, y: f64, z: f64) -> (gx: f64, gy: f64, gz: f64) =
+    cz := math.cos(0.5 * math.pi * z)
+    gx = math.pi * math.cos(math.pi * x) * math.cos(math.pi * y) * cz + y
+    gy = -math.pi * math.sin(math.pi * x) * math.sin(math.pi * y) * cz + x
+    gz = -0.5 * math.pi * math.sin(math.pi * x) * math.cos(math.pi * y)
+         * math.sin(0.5 * math.pi * z)
+end exact_gradient
+
+laplacian: (x: f64, y: f64, z: f64) -> (v: f64) =
+    v = -2.25 * math.pi * math.pi * math.sin(math.pi * x) * math.cos(math.pi * y)
+        * math.cos(0.5 * math.pi * z)
+end laplacian
+
+--  A field linear in space.
+linear: (x: f64, y: f64, z: f64) -> (v: f64) =
+    v = 1.0 + 2.0 * x - y + 0.5 * z
+end linear
+
+--  The boundary of `m` with the conditions `kinds`, a patch each: the
+--  manufactured solution's values or outward normal gradients, or the
+--  linear field's when `which` is 1.
+boundary: (m: pde.mesh(f64), kinds: [6]pde.condition, which: usize)
+          -> (patches: [6]pde.patch(f64)) =
+    internal := pde.internal_faces(m)
+    for b in usize(0)..<6 do
+        for f in m.patch_starts[b]..<m.patch_starts[b + 1] do
+            x := m.face_centres[3 * f]
+            y := m.face_centres[3 * f + 1]
+            z := m.face_centres[3 * f + 2]
+            length := math.sqrt(m.areas[3 * f] * m.areas[3 * f]
+                                + m.areas[3 * f + 1] * m.areas[3 * f + 1]
+                                + m.areas[3 * f + 2] * m.areas[3 * f + 2])
+            nx := m.areas[3 * f] / length
+            ny := m.areas[3 * f + 1] / length
+            nz := m.areas[3 * f + 2] / length
+            k := f - internal
+            if which == 1 then
+                boundary_values[k] = if kinds[b] == pde.fixed_value then linear(x, y, z)
+                                     else 2.0 * nx - ny + 0.5 * nz end if
+            elsif kinds[b] == pde.fixed_value then
+                boundary_values[k] = exact(x, y, z)
+            else
+                (gx, gy, gz) := exact_gradient(x, y, z)
+                boundary_values[k] = gx * nx + gy * ny + gz * nz
+            end if
+        end for
+    end for
+    first := m.patch_starts[0]
+    patches = [(kind: kinds[0], values: boundary_values[m.patch_starts[0] - first..<m.patch_starts[1] - first]),
+               (kind: kinds[1], values: boundary_values[m.patch_starts[1] - first..<m.patch_starts[2] - first]),
+               (kind: kinds[2], values: boundary_values[m.patch_starts[2] - first..<m.patch_starts[3] - first]),
+               (kind: kinds[3], values: boundary_values[m.patch_starts[3] - first..<m.patch_starts[4] - first]),
+               (kind: kinds[4], values: boundary_values[m.patch_starts[4] - first..<m.patch_starts[5] - first]),
+               (kind: kinds[5], values: boundary_values[m.patch_starts[5] - first..<m.patch_starts[6] - first])]
+end boundary
+
+--  Solve `s` from `phi`, by conjugate gradients preconditioned by IC(0)
+--  when it is symmetric and by BiCGSTAB preconditioned by ILU(0) when
+--  not.
+solve: (s: pde.system(f64), phi: []mut f64, symmetric: bool) -> (ok: bool) =
+    ok = false
+    n := s.matrix.rows
+    stored := s.matrix.starts[n]
+    x := dense.vector_over(phi)
+    b := dense.vector_over(s.source)
+    mut done: sparse.report(f64) = (iterations: 0, residual: 1.0, outcome: sparse.broke_down)
+    if symmetric then
+        p := (sparse.incomplete_cholesky(s.matrix, factors[0..<stored]) else begin
+            return
+        end)
+        done = sparse.solve_conjugate_gradients(x, s.matrix, b, p, 1.0e-9, 4000,
+                                                solve_scratch[0..<4 * n])
+    else
+        p := (sparse.incomplete_lu(s.matrix, factors[0..<stored]) else begin
+            return
+        end)
+        done = sparse.solve_bicgstab(x, s.matrix, b, p, 1.0e-9, 4000, solve_scratch[0..<6 * n])
+    end if
+    ok = done.outcome == sparse.converged
+end solve
+
+--  The L2 error of the steady φ of u·∇φ − Γ·Δφ = s on the mesh of n,
+--  the sides' conditions `kinds`, after `corrections` assemblies.
+steady: (n: usize, diffusivity: f64, ux: f64, uy: f64, uz: f64, kind: pde.scheme,
+         kinds: [6]pde.condition, corrections: usize) -> (error: f64) ! pde.degenerate =
+    error = 1.0
+    m := try build(n)
+    cells := m.cells
+    count := pde.faces(m)
+    entries := pde.mesh_entries(m)
+    s := pde.mesh_system(m, starts[0..<cells + 1], indices[0..<entries], values[0..<entries],
+                         source[0..<cells], diagonal[0..<cells], held[0..<cells],
+                         couplings[0..<2 * pde.internal_faces(m)])
+    patches := boundary(m, kinds, 0)
+    for f in 0..<count do
+        velocity[3 * f] = ux
+        velocity[3 * f + 1] = uy
+        velocity[3 * f + 2] = uz
+    end for
+    pde.flux(m, velocity[0..<3 * count], fluxes[0..<count])
+    for c in 0..<cells do
+        x := m.centres[3 * c]
+        y := m.centres[3 * c + 1]
+        z := m.centres[3 * c + 2]
+        (gx, gy, gz) := exact_gradient(x, y, z)
+        sources[c] = ux * gx + uy * gy + uz * gz - diffusivity * laplacian(x, y, z)
+        field[c] = 0.0
+    end for
+    phi := field[0..<cells]
+    grad := gradient[0..<3 * cells]
+    flowing := ux <> 0.0 or uy <> 0.0 or uz <> 0.0
+    for pass in 0..<corrections do
+        try pde.gradient(m, phi, patches, pde.least_squares, grad,
+                         gradient_scratch[0..<pde.gradient_scratch(m, pde.least_squares)])
+        pde.clear(s)
+        pde.add_diffusion(s, m, diffusivity, patches, grad)
+        if flowing then
+            pde.add_convection(s, m, fluxes[0..<count], kind, patches, grad)
+        end if
+        pde.add_source(s, m.volumes, sources[0..<cells])
+        if not solve(s, phi, not flowing) then
+            return
+        end if
+    end for
+    mut total: f64 = 0.0
+    for c in 0..<cells do
+        e := phi[c] - exact(m.centres[3 * c], m.centres[3 * c + 1], m.centres[3 * c + 2])
+        total = total + m.volumes[c] * e * e
+    end for
+    error = math.sqrt(total)
+end steady
+
+--  Checks 1 and 2 on the mesh of n.
+geometry: (n: usize) -> (ok: bool) ! pde.degenerate =
+    ok = false
+    m := try build(n)
+    mut volume: f64 = 0.0
+    mut centre: [3]f64 = zeroed
+    for c in 0..<m.cells do
+        volume = volume + m.volumes[c]
+        for k in usize(0)..<3 do
+            centre[k] = centre[k] + m.volumes[c] * m.centres[3 * c + k]
+        end for
+    end for
+    return when math.abs(volume - 1.0) > 1.0e-13
+    for k in usize(0)..<3 do
+        return when math.abs(centre[k] - 0.5) > 1.0e-13
+    end for
+    mixed: [6]pde.condition = [pde.fixed_value, pde.fixed_gradient, pde.fixed_gradient,
+                               pde.fixed_value, pde.fixed_value, pde.fixed_gradient]
+    patches := boundary(m, mixed, 1)
+    for c in 0..<m.cells do
+        field[c] = linear(m.centres[3 * c], m.centres[3 * c + 1], m.centres[3 * c + 2])
+    end for
+    grad := gradient[0..<3 * m.cells]
+    try pde.gradient(m, field[0..<m.cells], patches, pde.least_squares, grad,
+                     gradient_scratch[0..<pde.gradient_scratch(m, pde.least_squares)])
+    for c in 0..<m.cells do
+        return when math.abs(grad[3 * c] - 2.0) > 1.0e-12
+          or math.abs(grad[3 * c + 1] + 1.0) > 1.0e-12
+          or math.abs(grad[3 * c + 2] - 0.5) > 1.0e-12
+    end for
+    ok = true
+end geometry
+
+--  Whether the base-2 logarithm of `coarse / fine` is within a quarter
+--  of `order`.
+shows: (coarse: f64, fine: f64, order: f64) -> (yes: bool) =
+    yes = math.abs(math.log2(coarse / fine) - order) <= 0.25
+end shows
+
+--  Firmware runs the checks on the coarse meshes alone, within the 20
+--  seconds an emulator gives it; the orders are the hosted targets'.
+fixed if compiler.os == freestanding then
+    studies: bool = false
+else
+    studies: bool = true
+end if
+
+run: () -> (failed: i32) ! pde.degenerate =
+    failed = 1
+    return when not try geometry(6)
+    failed = 0
+    return when not studies
+    failed = 1
+    return when not try geometry(12)
+    failed = 3
+    mixed: [6]pde.condition = [pde.fixed_value, pde.fixed_gradient, pde.fixed_gradient,
+                               pde.fixed_value, pde.fixed_value, pde.fixed_gradient]
+    return when not shows(try steady(6, 1.0, 0.0, 0.0, 0.0, pde.central, mixed, 6),
+                          try steady(12, 1.0, 0.0, 0.0, 0.0, pde.central, mixed, 6), 2.0)
+    failed = 4
+    return when not shows(try steady(6, 0.1, 1.0, 0.5, 0.3, pde.central, mixed, 6),
+                          try steady(12, 0.1, 1.0, 0.5, 0.3, pde.central, mixed, 6), 2.0)
+    return when not shows(try steady(6, 0.02, 1.0, 0.5, 0.3, pde.upwind, mixed, 6),
+                          try steady(12, 0.02, 1.0, 0.5, 0.3, pde.upwind, mixed, 6), 1.0)
+    failed = 0
+end run
+
+public main: () -> (code: i32) =
+    failed := run() else 2
+    code = if failed == 0 then 42 else failed end if
+end main

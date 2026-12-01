@@ -1,0 +1,53 @@
+import core/dense
+import core/pde
+import core/sparse
+
+--  core/pde at f32 with no function of core/math's: −Δφ = 0 on the unit
+--  square in 5 by 5 nodes, φ = 1 on its left side and 0 on its right,
+--  its top and bottom insulated, by conjugate gradients, whose solution
+--  is φ = 1 − x at every node.
+
+mut starts: [26]usize = zeroed
+mut indices: [105]usize = zeroed
+mut values: [105]f32 = zeroed
+mut source: [25]f32 = zeroed
+mut diagonal: [25]usize = zeroed
+mut held: [25]bool = zeroed
+mut field: [25]f32 = zeroed
+mut scratch: [100]f32 = zeroed
+mut left: [5]f32 = [1.0, 1.0, 1.0, 1.0, 1.0]
+mut right: [5]f32 = zeroed
+
+close: (a: f32, b: f32) -> (yes: bool) =
+    yes = a - b < f32(0.0001) and b - a < f32(0.0001)
+end close
+
+grid: () -> (ok: bool) =
+    ok = false
+    counts: [2]usize = [5, 5]
+    lower: [2]f32 = [0.0, 0.0]
+    upper: [2]f32 = [1.0, 1.0]
+    g := pde.grid_over(2, counts, lower, upper)
+    s := pde.grid_system(g, starts, indices, values, source, diagonal, held)
+    sides: [4]pde.patch(f32) = [(kind: pde.fixed_value, values: left[0..<5]),
+                                (kind: pde.fixed_value, values: right[0..<5]),
+                                (kind: pde.fixed_gradient, values: right[0..<5]),
+                                (kind: pde.fixed_gradient, values: right[0..<5])]
+    pde.clear_grid(s, g, sides)
+    pde.add_grid_diffusion(s, g, 1.0, sides)
+    done := sparse.solve_conjugate_gradients(dense.vector_over(field), s.matrix,
+                                             dense.vector_over(source),
+                                             sparse.no_preconditioner(s.matrix), 0.000001, 50,
+                                             scratch)
+    return when done.outcome <> sparse.converged
+    for node in usize(0)..<25 do
+        return when not close(field[node], f32(1.0) - pde.coordinate(g, node, 0))
+    end for
+    ok = true
+end grid
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not grid()
+    code = 42
+end main
