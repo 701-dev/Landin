@@ -1,13 +1,13 @@
---  core/optimize's nonlinear conjugate gradients with each of their
---  three β on the 35 problems of Moré, Garbow and Hillstrom from their
---  standard starts at f64, each objective's gradient given, to a
---  gradient of 10⁻¹⁰ and at most 3000 evaluations.  Each run is held
---  to: how it ended, the minimum of compiler/tests/optimize/runs it
---  reached, if any, within 10⁻⁸ of `F*` relative and 10⁻¹² absolute,
---  and its evaluations, each as compiler/tests/optimize/README.md
---  records it, the same on every target.  The program exits 42 when
---  every run is as recorded and otherwise with the number of the first
---  check that failed, from 1.
+--  core/optimize's nonlinear conjugate gradients with Hager and Zhang's
+--  β, one of the three, on the 35 problems of Moré, Garbow and
+--  Hillstrom from their standard starts at f64, each objective's
+--  gradient given, to a gradient of 10⁻¹⁰ and at most 3000 evaluations.
+--  Each run is held to: how it ended, the minimum of
+--  compiler/tests/optimize/runs it reached, if any, within 10⁻⁸ of `F*`
+--  relative and 10⁻¹² absolute, and its evaluations, each as
+--  compiler/tests/optimize/README.md records it, the same on every
+--  target.  The program exits 42 when every run is as recorded and
+--  otherwise with the number of the first check that failed, from 1.
 import compiler/tests/optimize/problems
 import compiler/tests/optimize/runs
 import core/dense
@@ -27,7 +27,7 @@ wide_fit: (by: usize, x: []f64, residuals: []mut f64, jacobian: dense.matrix(f64
     runs.fit(item: f64, which: by, x: x, residuals: residuals, jacobian: jacobian)
 end wide_fit
 
-runs_count: usize = 105
+runs_count: usize = 35
 
 --  Which runs a target makes: every one, but every fourth run from the
 --  first on the Xtensa lanes, whose processors have no float unit for
@@ -39,30 +39,17 @@ else
     stride: usize = 1
 end if
 
---  Each run's problem, method and derivatives: 0 given, 1 forward and 2
---  central differences.  The methods are conjugate gradients with
---  Fletcher and Reeves's, Polak and Ribière's and Hager and Zhang's β.
-run_problems: [105]usize = [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6,
-                            6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11,
-                            11, 12, 12, 12, 13, 13, 13, 14, 14, 14, 15, 15, 15, 16, 16, 16,
-                            17, 17, 17, 18, 18, 18, 19, 19, 19, 20, 20, 20, 21, 21, 21, 22,
-                            22, 22, 23, 23, 23, 24, 24, 24, 25, 25, 25, 26, 26, 26, 27, 27,
-                            27, 28, 28, 28, 29, 29, 29, 30, 30, 30, 31, 31, 31, 32, 32, 32,
-                            33, 33, 33, 34, 34, 34, 35, 35, 35]
-run_methods: [105]u8 = [2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2,
-                        3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3,
-                        4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4,
-                        2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2,
-                        3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3,
-                        4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4, 2, 3, 4,
-                        2, 3, 4, 2, 3, 4, 2, 3, 4]
-run_sources: [105]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        0, 0, 0, 0, 0, 0, 0, 0, 0]
+--  Each run's problem and derivatives: 0 given, 1 forward and 2
+--  central differences.  The method is conjugate gradients with
+--  Hager and Zhang's β; runtime/optimize-conjugate-fletcher-reeves and
+--  -polak-ribiere hold the other two.
+method: u8 = 4
+run_problems: [35]usize = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+                           33, 34, 35]
+run_sources: [35]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                       0, 0, 0]
 
 --  Run method `method` on problem `which` from its standard start,
 --  with derivatives `source`.
@@ -116,7 +103,7 @@ exercise: (item: type is math.floating,
         source: optimize.derivative_source = if code == 0 then optimize.given
                                              elsif code == 1 then optimize.forward
                                              else optimize.central end if
-        found := run_one(f, fit, which, run_methods[k], source, tolerance, limit, x,
+        found := run_one(f, fit, which, method, source, tolerance, limit, x,
                          scratch, indices)
         ends[k] = if found.outcome == optimize.converged then 0
                   elsif found.outcome == optimize.stalled then 1 else 2 end if
@@ -128,25 +115,13 @@ end exercise
 
 --  How each run ended, the minimum it reached and its evaluations, at
 --  each width, as compiler/tests/optimize/README.md records them.
-ended_wide: [105]u8 = [0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1,
-                       0, 0, 0, 1, 2, 1, 2, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1,
-                       1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2,
-                       0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0,
-                       0, 0, 0, 0, 0, 0, 1, 1, 1]
-reached_wide: [105]u8 = [1, 1, 1, 1, 1, 2, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-                         1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-                         0, 0, 0, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0,
-                         1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1,
-                         1, 1, 1, 1, 1, 1, 1, 1, 1]
-spent_wide: [105]usize = [131, 118, 112, 81, 79, 132, 503, 599, 539, 100, 116, 122,
-                          82, 63, 105, 143, 156, 171, 153, 181, 254, 165, 232, 217,
-                          32, 31, 34, 3000, 3000, 3000, 3000, 3000, 3000, 164, 66, 299,
-                          877, 888, 1096, 188, 221, 651, 475, 324, 915, 121, 145, 162,
-                          3000, 3000, 3000, 677, 541, 1178, 1984, 2299, 916, 2495, 3000, 1276,
-                          176, 117, 112, 624, 478, 1497, 186, 135, 160, 1507, 1470, 3000,
-                          2, 2, 2, 167, 188, 175, 96, 73, 65, 346, 521, 416,
-                          55, 59, 56, 62, 65, 78, 184, 158, 250, 3, 3, 3,
-                          4, 4, 4, 4, 4, 4, 166, 208, 181]
+ended_wide: [35]u8 = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2, 0, 0, 0, 1, 1, 2, 1, 1, 1, 0, 0, 0, 2,
+                      0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1]
+reached_wide: [35]u8 = [1, 2, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 0, 2, 1, 1, 1, 1, 1, 0,
+                        1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 1]
+spent_wide: [35]usize = [112, 132, 539, 122, 105, 171, 254, 217, 34, 3000, 3000, 299,
+                         1096, 651, 915, 162, 3000, 1178, 916, 1276, 112, 1497, 160, 3000,
+                         2, 175, 65, 416, 56, 78, 250, 3, 4, 4, 181]
 
 --  Whether every run at one width ended, reached and spent as recorded.
 holds: (ends: []u8, reaches: []u8, counts: []usize, ended: []u8, reached: []u8,
@@ -173,9 +148,9 @@ end holds
 
 --  The first check that failed, from 1, or 0.
 run: () -> (failed: u8) =
-    mut ends: [105]u8 = zeroed
-    mut reaches: [105]u8 = zeroed
-    mut counts: [105]usize = zeroed
+    mut ends: [35]u8 = zeroed
+    mut reaches: [35]u8 = zeroed
+    mut counts: [35]usize = zeroed
     failed = 0
     exercise(f: wide, fit: wide_fit, tolerance: f64(1.0e-10), relative: f64(1.0e-8),
              absolute: f64(1.0e-12), limit: 3000, scratch: wide_scratch,

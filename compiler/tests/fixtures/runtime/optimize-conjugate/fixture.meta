@@ -1,8 +1,0 @@
-class: runtime
-profiles: standard
-summary: core/optimize's conjugate gradients with Fletcher–Reeves's, Polak–Ribière's and Hager–Zhang's β on the 35 Moré–Garbow–Hillstrom problems at f64, each run's outcome, the minimum it reached within 10⁻⁸ of F* and its evaluations held as recorded
-program: main.ldn
-root: ../../../../..
-status: 42
-targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
-constructs: 0170, 0290
