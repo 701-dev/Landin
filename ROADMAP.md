@@ -6425,7 +6425,7 @@ links check then refused a placeholder URL in Q-653, reworded in the batch.
 
 ### R22.80 — The library measured
 
-Status: planned
+Status: active
 Depends on: R22.18, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.63, R22.73, R22.75, R22.76
 
 The basis of R22's continuous lane, as R16.10 is of R16's: the time and
