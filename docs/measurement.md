@@ -335,6 +335,59 @@ what a routine's prologue reserves and `stack_bytes` its whole stack.
 Version 1's `frame_bytes` was the whole stack, so a consumer that reads it
 by name must ask for the version.
 
+## The library
+
+The library's own code is measured the same way, so that a later change
+to it is held as the compiler's emission is. Each part of the library has
+one hosted workload, `library-PART`, whose program
+`runtime/measure-library-PART` runs each of the part's operations: the
+numbers (`core/math`, `core/complex`, `core/special`, `core/big`,
+`core/polynomial`), linear algebra (`core/dense`, `core/sparse`,
+`core/geometry`), the numerical methods (`core/fourier` to `core/learn`),
+text (`core/text`, `core/unicode`, `core/encoding`, `core/regex`,
+`core/locale`) and data (the containers, `core/sort`, `core/cmp`'s
+SipHash, `core/bits`, `core/random`, the allocators and `hosted/heap`).
+Two firmware workloads, `library-float` and `library-integer`, run the
+freestanding parts that fit the 32 KiB reference. They are in the sets of
+`workloads.json`, so their size, instructions, wall time and cycles are
+held exactly as the other workloads' are, on every target the set runs
+on, and their baselines are beside the others (D4057).
+
+A workload's program takes the operation and a count of repetitions:
+
+| arguments | runs |
+|---|---|
+| none | every operation once at its small size: the fixture's oracle, and the run the instruction counters count |
+| `OP REPS` | operation OP, REPS times at its stated size |
+| `all REPS` | every operation, REPS times each: the timing run |
+
+Each operation prints one line, its name and a result folded over its
+repetitions, so that no repetition can be removed. Inputs are made in the
+program by splitmix64 from a seed of the operation's own.
+
+The workload times the part as a whole. What each operation costs against
+the library a C programmer would reach for is measured apart, by
+`scripts/library_costs.py`, from a reference program for each part,
+`compiler/tests/measure/library/PART.c` or `.cc`, which takes the same
+arguments and computes on the same inputs; `PART.json` beside it names
+each operation's module, stated size, reference routine and how the two
+results must agree. An operation's cost is the median time of `OP R` less
+that of `OP 0`, which makes the inputs and runs nothing, over R, each run
+a fresh copy pinned to one core and the two programs interleaved; R is
+chosen from Landin's first run so that a run takes about 0.3 s, and both
+sides run the same R (D4058). The references are msun's routines as
+openlibm packages them, GMP, OpenBLAS with its LAPACK, FFTW, RE2, PCRE2,
+ICU, GSL where none of those has the operation, and a plain C loop where
+no library has it, each at nixpkgs' version at `flake.lock`'s revision,
+built with `-O2 -march=native` and held to one thread (D4059).
+
+[`compiler/tests/measure/library-costs.md`](../compiler/tests/measure/library-costs.md)
+is the ranked list: each part's operations by their multiple of the
+reference's time, from a recorded run on a dedicated machine and one on
+an idle arm64 workstation, each cost attributed to the library's
+algorithm, data layout or blocking, R22's lane, or to the code the
+compiler emits, R16's (D4060).
+
 ## What the measurements found
 
 The ranked list of each backend's largest measured costs, from which the
