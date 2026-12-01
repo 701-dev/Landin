@@ -110,6 +110,22 @@
     ".bss": 8
    }
   },
+  "armv6-m/none-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17020,
+    ".rodata": 248,
+    ".bss": 296
+   }
+  },
+  "armv6-m/none-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 18248,
+    ".rodata": 100,
+    ".bss": 328
+   }
+  },
   "armv6-m/none-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -238,6 +254,22 @@
     ".text": 3912,
     ".rodata": 148,
     ".bss": 8
+   }
+  },
+  "armv6-m/none-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17020,
+    ".rodata": 248,
+    ".bss": 296
+   }
+  },
+  "armv6-m/none-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 18240,
+    ".rodata": 100,
+    ".bss": 328
    }
   },
   "armv6-m/none-auto/mandelbrot": {
@@ -370,6 +402,22 @@
     ".bss": 8
    }
   },
+  "armv6-m/none-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17008,
+    ".rodata": 248,
+    ".bss": 296
+   }
+  },
+  "armv6-m/none-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 18224,
+    ".rodata": 100,
+    ".bss": 328
+   }
+  },
   "armv6-m/none-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -497,6 +545,22 @@
     ".text": 1916,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv6-m/size-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 10836,
+    ".rodata": 244,
+    ".bss": 296
+   }
+  },
+  "armv6-m/size-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8892,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv6-m/size-all/mandelbrot": {
@@ -628,6 +692,22 @@
     ".bss": 8
    }
   },
+  "armv6-m/size-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 10836,
+    ".rodata": 244,
+    ".bss": 296
+   }
+  },
+  "armv6-m/size-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8884,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv6-m/size-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -755,6 +835,22 @@
     ".text": 1916,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv6-m/size-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 10816,
+    ".rodata": 244,
+    ".bss": 296
+   }
+  },
+  "armv6-m/size-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8856,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv6-m/size-off/mandelbrot": {
@@ -886,6 +982,22 @@
     ".bss": 8
    }
   },
+  "armv6-m/speed-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 10776,
+    ".rodata": 244,
+    ".bss": 296
+   }
+  },
+  "armv6-m/speed-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8712,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv6-m/speed-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -1015,6 +1127,22 @@
     ".bss": 8
    }
   },
+  "armv6-m/speed-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 10776,
+    ".rodata": 244,
+    ".bss": 296
+   }
+  },
+  "armv6-m/speed-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8712,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv6-m/speed-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -1142,6 +1270,22 @@
     ".text": 1876,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv6-m/speed-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 10752,
+    ".rodata": 244,
+    ".bss": 296
+   }
+  },
+  "armv6-m/speed-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8672,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv6-m/speed-off/mandelbrot": {
@@ -1274,6 +1418,22 @@
     ".bss": 8
    }
   },
+  "armv7-m/none-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 13840,
+    ".rodata": 208,
+    ".bss": 296
+   }
+  },
+  "armv7-m/none-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17560,
+    ".rodata": 100,
+    ".bss": 328
+   }
+  },
   "armv7-m/none-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -1402,6 +1562,22 @@
     ".text": 3736,
     ".rodata": 148,
     ".bss": 8
+   }
+  },
+  "armv7-m/none-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 13840,
+    ".rodata": 208,
+    ".bss": 296
+   }
+  },
+  "armv7-m/none-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17552,
+    ".rodata": 100,
+    ".bss": 328
    }
   },
   "armv7-m/none-auto/mandelbrot": {
@@ -1534,6 +1710,22 @@
     ".bss": 8
    }
   },
+  "armv7-m/none-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 13828,
+    ".rodata": 208,
+    ".bss": 296
+   }
+  },
+  "armv7-m/none-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17538,
+    ".rodata": 100,
+    ".bss": 328
+   }
+  },
   "armv7-m/none-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -1661,6 +1853,22 @@
     ".text": 1716,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv7-m/size-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7684,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7-m/size-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8300,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv7-m/size-all/mandelbrot": {
@@ -1791,6 +1999,22 @@
     ".bss": 8
    }
   },
+  "armv7-m/size-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7684,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7-m/size-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8290,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv7-m/size-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -1917,6 +2141,22 @@
     ".text": 1716,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv7-m/size-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7660,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7-m/size-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8260,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv7-m/size-off/mandelbrot": {
@@ -2047,6 +2287,22 @@
     ".bss": 8
    }
   },
+  "armv7-m/speed-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7636,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7-m/speed-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8312,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv7-m/speed-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -2173,6 +2429,22 @@
     ".text": 1756,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv7-m/speed-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7636,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7-m/speed-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8312,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv7-m/speed-auto/mandelbrot": {
@@ -2303,6 +2575,22 @@
     ".bss": 8
    }
   },
+  "armv7-m/speed-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7612,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7-m/speed-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8274,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv7-m/speed-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -2430,6 +2718,22 @@
     ".text": 3736,
     ".rodata": 148,
     ".bss": 8
+   }
+  },
+  "armv7e-m/none-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 13840,
+    ".rodata": 208,
+    ".bss": 296
+   }
+  },
+  "armv7e-m/none-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17560,
+    ".rodata": 100,
+    ".bss": 328
    }
   },
   "armv7e-m/none-all/mandelbrot": {
@@ -2562,6 +2866,22 @@
     ".bss": 8
    }
   },
+  "armv7e-m/none-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 13840,
+    ".rodata": 208,
+    ".bss": 296
+   }
+  },
+  "armv7e-m/none-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17552,
+    ".rodata": 100,
+    ".bss": 328
+   }
+  },
   "armv7e-m/none-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -2690,6 +3010,22 @@
     ".text": 3730,
     ".rodata": 148,
     ".bss": 8
+   }
+  },
+  "armv7e-m/none-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 13828,
+    ".rodata": 208,
+    ".bss": 296
+   }
+  },
+  "armv7e-m/none-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17538,
+    ".rodata": 100,
+    ".bss": 328
    }
   },
   "armv7e-m/none-off/mandelbrot": {
@@ -2821,6 +3157,22 @@
     ".bss": 8
    }
   },
+  "armv7e-m/size-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7684,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7e-m/size-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8300,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv7e-m/size-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -2947,6 +3299,22 @@
     ".text": 1716,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv7e-m/size-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7684,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7e-m/size-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8290,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv7e-m/size-auto/mandelbrot": {
@@ -3077,6 +3445,22 @@
     ".bss": 8
    }
   },
+  "armv7e-m/size-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7660,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7e-m/size-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8260,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv7e-m/size-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -3203,6 +3587,22 @@
     ".text": 1756,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv7e-m/speed-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7636,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7e-m/speed-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8312,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv7e-m/speed-all/mandelbrot": {
@@ -3333,6 +3733,22 @@
     ".bss": 8
    }
   },
+  "armv7e-m/speed-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7636,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7e-m/speed-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8312,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv7e-m/speed-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -3459,6 +3875,22 @@
     ".text": 1756,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv7e-m/speed-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7612,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv7e-m/speed-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8274,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv7e-m/speed-off/mandelbrot": {
@@ -3588,6 +4020,22 @@
     ".text": 3736,
     ".rodata": 148,
     ".bss": 8
+   }
+  },
+  "armv8-m.main/none-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 13840,
+    ".rodata": 208,
+    ".bss": 296
+   }
+  },
+  "armv8-m.main/none-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17560,
+    ".rodata": 100,
+    ".bss": 328
    }
   },
   "armv8-m.main/none-all/mandelbrot": {
@@ -3720,6 +4168,22 @@
     ".bss": 8
    }
   },
+  "armv8-m.main/none-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 13840,
+    ".rodata": 208,
+    ".bss": 296
+   }
+  },
+  "armv8-m.main/none-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17552,
+    ".rodata": 100,
+    ".bss": 328
+   }
+  },
   "armv8-m.main/none-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -3848,6 +4312,22 @@
     ".text": 3730,
     ".rodata": 148,
     ".bss": 8
+   }
+  },
+  "armv8-m.main/none-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 13828,
+    ".rodata": 208,
+    ".bss": 296
+   }
+  },
+  "armv8-m.main/none-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 17538,
+    ".rodata": 100,
+    ".bss": 328
    }
   },
   "armv8-m.main/none-off/mandelbrot": {
@@ -3979,6 +4459,22 @@
     ".bss": 8
    }
   },
+  "armv8-m.main/size-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7684,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv8-m.main/size-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8300,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv8-m.main/size-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -4105,6 +4601,22 @@
     ".text": 1716,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv8-m.main/size-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7684,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv8-m.main/size-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8290,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv8-m.main/size-auto/mandelbrot": {
@@ -4235,6 +4747,22 @@
     ".bss": 8
    }
   },
+  "armv8-m.main/size-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7660,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv8-m.main/size-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8260,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv8-m.main/size-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -4361,6 +4889,22 @@
     ".text": 1756,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv8-m.main/speed-all/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7636,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv8-m.main/speed-all/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8312,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv8-m.main/speed-all/mandelbrot": {
@@ -4491,6 +5035,22 @@
     ".bss": 8
    }
   },
+  "armv8-m.main/speed-auto/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7636,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv8-m.main/speed-auto/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8312,
+    ".rodata": 96,
+    ".bss": 328
+   }
+  },
   "armv8-m.main/speed-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
@@ -4617,6 +5177,22 @@
     ".text": 1756,
     ".rodata": 140,
     ".bss": 8
+   }
+  },
+  "armv8-m.main/speed-off/library-float": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 7612,
+    ".rodata": 204,
+    ".bss": 296
+   }
+  },
+  "armv8-m.main/speed-off/library-integer": {
+   "sections": {
+    ".isr_vector": 192,
+    ".text": 8274,
+    ".rodata": 96,
+    ".bss": 328
    }
   },
   "armv8-m.main/speed-off/mandelbrot": {

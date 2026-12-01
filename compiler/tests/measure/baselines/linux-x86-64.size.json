@@ -58,6 +58,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v1/none-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 654874,
+    ".rodata": 83807,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/none-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1667234,
+    ".rodata": 259867,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/none-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1553359,
+    ".rodata": 197439,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v1/none-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 861132,
+    ".rodata": 101371,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v1/none-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1299166,
+    ".rodata": 286401,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v1/none-all/mandelbrot": {
    "sections": {
     ".text": 140701,
@@ -191,6 +251,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/none-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 660642,
+    ".rodata": 84312,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/none-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1667335,
+    ".rodata": 259867,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/none-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1553363,
+    ".rodata": 197439,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v1/none-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 861146,
+    ".rodata": 101371,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v1/none-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1299406,
+    ".rodata": 286401,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -330,6 +450,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v1/none-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 660654,
+    ".rodata": 84312,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/none-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1667351,
+    ".rodata": 259867,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/none-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1553657,
+    ".rodata": 197439,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v1/none-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 861263,
+    ".rodata": 101371,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v1/none-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1299442,
+    ".rodata": 286401,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v1/none-off/mandelbrot": {
    "sections": {
     ".text": 140729,
@@ -463,6 +643,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/size-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 207412,
+    ".rodata": 58281,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/size-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 558624,
+    ".rodata": 207243,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/size-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 505217,
+    ".rodata": 150476,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v1/size-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 281758,
+    ".rodata": 74225,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v1/size-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 404441,
+    ".rodata": 224974,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -602,6 +842,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v1/size-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 209401,
+    ".rodata": 58786,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/size-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 562207,
+    ".rodata": 207243,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/size-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 508093,
+    ".rodata": 150476,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v1/size-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 287012,
+    ".rodata": 74225,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v1/size-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 404745,
+    ".rodata": 224974,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v1/size-auto/mandelbrot": {
    "sections": {
     ".text": 43919,
@@ -735,6 +1035,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/size-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 209683,
+    ".rodata": 58786,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/size-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 564953,
+    ".rodata": 207243,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/size-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 515732,
+    ".rodata": 150476,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v1/size-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 290370,
+    ".rodata": 74225,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v1/size-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 404904,
+    ".rodata": 224974,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -874,6 +1234,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v1/speed-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 249635,
+    ".rodata": 57826,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/speed-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 738693,
+    ".rodata": 211970,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/speed-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 618083,
+    ".rodata": 149592,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v1/speed-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 363619,
+    ".rodata": 75051,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v1/speed-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 521571,
+    ".rodata": 223786,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v1/speed-all/mandelbrot": {
    "sections": {
     ".text": 48099,
@@ -1007,6 +1427,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/speed-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 249635,
+    ".rodata": 57826,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/speed-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 738693,
+    ".rodata": 211970,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/speed-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 618083,
+    ".rodata": 149592,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v1/speed-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 363619,
+    ".rodata": 75051,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v1/speed-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 521571,
+    ".rodata": 223786,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -1146,6 +1626,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v1/speed-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 248227,
+    ".rodata": 58331,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/speed-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 722955,
+    ".rodata": 211970,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v1/speed-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 609443,
+    ".rodata": 149544,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v1/speed-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 363939,
+    ".rodata": 75296,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v1/speed-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 515491,
+    ".rodata": 223835,
+    ".note.gnu.property": 48,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v1/speed-off/mandelbrot": {
    "sections": {
     ".text": 46243,
@@ -1279,6 +1819,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/none-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 659266,
+    ".rodata": 84302,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/none-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1671626,
+    ".rodata": 260362,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/none-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1557751,
+    ".rodata": 197934,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v2/none-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 865524,
+    ".rodata": 101864,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v2/none-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1303558,
+    ".rodata": 286896,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -1418,6 +2018,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v2/none-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 665034,
+    ".rodata": 84807,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/none-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1671727,
+    ".rodata": 260362,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/none-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1557755,
+    ".rodata": 197934,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v2/none-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 865538,
+    ".rodata": 101864,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v2/none-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1303798,
+    ".rodata": 286896,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v2/none-auto/mandelbrot": {
    "sections": {
     ".text": 145093,
@@ -1551,6 +2211,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/none-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 665046,
+    ".rodata": 84807,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/none-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1671743,
+    ".rodata": 260362,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/none-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1558049,
+    ".rodata": 197934,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v2/none-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 865655,
+    ".rodata": 101864,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v2/none-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1303834,
+    ".rodata": 286896,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -1690,6 +2410,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v2/size-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 209216,
+    ".rodata": 58768,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/size-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 560428,
+    ".rodata": 207730,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/size-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 507021,
+    ".rodata": 150963,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v2/size-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 283562,
+    ".rodata": 74710,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v2/size-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 406245,
+    ".rodata": 225461,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v2/size-all/mandelbrot": {
    "sections": {
     ".text": 45723,
@@ -1823,6 +2603,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/size-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 211205,
+    ".rodata": 59273,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/size-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 564011,
+    ".rodata": 207730,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/size-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 509897,
+    ".rodata": 150963,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v2/size-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 288816,
+    ".rodata": 74710,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v2/size-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 406549,
+    ".rodata": 225461,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -1962,6 +2802,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v2/size-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 211487,
+    ".rodata": 59273,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/size-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 566757,
+    ".rodata": 207730,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/size-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 517536,
+    ".rodata": 150963,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v2/size-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 292174,
+    ".rodata": 74710,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v2/size-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 406708,
+    ".rodata": 225461,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v2/size-off/mandelbrot": {
    "sections": {
     ".text": 45775,
@@ -2095,6 +2995,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/speed-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 252387,
+    ".rodata": 58259,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/speed-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 741445,
+    ".rodata": 212403,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/speed-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 620835,
+    ".rodata": 150025,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v2/speed-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 366371,
+    ".rodata": 75482,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v2/speed-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 524323,
+    ".rodata": 224219,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -2234,6 +3194,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v2/speed-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 252387,
+    ".rodata": 58259,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/speed-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 741445,
+    ".rodata": 212403,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/speed-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 620835,
+    ".rodata": 150025,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v2/speed-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 366371,
+    ".rodata": 75482,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v2/speed-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 524323,
+    ".rodata": 224219,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v2/speed-auto/mandelbrot": {
    "sections": {
     ".text": 50851,
@@ -2367,6 +3387,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/speed-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 250979,
+    ".rodata": 58764,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/speed-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 725707,
+    ".rodata": 212403,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v2/speed-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 612195,
+    ".rodata": 149977,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v2/speed-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 366691,
+    ".rodata": 75727,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v2/speed-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 518243,
+    ".rodata": 224268,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -2506,6 +3586,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v3/none-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 661121,
+    ".rodata": 84362,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/none-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1673805,
+    ".rodata": 260422,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/none-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1541877,
+    ".rodata": 195993,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v3/none-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 849439,
+    ".rodata": 99923,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v3/none-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1304724,
+    ".rodata": 286956,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v3/none-all/mandelbrot": {
    "sections": {
     ".text": 147633,
@@ -2639,6 +3779,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/none-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 666889,
+    ".rodata": 84867,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/none-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1673906,
+    ".rodata": 260422,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/none-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1541881,
+    ".rodata": 195993,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v3/none-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 849453,
+    ".rodata": 99923,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v3/none-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1304964,
+    ".rodata": 286956,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -2778,6 +3978,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v3/none-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 666901,
+    ".rodata": 84867,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/none-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1673922,
+    ".rodata": 260422,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/none-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1542175,
+    ".rodata": 195993,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v3/none-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 849570,
+    ".rodata": 99923,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v3/none-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1305000,
+    ".rodata": 286956,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v3/none-off/mandelbrot": {
    "sections": {
     ".text": 147661,
@@ -2911,6 +4171,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/size-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 209781,
+    ".rodata": 58824,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/size-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 561027,
+    ".rodata": 207786,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/size-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 502479,
+    ".rodata": 149614,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v3/size-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 278998,
+    ".rodata": 73361,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v3/size-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 406737,
+    ".rodata": 225517,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -3050,6 +4370,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v3/size-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 211770,
+    ".rodata": 59329,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/size-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 564610,
+    ".rodata": 207786,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/size-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 505355,
+    ".rodata": 149614,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v3/size-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 284252,
+    ".rodata": 73361,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v3/size-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 407041,
+    ".rodata": 225517,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v3/size-auto/mandelbrot": {
    "sections": {
     ".text": 46425,
@@ -3183,6 +4563,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/size-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 212052,
+    ".rodata": 59329,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/size-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 567356,
+    ".rodata": 207786,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/size-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 512912,
+    ".rodata": 149614,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v3/size-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 287528,
+    ".rodata": 73361,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v3/size-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 407200,
+    ".rodata": 225517,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -3322,6 +4762,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v3/speed-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 253091,
+    ".rodata": 58315,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/speed-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 742149,
+    ".rodata": 212459,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/speed-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 615715,
+    ".rodata": 148632,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v3/speed-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 361187,
+    ".rodata": 74089,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v3/speed-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 524707,
+    ".rodata": 224275,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v3/speed-all/mandelbrot": {
    "sections": {
     ".text": 51619,
@@ -3455,6 +4955,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/speed-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 253091,
+    ".rodata": 58315,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/speed-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 742149,
+    ".rodata": 212459,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/speed-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 615715,
+    ".rodata": 148632,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v3/speed-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 361187,
+    ".rodata": 74089,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v3/speed-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 524707,
+    ".rodata": 224275,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -3594,6 +5154,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v3/speed-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 251683,
+    ".rodata": 58820,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/speed-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 726411,
+    ".rodata": 212459,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v3/speed-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 606947,
+    ".rodata": 148584,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v3/speed-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 361379,
+    ".rodata": 74334,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v3/speed-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 518627,
+    ".rodata": 224324,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v3/speed-off/mandelbrot": {
    "sections": {
     ".text": 49763,
@@ -3727,6 +5347,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/none-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 662529,
+    ".rodata": 84419,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/none-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1675213,
+    ".rodata": 260479,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/none-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1543285,
+    ".rodata": 196050,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v4/none-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 850847,
+    ".rodata": 99980,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v4/none-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1306132,
+    ".rodata": 287013,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -3866,6 +5546,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v4/none-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 668297,
+    ".rodata": 84924,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/none-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1675314,
+    ".rodata": 260479,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/none-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1543289,
+    ".rodata": 196050,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v4/none-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 850861,
+    ".rodata": 99980,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v4/none-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1306372,
+    ".rodata": 287013,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v4/none-auto/mandelbrot": {
    "sections": {
     ".text": 149041,
@@ -3999,6 +5739,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/none-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 668309,
+    ".rodata": 84924,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/none-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1675330,
+    ".rodata": 260479,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/none-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1543583,
+    ".rodata": 196050,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v4/none-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 850978,
+    ".rodata": 99980,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v4/none-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 1306408,
+    ".rodata": 287013,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -4138,6 +5938,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v4/size-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 210167,
+    ".rodata": 58881,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/size-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 561413,
+    ".rodata": 207843,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/size-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 502865,
+    ".rodata": 149671,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v4/size-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 279384,
+    ".rodata": 73418,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v4/size-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 407123,
+    ".rodata": 225574,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v4/size-all/mandelbrot": {
    "sections": {
     ".text": 46811,
@@ -4271,6 +6131,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/size-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 212156,
+    ".rodata": 59386,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/size-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 564996,
+    ".rodata": 207843,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/size-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 505741,
+    ".rodata": 149671,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v4/size-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 284638,
+    ".rodata": 73418,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v4/size-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 407427,
+    ".rodata": 225574,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -4410,6 +6330,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v4/size-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 212438,
+    ".rodata": 59386,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/size-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 567742,
+    ".rodata": 207843,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/size-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 513298,
+    ".rodata": 149671,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v4/size-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 287914,
+    ".rodata": 73418,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v4/size-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 407586,
+    ".rodata": 225574,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v4/size-off/mandelbrot": {
    "sections": {
     ".text": 46863,
@@ -4543,6 +6523,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/speed-all/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 253539,
+    ".rodata": 58372,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/speed-all/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 742597,
+    ".rodata": 212516,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/speed-all/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 616163,
+    ".rodata": 148689,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v4/speed-all/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 361635,
+    ".rodata": 74146,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v4/speed-all/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 525155,
+    ".rodata": 224332,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
     ".bss": 240
    }
   },
@@ -4682,6 +6722,66 @@
     ".bss": 240
    }
   },
+  "x86-64-v4/speed-auto/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 253539,
+    ".rodata": 58372,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 752,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/speed-auto/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 742597,
+    ".rodata": 212516,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 720,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/speed-auto/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 616163,
+    ".rodata": 148689,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v4/speed-auto/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 361635,
+    ".rodata": 74146,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1032,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v4/speed-auto/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 525155,
+    ".rodata": 224332,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 384,
+    ".data": 4240,
+    ".bss": 240
+   }
+  },
   "x86-64-v4/speed-auto/mandelbrot": {
    "sections": {
     ".text": 52067,
@@ -4815,6 +6915,66 @@
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/speed-off/library-data": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 252131,
+    ".rodata": 58877,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1160,
+    ".data": 592,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/speed-off/library-linalg": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 726859,
+    ".rodata": 212516,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1128,
+    ".data": 432,
+    ".bss": 240
+   }
+  },
+  "x86-64-v4/speed-off/library-methods": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 607395,
+    ".rodata": 148641,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 984,
+    ".data": 528,
+    ".bss": 71567536
+   }
+  },
+  "x86-64-v4/speed-off/library-numbers": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 361827,
+    ".rodata": 74391,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 1112,
+    ".data": 448,
+    ".bss": 6865968
+   }
+  },
+  "x86-64-v4/speed-off/library-text": {
+   "sections": {
+    ".note.gnu.build-id": 48,
+    ".text": 519075,
+    ".rodata": 224381,
+    ".note.gnu.property": 64,
+    ".tbss": 4,
+    ".data.rel.ro": 464,
+    ".data": 4240,
     ".bss": 240
    }
   },
