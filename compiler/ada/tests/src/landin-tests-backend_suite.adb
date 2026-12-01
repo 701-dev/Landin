@@ -10293,6 +10293,94 @@ package body Landin.Tests.Backend_Suite is
       end loop;
    end RISCV_Holds_Floats_In_Float_Registers;
 
+   --  D4097: at size and speed a field an element's address reaches,
+   --  read and written back by a compound assignment, is loaded and
+   --  stored at its offset from the register the address is held in,
+   --  which no `addi` of the offset forms first; a field past the
+   --  immediate's reach is reached through x6.
+   procedure RISCV_Reaches_Fields_At_Their_Offsets
+     (Item : in out Landin.Testing.Context);
+
+   procedure RISCV_Reaches_Fields_At_Their_Offsets
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "body: type = struct" & LF
+        & "    x: f64" & LF
+        & "    vx: f64" & LF
+        & "    pad: [2048]u8" & LF
+        & "    far: u64" & LF
+        & "end body" & LF
+        & "kick: (inout b: [4]body, dt: f64) -> none =" & LF
+        & "    first: usize = 0" & LF
+        & "    n: usize = 4" & LF
+        & "    for i in first..<n do" & LF
+        & "        b[i].vx -= dt * b[i].x" & LF
+        & "        b[i].far += 1" & LF
+        & "    end for" & LF
+        & "end kick" & LF
+        & "mut bodies: [4]body = zeroed" & LF
+        & "public main: () -> (code: i32) =" & LF
+        & "    kick(bodies, 0.5)" & LF
+        & "    code = i32(bodies[1].far)" & LF
+        & "end main" & LF;
+   begin
+      for Objective in Landin.Optimization.Size
+        .. Landin.Optimization.Speed
+      loop
+         declare
+            Facts : constant Landin.Targets.Target_Facts :=
+              Landin.Targets.Linux_RV64;
+            Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+            Ran : Natural;
+            Report : Landin.Build_Reports.Report;
+            Assembly : Ada.Strings.Unbounded.Unbounded_String;
+            Name : constant String :=
+              "RV64 " & Landin.Optimization.Spelling (Objective);
+         begin
+            Lower (Work, Source, Ran);
+            Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+            if not Landin.Stages.Failed (Work) then
+               Landin.IR.Pipeline.Run_On_Verified
+                 (Landin.Stages.Code (Work).all, Facts,
+                  (Objective, Landin.Optimization.Off), Report);
+               Landin.Backend.RiscV.Emit
+                 (Landin.Stages.Code (Work).all,
+                  Landin.Stages.Meanings (Work).all,
+                  Landin.Stages.Identities (Work).all, Facts,
+                  (Objective, Landin.Optimization.Off), Assembly, Report,
+                  Level => Landin.Targets.Levels.Default_Level (Facts));
+               declare
+                  Text : constant String :=
+                    Ada.Strings.Unbounded.To_String (Assembly);
+                  Kick : constant Natural := Index (Text, LF & "kick:");
+                  Ends : constant Natural :=
+                    (if Kick = 0 then 0
+                     else Ada.Strings.Fixed.Index
+                       (Text, ".size kick,", Kick));
+                  Routine : constant String :=
+                    (if Ends = 0 then "" else Text (Kick .. Ends));
+               begin
+                  Landin.Testing.Check
+                    (Item, Routine /= "", Name & ": kick is emitted");
+                  Landin.Testing.Check
+                    (Item, Index (Routine, "fld f") /= 0
+                       and then Index (Routine, ", 8(x") /= 0
+                       and then Index (Routine, "fsd f") /= 0
+                       and then Index (Routine, "addi x5, x5, 8") = 0,
+                     Name & ": the velocity is loaded and stored at its "
+                     & "offset");
+                  Landin.Testing.Check
+                    (Item, Index (Routine, "li x18, 2064") /= 0
+                       and then Index (Routine, "0(x6)") /= 0,
+                     Name & ": a field past the immediate is reached "
+                     & "through x6");
+               end;
+            end if;
+         end;
+      end loop;
+   end RISCV_Reaches_Fields_At_Their_Offsets;
+
    --  D2307: at speed RISC-V makes a value whose last use stores it
    --  into a slot held in a register in that register, so a loop's body
    --  moves nothing into its slots; D2308: at XLEN 32 the loop's head,
@@ -12184,6 +12272,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RISC-V slots give registers up across loops",
          RISCV_Slots_Give_Registers_Up_Across_Loops'Access);
+      Landin.Testing.Register
+        (Into, "backend", "RISC-V reaches fields at their offsets",
+         RISCV_Reaches_Fields_At_Their_Offsets'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V holds floats in float registers",
          RISCV_Holds_Floats_In_Float_Registers'Access);

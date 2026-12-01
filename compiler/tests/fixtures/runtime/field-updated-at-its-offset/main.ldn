@@ -1,0 +1,58 @@
+--  D4097: each field below is read and written at its offset from the
+--  element's address, which no instruction forms on its own: a 64-bit
+--  field updated in place, which RV32 moves as a pair; a field past
+--  RISC-V's 12-bit immediate; a float field; a nested record's field
+--  read twice; a call between a field's destination and its value; and
+--  a field reached through a pointer to an element.
+inner: type = struct
+    a: i32
+    b: u64
+end inner
+
+cell: type = struct
+    count: u64
+    pad: [2048]u8
+    far: u64
+    small: f32
+    nested: inner
+end cell
+
+mut cells: [2]cell = zeroed
+
+bump: (x: u64) -> (y: u64) =
+    y = x + 3
+end bump
+
+touch: (inout all: [2]cell) -> none =
+    first: usize = 0
+    n: usize = 2
+    for i in first..<n do
+        all[i].count += 1
+        all[i].far -= 2
+        all[i].small *= 2.0
+        all[i].nested.b += all[i].count
+        all[i].far = bump(all[i].far)
+        all[i].count += bump(all[i].count)
+        all[i].pad[2047] += 1
+    end for
+end touch
+
+public main: () -> (code: i32) =
+    code = 1
+    cells[0].far = 10
+    cells[1].far = 20
+    cells[0].small = 1.5
+    cells[1].small = 2.5
+    touch(cells)
+    p := addr cells[1]
+    p.val.far += 100
+    if cells[0].count == 5 and cells[1].count == 5
+      and cells[0].far == 11 and cells[1].far == 121
+      and cells[0].small == 3.0 and cells[1].small == 5.0
+      and cells[0].nested.b == 1 and cells[1].nested.b == 1
+      and cells[0].nested.a == 0
+      and cells[0].pad[2047] == 1 and cells[1].pad[2046] == 0
+    then
+        code = 42
+    end if
+end main

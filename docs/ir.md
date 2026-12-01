@@ -914,7 +914,10 @@ register zero-extended is widened there with no move (D2654). A
 proved product by a power of two is a shift or a scaled `lea` (D2251),
 and an element index that is a value plus or minus a constant, made only
 for the proved access right after it, is that value's register with the
-constant in the access's displacement (D2252). At size and speed (D1625), eligible float slots and
+constant in the access's displacement (D2252). A field at a constant
+offset from the address an address slot's register holds is read and
+written back at its displacement from that register, rather than through
+an address formed for the pair of accesses (D4097). At size and speed (D1625), eligible float slots and
 values in routines without inline assembly, among them a float an element,
 field, indirect or datum load produces, use XMM8..XMM15 wherever no call
 falls inside their interval, since SysV preserves no XMM register across
@@ -988,7 +991,12 @@ result is computed into its own register where selection writes it last.
 At speed a value whose last use stores it into a slot already holding a
 register is made in that register when nothing reads the slot's old
 contents first, as on arm64, and the check takes that value's own write
-as the slot's new contents (D2307).
+as the slot's new contents (D2307). At size and speed a field at a
+constant offset from the address an address slot holds, every use of
+whose address is an aligned access later in its block, is loaded and
+stored at that offset from the slot's register, or from its cell loaded
+into x6; the address is not formed, the temporaries carrying it move
+nothing, and the slot's interval reaches its last access (D4097).
 What no register holds reuses nonoverlapping homes, a value's home freed
 once the operation that reads it last has run. The explicit LP64D and
 ilp32 planner assigns C carriers without putting register banks or stack

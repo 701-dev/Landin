@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: D4097 a field updated in place through an array element is read and written at its offset from the element's address, for a 64-bit field, one past RISC-V's 12-bit immediate, a float, a nested record's field, across a call between destination and value, and through a pointer
+program: main.ldn
+status: 42
+constructs: 0520, 0670, 0900, 1900
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
