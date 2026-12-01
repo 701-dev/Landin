@@ -392,7 +392,7 @@ end text_replace
 text_parse_i64: (memory: memory_of, count: usize, reps: usize)
                 -> (result: u64)
                 ! mem.out_of_memory | text.invalid_number
-                  | text.number_overflow =
+                | text.number_overflow =
     result = fnv_basis
     mut numbers := text.growing(any(addr memory))
     defer text.release(numbers)
@@ -447,7 +447,7 @@ end text_format_i64
 text_parse_f64: (memory: memory_of, count: usize, reps: usize)
                 -> (result: u64)
                 ! mem.out_of_memory | text.invalid_number
-                  | text.number_overflow =
+                | text.number_overflow =
     result = fnv_basis
     mut numbers := text.growing(any(addr memory))
     defer text.release(numbers)
@@ -684,7 +684,7 @@ end release_all
 regex_variants: (memory: memory_of, size: usize, reps: usize)
                 -> (result: u64)
                 ! mem.out_of_memory | text.invalid_text
-                  | regex.compile_failure =
+                | regex.compile_failure =
     result = fnv_basis
     mut dna := text.growing(any(addr memory))
     defer text.release(dna)
@@ -747,7 +747,7 @@ regex_log: (memory: memory_of, size: usize, reps: usize, which: usize)
                     break
                 end
                 sum = sum +% u64(text.offset(key.begins))
-                        +% u64(text.offset(number.ends))
+                      +% u64(text.offset(number.ends))
             end loop
             fold_u64(result, sum)
         elsif which == 3 then
@@ -804,8 +804,8 @@ end locale_numbers
 run: (memory: memory_of, index: usize, stated: bool, reps: usize)
      -> (result: u64)
      ! mem.out_of_memory | text.invalid_text | text.invalid_scalar
-       | text.invalid_number | text.number_overflow | encoding.malformed
-       | regex.compile_failure =
+     | text.invalid_number | text.number_overflow | encoding.malformed
+     | regex.compile_failure =
     size: usize = if stated then text_stated else text_small end if
     count: usize = if stated then numbers_stated else numbers_small end if
     places: usize = if stated then locale_stated else locale_small end if
@@ -869,8 +869,8 @@ report: (memory: memory_of, inout out: io.buffered_writer(blocking.host),
          index: usize, stated: bool, reps: usize)
         -> none
         ! mem.out_of_memory | text.invalid_text | text.invalid_scalar
-          | text.invalid_number | text.number_overflow | encoding.malformed
-          | regex.compile_failure | io.io_failed =
+        | text.invalid_number | text.number_overflow | encoding.malformed
+        | regex.compile_failure | io.io_failed =
     result: u64 = try run(memory, index, stated, reps)
     mut storage: [64]u8 = zeroed
     mut line := text.over(storage)

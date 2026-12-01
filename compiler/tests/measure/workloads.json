@@ -102,6 +102,56 @@
      "2000000"
     ]
    }
+  },
+  {
+   "name": "library-numbers",
+   "fixture": "runtime/measure-library-numbers",
+   "timing": {
+    "args": [
+     "all",
+     "1"
+    ]
+   }
+  },
+  {
+   "name": "library-linalg",
+   "fixture": "runtime/measure-library-linalg",
+   "timing": {
+    "args": [
+     "all",
+     "1"
+    ]
+   }
+  },
+  {
+   "name": "library-methods",
+   "fixture": "runtime/measure-library-methods",
+   "timing": {
+    "args": [
+     "all",
+     "1"
+    ]
+   }
+  },
+  {
+   "name": "library-text",
+   "fixture": "runtime/measure-library-text",
+   "timing": {
+    "args": [
+     "all",
+     "1"
+    ]
+   }
+  },
+  {
+   "name": "library-data",
+   "fixture": "runtime/measure-library-data",
+   "timing": {
+    "args": [
+     "all",
+     "1"
+    ]
+   }
   }
  ],
  "firmware": [
@@ -179,6 +229,16 @@
   {
    "name": "fourier-q31",
    "fixture": "runtime/firmware-fourier-q31",
+   "checksum": "checksum"
+  },
+  {
+   "name": "library-float",
+   "fixture": "runtime/firmware-library-float",
+   "checksum": "checksum"
+  },
+  {
+   "name": "library-integer",
+   "fixture": "runtime/firmware-library-integer",
    "checksum": "checksum"
   }
  ]

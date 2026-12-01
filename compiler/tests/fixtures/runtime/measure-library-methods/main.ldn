@@ -496,8 +496,8 @@ calculus_root_f64: (stated: bool, reps: usize) -> (result: f64) =
         for j in usize(0)..<n do
             found := calculus.root(f: slanted_cosine, by: fa[j], lower: 0.0, upper: 2.0,
                                    tolerance: 0.0) else begin
-                return
-            end
+                                       return
+                                   end
             total += found.at
         end for
         result += total
