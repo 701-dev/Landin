@@ -49184,7 +49184,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** reporting the breakdown, which gives up a solve the method can finish; and a shadow drawn at random, which makes the iterations differ between runs.
 
-**Pinned by** `runtime/sparse-collection-general`'s orsirr_1 case with Jacobi.
+**Pinned by** `runtime/sparse-collection-general-orsirr-1`'s case with Jacobi.
 
 ### D3662 — GMRES is restarted, orthogonalizes by modified Gram–Schmidt and rotates its Hessenberg matrix as it grows, in place in its scratch
 
@@ -49194,7 +49194,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** classical Gram–Schmidt, which loses orthogonality; Householder's Arnoldi, twice the work; and `dense.rotation`, whose BLAS sign conventions the method does not need.
 
-**Pinned by** `runtime/sparse-collection-general` and `runtime/sparse-poisson-gmres`.
+**Pinned by** `runtime/sparse-collection-general-saylr1-pde900-sherman4`, `-cdde1` and `-orsirr-1` and `runtime/sparse-poisson-gmres`.
 
 ### D3663 — The evidence is SuiteSparse matrices fetched by hash and written as test-support modules, each solve bounded a tenth over its recorded iterations
 

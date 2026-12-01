@@ -1,30 +1,27 @@
---  BiCGSTAB and GMRES(30) on five nonsymmetric matrices of the
---  SuiteSparse Matrix Collection: HB/saylr1, Bai/pde900, HB/sherman4,
---  Bai/cdde1 and HB/orsirr_1, oil reservoir simulations and
---  convection–diffusion problems of 238 to 1104 rows, which
---  scripts/sparse_matrices.py writes from the archives it pins by
---  SHA-256.  Each is built from its triplets, three by rows and two by
---  columns, and `A·x = b` is solved for the `b` that makes `x` all
---  ones, from `x = 0`, by each solver unpreconditioned and with Jacobi,
---  symmetric Gauss–Seidel and ILU(0), where the case converges in ten
---  thousand iterations and GMRES's restarts leave its count steady:
---  saylr1 only preconditioned by BiCGSTAB and with ILU(0) by GMRES, and
---  orsirr_1 by GMRES only preconditioned.
+--  BiCGSTAB and GMRES(30) on HB/saylr1, Bai/pde900 and HB/sherman4,
+--  three of the five nonsymmetric matrices of the SuiteSparse Matrix
+--  Collection that scripts/sparse_matrices.py writes from the archives
+--  it pins by SHA-256; runtime/sparse-collection-general-cdde1 and
+--  -orsirr-1 run the other two, apart, as one program running all five
+--  took the FreeBSD arm64 guest past its 60 seconds at none/off.  Each
+--  is built from its triplets by rows, and `A·x = b` is solved for the
+--  `b` that makes `x` all ones, from `x = 0`, by each solver
+--  unpreconditioned and with Jacobi, symmetric Gauss–Seidel and ILU(0),
+--  where the case converges in ten thousand iterations and GMRES's
+--  restarts leave its count steady: saylr1 only preconditioned by
+--  BiCGSTAB and with ILU(0) by GMRES.
 --  Each solve must converge to a true residual `‖b − A·x‖₂ / ‖b‖₂` of
 --  at most 1e-8 in no more iterations than its bound, a tenth and two
 --  over the count compiler/tests/sparse/README.md records.  The program
 --  exits 42 when every case does, and otherwise with the number of the
 --  first that did not.
 import compiler/tests/sparse/cases
-import compiler/tests/sparse/collection/bai_cdde1
 import compiler/tests/sparse/collection/bai_pde900
-import compiler/tests/sparse/collection/hb_orsirr_1
 import compiler/tests/sparse/collection/hb_saylr1
 import compiler/tests/sparse/collection/hb_sherman4
 import core/sparse
 
---  Firmware runs the first matrices' cases alone, which its 20 seconds
---  hold.
+--  Firmware runs saylr1's cases alone, which its 20 seconds hold.
 fixed if compiler.os == freestanding then
     every: bool = false
 else
@@ -86,43 +83,5 @@ public main: () -> (code: i32) =
     return when not cases.passes(a_sherman4, cases.gmres, cases.gauss_seidel, 59)
     code = 20
     return when not cases.passes(a_sherman4, cases.gmres, cases.lu, 38)
-    --  cdde1, laid out by columns.
-    a_cdde1 := cases.build(bai_cdde1.order, false, bai_cdde1.rows[0..<4681],
-                           bai_cdde1.columns[0..<4681], bai_cdde1.values[0..<4681],
-                           sparse.by_columns)
-    code = 21
-    return when not cases.passes(a_cdde1, cases.bicgstab, cases.plain, 106)
-    code = 22
-    return when not cases.passes(a_cdde1, cases.bicgstab, cases.jacobi, 106)
-    code = 23
-    return when not cases.passes(a_cdde1, cases.bicgstab, cases.gauss_seidel, 41)
-    code = 24
-    return when not cases.passes(a_cdde1, cases.bicgstab, cases.lu, 35)
-    code = 25
-    return when not cases.passes(a_cdde1, cases.gmres, cases.plain, 854)
-    code = 26
-    return when not cases.passes(a_cdde1, cases.gmres, cases.jacobi, 854)
-    code = 27
-    return when not cases.passes(a_cdde1, cases.gmres, cases.gauss_seidel, 73)
-    code = 28
-    return when not cases.passes(a_cdde1, cases.gmres, cases.lu, 63)
-    --  orsirr_1, laid out by columns.
-    a_orsirr_1 := cases.build(hb_orsirr_1.order, false, hb_orsirr_1.rows[0..<6858],
-                              hb_orsirr_1.columns[0..<6858], hb_orsirr_1.values[0..<6858],
-                              sparse.by_columns)
-    code = 29
-    return when not cases.passes(a_orsirr_1, cases.bicgstab, cases.plain, 1598)
-    code = 30
-    return when not cases.passes(a_orsirr_1, cases.bicgstab, cases.jacobi, 513)
-    code = 31
-    return when not cases.passes(a_orsirr_1, cases.bicgstab, cases.gauss_seidel, 151)
-    code = 32
-    return when not cases.passes(a_orsirr_1, cases.bicgstab, cases.lu, 36)
-    code = 33
-    return when not cases.passes(a_orsirr_1, cases.gmres, cases.jacobi, 488)
-    code = 34
-    return when not cases.passes(a_orsirr_1, cases.gmres, cases.gauss_seidel, 195)
-    code = 35
-    return when not cases.passes(a_orsirr_1, cases.gmres, cases.lu, 63)
     code = 42
 end main

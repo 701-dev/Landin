@@ -1,0 +1,52 @@
+--  BiCGSTAB and GMRES(30) on Bai/cdde1, one of the five nonsymmetric
+--  matrices of the SuiteSparse Matrix Collection that
+--  scripts/sparse_matrices.py writes from the archives it pins by
+--  SHA-256; runtime/sparse-collection-general-saylr1-pde900-sherman4
+--  and -orsirr-1 run the other four, apart, as one program running all
+--  five took the FreeBSD arm64 guest past its 60 seconds at none/off.
+--  It is built from its triplets by columns, and `A·x = b` is solved
+--  for the `b` that makes `x` all ones, from `x = 0`, by each solver
+--  unpreconditioned and with Jacobi, symmetric Gauss–Seidel and ILU(0).
+--  Each solve must converge to a true residual `‖b − A·x‖₂ / ‖b‖₂` of
+--  at most 1e-8 in no more iterations than its bound, a tenth and two
+--  over the count compiler/tests/sparse/README.md records.  The program
+--  exits 42 when every case does, and otherwise with the number of the
+--  first that did not.
+import compiler/tests/sparse/cases
+import compiler/tests/sparse/collection/bai_cdde1
+import core/sparse
+
+--  Firmware runs none of these cases: its 20 seconds hold saylr1's
+--  alone, which runtime/sparse-collection-general-saylr1-pde900-sherman4
+--  runs there.
+fixed if compiler.os == freestanding then
+    every: bool = false
+else
+    every: bool = true
+end if
+
+public main: () -> (code: i32) =
+    code = 42
+    return when not every
+    --  cdde1, laid out by columns.
+    a_cdde1 := cases.build(bai_cdde1.order, false, bai_cdde1.rows[0..<4681],
+                           bai_cdde1.columns[0..<4681], bai_cdde1.values[0..<4681],
+                           sparse.by_columns)
+    code = 1
+    return when not cases.passes(a_cdde1, cases.bicgstab, cases.plain, 106)
+    code = 2
+    return when not cases.passes(a_cdde1, cases.bicgstab, cases.jacobi, 106)
+    code = 3
+    return when not cases.passes(a_cdde1, cases.bicgstab, cases.gauss_seidel, 41)
+    code = 4
+    return when not cases.passes(a_cdde1, cases.bicgstab, cases.lu, 35)
+    code = 5
+    return when not cases.passes(a_cdde1, cases.gmres, cases.plain, 854)
+    code = 6
+    return when not cases.passes(a_cdde1, cases.gmres, cases.jacobi, 854)
+    code = 7
+    return when not cases.passes(a_cdde1, cases.gmres, cases.gauss_seidel, 73)
+    code = 8
+    return when not cases.passes(a_cdde1, cases.gmres, cases.lu, 63)
+    code = 42
+end main

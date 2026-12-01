@@ -17,14 +17,19 @@
 --  solve, dget03 `‖I - A⁻¹·A‖ / (n·‖A‖·‖A⁻¹‖·eps)`, dget04 the error of
 --  the solution against the exact one scaled by the condition number, and
 --  dget06 the estimated reciprocal condition number against the one the
---  inverse gives.  This program checks every case at f32 with slamch's
---  epsilon, 2^-24, drawing the sequence schkge draws from the seed;
---  runtime/dense-lapack-lu-f64 is the same text at f64, the two kept apart
---  so each image stays within the firmware lanes' reach.  Each case runs
---  twice: on the matrix laid out by columns, as LAPACK lays it out, with
---  the scratch `dense.lu_scratch` and `dense.lu_inverse_scratch` give,
---  and on the same matrix, its right-hand sides and solutions laid out by
---  rows, with the least scratch each routine takes.
+--  inverse gives.  This program checks every case at f64 with
+--  dlamch's epsilon, 2^-53, drawing the sequence dchkge draws from
+--  the seed; runtime/dense-lapack-lu-f32-columns and -rows are the
+--  same text at f32, the widths kept apart so each image stays within
+--  the firmware lanes' reach.  Each case runs in one layout: in the
+--  -columns programs on the matrix laid out by columns, as LAPACK
+--  lays it out, with the scratch `dense.lu_scratch` and
+--  `dense.lu_inverse_scratch` give, and in the -rows ones on the same
+--  matrix, its right-hand sides and solutions laid out by rows, with
+--  the least scratch each routine takes.  This program lays them out
+--  by columns, runtime/dense-lapack-lu-f64-rows by rows: one program
+--  running both came near the FreeBSD arm64 guest's 60 seconds at
+--  none/off.
 --
 --  Where this departs from dchkge:
 --  1. The threshold is 20, not dtest.in's 30.
@@ -47,8 +52,8 @@
 --     lists stopped at 10: the firmware corpora give a run 20 seconds of
 --     an emulator and its RAM holds no more.
 --
---  The exit code is 42 when every check passes.  Otherwise it is 50 + k
---  by columns and 70 + k by rows, for
+--  The exit code is 42 when every check passes.  Otherwise it is 10 + k
+--  by columns and 30 + k by rows, for
 --  dchkge's test k not under the threshold: 1 dget01, 2 dget03, 3
 --  dget02, 4 dget04, 8 dget06, and 9 for a factorization that failed
 --  when it should not have, or did not when it should, or at another
@@ -57,8 +62,12 @@ import compiler/tests/lapack/generate
 import core/dense
 import core/math
 
+--  The layout this program checks every case in: 1 by rows, 0 by
+--  columns.
+layout_index: usize = 0
+
 --  The width this program checks.
-real: type = f32
+real: type = f64
 
 --  The largest order, and the lists of M and N.
 fixed if compiler.os == freestanding then
@@ -393,7 +402,7 @@ matrix_case: (item: type is math.floating, w: work(item), m: usize, n: usize,
     a := dense.matrix_over(w.a, m, n, 1, lda)
     mut outcomes: [2]outcome(item) = zeroed
     if run then
-        for layout in 0..<usize(2) do
+        for layout in layout_index..<layout_index + 1 do
             by_rows := layout == 1
             f := if by_rows then over(w.factors_by_rows, m, n, true)
                  else over(w.factors, m, n, false) end if
@@ -424,7 +433,7 @@ matrix_case: (item: type is math.floating, w: work(item), m: usize, n: usize,
                 op := if transposed then dense.transposed(a) else a end if
                 dense.multiply(b, item(1), op, exact, item(0), w.scratch)
                 if run then
-                    for layout in 0..<usize(2) do
+                    for layout in layout_index..<layout_index + 1 do
                         by_rows := layout == 1
                         f := if by_rows then over(w.factors_by_rows, n, n, true)
                              else over(w.factors, n, n, false) end if
@@ -447,7 +456,7 @@ matrix_case: (item: type is math.floating, w: work(item), m: usize, n: usize,
         end for
     end if
     if run then
-        for layout in 0..<usize(2) do
+        for layout in layout_index..<layout_index + 1 do
             by_rows := layout == 1
             f := if by_rows then over(w.factors_by_rows, n, n, true)
                  else over(w.factors, n, n, false) end if
@@ -508,6 +517,6 @@ public main: () -> (code: i32) =
                      scratch: scratch_storage[0..<lenof scratch_storage])
     failed := check(w)
     if failed <> 0 then
-        code = 50 + failed
+        code = 10 + failed
     end if
 end main

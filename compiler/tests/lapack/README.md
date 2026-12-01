@@ -92,12 +92,12 @@ module translates.
 
 | fixture | translates | checks |
 |---|---|---|
-| `runtime/dense-lapack-lu-f64`, `-f32` | `dchkge.f` | `factor_lu`, `invert_lu`, `solve_lu`, `solve_lu_transposed` and `condition_lu` by `dget01`, `dget03`, `dget02`, `dget04` and `dget06`, over the eleven DGE kinds, and at orders 65, 130, 130 by 70 and 70 by 130 past LU's block of 64 |
+| `runtime/dense-lapack-lu-f64-columns`, `-f64-rows`, `-f32-columns`, `-f32-rows` | `dchkge.f`, one layout each | `factor_lu`, `invert_lu`, `solve_lu`, `solve_lu_transposed` and `condition_lu` by `dget01`, `dget03`, `dget02`, `dget04` and `dget06`, over the eleven DGE kinds, and at orders 65, 130, 130 by 70 and 70 by 130 past LU's block of 64 |
 | `runtime/dense-lapack-tridiagonal` | `dchkgt.f` | `factor_tridiagonal`, its solves and `condition_tridiagonal` by `dgtt01`, `dgtt02`, `dget04` and `dget06`, over the twelve DGT kinds |
 | `runtime/dense-lapack-tridiagonal-definite` | `dchkpt.f` | `factor_tridiagonal_definite`, its solve and condition number by `dptt01`, `dptt02`, `dget04` and `dget06`, over the twelve DPT kinds |
 | `runtime/dense-lapack-cholesky-f64`, `-f32` | `dchkpo.f` | `factor_cholesky`, `invert_cholesky`, `solve_cholesky` and `condition_cholesky` by `dpot01`, `dpot03`, `dpot02`, `dget04` and `dget06`, either triangle, over the nine DPO kinds |
 | `runtime/dense-lapack-ldl-f64`, `-f32` | `dchksy.f` | `factor_ldl`, `invert_ldl`, `solve_ldl` and `condition_ldl` by `dsyt01`, `dpot03`, `dpot02`, `dget04` and `dget06`, either triangle, over the ten DSY kinds |
-| `runtime/dense-lapack-qr-f64`, `-f32` | `dchkqr.f` | `factor_qr`, `form_q`, `multiply_q` and its transpose from either side, and the least-squares solve through them, by `dqrt01`, `dqrt02`, `dqrt03` and `dget02`, over the eight DQR kinds |
+| `runtime/dense-lapack-qr-f64-columns`, `-f64-rows`, `-f32-columns`, `-f32-rows` | `dchkqr.f`, one layout each | `factor_qr`, `form_q`, `multiply_q` and its transpose from either side, and the least-squares solve through them, by `dqrt01`, `dqrt02`, `dqrt03` and `dget02`, over the eight DQR kinds |
 | `runtime/dense-lapack-qr-pivoted-f64`, `-f32` | `dchkq3.f` | `factor_qr_pivoted` by `dqrt12`, `dqpt01` and `dqrt11`, over `dchkq3`'s six kinds |
 | `runtime/dense-lapack-orthogonal-f64`, `-f32` | `dchktz.f` | `factor_complete_orthogonal` and `multiply_z` by `dqrt12`, `drzt01` and `drzt02` |
 | `runtime/dense-lapack-least-squares-f64`, `-f32` | `ddrvls.f`'s DGELS runs | `solve_least_squares`, either orientation, by `dqrt16`, `dqrt17` and `dqrt14`, over `dqrt13`'s matrices at three scales |
