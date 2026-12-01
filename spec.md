@@ -42301,6 +42301,16 @@ invariant and a count an earlier `utf8_length` gave is never inside one.
 `negative/core-text-utf8-builder-takes-no-bytes` and
 `negative/core-text-utf8-builder-view-escapes`.
 
+### D4061 — A text builder grows from an allocator as the byte builder does
+
+**The tour said** nothing; D948's `text.utf8_builder` was made only over the caller's buffer, so a routine whose output length the caller cannot know first, a normalization, a case mapping or a decoding, left the caller to guess a buffer, and R22.80's text workload guessed four times its input.
+
+**Chosen:** `text.utf8_growing(memory)` makes a `utf8_builder` over a growing byte builder, doubling as `text.growing`'s does, and `text.utf8_release` gives its storage back, each the byte builder's call with `utf8_` before it, as D948 names the others. What it holds stays UTF-8 by the same appends.
+
+**The alternatives:** a size bound stated by each routine, which normalization's expansion makes three times the input and a decoding's depends on the encoding; and the byte builder with a check when the text is taken, which D948 refused.
+
+**Pinned by** `runtime/core-text-builder`.
+
 ### D949 — `compiler.utf8_unvalidated` makes text of bytes known to be valid, inside `unchecked`
 
 **Amended by D3235.** `compiler.utf16_unvalidated(units)` makes `utf16` of

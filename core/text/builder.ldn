@@ -634,7 +634,8 @@ utf8_builder_value: type = struct
 end utf8_builder_value
 
 --- Text being built that is always UTF-8: a builder over a buffer the
---- caller gave `utf8_over`, which takes text, scalars and numbers and
+--- caller gave `utf8_over`, or over storage `utf8_growing` takes from an
+--- allocator, which takes text, scalars and numbers and
 --- nothing else, since bytes or a host string could be anything.  Each
 --- call is the byte builder's with `utf8_` before it, and writes the same
 --- bytes: whole, or `mem.out_of_memory` and the builder left as it was.
@@ -645,6 +646,22 @@ public utf8_builder: type = utf8_builder_value
 public utf8_over: (buffer: []mut u8) -> (result: utf8_builder from buffer) =
     result = (inner: over(buffer))
 end utf8_over
+
+--- An empty `utf8_builder` that takes its storage from `memory` as it
+--- needs it, as `growing`'s builder does: the output of a routine whose
+--- length the caller cannot know first, a normalization or a decoding.
+--- `utf8_release` gives the storage back.
+public utf8_growing: (memory: any mem.allocator)
+        -> (result: utf8_builder from memory) =
+    result = (inner: growing(memory))
+end utf8_growing
+
+--- Give a `utf8_growing` builder's storage back to its allocator and
+--- leave it empty, as `release` does; a builder over a caller's buffer
+--- is only emptied.
+public utf8_release: (inout target: utf8_builder) -> none =
+    release(target.inner)
+end utf8_release
 
 --- The text written so far, as bytes, lent from the builder until it is
 --- next changed.  They are UTF-8 however the builder was used.
@@ -669,7 +686,8 @@ public utf8_length: (source: utf8_builder) -> (count: usize) =
     count = source.inner.used
 end utf8_length
 
---- How many bytes the builder holds before it fills: its buffer's length.
+--- How many bytes the builder holds before it next fills: its buffer's
+--- length, which grows for a builder from `utf8_growing`.
 public utf8_capacity: (source: utf8_builder) -> (count: usize) =
     count = lenof source.inner.buffer
 end utf8_capacity

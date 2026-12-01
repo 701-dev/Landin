@@ -153,6 +153,26 @@ growing: () -> (ok: bool) ! mem.out_of_memory =
     ok = true
 end growing
 
+--  A growing text builder: a scalar of four bytes and text past sixteen
+--  bytes double it as the byte builder doubles, its text whole, and its
+--  release gives the storage back.
+growing_text: () -> (ok: bool) ! mem.out_of_memory | text.invalid_scalar =
+    ok = false
+    mut backing: [128]u8 = zeroed
+    mut space: arena.space = zeroed
+    memory := arena.over_unchecked(space, addr backing[0], 128)
+    mut line := text.utf8_growing(any(addr memory))
+    return when text.utf8_capacity(line) <> 0
+    try text.utf8_append_text(line, "grüße, ")
+    try text.utf8_append_scalar(line, 0x1f600)
+    try text.utf8_append_text(line, " und 3")
+    return when text.utf8_capacity(line) <> 32
+    return when not text.equal(text.utf8_used(line), "grüße, \u{1f600} und 3")
+    text.utf8_release(line)
+    return when text.utf8_capacity(line) <> 0 or text.utf8_length(line) <> 0
+    ok = true
+end growing_text
+
 public main: () -> (code: i32) =
     code = 1
     first := pieces() else false
@@ -165,5 +185,8 @@ public main: () -> (code: i32) =
     code = 4
     fourth := growing() else false
     return when not fourth
+    code = 5
+    fifth := growing_text() else false
+    return when not fifth
     code = 42
 end main
