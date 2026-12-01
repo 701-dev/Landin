@@ -1,0 +1,645 @@
+--  The numbers part of the library measurement: the operations a
+--  user of core/math, core/complex, core/special, core/polynomial and
+--  core/big calls most, each timed against its reference C library by
+--  compiler/tests/measure/library/numbers.c, as numbers.json describes.
+--
+--      measure-library-numbers             every operation once, small size
+--      measure-library-numbers OP REPS     OP REPS times at its stated size
+--      measure-library-numbers all REPS    every operation so, in order
+--
+--  Each prints one line, `OP RESULT`.  A float operation's result is the
+--  sum of its results' magnitudes over every rep (|re| + |im| for a
+--  complex result); a core/big operation's is an FNV-1a 64 hash of each
+--  rep's result's low 64 bits, then of the last result's bytes.  Inputs
+--  come from splitmix64 seeded with the operation's number from 1, each
+--  `u` in [0, 1) the generator's top 53 bits, scaled as numbers.json says.
+--  REPS may be 0: the inputs are made and nothing is run.
+import core/big
+import core/complex
+import core/io
+import core/math
+import core/mem
+import core/polynomial
+import core/special
+import core/text
+import hosted/blocking
+import hosted/heap
+
+memory_of: type = heap.heap
+
+operations: usize = 21
+
+names: [21][]u8 = ["math-sin-f64", "math-sin-f32", "math-exp-f64",
+                   "math-exp-f32", "math-log-f64", "math-pow-f64",
+                   "complex-multiply-f64", "complex-divide-f64",
+                   "complex-exp-f64", "complex-exp-f32",
+                   "special-gamma-lower-f64", "special-beta-lower-f64",
+                   "special-bessel-j-f64",
+                   "polynomial-evaluate-f64", "polynomial-roots-f64",
+                   "polynomial-chebyshev-fit-f64",
+                   "big-multiply", "big-divide", "big-power-modulo",
+                   "big-gcd", "big-decimal"]
+
+--  The inputs, as large as the largest stated size.
+most: usize = 100000
+mut xs: [100000]f64 = zeroed
+mut ys: [100000]f64 = zeroed
+mut zs: [100000]f64 = zeroed
+mut narrow: [100000]f32 = zeroed
+mut za: [100000]complex.number(f64) = zeroed
+mut zb: [100000]complex.number(f64) = zeroed
+mut zn: [100000]complex.number(f32) = zeroed
+mut series: [64]f64 = zeroed
+mut scratch: [64]f64 = zeroed
+mut found: [20]complex.number(f64) = zeroed
+mut words: [4096]u32 = zeroed
+mut digits: [48000]u8 = zeroed
+
+--  splitmix64.
+next: (inout state: u64) -> (z: u64) =
+    state = state +% 0x9e3779b97f4a7c15
+    mut x := state
+    x = (x ^ (x >> 30)) *% 0xbf58476d1ce4e5b9
+    x = (x ^ (x >> 27)) *% 0x94d049bb133111eb
+    z = x ^ (x >> 31)
+end next
+
+--  A draw in [0, 1): the generator's top 53 bits.
+uniform: (inout state: u64) -> (u: f64) =
+    u = f64(next(state) >> 11) * 0x1.0p-53
+end uniform
+
+--  FNV-1a, 64 bits.
+offset: u64 = 0xcbf29ce484222325
+
+fold_byte: (inout hash: u64, byte: u64) -> none =
+    hash = (hash ^ (byte & 0xff)) *% 0x100000001b3
+end fold_byte
+
+fold_word: (inout hash: u64, word: u64) -> none =
+    for k in 0..<u64(8) do
+        fold_byte(hash, word >> (8 * k))
+    end for
+end fold_word
+
+--  The low 64 bits of a value's magnitude.
+low_word: (value: big.integer) -> (word: u64) =
+    limbs := big.limbs_of(value)
+    word = 0
+    if lenof limbs > 0 then
+        word = u64(limbs[0])
+    end if
+    if lenof limbs > 1 then
+        word = word | (u64(limbs[1]) << 32)
+    end if
+end low_word
+
+--  Every byte of a value's magnitude, least significant first, with no
+--  high zero byte: GMP's mpz_export of bytes.
+fold_value: (inout hash: u64, value: big.integer) -> none =
+    limbs := big.limbs_of(value)
+    for limb, at in limbs do
+        mut left := limb
+        for k in 0..<u32(4) do
+            if at + 1 == lenof limbs and left == 0 then
+                return
+            end if
+            fold_byte(hash, u64(left))
+            left = left >> 8
+        end for
+    end for
+end fold_value
+
+--  An integer of `count` u32 limbs from the generator: each draw is two
+--  limbs, its low half first.
+draw_integer: (memory: memory_of, inout into: big.integer, inout state: u64,
+               count: usize) -> none ! mem.out_of_memory =
+    mut i: usize = 0
+    while i < count do
+        word := next(state)
+        words[i] = u32(word & 0xffffffff)
+        words[i + 1] = u32(word >> 32)
+        i = i + 2
+    end while
+    try big.set_limbs(into, memory, words[0..<count], false)
+end draw_integer
+
+--  An integer of `count` limbs whose top bit and lowest bit are set.
+draw_odd_full: (memory: memory_of, inout into: big.integer, inout state: u64,
+                count: usize) -> none ! mem.out_of_memory =
+    mut i: usize = 0
+    while i < count do
+        word := next(state)
+        words[i] = u32(word & 0xffffffff)
+        words[i + 1] = u32(word >> 32)
+        i = i + 2
+    end while
+    words[0] = words[0] | 1
+    words[count - 1] = words[count - 1] | 0x80000000
+    try big.set_limbs(into, memory, words[0..<count], false)
+end draw_odd_full
+
+--  The elementary functions.
+
+sin_f64: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 1
+    for i in usize(0)..<n do
+        xs[i] = uniform(state) * 2000.0 - 1000.0
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + math.abs(math.sin(xs[i]))
+        end for
+    end for
+end sin_f64
+
+sin_f32: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 2
+    for i in usize(0)..<n do
+        narrow[i] = f32(uniform(state) * 2000.0 - 1000.0)
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + f64(math.abs(math.sin(narrow[i])))
+        end for
+    end for
+end sin_f32
+
+exp_f64: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 3
+    for i in usize(0)..<n do
+        xs[i] = uniform(state) * 20.0 - 10.0
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + math.exp(xs[i])
+        end for
+    end for
+end exp_f64
+
+exp_f32: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 4
+    for i in usize(0)..<n do
+        narrow[i] = f32(uniform(state) * 20.0 - 10.0)
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + f64(math.exp(narrow[i]))
+        end for
+    end for
+end exp_f32
+
+log_f64: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 5
+    for i in usize(0)..<n do
+        xs[i] = uniform(state) * 1.0e6 + 1.0e-3
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + math.abs(math.log(xs[i]))
+        end for
+    end for
+end log_f64
+
+pow_f64: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 6
+    for i in usize(0)..<n do
+        xs[i] = uniform(state) * 10.0 + 0.1
+        ys[i] = uniform(state) * 20.0 - 10.0
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + math.pow(xs[i], ys[i])
+        end for
+    end for
+end pow_f64
+
+--  Complex arithmetic and the exponential.
+
+magnitudes: (item: type is math.floating, z: complex.number(item)) -> (sum: f64) =
+    sum = item.to_f64(math.abs(z.real)) + item.to_f64(math.abs(z.imaginary))
+end magnitudes
+
+draw_pairs: (n: usize, seed: u64) -> none =
+    mut state: u64 = seed
+    for i in usize(0)..<n do
+        re := uniform(state) * 2.0 - 1.0
+        im := uniform(state) * 2.0 - 1.0
+        za[i] = (real: re, imaginary: im)
+        wre := uniform(state) * 2.0 - 1.0
+        wim := uniform(state) * 2.0 - 1.0
+        zb[i] = (real: wre, imaginary: wim)
+    end for
+end draw_pairs
+
+multiply_f64: (n: usize, reps: usize) -> (total: f64) =
+    draw_pairs(n, 7)
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + magnitudes(complex.multiply(za[i], zb[i]))
+        end for
+    end for
+end multiply_f64
+
+divide_f64: (n: usize, reps: usize) -> (total: f64) =
+    draw_pairs(n, 8)
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + magnitudes(complex.divide(za[i], zb[i]))
+        end for
+    end for
+end divide_f64
+
+complex_exp_f64: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 9
+    for i in usize(0)..<n do
+        re := uniform(state) * 20.0 - 10.0
+        im := uniform(state) * 2000.0 - 1000.0
+        za[i] = (real: re, imaginary: im)
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + magnitudes(complex.exp(za[i]))
+        end for
+    end for
+end complex_exp_f64
+
+complex_exp_f32: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 10
+    for i in usize(0)..<n do
+        re := f32(uniform(state) * 20.0 - 10.0)
+        im := f32(uniform(state) * 2000.0 - 1000.0)
+        zn[i] = (real: re, imaginary: im)
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + magnitudes(complex.exp(zn[i]))
+        end for
+    end for
+end complex_exp_f32
+
+--  Special functions.
+
+gamma_lower_f64: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 11
+    for i in usize(0)..<n do
+        xs[i] = uniform(state) * 100.0 + 0.01
+        ys[i] = uniform(state) * 200.0
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + special.gamma_lower(xs[i], ys[i])
+        end for
+    end for
+end gamma_lower_f64
+
+beta_lower_f64: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 12
+    for i in usize(0)..<n do
+        xs[i] = uniform(state) * 50.0 + 0.5
+        ys[i] = uniform(state) * 50.0 + 0.5
+        zs[i] = uniform(state)
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + special.beta_lower(xs[i], ys[i], zs[i])
+        end for
+    end for
+end beta_lower_f64
+
+bessel_j_f64: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 13
+    for i in usize(0)..<n do
+        xs[i] = uniform(state) * 20.0
+        ys[i] = uniform(state) * 50.0
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + math.abs(special.bessel_j(xs[i], ys[i]))
+        end for
+    end for
+end bessel_j_f64
+
+--  Polynomials.
+
+evaluate_f64: (n: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 14
+    for k in usize(0)..<16 do
+        series[k] = uniform(state) * 2.0 - 1.0
+    end for
+    for i in usize(0)..<n do
+        xs[i] = uniform(state) * 2.0 - 1.0
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for i in usize(0)..<n do
+            total = total + math.abs(polynomial.evaluate(series[0..<16], xs[i]))
+        end for
+    end for
+end evaluate_f64
+
+--  `count` polynomials of degree 20, 21 coefficients each, lowest first.
+roots_f64: (count: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 15
+    for i in usize(0)..<count * 21 do
+        xs[i] = uniform(state) * 2.0 - 1.0
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for p in usize(0)..<count do
+            result := polynomial.roots(found[0..<20], xs[p * 21..<p * 21 + 21])
+            for k in usize(0)..<result.count do
+                total = total + magnitudes(found[k])
+            end for
+        end for
+    end for
+end roots_f64
+
+exp_scaled: (by: f64, x: f64) -> (value: f64) =
+    value = math.exp(by * x)
+end exp_scaled
+
+--  `count` fits of e^(a x) on [-1, 1] by 64 terms.
+chebyshev_fit_f64: (count: usize, reps: usize) -> (total: f64) =
+    mut state: u64 = 16
+    for i in usize(0)..<count do
+        xs[i] = uniform(state) * 4.0 - 2.0
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        for p in usize(0)..<count do
+            _ = polynomial.chebyshev_fit(series, exp_scaled, xs[p], -1.0, 1.0, scratch)
+            for k in usize(0)..<64 do
+                total = total + math.abs(series[k])
+            end for
+        end for
+    end for
+end chebyshev_fit_f64
+
+--  Integers: `limbs` is each operand's size in u32 limbs.
+
+multiply_big: (memory: memory_of, limbs: usize, reps: usize)
+              -> (hash: u64) ! mem.out_of_memory =
+    mut state: u64 = 17
+    mut a := big.new()
+    defer big.release(a, memory)
+    mut b := big.new()
+    defer big.release(b, memory)
+    mut c := big.new()
+    defer big.release(c, memory)
+    try draw_integer(memory, a, state, limbs)
+    try draw_integer(memory, b, state, limbs)
+    hash = offset
+    for r in usize(0)..<reps do
+        try big.multiply(c, memory, a, b)
+        fold_word(hash, low_word(c))
+    end for
+    if reps > 0 then
+        fold_value(hash, c)
+    end if
+end multiply_big
+
+--  A numerator of twice `limbs` by a divisor of `limbs`.
+divide_big: (memory: memory_of, limbs: usize, reps: usize)
+            -> (hash: u64) ! mem.out_of_memory =
+    mut state: u64 = 18
+    mut a := big.new()
+    defer big.release(a, memory)
+    mut b := big.new()
+    defer big.release(b, memory)
+    mut q := big.new()
+    defer big.release(q, memory)
+    mut m := big.new()
+    defer big.release(m, memory)
+    try draw_integer(memory, a, state, 2 * limbs)
+    try draw_integer(memory, b, state, limbs)
+    hash = offset
+    for r in usize(0)..<reps do
+        try big.divide_truncating(q, memory, m, a, b)
+        fold_word(hash, low_word(q))
+        fold_word(hash, low_word(m))
+    end for
+    if reps > 0 then
+        fold_value(hash, q)
+        fold_value(hash, m)
+    end if
+end divide_big
+
+--  Base and exponent of `limbs`, the modulus odd with its top bit set.
+power_modulo_big: (memory: memory_of, limbs: usize, reps: usize)
+                  -> (hash: u64) ! mem.out_of_memory =
+    mut state: u64 = 19
+    mut base := big.new()
+    defer big.release(base, memory)
+    mut exponent := big.new()
+    defer big.release(exponent, memory)
+    mut modulus := big.new()
+    defer big.release(modulus, memory)
+    mut c := big.new()
+    defer big.release(c, memory)
+    try draw_integer(memory, base, state, limbs)
+    try draw_integer(memory, exponent, state, limbs)
+    try draw_odd_full(memory, modulus, state, limbs)
+    hash = offset
+    for r in usize(0)..<reps do
+        try big.power_modulo(c, memory, base, exponent, modulus)
+        fold_word(hash, low_word(c))
+    end for
+    if reps > 0 then
+        fold_value(hash, c)
+    end if
+end power_modulo_big
+
+--  Two integers of `limbs` with a common factor: each a draw of three
+--  quarters of `limbs` times one shared draw of a quarter.
+gcd_big: (memory: memory_of, limbs: usize, reps: usize)
+         -> (hash: u64) ! mem.out_of_memory =
+    mut state: u64 = 20
+    mut a := big.new()
+    defer big.release(a, memory)
+    mut b := big.new()
+    defer big.release(b, memory)
+    mut g := big.new()
+    defer big.release(g, memory)
+    mut c := big.new()
+    defer big.release(c, memory)
+    try draw_integer(memory, c, state, limbs / 4 * 3)
+    try draw_integer(memory, g, state, limbs / 4)
+    try big.multiply(a, memory, c, g)
+    try draw_integer(memory, c, state, limbs / 4 * 3)
+    try big.multiply(b, memory, c, g)
+    hash = offset
+    for r in usize(0)..<reps do
+        try big.gcd(c, memory, a, b)
+        fold_word(hash, low_word(c))
+    end for
+    if reps > 0 then
+        fold_value(hash, c)
+    end if
+end gcd_big
+
+--  An integer of `limbs` written in decimal; every rep's digits hashed.
+decimal_big: (memory: memory_of, limbs: usize, reps: usize)
+             -> (hash: u64) ! mem.out_of_memory =
+    mut state: u64 = 21
+    mut a := big.new()
+    defer big.release(a, memory)
+    try draw_integer(memory, a, state, limbs)
+    mut line := text.over(digits)
+    hash = offset
+    for r in usize(0)..<reps do
+        text.clear(line)
+        try big.append_decimal(line, memory, a)
+        for byte in text.used(line) do
+            fold_byte(hash, u64(byte))
+        end for
+    end for
+end decimal_big
+
+--  Write `name value` and a newline.
+say_f64: (host: blocking.host, name: []u8, value: f64)
+         -> none ! io.io_failed | mem.out_of_memory =
+    mut storage: [96]u8 = zeroed
+    mut line := text.over(storage)
+    try text.append(line, name)
+    try text.append(line, " ")
+    try text.append_f64(line, value)
+    try text.append(line, "\n")
+    try io.write(host, io.out(host), text.used(line))
+end say_f64
+
+say_u64: (host: blocking.host, name: []u8, value: u64)
+         -> none ! io.io_failed | mem.out_of_memory =
+    mut storage: [96]u8 = zeroed
+    mut line := text.over(storage)
+    try text.append(line, name)
+    try text.append(line, " ")
+    try text.append_u64(line, value)
+    try text.append(line, "\n")
+    try io.write(host, io.out(host), text.used(line))
+end say_u64
+
+--  Run operation `which` at its stated size or its small one.
+run: (host: blocking.host, memory: memory_of, which: usize, stated: bool,
+      reps: usize) -> none ! io.io_failed | mem.out_of_memory =
+    name := names[which]
+    elementary := if stated then most else 1000 end if
+    complex_count: usize = if stated then 20000 else 1000 end if
+    if which == 0 then
+        try say_f64(host, name, sin_f64(elementary, reps))
+    elsif which == 1 then
+        try say_f64(host, name, sin_f32(elementary, reps))
+    elsif which == 2 then
+        try say_f64(host, name, exp_f64(elementary, reps))
+    elsif which == 3 then
+        try say_f64(host, name, exp_f32(elementary, reps))
+    elsif which == 4 then
+        try say_f64(host, name, log_f64(elementary, reps))
+    elsif which == 5 then
+        try say_f64(host, name, pow_f64(elementary, reps))
+    elsif which == 6 then
+        try say_f64(host, name, multiply_f64(complex_count, reps))
+    elsif which == 7 then
+        try say_f64(host, name, divide_f64(complex_count, reps))
+    elsif which == 8 then
+        try say_f64(host, name, complex_exp_f64(complex_count, reps))
+    elsif which == 9 then
+        try say_f64(host, name, complex_exp_f32(complex_count, reps))
+    elsif which == 10 then
+        try say_f64(host, name, gamma_lower_f64(if stated then 5000 else 100 end if, reps))
+    elsif which == 11 then
+        try say_f64(host, name, beta_lower_f64(if stated then 1000 else 100 end if, reps))
+    elsif which == 12 then
+        try say_f64(host, name, bessel_j_f64(if stated then 10000 else 100 end if, reps))
+    elsif which == 13 then
+        try say_f64(host, name, evaluate_f64(elementary, reps))
+    elsif which == 14 then
+        try say_f64(host, name, roots_f64(if stated then 50 else 2 end if, reps))
+    elsif which == 15 then
+        try say_f64(host, name, chebyshev_fit_f64(if stated then 50 else 2 end if, reps))
+    elsif which == 16 then
+        try say_u64(host, name, try multiply_big(memory, if stated then 2048 else 64 end if, reps))
+    elsif which == 17 then
+        try say_u64(host, name, try divide_big(memory, if stated then 1024 else 32 end if, reps))
+    elsif which == 18 then
+        try say_u64(host, name, try power_modulo_big(memory, if stated then 32 else 4 end if, reps))
+    elsif which == 19 then
+        try say_u64(host, name, try gcd_big(memory, if stated then 256 else 32 end if, reps))
+    else
+        try say_u64(host, name, try decimal_big(memory, if stated then 2048 else 128 end if, reps))
+    end if
+end run
+
+same: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = lenof left == lenof right
+    return when not yes
+    for value, at in left do
+        if value <> right[at] then
+            yes = false
+            return
+        end if
+    end for
+end same
+
+usage: (host: blocking.host) -> none =
+    io.write(host, io.err(host), "usage: measure-library-numbers [OP|all REPS]\n") else none
+end usage
+
+public main: () -> (code: i32) =
+    code = 1
+    host := blocking.new()
+    memory := heap.new()
+    count := io.arguments_length(host)
+    if count == 0 then
+        for which in usize(0)..<operations do
+            run(host, memory, which, false, 1) else begin return end
+        end for
+        code = 0
+        return
+    end if
+    if count <> 2 then
+        usage(host)
+        return
+    end if
+    first: usize = 0
+    second: usize = 1
+    op := io.argument(host, first) else begin return end
+    repeat := io.argument(host, second) else begin return end
+    reps := text.parse_usize(text.os_string_bytes(repeat)) else begin
+        usage(host)
+        return
+    end
+    asked := text.os_string_bytes(op)
+    if same(asked, "all") then
+        for which in usize(0)..<operations do
+            run(host, memory, which, true, reps) else begin return end
+        end for
+        code = 0
+        return
+    end if
+    mut pick: usize = operations
+    for which in usize(0)..<operations do
+        if same(asked, names[which]) then
+            pick = which
+        end if
+    end for
+    if pick == operations then
+        usage(host)
+        return
+    end if
+    run(host, memory, pick, true, reps) else begin return end
+    code = 0
+end main
