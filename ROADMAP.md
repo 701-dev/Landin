@@ -1768,7 +1768,7 @@ falling: n-body's `speed-off` by 768 bytes on Linux.
 
 ### R16.51 — A field at a constant offset is reached from its base
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 After R16.49 and R16.50 the floats of n-body's `advance` are in
@@ -1797,6 +1797,49 @@ below the item's base, and n-body's x86-64-v1 speed-off instructions
 measured before and after, from 1,220,020,942; RV64 and RV32 `.text`
 not above the base; a GDB stop in `advance` on each backend showing a
 field read at its offset; no other combination over its own.
+
+Done: at `size` and `speed` RISC-V no longer forms an address slot's
+address plus a field's offset when every use of it is an aligned access
+later in its block: each access takes the offset from the slot's
+register, the temporaries carrying the address move nothing, and the
+slot's interval reaches its last access; x86-64 lets a field's load and
+the store after it share the slot's register and displacement, and
+forms the address with one `leaq` where they cannot (D4097). At `speed`
+RV64 `advance` falls from 262 instructions to 156 and its `mv` from 128
+to 39, and x86-64 `advance` from 132 instructions to 116. At rv64gc
+n-body runs 1,684,285 instructions at `speed-off`, from 2,584,938, and
+1,227,714 at `speed-auto`, from 2,128,367; spectral-norm 17,194,191 and
+17,194,114, from 17,200,218 and 17,200,141. At x86-64-v1 n-body runs
+1,085,020,860 instructions at `speed-off`, from 1,220,020,942, and
+892,020,457 at `speed-auto`, from 1,027,020,539. No RV64 instruction
+count rose, nor any RV64, RV32 or x86-64 `.text`. A GDB stop in
+`advance` at `bodies[i].vx -= dx * pull_on_i` shows `movsd
+0x18(%rbx),%xmm13` on x86-64 and `fld ft3,24(a4)` on RV64 reading
+`bodies[0].vx` at its address. The 39 `mv` left are mostly the
+allocator's: one element address copied into the further address slots
+the lowering stores it in, which R16.52 takes. `SR-2523` is settled.
+
+### R16.52 — An address slot that copies a value holds its register
+
+Status: planned
+Depends on: R16.10
+
+After R16.51, 39 of RV64 `advance`'s 156 instructions at `speed` are
+still `mv`, most of them one element's address copied into the further
+address slots the lowering stores it in: `bodies[i]`'s address is stored
+into a slot for each field the statement names, and each store is `mv
+x16, x11` though the value stored already holds x11 and outlives the
+slot. RV64's placement gives such a slot a register of its own over its
+interval before any value is placed, so the store moves the address; a
+slot stored once from a value whose register holds it through the slot's
+last use could hold that register too, as an x86-64 float slot holds its
+value's (D3738). Taken from R16.51, which found these copies the
+allocator's rather than selection's.
+
+Exit evidence: `advance`'s `mv` count on RV64 at `speed` read before and
+after, from 39; RV64 n-body instruction counts at rv64gc speed-off and
+speed-auto below the item's base; RV64 and RV32 `.text` not above the
+base; no other combination over its own.
 
 ### The continuous items
 

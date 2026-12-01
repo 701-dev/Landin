@@ -28690,6 +28690,55 @@ which writes every round a value nothing reads there.
 **Pinned by** `x86 opt/floats stored from their XMM registers`, and
 measured with `scripts/dense_timing.py`.
 
+### D4097 — A field at a constant offset is reached at that offset from its base
+
+**The tour said** nothing. A field of an element reached through an
+address slot, n-body's `bodies[i].vx`, was read by forming its address as
+a value of its own: on RV64 `Part_Address` moved the base into x5, added
+the offset there and the address went through two more registers before
+`fld f1, 0(x6)`, seven instructions where `fld f1, 8(x12)` would do, so
+128 of `advance`'s 262 instructions at `speed` were `mv`. On x86-64 a
+single access already took the offset as its displacement (D2254), but
+an update's load and store, which share the address, had it formed with
+`movq` and `addq` and used it as `(%r12)`.
+
+**Chosen:** at `size` and `speed`, RISC-V does not form an address slot's
+address plus a constant offset, a `Place_Address` or an unindexed
+`Storage_Address`, whose every use is an aligned indirect access later in
+its block, directly or through temporaries carrying it
+(`Landin.Backend.Reach_Of`), where nothing stores to the slot in between.
+Each access reads or writes at the offset from the slot's register, or
+from its cell loaded into x6, and an offset past the 12-bit immediate,
+less the four bytes a pair's high word adds, is added in x6. The choice
+reads the IR alone, so the emission that records writes (D1503), the
+placement and the emission over it agree; the slot's interval reaches
+its last access, which reads its register there, and a value replacing a
+slot's contents (D2307) counts such an access as a read of the slot.
+x86-64 offers the same address, the slot's register and displacement,
+to the accesses sharing it, as D2573 offers an element's, and forms it with one `leaq`
+where they cannot share it; a store from the register its slot is held
+in, and a place's address folded into its one access, write nothing the
+shared address names. RV64 `advance` falls from 262 instructions to 156
+and its `mv` from 128 to 39 at `speed`, n-body from 2,584,938 to
+1,684,285 instructions at rv64gc `speed` without specialization and from
+2,128,367 to 1,227,714 with it; x86-64 `advance` from 132 instructions
+to 116, and n-body at x86-64-v1 `speed-off` from 1,220,020,942 to
+1,085,020,860 and at `speed-auto` from 1,027,020,539 to 892,020,457.
+No RV64 instruction count and no RISC-V or x86-64 `.text` rose.
+
+**The alternatives:** rewriting the IR's indirect access through a
+carried field address into a field access on the address slot, which
+every backend would have met at once and whose cost on arm64, Cortex-M
+and Xtensa nothing measured; and leaving RV64's copies of the base to
+the allocator. Of the 39 `mv` left in `advance`, most copy one element
+address into the further address slots the lowering stores it in, which
+is the allocator's question and not selection's.
+
+**Pinned by** `backend/RISC-V reaches fields at their offsets`,
+`x86 opt/fields at their offsets`, the runtime fixture
+`field-updated-at-its-offset` on every target and the RV64 and x86-64
+baselines under `compiler/tests/measure/baselines/`.
+
 ### D2092 — x86-64 reads float constants from a read-only pool
 
 **The tour said** nothing. x86-64 has no load-immediate into an XMM
