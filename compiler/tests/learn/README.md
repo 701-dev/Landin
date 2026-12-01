@@ -219,4 +219,26 @@ learn-neighbours), natively and for linux-arm64 under qemu-aarch64.
 
 ## Firmware
 
-FIRMWARE: TO BE FILLED BY THE INTEGRATOR
+The firmware lanes run every `learn-*` fixture at every profile where its
+image fits. On the Cortex-M7 lane, whose map has 4 MiB, and on both Xtensa
+lanes, all eight execute at every profile, the datasets and both widths
+included. On Cortex-M0, the Cortex-M33 and both RV32 lanes, with 32 KiB of
+flash and 12 KiB of RAM, each is an image limit, its sizes in its row of
+`compiler/tests/cortex-m/corpus.json`:
+
+| fixture | flash at size/auto | RAM |
+|---|---:|---:|
+| learn-kmeans | 80,976 | 33,056 |
+| learn-logistic | 124,816 | 53,892 |
+| learn-bayes | 125,272 | 71,332 |
+| learn-prepare | 161,884 | 129,504 |
+| learn-neighbours | 163,872 | 187,684 |
+| learn-trees | 177,048 | 183,592 |
+| learn-components | 212,328 | 70,928 |
+| learn-linear | 214,104 | 252,432 |
+
+`library-shared-learn`, the module's small consumer at f32, executes at
+every profile on Cortex-M0 (31,960 bytes of flash at none/off, 19,160 at
+size/auto), the Cortex-M33, the Cortex-M7 and both Xtensa lanes, and on
+the RV32 lanes at every profile but none/off, where its image is 48,612
+and 50,588 bytes.

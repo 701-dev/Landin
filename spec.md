@@ -49975,11 +49975,11 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** the `learn-*` fixtures, and the README's tables.
 
-### D3939 — Firmware runs the small f32 consumer, and the datasets' fixtures stay on the hosted targets
+### D3939 — Every target runs the small f32 consumer, and the datasets' fixtures run where their images fit
 
 **The tour said** nothing; the roadmap asks for the methods on every target.
 
-**Chosen:** `runtime/library-shared-learn` is the small consumer that every target runs, firmware included: eight points in two groups at f32, scaled by `standard_scaling` and `apply_scaling`, clustered by `kmeans` from two of them, and a new point given the class of its three nearest neighbours by `nearest_brute` and `nearest_class`. Its arrays are a few hundred bytes. The fixtures that hold the datasets carry up to airfoil's 60 KiB of features and as much again of work arrays, and run on the hosted targets. FIRMWARE: TO BE FILLED BY THE INTEGRATOR.
+**Chosen:** `runtime/library-shared-learn` is the small consumer that every target runs, firmware included: eight points in two groups at f32, scaled by `standard_scaling` and `apply_scaling`, clustered by `kmeans` from two of them, and a new point given the class of its three nearest neighbours by `nearest_brute` and `nearest_class`. Its arrays are a few hundred bytes. It executes at every profile on Cortex-M0, within 31,960 bytes of its 32 KiB at none/off, on the Cortex-M33 and the Cortex-M7, on both Xtensa lanes, and on both RV32 lanes but at none/off, where its image is past their 32 KiB by about 16 KiB, which `compiler/tests/cortex-m/corpus.json` records. The eight fixtures that hold the datasets, with up to Airfoil's 60 KB of features and their work arrays at both widths, execute at every profile on the Cortex-M7 lane, whose map has 4 MiB, and on both Xtensa lanes, and on Cortex-M0, the Cortex-M33 and the RV32 lanes they are image limits, from 81 KB of flash and 33 KB of RAM for `learn-kmeans` at size/auto to 214 KB and 252 KB for `learn-linear`, each row's sizes recorded.
 
 **The alternatives:** the datasets' fixtures cut to subsets for firmware, which would be a second set of expected values to compute and keep.
 

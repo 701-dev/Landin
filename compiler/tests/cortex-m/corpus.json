@@ -4543,28 +4543,44 @@
       }
     },
     "runtime/learn-bayes": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding Gaussian naive Bayes on Iris and Wine and categorical naive Bayes on Zoo at both widths, with the datasets and their work arrays, with core/math's routines and libgcc's double soft float, is past the 32 KiB profile: 125,272 bytes of flash at size/auto, over by 92,504, and 71,332 bytes of RAM, over by 59,044. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/learn-components": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding principal components of Iris and standardized Wine at both widths by core/dense's singular value decomposition, with the datasets and their work arrays, with core/math's routines and libgcc's double soft float, is past the 32 KiB profile: 212,328 bytes of flash at size/auto, over by 179,560, and 70,928 bytes of RAM, over by 58,640. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/learn-kmeans": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding k-means and k-means++ on Iris and standardized Wine at both widths, with the datasets and their work arrays, with core/math's routines and libgcc's double soft float, is past the 32 KiB profile: 80,976 bytes of flash at size/auto, over by 48,208, and 33,056 bytes of RAM, over by 20,768. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/learn-linear": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding least squares and ridge regression on Airfoil Self-Noise and Iris at both widths by core/dense, with the datasets and their work arrays, with core/math's routines and libgcc's double soft float, is past the 32 KiB profile: 214,104 bytes of flash at size/auto, over by 181,336, and 252,432 bytes of RAM, over by 240,144. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/learn-logistic": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding binary and multinomial logistic regression on Iris and Wine at both widths, with the datasets and their work arrays, with core/math's routines and libgcc's double soft float, is past the 32 KiB profile: 124,816 bytes of flash at size/auto, over by 92,048, and 53,892 bytes of RAM, over by 41,604. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/learn-neighbours": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the k-d tree, brute-force search and nearest-neighbour vote and mean on Airfoil Self-Noise, Iris and Wine at both widths, with the datasets and their work arrays, with core/math's routines and libgcc's double soft float, is past the 32 KiB profile: 163,872 bytes of flash at size/auto, over by 131,104, and 187,684 bytes of RAM, over by 175,396. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/learn-prepare": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding the four scalings on Wine and Airfoil Self-Noise, the folds and the scores at both widths, with the datasets and their work arrays, with core/math's routines and libgcc's double soft float, is past the 32 KiB profile: 161,884 bytes of flash at size/auto, over by 129,116, and 129,504 bytes of RAM, over by 117,216. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/learn-trees": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At every profile the image holding classification trees of Iris and Wine and a regression tree of Airfoil Self-Noise at both widths, with the datasets and their work arrays, with core/math's routines and libgcc's double soft float, is past the 32 KiB profile: 177,048 bytes of flash at size/auto, over by 144,280, and 183,592 bytes of RAM, over by 171,304. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/lenof-array-literal-is-compile-time": {
       "mode": "execute"
@@ -4770,7 +4786,17 @@
       "mode": "execute"
     },
     "runtime/library-shared-learn": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48612 of this lane's 32 KiB, over by 15844."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 50588 of this lane's 32 KiB, over by 17820."
+        }
+      }
     },
     "runtime/library-shared-line": {
       "mode": "execute"
