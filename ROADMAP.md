@@ -6306,7 +6306,7 @@ program in `examples.md`.
 
 ### R22.76 — Learning from data
 
-Status: active
+Status: complete
 Depends on: R22.17, R22.71, R22.74
 
 The methods most data work starts with: k-means clustering with
@@ -6322,6 +6322,28 @@ reinforcement learning.
 Exit evidence: each method's results on public datasets fetched by hash
 against an established implementation's, recorded with its version; k-d
 tree queries against brute force; on every target.
+
+Done: `core/learn` holds k-means by Lloyd's iterations with greedy
+k-means++ seeding, principal components by `core/dense`'s singular value
+decomposition, a k-d tree with exact nearest-neighbour and radius search
+beside brute force, the neighbours' vote and mean, least squares and
+ridge regression, binary and multinomial logistic regression with an L2
+penalty by Newton's method, Gaussian and categorical naive Bayes, CART
+classification and regression trees, the standard, min-max, max-abs and
+robust scalings, plain and stratified k-fold splits, shuffles and a
+train and test split, and accuracy, confusion counts, mean squared error
+and R-squared (D3936-D3954; the module is Q-652's default, and the datasets in
+the tree Q-653's). `scripts/learn_datasets.py` fetches Iris, Wine,
+Airfoil Self-Noise and Zoo from the UCI repository by SHA-256 and writes
+them as test-support modules under their CC BY 4.0 notice. Eight `learn-*`
+fixtures hold every routine at both widths against scikit-learn 1.8.0:
+folds, labels, neighbours, predictions and every tree node for node
+exactly, fitted values within bounds of 2^-40 to 2^-50 relative at f64,
+and every k-d tree query against brute force exactly. They execute at
+every profile on the Cortex-M7 and both Xtensa lanes and are image
+limits on the 32 KiB maps; `library-shared-learn` executes on Cortex-M0.
+Rows SR-2644 and SR-2645 record what outlives the item, and SR-1979,
+SR-2173 and SR-2503 were met again.
 
 ### R22.80 — The library measured
 
