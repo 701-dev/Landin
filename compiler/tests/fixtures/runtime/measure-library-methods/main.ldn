@@ -1,0 +1,820 @@
+--  The methods part of the library measured: the operations a user of
+--  core/fourier, core/filter, core/statistics, core/distribution,
+--  core/ode, core/optimize, core/calculus, core/interpolation, core/pde
+--  and core/learn calls most, each on inputs splitmix64 makes from the
+--  operation's own seed, as compiler/tests/measure/library/methods.c
+--  makes them for the reference libraries.
+--
+--      measure-library-methods            every operation once, small
+--      measure-library-methods OP REPS    OP REPS times at its stated size
+--      measure-library-methods all REPS   every operation so, in order
+--
+--  Each line is the operation's name and the sum over its repetitions of
+--  the number it computes, which methods.json says how to compare.  REPS
+--  0 makes the inputs and any plan and prints 0.0.
+import core/calculus
+import core/complex
+import core/dense
+import core/distribution
+import core/filter
+import core/fourier
+import core/interpolation
+import core/io
+import core/learn
+import core/math
+import core/ode
+import core/optimize
+import core/pde
+import core/statistics
+import core/text
+import hosted/blocking
+
+names: [25]utf8 = [
+    "fourier-forward-f64", "fourier-forward-f32", "fourier-real-f64", "fourier-prepare-f64",
+    "filter-fir-f64", "filter-cascade-f64",
+    "statistics-variance-f64", "statistics-variance-f32", "statistics-regression-f64",
+    "distribution-normal-below-f64", "distribution-gamma-below-f64",
+    "distribution-student-t-quantile-f64",
+    "ode-dormand-prince-f64", "ode-rodas-f64",
+    "optimize-bfgs-f64", "optimize-nelder-mead-f64",
+    "calculus-integrate-f64", "calculus-root-f64",
+    "interpolation-natural-spline-f64", "interpolation-cubic-f64",
+    "pde-grid-diffusion-f64", "pde-rate-f64",
+    "learn-kmeans-f64", "learn-least-squares-f64", "learn-nearest-f64"]
+
+--  splitmix64, the inputs' generator, and its f64 in [0, 1).
+mut state: u64 = 0
+
+start: (operation: usize) -> none =
+    state = 0x1000 + u64(operation)
+end start
+
+next: () -> (value: u64) =
+    state = state +% 0x9e3779b97f4a7c15
+    mut z: u64 = state
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    value = z ^ (z >> 31)
+end next
+
+unit: () -> (x: f64) =
+    x = f64(next() >> 11) * 0x1.0p-53
+end unit
+
+--  A value in [-1, 1).
+signed: () -> (x: f64) =
+    x = 2.0 * unit() - 1.0
+end signed
+
+--  The operations' storage, shared between them: module storage, sized
+--  for the stated sizes.
+mut fa: [1048576]f64 = zeroed
+mut fb: [1048576]f64 = zeroed
+mut fc: [1048576]f64 = zeroed
+mut fd: [1048576]f64 = zeroed
+mut fe: [1048576]f64 = zeroed
+mut ga: [1048576]f32 = zeroed
+mut ua: [1048576]usize = zeroed
+mut ub: [1048576]usize = zeroed
+mut ca: [131072]complex.number(f64) = zeroed
+mut cb: [131072]complex.number(f64) = zeroed
+mut cc: [65537]complex.number(f64) = zeroed
+mut cd: [65536]complex.number(f64) = zeroed
+mut ka: [65536]complex.number(f32) = zeroed
+mut kb: [65536]complex.number(f32) = zeroed
+mut kc: [65536]complex.number(f32) = zeroed
+mut kd: [65536]complex.number(f32) = zeroed
+mut held: [262144]bool = zeroed
+mut small: [256]f64 = zeroed
+
+absolute_sum: (values: []f64) -> (total: f64) =
+    total = 0.0
+    for i in usize(0)..<lenof values do
+        total += math.abs(values[i])
+    end for
+end absolute_sum
+
+magnitudes: (values: []complex.number(f64)) -> (total: f64) =
+    total = 0.0
+    for i in usize(0)..<lenof values do
+        total += math.abs(values[i].real) + math.abs(values[i].imaginary)
+    end for
+end magnitudes
+
+magnitudes_f32: (values: []complex.number(f32)) -> (total: f64) =
+    total = 0.0
+    for i in usize(0)..<lenof values do
+        total += f64(math.abs(values[i].real)) + f64(math.abs(values[i].imaginary))
+    end for
+end magnitudes_f32
+
+pick: (stated: bool, large: usize, little: usize) -> (n: usize) =
+    n = if stated then large else little end if
+end pick
+
+--  core/fourier: a complex transform of 65,536 points, forward.
+fourier_forward_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 65536, 64)
+    for j in usize(0)..<n do
+        re := signed()
+        im := signed()
+        cd[j] = (real: re, imaginary: im)
+    end for
+    work := cb[0..<fourier.work_length(n)]
+    p := fourier.prepare(item: f64, length: n, storage: ca[0..<fourier.storage_length(n)],
+                         work: work)
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for j in usize(0)..<n do
+            cc[j] = cd[j]
+        end for
+        fourier.forward(p, cc[0..<n], work)
+        result += magnitudes(cc[0..<n])
+    end for
+end fourier_forward_f64
+
+fourier_forward_f32: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 65536, 64)
+    for j in usize(0)..<n do
+        re := f32(signed())
+        im := f32(signed())
+        kd[j] = (real: re, imaginary: im)
+    end for
+    work := kb[0..<fourier.work_length(n)]
+    p := fourier.prepare(item: f32, length: n, storage: ka[0..<fourier.storage_length(n)],
+                         work: work)
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for j in usize(0)..<n do
+            kc[j] = kd[j]
+        end for
+        fourier.forward(p, kc[0..<n], work)
+        result += magnitudes_f32(kc[0..<n])
+    end for
+end fourier_forward_f32
+
+--  A transform of 131,072 real points.
+fourier_real_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 131072, 128)
+    for j in usize(0)..<n do
+        fa[j] = signed()
+    end for
+    work := cb[0..<fourier.real_work_length(n)]
+    p := fourier.prepare_real(item: f64, length: n,
+                              storage: ca[0..<fourier.real_storage_length(n)], work: work)
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        fourier.forward_real(p, fa[0..<n], cc[0..<n / 2 + 1], work)
+        result += magnitudes(cc[0..<n / 2 + 1])
+    end for
+end fourier_real_f64
+
+--  Making the plan of a complex transform of 65,536 points.
+fourier_prepare_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 65536, 64)
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        p := fourier.prepare(item: f64, length: n, storage: ca[0..<fourier.storage_length(n)],
+                             work: cb[0..<fourier.work_length(n)])
+        result += f64(p.length)
+    end for
+end fourier_prepare_f64
+
+--  core/filter: 64 taps over 100,000 samples.
+filter_fir_f64: (stated: bool, reps: usize) -> (result: f64) =
+    taps := pick(stated, 64, 16)
+    n := pick(stated, 100000, 256)
+    for k in usize(0)..<taps do
+        small[k] = signed() / f64(taps)
+    end for
+    for j in usize(0)..<n do
+        fa[j] = signed()
+    end for
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for k in usize(0)..<taps - 1 do
+            small[128 + k] = 0.0
+        end for
+        filter.fir(small[0..<taps], small[128..<128 + taps - 1], fa[0..<n], fb[0..<n])
+        result += absolute_sum(fb[0..<n])
+    end for
+end filter_fir_f64
+
+--  An eighth-order Butterworth lowpass, cutoff 0.2, over 500,000 samples.
+filter_cascade_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 500000, 256)
+    for j in usize(0)..<n do
+        fa[j] = signed()
+    end for
+    mut sections: [4]filter.section(f64) = zeroed
+    filter.butterworth_lowpass(sections[0..<4], 8, 0.2)
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for k in usize(0)..<8 do
+            small[k] = 0.0
+        end for
+        filter.cascade(sections[0..<4], small[0..<8], fa[0..<n], fb[0..<n])
+        result += absolute_sum(fb[0..<n])
+    end for
+end filter_cascade_f64
+
+--  core/statistics: the moments, and from them the variance, of
+--  1,000,000 values in [-1, 1).
+statistics_variance_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 1000000, 1000)
+    for j in usize(0)..<n do
+        fa[j] = signed()
+    end for
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        m := statistics.moments_of(fa[0..<n])
+        result += statistics.variance(m)
+    end for
+end statistics_variance_f64
+
+statistics_variance_f32: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 1000000, 1000)
+    for j in usize(0)..<n do
+        ga[j] = f32(signed())
+    end for
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        m := statistics.moments_of(ga[0..<n])
+        result += f64(statistics.variance(m))
+    end for
+end statistics_variance_f32
+
+--  The least-squares line through 1,000,000 points, y = 2x + 1 and noise.
+statistics_regression_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 1000000, 1000)
+    for j in usize(0)..<n do
+        x := 10.0 * unit()
+        fa[j] = x
+        fb[j] = 2.0 * x + 1.0 + signed()
+    end for
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        line := statistics.simple_regression(fa[0..<n], fb[0..<n], statistics.two_sided)
+        result += line.slope + line.intercept
+    end for
+end statistics_regression_f64
+
+--  core/distribution: the standard normal distribution function at
+--  50,000 points in [-8, 8).
+distribution_normal_below_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 50000, 1000)
+    for j in usize(0)..<n do
+        fa[j] = 16.0 * unit() - 8.0
+    end for
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        mut total: f64 = 0.0
+        for j in usize(0)..<n do
+            total += distribution.normal_below(fa[j], 0.0, 1.0)
+        end for
+        result += total
+    end for
+end distribution_normal_below_f64
+
+--  The gamma distribution function of shape in [0.5, 20.5) and scale 1
+--  at x in [0, 40), 10,000 pairs.
+distribution_gamma_below_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 10000, 200)
+    for j in usize(0)..<n do
+        fa[j] = 0.5 + 20.0 * unit()
+        fb[j] = 40.0 * unit()
+    end for
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        mut total: f64 = 0.0
+        for j in usize(0)..<n do
+            total += distribution.gamma_below(fb[j], fa[j], 1.0)
+        end for
+        result += total
+    end for
+end distribution_gamma_below_f64
+
+--  Student's t quantile of p in [0.001, 0.999) on degrees in [1, 30),
+--  100 pairs; the sum of the magnitudes.
+distribution_student_t_quantile_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 100, 20)
+    for j in usize(0)..<n do
+        fa[j] = 0.001 + 0.998 * unit()
+        fb[j] = 1.0 + 29.0 * unit()
+    end for
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        mut total: f64 = 0.0
+        for j in usize(0)..<n do
+            total += math.abs(distribution.student_t_quantile(fa[j], fb[j]))
+        end for
+        result += total
+    end for
+end distribution_student_t_quantile_f64
+
+--  core/ode: Van der Pol's oscillator, x'' = μ(1 - x²)x' - x, from (2, 0).
+van_der_pol: (by: f64, t: f64, y: []f64, slope: []mut f64) -> none =
+    _ = t
+    slope[0] = y[1]
+    slope[1] = by * (1.0 - y[0] * y[0]) * y[1] - y[0]
+end van_der_pol
+
+--  μ = 1 over [0, 200] by Dormand and Prince's pair, relative tolerance
+--  10^-10 and absolute 10^-12.
+ode_dormand_prince_f64: (stated: bool, reps: usize) -> (result: f64) =
+    finish: f64 = if stated then 200.0 else 2.0 end if
+    settings := ode.tolerances(f64(1.0e-10), f64(1.0e-12))
+    length := ode.stepper_scratch(ode.dormand_prince, 2)
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        mut y: [2]f64 = [2.0, 0.0]
+        times: [1]f64 = [finish]
+        mut states: [2]f64 = zeroed
+        ran := ode.solve(ode.dormand_prince, van_der_pol, 1.0, 0.0, finish, y, settings,
+                         times, states, fa[0..<length], ua[0..<0])
+        _ = ran
+        result += math.abs(y[0]) + math.abs(y[1])
+    end for
+end ode_dormand_prince_f64
+
+--  μ = 1000 over [0, 3000] by Rodas5P, its Jacobian by differences,
+--  relative tolerance 10^-8 and absolute 10^-10.
+ode_rodas_f64: (stated: bool, reps: usize) -> (result: f64) =
+    finish: f64 = if stated then 3000.0 else 1.0 end if
+    settings := ode.tolerances(f64(1.0e-8), f64(1.0e-10))
+    length := ode.stepper_scratch(ode.rodas, 2)
+    pivots := ode.stepper_pivots(ode.rodas, 2)
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        mut y: [2]f64 = [2.0, 0.0]
+        times: [1]f64 = [finish]
+        mut states: [2]f64 = zeroed
+        ran := ode.solve(ode.rodas, van_der_pol, 1000.0, 0.0, finish, y, settings,
+                         times, states, fa[0..<length], ua[0..<pivots])
+        _ = ran
+        result += math.abs(y[0]) + math.abs(y[1])
+    end for
+end ode_rodas_f64
+
+--  core/optimize: the extended Rosenbrock function of 64 variables.
+rosenbrock: (by: f64, x: []f64, gradient: []mut f64) -> (value: f64) =
+    _ = by
+    value = 0.0
+    for i in usize(0)..<lenof x / 2 do
+        a := x[2 * i]
+        b := x[2 * i + 1]
+        t1 := b - a * a
+        t2 := 1.0 - a
+        value += 100.0 * t1 * t1 + t2 * t2
+        if lenof gradient > 0 then
+            gradient[2 * i] = -400.0 * a * t1 - 2.0 * t2
+            gradient[2 * i + 1] = 200.0 * t1
+        end if
+    end for
+end rosenbrock
+
+--  BFGS from (-1.2, 1, -1.2, 1, ...) with the gradient given, until its
+--  largest element is at most 10^-8; the sum of the point found.
+optimize_bfgs_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 64, 4)
+    length := optimize.bfgs_scratch(n)
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for i in usize(0)..<n / 2 do
+            fb[2 * i] = -1.2
+            fb[2 * i + 1] = 1.0
+        end for
+        found := optimize.bfgs(f: rosenbrock, by: 0.0, x: fb[0..<n], derivatives: optimize.given,
+                               tolerance: 1.0e-8, limit: 1000000, scratch: fa[0..<length])
+        _ = found
+        mut total: f64 = 0.0
+        for i in usize(0)..<n do
+            total += fb[i]
+        end for
+        result += total
+    end for
+end optimize_bfgs_f64
+
+--  Σ (i + 1)(x_i - 1)², whose least is at x = 1.
+bowl: (by: f64, x: []f64, gradient: []mut f64) -> (value: f64) =
+    _ = by
+    _ = gradient
+    value = 0.0
+    for i in usize(0)..<lenof x do
+        d := x[i] - 1.0
+        value += f64(i + 1) * d * d
+    end for
+end bowl
+
+--  Nelder and Mead's simplex from 0 with steps of 0.5, in 16 variables,
+--  to a tolerance of 10^-8; the sum of the point found.
+optimize_nelder_mead_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 16, 2)
+    length := optimize.nelder_mead_scratch(n)
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for i in usize(0)..<n do
+            fb[i] = 0.0
+        end for
+        found := optimize.nelder_mead(f: bowl, by: 0.0, x: fb[0..<n], step: 0.5,
+                                      tolerance: 1.0e-8, limit: 10000000,
+                                      scratch: fa[0..<length])
+        _ = found
+        mut total: f64 = 0.0
+        for i in usize(0)..<n do
+            total += fb[i]
+        end for
+        result += total
+    end for
+end optimize_nelder_mead_f64
+
+--  core/calculus: e^(-ax)·cos(bx) over [0, 10].
+wave: type = struct
+    a: f64
+    b: f64
+end wave
+
+damped: (by: wave, x: f64) -> (value: f64) =
+    value = math.exp(-by.a * x) * math.cos(by.b * x)
+end damped
+
+--  400 integrals of a in [0.5, 2.5) and b in [0, 10), adaptive
+--  Gauss–Kronrod to a relative 10^-10; the sum of their magnitudes.
+calculus_integrate_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 400, 2)
+    for j in usize(0)..<n do
+        fa[j] = 0.5 + 2.0 * unit()
+        fb[j] = 10.0 * unit()
+    end for
+    scratch := fc[0..<calculus.integrate_scratch(1000)]
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        mut total: f64 = 0.0
+        for j in usize(0)..<n do
+            parameters: wave = (a: fa[j], b: fb[j])
+            found := calculus.integrate(f: damped, by: parameters, lower: 0.0,
+                                        upper: 10.0, absolute: 0.0, relative: 1.0e-10,
+                                        scratch: scratch)
+            total += math.abs(found.value)
+        end for
+        result += total
+    end for
+end calculus_integrate_f64
+
+slanted_cosine: (by: f64, x: f64) -> (value: f64) =
+    value = math.cos(x) - by * x
+end slanted_cosine
+
+--  10,000 roots of cos x = a·x in [0, 2], a in [0.5, 1.5), by Brent's
+--  method to the arithmetic's precision.
+calculus_root_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 10000, 10)
+    for j in usize(0)..<n do
+        fa[j] = 0.5 + unit()
+    end for
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        mut total: f64 = 0.0
+        for j in usize(0)..<n do
+            found := calculus.root(f: slanted_cosine, by: fa[j], lower: 0.0, upper: 2.0,
+                                   tolerance: 0.0) else begin
+                return
+            end
+            total += found.at
+        end for
+        result += total
+    end for
+end calculus_root_f64
+
+--  Nodes i + 0.25 + 0.5u, values in [-1, 1), into fa and fb.
+spline_nodes: (n: usize) -> none =
+    for i in usize(0)..<n do
+        fa[i] = f64(i) + 0.25 + 0.5 * unit()
+        fb[i] = signed()
+    end for
+end spline_nodes
+
+--  core/interpolation: the natural cubic spline through 100,000 nodes,
+--  its slopes, then evaluated at 16 points spread over them.
+interpolation_natural_spline_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 100000, 64)
+    spline_nodes(n)
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        interpolation.natural_spline(fc[0..<n], fa[0..<n], fb[0..<n], fd[0..<n])
+        mut total: f64 = 0.0
+        for q in usize(0)..<16 do
+            t := (f64(q) + 0.5) * f64(n - 1) / 16.0
+            total += interpolation.cubic(fa[0..<n], fb[0..<n], fc[0..<n], t)
+        end for
+        result += total
+    end for
+end interpolation_natural_spline_f64
+
+--  The spline evaluated at 100,000 points in [1, n - 2); the sum of the
+--  magnitudes.
+interpolation_cubic_f64: (stated: bool, reps: usize) -> (result: f64) =
+    n := pick(stated, 100000, 64)
+    queries := pick(stated, 100000, 64)
+    spline_nodes(n)
+    for q in usize(0)..<queries do
+        fe[q] = 1.0 + f64(n - 3) * unit()
+    end for
+    interpolation.natural_spline(fc[0..<n], fa[0..<n], fb[0..<n], fd[0..<n])
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        mut total: f64 = 0.0
+        for q in usize(0)..<queries do
+            total += math.abs(interpolation.cubic(fa[0..<n], fb[0..<n], fc[0..<n], fe[q]))
+        end for
+        result += total
+    end for
+end interpolation_cubic_f64
+
+--  core/pde: diffusion Γ = 1.5 on the unit square in N by N nodes, its
+--  left side of fixed values and its other three of fixed gradients,
+--  every value in [-1, 1).  The pattern is made once; an assembly
+--  clears the system and adds the diffusion.
+grid_sides: (side_count: usize) -> (sides: [4]pde.patch(f64)) =
+    for k in usize(0)..<4 * side_count do
+        fe[k] = signed()
+    end for
+    sides = [(kind: pde.fixed_value, values: fe[0..<side_count]),
+             (kind: pde.fixed_gradient, values: fe[side_count..<2 * side_count]),
+             (kind: pde.fixed_gradient, values: fe[2 * side_count..<3 * side_count]),
+             (kind: pde.fixed_gradient, values: fe[3 * side_count..<4 * side_count])]
+end grid_sides
+
+pde_grid_diffusion_f64: (stated: bool, reps: usize) -> (result: f64) =
+    side := pick(stated, 250, 8)
+    counts: [2]usize = [side, side]
+    lower: [2]f64 = [0.0, 0.0]
+    upper: [2]f64 = [1.0, 1.0]
+    g := pde.grid_over(2, counts, lower, upper)
+    n := pde.nodes(g)
+    entries := pde.grid_entries(g)
+    sides := grid_sides(side)
+    s := pde.grid_system(g, ua[0..<n + 1], ub[0..<entries], fa[0..<entries], fb[0..<n],
+                         ua[n + 1..<2 * n + 1], held[0..<n])
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        pde.clear_grid(s, g, sides)
+        pde.add_grid_diffusion(s, g, 1.5, sides)
+        result += absolute_sum(fa[0..<entries]) + absolute_sum(fb[0..<n])
+    end for
+end pde_grid_diffusion_f64
+
+--  The rate (b - A·φ)/V of that system, assembled once, for a field in
+--  [-1, 1).
+pde_rate_f64: (stated: bool, reps: usize) -> (result: f64) =
+    side := pick(stated, 400, 8)
+    counts: [2]usize = [side, side]
+    lower: [2]f64 = [0.0, 0.0]
+    upper: [2]f64 = [1.0, 1.0]
+    g := pde.grid_over(2, counts, lower, upper)
+    n := pde.nodes(g)
+    entries := pde.grid_entries(g)
+    sides := grid_sides(side)
+    for i in usize(0)..<n do
+        fc[i] = signed()
+    end for
+    s := pde.grid_system(g, ua[0..<n + 1], ub[0..<entries], fa[0..<entries], fb[0..<n],
+                         ua[n + 1..<2 * n + 1], held[0..<n])
+    pde.clear_grid(s, g, sides)
+    pde.add_grid_diffusion(s, g, 1.5, sides)
+    pde.grid_volumes(g, fd[0..<n])
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        pde.rate(s, fd[0..<n], fc[0..<n], fe[side * 4..<side * 4 + n])
+        result += absolute_sum(fe[side * 4..<side * 4 + n])
+    end for
+end pde_rate_f64
+
+--  core/learn: k-means of 5,000 samples of 4 features in [0, 1) into 8
+--  clusters from the first 8 samples, at most 10 iterations; the inertia.
+learn_kmeans_f64: (stated: bool, reps: usize) -> (result: f64) =
+    rows := pick(stated, 5000, 200)
+    k: usize = 8
+    for j in usize(0)..<rows * 4 do
+        fa[j] = unit()
+    end for
+    data := dense.rows_over(fa[0..<rows * 4], rows, 4)
+    scratch := fc[0..<learn.kmeans_scratch(rows, 4, k)]
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for j in usize(0)..<k * 4 do
+            fb[j] = fa[j]
+        end for
+        found := learn.kmeans(data, dense.rows_over(fb[0..<k * 4], k, 4), ua[0..<rows], 10,
+                              scratch)
+        result += found.inertia
+    end for
+end learn_kmeans_f64
+
+--  Ordinary least squares with an intercept on 8,000 samples of 16
+--  features in [-1, 1), targets Σ (j + 1)·x_j + 3 and noise of 0.1; the
+--  coefficients' sum and the intercept.
+learn_least_squares_f64: (stated: bool, reps: usize) -> (result: f64) =
+    rows := pick(stated, 8000, 100)
+    columns: usize = 16
+    for i in usize(0)..<rows do
+        mut target: f64 = 3.0
+        for j in usize(0)..<columns do
+            x := signed()
+            fa[i * columns + j] = x
+            target += f64(j + 1) * x
+        end for
+        fb[i] = target + 0.1 * signed()
+    end for
+    data := dense.rows_over(fa[0..<rows * columns], rows, columns)
+    scratch := fc[0..<learn.least_squares_scratch(rows, columns)]
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        fit := learn.fit_least_squares(data, fb[0..<rows], small[0..<columns], scratch,
+                                       ua[0..<columns])
+        mut total := fit.intercept
+        for j in usize(0)..<columns do
+            total += small[j]
+        end for
+        result += total
+    end for
+end learn_least_squares_f64
+
+--  The 5 nearest of 20,000 samples of 3 features in [0, 1) to each of
+--  300 points, over a k-d tree of leaves of 16 made once; the sum of
+--  the distances.
+learn_nearest_f64: (stated: bool, reps: usize) -> (result: f64) =
+    rows := pick(stated, 20000, 200)
+    queries := pick(stated, 300, 10)
+    for j in usize(0)..<rows * 3 do
+        fa[j] = unit()
+    end for
+    for j in usize(0)..<queries * 3 do
+        fc[j] = unit()
+    end for
+    data := dense.rows_over(fa[0..<rows * 3], rows, 3)
+    count := learn.kd_tree_nodes(rows, 16)
+    tree := learn.build_kd_tree(data, 16, ua[0..<rows], ub[0..<count], fb[0..<count])
+    mut found: [5]usize = zeroed
+    mut distances: [5]f64 = zeroed
+    mut scratch: [3]f64 = zeroed
+    result = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        mut total: f64 = 0.0
+        for q in usize(0)..<queries do
+            cost := learn.nearest(tree, fc[3 * q..<3 * q + 3], found, distances, scratch)
+            _ = cost
+            for i in usize(0)..<5 do
+                total += distances[i]
+            end for
+        end for
+        result += total
+    end for
+end learn_nearest_f64
+
+run: (operation: usize, stated: bool, reps: usize) -> (result: f64) =
+    start(operation)
+    if operation == 0 then
+        result = fourier_forward_f64(stated, reps)
+    elsif operation == 1 then
+        result = fourier_forward_f32(stated, reps)
+    elsif operation == 2 then
+        result = fourier_real_f64(stated, reps)
+    elsif operation == 3 then
+        result = fourier_prepare_f64(stated, reps)
+    elsif operation == 4 then
+        result = filter_fir_f64(stated, reps)
+    elsif operation == 5 then
+        result = filter_cascade_f64(stated, reps)
+    elsif operation == 6 then
+        result = statistics_variance_f64(stated, reps)
+    elsif operation == 7 then
+        result = statistics_variance_f32(stated, reps)
+    elsif operation == 8 then
+        result = statistics_regression_f64(stated, reps)
+    elsif operation == 9 then
+        result = distribution_normal_below_f64(stated, reps)
+    elsif operation == 10 then
+        result = distribution_gamma_below_f64(stated, reps)
+    elsif operation == 11 then
+        result = distribution_student_t_quantile_f64(stated, reps)
+    elsif operation == 12 then
+        result = ode_dormand_prince_f64(stated, reps)
+    elsif operation == 13 then
+        result = ode_rodas_f64(stated, reps)
+    elsif operation == 14 then
+        result = optimize_bfgs_f64(stated, reps)
+    elsif operation == 15 then
+        result = optimize_nelder_mead_f64(stated, reps)
+    elsif operation == 16 then
+        result = calculus_integrate_f64(stated, reps)
+    elsif operation == 17 then
+        result = calculus_root_f64(stated, reps)
+    elsif operation == 18 then
+        result = interpolation_natural_spline_f64(stated, reps)
+    elsif operation == 19 then
+        result = interpolation_cubic_f64(stated, reps)
+    elsif operation == 20 then
+        result = pde_grid_diffusion_f64(stated, reps)
+    elsif operation == 21 then
+        result = pde_rate_f64(stated, reps)
+    elsif operation == 22 then
+        result = learn_kmeans_f64(stated, reps)
+    elsif operation == 23 then
+        result = learn_least_squares_f64(stated, reps)
+    else
+        result = learn_nearest_f64(stated, reps)
+    end if
+end run
+
+report: (inout out: io.buffered_writer(blocking.host), operation: usize, stated: bool,
+         reps: usize) -> none ! io.io_failed | text.invalid_format =
+    value := run(operation, stated, reps)
+    name := names[operation]
+    io.format(out, "{} {}\n", [any(addr name), any(addr value)]) else (problem)
+        fail text.invalid_format when problem == text.invalid_format
+        fail io.io_failed
+    end
+end report
+
+usage: (host: blocking.host) -> none =
+    io.write(host, io.err(host), "usage: measure-library-methods [OP|all REPS]\n") else none
+end usage
+
+bad_arguments: atom
+
+--  Run what the arguments ask for.
+dispatch: (host: blocking.host, inout out: io.buffered_writer(blocking.host))
+          -> none ! io.io_failed | text.invalid_format | bad_arguments =
+    count := io.arguments_length(host)
+    if count == 0 then
+        for operation in usize(0)..<lenof names do
+            try report(out, operation, false, 1)
+        end for
+        return
+    end if
+    fail bad_arguments when count <> 2
+    which := io.argument(host, 0) else (problem)
+        _ = problem
+        fail bad_arguments
+    end
+    given := io.argument(host, 1) else (problem)
+        _ = problem
+        fail bad_arguments
+    end
+    reps := text.parse_usize(text.os_string_bytes(given)) else (problem)
+        _ = problem
+        fail bad_arguments
+    end
+    mut found := false
+    for operation in usize(0)..<lenof names do
+        if text.os_string_equal(which, "all") or text.os_string_equal(which, names[operation]) then
+            try report(out, operation, true, reps)
+            found = true
+        end if
+    end for
+    fail bad_arguments when not found
+end dispatch
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    mut storage: [4096]u8 = zeroed
+    mut out := io.buffered_over(host, io.out(host), storage)
+    defer io.flush(out) else none
+    code = 1
+    dispatch(host, out) else (problem)
+        if problem == bad_arguments then
+            usage(host)
+        end if
+        return
+    end
+    io.flush(out) else begin
+        return
+    end
+    code = 0
+end main
