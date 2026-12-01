@@ -1,0 +1,215 @@
+{
+ "part": "linalg",
+ "fixture": "runtime/measure-library-linalg",
+ "reference": {
+  "source": "linalg.c",
+  "language": "c",
+  "nix": [
+   "openblasCompat",
+   "gsl"
+  ],
+  "link": [
+   "-lopenblas",
+   "-llapacke",
+   "-lgsl",
+   "-lm"
+  ],
+  "env": {
+   "OPENBLAS_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1"
+  }
+ },
+ "note": "Each operation's state starts at its seed, the operation's number counted from 1, and is drawn in the order the notes give; a matrix's elements are drawn in the order of its storage, by columns. openblasCompat is OpenBLAS with 32-bit integers, the CBLAS ABI GSL's calls take, so libgsl binds to it and libgslcblas is not linked; nixpkgs builds it with OpenMP, which reads OMP_NUM_THREADS and not OPENBLAS_NUM_THREADS. The input of each rep that factors or solves in place is copied from the drawn one, on both sides. core/diag is not numeric (diagnostic logs) and has no operation here.",
+ "operations": [
+  {
+   "name": "dense-multiply-f64",
+   "module": "core/dense",
+   "routine": "dense.multiply",
+   "stated": "C = A·B, 256×256 f64 by columns",
+   "small": "16×16",
+   "reference": "OpenBLAS cblas_dgemm",
+   "compare": "relative 1e-12",
+   "note": "seed 1: A then B, each 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53; result the sum of C's elements"
+  },
+  {
+   "name": "dense-multiply-f32",
+   "module": "core/dense",
+   "routine": "dense.multiply",
+   "stated": "C = A·B, 256×256 f32 by columns",
+   "small": "16×16",
+   "reference": "OpenBLAS cblas_sgemm",
+   "compare": "relative 1e-5",
+   "note": "seed 2: A then B, each 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53 rounded to f32; result the sum of C's elements in f64"
+  },
+  {
+   "name": "dense-lu-solve-f64",
+   "module": "core/dense",
+   "routine": "dense.factor_lu, dense.solve_lu",
+   "stated": "A·x = b, 256×256 f64",
+   "small": "16×16",
+   "reference": "OpenBLAS LAPACKE_dgesv",
+   "compare": "relative 1e-10",
+   "note": "seed 3: A 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53 with n added to its diagonal, then b; A and b copied in each rep; result the sum of x"
+  },
+  {
+   "name": "dense-lu-solve-f32",
+   "module": "core/dense",
+   "routine": "dense.factor_lu, dense.solve_lu",
+   "stated": "A·x = b, 256×256 f32",
+   "small": "16×16",
+   "reference": "OpenBLAS LAPACKE_sgesv",
+   "compare": "relative 1e-4",
+   "note": "seed 4: as dense-lu-solve-f64, inputs rounded to f32 before n is added; result the sum of x in f64"
+  },
+  {
+   "name": "dense-cholesky-f64",
+   "module": "core/dense",
+   "routine": "dense.factor_cholesky",
+   "stated": "Cholesky of a 256×256 f64 SPD matrix, lower",
+   "small": "16×16",
+   "reference": "OpenBLAS LAPACKE_dpotrf 'L'",
+   "compare": "relative 1e-12",
+   "note": "seed 5: A 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53 by columns, its upper triangle then set to the lower's mirror, n added to its diagonal; copied in each rep; result the sum of the factor's diagonal"
+  },
+  {
+   "name": "dense-qr-f64",
+   "module": "core/dense",
+   "routine": "dense.factor_qr",
+   "stated": "QR of a 256×256 f64 matrix",
+   "small": "16×16",
+   "reference": "OpenBLAS LAPACKE_dgeqrf",
+   "compare": "relative 1e-12",
+   "note": "seed 6: A 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53; copied in each rep; result the sum of |R's diagonal|"
+  },
+  {
+   "name": "dense-least-squares-f64",
+   "module": "core/dense",
+   "routine": "dense.solve_least_squares",
+   "stated": "least squares, 256×128 f64, one right-hand side",
+   "small": "16×8",
+   "reference": "OpenBLAS LAPACKE_dgels 'N'",
+   "compare": "relative 1e-10",
+   "note": "seed 7: A (2n×n) then b (2n), each 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53; copied in each rep; result the sum of x"
+  },
+  {
+   "name": "dense-symmetric-eigenvalues-f64",
+   "module": "core/dense",
+   "routine": "dense.symmetric_eigenvalues",
+   "stated": "eigenvalues of a 256×256 f64 symmetric matrix",
+   "small": "16×16",
+   "reference": "OpenBLAS LAPACKE_dsyev 'N' 'L'",
+   "compare": "relative 1e-10",
+   "note": "seed 8: A 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53 by columns, upper triangle the lower's mirror; copied in each rep; result Σ (i+1)·λᵢ, ascending"
+  },
+  {
+   "name": "dense-symmetric-eigen-f64",
+   "module": "core/dense",
+   "routine": "dense.symmetric_eigen",
+   "stated": "eigenvalues and eigenvectors of a 192×192 f64 symmetric matrix, divide and conquer",
+   "small": "16×16",
+   "reference": "OpenBLAS LAPACKE_dsyevd 'V' 'L'",
+   "compare": "relative 1e-10",
+   "note": "seed 9: as dense-symmetric-eigenvalues-f64; result Σ (i+1)·λᵢ plus the sum of |V|'s elements, which the vectors' signs do not change; scratch and indices the lengths that take it to divide and conquer"
+  },
+  {
+   "name": "dense-eigenvalues-f64",
+   "module": "core/dense",
+   "routine": "dense.eigenvalues",
+   "stated": "eigenvalues of a 128×128 f64 general matrix",
+   "small": "16×16",
+   "reference": "OpenBLAS LAPACKE_dgeev 'N' 'N'",
+   "compare": "relative 1e-10",
+   "note": "seed 10: A 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53; copied in each rep; result Σ |λᵢ|, as sqrt(re² + im²), which their order does not change"
+  },
+  {
+   "name": "dense-singular-values-f64",
+   "module": "core/dense",
+   "routine": "dense.singular_values",
+   "stated": "singular values of a 192×192 f64 matrix",
+   "small": "16×16",
+   "reference": "OpenBLAS LAPACKE_dgesvd 'N' 'N'",
+   "compare": "relative 1e-10",
+   "note": "seed 11: A 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53; copied in each rep; result Σ (i+1)·σᵢ, descending"
+  },
+  {
+   "name": "sparse-multiply-vector-f64",
+   "module": "core/sparse",
+   "routine": "sparse.multiply_vector",
+   "stated": "y = A·x, five-point operator on a 512×512 grid, 262,144 rows, 1,308,672 stored, by rows",
+   "small": "8×8 grid",
+   "reference": "GSL gsl_spblas_dgemv on CSR",
+   "compare": "relative 1e-12",
+   "note": "seed 12: A 4 on the diagonal, -1 north and south, -1.25 west, -0.75 east; x 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53; result the sum of y"
+  },
+  {
+   "name": "sparse-cg-f64",
+   "module": "core/sparse",
+   "routine": "sparse.solve_conjugate_gradients",
+   "stated": "unpreconditioned CG, Poisson on a 48×48 grid (2,304 rows) to 1e-10",
+   "small": "8×8 grid",
+   "reference": "none in GSL: a plain C loop, Barrett et al.'s unpreconditioned CG over GSL's CSR arrays",
+   "compare": "relative 1e-8",
+   "note": "seed 13: A 4 on the diagonal, -1 to its four neighbours; b (u + 1)/2 for u as above, in [0, 1); x from 0 each rep; limit 10,000; result the sum of x"
+  },
+  {
+   "name": "sparse-gmres-f64",
+   "module": "core/sparse",
+   "routine": "sparse.solve_gmres",
+   "stated": "unpreconditioned GMRES(30), convection-diffusion on a 32×32 grid (1,024 rows) to 1e-10",
+   "small": "8×8 grid",
+   "reference": "GSL gsl_splinalg_itersolve_gmres, restart 30, iterated to convergence",
+   "compare": "relative 1e-8",
+   "note": "seed 14: A as sparse-multiply-vector-f64's; b as sparse-cg-f64's; x from 0 each rep; result the sum of x"
+  },
+  {
+   "name": "geometry-multiply4-f64",
+   "module": "core/geometry",
+   "routine": "geometry.multiply_matrices4",
+   "stated": "100,000 products of 4×4 f64 matrices",
+   "small": "64",
+   "reference": "none: a plain C loop",
+   "compare": "relative 1e-12",
+   "note": "seed 15: 100,000 matrices, each 16 elements by columns 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53; each times the next, the last times the first; result the sum of the products' elements"
+  },
+  {
+   "name": "geometry-multiply4-f32",
+   "module": "core/geometry",
+   "routine": "geometry.multiply_matrices4",
+   "stated": "100,000 products of 4×4 f32 matrices",
+   "small": "64",
+   "reference": "none: a plain C loop",
+   "compare": "relative 1e-5",
+   "note": "seed 16: as geometry-multiply4-f64, elements rounded to f32; sums in f64"
+  },
+  {
+   "name": "geometry-inverse4-f64",
+   "module": "core/geometry",
+   "routine": "geometry.inverse4",
+   "stated": "100,000 inverses of 4×4 f64 matrices",
+   "small": "64",
+   "reference": "none: a plain C loop, MESA's gluInvertMatrix cofactors",
+   "compare": "relative 1e-10",
+   "note": "seed 17: as geometry-multiply4-f64's matrices with 4 added to each diagonal element after it is drawn; result the sum of the inverses' elements"
+  },
+  {
+   "name": "geometry-inverse4-f32",
+   "module": "core/geometry",
+   "routine": "geometry.inverse4",
+   "stated": "100,000 inverses of 4×4 f32 matrices",
+   "small": "64",
+   "reference": "none: a plain C loop, MESA's gluInvertMatrix cofactors",
+   "compare": "relative 1e-5",
+   "note": "seed 18: as geometry-inverse4-f64, elements rounded to f32 after 4 is added; sums in f64"
+  },
+  {
+   "name": "geometry-rotate-f32",
+   "module": "core/geometry",
+   "routine": "geometry.rotate",
+   "stated": "100,000 f32 vectors each rotated by its own unit quaternion",
+   "small": "64",
+   "reference": "none: a plain C loop, v + w·t + u × t with t = 2·(u × v)",
+   "compare": "relative 1e-5",
+   "note": "seed 19: per pair, w, x, y, z 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53 divided by their length in f64, then the vector's x, y, z 2u - 1 in [-1, 1), u = (splitmix64() >> 11)·2^-53, all rounded to f32; result the sum of the rotated vectors' elements in f64"
+  }
+ ]
+}

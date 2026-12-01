@@ -41,6 +41,12 @@
   "armv6-m/none-all/fractional-sine-q31": {
    "instructions": 227404
   },
+  "armv6-m/none-all/library-float": {
+   "instructions": 516799
+  },
+  "armv6-m/none-all/library-integer": {
+   "instructions": 987310
+  },
   "armv6-m/none-all/mandelbrot": {
    "instructions": 48701530
   },
@@ -88,6 +94,12 @@
   },
   "armv6-m/none-auto/fractional-sine-q31": {
    "instructions": 227404
+  },
+  "armv6-m/none-auto/library-float": {
+   "instructions": 516799
+  },
+  "armv6-m/none-auto/library-integer": {
+   "instructions": 989290
   },
   "armv6-m/none-auto/mandelbrot": {
    "instructions": 48701530
@@ -137,6 +149,12 @@
   "armv6-m/none-off/fractional-sine-q31": {
    "instructions": 227596
   },
+  "armv6-m/none-off/library-float": {
+   "instructions": 517135
+  },
+  "armv6-m/none-off/library-integer": {
+   "instructions": 991183
+  },
   "armv6-m/none-off/mandelbrot": {
    "instructions": 48701530
   },
@@ -184,6 +202,12 @@
   },
   "armv6-m/size-all/fractional-sine-q31": {
    "instructions": 78413
+  },
+  "armv6-m/size-all/library-float": {
+   "instructions": 349914
+  },
+  "armv6-m/size-all/library-integer": {
+   "instructions": 473700
   },
   "armv6-m/size-all/mandelbrot": {
    "instructions": 45784944
@@ -233,6 +257,12 @@
   "armv6-m/size-auto/fractional-sine-q31": {
    "instructions": 78413
   },
+  "armv6-m/size-auto/library-float": {
+   "instructions": 349914
+  },
+  "armv6-m/size-auto/library-integer": {
+   "instructions": 475020
+  },
   "armv6-m/size-auto/mandelbrot": {
    "instructions": 45784944
   },
@@ -280,6 +310,12 @@
   },
   "armv6-m/size-off/fractional-sine-q31": {
    "instructions": 78669
+  },
+  "armv6-m/size-off/library-float": {
+   "instructions": 350138
+  },
+  "armv6-m/size-off/library-integer": {
+   "instructions": 477604
   },
   "armv6-m/size-off/mandelbrot": {
    "instructions": 45784944
@@ -329,6 +365,12 @@
   "armv6-m/speed-all/fractional-sine-q31": {
    "instructions": 77016
   },
+  "armv6-m/speed-all/library-float": {
+   "instructions": 348597
+  },
+  "armv6-m/speed-all/library-integer": {
+   "instructions": 462107
+  },
   "armv6-m/speed-all/mandelbrot": {
    "instructions": 45756908
   },
@@ -376,6 +418,12 @@
   },
   "armv6-m/speed-auto/fractional-sine-q31": {
    "instructions": 77016
+  },
+  "armv6-m/speed-auto/library-float": {
+   "instructions": 348597
+  },
+  "armv6-m/speed-auto/library-integer": {
+   "instructions": 462107
   },
   "armv6-m/speed-auto/mandelbrot": {
    "instructions": 45756908
@@ -425,6 +473,12 @@
   "armv6-m/speed-off/fractional-sine-q31": {
    "instructions": 77272
   },
+  "armv6-m/speed-off/library-float": {
+   "instructions": 348821
+  },
+  "armv6-m/speed-off/library-integer": {
+   "instructions": 465487
+  },
   "armv6-m/speed-off/mandelbrot": {
    "instructions": 45756908
   },
@@ -472,6 +526,12 @@
   },
   "armv7-m/none-all/fractional-sine-q31": {
    "instructions": 215486
+  },
+  "armv7-m/none-all/library-float": {
+   "instructions": 373080
+  },
+  "armv7-m/none-all/library-integer": {
+   "instructions": 873351
   },
   "armv7-m/none-all/mandelbrot": {
    "instructions": 18267788
@@ -521,6 +581,12 @@
   "armv7-m/none-auto/fractional-sine-q31": {
    "instructions": 215486
   },
+  "armv7-m/none-auto/library-float": {
+   "instructions": 373080
+  },
+  "armv7-m/none-auto/library-integer": {
+   "instructions": 875331
+  },
   "armv7-m/none-auto/mandelbrot": {
    "instructions": 18267788
   },
@@ -568,6 +634,12 @@
   },
   "armv7-m/none-off/fractional-sine-q31": {
    "instructions": 215678
+  },
+  "armv7-m/none-off/library-float": {
+   "instructions": 373416
+  },
+  "armv7-m/none-off/library-integer": {
+   "instructions": 877224
   },
   "armv7-m/none-off/mandelbrot": {
    "instructions": 18267788
@@ -617,6 +689,12 @@
   "armv7-m/size-all/fractional-sine-q31": {
    "instructions": 64930
   },
+  "armv7-m/size-all/library-float": {
+   "instructions": 204443
+  },
+  "armv7-m/size-all/library-integer": {
+   "instructions": 355600
+  },
   "armv7-m/size-all/mandelbrot": {
    "instructions": 15362993
   },
@@ -664,6 +742,12 @@
   },
   "armv7-m/size-auto/fractional-sine-q31": {
    "instructions": 64930
+  },
+  "armv7-m/size-auto/library-float": {
+   "instructions": 204443
+  },
+  "armv7-m/size-auto/library-integer": {
+   "instructions": 356920
   },
   "armv7-m/size-auto/mandelbrot": {
    "instructions": 15362993
@@ -713,6 +797,12 @@
   "armv7-m/size-off/fractional-sine-q31": {
    "instructions": 65186
   },
+  "armv7-m/size-off/library-float": {
+   "instructions": 204667
+  },
+  "armv7-m/size-off/library-integer": {
+   "instructions": 359242
+  },
   "armv7-m/size-off/mandelbrot": {
    "instructions": 15362993
   },
@@ -760,6 +850,12 @@
   },
   "armv7-m/speed-all/fractional-sine-q31": {
    "instructions": 63934
+  },
+  "armv7-m/speed-all/library-float": {
+   "instructions": 201995
+  },
+  "armv7-m/speed-all/library-integer": {
+   "instructions": 337701
   },
   "armv7-m/speed-all/mandelbrot": {
    "instructions": 15330419
@@ -809,6 +905,12 @@
   "armv7-m/speed-auto/fractional-sine-q31": {
    "instructions": 63934
   },
+  "armv7-m/speed-auto/library-float": {
+   "instructions": 201995
+  },
+  "armv7-m/speed-auto/library-integer": {
+   "instructions": 337701
+  },
   "armv7-m/speed-auto/mandelbrot": {
    "instructions": 15330419
   },
@@ -856,6 +958,12 @@
   },
   "armv7-m/speed-off/fractional-sine-q31": {
    "instructions": 64190
+  },
+  "armv7-m/speed-off/library-float": {
+   "instructions": 202219
+  },
+  "armv7-m/speed-off/library-integer": {
+   "instructions": 341510
   },
   "armv7-m/speed-off/mandelbrot": {
    "instructions": 15330419
@@ -905,6 +1013,12 @@
   "armv7e-m+fpv5-d16/none-all/fractional-sine-q31": {
    "instructions": 215538
   },
+  "armv7e-m+fpv5-d16/none-all/library-float": {
+   "instructions": 158449
+  },
+  "armv7e-m+fpv5-d16/none-all/library-integer": {
+   "instructions": 873403
+  },
   "armv7e-m+fpv5-d16/none-all/mandelbrot": {
    "instructions": 6616058
   },
@@ -952,6 +1066,12 @@
   },
   "armv7e-m+fpv5-d16/none-auto/fractional-sine-q31": {
    "instructions": 215538
+  },
+  "armv7e-m+fpv5-d16/none-auto/library-float": {
+   "instructions": 158449
+  },
+  "armv7e-m+fpv5-d16/none-auto/library-integer": {
+   "instructions": 875383
   },
   "armv7e-m+fpv5-d16/none-auto/mandelbrot": {
    "instructions": 6616058
@@ -1001,6 +1121,12 @@
   "armv7e-m+fpv5-d16/none-off/fractional-sine-q31": {
    "instructions": 215730
   },
+  "armv7e-m+fpv5-d16/none-off/library-float": {
+   "instructions": 158785
+  },
+  "armv7e-m+fpv5-d16/none-off/library-integer": {
+   "instructions": 877276
+  },
   "armv7e-m+fpv5-d16/none-off/mandelbrot": {
    "instructions": 6616058
   },
@@ -1048,6 +1174,12 @@
   },
   "armv7e-m+fpv5-d16/size-all/fractional-sine-q31": {
    "instructions": 64982
+  },
+  "armv7e-m+fpv5-d16/size-all/library-float": {
+   "instructions": 55488
+  },
+  "armv7e-m+fpv5-d16/size-all/library-integer": {
+   "instructions": 355652
   },
   "armv7e-m+fpv5-d16/size-all/mandelbrot": {
    "instructions": 622605
@@ -1097,6 +1229,12 @@
   "armv7e-m+fpv5-d16/size-auto/fractional-sine-q31": {
    "instructions": 64982
   },
+  "armv7e-m+fpv5-d16/size-auto/library-float": {
+   "instructions": 55488
+  },
+  "armv7e-m+fpv5-d16/size-auto/library-integer": {
+   "instructions": 356972
+  },
   "armv7e-m+fpv5-d16/size-auto/mandelbrot": {
    "instructions": 622605
   },
@@ -1144,6 +1282,12 @@
   },
   "armv7e-m+fpv5-d16/size-off/fractional-sine-q31": {
    "instructions": 65238
+  },
+  "armv7e-m+fpv5-d16/size-off/library-float": {
+   "instructions": 55936
+  },
+  "armv7e-m+fpv5-d16/size-off/library-integer": {
+   "instructions": 359294
   },
   "armv7e-m+fpv5-d16/size-off/mandelbrot": {
    "instructions": 622605
@@ -1193,6 +1337,12 @@
   "armv7e-m+fpv5-d16/speed-all/fractional-sine-q31": {
    "instructions": 63986
   },
+  "armv7e-m+fpv5-d16/speed-all/library-float": {
+   "instructions": 53226
+  },
+  "armv7e-m+fpv5-d16/speed-all/library-integer": {
+   "instructions": 337753
+  },
   "armv7e-m+fpv5-d16/speed-all/mandelbrot": {
    "instructions": 541893
   },
@@ -1240,6 +1390,12 @@
   },
   "armv7e-m+fpv5-d16/speed-auto/fractional-sine-q31": {
    "instructions": 63986
+  },
+  "armv7e-m+fpv5-d16/speed-auto/library-float": {
+   "instructions": 53226
+  },
+  "armv7e-m+fpv5-d16/speed-auto/library-integer": {
+   "instructions": 337753
   },
   "armv7e-m+fpv5-d16/speed-auto/mandelbrot": {
    "instructions": 541893
@@ -1289,6 +1445,12 @@
   "armv7e-m+fpv5-d16/speed-off/fractional-sine-q31": {
    "instructions": 64242
   },
+  "armv7e-m+fpv5-d16/speed-off/library-float": {
+   "instructions": 53674
+  },
+  "armv7e-m+fpv5-d16/speed-off/library-integer": {
+   "instructions": 341562
+  },
   "armv7e-m+fpv5-d16/speed-off/mandelbrot": {
    "instructions": 541893
   },
@@ -1336,6 +1498,12 @@
   },
   "armv8-m.main/none-all/fractional-sine-q31": {
    "instructions": 215486
+  },
+  "armv8-m.main/none-all/library-float": {
+   "instructions": 373080
+  },
+  "armv8-m.main/none-all/library-integer": {
+   "instructions": 873351
   },
   "armv8-m.main/none-all/mandelbrot": {
    "instructions": 18267788
@@ -1385,6 +1553,12 @@
   "armv8-m.main/none-auto/fractional-sine-q31": {
    "instructions": 215486
   },
+  "armv8-m.main/none-auto/library-float": {
+   "instructions": 373080
+  },
+  "armv8-m.main/none-auto/library-integer": {
+   "instructions": 875331
+  },
   "armv8-m.main/none-auto/mandelbrot": {
    "instructions": 18267788
   },
@@ -1432,6 +1606,12 @@
   },
   "armv8-m.main/none-off/fractional-sine-q31": {
    "instructions": 215678
+  },
+  "armv8-m.main/none-off/library-float": {
+   "instructions": 373416
+  },
+  "armv8-m.main/none-off/library-integer": {
+   "instructions": 877224
   },
   "armv8-m.main/none-off/mandelbrot": {
    "instructions": 18267788
@@ -1481,6 +1661,12 @@
   "armv8-m.main/size-all/fractional-sine-q31": {
    "instructions": 64930
   },
+  "armv8-m.main/size-all/library-float": {
+   "instructions": 204443
+  },
+  "armv8-m.main/size-all/library-integer": {
+   "instructions": 355600
+  },
   "armv8-m.main/size-all/mandelbrot": {
    "instructions": 15362993
   },
@@ -1528,6 +1714,12 @@
   },
   "armv8-m.main/size-auto/fractional-sine-q31": {
    "instructions": 64930
+  },
+  "armv8-m.main/size-auto/library-float": {
+   "instructions": 204443
+  },
+  "armv8-m.main/size-auto/library-integer": {
+   "instructions": 356920
   },
   "armv8-m.main/size-auto/mandelbrot": {
    "instructions": 15362993
@@ -1577,6 +1769,12 @@
   "armv8-m.main/size-off/fractional-sine-q31": {
    "instructions": 65186
   },
+  "armv8-m.main/size-off/library-float": {
+   "instructions": 204667
+  },
+  "armv8-m.main/size-off/library-integer": {
+   "instructions": 359242
+  },
   "armv8-m.main/size-off/mandelbrot": {
    "instructions": 15362993
   },
@@ -1624,6 +1822,12 @@
   },
   "armv8-m.main/speed-all/fractional-sine-q31": {
    "instructions": 63934
+  },
+  "armv8-m.main/speed-all/library-float": {
+   "instructions": 201995
+  },
+  "armv8-m.main/speed-all/library-integer": {
+   "instructions": 337701
   },
   "armv8-m.main/speed-all/mandelbrot": {
    "instructions": 15330419
@@ -1673,6 +1877,12 @@
   "armv8-m.main/speed-auto/fractional-sine-q31": {
    "instructions": 63934
   },
+  "armv8-m.main/speed-auto/library-float": {
+   "instructions": 201995
+  },
+  "armv8-m.main/speed-auto/library-integer": {
+   "instructions": 337701
+  },
   "armv8-m.main/speed-auto/mandelbrot": {
    "instructions": 15330419
   },
@@ -1720,6 +1930,12 @@
   },
   "armv8-m.main/speed-off/fractional-sine-q31": {
    "instructions": 64190
+  },
+  "armv8-m.main/speed-off/library-float": {
+   "instructions": 202219
+  },
+  "armv8-m.main/speed-off/library-integer": {
+   "instructions": 341510
   },
   "armv8-m.main/speed-off/mandelbrot": {
    "instructions": 15330419

@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: a timing workload of the library measurement: the operations a user of core/math, core/complex, core/special, core/polynomial and core/big calls most, each once at its small size on splitmix64 inputs, printing each one's sum of result magnitudes or FNV-1a hash of its integers, the lines compiler/tests/measure/library/numbers.c prints through openlibm, GSL and GMP
+constructs: 0150, 0170, 0290, 1030
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+status: 0
+stream: output
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

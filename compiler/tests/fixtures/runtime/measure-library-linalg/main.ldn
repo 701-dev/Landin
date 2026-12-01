@@ -1,0 +1,919 @@
+--  The linear algebra part of the library measured: core/dense's
+--  products, factorizations and solves, eigenvalues and singular values,
+--  core/sparse's product and Krylov solvers, and core/geometry's 4×4
+--  transforms, each as a program calls it, against the reference
+--  program compiler/tests/measure/library/linalg.c, which computes the
+--  same results with OpenBLAS and its LAPACK, GSL's sparse matrices and
+--  plain C loops.  compiler/tests/measure/library/linalg.json names each
+--  operation's sizes, inputs and comparison.
+--
+--  With no argument it runs every operation once at its small size; with
+--  `OP REPS` it runs operation OP, or every one for `all`, REPS times at
+--  its stated size.  Each prints one line, the operation's name and the
+--  sum over its reps of a number both programs compute alike: a sum of
+--  the result's elements, or of the eigenvalues or singular values
+--  weighted by their place.  Every input is drawn by splitmix64 from the
+--  operation's seed, its number counted from 1, as 2·u − 1 for u =
+--  (z >> 11)·2⁻⁵³, matrices filled in the order of their storage, by
+--  columns; an f32 input is that f64 rounded.
+import core/complex
+import core/dense
+import core/geometry
+import core/io
+import core/math
+import core/mem
+import core/sparse
+import core/text
+import core/vec
+import hosted/blocking
+import hosted/heap
+
+memory_of: type = heap.heap
+
+operation_count: usize = 19
+
+--  An f64 zero, to fill a new list with.
+nothing: f64 = 0.0
+
+names: [19]utf8 = [
+    "dense-multiply-f64",
+    "dense-multiply-f32",
+    "dense-lu-solve-f64",
+    "dense-lu-solve-f32",
+    "dense-cholesky-f64",
+    "dense-qr-f64",
+    "dense-least-squares-f64",
+    "dense-symmetric-eigenvalues-f64",
+    "dense-symmetric-eigen-f64",
+    "dense-eigenvalues-f64",
+    "dense-singular-values-f64",
+    "sparse-multiply-vector-f64",
+    "sparse-cg-f64",
+    "sparse-gmres-f64",
+    "geometry-multiply4-f64",
+    "geometry-multiply4-f32",
+    "geometry-inverse4-f64",
+    "geometry-inverse4-f32",
+    "geometry-rotate-f32"
+]
+
+--  What an operation can meet: none of it happens on these inputs.
+problems: type = mem.out_of_memory | dense.singular | dense.not_positive_definite
+    | dense.not_converged | geometry.singular
+
+--  splitmix64's next value.
+draw: (inout state: u64) -> (z: u64) =
+    state = state +% 0x9E3779B97F4A7C15
+    z = state
+    z = (z ^ (z >> 30)) *% 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) *% 0x94D049BB133111EB
+    z = z ^ (z >> 31)
+end draw
+
+--  An f64 in [-1, 1).
+uniform: (inout state: u64) -> (x: f64) =
+    x = 2.0 * (f64(draw(state) >> 11) * 0x1.0p-53) - 1.0
+end uniform
+
+fill_f64: (values: []mut f64, inout state: u64) -> none =
+    for k in usize(0)..<lenof values do
+        values[k] = uniform(state)
+    end for
+end fill_f64
+
+fill_f32: (values: []mut f32, inout state: u64) -> none =
+    for k in usize(0)..<lenof values do
+        values[k] = f32(uniform(state))
+    end for
+end fill_f32
+
+--  A list of `n` items, each `value`.
+filled: (item: type, memory: memory_of, n: usize, value: item)
+        -> (values: vec.list(item)) ! mem.out_of_memory =
+    values = vec.new(item: item)
+    vec.reserve(values, memory, n) else (problem)
+        vec.release(values, memory)
+        fail problem
+    end
+    for k in usize(0)..<n do
+        _ = k
+        try vec.push(values, memory, value)
+    end for
+end filled
+
+copy_f64: (into: []mut f64, source: []f64) -> none =
+    for k in usize(0)..<lenof into do
+        into[k] = source[k]
+    end for
+end copy_f64
+
+copy_f32: (into: []mut f32, source: []f32) -> none =
+    for k in usize(0)..<lenof into do
+        into[k] = source[k]
+    end for
+end copy_f32
+
+total_f64: (values: []f64) -> (total: f64) =
+    total = 0.0
+    for k in usize(0)..<lenof values do
+        total += values[k]
+    end for
+end total_f64
+
+total_f32: (values: []f32) -> (total: f64) =
+    total = 0.0
+    for k in usize(0)..<lenof values do
+        total += f64(values[k])
+    end for
+end total_f32
+
+--  The values weighted by their place counted from 1.
+weighted: (values: []f64) -> (total: f64) =
+    total = 0.0
+    for k in usize(0)..<lenof values do
+        total += f64(k + 1) * values[k]
+    end for
+end weighted
+
+--  A symmetric matrix of order `n` by columns: drawn whole, then its
+--  upper triangle made the lower's mirror.
+symmetrize: (values: []mut f64, n: usize) -> none =
+    for j in usize(0)..<n do
+        for i in j + 1..<n do
+            values[i * n + j] = values[j * n + i]
+        end for
+    end for
+end symmetrize
+
+--  dense.multiply: C = A·B, all n by n.
+multiply_f64: (memory: memory_of, n: usize, reps: usize, seed: u64)
+              -> (total: f64) ! mem.out_of_memory =
+    mut state := seed
+    mut a := try filled(memory, n * n, nothing)
+    defer vec.release(a, memory)
+    mut b := try filled(memory, n * n, nothing)
+    defer vec.release(b, memory)
+    mut c := try filled(memory, n * n, nothing)
+    defer vec.release(c, memory)
+    mut scratch := try filled(memory, dense.product_scratch(n, n, n), nothing)
+    defer vec.release(scratch, memory)
+    fill_f64(vec.used(a), state)
+    fill_f64(vec.used(b), state)
+    am := dense.columns_over(vec.used(a), n, n)
+    bm := dense.columns_over(vec.used(b), n, n)
+    cm := dense.columns_over(vec.used(c), n, n)
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        dense.multiply(cm, 1.0, am, bm, 0.0, vec.used(scratch))
+        total += total_f64(vec.used(c))
+    end for
+end multiply_f64
+
+multiply_f32: (memory: memory_of, n: usize, reps: usize, seed: u64)
+              -> (total: f64) ! mem.out_of_memory =
+    mut state := seed
+    zero: f32 = 0.0
+    mut a := try filled(memory, n * n, zero)
+    defer vec.release(a, memory)
+    mut b := try filled(memory, n * n, zero)
+    defer vec.release(b, memory)
+    mut c := try filled(memory, n * n, zero)
+    defer vec.release(c, memory)
+    mut scratch := try filled(memory, dense.product_scratch(n, n, n), zero)
+    defer vec.release(scratch, memory)
+    fill_f32(vec.used(a), state)
+    fill_f32(vec.used(b), state)
+    am := dense.columns_over(vec.used(a), n, n)
+    bm := dense.columns_over(vec.used(b), n, n)
+    cm := dense.columns_over(vec.used(c), n, n)
+    one: f32 = 1.0
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        dense.multiply(cm, one, am, bm, zero, vec.used(scratch))
+        total += total_f32(vec.used(c))
+    end for
+end multiply_f32
+
+--  dense.factor_lu and dense.solve_lu: A·x = b, A drawn with n added to
+--  its diagonal, b drawn after it; the sum of x.
+lu_solve_f64: (memory: memory_of, n: usize, reps: usize, seed: u64)
+              -> (total: f64) ! problems =
+    mut state := seed
+    mut a := try filled(memory, n * n, nothing)
+    defer vec.release(a, memory)
+    mut w := try filled(memory, n * n, nothing)
+    defer vec.release(w, memory)
+    mut b := try filled(memory, n, nothing)
+    defer vec.release(b, memory)
+    mut x := try filled(memory, n, nothing)
+    defer vec.release(x, memory)
+    mut pivots := try filled(memory, n, usize(0))
+    defer vec.release(pivots, memory)
+    mut scratch := try filled(memory, dense.lu_scratch(n, n), nothing)
+    defer vec.release(scratch, memory)
+    av := vec.used(a)
+    fill_f64(av, state)
+    for i in usize(0)..<n do
+        av[i * n + i] += f64(n)
+    end for
+    fill_f64(vec.used(b), state)
+    wm := dense.columns_over(vec.used(w), n, n)
+    xm := dense.columns_over(vec.used(x), n, 1)
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        copy_f64(vec.used(w), vec.used(a))
+        copy_f64(vec.used(x), vec.used(b))
+        try dense.factor_lu(wm, vec.used(pivots), vec.used(scratch))
+        dense.solve_lu(xm, wm, vec.used(pivots))
+        total += total_f64(vec.used(x))
+    end for
+end lu_solve_f64
+
+lu_solve_f32: (memory: memory_of, n: usize, reps: usize, seed: u64)
+              -> (total: f64) ! problems =
+    mut state := seed
+    zero: f32 = 0.0
+    mut a := try filled(memory, n * n, zero)
+    defer vec.release(a, memory)
+    mut w := try filled(memory, n * n, zero)
+    defer vec.release(w, memory)
+    mut b := try filled(memory, n, zero)
+    defer vec.release(b, memory)
+    mut x := try filled(memory, n, zero)
+    defer vec.release(x, memory)
+    mut pivots := try filled(memory, n, usize(0))
+    defer vec.release(pivots, memory)
+    mut scratch := try filled(memory, dense.lu_scratch(n, n), zero)
+    defer vec.release(scratch, memory)
+    av := vec.used(a)
+    fill_f32(av, state)
+    for i in usize(0)..<n do
+        av[i * n + i] += f32(n)
+    end for
+    fill_f32(vec.used(b), state)
+    wm := dense.columns_over(vec.used(w), n, n)
+    xm := dense.columns_over(vec.used(x), n, 1)
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        copy_f32(vec.used(w), vec.used(a))
+        copy_f32(vec.used(x), vec.used(b))
+        try dense.factor_lu(wm, vec.used(pivots), vec.used(scratch))
+        dense.solve_lu(xm, wm, vec.used(pivots))
+        total += total_f32(vec.used(x))
+    end for
+end lu_solve_f32
+
+--  dense.factor_cholesky of a symmetric A, n added to its diagonal, its
+--  lower triangle read; the sum of the factor's diagonal.
+cholesky_f64: (memory: memory_of, n: usize, reps: usize, seed: u64)
+              -> (total: f64) ! problems =
+    mut state := seed
+    mut a := try filled(memory, n * n, nothing)
+    defer vec.release(a, memory)
+    mut w := try filled(memory, n * n, nothing)
+    defer vec.release(w, memory)
+    mut scratch := try filled(memory, dense.cholesky_scratch(n), nothing)
+    defer vec.release(scratch, memory)
+    av := vec.used(a)
+    fill_f64(av, state)
+    symmetrize(av, n)
+    for i in usize(0)..<n do
+        av[i * n + i] += f64(n)
+    end for
+    wv := vec.used(w)
+    wm := dense.columns_over(wv, n, n)
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        copy_f64(wv, av)
+        try dense.factor_cholesky(wm, dense.lower, vec.used(scratch))
+        for i in usize(0)..<n do
+            total += wv[i * n + i]
+        end for
+    end for
+end cholesky_f64
+
+--  dense.factor_qr; the sum of R's diagonal's magnitudes.
+qr_f64: (memory: memory_of, n: usize, reps: usize, seed: u64)
+        -> (total: f64) ! mem.out_of_memory =
+    mut state := seed
+    mut a := try filled(memory, n * n, nothing)
+    defer vec.release(a, memory)
+    mut w := try filled(memory, n * n, nothing)
+    defer vec.release(w, memory)
+    mut scales := try filled(memory, n, nothing)
+    defer vec.release(scales, memory)
+    mut scratch := try filled(memory, dense.qr_scratch(n, n), nothing)
+    defer vec.release(scratch, memory)
+    av := vec.used(a)
+    fill_f64(av, state)
+    wv := vec.used(w)
+    wm := dense.columns_over(wv, n, n)
+    sv := dense.vector_over(vec.used(scales))
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        copy_f64(wv, av)
+        dense.factor_qr(wm, sv, vec.used(scratch))
+        for i in usize(0)..<n do
+            total += math.abs(wv[i * n + i])
+        end for
+    end for
+end qr_f64
+
+--  dense.solve_least_squares: A of 2n by n, then b of 2n, drawn; the sum
+--  of x.
+least_squares_f64: (memory: memory_of, n: usize, reps: usize, seed: u64)
+                   -> (total: f64) ! problems =
+    mut state := seed
+    m := 2 * n
+    mut a := try filled(memory, m * n, nothing)
+    defer vec.release(a, memory)
+    mut w := try filled(memory, m * n, nothing)
+    defer vec.release(w, memory)
+    mut b := try filled(memory, m, nothing)
+    defer vec.release(b, memory)
+    mut x := try filled(memory, m, nothing)
+    defer vec.release(x, memory)
+    mut scales := try filled(memory, n, nothing)
+    defer vec.release(scales, memory)
+    mut scratch := try filled(memory, dense.least_squares_scratch(m, n, 1), nothing)
+    defer vec.release(scratch, memory)
+    av := vec.used(a)
+    fill_f64(av, state)
+    fill_f64(vec.used(b), state)
+    wm := dense.columns_over(vec.used(w), m, n)
+    xv := vec.used(x)
+    xm := dense.columns_over(xv, m, 1)
+    sv := dense.vector_over(vec.used(scales))
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        copy_f64(vec.used(w), av)
+        copy_f64(xv, vec.used(b))
+        try dense.solve_least_squares(xm, wm, sv, vec.used(scratch))
+        total += total_f64(xv[0..<n])
+    end for
+end least_squares_f64
+
+--  dense.symmetric_eigenvalues of a symmetric A, its lower triangle
+--  read; the ascending eigenvalues weighted by their place.
+symmetric_eigenvalues_f64: (memory: memory_of, n: usize, reps: usize, seed: u64)
+                           -> (total: f64) ! problems =
+    mut state := seed
+    mut a := try filled(memory, n * n, nothing)
+    defer vec.release(a, memory)
+    mut w := try filled(memory, n * n, nothing)
+    defer vec.release(w, memory)
+    mut values := try filled(memory, n, nothing)
+    defer vec.release(values, memory)
+    mut scratch := try filled(memory, dense.symmetric_eigenvalues_scratch(n), nothing)
+    defer vec.release(scratch, memory)
+    av := vec.used(a)
+    fill_f64(av, state)
+    symmetrize(av, n)
+    wm := dense.columns_over(vec.used(w), n, n)
+    vv := vec.used(values)
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        copy_f64(vec.used(w), av)
+        try dense.symmetric_eigenvalues(wm, dense.lower, dense.vector_over(vv),
+                                        vec.used(scratch))
+        total += weighted(vv)
+    end for
+end symmetric_eigenvalues_f64
+
+--  dense.symmetric_eigen, eigenvalues and eigenvectors, at the scratch
+--  that takes it to divide and conquer; the weighted eigenvalues plus
+--  the sum of the eigenvectors' elements' magnitudes, which no choice
+--  of their signs changes.
+symmetric_eigen_f64: (memory: memory_of, n: usize, reps: usize, seed: u64)
+                     -> (total: f64) ! problems =
+    mut state := seed
+    mut a := try filled(memory, n * n, nothing)
+    defer vec.release(a, memory)
+    mut w := try filled(memory, n * n, nothing)
+    defer vec.release(w, memory)
+    mut values := try filled(memory, n, nothing)
+    defer vec.release(values, memory)
+    mut scratch := try filled(memory, dense.symmetric_eigen_scratch(n), nothing)
+    defer vec.release(scratch, memory)
+    mut indices := try filled(memory, dense.symmetric_eigen_indices(n), usize(0))
+    defer vec.release(indices, memory)
+    av := vec.used(a)
+    fill_f64(av, state)
+    symmetrize(av, n)
+    wv := vec.used(w)
+    wm := dense.columns_over(wv, n, n)
+    vv := vec.used(values)
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        copy_f64(wv, av)
+        try dense.symmetric_eigen(wm, dense.lower, dense.vector_over(vv),
+                                  vec.used(scratch), vec.used(indices))
+        total += weighted(vv)
+        for k in usize(0)..<n * n do
+            total += math.abs(wv[k])
+        end for
+    end for
+end symmetric_eigen_f64
+
+--  dense.eigenvalues of a general A; the sum of their magnitudes.
+eigenvalues_f64: (memory: memory_of, n: usize, reps: usize, seed: u64)
+                 -> (total: f64) ! problems =
+    mut state := seed
+    mut a := try filled(memory, n * n, nothing)
+    defer vec.release(a, memory)
+    mut w := try filled(memory, n * n, nothing)
+    defer vec.release(w, memory)
+    zero: complex.number(f64) = (real: 0.0, imaginary: 0.0)
+    mut values := try filled(memory, n, zero)
+    defer vec.release(values, memory)
+    mut scratch := try filled(memory, dense.eigenvalues_scratch(n), nothing)
+    defer vec.release(scratch, memory)
+    av := vec.used(a)
+    fill_f64(av, state)
+    wm := dense.columns_over(vec.used(w), n, n)
+    vv := vec.used(values)
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        copy_f64(vec.used(w), av)
+        try dense.eigenvalues(wm, vv, vec.used(scratch))
+        for k in usize(0)..<n do
+            total += math.sqrt(vv[k].real * vv[k].real + vv[k].imaginary * vv[k].imaginary)
+        end for
+    end for
+end eigenvalues_f64
+
+--  dense.singular_values; the descending values weighted by their place.
+singular_values_f64: (memory: memory_of, n: usize, reps: usize, seed: u64)
+                     -> (total: f64) ! problems =
+    mut state := seed
+    mut a := try filled(memory, n * n, nothing)
+    defer vec.release(a, memory)
+    mut w := try filled(memory, n * n, nothing)
+    defer vec.release(w, memory)
+    mut values := try filled(memory, n, nothing)
+    defer vec.release(values, memory)
+    mut scratch := try filled(memory, dense.singular_values_scratch(n, n), nothing)
+    defer vec.release(scratch, memory)
+    av := vec.used(a)
+    fill_f64(av, state)
+    wm := dense.columns_over(vec.used(w), n, n)
+    vv := vec.used(values)
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        copy_f64(vec.used(w), av)
+        try dense.singular_values(wm, dense.vector_over(vv), vec.used(scratch))
+        total += weighted(vv)
+    end for
+end singular_values_f64
+
+--  The five-point operator on a `side` by `side` grid, by rows: 4 on the
+--  diagonal, -1 to the north and south, `west` and `east` beside it.
+assemble: (starts: []mut usize, indices: []mut usize, values: []mut f64,
+           side: usize, west: f64, east: f64) -> none =
+    mut at: usize = 0
+    for row in usize(0)..<side do
+        for column in usize(0)..<side do
+            i := row * side + column
+            starts[i] = at
+            if row > 0 then
+                indices[at] = i - side
+                values[at] = -1.0
+                inc at
+            end if
+            if column > 0 then
+                indices[at] = i - 1
+                values[at] = west
+                inc at
+            end if
+            indices[at] = i
+            values[at] = 4.0
+            inc at
+            if column + 1 < side then
+                indices[at] = i + 1
+                values[at] = east
+                inc at
+            end if
+            if row + 1 < side then
+                indices[at] = i + side
+                values[at] = -1.0
+                inc at
+            end if
+        end for
+    end for
+    starts[side * side] = at
+end assemble
+
+--  The stored elements of the five-point operator on that grid.
+stored_of: (side: usize) -> (count: usize) =
+    count = 5 * side * side - 4 * side
+end stored_of
+
+--  sparse.multiply_vector: y = A·x for the convection-diffusion operator
+--  (west -1.25, east -0.75), x drawn; the sum of y.
+sparse_multiply_f64: (memory: memory_of, side: usize, reps: usize, seed: u64)
+                     -> (total: f64) ! mem.out_of_memory =
+    mut state := seed
+    n := side * side
+    nz := stored_of(side)
+    mut starts := try filled(memory, n + 1, usize(0))
+    defer vec.release(starts, memory)
+    mut indices := try filled(memory, nz, usize(0))
+    defer vec.release(indices, memory)
+    mut values := try filled(memory, nz, nothing)
+    defer vec.release(values, memory)
+    mut x := try filled(memory, n, nothing)
+    defer vec.release(x, memory)
+    mut y := try filled(memory, n, nothing)
+    defer vec.release(y, memory)
+    assemble(vec.used(starts), vec.used(indices), vec.used(values), side, -1.25, -0.75)
+    a := sparse.rows_over(vec.used(starts), vec.used(indices), vec.used(values), n, n)
+    fill_f64(vec.used(x), state)
+    xv := dense.vector_over(vec.used(x))
+    yv := dense.vector_over(vec.used(y))
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        sparse.multiply_vector(yv, 1.0, a, xv, 0.0)
+        total += total_f64(vec.used(y))
+    end for
+end sparse_multiply_f64
+
+--  b drawn as (u + 1) / 2, in [0, 1).
+fill_rhs: (values: []mut f64, inout state: u64) -> none =
+    for k in usize(0)..<lenof values do
+        values[k] = (uniform(state) + 1.0) / 2.0
+    end for
+end fill_rhs
+
+--  sparse.solve_conjugate_gradients, unpreconditioned, for the Poisson
+--  operator (west and east -1), b drawn in [0, 1), from x = 0 to a
+--  residual of 1e-10; the sum of x.
+sparse_cg_f64: (memory: memory_of, side: usize, reps: usize, seed: u64)
+               -> (total: f64) ! mem.out_of_memory =
+    mut state := seed
+    n := side * side
+    nz := stored_of(side)
+    mut starts := try filled(memory, n + 1, usize(0))
+    defer vec.release(starts, memory)
+    mut indices := try filled(memory, nz, usize(0))
+    defer vec.release(indices, memory)
+    mut values := try filled(memory, nz, nothing)
+    defer vec.release(values, memory)
+    mut b := try filled(memory, n, nothing)
+    defer vec.release(b, memory)
+    mut x := try filled(memory, n, nothing)
+    defer vec.release(x, memory)
+    mut scratch := try filled(memory, sparse.conjugate_gradients_scratch(n), nothing)
+    defer vec.release(scratch, memory)
+    assemble(vec.used(starts), vec.used(indices), vec.used(values), side, -1.0, -1.0)
+    a := sparse.rows_over(vec.used(starts), vec.used(indices), vec.used(values), n, n)
+    fill_rhs(vec.used(b), state)
+    xv := dense.vector_over(vec.used(x))
+    bv := dense.vector_over(vec.used(b))
+    p := sparse.no_preconditioner(a)
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        dense.fill(xv, 0.0)
+        done := sparse.solve_conjugate_gradients(xv, a, bv, p, 1.0e-10, 10000,
+                                                 vec.used(scratch))
+        _ = done
+        total += total_f64(vec.used(x))
+    end for
+end sparse_cg_f64
+
+--  sparse.solve_gmres, restarted every 30, unpreconditioned, for the
+--  convection-diffusion operator, b drawn in [0, 1), from x = 0 to a
+--  residual of 1e-10; the sum of x.
+sparse_gmres_f64: (memory: memory_of, side: usize, reps: usize, seed: u64)
+                  -> (total: f64) ! mem.out_of_memory =
+    mut state := seed
+    n := side * side
+    nz := stored_of(side)
+    restart: usize = 30
+    mut starts := try filled(memory, n + 1, usize(0))
+    defer vec.release(starts, memory)
+    mut indices := try filled(memory, nz, usize(0))
+    defer vec.release(indices, memory)
+    mut values := try filled(memory, nz, nothing)
+    defer vec.release(values, memory)
+    mut b := try filled(memory, n, nothing)
+    defer vec.release(b, memory)
+    mut x := try filled(memory, n, nothing)
+    defer vec.release(x, memory)
+    mut scratch := try filled(memory, sparse.gmres_scratch(n, restart), nothing)
+    defer vec.release(scratch, memory)
+    assemble(vec.used(starts), vec.used(indices), vec.used(values), side, -1.25, -0.75)
+    a := sparse.rows_over(vec.used(starts), vec.used(indices), vec.used(values), n, n)
+    fill_rhs(vec.used(b), state)
+    xv := dense.vector_over(vec.used(x))
+    bv := dense.vector_over(vec.used(b))
+    p := sparse.no_preconditioner(a)
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        dense.fill(xv, 0.0)
+        done := sparse.solve_gmres(xv, a, bv, p, restart, 1.0e-10, 10000,
+                                   vec.used(scratch))
+        _ = done
+        total += total_f64(vec.used(x))
+    end for
+end sparse_gmres_f64
+
+--  A 4×4 matrix drawn by columns, `boost` added to its diagonal.
+matrix4_f64: (inout state: u64, boost: f64) -> (m: geometry.matrix4(f64)) =
+    m = (x_axis: (x: uniform(state) + boost, y: uniform(state), z: uniform(state), w: uniform(state)),
+         y_axis: (x: uniform(state), y: uniform(state) + boost, z: uniform(state), w: uniform(state)),
+         z_axis: (x: uniform(state), y: uniform(state), z: uniform(state) + boost, w: uniform(state)),
+         w_axis: (x: uniform(state), y: uniform(state), z: uniform(state), w: uniform(state) + boost))
+end matrix4_f64
+
+narrow4: (m: geometry.matrix4(f64)) -> (n: geometry.matrix4(f32)) =
+    n = (x_axis: (x: f32(m.x_axis.x), y: f32(m.x_axis.y), z: f32(m.x_axis.z), w: f32(m.x_axis.w)),
+         y_axis: (x: f32(m.y_axis.x), y: f32(m.y_axis.y), z: f32(m.y_axis.z), w: f32(m.y_axis.w)),
+         z_axis: (x: f32(m.z_axis.x), y: f32(m.z_axis.y), z: f32(m.z_axis.z), w: f32(m.z_axis.w)),
+         w_axis: (x: f32(m.w_axis.x), y: f32(m.w_axis.y), z: f32(m.w_axis.z), w: f32(m.w_axis.w)))
+end narrow4
+
+sum4_f64: (m: geometry.matrix4(f64)) -> (total: f64) =
+    total = m.x_axis.x + m.x_axis.y + m.x_axis.z + m.x_axis.w
+            + m.y_axis.x + m.y_axis.y + m.y_axis.z + m.y_axis.w
+            + m.z_axis.x + m.z_axis.y + m.z_axis.z + m.z_axis.w
+            + m.w_axis.x + m.w_axis.y + m.w_axis.z + m.w_axis.w
+end sum4_f64
+
+sum4_f32: (m: geometry.matrix4(f32)) -> (total: f64) =
+    total = f64(m.x_axis.x) + f64(m.x_axis.y) + f64(m.x_axis.z) + f64(m.x_axis.w)
+            + f64(m.y_axis.x) + f64(m.y_axis.y) + f64(m.y_axis.z) + f64(m.y_axis.w)
+            + f64(m.z_axis.x) + f64(m.z_axis.y) + f64(m.z_axis.z) + f64(m.z_axis.w)
+            + f64(m.w_axis.x) + f64(m.w_axis.y) + f64(m.w_axis.z) + f64(m.w_axis.w)
+end sum4_f32
+
+--  geometry.multiply_matrices4: each of `count` drawn matrices times the
+--  next, the last times the first; the sum of the products' elements.
+multiply4_f64: (memory: memory_of, count: usize, reps: usize, seed: u64)
+               -> (total: f64) ! mem.out_of_memory =
+    mut state := seed
+    mut ms := try filled(memory, count,
+                         geometry.identity4(item: f64))
+    defer vec.release(ms, memory)
+    mv := vec.used(ms)
+    for k in usize(0)..<count do
+        mv[k] = matrix4_f64(state, 0.0)
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for k in usize(0)..<count do
+            next: usize = if k + 1 == count then 0 else k + 1 end if
+            total += sum4_f64(geometry.multiply_matrices4(mv[k], mv[next]))
+        end for
+    end for
+end multiply4_f64
+
+multiply4_f32: (memory: memory_of, count: usize, reps: usize, seed: u64)
+               -> (total: f64) ! mem.out_of_memory =
+    mut state := seed
+    mut ms := try filled(memory, count,
+                         geometry.identity4(item: f32))
+    defer vec.release(ms, memory)
+    mv := vec.used(ms)
+    for k in usize(0)..<count do
+        mv[k] = narrow4(matrix4_f64(state, 0.0))
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for k in usize(0)..<count do
+            next: usize = if k + 1 == count then 0 else k + 1 end if
+            total += sum4_f32(geometry.multiply_matrices4(mv[k], mv[next]))
+        end for
+    end for
+end multiply4_f32
+
+--  geometry.inverse4 of `count` drawn matrices, 4 added to each one's
+--  diagonal; the sum of the inverses' elements.
+inverse4_f64: (memory: memory_of, count: usize, reps: usize, seed: u64)
+              -> (total: f64) ! problems =
+    mut state := seed
+    mut ms := try filled(memory, count,
+                         geometry.identity4(item: f64))
+    defer vec.release(ms, memory)
+    mv := vec.used(ms)
+    for k in usize(0)..<count do
+        mv[k] = matrix4_f64(state, 4.0)
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for k in usize(0)..<count do
+            total += sum4_f64(try geometry.inverse4(mv[k]))
+        end for
+    end for
+end inverse4_f64
+
+inverse4_f32: (memory: memory_of, count: usize, reps: usize, seed: u64)
+              -> (total: f64) ! problems =
+    mut state := seed
+    mut ms := try filled(memory, count,
+                         geometry.identity4(item: f32))
+    defer vec.release(ms, memory)
+    mv := vec.used(ms)
+    for k in usize(0)..<count do
+        mv[k] = narrow4(matrix4_f64(state, 4.0))
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for k in usize(0)..<count do
+            total += sum4_f32(try geometry.inverse4(mv[k]))
+        end for
+    end for
+end inverse4_f32
+
+--  One drawn rotation and vector: the quaternion's four elements drawn
+--  and divided by their length in f64, then the vector's three, each
+--  rounded to f32.
+pair: type = struct
+    q: geometry.quaternion(f32)
+    v: geometry.vector3(f32)
+end pair
+
+--  geometry.rotate of `count` drawn vectors, each by its own drawn unit
+--  quaternion; the sum of the rotated vectors' elements.
+rotate_f32: (memory: memory_of, count: usize, reps: usize, seed: u64)
+            -> (total: f64) ! mem.out_of_memory =
+    mut state := seed
+    start: pair = (q: geometry.identity_quaternion(item: f32), v: (x: 0.0, y: 0.0, z: 0.0))
+    mut ps := try filled(memory, count, start)
+    defer vec.release(ps, memory)
+    pv := vec.used(ps)
+    for k in usize(0)..<count do
+        w := uniform(state)
+        x := uniform(state)
+        y := uniform(state)
+        z := uniform(state)
+        length := math.sqrt(w * w + x * x + y * y + z * z)
+        vx := uniform(state)
+        vy := uniform(state)
+        vz := uniform(state)
+        pv[k] = (q: (w: f32(w / length), x: f32(x / length), y: f32(y / length),
+                     z: f32(z / length)),
+                 v: (x: f32(vx), y: f32(vy), z: f32(vz)))
+    end for
+    total = 0.0
+    for r in usize(0)..<reps do
+        _ = r
+        for k in usize(0)..<count do
+            u := geometry.rotate(pv[k].q, pv[k].v)
+            total += f64(u.x) + f64(u.y) + f64(u.z)
+        end for
+    end for
+end rotate_f32
+
+--  Operation `k`, its sizes the stated ones or the small ones.
+run: (memory: memory_of, k: usize, stated: bool, reps: usize)
+     -> (total: f64) ! problems =
+    seed := u64(k + 1)
+    dense_n: usize = if stated then 256 else 16 end if
+    general_n: usize = if stated then 128 else 16 end if
+    grid: usize = if stated then 512 else 8 end if
+    tall_n: usize = if stated then 128 else 8 end if
+    eigen_n: usize = if stated then 192 else 16 end if
+    cg_grid: usize = if stated then 48 else 8 end if
+    gmres_grid: usize = if stated then 32 else 8 end if
+    many: usize = if stated then 100000 else 64 end if
+    total = 0.0
+    if k == 0 then
+        total = try multiply_f64(memory, dense_n, reps, seed)
+    elsif k == 1 then
+        total = try multiply_f32(memory, dense_n, reps, seed)
+    elsif k == 2 then
+        total = try lu_solve_f64(memory, dense_n, reps, seed)
+    elsif k == 3 then
+        total = try lu_solve_f32(memory, dense_n, reps, seed)
+    elsif k == 4 then
+        total = try cholesky_f64(memory, dense_n, reps, seed)
+    elsif k == 5 then
+        total = try qr_f64(memory, dense_n, reps, seed)
+    elsif k == 6 then
+        total = try least_squares_f64(memory, tall_n, reps, seed)
+    elsif k == 7 then
+        total = try symmetric_eigenvalues_f64(memory, dense_n, reps, seed)
+    elsif k == 8 then
+        total = try symmetric_eigen_f64(memory, eigen_n, reps, seed)
+    elsif k == 9 then
+        total = try eigenvalues_f64(memory, general_n, reps, seed)
+    elsif k == 10 then
+        total = try singular_values_f64(memory, eigen_n, reps, seed)
+    elsif k == 11 then
+        total = try sparse_multiply_f64(memory, grid, reps, seed)
+    elsif k == 12 then
+        total = try sparse_cg_f64(memory, cg_grid, reps, seed)
+    elsif k == 13 then
+        total = try sparse_gmres_f64(memory, gmres_grid, reps, seed)
+    elsif k == 14 then
+        total = try multiply4_f64(memory, many, reps, seed)
+    elsif k == 15 then
+        total = try multiply4_f32(memory, many, reps, seed)
+    elsif k == 16 then
+        total = try inverse4_f64(memory, many, reps, seed)
+    elsif k == 17 then
+        total = try inverse4_f32(memory, many, reps, seed)
+    else
+        total = try rotate_f32(memory, many, reps, seed)
+    end if
+end run
+
+--  Whether an argument's bytes spell `name`.
+same: (argument: []u8, name: utf8) -> (yes: bool) =
+    spelled := text.bytes(name)
+    yes = lenof argument == lenof spelled
+    if yes then
+        for k in usize(0)..<lenof spelled do
+            if argument[k] <> spelled[k] then
+                yes = false
+                return
+            end if
+        end for
+    end if
+end same
+
+usage: (host: blocking.host) -> none =
+    io.write(host, io.err(host), "usage: measure-library-linalg [OP|all REPS]\n") else none
+end usage
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    memory := heap.new()
+    code = 1
+    count := io.arguments_length(host)
+    mut stated := false
+    mut reps: usize = 1
+    mut all := true
+    mut chosen: usize = 0
+    if count == 2 then
+        stated = true
+        first: usize = 0
+        operation := io.argument(host, first) else (problem)
+            _ = problem
+            usage(host)
+            return
+        end
+        times := io.argument(host, first + 1) else (problem)
+            _ = problem
+            usage(host)
+            return
+        end
+        reps = text.parse_usize(text.os_string_bytes(times)) else (problem)
+            _ = problem
+            usage(host)
+            return
+        end
+        spelled := text.os_string_bytes(operation)
+        all = same(spelled, "all")
+        if not all then
+            chosen = operation_count
+            for k in usize(0)..<operation_count do
+                if same(spelled, names[k]) then
+                    chosen = k
+                end if
+            end for
+            if chosen == operation_count then
+                usage(host)
+                return
+            end if
+        end if
+    elsif count <> 0 then
+        usage(host)
+        return
+    end if
+    for k in usize(0)..<operation_count do
+        if all or k == chosen then
+            total := run(memory, k, stated, reps) else (problem)
+                _ = problem
+                io.write(host, io.err(host), "measure-library-linalg: an operation failed\n")
+                    else none
+                return
+            end
+            name := names[k]
+            io.write_format(host, io.out(host), "{} {}\n", [any(addr name), any(addr total)])
+                else (problem)
+                _ = problem
+                return
+            end
+        end if
+    end for
+    code = 0
+end main

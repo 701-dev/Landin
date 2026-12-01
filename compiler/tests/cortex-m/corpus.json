@@ -3859,6 +3859,12 @@
     "runtime/firmware-fractional-sine-q31": {
       "mode": "execute"
     },
+    "runtime/firmware-library-float": {
+      "mode": "execute"
+    },
+    "runtime/firmware-library-integer": {
+      "mode": "execute"
+    },
     "runtime/firmware-mandelbrot": {
       "mode": "execute"
     },
@@ -5455,6 +5461,36 @@
       }
     },
     "runtime/measure-fibre-switches": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/measure-library-data": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/measure-library-linalg": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/measure-library-methods": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/measure-library-numbers": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/measure-library-text": {
       "codes": [
         "L0015"
       ],

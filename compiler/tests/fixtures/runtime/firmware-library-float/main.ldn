@@ -1,0 +1,66 @@
+--  The f32 operations of the library measurement's numbers part that
+--  fit 32 KiB together on RV32 at every profile, as firmware, in software
+--  where there is no float unit: core/math's exponential and logarithm of
+--  32 values, core/polynomial's value of a degree-7 polynomial at them and
+--  core/complex's magnitude of 16 numbers.  The inputs are drawn from one
+--  linear congruential generator.  Every result is folded into a 32-bit
+--  FNV-1a hash left in `checksum` for a debugger to read after the run,
+--  and the status says whether it is the one the host computes.
+import core/complex
+import core/math
+import core/polynomial
+
+--- The hash of every result, which a debugger reads by its symbol.
+mut checksum: u32 = 0
+
+expected: u32 = 0x76f46ebe
+
+mut values: [32]f32 = zeroed
+mut numbers: [16]complex.number(f32) = zeroed
+mut coefficients: [8]f32 = zeroed
+
+--  The next draw in [-1, 1): the high 16 bits of a linear congruential
+--  generator, scaled.
+draw: (inout state: u32) -> (value: f32) =
+    state = state *% 1664525 +% 1013904223
+    value = f32(i32(state >> 16) - 0x8000) * 0x1.0p-15
+end draw
+
+--  FNV-1a, 32 bits: fold a word into the hash, low byte first.
+fold: (inout hash: u32, word: u32) -> none =
+    for k in 0..<u32(4) do
+        hash = (hash ^ ((word >> (8 * k)) & 0xff)) *% 16777619
+    end for
+end fold
+
+bits: (x: f32) -> (word: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    word = view.val
+end bits
+
+public main: () -> (code: i32) =
+    mut source: u32 = 0x2280
+    mut hash: u32 = 0x811c9dc5
+    for i in 0..<lenof values do
+        values[i] = draw(source) * 8.0
+    end for
+    for k in 0..<lenof coefficients do
+        coefficients[k] = draw(source)
+    end for
+    for i in 0..<lenof numbers do
+        re := draw(source)
+        im := draw(source)
+        numbers[i] = (real: re, imaginary: im)
+    end for
+    for i in 0..<lenof values do
+        x := values[i]
+        fold(hash, bits(math.exp(x)))
+        fold(hash, bits(math.log(math.abs(x))))
+        fold(hash, bits(polynomial.evaluate(coefficients[0..<8], x)))
+    end for
+    for i in 0..<lenof numbers do
+        fold(hash, bits(complex.abs(numbers[i])))
+    end for
+    checksum = hash
+    code = if hash == expected then 42 else 1 end if
+end main

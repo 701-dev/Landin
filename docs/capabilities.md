@@ -1737,7 +1737,13 @@ process ignores SIGPIPE and gives its children the default back.
   the rig. [Measuring generated code](measurement.md) is the contract,
   `scripts/measure.py` the tool, and its ranked findings the optimization work's starting
   point; `scripts/measure.py count` counts one firmware or RV64 program's
-  instructions, whole or between two symbols.
+  instructions, whole or between two symbols. The library's own code is
+  among the workloads, one program for each of its five parts and two
+  firmware programs, and `scripts/library_costs.py` times each of its
+  operations against msun, GMP, OpenBLAS and LAPACK, FFTW, RE2, PCRE2, ICU
+  and GSL on one core, which
+  [the library's ranked costs](../compiler/tests/measure/library-costs.md)
+  record.
 - `./scripts/quality.sh` measures the objects a built compiler produces, and
   [the Benchmarks Game, measured](benchmarks.md) compares the ports of all
   ten of the game's programs, their running and their compile times, with

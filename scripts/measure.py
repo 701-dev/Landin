@@ -742,7 +742,9 @@ def measure_instructions(args) -> int:
     """Every configuration the runner table counts on TARGET, at its
     fixture's own arguments: the count is exact, so no large input is
     needed, and it is compared with the base's baselines exactly."""
-    sets = workloads()
+    sets = {name: ([one for one in value if one["name"] not in args.skip]
+                   if isinstance(value, list) else value)
+            for name, value in workloads().items()}
     given = targets(args.refine)
     if args.target == "linux-rv64":
         figures = counted_rv64(args, given, sets)
@@ -1033,6 +1035,8 @@ def main(argv=None) -> int:
     count.add_argument("--output", required=True)
     count.add_argument("--tools", type=Path,
                        help="cortex-m0: the lanes' tool root (environments/cortex-m/setup.py)")
+    count.add_argument("--skip", action="append", default=[],
+                       help="a workload not to count; repeat for more")
     count.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     count.set_defaults(run=measure_instructions)
     import measure_count
