@@ -49184,7 +49184,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** reporting the breakdown, which gives up a solve the method can finish; and a shadow drawn at random, which makes the iterations differ between runs.
 
-**Pinned by** `runtime/sparse-collection-general`'s orsirr_1 case with Jacobi.
+**Pinned by** `runtime/sparse-collection-general-orsirr-1`'s case with Jacobi.
 
 ### D3662 — GMRES is restarted, orthogonalizes by modified Gram–Schmidt and rotates its Hessenberg matrix as it grows, in place in its scratch
 
@@ -49194,7 +49194,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** classical Gram–Schmidt, which loses orthogonality; Householder's Arnoldi, twice the work; and `dense.rotation`, whose BLAS sign conventions the method does not need.
 
-**Pinned by** `runtime/sparse-collection-general` and `runtime/sparse-poisson-gmres`.
+**Pinned by** `runtime/sparse-collection-general-saylr1-pde900-sherman4`, `-cdde1` and `-orsirr-1` and `runtime/sparse-poisson-gmres`.
 
 ### D3663 — The evidence is SuiteSparse matrices fetched by hash and written as test-support modules, each solve bounded a tenth over its recorded iterations
 
@@ -49654,7 +49654,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** Moré and Thuente's dcsrch, which keeps an interval of uncertainty with more cases and is the one L-BFGS-B ships, for the same conditions; and narrowing until the interval is within epsilon of its ends, which on a problem already at its precision spent the whole budget of 20000 evaluations in one search before the 40-evaluation limit and the width test.
 
-**Pinned by** the evaluation tables of `runtime/optimize-quasi-newton` and `runtime/optimize-conjugate`.
+**Pinned by** the evaluation tables of `runtime/optimize-quasi-newton` and `runtime/optimize-conjugate-fletcher-reeves`, `-polak-ribiere` and `-hager-zhang`.
 
 ### D3760 — BFGS keeps the whole inverse Hessian; the limited-memory BFGS is Byrd, Lu, Nocedal and Zhu's with bounds, its middle matrix factored by LU
 
@@ -49674,7 +49674,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** one beta only, which leaves no way to compare them on a caller's problem; and Hager and Zhang's own line search, approximate Wolfe conditions, which would be a second line search for one method.
 
-**Pinned by** `runtime/optimize-conjugate`.
+**Pinned by** `runtime/optimize-conjugate-fletcher-reeves`, `-polak-ribiere` and `-hager-zhang`.
 
 ### D3762 — Nelder–Mead takes Gao and Han's adaptive coefficients and a first simplex of `step·max(|xᵢ|, 1)` along each axis
 
@@ -49684,7 +49684,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** the classic coefficients at every `n`, which stall on the larger problems of the set; SciPy's first simplex, 5% of each nonzero element and 0.00025 for a zero one, which ties the step to a fixed constant; and separate tolerances for points and values.
 
-**Pinned by** `runtime/optimize-nelder-mead`.
+**Pinned by** `runtime/optimize-nelder-mead-1-21`, `-22-23` and `-24-35`.
 
 ### D3763 — Gauss–Newton solves each step by QR of least norm and searches back; Levenberg–Marquardt is Nielsen's damping with Moré's scaling, each step a least squares problem
 

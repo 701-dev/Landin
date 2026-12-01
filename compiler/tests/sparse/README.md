@@ -50,7 +50,7 @@ GMRES restarts every 30 iterations.
 | fixture | matrices | solvers and preconditioners |
 |---|---|---|
 | `runtime/sparse-collection-symmetric` | bcsstk01, nos4, bcsstk05 and 494_bus by rows, nos6 and gr_30_30 by columns | conjugate gradients with none, Jacobi, symmetric Gauss–Seidel and IC(0): 24 cases |
-| `runtime/sparse-collection-general` | saylr1, pde900 and sherman4 by rows, cdde1 and orsirr_1 by columns | BiCGSTAB and GMRES(30) with none, Jacobi, symmetric Gauss–Seidel and ILU(0): 36 cases |
+| `runtime/sparse-collection-general-saylr1-pde900-sherman4`, `-cdde1`, `-orsirr-1` | saylr1, pde900 and sherman4 by rows, cdde1 and orsirr_1 by columns, one program each for cdde1 and orsirr_1 | BiCGSTAB and GMRES(30) with none, Jacobi, symmetric Gauss–Seidel and ILU(0): 36 cases |
 
 A case passes when it converges in no more iterations than a tenth and
 two over the count recorded below, so a change that slows a solver is

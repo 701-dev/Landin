@@ -1,0 +1,145 @@
+--  core/optimize's Nelder–Mead simplex search on problems 22 and 23 of
+--  the 35 of Moré, Garbow and Hillstrom from their standard starts at
+--  f64, the first simplex's steps 1/20 of each element or of 1, until
+--  the simplex is within 10⁻¹² in its points and values or 20000
+--  evaluations are spent.  Each run is held to: how it ended, the
+--  minimum of compiler/tests/optimize/runs it reached, if any, within
+--  10⁻⁸ of `F*` relative and 10⁻¹² absolute, and its evaluations, each
+--  as compiler/tests/optimize/README.md records it, the same on every
+--  target.  The program exits 42 when every run is as recorded and
+--  otherwise with the number of the first check that failed, from 1.
+--  runtime/optimize-nelder-mead-1-21 and
+--  runtime/optimize-nelder-mead-24-35 hold the others.
+import compiler/tests/optimize/problems
+import compiler/tests/optimize/runs
+import core/dense
+import core/math
+import core/optimize
+
+--  The objective's work space and the methods' scratch, in the module's
+--  storage rather than on a firmware lane's stack.
+mut wide_work: [runs.objective_work]f64 = zeroed
+mut wide_scratch: [512]f64 = zeroed
+
+wide: (by: usize, x: []f64, gradient: []mut f64) -> (value: f64) =
+    value = runs.objective(item: f64, which: by, x: x, gradient: gradient, work: wide_work)
+end wide
+
+wide_fit: (by: usize, x: []f64, residuals: []mut f64, jacobian: dense.matrix(f64)) -> none =
+    runs.fit(item: f64, which: by, x: x, residuals: residuals, jacobian: jacobian)
+end wide_fit
+
+runs_count: usize = 2
+
+--  Which runs a target makes: every one, but on the Xtensa lanes, whose
+--  processors have no float unit for f64 and whose emulator gives a
+--  fixture 20 seconds, only those recorded at 1000 evaluations or
+--  fewer.
+fixed if compiler.arch == xtensa then
+    cap: usize = 1000
+else
+    cap: usize = 20000
+end if
+stride: usize = 1
+
+--  Each run's problem, method and derivatives: 0 given, 1 forward and 2
+--  central differences.  The methods are Nelder and Mead's.
+run_problems: [2]usize = [22, 23]
+run_methods: [2]u8 = [5, 5]
+run_sources: [2]u8 = [0, 0]
+
+--  Run method `method` on problem `which` from its standard start,
+--  with derivatives `source`.
+run_one: (item: type is math.floating,
+          f: (by: usize, x: []item, gradient: []mut item) -> (value: item),
+          fit: (by: usize, x: []item, residuals: []mut item, jacobian: dense.matrix(item))
+               -> none,
+          which: usize, method: u8, source: optimize.derivative_source, tolerance: item,
+          limit: usize, x: []mut item, scratch: []mut item, indices: []mut usize)
+         -> (done: optimize.result(item)) =
+    n := problems.variables(which)
+    m := problems.residual_count(which)
+    point := x[0..<n]
+    problems.start(item: item, which: which, x: point)
+    unbounded := x[0..<0]
+    done = optimize.nelder_mead(f: f, by: which, x: point, step: item(1) / item(20),
+                                tolerance: tolerance, limit: limit, scratch: scratch)
+end run_one
+
+--  Make every run at one width, writing how each ended, 0 converged, 1
+--  stalled and 2 out of evaluations, the minimum it reached, 0 none, and
+--  its evaluations.
+exercise: (item: type is math.floating,
+           f: (by: usize, x: []item, gradient: []mut item) -> (value: item),
+           fit: (by: usize, x: []item, residuals: []mut item, jacobian: dense.matrix(item))
+                -> none,
+           tolerance: item, relative: item, absolute: item, limit: usize,
+           scratch: []mut item, ends: []mut u8, reaches: []mut u8, counts: []mut usize)
+          -> none =
+    mut x: [12]item = zeroed
+    mut indices: [60]usize = zeroed
+    for k in usize(0)..<runs_count do
+        if k % stride <> 0 or spent_wide[k] > cap then
+            continue
+        end if
+        which := run_problems[k]
+        code := run_sources[k]
+        source: optimize.derivative_source = if code == 0 then optimize.given
+                                             elsif code == 1 then optimize.forward
+                                             else optimize.central end if
+        found := run_one(f, fit, which, run_methods[k], source, tolerance, limit, x,
+                         scratch, indices)
+        ends[k] = if found.outcome == optimize.converged then 0
+                  elsif found.outcome == optimize.stalled then 1 else 2 end if
+        reaches[k] = runs.reached(item: item, which: which, value: found.value,
+                                  relative: relative, absolute: absolute)
+        counts[k] = found.evaluations
+    end for
+end exercise
+
+--  How each run ended, the minimum it reached and its evaluations, at
+--  each width, as compiler/tests/optimize/README.md records them.
+ended_wide: [2]u8 = [0, 0]
+reached_wide: [2]u8 = [1, 1]
+spent_wide: [2]usize = [14010, 7223]
+
+--  Whether every run at one width ended, reached and spent as recorded.
+holds: (ends: []u8, reaches: []u8, counts: []usize, ended: []u8, reached: []u8,
+        spent: []usize) -> (failed: u8) =
+    failed = 0
+    for k in usize(0)..<runs_count do
+        if k % stride <> 0 or spent_wide[k] > cap then
+            continue
+        end if
+        if ends[k] <> ended[k] then
+            failed = 1
+            return
+        end if
+        if reaches[k] <> reached[k] then
+            failed = 2
+            return
+        end if
+        if counts[k] <> spent[k] then
+            failed = 3
+            return
+        end if
+    end for
+end holds
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    mut ends: [2]u8 = zeroed
+    mut reaches: [2]u8 = zeroed
+    mut counts: [2]usize = zeroed
+    failed = 0
+    exercise(f: wide, fit: wide_fit, tolerance: f64(1.0e-12), relative: f64(1.0e-8),
+             absolute: f64(1.0e-12), limit: 20000, scratch: wide_scratch,
+             ends: ends, reaches: reaches, counts: counts)
+    failed = holds(ends, reaches, counts, ended_wide, reached_wide, spent_wide)
+    return when failed <> 0
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
