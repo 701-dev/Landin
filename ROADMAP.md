@@ -6284,7 +6284,7 @@ recorded refusals stayed as they were.
 
 ### R22.75 — Fields on meshes
 
-Status: planned
+Status: complete
 Depends on: R22.19, R22.72
 
 Partial differential equations discretized: finite differences on
@@ -6303,6 +6303,49 @@ refinement and parallel decomposition.
 Exit evidence: manufactured solutions converging at each scheme's order
 on structured and unstructured meshes on the hosted targets; the example
 program in `examples.md`.
+
+Done: `core/pde` holds both discretizations, a field's equation becoming
+`A·phi = b` over `core/sparse`'s compressed rows, assembled term by term
+into the caller's arrays (D3916, Q-647's answer). A grid's node
+stands for the box halfway to its neighbours, a node of fixed value held
+and its value moved into its neighbours' rows so that the diffusion's
+matrix stays symmetric (D3917). A mesh is OpenFOAM's points, faces,
+owners and neighbours, its geometry computed as primitiveMesh computes
+it, in two dimensions with faces of two points; a face is turned out of
+its owner whatever its points' order, and a cell whose surface then
+does not close, or whose centre lies behind a face of its own, is
+`pde.degenerate` (D3918). The diffusion is over-relaxed as Jasak gives
+it, its correction from a gradient the caller passes, a boundary face of
+fixed value corrected along the face too (D3919); the gradient is by
+least squares, a fixed gradient added as its own row, or by Gauss's
+theorem (D3920); convection is upwind or central without a skewness
+correction (D3921); time is the theta method over the spatial system, or
+any `core/ode` method through `pde.rate` (D3922). The `pde-*` fixtures
+hold each scheme's order within a quarter on manufactured solutions on
+grids of one to three dimensions at both widths and on smoothly skewed
+meshes of triangles and quadrilaterals and of hexahedra and prisms,
+diffusion and central convection at 1.92 to 2.13, upwind at 0.87 to
+0.96, implicit Euler at 1.01, Crank–Nicolson at 1.95 to 2.00 and the
+classical Runge–Kutta method by the method of lines at 4.17, every
+error in `compiler/tests/pde/README.md` and each reproducing a Python
+reference of the same schemes (D3923); `examples.md`'s Heat and
+transport is the consumer. Every fixture executes at every profile on
+the Cortex-M7 and both Xtensa lanes, the mesh fixtures' coarse checks
+alone there; they are image limits on Cortex-M0, the Cortex-M33 and
+RV32, and `library-shared-pde`, the grid at f32, executes on Cortex-M0
+and the Cortex-M33 in 27.6 KB at `size/auto` and is past RV32's 32 KiB. A review of the module found a concave cell
+turned wrongly and measured silently, now refused by the closure and
+boundary checks; a doc comment's Laplacian of the wrong sign; the
+theta step's order among the terms unsaid; Gauss's gradient and the
+grid's lower fixed-gradient convection held by no check; and a
+topology check that indexed before it checked; each is fixed. Met on
+the way: literal types in `if` arms and a whole array in a struct
+literal's slice field, merged into `SR-1979`. Filed: Q-647.
+Landed in batch-11 on gate 46587902383 and boards 46595370614, its third
+push: the first gate found `library-shared-pde` past the Cortex-M0
+reference's 32 KiB at none/off, so the freestanding probe of `core/pde`
+runs on the M7's map as `core/args`'s does; two fixtures of other items
+that timed out on the way were split in the same batch.
 
 ### R22.76 — Learning from data
 

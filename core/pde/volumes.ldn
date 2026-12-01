@@ -1,0 +1,425 @@
+--  Finite volumes on a mesh: each cell's equation is its integral over
+--  the cell, which Gauss's theorem turns into fluxes through its faces,
+--  each face's flux leaving its owner and entering its neighbour.  A
+--  field is a value a cell, taken at the cell's centre; a vector field
+--  `pde.mesh`'s `dimensions` values a cell.  The schemes are OpenFOAM's,
+--  as Jasak's thesis gives them ("Error analysis and estimation for the
+--  finite volume method with applications to fluid flows", Imperial
+--  College, 1996): linear interpolation by the face's weight, the
+--  gradient by least squares or by Gauss's theorem, and the diffusion's
+--  flux split into a part along the line between the cells' centres,
+--  in the matrix, and a correction for the rest, from the gradient,
+--  over-relaxed as his §3.3.1.3 gives it.
+--
+--  At a boundary face the field's value is given or follows from the
+--  given gradient: `φ_P + g·(n·d) + ∇φ_P·t`, where `d` runs from the
+--  cell's centre to the face's, `n` is the face's unit normal and `t`
+--  is the part of `d` along the face.  The same tangential part
+--  corrects the diffusion's flux through a face of fixed value, so that
+--  a skewed boundary cell keeps the order 2 of the cells within.
+import core/math
+
+--- How a gradient is computed from a cell's neighbours: by
+--- `least_squares`, the linear field that best fits the differences to
+--- them, weighted by the inverse square of each distance, which is
+--- exact for a linear field on any mesh; or by `gauss`, the sum of the
+--- face values interpolated linearly times the area vectors over the
+--- volume, which is exact for a linear field only where each face's
+--- centre lies on the line between the cells' centres.
+public gradient_method: type = least_squares | gauss
+--- The weighted least-squares fit of the differences to the neighbours.
+public least_squares: atom
+--- Gauss's theorem over the linearly interpolated face values.
+public gauss: atom
+
+--  Stop the program unless `patches` gives each patch of `m` a value
+--  for each of its faces.
+check_patches: (item: type is math.floating, m: mesh(item), patches: []patch(item),
+                caller where: site) -> none =
+    require(lenof patches + 1 == lenof m.patch_starts, where: where)
+    for p in 0..<lenof patches do
+        require(lenof patches[p].values == m.patch_starts[p + 1] - m.patch_starts[p],
+                where: where)
+    end for
+end check_patches
+
+--  The length of face `f`'s area vector.
+magnitude: (item: type is math.floating, m: mesh(item), f: usize) -> (length: item) =
+    length = math.sqrt(dot(m.areas, f, m.areas, f, m.dimensions))
+end magnitude
+
+--  The distance from face `f`'s owner's centre to its centre along the
+--  face's normal, `n·d`.
+normal_distance: (item: type is math.floating, m: mesh(item), f: usize) -> (normal: item) =
+    d := m.dimensions
+    p := m.owner[f]
+    normal = item(0)
+    for k in 0..<d do
+        normal = normal + m.areas[f * d + k] * (m.face_centres[f * d + k] - m.centres[p * d + k])
+    end for
+    normal = normal / magnitude(m, f)
+end normal_distance
+
+--  The distance from face `f`'s owner's centre to its centre along the
+--  face's normal, `n·d`, and `∇φ_P·t` for `gradient`, `t` the part of `d`
+--  along the face.
+boundary_parts: (item: type is math.floating, m: mesh(item), f: usize, gradient: []item)
+                -> (normal: item, tangential: item) =
+    d := m.dimensions
+    p := m.owner[f]
+    length := magnitude(m, f)
+    normal = item(0)
+    for k in 0..<d do
+        normal = normal + m.areas[f * d + k] * (m.face_centres[f * d + k] - m.centres[p * d + k])
+    end for
+    normal = normal / length
+    tangential = item(0)
+    for k in 0..<d do
+        t := m.face_centres[f * d + k] - m.centres[p * d + k]
+             - normal * m.areas[f * d + k] / length
+        tangential = tangential + gradient[p * d + k] * t
+    end for
+end boundary_parts
+
+--- How many elements of scratch `pde.gradient` needs by `method` on `m`.
+public gradient_scratch: (item: type is math.floating, m: mesh(item),
+                          method: gradient_method) -> (length: usize) =
+    d := m.dimensions
+    length = if method == least_squares then m.cells * d * (d + 1) / 2 else usize(0) end if
+end gradient_scratch
+
+--  Add `weight·a·aᵀ` to cell `c`'s symmetric matrix in `sums`, its upper
+--  triangle by rows, and `weight·a·difference` to its right side in
+--  `into`; `a` is `d` elements of `vector` from `at`.
+accumulate: (item: type is math.floating, d: usize, sums: []mut item, into: []mut item,
+             c: usize, vector: []item, at: usize, weight: item, difference: item)
+            -> none =
+    mut slot := c * d * (d + 1) / 2
+    for i in 0..<d do
+        for j in i..<d do
+            sums[slot] = sums[slot] + weight * vector[at + i] * vector[at + j]
+            inc slot
+        end for
+        into[c * d + i] = into[c * d + i] + weight * vector[at + i] * difference
+    end for
+end accumulate
+
+--- Write the gradient of `field` into `into`, a vector a cell, by
+--- `method`, the boundary taken from `patches`, a patch each: a face of
+--- fixed value adds its difference, and a face of fixed gradient its
+--- normal derivative, exactly, to the least-squares fit, or the value
+--- `φ_P + g·(n·d)` to Gauss's sum.  `scratch` holds
+--- `pde.gradient_scratch(m, method)` elements.  Fails with
+--- `pde.degenerate` when a cell's neighbours lie in a line or a plane, so
+--- that no gradient fits.  Stops the program unless the arrays are as
+--- long as that.
+public gradient: (item: type is math.floating, m: mesh(item), field: []item,
+                  patches: []patch(item), method: gradient_method, into: []mut item,
+                  scratch: []mut item, caller where: site) -> none ! degenerate =
+    d := m.dimensions
+    n := m.cells
+    internal := lenof m.neighbour
+    check_patches(m, patches, where: where)
+    require(lenof field == n and lenof into == d * n
+            and lenof scratch >= gradient_scratch(m, method), where: where)
+    for i in 0..<d * n do
+        into[i] = item(0)
+    end for
+    if method == gauss then
+        for f in 0..<internal do
+            p := m.owner[f]
+            q := m.neighbour[f]
+            value := m.weights[f] * field[p] + (item(1) - m.weights[f]) * field[q]
+            for k in 0..<d do
+                into[p * d + k] = into[p * d + k] + value * m.areas[f * d + k]
+                into[q * d + k] = into[q * d + k] - value * m.areas[f * d + k]
+            end for
+        end for
+        for b in 0..<lenof patches do
+            for f in m.patch_starts[b]..<m.patch_starts[b + 1] do
+                p := m.owner[f]
+                given := patches[b].values[f - m.patch_starts[b]]
+                mut value := given
+                if patches[b].kind == fixed_gradient then
+                    value = field[p] + given * normal_distance(m, f)
+                end if
+                for k in 0..<d do
+                    into[p * d + k] = into[p * d + k] + value * m.areas[f * d + k]
+                end for
+            end for
+        end for
+        for i in 0..<d * n do
+            into[i] = into[i] / m.volumes[i / d]
+        end for
+        return
+    end if
+
+    sums := scratch[0..<n * d * (d + 1) / 2]
+    for i in 0..<lenof sums do
+        sums[i] = item(0)
+    end for
+    mut between: [3]item = zeroed
+    for f in 0..<internal do
+        p := m.owner[f]
+        q := m.neighbour[f]
+        mut square := item(0)
+        for k in 0..<d do
+            between[k] = m.centres[q * d + k] - m.centres[p * d + k]
+            square = square + between[k] * between[k]
+        end for
+        weight := item(1) / square
+        difference := field[q] - field[p]
+        accumulate(d, sums, into, p, between, 0, weight, difference)
+        accumulate(d, sums, into, q, between, 0, weight, difference)
+    end for
+    for b in 0..<lenof patches do
+        for f in m.patch_starts[b]..<m.patch_starts[b + 1] do
+            p := m.owner[f]
+            given := patches[b].values[f - m.patch_starts[b]]
+            if patches[b].kind == fixed_value then
+                mut square := item(0)
+                for k in 0..<d do
+                    between[k] = m.face_centres[f * d + k] - m.centres[p * d + k]
+                    square = square + between[k] * between[k]
+                end for
+                accumulate(d, sums, into, p, between, 0, item(1) / square, given - field[p])
+            else
+                --  The normal derivative itself: `n·∇φ = g`, of weight 1,
+                --  as a difference over a distance is.
+                length := magnitude(m, f)
+                for k in 0..<d do
+                    between[k] = m.areas[f * d + k] / length
+                end for
+                accumulate(d, sums, into, p, between, 0, item(1), given)
+            end if
+        end for
+    end for
+    --  Solve each cell's symmetric system by its adjugate; a determinant
+    --  within the rounding of its trace's power is a singular one.
+    least := item(64) * math.epsilon(item: item)
+    for c in 0..<n do
+        s := c * d * (d + 1) / 2
+        r := c * d
+        if d == 2 then
+            a := sums[s]
+            b := sums[s + 1]
+            e := sums[s + 2]
+            determinant := a * e - b * b
+            trace := a + e
+            fail degenerate when not (determinant > least * trace * trace)
+            x := into[r]
+            y := into[r + 1]
+            into[r] = (e * x - b * y) / determinant
+            into[r + 1] = (a * y - b * x) / determinant
+        else
+            a := sums[s]
+            b := sums[s + 1]
+            e := sums[s + 2]
+            g := sums[s + 3]
+            h := sums[s + 4]
+            k := sums[s + 5]
+            --  The adjugate of [a b e; b g h; e h k].
+            c00 := g * k - h * h
+            c01 := e * h - b * k
+            c02 := b * h - e * g
+            c11 := a * k - e * e
+            c12 := b * e - a * h
+            c22 := a * g - b * b
+            determinant := a * c00 + b * c01 + e * c02
+            trace := a + g + k
+            fail degenerate when not (determinant > least * trace * trace * trace)
+            x := into[r]
+            y := into[r + 1]
+            z := into[r + 2]
+            into[r] = (c00 * x + c01 * y + c02 * z) / determinant
+            into[r + 1] = (c01 * x + c11 * y + c12 * z) / determinant
+            into[r + 2] = (c02 * x + c12 * y + c22 * z) / determinant
+        end if
+    end for
+end gradient
+
+--- Write each face's flux `u·S` into `into`, `u` being `velocity`, a
+--- vector a face, and `S` its area vector: the volume the flow carries
+--- out of the face's owner in unit time.  Stops the program unless the
+--- arrays have a face's elements each.
+public flux: (item: type is math.floating, m: mesh(item), velocity: []item, into: []mut item,
+              caller where: site) -> none =
+    count := lenof m.owner
+    require(lenof velocity == m.dimensions * count and lenof into == count, where: where)
+    for f in 0..<count do
+        into[f] = dot(velocity, f, m.areas, f, m.dimensions)
+    end for
+end flux
+
+--- Write each face's value of `field` into `into` by `kind`: `central`,
+--- linear between the two cells by the face's weight, or `upwind`, the
+--- cell the face's `flux` comes from; at the boundary the value given,
+--- or the one the given gradient and `gradient`, the field's, imply.
+--- Stops the program unless the arrays have a face's or a cell's
+--- elements as they say, and `patches` a patch each.
+public interpolate: (item: type is math.floating, m: mesh(item), field: []item,
+                     patches: []patch(item), kind: scheme, flux: []item,
+                     gradient: []item, into: []mut item, caller where: site) -> none =
+    count := lenof m.owner
+    check_patches(m, patches, where: where)
+    require(lenof field == m.cells and lenof flux == count and lenof into == count
+            and lenof gradient == m.dimensions * m.cells, where: where)
+    for f in 0..<lenof m.neighbour do
+        p := m.owner[f]
+        q := m.neighbour[f]
+        into[f] = if kind == central then
+                      m.weights[f] * field[p] + (item(1) - m.weights[f]) * field[q]
+                  elsif flux[f] >= item(0) then field[p]
+                  else field[q] end if
+    end for
+    for b in 0..<lenof patches do
+        for f in m.patch_starts[b]..<m.patch_starts[b + 1] do
+            given := patches[b].values[f - m.patch_starts[b]]
+            if patches[b].kind == fixed_value then
+                into[f] = given
+            else
+                (normal, tangential) := boundary_parts(m, f, gradient)
+                into[f] = field[m.owner[f]] + given * normal + tangential
+            end if
+        end for
+    end for
+end interpolate
+
+--- Write the divergence of the face values `values` carried by `flux`
+--- into `into`, a value a cell: the sum of `flux·value` out of the cell
+--- through its faces over its volume.  Stops the program unless the
+--- arrays have a face's or a cell's elements as they say.
+public divergence: (item: type is math.floating, m: mesh(item), flux: []item, values: []item,
+                    into: []mut item, caller where: site) -> none =
+    count := lenof m.owner
+    require(lenof flux == count and lenof values == count and lenof into == m.cells,
+            where: where)
+    for c in 0..<m.cells do
+        into[c] = item(0)
+    end for
+    for f in 0..<count do
+        carried := flux[f] * values[f]
+        into[m.owner[f]] = into[m.owner[f]] + carried
+        if f < lenof m.neighbour then
+            into[m.neighbour[f]] = into[m.neighbour[f]] - carried
+        end if
+    end for
+    for c in 0..<m.cells do
+        into[c] = into[c] / m.volumes[c]
+    end for
+end divergence
+
+--  Stop the program unless `s` is `m`'s system.
+check_system: (item: type is math.floating, s: system(item), m: mesh(item),
+               caller where: site) -> none =
+    require(s.matrix.rows == m.cells and lenof s.faces == 2 * lenof m.neighbour,
+            where: where)
+end check_system
+
+--- Add the diffusion `−∇·(Γ·∇φ)` on `m` to `s`, `Γ` being `diffusivity`.
+--- Through an internal face the flux is `Γ·(S·S)/(d·S)·(φ_N − φ_P)`, `d`
+--- from the owner's centre to the neighbour's, in the matrix, and
+--- `Γ·k·∇φ_f` for the rest of the area vector `k = S − d·(S·S)/(d·S)`,
+--- `∇φ_f` interpolated linearly from `gradient`, the gradient of the
+--- field the system is being assembled for, into `b`.  Through a face of
+--- fixed value it is `Γ·|S|·(value − φ_P − ∇φ_P·t)/(n·d)` and of fixed
+--- gradient `Γ·|S|·g`.  On a mesh whose faces are perpendicular to the
+--- lines between the centres, and whose boundary cells' centres lie on
+--- their faces' normals, the gradient does not matter; elsewhere a
+--- solution is assembled again from the last until it settles.  The
+--- matrix it adds is symmetric.  Stops the program unless `s` is `m`'s
+--- system, `patches` has a patch each, and `gradient` a vector a cell.
+public add_diffusion: (item: type is math.floating, s: system(item), m: mesh(item),
+                       diffusivity: item, patches: []patch(item), gradient: []item,
+                       caller where: site) -> none =
+    d := m.dimensions
+    check_system(s, m, where: where)
+    check_patches(m, patches, where: where)
+    require(lenof gradient == d * m.cells, where: where)
+    values := s.matrix.values
+    for f in 0..<lenof m.neighbour do
+        p := m.owner[f]
+        q := m.neighbour[f]
+        mut squared := item(0)
+        mut along := item(0)
+        for k in 0..<d do
+            between := m.centres[q * d + k] - m.centres[p * d + k]
+            squared = squared + m.areas[f * d + k] * m.areas[f * d + k]
+            along = along + between * m.areas[f * d + k]
+        end for
+        coefficient := diffusivity * squared / along
+        values[s.diagonal[p]] = values[s.diagonal[p]] + coefficient
+        values[s.diagonal[q]] = values[s.diagonal[q]] + coefficient
+        values[s.faces[2 * f]] = values[s.faces[2 * f]] - coefficient
+        values[s.faces[2 * f + 1]] = values[s.faces[2 * f + 1]] - coefficient
+        w := m.weights[f]
+        mut correction := item(0)
+        for k in 0..<d do
+            between := m.centres[q * d + k] - m.centres[p * d + k]
+            rest := m.areas[f * d + k] - between * squared / along
+            face_gradient := w * gradient[p * d + k] + (item(1) - w) * gradient[q * d + k]
+            correction = correction + rest * face_gradient
+        end for
+        correction = diffusivity * correction
+        s.source[p] = s.source[p] + correction
+        s.source[q] = s.source[q] - correction
+    end for
+    for b in 0..<lenof patches do
+        for f in m.patch_starts[b]..<m.patch_starts[b + 1] do
+            p := m.owner[f]
+            given := patches[b].values[f - m.patch_starts[b]]
+            length := magnitude(m, f)
+            if patches[b].kind == fixed_value then
+                (normal, tangential) := boundary_parts(m, f, gradient)
+                coefficient := diffusivity * length / normal
+                values[s.diagonal[p]] = values[s.diagonal[p]] + coefficient
+                s.source[p] = s.source[p] + coefficient * (given - tangential)
+            else
+                s.source[p] = s.source[p] + diffusivity * length * given
+            end if
+        end for
+    end for
+end add_diffusion
+
+--- Add the convection `∇·(u·φ)` on `m` to `s`, the flow given by each
+--- face's `flux`, `u·S`, as `pde.flux` makes it: through each internal
+--- face `flux` times the face's value, `upwind` the cell it comes from
+--- and `central` interpolated linearly, in the matrix; through a face of
+--- fixed value `flux` times the value, into `b`, and of fixed gradient
+--- times `φ_P + g·(n·d) + ∇φ_P·t`, `∇φ_P` from `gradient`, the field's.
+--- Stops the program unless `s` is `m`'s system, `patches` has a patch
+--- each, `flux` a face each and `gradient` a vector a cell.
+public add_convection: (item: type is math.floating, s: system(item), m: mesh(item),
+                        flux: []item, kind: scheme, patches: []patch(item),
+                        gradient: []item, caller where: site) -> none =
+    check_system(s, m, where: where)
+    check_patches(m, patches, where: where)
+    require(lenof flux == lenof m.owner and lenof gradient == m.dimensions * m.cells,
+            where: where)
+    values := s.matrix.values
+    for f in 0..<lenof m.neighbour do
+        p := m.owner[f]
+        q := m.neighbour[f]
+        carried := flux[f]
+        w := if kind == central then m.weights[f]
+             elsif carried >= item(0) then item(1)
+             else item(0) end if
+        values[s.diagonal[p]] = values[s.diagonal[p]] + carried * w
+        values[s.faces[2 * f]] = values[s.faces[2 * f]] + carried * (item(1) - w)
+        values[s.diagonal[q]] = values[s.diagonal[q]] - carried * (item(1) - w)
+        values[s.faces[2 * f + 1]] = values[s.faces[2 * f + 1]] - carried * w
+    end for
+    for b in 0..<lenof patches do
+        for f in m.patch_starts[b]..<m.patch_starts[b + 1] do
+            p := m.owner[f]
+            given := patches[b].values[f - m.patch_starts[b]]
+            if patches[b].kind == fixed_value then
+                s.source[p] = s.source[p] - flux[f] * given
+            else
+                (normal, tangential) := boundary_parts(m, f, gradient)
+                values[s.diagonal[p]] = values[s.diagonal[p]] + flux[f]
+                s.source[p] = s.source[p] - flux[f] * (given * normal + tangential)
+            end if
+        end for
+    end for
+end add_convection

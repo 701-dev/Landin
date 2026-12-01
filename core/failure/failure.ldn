@@ -14,6 +14,7 @@ import core/io
 import core/line
 import core/mem
 import core/net
+import core/pde
 import core/text
 import core/tree
 
@@ -42,6 +43,7 @@ public reason: type = mem.out_of_bounds | mem.empty | mem.not_empty
     | dense.singular | dense.not_positive_definite
     | dense.not_converged | dense.no_square_root
     | encoding.malformed | encoding.unmappable
+    | pde.degenerate
 
 --- A short English phrase for a library failure, in lower case with no
 --- final stop, so that it reads after a subject and a colon as
@@ -95,5 +97,6 @@ public words: (problem: reason) -> (phrase: []u8) =
         dense.no_square_root: "matrix has no real square root"
         encoding.malformed: "not valid in its encoding"
         encoding.unmappable: "character not in the encoding"
+        pde.degenerate: "degenerate mesh geometry"
     end match
 end words

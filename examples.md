@@ -13,7 +13,8 @@ order:
   [Merge sort](#merge-sort) and
   [Dice and a shuffled deck](#dice-and-a-shuffled-deck), and
   [Sensors](#sensors), a program that puts the language's main ideas
-  together.
+  together, and [Heat and transport](#heat-and-transport), two fields
+  solved on a grid and on a mesh.
 - Then come two small tools that read their input,
   [Word count](#word-count) and [Line numbers](#line-numbers).
 - Then come larger tools that use threads, load a library or use
@@ -1792,6 +1793,278 @@ read 21
 read 2
 read 19
 3 of 4 sensors answered
+```
+
+## Heat and transport
+
+Two fields of `core/pde`. Heat spreads through a square plate whose left
+edge is held at 100 degrees and right edge at 0, its top and bottom
+insulated: finite differences on a grid of 11 by 11 nodes turn the heat
+equation into a sparse system, and `core/ode`'s Dormand–Prince method
+follows its rate of change through time, printing the temperatures along
+the plate's middle at three times. Then a dye enters the lower half of a
+channel and is carried along it by a steady flow, diffusing as it goes:
+finite volumes on a mesh of 400 triangles, which the program builds,
+convection taken upwind, and `core/sparse`'s BiCGSTAB solving the steady
+state. The triangles' faces meet the lines between their centres askew,
+so the diffusion is assembled again from each solution's gradient four
+times.
+
+- The plate's system is a struct the program defines [0670], passed to
+  the stepper as its context, and the mesh's failure to be built is
+  passed on with `try` [1150].
+- Every array is the program's own, in module storage; nothing is
+  allocated.
+
+Fixture source: `compiler/tests/fixtures/runtime/example-heat-and-transport/main.ldn`.
+
+```landin
+--  Two fields: heat spreading through a square plate whose left edge is
+--  held at 100 degrees and right edge at 0, by finite differences on a
+--  grid and core/ode's Dormand–Prince method; and a dye carried along a
+--  channel by a steady flow, by finite volumes on a mesh of triangles.
+import core/dense
+import core/io
+import core/ode
+import core/pde
+import core/sparse
+import hosted/blocking
+
+--- What the plate's equation needs: its system, assembled once, and
+--- the area each node stands for.
+plate: type = struct
+    s: pde.system(f64)
+    areas: []f64
+end plate
+
+--  The rate of change of each node's temperature.
+warming: (by: plate, t: f64, y: []f64, slope: []mut f64) -> none =
+    pde.rate(by.s, by.areas, y, slope)
+end warming
+
+mut starts: [122]usize = zeroed
+mut indices: [561]usize = zeroed
+mut values: [561]f64 = zeroed
+mut source: [121]f64 = zeroed
+mut diagonal: [121]usize = zeroed
+mut held: [121]bool = zeroed
+mut areas: [121]f64 = zeroed
+mut temperature: [121]f64 = zeroed
+mut states: [363]f64 = zeroed
+mut scratch: [1210]f64 = zeroed
+mut hot: [11]f64 = zeroed
+mut cold: [11]f64 = zeroed
+mut insulated: [11]f64 = zeroed
+
+--  The temperatures along the plate's middle at three times.
+heat: (inout out: io.buffered_writer(blocking.host)) -> none =
+    lower: [2]f64 = [0.0, 0.0]
+    upper: [2]f64 = [1.0, 1.0]
+    counts: [2]usize = [11, 11]
+    g := pde.grid_over(2, counts, lower, upper)
+    s := pde.grid_system(g, starts, indices, values, source, diagonal, held)
+    for k in usize(0)..<11 do
+        hot[k] = 100.0
+    end for
+    --  Left and right held at 100 and 0, top and bottom insulated.
+    sides: [4]pde.patch(f64) = [(kind: pde.fixed_value, values: hot[0..<11]),
+                                (kind: pde.fixed_value, values: cold[0..<11]),
+                                (kind: pde.fixed_gradient, values: insulated[0..<11]),
+                                (kind: pde.fixed_gradient, values: insulated[0..<11])]
+    pde.clear_grid(s, g, sides)
+    pde.add_grid_diffusion(s, g, 1.0, sides)
+    pde.grid_volumes(g, areas)
+    for node in usize(0)..<121 do
+        temperature[node] = if held[node] then source[node] else 0.0 end if
+    end for
+    times: [3]f64 = [0.01, 0.05, 0.2]
+    by: plate = (s: s, areas: areas[0..<121])
+    result := ode.solve(ode.dormand_prince, warming, by, 0.0, 0.2, temperature,
+                        ode.tolerances(f64(1.0e-6), f64(1.0e-6)), times, states, scratch,
+                        diagonal[0..<0])
+    io.format(out, "Heat, {} steps:\n", [any(addr result.steps)]) else none
+    for k in usize(0)..<3 do
+        io.format(out, "  t = {:.2}:", [any(addr times[k])]) else none
+        for i in usize(0)..<11 do
+            io.format(out, " {:5.1}", [any(addr states[k * 121 + 55 + i])]) else none
+        end for
+        io.format(out, "\n", []) else none
+    end for
+end heat
+
+--  The channel, 2 long and 1 high, in 20 by 10 squares each split
+--  into two triangles along its rising diagonal.
+long: usize = 20
+high: usize = 10
+mut points: [462]f64 = zeroed
+mut face_starts: [631]usize = zeroed
+mut face_points: [1260]usize = zeroed
+mut owner: [630]usize = zeroed
+mut neighbour: [570]usize = zeroed
+mut patch_starts: [5]usize = zeroed
+mut storage: [4290]f64 = zeroed
+mut mesh_scratch: [800]f64 = zeroed
+mut cell_starts: [401]usize = zeroed
+mut cell_indices: [1540]usize = zeroed
+mut cell_values: [1540]f64 = zeroed
+mut factors: [1540]f64 = zeroed
+mut cell_source: [400]f64 = zeroed
+mut cell_diagonal: [400]usize = zeroed
+mut cell_held: [400]bool = zeroed
+mut couplings: [1140]usize = zeroed
+mut dye: [400]f64 = zeroed
+mut gradient: [800]f64 = zeroed
+mut gradient_scratch: [1200]f64 = zeroed
+mut velocity: [1260]f64 = zeroed
+mut fluxes: [630]f64 = zeroed
+mut face_dye: [630]f64 = zeroed
+mut inlet: [10]f64 = zeroed
+mut walls: [20]f64 = zeroed
+mut outlet: [10]f64 = zeroed
+mut solve_scratch: [2400]f64 = zeroed
+
+--  Point (i, j) of the channel.
+at: (i: usize, j: usize) -> (p: usize) =
+    p = j * (long + 1) + i
+end at
+
+--  The triangle of square (i, j) on its bottom or right edge, `upper`
+--  false, or on its top or left edge.
+triangle: (i: usize, j: usize, upper: bool) -> (c: usize) =
+    c = 2 * (j * long + i) + (if upper then usize(1) else usize(0) end if)
+end triangle
+
+--  Face `f` from point `a` to point `b`, between cells `p` and `q`.
+edge: (f: usize, a: usize, b: usize, p: usize, q: usize) -> none =
+    face_starts[f] = 2 * f
+    face_points[2 * f] = a
+    face_points[2 * f + 1] = b
+    owner[f] = p
+    if f < 570 then
+        neighbour[f] = q
+    end if
+end edge
+
+--  The channel's mesh: its internal edges, then the inlet, the outlet,
+--  the floor and the roof.
+channel: () -> (m: pde.mesh(f64)) ! pde.degenerate =
+    for j in usize(0)..<high + 1 do
+        for i in usize(0)..<long + 1 do
+            points[2 * at(i, j)] = f64(i) / 10.0
+            points[2 * at(i, j) + 1] = f64(j) / 10.0
+        end for
+    end for
+    mut f: usize = 0
+    for j in usize(0)..<high do
+        for i in usize(0)..<long do
+            edge(f, at(i, j), at(i + 1, j + 1), triangle(i, j, false), triangle(i, j, true))
+            inc f
+            if i + 1 < long then
+                edge(f, at(i + 1, j), at(i + 1, j + 1), triangle(i, j, false),
+                     triangle(i + 1, j, true))
+                inc f
+            end if
+            if j + 1 < high then
+                edge(f, at(i, j + 1), at(i + 1, j + 1), triangle(i, j, true),
+                     triangle(i, j + 1, false))
+                inc f
+            end if
+        end for
+    end for
+    patch_starts[0] = f
+    for j in usize(0)..<high do
+        edge(f, at(0, j), at(0, j + 1), triangle(0, j, true), 0)
+        inc f
+    end for
+    patch_starts[1] = f
+    for j in usize(0)..<high do
+        edge(f, at(long, j), at(long, j + 1), triangle(long - 1, j, false), 0)
+        inc f
+    end for
+    patch_starts[2] = f
+    for i in usize(0)..<long do
+        edge(f, at(i, 0), at(i + 1, 0), triangle(i, 0, false), 0)
+        inc f
+    end for
+    for i in usize(0)..<long do
+        edge(f, at(i, high), at(i + 1, high), triangle(i, high - 1, true), 0)
+        inc f
+    end for
+    patch_starts[3] = patch_starts[2] + long
+    patch_starts[4] = f
+    face_starts[f] = 2 * f
+    m = try pde.mesh_over(2, points, face_starts, face_points, owner, neighbour, patch_starts,
+                          400, storage, mesh_scratch)
+end channel
+
+--  Dye entering the lower half of the channel's inlet, carried to the
+--  right at unit speed and diffusing as it goes; the dye leaving at each
+--  height.
+transport: (inout out: io.buffered_writer(blocking.host)) -> none ! pde.degenerate =
+    m := try channel()
+    s := pde.mesh_system(m, cell_starts, cell_indices, cell_values, cell_source, cell_diagonal,
+                         cell_held, couplings)
+    for j in usize(0)..<high do
+        inlet[j] = if j < high / 2 then 1.0 else 0.0 end if
+    end for
+    patches: [4]pde.patch(f64) = [(kind: pde.fixed_value, values: inlet[0..<10]),
+                                  (kind: pde.fixed_gradient, values: outlet[0..<10]),
+                                  (kind: pde.fixed_gradient, values: walls[0..<long]),
+                                  (kind: pde.fixed_gradient, values: walls[0..<long])]
+    for f in usize(0)..<630 do
+        velocity[2 * f] = 1.0
+    end for
+    pde.flux(m, velocity, fluxes)
+    --  The triangles' faces meet the lines between their centres
+    --  askew, so the system is assembled again from each solution's
+    --  gradient.
+    for pass in usize(0)..<4 do
+        try pde.gradient(m, dye, patches, pde.least_squares, gradient, gradient_scratch)
+        pde.clear(s)
+        pde.add_diffusion(s, m, 0.01, patches, gradient)
+        pde.add_convection(s, m, fluxes, pde.upwind, patches, gradient)
+        p := sparse.incomplete_lu(s.matrix, factors) else begin
+            return
+        end
+        _ = sparse.solve_bicgstab(dense.vector_over(dye), s.matrix, dense.vector_over(cell_source),
+                                  p, 1.0e-10, 1000, solve_scratch)
+    end for
+    pde.interpolate(m, dye, patches, pde.upwind, fluxes, gradient, face_dye)
+    mut carried: f64 = 0.0
+    for f in patch_starts[1]..<patch_starts[2] do
+        carried = carried + fluxes[f] * face_dye[f]
+    end for
+    io.format(out, "Dye leaving the channel, {:.3} of it in all, bottom to top:\n ",
+              [any(addr carried)]) else none
+    for j in usize(0)..<high do
+        io.format(out, " {:.2}", [any(addr dye[triangle(long - 1, j, false)])]) else none
+    end for
+    io.format(out, "\n", []) else none
+end transport
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    mut text: [512]u8 = zeroed
+    mut out := io.buffered_over(host, io.out(host), text)
+    defer io.flush(out) else none
+    heat(out)
+    transport(out) else begin
+        code = 1
+        return
+    end
+    code = 0
+end main
+```
+
+It prints
+
+```text
+Heat, 57 steps:
+  t = 0.01: 100.0  47.6  16.8   4.6   1.0   0.2   0.0   0.0   0.0   0.0   0.0
+  t = 0.05: 100.0  75.1  52.6  34.3  20.7  11.6   6.0   2.9   1.3   0.5   0.0
+  t = 0.20: 100.0  87.2  74.7  62.8  51.5  41.1  31.5  22.8  14.8   7.3   0.0
+Dye leaving the channel, 0.499 of it in all, bottom to top:
+  0.97 0.94 0.88 0.78 0.62 0.44 0.27 0.14 0.07 0.03
 ```
 
 ## Word count

@@ -34331,7 +34331,8 @@ to targets it does not choose.
 ### D1365 — The build-mode comparison is dealt round shards, not split by target
 
 **Amended by D1374**, which deals a request by its key's digest, by
-D3635, which makes the shards six, and by D3896, which makes them seven.
+D3635, which makes the shards six, by D3896, which makes them seven,
+and by D3976, which makes them eight.
 
 **The discrepancy:** the gate's `build-modes` jobs split the five mode
 targets by hand, one Linux target with firmware targets in each, as the
@@ -34387,7 +34388,8 @@ until a profile or a mode is added.
 
 ### D3635 — The build-mode comparison runs in six shards
 
-**Amended by D3896**, which makes the shards seven.
+**Amended by D3896**, which makes the shards seven, and by D3976,
+which makes them eight.
 
 **The discrepancy:** the gate ran D1365's comparison in four shards under
 a 45-minute limit, and in batch 6's gate 46282370497 they took 27.5, 37.9,
@@ -34442,6 +34444,8 @@ that a run names its requests, workers and processor.
 
 ### D3896 — The build-mode comparison runs in seven shards
 
+**Amended by D3976**, which makes the shards eight.
+
 **The discrepancy:** batch 9's gate 46412540247 ran D3635's six
 comparisons in 20.5, 21.7, 38.5, 25.6, 21.3 and 26.1 minutes of 45. The
 shards held 5,548 to 5,661 of the 33,676 requests each. The slow one
@@ -34466,6 +34470,32 @@ about 15 minutes with no extra job, which leaves a slow runner's shard
 to run longer as the corpus grows, as D3635 found; and leaving six
 shards under 45 minutes, with a margin that batch 10 alone takes to
 under five.
+
+**Pinned by** `scripts/tests/test_host_determinism.py`'s `Workflows`, that
+the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
+that the shards together are every request once.
+
+### D3976 — The build-mode comparison runs in eight shards
+
+**The discrepancy:** batch 10's gate 46508791043 ran D3896's seven
+comparisons in 40.8, 38.3, 23.8, 27.8, 39.9, 22.3 and 21.4 minutes of 45
+over 35,188 requests, 4,912 to 5,118 each. The processor each job names
+(D3876) gives the cause. The three slow shards ran on an AMD EPYC 7763
+at about 0.48 seconds a request. The others ran on a Xeon 6975P-C or an
+EPYC 9V45 or 9V74, at 0.26 to 0.33. A job cannot choose its runner, and
+the next batch adds 24 requests for each library fixture.
+
+**Chosen:** `build-modes-1` to `build-modes-8`, `--shard=I/8`, under the
+same 45-minute limit. This is the default of the maintainer's open
+question on how the comparison keeps its margin. An eighth is about
+4,400 requests, about 36.5 minutes on a 7763 with its minute of setup.
+The push gate grows from 104 jobs to 105. Its peak of jobs at once, 58
+in that run, rises to about 59 under the account's cap of 60. A job
+past the cap waits for a runner rather than failing.
+
+**The alternatives** are the question's, still open: shards by a rule of
+about 4,250 requests each, which would make nine now; a higher limit; fewer
+requests per fixture; and a faster runner class.
 
 **Pinned by** `scripts/tests/test_host_determinism.py`'s `Workflows`, that
 the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
@@ -49154,7 +49184,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** reporting the breakdown, which gives up a solve the method can finish; and a shadow drawn at random, which makes the iterations differ between runs.
 
-**Pinned by** `runtime/sparse-collection-general`'s orsirr_1 case with Jacobi.
+**Pinned by** `runtime/sparse-collection-general-orsirr-1`'s case with Jacobi.
 
 ### D3662 — GMRES is restarted, orthogonalizes by modified Gram–Schmidt and rotates its Hessenberg matrix as it grows, in place in its scratch
 
@@ -49164,7 +49194,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** classical Gram–Schmidt, which loses orthogonality; Householder's Arnoldi, twice the work; and `dense.rotation`, whose BLAS sign conventions the method does not need.
 
-**Pinned by** `runtime/sparse-collection-general` and `runtime/sparse-poisson-gmres`.
+**Pinned by** `runtime/sparse-collection-general-saylr1-pde900-sherman4`, `-cdde1` and `-orsirr-1` and `runtime/sparse-poisson-gmres`.
 
 ### D3663 — The evidence is SuiteSparse matrices fetched by hash and written as test-support modules, each solve bounded a tenth over its recorded iterations
 
@@ -49624,7 +49654,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** Moré and Thuente's dcsrch, which keeps an interval of uncertainty with more cases and is the one L-BFGS-B ships, for the same conditions; and narrowing until the interval is within epsilon of its ends, which on a problem already at its precision spent the whole budget of 20000 evaluations in one search before the 40-evaluation limit and the width test.
 
-**Pinned by** the evaluation tables of `runtime/optimize-quasi-newton` and `runtime/optimize-conjugate`.
+**Pinned by** the evaluation tables of `runtime/optimize-quasi-newton` and `runtime/optimize-conjugate-fletcher-reeves`, `-polak-ribiere` and `-hager-zhang`.
 
 ### D3760 — BFGS keeps the whole inverse Hessian; the limited-memory BFGS is Byrd, Lu, Nocedal and Zhu's with bounds, its middle matrix factored by LU
 
@@ -49644,7 +49674,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** one beta only, which leaves no way to compare them on a caller's problem; and Hager and Zhang's own line search, approximate Wolfe conditions, which would be a second line search for one method.
 
-**Pinned by** `runtime/optimize-conjugate`.
+**Pinned by** `runtime/optimize-conjugate-fletcher-reeves`, `-polak-ribiere` and `-hager-zhang`.
 
 ### D3762 — Nelder–Mead takes Gao and Han's adaptive coefficients and a first simplex of `step·max(|xᵢ|, 1)` along each axis
 
@@ -49654,7 +49684,7 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **The alternatives:** the classic coefficients at every `n`, which stall on the larger problems of the set; SciPy's first simplex, 5% of each nonzero element and 0.00025 for a zero one, which ties the step to a fixed constant; and separate tolerances for points and values.
 
-**Pinned by** `runtime/optimize-nelder-mead`.
+**Pinned by** `runtime/optimize-nelder-mead-1-21`, `-22-23` and `-24-35`.
 
 ### D3763 — Gauss–Newton solves each step by QR of least norm and searches back; Levenberg–Marquardt is Nielsen's damping with Moré's scaling, each step a least squares problem
 
@@ -50134,6 +50164,86 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** presorting each feature once and keeping the orders through the splits, faster for large n and costing n p more indices of work space and more code, where the fixture's largest tree grows in 0.03 seconds; `core/sort`'s `sort_by`, which takes a function value and a generic routine is not one (D138); scikit-learn's `FEATURE_THRESHOLD` of 1e-7, under which values that close are one value, an absolute threshold wrong for data of small scale; scikit-learn's leaf test of impurity <= the f64 epsilon, which can fail in a constant-target node and split it on rounding; and its support for missing values, which has no use without a NaN convention across `core/learn`.
 
 **Pinned by** `runtime/learn-trees`.
+
+### D3916 — Fields on meshes are `core/pde`, a linear system over `core/sparse` assembled term by term
+
+**The tour said** nothing; the roadmap asks for partial differential equations discretized by finite differences on structured grids and finite volumes on unstructured meshes, assembled into `core/sparse`'s matrices.
+
+**Chosen:** `core/pde` holds both. A scalar field obeying `dphi/dt + div(u·phi) − div(k·grad phi) = s`, `k` the diffusivity, becomes `A·phi = b`, one row a node of a grid or a cell of a mesh, held in a `pde.system`: a `sparse.matrix` by rows, `b`, where each row's diagonal is stored, which nodes are held at a value, and where each internal face of a mesh couples its cells. `pde.grid_system` and `pde.mesh_system` write its pattern once; each assembly starts with `pde.clear` or `pde.clear_grid` and adds its terms as the equation writes them, integrated over the node's or cell's volume: `add_diffusion` `−div(k·grad phi)`, `add_convection` `div(u·phi)`, `add_source` `s` into `b`, and `add_time` the time derivative. Diffusion alone gives a symmetric positive definite matrix, for conjugate gradients; with convection the caller takes BiCGSTAB or GMRES. Everything is generic over `math.floating`, and every array, the geometry and the work space included, is the caller's, sized by a function beside each routine: nothing allocates. A shape that disagrees stops the program at the call; a mesh whose geometry is degenerate fails with `pde.degenerate`, a condition a program reading meshes meets, which `failure.words` gives as "degenerate mesh geometry". The module's name is the maintainer's, asked in the roadmap's questions; the maintainer chose `core/pde`.
+
+**The alternatives:** an operator object of the library's own that owns its matrix, which needs an allocator; a system per term summed afterwards, which multiplies the storage; and the solvers inside `core/pde`, which `core/sparse` already gives with their preconditioners.
+
+**Pinned by** `runtime/pde-grid`, `runtime/pde-polygons` and `runtime/library-shared-pde`.
+
+### D3917 — A grid's node stands for the box halfway to its neighbours; a node of fixed value is held, its value moved into its neighbours' rows
+
+**The tour said** nothing.
+
+**Chosen:** a `pde.grid` has one to three axes of equally spaced nodes, numbered with the first axis fastest, and each node's row is its equation integrated over the box reaching halfway to its neighbours, half as wide at a side: the vertex-centred finite volumes of a uniform grid, whose differences are the usual ones of order 2. Sides are numbered two an axis, lower first, each with its condition and a value a node. A node on a side of fixed value is held: `pde.clear_grid` writes its row as `phi = value`, and every `add_` routine skips it and moves its neighbours' couplings to it into their `b`, so a diffusion's matrix stays symmetric; a node on several sides takes the last side of fixed value, and a node of fixed gradients alone takes each side's `k·g` times its part of the box's face as a flux. Convection is `u·grad phi` with a velocity a node, by central differences or from the upwind neighbour, and at a side of fixed gradient the derivative across it is the one given. The node's box makes a gradient condition of order 2 without a ghost node, and the matrix symmetric where a ghost node's row is not.
+
+**The alternatives:** unknowns only at the nodes not held, which renumbers every field the caller holds; a held row `phi = value` left coupled to its neighbours, which makes the matrix unsymmetric and conjugate gradients unusable; and the conservative `div(u·phi)` on the grid, which equals `u·grad phi` for the divergence-free flows the grid's velocity is meant for and needs face velocities a node's velocity does not give.
+
+**Pinned by** `runtime/pde-grid` and `runtime/library-shared-pde`.
+
+### D3918 — A mesh is OpenFOAM's points, faces, owners and neighbours, its geometry computed as OpenFOAM's primitiveMesh computes it, in two dimensions with faces of two points
+
+**The tour said** nothing; the roadmap asks for unstructured polygonal and polyhedral meshes in OpenFOAM's form.
+
+**Chosen:** a `pde.mesh` is a view over the caller's points, faces each a list of points around it, each face's owner and each internal face's neighbour, the internal faces first and the boundary's after them in patches, as OpenFOAM's polyMesh holds them, and the geometry `pde.mesh_over` computes into the caller's storage: each face's centre and area vector, each cell's centre and volume, and each internal face's interpolation weight `S·(C_N − C_f)/S·(C_N − C_P)`. A face is split into triangles about the mean of its points, its centre their centres weighted by their areas signed along the face's normal; a cell into pyramids about the mean of its faces' centres. A face's area vector is turned to point out of its owner whichever way its points go, by the side of the face the mean of the owner's face centres lies on, so a mesh needs no orientation the caller must get right; each cell's area vectors must then sum to zero to the rounding, as a closed surface's do, which a cell that is not star-shaped about that mean fails, and every boundary face must lie in front of its cell's centre. A cell whose centre lies behind a face of its own, such as an L-shaped hexagon, is `pde.degenerate`: the line between two centres must cross the face between them for any of the fluxes to be consistent. In two dimensions a face is an edge of two points and a cell a polygon, the same formulas with triangles for pyramids, rather than OpenFOAM's one cell thick slab with empty patches, which would carry two faces a cell the equations never read. A face of no area, a cell of no volume or whose surface does not close, a boundary face behind its cell's centre and an interpolation weight outside [0, 1] are `pde.degenerate`; a topology that is not a mesh, a point or cell out of range, an internal face between a cell and itself or patches that do not cover the boundary in order, stops the program.
+
+**The alternatives:** a cell-to-face list, which OpenFOAM derives from the owners and which the face loops never need; requiring the faces' orientation, as OpenFOAM does, which makes every mesh built by hand a source of sign errors and still leaves a concave cell's fluxes inconsistent; orienting each face by the mean without the closure check, which a review showed measures an L-shaped hexagon of area 5 as 6.33 and says nothing; and mesh generation and file formats, which the roadmap leaves out.
+
+**Pinned by** `runtime/pde-polygons` and `runtime/pde-polyhedra`, which hold the areas and volumes to the square's and cube's to the rounding, and `runtime/pde-polygons`, which holds a collapsed mesh and the L-shaped hexagon to `pde.degenerate`.
+
+### D3919 — The diffusion's flux is over-relaxed as Jasak gives it, its correction explicit from a gradient the caller passes, and a boundary face of fixed value is corrected along the face too
+
+**The tour said** nothing.
+
+**Chosen:** through an internal face `pde.add_diffusion` puts `k·(S·S)/(d·S)·(phi_N − phi_P)` in the matrix, `d` between the cells' centres, and `k·r·g_f` into `b`, `r = S − d·(S·S)/(d·S)` and `g_f` the gradient interpolated linearly from the gradient the caller passes: the over-relaxed decomposition of Jasak's thesis (Imperial College, 1996), OpenFOAM's `corrected` scheme. Through a face of fixed value the flux is `k·|S|·(value − phi_P − g_P·t)/(n·d)`, `t` the part of `d` along the face, and of fixed gradient `k·|S|·g`. A steady problem is assembled and solved again from each solution's gradient until it settles, as OpenFOAM's non-orthogonal correctors do, and a time step likewise. The tangential correction at the boundary is what keeps order 2: in a Python reference of the same schemes on `runtime/pde-polygons`' skewed triangles, without it the error of Poisson's equation with mixed conditions fell at order 1.1 to 1.2 in the root mean square and 0.8 in the largest error, and with it at 1.96 and 1.95, which the fixture reproduces; without the interior correction the error does not fall at all. On those meshes eight assemblies reach the converged error, and the polyhedra six.
+
+**The alternatives:** the minimum-correction and orthogonal-correction decompositions, which differ only in conditioning on meshes this skewed; the correction from the neighbours' gradients projected onto the face's normal line, which measured the same order with errors about a quarter lower and which OpenFOAM does not offer; and an implicit correction, which widens the matrix's pattern past the cells' neighbours.
+
+**Pinned by** `runtime/pde-polygons` and `runtime/pde-polyhedra`.
+
+### D3920 — The gradient is by least squares, a face of fixed gradient adding its normal derivative exactly; Gauss's theorem is given beside it
+
+**The tour said** nothing; the roadmap asks for gradient operators.
+
+**Chosen:** `pde.gradient` by `least_squares` fits the differences to the neighbours weighted by the inverse square of each distance, as OpenFOAM's `leastSquares` does, a face of fixed value adding the difference to the face's centre, and a face of fixed gradient adding the row `n·grad phi = g` of weight 1, which a difference over a distance has, rather than a value implied from the cell's own; each cell's symmetric 2 by 2 or 3 by 3 system is solved by its adjugate, a cell whose neighbours lie in a line or a plane `pde.degenerate`. It is exact for a linear field on any mesh and converges at order 1 for a smooth one; a determinant within 64 roundings of its trace's power is a singular one. `gauss`, the interpolated face values times the area vectors over the volume, is OpenFOAM's `Gauss linear` and is exact only where the faces' centres lie on the lines between the cells' centres, as `runtime/pde-polygons` holds it on unmoved squares: on the skewed triangles its error stays at 0.43 on both meshes where least squares' halves from 0.075 to 0.037. The fixed-gradient row matters: the value `phi_P + g·(n·d)` drops the tangential part of `d`, an error of order 1 in the gradient of a boundary cell, which held the mixed problem's largest error to order 0.7.
+
+**The alternatives:** Gauss's theorem alone, as OpenFOAM's tutorials default to, inconsistent on these meshes; and Green–Gauss with skewness-corrected face values, which needs the gradient it computes and iterates.
+
+**Pinned by** `runtime/pde-polygons` and `runtime/pde-polyhedra`.
+
+### D3921 — Convection takes each face's value upwind or by the face's linear weight, without a correction for skewness
+
+**The tour said** nothing; the roadmap asks for upwind and central interpolation.
+
+**Chosen:** `pde.add_convection` takes each face's flux `u·S`, which `pde.flux` makes from a velocity a face, and puts `flux` times the face's value in the matrix: `upwind`, the cell the flux comes from, of order 1, and `central`, OpenFOAM's `linear`, the face's weight between the two cells, of order 2. A face of fixed value carries the value given into `b`, and a face of fixed gradient `phi_P + g·(n·d) + g_P·t`, `g_P` the owner's gradient, its tangential part from the gradient as the diffusion's is. `pde.interpolate` and `pde.divergence` give the same face values and their divergence explicitly, and the rate of a system holding the convection alone matches them to the rounding. Central interpolation by the weight misses the face's centre on a skewed mesh, by a distance of order h, but measured order 1.95 in two dimensions and 1.93 in three without the correction, as OpenFOAM's `linear` does without its `skewCorrected` form, so none is applied.
+
+**The alternatives:** skewness-corrected interpolation, which measured no better on these meshes; bounded and limited schemes such as TVD, which the roadmap does not ask for; and convection of a velocity a cell, which a flow given at faces does not need.
+
+**Pinned by** `runtime/pde-polygons`, `runtime/pde-polyhedra` and `runtime/pde-grid`.
+
+### D3922 — Time is stepped implicitly by the theta method over the spatial system, or by `core/ode` through the system's rate
+
+**The tour said** nothing; the roadmap asks for time stepping by `core/ode`'s methods or implicitly.
+
+**Chosen:** `pde.rate` gives `(b − A·phi)/V` a row, 0 for a held node, which is `dphi/dt` of a system holding the spatial terms alone: a `core/ode` system over the field calls it, and every method of `core/ode` then steps the field by the method of lines. `pde.add_time` turns the spatial system at the new time into one step of the theta method, `V·(phi − old)/h = theta·(b − A·phi) + (1 − theta)·V·old_rate`, `h` the step, the old rate being `pde.rate` of the spatial terms at the old time: theta of 1 is the implicit Euler method, 1/2 Crank and Nicolson's; a held node keeps its value, the one the assembly at the new time gave it. Since it scales the terms already in the system by theta, it is called once, after every spatial term of the step, as its doc comment and the module's say. Taking the old rate rather than an old system keeps one system's storage, and the caller assembles twice a step for Crank–Nicolson.
+
+**The alternatives:** a time-stepping driver in `core/pde`, which would duplicate `core/ode`'s; backward differences of order 2, which need two old fields and a start; and the old system kept beside the new, which doubles the matrix's storage for what one rate a row says.
+
+**Pinned by** `runtime/pde-grid` and `runtime/pde-polygons`.
+
+### D3923 — The fixtures hold each scheme's order on manufactured solutions within a quarter, the errors recorded
+
+**The tour said** nothing; the roadmap asks for manufactured solutions converging at each scheme's order on structured and unstructured meshes on the hosted targets.
+
+**Chosen:** each fixture solves a problem whose solution is chosen, `sin(pi·x)·cos(pi·y)·cos(pi·z/2) + x·y` in as many variables as its space, its source and boundary values computed from it, on two meshes a refinement apart, and holds the base-2 logarithm of the ratio of the errors within a quarter of the scheme's order, as `core/ode`'s fixed-step fixture does: `runtime/pde-grid` diffusion on grids of one, two and three dimensions with values and gradients at the sides, convection both ways, and time by implicit Euler, Crank–Nicolson and the classical Runge–Kutta method, at both widths; `runtime/pde-polygons` the same on triangles and quadrilaterals of a smoothly skewed square, with the gradients and the consistency of the explicit and implicit forms; and `runtime/pde-polyhedra` on hexahedra and prisms of a skewed cube, at f64. A time order is held on a solution the spatial schemes hold exactly, `e^-t·(x² + y²)` on the grid and a linear field on the mesh, so the error measured is the time step's. The orders and errors are recorded in `compiler/tests/pde/README.md`, and each reproduces to four digits a Python reference of the same schemes kept outside the repository. The mesh fixtures are f64 but for one check of `runtime/pde-polygons`, a linear solution on eight triangles at f32, which instantiates the mesh's routines at that width; `runtime/library-shared-pde`, the grid at f32, is the module's consumer small enough for Cortex-M0, 27.6 KB at `size/auto`, executing there and on the Cortex-M33 at every profile but `none/off`, where it is 44.9 KB, and past the RV32 lanes' 32 KiB at every profile; `core/pde` is therefore among the freestanding lane's outsized modules, whose probe runs on the M7's map, as `core/args`'s does (D3097). The other fixtures are image limits on Cortex-M0, the Cortex-M33 and RV32, `pde-grid` 132.5 KB at `size/auto`; the Cortex-M7 lane and both Xtensa lanes execute every fixture at every profile, the mesh fixtures running their checks on the coarse meshes alone there, within the emulators' 20 seconds; under QEMU's arm64 emulation at `none` the longest, `runtime/pde-polygons`, took 12 seconds on the host that measured it.
+
+**The alternatives:** the methods of OpenFOAM's own test cases, which need its mesh files; three refinements a scheme, which the guests' time limits do not hold for every profile; and the largest error alone, which a single boundary cell decides.
+
+**Pinned by** the `pde-*` fixtures.
 
 ### D2754 — A float is written as the shortest text that reads back, laid out as a Landin float literal
 

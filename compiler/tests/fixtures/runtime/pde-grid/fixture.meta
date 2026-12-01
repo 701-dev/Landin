@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/pde's finite differences converge at order 2 for diffusion on grids of one, two and three dimensions with values and gradients on the sides, at order 2 central and 1 upwind for convection, and in time at order 1 by implicit Euler steps, 2 by Crank–Nicolson's and 4 by core/ode's classical Runge–Kutta method by the method of lines, at f64 and f32
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

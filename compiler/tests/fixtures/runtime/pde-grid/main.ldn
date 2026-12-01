@@ -1,0 +1,394 @@
+--  core/pde's finite differences on structured grids, at f64 and f32.
+--  With φ = sin(πx)·cos(πy)·cos(πz/2) + x·y, as many of its variables
+--  as the grid has axes:
+--
+--  1. −Δφ = s converges at order 2 on grids of one, two and three
+--     dimensions, 16 and 32 nodes an axis, 8 and 16 in three, with
+--     values on every side, and with values on the lower sides and
+--     normal gradients on the upper ones;
+--  2. u·∇φ − 0.1·Δφ = s on the square converges at order 2 by central
+--     differences, with normal gradients on the sides x = 0, where the
+--     flow comes in, and x = 1, and u·∇φ − 0.005·Δφ = s at order 1
+--     upwind, with normal gradients on the upper sides;
+--  3. ∂φ/∂t − Δφ = s on the square with φ = e^-t·(x² + y²), which the
+--     differences hold exactly in space, from t = 0 to 1 converges in
+--     time at order 1 by implicit Euler steps and at order 2 by
+--     Crank–Nicolson's, values on two sides and gradients on two; and
+--     with gradients on every side, from t = 0 to 1/10, followed by
+--     core/ode's classical Runge–Kutta method by the method of lines, at
+--     order 4 at f64 and within its error at f32, where its error is
+--     the rounding's.
+--
+--  An order is the base-2 logarithm of the ratio of two errors, the
+--  largest over the nodes, and holds within a quarter;
+--  compiler/tests/pde/README.md records them.  The program exits 42
+--  when every check holds and otherwise with the number of the first
+--  that did not, plus 10 at f32.
+import core/dense
+import core/math
+import core/ode
+import core/pde
+import core/sparse
+
+--  Storage for the largest grid, 16 nodes an axis in three dimensions.
+mut wide_starts: [4097]usize = zeroed
+mut wide_indices: [27136]usize = zeroed
+mut wide_held: [4096]bool = zeroed
+mut wide_diagonal: [4096]usize = zeroed
+mut narrow_starts: [4097]usize = zeroed
+mut narrow_indices: [27136]usize = zeroed
+mut narrow_held: [4096]bool = zeroed
+mut narrow_diagonal: [4096]usize = zeroed
+mut wide_values: [27136]f64 = zeroed
+mut wide_factors: [27136]f64 = zeroed
+mut wide_vectors: [40960]f64 = zeroed
+mut wide_sides: [1536]f64 = zeroed
+mut narrow_values: [27136]f32 = zeroed
+mut narrow_factors: [27136]f32 = zeroed
+mut narrow_vectors: [40960]f32 = zeroed
+mut narrow_sides: [1536]f32 = zeroed
+
+--- The arrays a problem is assembled and solved in: the system's,
+--- IC(0) or ILU(0)'s factors, ten vectors of a node each, and the
+--- sides' values.
+work: type (item: type is math.floating) = struct
+    starts: []mut usize
+    indices: []mut usize
+    diagonal: []mut usize
+    held: []mut bool
+    values: []mut item
+    factors: []mut item
+    vectors: []mut item
+    sides: []mut item
+end work
+
+--  Vector `k` of the ten of `n` nodes: 0 the system's b, 1 the volumes,
+--  2 the sources, 3 the field, 4 the old field, 5 the old rates, 6 to
+--  9 a solver's or a stepper's scratch.
+vector: (item: type is math.floating, w: work(item), k: usize, n: usize)
+        -> (v: []mut item from w) =
+    v = w.vectors[k * n..<(k + 1) * n]
+end vector
+
+--  The manufactured solution of checks 1 and 2 at `x`, its gradient's
+--  component along `axis` and its Laplacian, in `d` dimensions.
+exact: (item: type is math.floating, x: [3]item, d: usize) -> (v: item) =
+    pi := math.from_f64(item: item, x: math.pi)
+    v = math.sin(pi * x[0]) * math.cos(pi * x[1]) * math.cos(pi * x[2] / item(2))
+        + x[0] * x[1]
+end exact
+
+slope: (item: type is math.floating, x: [3]item, axis: usize) -> (v: item) =
+    pi := math.from_f64(item: item, x: math.pi)
+    a := math.sin(pi * x[0])
+    b := math.cos(pi * x[1])
+    c := math.cos(pi * x[2] / item(2))
+    v = if axis == 0 then pi * math.cos(pi * x[0]) * b * c + x[1]
+        elsif axis == 1 then -pi * a * math.sin(pi * x[1]) * c + x[0]
+        else -pi / item(2) * a * b * math.sin(pi * x[2] / item(2)) end if
+end slope
+
+laplacian: (item: type is math.floating, x: [3]item, d: usize) -> (v: item) =
+    pi := math.from_f64(item: item, x: math.pi)
+    factor := if d == 1 then item(1) elsif d == 2 then item(2)
+              else math.from_f64(item: item, x: 2.25) end if
+    v = -factor * pi * pi * math.sin(pi * x[0]) * math.cos(pi * x[1])
+        * math.cos(pi * x[2] / item(2))
+end laplacian
+
+--  The quadratic of check 3 at time `t`, and its gradient along `axis`.
+quadratic: (item: type is math.floating, x: [3]item, t: item) -> (v: item) =
+    v = math.exp(-t) * (x[0] * x[0] + x[1] * x[1])
+end quadratic
+
+point: (item: type is math.floating, g: pde.grid(item), node: usize) -> (x: [3]item) =
+    x = [item(0), item(0), item(0)]
+    for a in 0..<g.dimensions do
+        x[a] = pde.coordinate(g, node, a)
+    end for
+end point
+
+--  The sides of `g`: those whose bit is set in `gradients` take the
+--  outward normal gradient, the others the value, of the manufactured
+--  solution, or of the quadratic at `t` when `which` is 1.
+sides_of: (item: type is math.floating, g: pde.grid(item), w: work(item), gradients: u8,
+           which: usize, t: item) -> (sides: [6]pde.patch(item) from w) =
+    mut at: usize = 0
+    sides = [(kind: pde.fixed_value, values: w.sides[0..<0]),
+             (kind: pde.fixed_value, values: w.sides[0..<0]),
+             (kind: pde.fixed_value, values: w.sides[0..<0]),
+             (kind: pde.fixed_value, values: w.sides[0..<0]),
+             (kind: pde.fixed_value, values: w.sides[0..<0]),
+             (kind: pde.fixed_value, values: w.sides[0..<0])]
+    for side in 0..<2 * g.dimensions do
+        count := pde.side_nodes(g, side)
+        gradient := (gradients >> u8(side)) & 1 == 1
+        for k in 0..<count do
+            x := point(g, pde.side_node(g, side, k))
+            axis := side / 2
+            outward := if side % 2 == 0 then item(-1) else item(1) end if
+            w.sides[at + k] = if which == 1 then
+                (if gradient then outward * item(2) * x[axis] * math.exp(-t)
+                 else quadratic(x, t) end if)
+                              elsif gradient then outward * slope(x, axis)
+                              else exact(x, g.dimensions) end if
+        end for
+        sides[side] = (kind: if gradient then pde.fixed_gradient else pde.fixed_value end if,
+                       values: w.sides[at..<at + count])
+        at = at + count
+    end for
+end sides_of
+
+--  The grid of `n` nodes an axis on the unit cube of `d` dimensions.
+grid_of: (item: type is math.floating, d: usize, n: usize) -> (g: pde.grid(item)) =
+    counts: [3]usize = [n, n, n]
+    lower: [3]item = [item(0), item(0), item(0)]
+    upper: [3]item = [item(1), item(1), item(1)]
+    g = pde.grid_over(d, counts[0..<d], lower[0..<d], upper[0..<d])
+end grid_of
+
+system_of: (item: type is math.floating, g: pde.grid(item), w: work(item))
+           -> (s: pde.system(item) from w) =
+    n := pde.nodes(g)
+    entries := pde.grid_entries(g)
+    s = pde.grid_system(g, w.starts[0..<n + 1], w.indices[0..<entries], w.values[0..<entries],
+                        vector(w, 0, n), w.diagonal[0..<n], w.held[0..<n])
+end system_of
+
+--  Solve `s` for `phi` by conjugate gradients and IC(0) when it is
+--  symmetric, by BiCGSTAB and ILU(0) when not.
+solve: (item: type is math.floating, s: pde.system(item), w: work(item), phi: []mut item,
+        symmetric: bool) -> (ok: bool) =
+    ok = false
+    n := s.matrix.rows
+    stored := s.matrix.starts[n]
+    tolerance := if item.to_f64(math.epsilon(item: item)) > 1.0e-10
+                 then math.from_f64(item: item, x: 1.0e-5)
+                 else math.from_f64(item: item, x: 1.0e-12) end if
+    x := dense.vector_over(phi)
+    b := dense.vector_over(s.source)
+    mut done: sparse.report(item) = (iterations: 0, residual: item(1), outcome: sparse.broke_down)
+    if symmetric then
+        p := (sparse.incomplete_cholesky(s.matrix, w.factors[0..<stored]) else begin
+            return
+        end)
+        done = sparse.solve_conjugate_gradients(x, s.matrix, b, p, tolerance, 4000,
+                                                w.vectors[6 * n..<10 * n])
+    else
+        p := (sparse.incomplete_lu(s.matrix, w.factors[0..<stored]) else begin
+            return
+        end)
+        done = sparse.solve_bicgstab(x, s.matrix, b, p, tolerance, 4000,
+                                     w.vectors[4 * n..<10 * n])
+    end if
+    ok = done.outcome == sparse.converged
+end solve
+
+--  Checks 1 and 2: the largest error of the steady solution on the grid
+--  of `n` nodes an axis in `d` dimensions, the sides whose bit is set in
+--  `gradients` given gradients, convection by `kind` at the velocity
+--  (1, 1/2, 3/10) when `flowing`.
+steady: (item: type is math.floating, w: work(item), d: usize, n: usize, gradients: u8,
+         diffusivity: item, flowing: bool, kind: pde.scheme) -> (error: f64) =
+    error = 1.0
+    g := grid_of(d, n, item: item)
+    nodes := pde.nodes(g)
+    s := system_of(g, w)
+    sides := sides_of(g, w, gradients, 0, item(0))
+    volumes := vector(w, 1, nodes)
+    sources := vector(w, 2, nodes)
+    phi := vector(w, 3, nodes)
+    velocity := w.vectors[6 * nodes..<6 * nodes + d * nodes]
+    pde.grid_volumes(g, volumes)
+    speeds: [3]item = [item(1), item(1) / item(2), math.from_f64(item: item, x: 0.3)]
+    for node in 0..<nodes do
+        x := point(g, node)
+        mut carried := item(0)
+        for a in 0..<d do
+            velocity[node * d + a] = if flowing then speeds[a] else item(0) end if
+            carried = carried + velocity[node * d + a] * slope(x, a)
+        end for
+        sources[node] = carried - diffusivity * laplacian(x, d)
+        phi[node] = item(0)
+    end for
+    pde.clear_grid(s, g, sides[0..<2 * d])
+    pde.add_grid_diffusion(s, g, diffusivity, sides[0..<2 * d])
+    if flowing then
+        pde.add_grid_convection(s, g, velocity, kind, sides[0..<2 * d])
+    end if
+    pde.add_source(s, volumes, sources)
+    if not solve(s, w, phi, not flowing) then
+        return
+    end if
+    error = 0.0
+    for node in 0..<nodes do
+        e := math.abs(item.to_f64(phi[node] - exact(point(g, node), d)))
+        error = math.max(error, e)
+    end for
+end steady
+
+--  Check 3 by the θ-method: the largest error at t = 1 after `steps`
+--  steps on the grid of 9 nodes an axis, values on the lower sides and
+--  gradients on the upper.
+stepped: (item: type is math.floating, w: work(item), steps: usize, theta: item)
+         -> (error: f64) =
+    error = 1.0
+    g := grid_of(2, 9, item: item)
+    nodes := pde.nodes(g)
+    s := system_of(g, w)
+    volumes := vector(w, 1, nodes)
+    sources := vector(w, 2, nodes)
+    phi := vector(w, 3, nodes)
+    old := vector(w, 4, nodes)
+    rates := vector(w, 5, nodes)
+    pde.grid_volumes(g, volumes)
+    for node in 0..<nodes do
+        phi[node] = quadratic(point(g, node), item(0))
+    end for
+    step := item(1) / item(steps)
+    for k in 0..<steps do
+        t := item(k) * step
+        for node in 0..<nodes do
+            old[node] = phi[node]
+        end for
+        if theta < item(1) then
+            assemble(g, s, w, t)
+            pde.rate(s, volumes, old, rates)
+        end if
+        assemble(g, s, w, t + step)
+        pde.add_time(s, volumes, step, old,
+                     if theta < item(1) then rates else rates[0..<0] end if, theta)
+        if not solve(s, w, phi, true) then
+            return
+        end if
+    end for
+    error = 0.0
+    for node in 0..<nodes do
+        e := math.abs(item.to_f64(phi[node] - quadratic(point(g, node), item(1))))
+        error = math.max(error, e)
+    end for
+end stepped
+
+--  The spatial terms of check 3 at time `t`: values on the lower sides
+--  and gradients on the upper, or gradients on every side for the
+--  method of lines, whose state has no fixed node.
+assemble: (item: type is math.floating, g: pde.grid(item), s: pde.system(item), w: work(item),
+           t: item) -> none =
+    nodes := pde.nodes(g)
+    sides := sides_of(g, w, if g.counts[0] == 5 then u8(15) else u8(10) end if, 1, t)
+    pde.clear_grid(s, g, sides[0..<4])
+    pde.add_grid_diffusion(s, g, item(1), sides[0..<4])
+    sources := vector(w, 2, nodes)
+    for node in 0..<nodes do
+        --  ∂φ/∂t − Δφ for φ = e^-t·(x² + y²).
+        sources[node] = -quadratic(point(g, node), t) - item(4) * math.exp(-t)
+    end for
+    pde.add_source(s, vector(w, 1, nodes), sources)
+end assemble
+
+--- The method of lines' system: the grid, its system and arrays.
+lines: type (item: type is math.floating) = struct
+    g: pde.grid(item)
+    s: pde.system(item)
+    w: work(item)
+end lines
+
+follow: (item: type is math.floating, by: lines(item), t: item, y: []item,
+         slope: []mut item) -> none =
+    assemble(by.g, by.s, by.w, t)
+    pde.rate(by.s, vector(by.w, 1, pde.nodes(by.g)), y, slope)
+end follow
+
+wide: (by: lines(f64), t: f64, y: []f64, slope: []mut f64) -> none =
+    follow(by, t, y, slope)
+end wide
+
+narrow: (by: lines(f32), t: f32, y: []f32, slope: []mut f32) -> none =
+    follow(by, t, y, slope)
+end narrow
+
+--  Check 3 by the method of lines: the largest error at t = 1/10 after
+--  `steps` classical Runge–Kutta steps on the grid of 5 nodes an axis.
+lined: (item: type is math.floating, w: work(item),
+        f: (by: lines(item), t: item, y: []item, slope: []mut item) -> none, steps: usize)
+       -> (error: f64) =
+    g := grid_of(2, 5, item: item)
+    nodes := pde.nodes(g)
+    s := system_of(g, w)
+    pde.grid_volumes(g, vector(w, 1, nodes))
+    phi := vector(w, 3, nodes)
+    for node in 0..<nodes do
+        phi[node] = quadratic(point(g, node), item(0))
+    end for
+    finish := item(1) / item(10)
+    by: lines(item) = (g: g, s: s, w: w)
+    _ = ode.fixed_step(ode.runge_kutta, f, by, item(0), finish, steps, phi,
+                       w.vectors[4 * nodes..<9 * nodes])
+    error = 0.0
+    for node in 0..<nodes do
+        e := math.abs(item.to_f64(phi[node] - quadratic(point(g, node), finish)))
+        error = math.max(error, e)
+    end for
+end lined
+
+--  Whether the base-2 logarithm of `coarse / fine` is within a quarter
+--  of `order`.
+shows: (coarse: f64, fine: f64, order: f64) -> (yes: bool) =
+    yes = math.abs(math.log2(coarse / fine) - order) <= 0.25
+end shows
+
+exercise: (item: type is math.floating, w: work(item),
+           f: (by: lines(item), t: item, y: []item, slope: []mut item) -> none)
+          -> (failed: i32) =
+    failed = 1
+    for d in usize(1)..<4 do
+        coarse: usize = if d == 3 then 8 else 16 end if
+        upper_gradients: u8 = if d == 1 then 2 elsif d == 2 then 10 else 42 end if
+        for choice in usize(0)..<2 do
+            gradients: u8 = if choice == 0 then 0 else upper_gradients end if
+            return when not shows(steady(w, d, coarse, gradients, item(1), false, pde.central),
+                                  steady(w, d, 2 * coarse, gradients, item(1), false,
+                                         pde.central), 2.0)
+        end for
+    end for
+    failed = 2
+    tenth := item(1) / item(10)
+    return when not shows(steady(w, 2, 16, 3, tenth, true, pde.central),
+                          steady(w, 2, 32, 3, tenth, true, pde.central), 2.0)
+    small := math.from_f64(item: item, x: 0.005)
+    return when not shows(steady(w, 2, 16, 10, small, true, pde.upwind),
+                          steady(w, 2, 32, 10, small, true, pde.upwind), 1.0)
+    failed = 3
+    return when not shows(stepped(w, 10, item(1)), stepped(w, 20, item(1)), 1.0)
+    return when not shows(stepped(w, 10, item(1) / item(2)), stepped(w, 20, item(1) / item(2)),
+                          2.0)
+    coarse := lined(w, f, 10)
+    fine := lined(w, f, 20)
+    if item.to_f64(math.epsilon(item: item)) < 1.0e-10 then
+        return when not shows(coarse, fine, 4.0)
+    else
+        return when coarse > 1.0e-6 or fine > 1.0e-6
+    end if
+    failed = 0
+end exercise
+
+public main: () -> (code: i32) =
+    code = 42
+    w: work(f64) = (starts: wide_starts[0..<4097], indices: wide_indices[0..<27136],
+                    diagonal: wide_diagonal[0..<4096], held: wide_held[0..<4096],
+                    values: wide_values[0..<27136], factors: wide_factors[0..<27136],
+                    vectors: wide_vectors[0..<40960], sides: wide_sides[0..<1536])
+    failed := exercise(w, wide)
+    if failed <> 0 then
+        code = failed
+        return
+    end if
+    v: work(f32) = (starts: narrow_starts[0..<4097], indices: narrow_indices[0..<27136],
+                    diagonal: narrow_diagonal[0..<4096], held: narrow_held[0..<4096],
+                    values: narrow_values[0..<27136], factors: narrow_factors[0..<27136],
+                    vectors: narrow_vectors[0..<40960], sides: narrow_sides[0..<1536])
+    failed_narrow := exercise(v, narrow)
+    if failed_narrow <> 0 then
+        code = 10 + failed_narrow
+    end if
+end main

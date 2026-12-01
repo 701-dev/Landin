@@ -13,6 +13,8 @@ to itself, so it works from anywhere.
                                 # the flag that writes each one alone
 """
 import collections
+import contextlib
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 import hashlib
 import importlib.util
@@ -230,6 +232,8 @@ RUNNING_EXAMPLES = [
      "compiler/tests/fixtures/runtime/example-primes-on-threads/main.ldn"),
     ("Sensors",
      "compiler/tests/fixtures/runtime/example-sensors/main.ldn"),
+    ("Heat and transport",
+     "compiler/tests/fixtures/runtime/example-heat-and-transport/main.ldn"),
     ("Benchmarks Game fannkuch-redux",
      "compiler/tests/fixtures/runtime/benchmark-game-fannkuch-redux/main.ldn"),
     ("Benchmarks Game Mandelbrot",
@@ -5519,17 +5523,25 @@ def check_catalogue(full_run):
 REPORTING_PACKAGES = ("Checking", "Syntactic", "Resolution", "Modules")
 
 
+@lru_cache(maxsize=None)
 def ada_without_comments(text):
-    """Ada text with every `--` comment blanked, strings kept, lines kept."""
+    """Ada text with every `--` comment blanked, strings kept, lines kept.
+
+    Remembered by the text: nine checks ask for the same few hundred
+    sources, one of them four times over, and reading them character by
+    character each time was a fifth of a full run.  A line with no `--`
+    has no comment and is kept without being read.
+    """
     out = []
     for line in text.split("\n"):
-        inside = False
-        for index, char in enumerate(line):
-            if char == '"':
-                inside = not inside
-            elif not inside and line.startswith("--", index):
-                line = line[:index]
-                break
+        if "--" in line:
+            inside = False
+            for index, char in enumerate(line):
+                if char == '"':
+                    inside = not inside
+                elif not inside and line.startswith("--", index):
+                    line = line[:index]
+                    break
         out.append(line)
     return "\n".join(out)
 
@@ -8277,17 +8289,29 @@ def diagnostic_matrix_dump():
              "# python3 check.py --catalogue.",
              "# code state level fix source primary labels notes emitters"
              " evidence"]
+    #  A name made of word characters stands between two word boundaries
+    #  exactly where it is one whole run of them, so each source is read
+    #  for its runs once rather than searched once per catalogue row.
+    words = {path: set(re.findall(r"\w+", text))
+             for path, text in contents.items()}
     for row in rows:
-        emitters = [os.path.basename(os.path.dirname(path))
-                    for path, text in contents.items()
-                    if re.search(r"\b%s\b" % row["name"], text)]
+        name = row["name"]
+        if re.fullmatch(r"\w+", name):
+            emitters = [os.path.basename(os.path.dirname(path))
+                        for path in contents if name in words[path]]
+        else:
+            emitters = [os.path.basename(os.path.dirname(path))
+                        for path, text in contents.items()
+                        if re.search(r"\b%s\b" % name, text)]
         evidence = []
         for fixture, (_, fields) in fixtures.items():
             codes = [one.strip() for one in fields.get("codes", "").split(",")]
             if row["code"] in codes:
                 evidence.append(fixture)
+        quoted = '"%s"' % row["code"]
+        literal = re.escape(row["code"]) == row["code"]
         for path, text in tests.items():
-            if re.search(r'"%s"' % row["code"], text):
+            if (quoted in text if literal else re.search(quoted, text)):
                 evidence.append("test:" + os.path.basename(path))
         maximum = row["maximum"]
         if not maximum.isdigit():
@@ -12125,25 +12149,41 @@ def check_owned_tests(full_run):
     out = []
     rows = cortex_corpus_row_problems()
     out += rows
-    for relative in OWNED_TESTS:
-        path = os.path.join(ROOT, relative)
-        missing = absent([path])
+
+    def run(path):
+        try:
+            return subprocess.run([sys.executable, path],
+                                  capture_output=True, text=True,
+                                  timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return error
+
+    #  The programs are independent processes and ran one after another
+    #  for ten seconds; they start together and are reported in the
+    #  order they are listed.
+    started = []
+    with ThreadPoolExecutor(max_workers=len(OWNED_TESTS)) as pool:
+        for relative in OWNED_TESTS:
+            path = os.path.join(ROOT, relative)
+            missing = absent([path])
+            if missing:
+                started.append((relative, missing, None))
+                continue
+            #  The Cortex-M controls read the real inventory, so a fixture
+            #  with no row fails a dozen of them at once; the rows above
+            #  say what to write, and the controls run once they are
+            #  written.
+            if rows and relative == "environments/cortex-m/test.py":
+                continue
+            started.append((relative, None, pool.submit(run, path)))
+    for relative, missing, running in started:
         if missing:
             out += missing
             continue
-        #  The Cortex-M controls read the real inventory, so a fixture with
-        #  no row fails a dozen of them at once; the rows above say what
-        #  to write, and the controls run once they are written.
-        if rows and relative == "environments/cortex-m/test.py":
-            continue
-        try:
-            result = subprocess.run([sys.executable, path],
-                                    capture_output=True, text=True,
-                                    timeout=120)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            out.append((relative, 1, str(error)))
-            continue
-        if result.returncode:
+        result = running.result()
+        if isinstance(result, Exception):
+            out.append((relative, 1, str(result)))
+        elif result.returncode:
             out.append((relative, 1, result.stdout + result.stderr))
     return out
 
@@ -13208,6 +13248,9 @@ def usage():
         lines += ["%31s %s" % ("", one) for one in files[1:]]
     lines.append("  python3 check.py --example=CLASS/NAME prints what"
                  " docs/diagnostics.md shows for that example fixture")
+    lines.append("  %s=N in the environment runs the full check in N"
+                 " processes, 1 for one; by default the processors, at"
+                 " most 8" % CHECK_JOBS)
     return "\n".join(lines)
 
 
@@ -13233,6 +13276,108 @@ def environment_note():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.note(ROOT)
+
+
+CHECK_JOBS = "LANDIN_CHECK_JOBS"
+
+
+def check_jobs():
+    """How many processes a full run deals its checks across.
+
+    LANDIN_CHECK_JOBS when it is set, 1 for one process as before; else
+    the processors this process may use, at most 8, which is where the
+    longest single check begins to bound the run.  Only Linux forks them:
+    elsewhere the run stays in one process.
+    """
+    named = os.environ.get(CHECK_JOBS, "")
+    if named.isdigit() and int(named) > 0:
+        return int(named)
+    if sys.platform != "linux":
+        return 1
+    return min(8, len(os.sched_getaffinity(0)))
+
+
+def dealt_worker(checks, places, answers):
+    """A forked worker: takes places until None, answers each with what
+    its check printed and its problems, or with the traceback it raised."""
+    import traceback
+    for place in iter(places.get, None):
+        function, arguments = checks[place]
+        printed = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(printed):
+                problems = function(*arguments)
+            answers.put((place, printed.getvalue(), problems, None))
+        except BaseException:  # noqa: B902 -- told to the parent, which raises
+            answers.put((place, printed.getvalue(), [],
+                         traceback.format_exc()))
+
+
+class DealtCheckFailed(Exception):
+    """A dealt check raised, or its worker ended without an answer."""
+
+
+def run_checks(checks, jobs):
+    """The problems of CHECKS, (function, arguments) pairs, in their order.
+
+    With one job each runs here in turn.  With more they run in forked
+    workers, which see the tree and every module as this process has
+    them and so are handed nothing but a check's place in the list; what
+    a check printed is printed here, and its problems are added, in the
+    order of CHECKS and never the order they finished, so the report is
+    the same line for line whatever the count.  A check that raises, or
+    a worker that dies, ends the run with DealtCheckFailed and what the
+    check said.
+    """
+    out = []
+    if jobs <= 1 or len(checks) <= 1:
+        for function, arguments in checks:
+            out += function(*arguments)
+        return out
+    import multiprocessing
+    import queue
+    fork = multiprocessing.get_context("fork")
+    places, answers = fork.Queue(), fork.Queue()
+    count = min(jobs, len(checks))
+    for place in range(len(checks)):
+        places.put(place)
+    for _ in range(count):
+        places.put(None)
+    sys.stdout.flush()
+    workers = [fork.Process(target=dealt_worker,
+                            args=(checks, places, answers), daemon=True)
+               for _ in range(count)]
+    for worker in workers:
+        worker.start()
+    answered = {}
+    try:
+        while len(answered) < len(checks):
+            try:
+                place, printed, problems, raised = answers.get(timeout=1)
+            except queue.Empty:
+                dead = [worker for worker in workers
+                        if worker.exitcode not in (None, 0)]
+                if dead:
+                    raise DealtCheckFailed(
+                        "a worker of the full check ended with status %d"
+                        " and no answer; %s=1 runs the checks in this"
+                        " process" % (dead[0].exitcode, CHECK_JOBS))
+                continue
+            if raised:
+                raise DealtCheckFailed(
+                    "%s raised in a worker:\n%s"
+                    % (checks[place][0].__name__, raised))
+            answered[place] = (printed, problems)
+    finally:
+        for worker in workers:
+            if len(answered) < len(checks):
+                worker.terminate()
+            worker.join()
+    for place in range(len(checks)):
+        printed, problems = answered[place]
+        sys.stdout.write(printed)
+        out += problems
+    return out
 
 
 def main(argv):
@@ -13311,100 +13456,111 @@ def main(argv):
                        if g["src"] not in citation_paths]
     else:
         guide_paths = []
-    extra = check_citations(citation_paths, guide_paths)
-    extra += check_decision_citations(full_run)
     stale_paths = LIVE_DOCS if full_run else paths
-    extra += check_stale_backlog(stale_paths, full_run)
-    extra += check_agent_guidance(full_run)
-    extra += check_batch_rule(full_run)
-    extra += check_document_anchors(full_run)
-    extra += check_process_budgets(full_run)
-    extra += check_local_selectors(full_run)
-    extra += check_document_reachability(full_run)
-    extra += check_project_status(full_run)
-    extra += check_roadmap_citations(full_run)
-    extra += check_register(full_run)
-    extra += check_specification_version(full_run)
-    extra += check_finding_letters(full_run)
-    extra += check_prototype_scopes(full_run)
-    extra += check_site_documents(full_run)
-    extra += check_pinned_toolchain(full_run)
-    extra += check_macos_environment(full_run)
-    extra += check_developer_loops(full_run)
-    extra += check_loop_commands(full_run)
-    extra += check_harness_selectors(full_run)
-    extra += check_optimization_contract(full_run)
-    extra += check_array_prose(full_run)
-    extra += check_control_quotes(full_run)
-    extra += check_owned_tests(full_run)
-    extra += check_grammar_corpus(full_run)
-    extra += check_token_vocabulary(full_run)
-    extra += check_precedence_table(full_run)
-    extra += check_refused_constructs(full_run)
-    extra += check_foreign_forms(full_run)
-    extra += check_note_words(full_run)
-    extra += check_comment_forms(full_run)
-    extra += check_ascii_dashes(full_run)
-    extra += check_unfenced_code(full_run)
-    extra += check_running_examples(full_run)
-    extra += check_first_program(full_run)
-    extra += check_command_reference(full_run)
-    extra += check_split_commands(full_run)
-    extra += check_from_c_page(full_run)
-    extra += check_library_page(full_run)
-    extra += check_library_documentation(full_run)
-    extra += check_core_module_places(full_run)
-    extra += check_library_module_names(full_run)
-    extra += check_library_conventions(full_run)
-    extra += check_platform_below_protocols(full_run)
-    extra += check_library_comment_width(full_run)
-    extra += check_library_consumers(full_run)
-    extra += check_failure_words(full_run)
-    extra += check_benchmark_game_oracles(full_run)
-    extra += check_benchmarks_game_name(full_run)
-    extra += check_table_shape(full_run)
-    extra += check_icon(full_run)
-    extra += check_fonts(full_run)
-    extra += check_highlighters(full_run)
-    extra += check_highlight_vocabulary(full_run)
-    extra += check_binding_generator(full_run)
-    extra += check_debugger_contract(full_run)
-    extra += check_cross_lanes(full_run)
-    extra += check_hosted_derivation(full_run)
-    extra += check_register_entries(full_run)
-    extra += check_borrowed_icons(full_run)
-    extra += check_discussion_targets(full_run)
-    extra += check_target_lists(full_run)
-    extra += check_named_files(full_run)
-    extra += check_portable_paths(full_run)
-    extra += check_record_hints(full_run)
-    extra += check_server_targets(full_run)
-    extra += check_build_paths(full_run)
-    extra += check_catalogue(full_run)
-    extra += check_catalogue_labels(full_run)
-    extra += check_emission_order(full_run)
-    extra += check_stage_body_dependencies(full_run)
-    extra += check_diagnostic_matrix(full_run)
-    extra += check_explanations(full_run)
-    extra += check_citation_table(full_run)
-    extra += check_citations_shipped(full_run)
-    extra += check_layout_page(full_run)
-    extra += check_tour_layout(full_run)
-    extra += check_coverage_registers(full_run)
+    #  Every check below reads the tree and returns its problems, and none
+    #  reads what another left behind, which is what lets the script
+    #  controls call each alone.  So the full run deals them across
+    #  processes, run_checks, and reports them in the order written here.
+    checks = [
+        (check_citations, (citation_paths, guide_paths,)),
+        (check_decision_citations, (full_run,)),
+        (check_stale_backlog, (stale_paths, full_run,)),
+        (check_agent_guidance, (full_run,)),
+        (check_batch_rule, (full_run,)),
+        (check_document_anchors, (full_run,)),
+        (check_process_budgets, (full_run,)),
+        (check_local_selectors, (full_run,)),
+        (check_document_reachability, (full_run,)),
+        (check_project_status, (full_run,)),
+        (check_roadmap_citations, (full_run,)),
+        (check_register, (full_run,)),
+        (check_specification_version, (full_run,)),
+        (check_finding_letters, (full_run,)),
+        (check_prototype_scopes, (full_run,)),
+        (check_site_documents, (full_run,)),
+        (check_pinned_toolchain, (full_run,)),
+        (check_macos_environment, (full_run,)),
+        (check_developer_loops, (full_run,)),
+        (check_loop_commands, (full_run,)),
+        (check_harness_selectors, (full_run,)),
+        (check_optimization_contract, (full_run,)),
+        (check_array_prose, (full_run,)),
+        (check_control_quotes, (full_run,)),
+        (check_owned_tests, (full_run,)),
+        (check_grammar_corpus, (full_run,)),
+        (check_token_vocabulary, (full_run,)),
+        (check_precedence_table, (full_run,)),
+        (check_refused_constructs, (full_run,)),
+        (check_foreign_forms, (full_run,)),
+        (check_note_words, (full_run,)),
+        (check_comment_forms, (full_run,)),
+        (check_ascii_dashes, (full_run,)),
+        (check_unfenced_code, (full_run,)),
+        (check_running_examples, (full_run,)),
+        (check_first_program, (full_run,)),
+        (check_command_reference, (full_run,)),
+        (check_split_commands, (full_run,)),
+        (check_from_c_page, (full_run,)),
+        (check_library_page, (full_run,)),
+        (check_library_documentation, (full_run,)),
+        (check_core_module_places, (full_run,)),
+        (check_library_module_names, (full_run,)),
+        (check_library_conventions, (full_run,)),
+        (check_platform_below_protocols, (full_run,)),
+        (check_library_comment_width, (full_run,)),
+        (check_library_consumers, (full_run,)),
+        (check_failure_words, (full_run,)),
+        (check_benchmark_game_oracles, (full_run,)),
+        (check_benchmarks_game_name, (full_run,)),
+        (check_table_shape, (full_run,)),
+        (check_icon, (full_run,)),
+        (check_fonts, (full_run,)),
+        (check_highlighters, (full_run,)),
+        (check_highlight_vocabulary, (full_run,)),
+        (check_binding_generator, (full_run,)),
+        (check_debugger_contract, (full_run,)),
+        (check_cross_lanes, (full_run,)),
+        (check_hosted_derivation, (full_run,)),
+        (check_register_entries, (full_run,)),
+        (check_borrowed_icons, (full_run,)),
+        (check_discussion_targets, (full_run,)),
+        (check_target_lists, (full_run,)),
+        (check_named_files, (full_run,)),
+        (check_portable_paths, (full_run,)),
+        (check_record_hints, (full_run,)),
+        (check_server_targets, (full_run,)),
+        (check_build_paths, (full_run,)),
+        (check_catalogue, (full_run,)),
+        (check_catalogue_labels, (full_run,)),
+        (check_emission_order, (full_run,)),
+        (check_stage_body_dependencies, (full_run,)),
+        (check_diagnostic_matrix, (full_run,)),
+        (check_explanations, (full_run,)),
+        (check_citation_table, (full_run,)),
+        (check_citations_shipped, (full_run,)),
+        (check_layout_page, (full_run,)),
+        (check_tour_layout, (full_run,)),
+        (check_coverage_registers, (full_run,)),
+    ]
     if full_run:
-        extra += fixture_constructs()
-        extra += fixture_profiles()
-        extra += test_suite_inventory()
-        extra += compiler_package_inventory()
-        extra += decision_status_references()
-        extra += tour_example_witnesses()
-        extra += shared_routine_witnesses()
-        extra += third_party_notices()
-        extra += fixture_sources()
-        extra += pinned_fixtures()
-        extra += lowering_verifies()
-    extra += removed_item_problems(full_run)
-    extra += check_matrix(full_run)
+        checks += [
+            (fixture_constructs, ()),
+            (fixture_profiles, ()),
+            (test_suite_inventory, ()),
+            (compiler_package_inventory, ()),
+            (decision_status_references, ()),
+            (tour_example_witnesses, ()),
+            (shared_routine_witnesses, ()),
+            (third_party_notices, ()),
+            (fixture_sources, ()),
+            (pinned_fixtures, ()),
+            (lowering_verifies, ()),
+        ]
+    checks += [
+        (removed_item_problems, (full_run,)),
+        (check_matrix, (full_run,)),
+    ]
+    extra = run_checks(checks, check_jobs() if full_run else 1)
     untracked = untracked_files() if extra else set()
     for path, line, why in sorted(set(extra)):
         total += 1

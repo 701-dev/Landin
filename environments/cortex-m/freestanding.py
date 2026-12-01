@@ -22,7 +22,7 @@ MODULES = tuple('core/'+name for name in
                 ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'calculus', 'cmp', 'complex', 'dense', 'diag', 'distribution', 'encoding', 'failure', 'fault', 'filter',
                  'fibre', 'fourier', 'fractional', 'geometry',
                  'interpolation', 'io', 'iter', 'learn', 'line', 'locale', 'map', 'math', 'mem', 'net', 'optimize', 'panic',
-                 'ode', 'polynomial', 'pool', 'random',
+                 'ode', 'pde', 'polynomial', 'pool', 'random',
                  'regex', 'region', 'sort', 'sparse', 'special', 'spill', 'statistics', 'text', 'time', 'tree', 'unicode',
                  'vec', 'zone')) + ('platform/cortex_m',)
 #  A core module whose smallest consumer is past the reference profile's
@@ -30,7 +30,9 @@ MODULES = tuple('core/'+name for name in
 #  instead, whose map has room, as its corpus row records (D2680, D3097).
 #  core/locale's is past it at none/off, where writing any number links
 #  the shortest float writer and the pattern reader unoptimized (D3256).
-OUTSIZED = {'core/args', 'core/locale', 'core/regex'}
+#  core/pde's, the grid and conjugate gradients at f32, is past it at
+#  none/off alone, 44,948 bytes, as core/args's is (D3923).
+OUTSIZED = {'core/args', 'core/locale', 'core/pde', 'core/regex'}
 
 
 def imports(program):

@@ -118,10 +118,10 @@ least value:
 |---|---|---|---|
 | `optimize-quasi-newton` | BFGS | 35 | 31 |
 | | limited-memory BFGS | 33 | 30 |
-| `optimize-conjugate` | Fletcher–Reeves | 31 | 28 |
-| | Polak–Ribière | 31 | 28 |
-| | Hager–Zhang | 31 | 27 |
-| `optimize-nelder-mead` | Nelder–Mead | 35 | 33 |
+| `optimize-conjugate-fletcher-reeves` | Fletcher–Reeves | 31 | 28 |
+| `optimize-conjugate-polak-ribiere` | Polak–Ribière | 31 | 28 |
+| `optimize-conjugate-hager-zhang` | Hager–Zhang | 31 | 27 |
+| `optimize-nelder-mead-1-21`, `-22-23`, `-24-35` | Nelder–Mead | 35 | 33 |
 | `optimize-least-squares` | Gauss–Newton | 29 | 29 |
 | | Levenberg–Marquardt | 35 | 33 |
 | `optimize-equations`, of 14 | Newton | 12 | 12 |
@@ -152,8 +152,8 @@ them. The Cortex-M7 lane makes every run but `optimize-differences`'s,
 of which it makes every fourth from the first within the session's 20
 seconds; the Xtensa lanes, whose processors compute `f64` in software,
 make every second run of `optimize-quasi-newton`, every third of
-`optimize-narrow`, every fourth of `optimize-conjugate` and
-`optimize-differences`, the fourteen of `optimize-nelder-mead` recorded at
+`optimize-narrow`, every fourth of each `optimize-conjugate-*` and of
+`optimize-differences`, the fourteen of the `optimize-nelder-mead-*` recorded at
 1000 evaluations or fewer, and every run of the rest. The fixtures
 past Cortex-M0's 32 KiB, all but `library-shared-optimize`, record their
 sizes there as image limits.
@@ -198,7 +198,10 @@ sizes there as image limits.
 | 34 | 3 | 3 |
 | 35 | 40 | 39 |
 
-### `optimize-conjugate`
+### `optimize-conjugate-fletcher-reeves`, `-polak-ribiere` and `-hager-zhang`
+
+One fixture for each method, a column of the table each.
+
 
 | problem | FR | PR | HZ |
 |---|---|---|---|
@@ -238,7 +241,10 @@ sizes there as image limits.
 | 34 | 4 | 4 | 4 |
 | 35 | 166 s | 208 s | 181 s |
 
-### `optimize-nelder-mead`
+### `optimize-nelder-mead-1-21`, `-22-23` and `-24-35`
+
+One fixture for each range of problems, the rows of the table they run.
+
 
 | problem | NM |
 |---|---|

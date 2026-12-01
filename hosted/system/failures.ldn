@@ -15,6 +15,7 @@ import core/io
 import core/line
 import core/mem
 import core/net
+import core/pde
 import core/text
 import core/tree
 import platform/posix
@@ -79,6 +80,7 @@ fixed if compiler.os <> windows then
             dense.no_square_root: failure.words(dense.no_square_root)
             encoding.malformed: failure.words(encoding.malformed)
             encoding.unmappable: failure.words(encoding.unmappable)
+            pde.degenerate: failure.words(pde.degenerate)
             _ (rest): posix.words(rest)
         end match
     end words
