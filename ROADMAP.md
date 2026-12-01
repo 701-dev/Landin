@@ -1766,6 +1766,38 @@ Landed in batch-9 on gate 46412540247 and boards 46412555779, which
 recorded the 252 size figures it moved, all on x86-64 and `.text`
 falling: n-body's `speed-off` by 768 bytes on Linux.
 
+### R16.51 — A field at a constant offset is reached from its base
+
+Status: planned
+Depends on: R16.10
+
+After R16.49 and R16.50 the floats of n-body's `advance` are in
+registers on RV64 and x86-64, and what is left there is integer address
+forming, `SR-2523`. On RV64, 128 of `advance`'s 270 instructions at
+`speed` are `mv`: each field access copies the body's base through four
+to six registers before its `fld` or `fsd`, as `mv x16, x12; mv x5, x16;
+addi x5, x5, 8; mv x9, x5; mv x16, x9; mv x6, x16; fld f1, 0(x6)` where
+`fld f1, 8(x12)` would do. `Part_Address` forms the address in a fixed
+scratch register and adds the offset there, the address is held as a
+value of its own, and `Memory` copies it into the register it takes. On
+x86-64 each velocity is reached as `movq %rbx, %r12; addq $24, %r12;
+movsd (%r12), %xmm13` and stored back through `(%r12)`, where `24(%rbx)`
+would serve both. A field or element at a constant offset from a held
+base is reached with the offset in the load or store itself, on both
+backends; a base and offset shared by a load and a store are not held as
+an address value for that alone. RV32 shares the RISC-V selection and
+takes the same change. If the copies prove to be the allocator's rather
+than selection's, the item records that in `SR-2523` and splits the
+allocator's part off as an item of its own.
+
+Exit evidence: `advance`'s `mv` count on RV64 and its instruction count
+on x86-64 at `speed` read before and after; RV64 n-body and
+spectral-norm instruction counts at rv64gc speed-off and speed-auto
+below the item's base, and n-body's x86-64-v1 speed-off instructions
+measured before and after, from 1,220,020,942; RV64 and RV32 `.text`
+not above the base; a GDB stop in `advance` on each backend showing a
+field read at its offset; no other combination over its own.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
