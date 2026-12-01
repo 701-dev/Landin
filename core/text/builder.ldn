@@ -652,7 +652,7 @@ end utf8_over
 --- length the caller cannot know first, a normalization or a decoding.
 --- `utf8_release` gives the storage back.
 public utf8_growing: (memory: any mem.allocator)
-        -> (result: utf8_builder from memory) =
+                     -> (result: utf8_builder from memory) =
     result = (inner: growing(memory))
 end utf8_growing
 

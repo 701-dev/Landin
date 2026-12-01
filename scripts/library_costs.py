@@ -54,6 +54,7 @@ FIXTURES = ROOT / "compiler/tests/fixtures"
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "compiler/tests"))
 import fixture_meta  # noqa: E402
+import lane_refine  # noqa: E402
 from benchmarks import fetched_file, host, identity, image_size, nix_paths  # noqa: E402
 from measure import median  # noqa: E402
 
@@ -85,11 +86,11 @@ def parts(chosen: list[str]) -> list[dict]:
 
 # --- building ----------------------------------------------------------------
 
-def build_landin(refine: str, part: dict, out: Path) -> Path:
+def build_landin(refine, part: dict, out: Path) -> Path:
     fixture = FIXTURES / part["fixture"]
     meta = fixture_meta.read(fixture)
     image = out / f"landin-{part['part']}"
-    command = [refine, "compile", "--optimize=speed", *meta.library_arguments(fixture),
+    command = [str(refine), "compile", "--optimize=speed", *meta.library_arguments(fixture),
                *meta.source_arguments(fixture), "-o", str(image)]
     done = subprocess.run(command, capture_output=True, text=True,
                           cwd=ROOT / "compiler/ada")
@@ -215,7 +216,7 @@ def run_command(args) -> int:
     scratch = out / "runs"
     scratch.mkdir(exist_ok=True)
     results = {"schema": 1, "host": host(), "core": args.core,
-               "refine": identity([args.refine, "--version"]),
+               "refine": identity([str(args.refine), "--version"]),
                "runs": args.runs, "seconds": args.seconds, "parts": {}}
     differ = []
     for part in parts(args.part):
@@ -337,7 +338,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     one = sub.add_parser("run", help="build and time every part's operations")
-    one.add_argument("--refine", required=True)
+    lane_refine.argument(one)
     one.add_argument("--output", required=True)
     one.add_argument("--core", type=int, help="the core every run is pinned to")
     one.add_argument("--part", action="append", default=[])
