@@ -6419,6 +6419,9 @@ every profile on the Cortex-M7 and both Xtensa lanes and are image
 limits on the 32 KiB maps; `library-shared-learn` executes on Cortex-M0.
 Rows SR-2644 and SR-2645 record what outlives the item, and SR-1979,
 SR-2173 and SR-2503 were met again.
+Landed in batch-12 on gate 46647192282 and boards 46647204630, its first
+push, beside the register sweep of 2026-12-01 and R16.51's planning; the
+links check then refused a placeholder URL in Q-653, reworded in the batch.
 
 ### R22.80 — The library measured
 
