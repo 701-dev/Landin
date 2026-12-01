@@ -6468,7 +6468,7 @@ links check then refused a placeholder URL in Q-653, reworded in the batch.
 
 ### R22.80 — The library measured
 
-Status: planned
+Status: complete
 Depends on: R22.18, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.63, R22.73, R22.75, R22.76
 
 The basis of R22's continuous lane, as R16.10 is of R16's: the time and
@@ -6484,6 +6484,56 @@ or blocking goes to R22's.
 Exit evidence: the workloads and baselines on every target their
 namespaces admit, held as R16.10's are; a ranked list of each part's
 largest costs against its reference, from which R22.90 takes its scope.
+
+Done: five hosted workloads, `library-numbers`, `-linalg`, `-methods`,
+`-text` and `-data`, one program a part running 117 operations of 36
+modules at stated sizes, and two firmware workloads, `library-float` and
+`library-integer`, joined `workloads.json`'s sets (D4057), so the gate
+holds their size, instructions, wall time and cycles as R16.10's are; the
+baselines of their size on the Linux, RV64, Windows and firmware targets
+and their instruction counts under QEMU were measured in the pinned
+environment and recorded, and the batch's gate and boards report the
+Darwin and FreeBSD sizes and the boards' cycles, which `measure.py record
+--from-run` and `timing.py record` take. `scripts/library_costs.py` times
+each operation against a reference program in C or C++ on one core,
+(`OP R` − `OP 0`)/R with both at the same R and their results held to
+agree (D4058), the references openlibm's msun, GMP, OpenBLAS with LAPACK,
+FFTW, RE2, PCRE2, ICU, GSL, khash and plain C (D4059).
+`compiler/tests/measure/library-costs.md` is the ranked list, from a run
+on a rented CCX33 and one on an arm64 workstation's Cortex-X925 core kept
+under `compiler/tests/measure/library-runs/`, each leading cost attributed
+to R22's lane or R16's (D4060): the numbers part is 9.8 times its
+references by geometric mean on x86-64, text 5.0, data 4.7, linear algebra
+4.7 and the methods 3.5; at the head `complex.multiply` (723 times on
+x86-64, 102 on arm64), Student's t quantile, `bits.read_u32`, regular
+expression compilation, `big.gcd`, Unicode normalization and `big`'s
+decimal text, from which R22.90 takes its scope. For the rows that name
+this item, left open by Q-678's default: `SR-2342`'s check is 52% of
+`firmware-fourier-q31` on Cortex-M0 at `speed/auto` (7,436,061
+instructions, 3,602,951 with its four twiddle products `*%`); for
+`SR-2390`, rv32imc's `.text` is 1.44 to 1.55 times Cortex-M0's for
+`library-float` and 1.65 to 1.79 times for `library-integer`, which has no
+float; for `SR-2289`, `beta_lower` is 25 times GSL's time and the Bessel J
+1.8; `SR-2340`'s `core/fractional` is held by the existing fractional
+workloads. Fixed on the way: a `utf8_builder` could not grow, so a
+normalization's or a decoding's caller guessed a buffer, and
+`text.utf8_growing` and `utf8_release` now make and free one (D4061);
+`locale.decimal`'s doc comment now states its six places. Met and recorded
+on `SR-2481`: the firmware workloads hold only what fits every firmware
+target, `math.sin` at f32, `core/map` and `core/big` among what does not.
+Met by the comparison script and fixed in it: the pinned environment's
+`NIX_CFLAGS_COMPILE` names the firmware toolchains' headers, which hide
+the C library's from C++, and its `NIX_ENFORCE_NO_NATIVE` drops
+`-march=native`; nixpkgs' OpenBLAS ignores `OPENBLAS_NUM_THREADS`, being
+an OpenMP build. `measure.py instructions` takes `--skip` as `size` does.
+The CCX33 lived from 14:41:56Z to 15:05:40Z on 2026-12-01 and the project
+held no server or key after it.
+Landed in batch-13 on gate 46722337526 and boards 46722356592, its first
+push, beside the register sweep of 2026-12-01b; the batch's checks moved
+the growing builder's case into `runtime/core-text-utf8-builder-growing`,
+which brought `core-text-builder` back under Cortex-M0's 32 KiB, and the
+batch recorded the Darwin and FreeBSD sizes and boards' cycles from those
+runs.
 
 ### R22.90 — The library's first costs
 

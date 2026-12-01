@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: a timing workload of the library's linear algebra, measured against reference C libraries: core/dense's products, LU, Cholesky, QR, least squares, symmetric and general eigenvalues and singular values, core/sparse's product, conjugate gradients and GMRES, and core/geometry's 4×4 products, inverses and rotations, on splitmix64 inputs, each once at its small size with no argument or an operation's reps at its stated size, printing a sum both it and compiler/tests/measure/library/linalg.c compute
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+stream: output
+status: 0
+constructs: 0170, 0290, 0310, 0350, 0400, 0900, 1150
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

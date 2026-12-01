@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: a utf8 builder that grows from an arena doubles past sixteen bytes as text and a four-byte scalar are appended, holds them whole, and its release leaves it empty with no storage
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0570, 0940, 0960, 1030
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64

@@ -127,6 +127,19 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imc/none-all/library-float": {
+   "cycles": 522567,
+   "unit": "cycles",
+   "counter": "mpccr",
+   "clock": "xtal-20000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "c106bbfce39b13c2de806e483f8a74de056e4187af389739cd8f766d1d511fa5",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imc/none-all/library-integer": {
+   "limit": "its instruction SRAM segment at 0x40380180 holds 30129 bytes, not whole words, which the warm load refuses"
+  },
   "rv32imc/none-all/mandelbrot": {
    "cycles": 37463637,
    "unit": "cycles",
@@ -276,6 +289,19 @@
    "image": "f4329ba60fad4df53d9d056cbdb00e90ed560314abe37d561a9e351db2f8793d",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "rv32imc/none-auto/library-float": {
+   "cycles": 522567,
+   "unit": "cycles",
+   "counter": "mpccr",
+   "clock": "xtal-20000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "c106bbfce39b13c2de806e483f8a74de056e4187af389739cd8f766d1d511fa5",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imc/none-auto/library-integer": {
+   "limit": "its instruction SRAM segment at 0x40380180 holds 30125 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/none-auto/mandelbrot": {
    "cycles": 37463637,
@@ -427,6 +453,19 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imc/none-off/library-float": {
+   "cycles": 522647,
+   "unit": "cycles",
+   "counter": "mpccr",
+   "clock": "xtal-20000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "8b225b26d823be9006d80df865613ac1e20c49318764f94d889a84a4fd87e32a",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imc/none-off/library-integer": {
+   "limit": "its instruction SRAM segment at 0x40380180 holds 30109 bytes, not whole words, which the warm load refuses"
+  },
   "rv32imc/none-off/mandelbrot": {
    "cycles": 37463637,
    "unit": "cycles",
@@ -576,6 +615,19 @@
    "image": "6cc62b49313aa71d619529587bf0a8b950ddc00a0ed1269f33cf39750d06150c",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "rv32imc/size-all/library-float": {
+   "cycles": 376952,
+   "unit": "cycles",
+   "counter": "mpccr",
+   "clock": "xtal-20000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "0cf61f17624b40c5a92c09906fcb565d99bab21a43eb87507c3980178acab492",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imc/size-all/library-integer": {
+   "limit": "its instruction SRAM segment at 0x40380180 holds 16001 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-all/mandelbrot": {
    "cycles": 33916016,
@@ -727,6 +779,19 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imc/size-auto/library-float": {
+   "cycles": 376952,
+   "unit": "cycles",
+   "counter": "mpccr",
+   "clock": "xtal-20000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "0cf61f17624b40c5a92c09906fcb565d99bab21a43eb87507c3980178acab492",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imc/size-auto/library-integer": {
+   "limit": "its instruction SRAM segment at 0x40380180 holds 15981 bytes, not whole words, which the warm load refuses"
+  },
   "rv32imc/size-auto/mandelbrot": {
    "cycles": 33916016,
    "unit": "cycles",
@@ -876,6 +941,19 @@
    "image": "4bda3df65265c23614ef4a6b9c65577cb9f38ba8a221afc28da40d21c78894ca",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "rv32imc/size-off/library-float": {
+   "cycles": 377560,
+   "unit": "cycles",
+   "counter": "mpccr",
+   "clock": "xtal-20000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "0e30b308140b890a5006d9879443356069336943ee14b4a9d27ca2419b3f11a0",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imc/size-off/library-integer": {
+   "limit": "its instruction SRAM segment at 0x40380180 holds 16021 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-off/mandelbrot": {
    "cycles": 33916016,
@@ -1027,6 +1105,19 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imc/speed-all/library-float": {
+   "cycles": 362160,
+   "unit": "cycles",
+   "counter": "mpccr",
+   "clock": "xtal-20000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "23f3bc4f15b36272b2759f7e00d030e822164e71c0fbcee687a3ea30453ec0eb",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imc/speed-all/library-integer": {
+   "limit": "its instruction SRAM segment at 0x40380180 holds 14633 bytes, not whole words, which the warm load refuses"
+  },
   "rv32imc/speed-all/mandelbrot": {
    "cycles": 33648142,
    "unit": "cycles",
@@ -1177,6 +1268,19 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imc/speed-auto/library-float": {
+   "cycles": 362160,
+   "unit": "cycles",
+   "counter": "mpccr",
+   "clock": "xtal-20000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "23f3bc4f15b36272b2759f7e00d030e822164e71c0fbcee687a3ea30453ec0eb",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imc/speed-auto/library-integer": {
+   "limit": "its instruction SRAM segment at 0x40380180 holds 14633 bytes, not whole words, which the warm load refuses"
+  },
   "rv32imc/speed-auto/mandelbrot": {
    "cycles": 33648142,
    "unit": "cycles",
@@ -1326,6 +1430,19 @@
    "image": "513ff4493adecde57ef082c472f97f36b840fb4a93ced10ed625b4fb30be8359",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "rv32imc/speed-off/library-float": {
+   "cycles": 362752,
+   "unit": "cycles",
+   "counter": "mpccr",
+   "clock": "xtal-20000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "3a4c0748e14b1c915a0d315debc88455bc153853cfd34a85acb2dc4cf6e6e71b",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imc/speed-off/library-integer": {
+   "limit": "its instruction SRAM segment at 0x40380180 holds 14661 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-off/mandelbrot": {
    "cycles": 33648142,

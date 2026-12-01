@@ -58,6 +58,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v1/none-all/library-data": {
+   "sections": {
+    ".text": 655838,
+    ".rdata": 87792,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6720,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v1/none-all/library-linalg": {
+   "sections": {
+    ".text": 1662792,
+    ".rdata": 264288,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8172,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v1/none-all/library-methods": {
+   "sections": {
+    ".text": 1555637,
+    ".rdata": 204252,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8424,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v1/none-all/library-numbers": {
+   "sections": {
+    ".text": 856516,
+    ".rdata": 104448,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6180,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v1/none-all/library-text": {
+   "sections": {
+    ".text": 1294559,
+    ".rdata": 292088,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11160,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v1/none-all/mandelbrot": {
    "sections": {
     ".text": 147141,
@@ -192,6 +252,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v1/none-auto/library-data": {
+   "sections": {
+    ".text": 656079,
+    ".rdata": 87792,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6720,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v1/none-auto/library-linalg": {
+   "sections": {
+    ".text": 1662893,
+    ".rdata": 264288,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8172,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 92
+   }
+  },
+  "x86-64-v1/none-auto/library-methods": {
+   "sections": {
+    ".text": 1555641,
+    ".rdata": 204252,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8424,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 104
+   }
+  },
+  "x86-64-v1/none-auto/library-numbers": {
+   "sections": {
+    ".text": 856530,
+    ".rdata": 104448,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6180,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v1/none-auto/library-text": {
+   "sections": {
+    ".text": 1294799,
+    ".rdata": 292088,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11160,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v1/none-auto/mandelbrot": {
@@ -330,6 +450,66 @@
     ".reloc": 80
    }
   },
+  "x86-64-v1/none-off/library-data": {
+   "sections": {
+    ".text": 656091,
+    ".rdata": 87792,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6720,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v1/none-off/library-linalg": {
+   "sections": {
+    ".text": 1662909,
+    ".rdata": 264288,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8172,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v1/none-off/library-methods": {
+   "sections": {
+    ".text": 1555935,
+    ".rdata": 204252,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8424,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v1/none-off/library-numbers": {
+   "sections": {
+    ".text": 856647,
+    ".rdata": 104448,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6180,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v1/none-off/library-text": {
+   "sections": {
+    ".text": 1294835,
+    ".rdata": 292088,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11160,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
+   }
+  },
   "x86-64-v1/none-off/mandelbrot": {
    "sections": {
     ".text": 147179,
@@ -464,6 +644,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v1/size-all/library-data": {
+   "sections": {
+    ".text": 207100,
+    ".rdata": 63632,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6612,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v1/size-all/library-linalg": {
+   "sections": {
+    ".text": 557639,
+    ".rdata": 213208,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8124,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v1/size-all/library-methods": {
+   "sections": {
+    ".text": 508543,
+    ".rdata": 158188,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8352,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v1/size-all/library-numbers": {
+   "sections": {
+    ".text": 282446,
+    ".rdata": 78760,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6180,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v1/size-all/library-text": {
+   "sections": {
+    ".text": 402847,
+    ".rdata": 232368,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 10968,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v1/size-all/mandelbrot": {
@@ -602,6 +842,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v1/size-auto/library-data": {
+   "sections": {
+    ".text": 207637,
+    ".rdata": 63632,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6612,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v1/size-auto/library-linalg": {
+   "sections": {
+    ".text": 560947,
+    ".rdata": 213208,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8124,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 92
+   }
+  },
+  "x86-64-v1/size-auto/library-methods": {
+   "sections": {
+    ".text": 511121,
+    ".rdata": 158196,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8364,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 104
+   }
+  },
+  "x86-64-v1/size-auto/library-numbers": {
+   "sections": {
+    ".text": 286249,
+    ".rdata": 78760,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6180,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v1/size-auto/library-text": {
+   "sections": {
+    ".text": 403151,
+    ".rdata": 232368,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 10968,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v1/size-auto/mandelbrot": {
    "sections": {
     ".text": 45885,
@@ -736,6 +1036,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 80
+   }
+  },
+  "x86-64-v1/size-off/library-data": {
+   "sections": {
+    ".text": 207731,
+    ".rdata": 63632,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6612,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v1/size-off/library-linalg": {
+   "sections": {
+    ".text": 563181,
+    ".rdata": 213208,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8124,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v1/size-off/library-methods": {
+   "sections": {
+    ".text": 516841,
+    ".rdata": 158188,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8352,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v1/size-off/library-numbers": {
+   "sections": {
+    ".text": 288381,
+    ".rdata": 78760,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6180,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v1/size-off/library-text": {
+   "sections": {
+    ".text": 403254,
+    ".rdata": 232368,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 10968,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
    }
   },
   "x86-64-v1/size-off/mandelbrot": {
@@ -874,6 +1234,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v1/speed-all/library-data": {
+   "sections": {
+    ".text": 295729,
+    ".rdata": 63416,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6612,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v1/speed-all/library-linalg": {
+   "sections": {
+    ".text": 796504,
+    ".rdata": 218240,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8124,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v1/speed-all/library-methods": {
+   "sections": {
+    ".text": 689558,
+    ".rdata": 157620,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8352,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v1/speed-all/library-numbers": {
+   "sections": {
+    ".text": 410167,
+    ".rdata": 79896,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6180,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v1/speed-all/library-text": {
+   "sections": {
+    ".text": 590989,
+    ".rdata": 231624,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 10968,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v1/speed-all/mandelbrot": {
    "sections": {
     ".text": 64197,
@@ -1008,6 +1428,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v1/speed-auto/library-data": {
+   "sections": {
+    ".text": 295729,
+    ".rdata": 63416,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6612,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v1/speed-auto/library-linalg": {
+   "sections": {
+    ".text": 796504,
+    ".rdata": 218240,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8124,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v1/speed-auto/library-methods": {
+   "sections": {
+    ".text": 689558,
+    ".rdata": 157620,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8352,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v1/speed-auto/library-numbers": {
+   "sections": {
+    ".text": 410167,
+    ".rdata": 79896,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6180,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v1/speed-auto/library-text": {
+   "sections": {
+    ".text": 590989,
+    ".rdata": 231624,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 10968,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v1/speed-auto/mandelbrot": {
@@ -1146,6 +1626,66 @@
     ".reloc": 80
    }
   },
+  "x86-64-v1/speed-off/library-data": {
+   "sections": {
+    ".text": 291253,
+    ".rdata": 63416,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6612,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v1/speed-off/library-linalg": {
+   "sections": {
+    ".text": 781208,
+    ".rdata": 218192,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8124,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v1/speed-off/library-methods": {
+   "sections": {
+    ".text": 679766,
+    ".rdata": 157572,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8352,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v1/speed-off/library-numbers": {
+   "sections": {
+    ".text": 406199,
+    ".rdata": 80096,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6180,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v1/speed-off/library-text": {
+   "sections": {
+    ".text": 585421,
+    ".rdata": 231672,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 10968,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
+   }
+  },
   "x86-64-v1/speed-off/mandelbrot": {
    "sections": {
     ".text": 63621,
@@ -1280,6 +1820,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v2/none-all/library-data": {
+   "sections": {
+    ".text": 660761,
+    ".rdata": 88360,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6828,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v2/none-all/library-linalg": {
+   "sections": {
+    ".text": 1667715,
+    ".rdata": 264864,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8280,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v2/none-all/library-methods": {
+   "sections": {
+    ".text": 1560560,
+    ".rdata": 204820,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8532,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v2/none-all/library-numbers": {
+   "sections": {
+    ".text": 861439,
+    ".rdata": 105016,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6288,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v2/none-all/library-text": {
+   "sections": {
+    ".text": 1299482,
+    ".rdata": 292664,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11268,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v2/none-all/mandelbrot": {
@@ -1418,6 +2018,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v2/none-auto/library-data": {
+   "sections": {
+    ".text": 661002,
+    ".rdata": 88360,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6828,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v2/none-auto/library-linalg": {
+   "sections": {
+    ".text": 1667816,
+    ".rdata": 264864,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8280,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 92
+   }
+  },
+  "x86-64-v2/none-auto/library-methods": {
+   "sections": {
+    ".text": 1560564,
+    ".rdata": 204820,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8532,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 104
+   }
+  },
+  "x86-64-v2/none-auto/library-numbers": {
+   "sections": {
+    ".text": 861453,
+    ".rdata": 105016,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6288,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v2/none-auto/library-text": {
+   "sections": {
+    ".text": 1299722,
+    ".rdata": 292664,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11268,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v2/none-auto/mandelbrot": {
    "sections": {
     ".text": 152064,
@@ -1552,6 +2212,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 80
+   }
+  },
+  "x86-64-v2/none-off/library-data": {
+   "sections": {
+    ".text": 661014,
+    ".rdata": 88360,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6828,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v2/none-off/library-linalg": {
+   "sections": {
+    ".text": 1667832,
+    ".rdata": 264864,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8280,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v2/none-off/library-methods": {
+   "sections": {
+    ".text": 1560858,
+    ".rdata": 204820,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8532,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v2/none-off/library-numbers": {
+   "sections": {
+    ".text": 861570,
+    ".rdata": 105016,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6288,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v2/none-off/library-text": {
+   "sections": {
+    ".text": 1299758,
+    ".rdata": 292664,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11268,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
    }
   },
   "x86-64-v2/none-off/mandelbrot": {
@@ -1690,6 +2410,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v2/size-all/library-data": {
+   "sections": {
+    ".text": 209119,
+    ".rdata": 64200,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6720,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v2/size-all/library-linalg": {
+   "sections": {
+    ".text": 559658,
+    ".rdata": 213784,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8232,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v2/size-all/library-methods": {
+   "sections": {
+    ".text": 510562,
+    ".rdata": 158748,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8460,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v2/size-all/library-numbers": {
+   "sections": {
+    ".text": 284465,
+    ".rdata": 79336,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6288,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v2/size-all/library-text": {
+   "sections": {
+    ".text": 404866,
+    ".rdata": 232944,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11076,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v2/size-all/mandelbrot": {
    "sections": {
     ".text": 47904,
@@ -1824,6 +2604,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v2/size-auto/library-data": {
+   "sections": {
+    ".text": 209656,
+    ".rdata": 64200,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6720,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v2/size-auto/library-linalg": {
+   "sections": {
+    ".text": 562966,
+    ".rdata": 213784,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8232,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 92
+   }
+  },
+  "x86-64-v2/size-auto/library-methods": {
+   "sections": {
+    ".text": 513140,
+    ".rdata": 158756,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8472,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 104
+   }
+  },
+  "x86-64-v2/size-auto/library-numbers": {
+   "sections": {
+    ".text": 288268,
+    ".rdata": 79336,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6288,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v2/size-auto/library-text": {
+   "sections": {
+    ".text": 405170,
+    ".rdata": 232944,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11076,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v2/size-auto/mandelbrot": {
@@ -1962,6 +2802,66 @@
     ".reloc": 80
    }
   },
+  "x86-64-v2/size-off/library-data": {
+   "sections": {
+    ".text": 209750,
+    ".rdata": 64200,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6720,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v2/size-off/library-linalg": {
+   "sections": {
+    ".text": 565200,
+    ".rdata": 213784,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8232,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v2/size-off/library-methods": {
+   "sections": {
+    ".text": 518860,
+    ".rdata": 158748,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8460,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v2/size-off/library-numbers": {
+   "sections": {
+    ".text": 290400,
+    ".rdata": 79336,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6288,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v2/size-off/library-text": {
+   "sections": {
+    ".text": 405273,
+    ".rdata": 232944,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11076,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
+   }
+  },
   "x86-64-v2/size-off/mandelbrot": {
    "sections": {
     ".text": 47991,
@@ -2096,6 +2996,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v2/speed-all/library-data": {
+   "sections": {
+    ".text": 298097,
+    ".rdata": 63984,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6720,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v2/speed-all/library-linalg": {
+   "sections": {
+    ".text": 798872,
+    ".rdata": 218816,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8232,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v2/speed-all/library-methods": {
+   "sections": {
+    ".text": 691933,
+    ".rdata": 158188,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8460,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v2/speed-all/library-numbers": {
+   "sections": {
+    ".text": 412535,
+    ".rdata": 80472,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6288,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v2/speed-all/library-text": {
+   "sections": {
+    ".text": 593372,
+    ".rdata": 232200,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11076,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v2/speed-all/mandelbrot": {
@@ -2234,6 +3194,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v2/speed-auto/library-data": {
+   "sections": {
+    ".text": 298097,
+    ".rdata": 63984,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6720,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v2/speed-auto/library-linalg": {
+   "sections": {
+    ".text": 798872,
+    ".rdata": 218816,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8232,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v2/speed-auto/library-methods": {
+   "sections": {
+    ".text": 691933,
+    ".rdata": 158188,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8460,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v2/speed-auto/library-numbers": {
+   "sections": {
+    ".text": 412535,
+    ".rdata": 80472,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6288,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v2/speed-auto/library-text": {
+   "sections": {
+    ".text": 593372,
+    ".rdata": 232200,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11076,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v2/speed-auto/mandelbrot": {
    "sections": {
     ".text": 66565,
@@ -2368,6 +3388,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 80
+   }
+  },
+  "x86-64-v2/speed-off/library-data": {
+   "sections": {
+    ".text": 293621,
+    ".rdata": 63984,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6720,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v2/speed-off/library-linalg": {
+   "sections": {
+    ".text": 783576,
+    ".rdata": 218768,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8232,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v2/speed-off/library-methods": {
+   "sections": {
+    ".text": 682141,
+    ".rdata": 158140,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8460,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v2/speed-off/library-numbers": {
+   "sections": {
+    ".text": 408567,
+    ".rdata": 80672,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6288,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v2/speed-off/library-text": {
+   "sections": {
+    ".text": 587812,
+    ".rdata": 232248,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11076,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
    }
   },
   "x86-64-v2/speed-off/mandelbrot": {
@@ -2506,6 +3586,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v3/none-all/library-data": {
+   "sections": {
+    ".text": 662582,
+    ".rdata": 88432,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6840,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3/none-all/library-linalg": {
+   "sections": {
+    ".text": 1669860,
+    ".rdata": 264928,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v3/none-all/library-methods": {
+   "sections": {
+    ".text": 1544643,
+    ".rdata": 202820,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8436,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v3/none-all/library-numbers": {
+   "sections": {
+    ".text": 845311,
+    ".rdata": 103008,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6192,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v3/none-all/library-text": {
+   "sections": {
+    ".text": 1300614,
+    ".rdata": 292752,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11280,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v3/none-all/mandelbrot": {
    "sections": {
     ".text": 154570,
@@ -2640,6 +3780,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v3/none-auto/library-data": {
+   "sections": {
+    ".text": 662823,
+    ".rdata": 88432,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6840,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v3/none-auto/library-linalg": {
+   "sections": {
+    ".text": 1669961,
+    ".rdata": 264928,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 92
+   }
+  },
+  "x86-64-v3/none-auto/library-methods": {
+   "sections": {
+    ".text": 1544647,
+    ".rdata": 202820,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8436,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 104
+   }
+  },
+  "x86-64-v3/none-auto/library-numbers": {
+   "sections": {
+    ".text": 845325,
+    ".rdata": 103008,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6192,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v3/none-auto/library-text": {
+   "sections": {
+    ".text": 1300854,
+    ".rdata": 292752,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11280,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v3/none-auto/mandelbrot": {
@@ -2778,6 +3978,66 @@
     ".reloc": 80
    }
   },
+  "x86-64-v3/none-off/library-data": {
+   "sections": {
+    ".text": 662835,
+    ".rdata": 88432,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6840,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v3/none-off/library-linalg": {
+   "sections": {
+    ".text": 1669977,
+    ".rdata": 264928,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v3/none-off/library-methods": {
+   "sections": {
+    ".text": 1544941,
+    ".rdata": 202820,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8436,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v3/none-off/library-numbers": {
+   "sections": {
+    ".text": 845442,
+    ".rdata": 103008,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6192,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v3/none-off/library-text": {
+   "sections": {
+    ".text": 1300890,
+    ".rdata": 292752,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11280,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
+   }
+  },
   "x86-64-v3/none-off/mandelbrot": {
    "sections": {
     ".text": 154608,
@@ -2912,6 +4172,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v3/size-all/library-data": {
+   "sections": {
+    ".text": 209685,
+    ".rdata": 64272,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6732,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3/size-all/library-linalg": {
+   "sections": {
+    ".text": 560258,
+    ".rdata": 213848,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8244,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v3/size-all/library-methods": {
+   "sections": {
+    ".text": 505930,
+    ".rdata": 157348,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8364,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v3/size-all/library-numbers": {
+   "sections": {
+    ".text": 279811,
+    ".rdata": 77920,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6192,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v3/size-all/library-text": {
+   "sections": {
+    ".text": 405359,
+    ".rdata": 233032,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11088,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v3/size-all/mandelbrot": {
@@ -3050,6 +4370,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v3/size-auto/library-data": {
+   "sections": {
+    ".text": 210222,
+    ".rdata": 64272,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6732,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v3/size-auto/library-linalg": {
+   "sections": {
+    ".text": 563566,
+    ".rdata": 213848,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8244,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 92
+   }
+  },
+  "x86-64-v3/size-auto/library-methods": {
+   "sections": {
+    ".text": 508508,
+    ".rdata": 157356,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8376,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 104
+   }
+  },
+  "x86-64-v3/size-auto/library-numbers": {
+   "sections": {
+    ".text": 283614,
+    ".rdata": 77920,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6192,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v3/size-auto/library-text": {
+   "sections": {
+    ".text": 405663,
+    ".rdata": 233032,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11088,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v3/size-auto/mandelbrot": {
    "sections": {
     ".text": 48607,
@@ -3184,6 +4564,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 80
+   }
+  },
+  "x86-64-v3/size-off/library-data": {
+   "sections": {
+    ".text": 210316,
+    ".rdata": 64272,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6732,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v3/size-off/library-linalg": {
+   "sections": {
+    ".text": 565800,
+    ".rdata": 213848,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8244,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v3/size-off/library-methods": {
+   "sections": {
+    ".text": 514228,
+    ".rdata": 157348,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8364,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v3/size-off/library-numbers": {
+   "sections": {
+    ".text": 285746,
+    ".rdata": 77920,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6192,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v3/size-off/library-text": {
+   "sections": {
+    ".text": 405766,
+    ".rdata": 233032,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11088,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
    }
   },
   "x86-64-v3/size-off/mandelbrot": {
@@ -3322,6 +4762,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v3/speed-all/library-data": {
+   "sections": {
+    ".text": 298801,
+    ".rdata": 64056,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6732,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3/speed-all/library-linalg": {
+   "sections": {
+    ".text": 799576,
+    ".rdata": 218880,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8244,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v3/speed-all/library-methods": {
+   "sections": {
+    ".text": 685897,
+    ".rdata": 156740,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8364,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v3/speed-all/library-numbers": {
+   "sections": {
+    ".text": 406455,
+    ".rdata": 79016,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6192,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v3/speed-all/library-text": {
+   "sections": {
+    ".text": 593670,
+    ".rdata": 232288,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11088,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v3/speed-all/mandelbrot": {
    "sections": {
     ".text": 67333,
@@ -3456,6 +4956,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v3/speed-auto/library-data": {
+   "sections": {
+    ".text": 298801,
+    ".rdata": 64056,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6732,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3/speed-auto/library-linalg": {
+   "sections": {
+    ".text": 799576,
+    ".rdata": 218880,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8244,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v3/speed-auto/library-methods": {
+   "sections": {
+    ".text": 685897,
+    ".rdata": 156740,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8364,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v3/speed-auto/library-numbers": {
+   "sections": {
+    ".text": 406455,
+    ".rdata": 79016,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6192,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v3/speed-auto/library-text": {
+   "sections": {
+    ".text": 593670,
+    ".rdata": 232288,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11088,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v3/speed-auto/mandelbrot": {
@@ -3594,6 +5154,66 @@
     ".reloc": 80
    }
   },
+  "x86-64-v3/speed-off/library-data": {
+   "sections": {
+    ".text": 294325,
+    ".rdata": 64056,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6732,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v3/speed-off/library-linalg": {
+   "sections": {
+    ".text": 784280,
+    ".rdata": 218832,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8244,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v3/speed-off/library-methods": {
+   "sections": {
+    ".text": 676121,
+    ".rdata": 156692,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8364,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v3/speed-off/library-numbers": {
+   "sections": {
+    ".text": 402487,
+    ".rdata": 79216,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6192,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v3/speed-off/library-text": {
+   "sections": {
+    ".text": 588102,
+    ".rdata": 232336,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11088,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
+   }
+  },
   "x86-64-v3/speed-off/mandelbrot": {
    "sections": {
     ".text": 66757,
@@ -3728,6 +5348,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v4/none-all/library-data": {
+   "sections": {
+    ".text": 663991,
+    ".rdata": 88496,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6852,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v4/none-all/library-linalg": {
+   "sections": {
+    ".text": 1671269,
+    ".rdata": 265000,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8304,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v4/none-all/library-methods": {
+   "sections": {
+    ".text": 1546052,
+    ".rdata": 202892,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8448,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v4/none-all/library-numbers": {
+   "sections": {
+    ".text": 846720,
+    ".rdata": 103072,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6204,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v4/none-all/library-text": {
+   "sections": {
+    ".text": 1302023,
+    ".rdata": 292800,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v4/none-all/mandelbrot": {
@@ -3866,6 +5546,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v4/none-auto/library-data": {
+   "sections": {
+    ".text": 664232,
+    ".rdata": 88496,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6852,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v4/none-auto/library-linalg": {
+   "sections": {
+    ".text": 1671370,
+    ".rdata": 265000,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8304,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 92
+   }
+  },
+  "x86-64-v4/none-auto/library-methods": {
+   "sections": {
+    ".text": 1546056,
+    ".rdata": 202892,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8448,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 104
+   }
+  },
+  "x86-64-v4/none-auto/library-numbers": {
+   "sections": {
+    ".text": 846734,
+    ".rdata": 103072,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6204,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v4/none-auto/library-text": {
+   "sections": {
+    ".text": 1302263,
+    ".rdata": 292800,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v4/none-auto/mandelbrot": {
    "sections": {
     ".text": 155979,
@@ -4000,6 +5740,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 80
+   }
+  },
+  "x86-64-v4/none-off/library-data": {
+   "sections": {
+    ".text": 664244,
+    ".rdata": 88496,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6852,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v4/none-off/library-linalg": {
+   "sections": {
+    ".text": 1671386,
+    ".rdata": 265000,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8304,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v4/none-off/library-methods": {
+   "sections": {
+    ".text": 1546350,
+    ".rdata": 202892,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8448,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v4/none-off/library-numbers": {
+   "sections": {
+    ".text": 846851,
+    ".rdata": 103072,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6204,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v4/none-off/library-text": {
+   "sections": {
+    ".text": 1302299,
+    ".rdata": 292800,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
    }
   },
   "x86-64-v4/none-off/mandelbrot": {
@@ -4138,6 +5938,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v4/size-all/library-data": {
+   "sections": {
+    ".text": 210072,
+    ".rdata": 64336,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6744,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v4/size-all/library-linalg": {
+   "sections": {
+    ".text": 560645,
+    ".rdata": 213920,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8256,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v4/size-all/library-methods": {
+   "sections": {
+    ".text": 506317,
+    ".rdata": 157420,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8376,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v4/size-all/library-numbers": {
+   "sections": {
+    ".text": 280198,
+    ".rdata": 77984,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6204,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v4/size-all/library-text": {
+   "sections": {
+    ".text": 405746,
+    ".rdata": 233080,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11100,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v4/size-all/mandelbrot": {
    "sections": {
     ".text": 48994,
@@ -4272,6 +6132,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v4/size-auto/library-data": {
+   "sections": {
+    ".text": 210609,
+    ".rdata": 64336,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6744,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v4/size-auto/library-linalg": {
+   "sections": {
+    ".text": 563953,
+    ".rdata": 213920,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8256,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 92
+   }
+  },
+  "x86-64-v4/size-auto/library-methods": {
+   "sections": {
+    ".text": 508895,
+    ".rdata": 157428,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8388,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 104
+   }
+  },
+  "x86-64-v4/size-auto/library-numbers": {
+   "sections": {
+    ".text": 284001,
+    ".rdata": 77984,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6204,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v4/size-auto/library-text": {
+   "sections": {
+    ".text": 406050,
+    ".rdata": 233080,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11100,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v4/size-auto/mandelbrot": {
@@ -4410,6 +6330,66 @@
     ".reloc": 80
    }
   },
+  "x86-64-v4/size-off/library-data": {
+   "sections": {
+    ".text": 210703,
+    ".rdata": 64336,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6744,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v4/size-off/library-linalg": {
+   "sections": {
+    ".text": 566187,
+    ".rdata": 213920,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8256,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v4/size-off/library-methods": {
+   "sections": {
+    ".text": 514615,
+    ".rdata": 157420,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8376,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v4/size-off/library-numbers": {
+   "sections": {
+    ".text": 286133,
+    ".rdata": 77984,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6204,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v4/size-off/library-text": {
+   "sections": {
+    ".text": 406153,
+    ".rdata": 233080,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11100,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
+   }
+  },
   "x86-64-v4/size-off/mandelbrot": {
    "sections": {
     ".text": 49081,
@@ -4544,6 +6524,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
+   }
+  },
+  "x86-64-v4/speed-all/library-data": {
+   "sections": {
+    ".text": 299313,
+    ".rdata": 64120,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6744,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v4/speed-all/library-linalg": {
+   "sections": {
+    ".text": 800088,
+    ".rdata": 218952,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8256,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v4/speed-all/library-methods": {
+   "sections": {
+    ".text": 686416,
+    ".rdata": 156812,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8376,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v4/speed-all/library-numbers": {
+   "sections": {
+    ".text": 406967,
+    ".rdata": 79080,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6204,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v4/speed-all/library-text": {
+   "sections": {
+    ".text": 594173,
+    ".rdata": 232336,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11100,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
    }
   },
   "x86-64-v4/speed-all/mandelbrot": {
@@ -4682,6 +6722,66 @@
     ".reloc": 52
    }
   },
+  "x86-64-v4/speed-auto/library-data": {
+   "sections": {
+    ".text": 299313,
+    ".rdata": 64120,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6744,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v4/speed-auto/library-linalg": {
+   "sections": {
+    ".text": 800088,
+    ".rdata": 218952,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8256,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v4/speed-auto/library-methods": {
+   "sections": {
+    ".text": 686416,
+    ".rdata": 156812,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8376,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v4/speed-auto/library-numbers": {
+   "sections": {
+    ".text": 406967,
+    ".rdata": 79080,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6204,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v4/speed-auto/library-text": {
+   "sections": {
+    ".text": 594173,
+    ".rdata": 232336,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11100,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 472
+   }
+  },
   "x86-64-v4/speed-auto/mandelbrot": {
    "sections": {
     ".text": 67845,
@@ -4816,6 +6916,66 @@
     ".landin": 64,
     ".tls": 8,
     ".reloc": 80
+   }
+  },
+  "x86-64-v4/speed-off/library-data": {
+   "sections": {
+    ".text": 294837,
+    ".rdata": 64120,
+    ".buildid": 81,
+    ".data": 692,
+    ".pdata": 6744,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v4/speed-off/library-linalg": {
+   "sections": {
+    ".text": 784792,
+    ".rdata": 218904,
+    ".buildid": 81,
+    ".data": 532,
+    ".pdata": 8256,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v4/speed-off/library-methods": {
+   "sections": {
+    ".text": 676645,
+    ".rdata": 156764,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 8376,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v4/speed-off/library-numbers": {
+   "sections": {
+    ".text": 402999,
+    ".rdata": 79280,
+    ".buildid": 81,
+    ".data": 6866280,
+    ".pdata": 6204,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 188
+   }
+  },
+  "x86-64-v4/speed-off/library-text": {
+   "sections": {
+    ".text": 588605,
+    ".rdata": 232384,
+    ".buildid": 81,
+    ".data": 4356,
+    ".pdata": 11100,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 500
    }
   },
   "x86-64-v4/speed-off/mandelbrot": {

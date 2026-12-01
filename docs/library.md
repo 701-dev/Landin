@@ -620,7 +620,7 @@ Byte cursors, validated UTF-8 views, positions and searches inside them, trimmin
 | `text.find_byte`, `text.find_bytes` and their kin | Search bytes that need not be text. |
 | `text.equal_ascii_caseless` and its kin | Compare with only A to Z folded, for an image that cannot carry `core/unicode`. |
 | `text.encode` | Write a scalar's UTF-8 bytes into your buffer. |
-| `text.utf8_over` | Make a builder that only ever holds UTF-8. |
+| `text.utf8_over`, `text.utf8_growing` | Make a builder that only ever holds UTF-8, over your buffer or growing from an allocator. |
 | `text.over`, `text.growing` | Make a builder over your buffer, or one that grows from an allocator. |
 | `text.append_text`, `text.append_u32` and the rest | Append a piece to a builder. |
 | `text.append_joined`, `text.append_replaced`, `text.append_repeated` | Append parts with a separator between them, a text with each occurrence replaced, or a text repeated. |
@@ -912,7 +912,9 @@ A builder over `mut buffer: [64]u8 = zeroed` is `text.over(buffer)`, and
 
 A `builder` holds bytes, which need not be UTF-8, because `append` takes
 any bytes. A `utf8_builder` holds only UTF-8, because it takes only text,
-scalars and numbers. `utf8_over(buffer)` makes one over your buffer.
+scalars and numbers. `utf8_over(buffer)` makes one over your buffer, and
+`utf8_growing(memory)` one that grows from an allocator until
+`utf8_release` gives its storage back.
 
 | Call | What it does |
 |---|---|

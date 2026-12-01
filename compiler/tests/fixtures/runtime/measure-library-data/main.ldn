@@ -1,0 +1,1001 @@
+--  The library's measured data part: maps, sorting, lists,
+--  trees, SipHash, bits, random draws and the allocators, each operation
+--  as a user calls it.  compiler/tests/measure/library/data.cc computes
+--  the same operations with the C and C++ a programmer reaches for, and
+--  data.json says which is compared with which.
+--
+--  With no argument each operation runs once at its small size; with `OP
+--  REPS` one operation runs REPS times at its stated size, and `all REPS`
+--  runs every one.  Each line is the operation's name and a checksum: the
+--  64-bit FNV-1a of every rep's result, so no rep can be left out, or for
+--  random-normal the sum of its draws.  REPS may be 0, which makes the
+--  inputs and runs nothing, so a script can take the difference.
+--
+--  Inputs are drawn by splitmix64 from a seed of each operation's own,
+--  its number in `names` counting from one, as the reference does.
+import core/arena
+import core/cache
+import core/cmp
+import core/io
+import core/map
+import core/mem
+import core/pool
+import core/random
+import core/region
+import core/sort
+import core/text
+import core/tree
+import core/vec
+import core/zone
+import core/bits
+import hosted/blocking
+import hosted/heap
+
+memory_of: type = heap.heap
+
+bad_operation: atom
+
+names: [26][]u8 = ["map-count-u64", "map-lookup-u64", "map-remove-u64",
+                   "map-count-bytes", "cmp-hash-bytes", "cmp-hash-word",
+                   "sort-u64", "sort-f64", "sort-by-record",
+                   "vec-push-u64", "vec-append-bytes", "tree-build",
+                   "bits-ones-u64", "bits-multiply-wide-u64",
+                   "bits-uleb128", "bits-read-u32-big", "random-next",
+                   "random-shuffle", "random-normal", "arena-allocate",
+                   "zone-allocate", "region-allocate", "pool-allocate-free",
+                   "heap-allocate-free", "cache-clean-cacheless",
+                   "map-lookup-bytes"]
+
+--- An operation's line: a checksum, or a sum for a float result.
+outcome: type = struct
+    checksum: u64
+    sum: f64
+    floating: bool
+end outcome
+
+fnv_offset: u64 = 0xcbf29ce484222325
+
+--- splitmix64's step, the inputs' one source.
+mix: (inout state: u64) -> (value: u64) =
+    state = state +% 0x9e3779b97f4a7c15
+    mut z: u64 = state
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    value = z ^ (z >> 31)
+end mix
+
+--- FNV-1a 64 over a word's eight bytes, low byte first.
+fold: (inout hash: u64, word: u64) -> none =
+    for k in u64(0)..<8 do
+        hash = (hash ^ ((word >> (8 * k)) & 0xff)) *% 0x100000001b3
+    end for
+end fold
+
+--- An f64's bits.
+bits_of: (x: f64) -> (word: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    word = view.val
+end bits_of
+
+--- The seed every map here hashes under, SipHash's test-vector key.
+map_seed: () -> (seed: cmp.hash_seed) =
+    seed = cmp.seed_from(0x0706050403020100, 0x0f0e0d0c0b0a0908)
+end map_seed
+
+--- `count` words drawn by splitmix64 from `seed`, each below `bound`
+--- unless it is zero.
+drawn: (memory: memory_of, seed: u64, count: usize, bound: u64)
+       -> (values: vec.list(u64)) ! mem.out_of_memory =
+    values = vec.new(item: u64)
+    try vec.reserve(values, memory, count)
+    mut state: u64 = seed
+    for i in usize(0)..<count do
+        _ = i
+        word: u64 = mix(state)
+        try vec.push(values, memory, if bound == 0 then word else word % bound end if)
+    end for
+end drawn
+
+--- A map's entries summed: its length, then each key times its count
+--- squared, which no order of walking changes.
+summary_u64: (table: map.map(u64, u32)) -> (result: u64) =
+    mut total: u64 = 0
+    mut walk := map.entries()
+    while not map.at_end(table, walk) do
+        next := map.next_entry(table, walk)
+        total = total +% next.key *% u64(next.item) *% u64(next.item)
+    end while
+    result = u64(map.length(table)) *% 0x9e3779b97f4a7c15 +% total
+end summary_u64
+
+--  map-count-u64: count how often each of n keys below n/2 occurs.
+map_count_u64: (memory: memory_of, n: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 1, n, u64(n / 2))
+    defer vec.release(source, memory)
+    keys: []mut u64 = vec.used(source)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut table := map.new(key: u64, item: u32, seed: map_seed())
+        defer map.release(table, memory)
+        for i in usize(0)..<n do
+            slot: ptr mut u32 = map.at(table, keys[i]) else (problem)
+                _ = problem
+                try map.insert(table, memory, keys[i], u32(1))
+                continue
+            end
+            slot.val = slot.val + 1
+        end for
+        fold(result, summary_u64(table))
+    end for
+end map_count_u64
+
+--  map-lookup-u64: n lookups in a map of n keys, half of them present.
+map_lookup_u64: (memory: memory_of, n: usize, reps: usize)
+                -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 2, 2 * n, 0)
+    defer vec.release(source, memory)
+    words: []mut u64 = vec.used(source)
+    mut table := map.new(key: u64, item: u32, seed: map_seed())
+    defer map.release(table, memory)
+    for i in usize(0)..<n do
+        try map.insert(table, memory, words[i], u32(i))
+    end for
+    --  Every even query is a key the map holds, every odd one a fresh
+    --  draw it almost surely does not.
+    for i in usize(0)..<n do
+        if i % 2 == 0 then
+            words[n + i] = words[usize(words[n + i] % u64(n))]
+        end if
+    end for
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut found: u64 = 0
+        mut total: u64 = 0
+        for i in n..<2 * n do
+            got: u32 = map.get(table, words[i]) else (problem)
+                _ = problem
+                continue
+            end
+            inc found
+            total = total +% u64(got)
+        end for
+        fold(result, found *% 0x9e3779b97f4a7c15 +% total)
+    end for
+end map_lookup_u64
+
+--  map-remove-u64: insert n keys, then remove every other one.
+map_remove_u64: (memory: memory_of, n: usize, reps: usize)
+                -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 3, n, 0)
+    defer vec.release(source, memory)
+    keys: []mut u64 = vec.used(source)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut table := map.new(key: u64, item: u32, seed: map_seed())
+        defer map.release(table, memory)
+        for i in usize(0)..<n do
+            try map.insert(table, memory, keys[i], u32(i))
+        end for
+        for i in usize(0)..<n do
+            if i % 2 == 0 then
+                map.remove(table, keys[i]) else none
+            end if
+        end for
+        fold(result, summary_u64(table))
+    end for
+end map_remove_u64
+
+hex_digits: []u8 = "0123456789abcdef"
+
+--- `count` keys of 16 lowercase hexadecimal digits, each a splitmix64
+--- draw below `bound`, in one buffer of 17 bytes a key: the C side's
+--- strings end in a zero byte there.
+hex_keys: (memory: memory_of, seed: u64, count: usize, bound: u64)
+          -> (bytes: vec.list(u8)) ! mem.out_of_memory =
+    bytes = vec.new(item: u8)
+    mut state: u64 = seed
+    mut key: [17]u8 = zeroed
+    for i in usize(0)..<count do
+        _ = i
+        word: u64 = mix(state) % bound
+        for d in usize(0)..<16 do
+            key[d] = hex_digits[usize((word >> u64(60 - 4 * d)) & 15)]
+        end for
+        try vec.append_bytes(bytes, memory, key)
+    end for
+end hex_keys
+
+summary_bytes: (table: map.map([]u8, u32)) -> (result: u64) =
+    mut total: u64 = 0
+    mut walk := map.entries()
+    while not map.at_end(table, walk) do
+        next := map.next_entry(table, walk)
+        mut first: u64 = 0
+        for d in usize(0)..<8 do
+            first = (first << 8) | u64(next.key[d])
+        end for
+        total = total +% first *% u64(next.item) *% u64(next.item)
+    end while
+    result = u64(map.length(table)) *% 0x9e3779b97f4a7c15 +% total
+end summary_bytes
+
+--  map-count-bytes: count n 16-byte keys, of n/2 different ones.
+map_count_bytes: (memory: memory_of, n: usize, reps: usize)
+                 -> (result: u64) ! mem.out_of_memory =
+    mut source := try hex_keys(memory, 4, n, u64(n / 2))
+    defer vec.release(source, memory)
+    keys: []mut u8 = vec.used(source)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut table := map.new(key: []u8, item: u32, seed: map_seed())
+        defer map.release(table, memory)
+        for i in usize(0)..<n do
+            key: []u8 = keys[17 * i..<17 * i + 16]
+            slot: ptr mut u32 = map.at(table, key) else (problem)
+                _ = problem
+                try map.insert(table, memory, key, u32(1))
+                continue
+            end
+            slot.val = slot.val + 1
+        end for
+        fold(result, summary_bytes(table))
+    end for
+end map_count_bytes
+
+--  map-lookup-bytes: n lookups of 16-byte keys in a map of n, half
+--  present.
+map_lookup_bytes: (memory: memory_of, n: usize, reps: usize)
+                  -> (result: u64) ! mem.out_of_memory =
+    mut source := try hex_keys(memory, 26, 2 * n, 0 -% u64(1))
+    defer vec.release(source, memory)
+    keys: []mut u8 = vec.used(source)
+    mut table := map.new(key: []u8, item: u32, seed: map_seed())
+    defer map.release(table, memory)
+    for i in usize(0)..<n do
+        key: []u8 = keys[17 * i..<17 * i + 16]
+        try map.insert(table, memory, key, u32(i))
+    end for
+    --  Every even query copies a key the map holds over its own bytes.
+    for i in usize(0)..<n do
+        if i % 2 == 0 then
+            mut picked: u64 = 0
+            for d in usize(0)..<8 do
+                picked = (picked << 8) | u64(keys[17 * (n + i) + d])
+            end for
+            origin: usize = 17 * usize(picked % u64(n))
+            for d in usize(0)..<16 do
+                keys[17 * (n + i) + d] = keys[origin + d]
+            end for
+        end if
+    end for
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut found: u64 = 0
+        mut total: u64 = 0
+        for i in n..<2 * n do
+            key: []u8 = keys[17 * i..<17 * i + 16]
+            got: u32 = map.get(table, key) else (problem)
+                _ = problem
+                continue
+            end
+            inc found
+            total = total +% u64(got)
+        end for
+        fold(result, found *% 0x9e3779b97f4a7c15 +% total)
+    end for
+end map_lookup_bytes
+
+--- `count` bytes drawn eight at a time, low byte first.
+random_bytes: (memory: memory_of, seed: u64, count: usize)
+              -> (bytes: vec.list(u8)) ! mem.out_of_memory =
+    bytes = vec.new(item: u8)
+    try vec.reserve(bytes, memory, count)
+    mut state: u64 = seed
+    mut word: u64 = 0
+    for i in usize(0)..<count do
+        if i % 8 == 0 then
+            word = mix(state)
+        end if
+        try vec.push(bytes, memory, u8(word & 0xff))
+        word = word >> 8
+    end for
+end random_bytes
+
+--  cmp-hash-bytes: SipHash-1-3 of messages of 64 bytes.
+cmp_hash_bytes: (memory: memory_of, n: usize, reps: usize)
+                -> (result: u64) ! mem.out_of_memory =
+    mut source := try random_bytes(memory, 5, 64 * n)
+    defer vec.release(source, memory)
+    bytes: []mut u8 = vec.used(source)
+    seed: cmp.hash_seed = map_seed()
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut total: u64 = 0
+        for m in usize(0)..<n do
+            total = total +% cmp.hash_bytes(bytes[64 * m..<64 * m + 64], seed)
+        end for
+        fold(result, total)
+    end for
+end cmp_hash_bytes
+
+--  cmp-hash-word: SipHash-1-3 of single words.
+cmp_hash_word: (memory: memory_of, n: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 6, n, 0)
+    defer vec.release(source, memory)
+    words: []mut u64 = vec.used(source)
+    seed: cmp.hash_seed = map_seed()
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            total = total +% cmp.hash_word(words[i], seed)
+        end for
+        fold(result, total)
+    end for
+end cmp_hash_word
+
+--  sort-u64: sort n words, a fresh copy each rep.
+sort_u64: (memory: memory_of, n: usize, reps: usize)
+          -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 7, n, 0)
+    defer vec.release(source, memory)
+    mut copy := try drawn(memory, 7, n, 0)
+    defer vec.release(copy, memory)
+    input: []mut u64 = vec.used(source)
+    work: []mut u64 = vec.used(copy)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<n do
+            work[i] = input[i]
+        end for
+        sort.sort(work)
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            total = total +% work[i] *% u64(i + 1)
+        end for
+        fold(result, total)
+    end for
+end sort_u64
+
+--  sort-f64: sort n floats in [-1e6, 1e6), a fresh copy each rep.
+sort_f64: (memory: memory_of, n: usize, reps: usize)
+          -> (result: u64) ! mem.out_of_memory =
+    mut source := vec.new(item: f64)
+    defer vec.release(source, memory)
+    mut copy := vec.new(item: f64)
+    defer vec.release(copy, memory)
+    mut state: u64 = 8
+    for i in usize(0)..<n do
+        _ = i
+        value: f64 = (f64(mix(state) >> 11) * 0x1.0p-53 * 2.0 - 1.0) * 1.0e6
+        try vec.push(source, memory, value)
+        try vec.push(copy, memory, value)
+    end for
+    input: []mut f64 = vec.used(source)
+    work: []mut f64 = vec.used(copy)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<n do
+            work[i] = input[i]
+        end for
+        sort.sort(work)
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            total = total +% bits_of(work[i]) *% u64(i + 1)
+        end for
+        fold(result, total)
+    end for
+end sort_f64
+
+--- A record sorted by its key, ties by its index.
+record: type = struct
+    key: u32
+    index: u32
+end record
+
+record_before: (unused: u32, left: record, right: record) -> (yes: bool) =
+    _ = unused
+    yes = left.key < right.key
+          or (left.key == right.key and left.index < right.index)
+end record_before
+
+--  sort-by-record: sort n records with a comparison passed by value.
+sort_by_record: (memory: memory_of, n: usize, reps: usize)
+                -> (result: u64) ! mem.out_of_memory =
+    mut source := vec.new(item: record)
+    defer vec.release(source, memory)
+    mut copy := vec.new(item: record)
+    defer vec.release(copy, memory)
+    mut state: u64 = 9
+    for i in usize(0)..<n do
+        made: record = (key: u32(mix(state) % u64(n)), index: u32(i))
+        try vec.push(source, memory, made)
+        try vec.push(copy, memory, made)
+    end for
+    input: []mut record = vec.used(source)
+    work: []mut record = vec.used(copy)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<n do
+            work[i] = input[i]
+        end for
+        sort.sort_by(work, u32(0), record_before)
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            total = total +% u64(work[i].index) *% u64(i + 1)
+        end for
+        fold(result, total)
+    end for
+end sort_by_record
+
+--  vec-push-u64: push n words onto a fresh list, then release it.
+vec_push_u64: (memory: memory_of, n: usize, reps: usize)
+              -> (result: u64) ! mem.out_of_memory =
+    result = fnv_offset
+    mut state: u64 = 10
+    first: u64 = mix(state)
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut values := vec.new(item: u64)
+        defer vec.release(values, memory)
+        mut word: u64 = first
+        for i in usize(0)..<n do
+            _ = i
+            try vec.push(values, memory, word)
+            word = word *% 6364136223846793005 +% 1442695040888963407
+        end for
+        last: u64 = vec.last(values) else 0
+        fold(result, u64(vec.length(values)) ^ last)
+    end for
+end vec_push_u64
+
+--  vec-append-bytes: append n chunks of 1 to 64 bytes to a fresh list.
+vec_append_bytes: (memory: memory_of, n: usize, reps: usize)
+                  -> (result: u64) ! mem.out_of_memory =
+    mut source := try random_bytes(memory, 11, 128)
+    defer vec.release(source, memory)
+    chunk: []mut u8 = vec.used(source)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut bytes := vec.new(item: u8)
+        defer vec.release(bytes, memory)
+        for i in usize(0)..<n do
+            at: usize = i % 64
+            try vec.append_bytes(bytes, memory, chunk[at..<at + 1 + (i * 7) % 64])
+        end for
+        whole: []mut u8 = vec.used(bytes)
+        mut hash: u64 = u64(lenof whole)
+        for k in lenof whole - 64..<lenof whole do
+            hash = (hash ^ u64(whole[k])) *% 0x100000001b3
+        end for
+        fold(result, hash)
+    end for
+end vec_append_bytes
+
+--  tree-build: n leaves, gathered sixteen at a time into branches, level
+--  by level, until one root holds them all.
+tree_build: (memory: memory_of, n: usize, reps: usize)
+            -> (result: u64)
+            ! mem.out_of_memory | tree.too_many_nodes
+            | tree.invalid_children | tree.too_many_leaves
+            | mem.not_found =
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut value := tree.new()
+        defer tree.release(value, memory)
+        mut level_first: usize = 0
+        mut level_count: usize = n
+        for i in usize(0)..<n do
+            _ = i
+            _ = try tree.add_leaf(value, memory, "leaf")
+        end for
+        while level_count > 1 do
+            next_first: usize = tree.length(value)
+            mut at: usize = 0
+            while at < level_count do
+                mut count: usize = level_count - at
+                if count > 16 then
+                    count = 16
+                end if
+                _ = try tree.add_branch(value, memory, "branch",
+                                        tree.id(level_first + at), count)
+                at += count
+            end while
+            level_first = next_first
+            level_count = tree.length(value) - next_first
+        end while
+        mut total: u64 = 0
+        for i in usize(0)..<tree.length(value) do
+            node: tree.node = try tree.get(value, tree.id(i))
+            total = total +% u64(tree.leaves(node)) *% u64(i + 1)
+        end for
+        fold(result, u64(tree.length(value)) *% 0x9e3779b97f4a7c15 +% total)
+    end for
+end tree_build
+
+--  bits-ones-u64: count the set bits of n words.
+bits_ones_u64: (memory: memory_of, n: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 13, n, 0)
+    defer vec.release(source, memory)
+    words: []mut u64 = vec.used(source)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            total = total + u64(bits.ones(words[i] >> u64(i % 64)))
+        end for
+        fold(result, total)
+    end for
+end bits_ones_u64
+
+--  bits-multiply-wide-u64: the 128-bit products of n pairs of words.
+bits_multiply_wide_u64: (memory: memory_of, n: usize, reps: usize)
+                        -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 14, n + 1, 0)
+    defer vec.release(source, memory)
+    words: []mut u64 = vec.used(source)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            (high, low) := bits.multiply_wide(words[i], words[i + 1])
+            total = total +% (high ^ low)
+        end for
+        fold(result, total)
+    end for
+end bits_multiply_wide_u64
+
+--  bits-uleb128: write n words of 1 to 64 bits as LEB128, read them back.
+bits_uleb128: (memory: memory_of, n: usize, reps: usize)
+              -> (result: u64)
+              ! mem.out_of_memory | mem.out_of_bounds | bits.invalid_varint =
+    mut source := try drawn(memory, 15, n, 0)
+    defer vec.release(source, memory)
+    words: []mut u64 = vec.used(source)
+    for i in usize(0)..<n do
+        words[i] = words[i] >> u64(i % 64)
+    end for
+    mut space := vec.new(item: u8)
+    defer vec.release(space, memory)
+    buffer: []mut u8 = try vec.spare_bytes(space, memory, 10 * n)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut at: usize = 0
+        for i in usize(0)..<n do
+            try bits.write_uleb128(buffer, at, words[i])
+        end for
+        written: usize = at
+        at = 0
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            _ = i
+            total = total +% try bits.read_uleb128(buffer, at)
+        end for
+        fold(result, total +% u64(written))
+    end for
+end bits_uleb128
+
+--  bits-read-u32-big: read n big-endian 32-bit words from bytes.
+bits_read_u32_big: (memory: memory_of, n: usize, reps: usize)
+                   -> (result: u64) ! mem.out_of_memory | mem.out_of_bounds =
+    mut source := try random_bytes(memory, 16, 4 * n)
+    defer vec.release(source, memory)
+    bytes: []mut u8 = vec.used(source)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut at: usize = 0
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            _ = i
+            total = total +% u64(try bits.read_u32(bytes, at, bits.big))
+        end for
+        fold(result, total)
+    end for
+end bits_read_u32_big
+
+--  random-next: n draws of xoshiro256** from one seed.
+random_next: (n: usize, reps: usize) -> (result: u64) =
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut source := random.new(17)
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            _ = i
+            total = total ^ random.next(source)
+        end for
+        fold(result, total)
+    end for
+end random_next
+
+--  random-shuffle: shuffle n words in place.
+random_shuffle: (memory: memory_of, n: usize, reps: usize)
+                -> (result: u64) ! mem.out_of_memory =
+    mut source := vec.new(item: u32)
+    defer vec.release(source, memory)
+    for i in usize(0)..<n do
+        try vec.push(source, memory, u32(i))
+    end for
+    values: []mut u32 = vec.used(source)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut draws := random.new(18)
+        for i in usize(0)..<n do
+            values[i] = u32(i)
+        end for
+        random.shuffle(values, draws)
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            total = total +% u64(values[i]) *% u64(i + 1)
+        end for
+        fold(result, total)
+    end for
+end random_shuffle
+
+--  random-normal: n normal draws, summed.
+random_normal: (n: usize, reps: usize) -> (result: f64) =
+    result = 0.0
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut source := random.new(19)
+        for i in usize(0)..<n do
+            _ = i
+            result = result + random.normal(source)
+        end for
+    end for
+end random_normal
+
+--- The byte extent of the i-th of the allocators' allocations: a
+--- multiple of eight from 8 to 64.
+extent_of: (sizes: []u64, i: usize) -> (size: usize) =
+    size = 8 * (1 + usize(sizes[i] % 8))
+end extent_of
+
+--  arena-allocate: n allocations of 8 to 64 bytes, then the arena's
+--  release.
+arena_allocate: (memory: memory_of, n: usize, reps: usize)
+                -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 20, n, 0)
+    defer vec.release(source, memory)
+    sizes: []mut u64 = vec.used(source)
+    extent: usize = 64 * n
+    backing: ptr mut u8 = try mem.allocate(memory, extent, usize(16))
+    defer mem.release(memory, backing, extent)
+    mut space: arena.space = zeroed
+    bump := arena.over_unchecked(space, backing, extent)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            block: ptr mut u8 = try mem.allocate(bump, extent_of(sizes, i), usize(8))
+            block.val = u8(i & 0xff)
+            total = total +% u64(block.val)
+        end for
+        fold(result, total +% u64(arena.length(bump)))
+        arena.release(bump)
+    end for
+end arena_allocate
+
+--  zone-allocate: n allocations of 8 to 64 bytes from a zone over the
+--  heap, then its reset; the zone keeps its newest block between reps.
+zone_allocate: (memory: memory_of, n: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 21, n, 0)
+    defer vec.release(source, memory)
+    sizes: []mut u64 = vec.used(source)
+    mut state: zone.space = zeroed
+    bump := zone.over(state, memory)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            size: usize = extent_of(sizes, i)
+            block: ptr mut u8 = try mem.allocate(bump, size, usize(8))
+            block.val = u8(i & 0xff)
+            total = total +% u64(block.val) +% u64(size)
+        end for
+        fold(result, total)
+        zone.reset(bump)
+    end for
+    zone.release(state, memory)
+end zone_allocate
+
+--  region-allocate: n allocations of 8 to 64 bytes from a region over
+--  the heap, then its release.
+region_allocate: (memory: memory_of, n: usize, reps: usize)
+                 -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 22, n, 0)
+    defer vec.release(source, memory)
+    sizes: []mut u64 = vec.used(source)
+    mut ledger: region.growing_space = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        scratch := region.over(ledger, memory)
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            size: usize = extent_of(sizes, i)
+            block: ptr mut u8 = mem.allocate(scratch, size, usize(8)) else (problem)
+                region.release(ledger, memory)
+                fail problem
+            end
+            block.val = u8(i & 0xff)
+            total = total +% u64(block.val) +% u64(size)
+        end for
+        fold(result, total)
+        region.release(ledger, memory)
+    end for
+end region_allocate
+
+--  pool-allocate-free: n steps over a pool of `slots` slots of 64 bytes,
+--  each allocating or freeing a block a draw chooses.
+pool_allocate_free: (memory: memory_of, n: usize, slots: usize, reps: usize)
+                    -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 23, n, 0)
+    defer vec.release(source, memory)
+    choices: []mut u64 = vec.used(source)
+    mut books := vec.new(item: pool.slot)
+    defer vec.release(books, memory)
+    mut live := vec.new(item: usize)
+    defer vec.release(live, memory)
+    blank: pool.slot = zeroed
+    for i in usize(0)..<slots do
+        _ = i
+        try vec.push(books, memory, blank)
+        try vec.push(live, memory, usize(0))
+    end for
+    blocks: []mut usize = vec.used(live)
+    extent: usize = 64 * slots + 64
+    backing: ptr mut u8 = try mem.allocate(memory, extent, usize(64))
+    defer mem.release(memory, backing, extent)
+    mut space: pool.space = zeroed
+    slab := try pool.over(space, backing, extent, 64, slots, 8, vec.used(books))
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut count: usize = 0
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            choice: u64 = choices[i]
+            if count == 0 or (count < slots and choice & 1 == 0) then
+                block: ptr mut u8 = try mem.allocate(slab, usize(64), usize(8))
+                block.val = u8(i & 0xff)
+                blocks[count] = usize(block)
+                inc count
+            else
+                at: usize = usize((choice >> 1) % u64(count))
+                freed: ptr mut u8 = ptr(blocks[at])
+                total = total +% u64(freed.val)
+                mem.release(slab, freed, usize(64))
+                dec count
+                blocks[at] = blocks[count]
+            end if
+        end for
+        for at in usize(0)..<count do
+            mem.release(slab, ptr(blocks[at]), usize(64))
+        end for
+        fold(result, total +% u64(pool.allocations(slab)))
+    end for
+end pool_allocate_free
+
+--  heap-allocate-free: n steps over a window of `window` heap blocks of
+--  16 to 1,024 bytes, each freeing the block in a drawn place and
+--  allocating a new one there.
+heap_allocate_free: (memory: memory_of, n: usize, window: usize, reps: usize)
+                    -> (result: u64) ! mem.out_of_memory =
+    mut source := try drawn(memory, 24, n, 0)
+    defer vec.release(source, memory)
+    choices: []mut u64 = vec.used(source)
+    mut places := vec.new(item: usize)
+    defer vec.release(places, memory)
+    mut sizes := vec.new(item: usize)
+    defer vec.release(sizes, memory)
+    for i in usize(0)..<window do
+        _ = i
+        try vec.push(places, memory, usize(0))
+        try vec.push(sizes, memory, usize(0))
+    end for
+    blocks: []mut usize = vec.used(places)
+    extents: []mut usize = vec.used(sizes)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            choice: u64 = choices[i]
+            at: usize = usize(choice % u64(window))
+            if extents[at] <> 0 then
+                freed: ptr mut u8 = ptr(blocks[at])
+                total = total +% u64(freed.val)
+                mem.release(memory, freed, extents[at])
+            end if
+            size: usize = 16 + usize((choice >> 32) % 1009)
+            block: ptr mut u8 = try mem.allocate(memory, size, usize(8))
+            block.val = u8(i & 0xff)
+            blocks[at] = usize(block)
+            extents[at] = size
+        end for
+        for at in usize(0)..<window do
+            if extents[at] <> 0 then
+                freed: ptr mut u8 = ptr(blocks[at])
+                total = total +% u64(freed.val)
+                mem.release(memory, freed, extents[at])
+                extents[at] = 0
+            end if
+        end for
+        fold(result, total)
+    end for
+end heap_allocate_free
+
+--  cache-clean-cacheless: clean a 64 KiB range of 64-byte lines through
+--  the cacheless provider, n times: its range check and barrier.
+cache_clean_cacheless: (memory: memory_of, n: usize, reps: usize)
+                       -> (result: u64)
+                       ! mem.out_of_memory | cache.bad_line | cache.misaligned =
+    extent: usize = 65536
+    backing: ptr mut u8 = try mem.allocate(memory, extent, usize(64))
+    defer mem.release(memory, backing, extent)
+    store := mem.storage_over(item: u8, base: backing, slots: extent)
+    range: []mut u8 = mem.spare_bytes(store)
+    caches := try cache.cacheless(64)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            _ = i
+            try cache.clean(caches, range)
+            total = total + u64(cache.line(caches))
+        end for
+        fold(result, total)
+    end for
+end cache_clean_cacheless
+
+--- Run operation `which`, a place in `names`, `reps` times, at its small
+--- size when `small` says so.
+run: (memory: memory_of, which: usize, small: bool, reps: usize)
+     -> (result: outcome) ! ... =
+    result = (checksum: 0, sum: 0.0, floating: false)
+    size: usize = if small then 1000 else 100000 end if
+    large: usize = if small then 1000 else 1000000 end if
+    messages: usize = if small then 64 else 65536 end if
+    if which == 0 then
+        result.checksum = try map_count_u64(memory, size, reps)
+    elsif which == 1 then
+        result.checksum = try map_lookup_u64(memory, size, reps)
+    elsif which == 2 then
+        result.checksum = try map_remove_u64(memory, size, reps)
+    elsif which == 3 then
+        result.checksum = try map_count_bytes(memory, size, reps)
+    elsif which == 4 then
+        result.checksum = try cmp_hash_bytes(memory, messages, reps)
+    elsif which == 5 then
+        result.checksum = try cmp_hash_word(memory, large, reps)
+    elsif which == 6 then
+        result.checksum = try sort_u64(memory, size, reps)
+    elsif which == 7 then
+        result.checksum = try sort_f64(memory, size, reps)
+    elsif which == 8 then
+        result.checksum = try sort_by_record(memory, size, reps)
+    elsif which == 9 then
+        result.checksum = try vec_push_u64(memory, large, reps)
+    elsif which == 10 then
+        result.checksum = try vec_append_bytes(memory, messages, reps)
+    elsif which == 11 then
+        result.checksum = try tree_build(memory, size, reps)
+    elsif which == 12 then
+        result.checksum = try bits_ones_u64(memory, large, reps)
+    elsif which == 13 then
+        result.checksum = try bits_multiply_wide_u64(memory, large, reps)
+    elsif which == 14 then
+        result.checksum = try bits_uleb128(memory, large, reps)
+    elsif which == 15 then
+        result.checksum = try bits_read_u32_big(memory, large, reps)
+    elsif which == 16 then
+        result.checksum = random_next(large, reps)
+    elsif which == 17 then
+        result.checksum = try random_shuffle(memory, large, reps)
+    elsif which == 18 then
+        result.sum = random_normal(if small then 1000 else 200000 end if, reps)
+        result.floating = true
+    elsif which == 19 then
+        result.checksum = try arena_allocate(memory, large, reps)
+    elsif which == 20 then
+        result.checksum = try zone_allocate(memory, large, reps)
+    elsif which == 21 then
+        result.checksum = try region_allocate(memory, size, reps)
+    elsif which == 22 then
+        result.checksum = try pool_allocate_free(memory, large,
+                                                 if small then 64 else 4096 end if,
+                                                 reps)
+    elsif which == 23 then
+        result.checksum = try heap_allocate_free(memory, size,
+                                                 if small then 64 else 1024 end if,
+                                                 reps)
+    elsif which == 24 then
+        result.checksum = try cache_clean_cacheless(memory,
+                                                    if small then 100 else 100000 end if,
+                                                    reps)
+    else
+        result.checksum = try map_lookup_bytes(memory, size, reps)
+    end if
+end run
+
+--- Write `name RESULT` and a newline.
+report: (host: blocking.host, name: []u8, value: outcome)
+        -> none ! io.io_failed | mem.out_of_memory | text.invalid_format =
+    mut storage: [128]u8 = zeroed
+    mut line := text.over(storage)
+    if value.floating then
+        try text.format(line, "{} {}\n", [any(addr name), any(addr value.sum)])
+    else
+        try text.format(line, "{} {}\n", [any(addr name), any(addr value.checksum)])
+    end if
+    try io.write(host, io.out(host), text.used(line))
+end report
+
+same: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = cmp.compare(left, right) == cmp.equal
+end same
+
+measure: (host: blocking.host) -> none ! ... =
+    memory := heap.new()
+    first: usize = 0
+    second: usize = 1
+    asked := io.argument(host, first) else (problem)
+        _ = problem
+        for which in usize(0)..<lenof names do
+            try report(host, names[which], try run(memory, which, true, 1))
+        end for
+        return
+    end
+    operation: []u8 = text.os_string_bytes(asked)
+    reps: usize = try text.parse_usize(text.os_string_bytes(try io.argument(host, second)))
+    if same(operation, "all") then
+        for which in usize(0)..<lenof names do
+            try report(host, names[which], try run(memory, which, false, reps))
+        end for
+        return
+    end if
+    for which in usize(0)..<lenof names do
+        if same(operation, names[which]) then
+            try report(host, names[which], try run(memory, which, false, reps))
+            return
+        end if
+    end for
+    fail bad_operation
+end measure
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    measure(host) else (problem)
+        _ = problem
+        io.write(host, io.err(host),
+                 "usage: measure-library-data [OP REPS | all REPS]\n") else none
+        return
+    end
+    code = 0
+end main

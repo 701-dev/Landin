@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Time the library's operations against reference C libraries on one core.
+
+docs/measurement.md's "The library" describes the method this carries out,
+and compiler/tests/measure/library-costs.md records the ranked list a run
+made.  Each part of the library has a Landin program, the hosted fixture
+`runtime/measure-library-PART`, and a reference program in C or C++,
+compiler/tests/measure/library/PART.c or .cc, described by PART.json beside
+it: which nixpkgs packages the reference links, and each operation's name,
+the size it is timed at, the reference routine and how the two results are
+compared.  Both programs take the same arguments:
+
+    PROGRAM               every operation once at its small size (the oracle)
+    PROGRAM OP REPS       operation OP, REPS times at its stated size
+    PROGRAM all REPS      every operation, REPS times each
+
+and print one line `OP RESULT` per operation.  An operation's cost is
+(time of `OP R` - time of `OP 0`) / R, each the median of --runs runs of
+a fresh copy of the image pinned to one core, the two programs' runs
+interleaved, so neither setup nor process start is charged to it.  R is
+chosen once, from Landin's own first runs, so that `OP R` takes about
+--seconds, and both sides run the same R; their lines must agree by the
+operation's `compare`: `exact`, `relative E`, or `none` where the two
+compute different things by design.
+
+    library_costs.py run --refine PATH --core N --output DIR [--part P ...] [--only OP ...]
+    library_costs.py report DIR [DIR ...]
+
+`run` writes DIR/results.json and DIR/report.md; `report` writes the
+ranked list again from one or more result directories, the second host's
+beside the first's.  Run it inside the pinned environment: refine's
+assembler and linker and the C compiler are the environment's, and the
+reference libraries are nixpkgs' packages at flake.lock's revision, which
+this builds with `nix build --inputs-from`.  Standard library only, apart
+from nix and the toolchains it names.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+MEASURE = ROOT / "compiler/tests/measure"
+PARTS = MEASURE / "library"
+FIXTURES = ROOT / "compiler/tests/fixtures"
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "compiler/tests"))
+import fixture_meta  # noqa: E402
+import lane_refine  # noqa: E402
+from benchmarks import fetched_file, host, identity, image_size, nix_paths  # noqa: E402
+from measure import median  # noqa: E402
+
+RUN_LIMIT = 600
+FLAGS = ["-O2", "-march=native"]
+
+
+class Failure(Exception):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise Failure(message)
+
+
+def parts(chosen: list[str]) -> list[dict]:
+    found = []
+    for path in sorted(PARTS.glob("*.json")):
+        part = json.loads(path.read_text())
+        require(part.get("part") == path.stem, f"{path} describes part"
+                f" {part.get('part')!r}, not {path.stem!r}")
+        if not chosen or part["part"] in chosen:
+            found.append(part)
+    missing = set(chosen) - {p["part"] for p in found}
+    require(not missing, "no part named " + ", ".join(sorted(missing)))
+    return found
+
+
+# --- building ----------------------------------------------------------------
+
+def build_landin(refine, part: dict, out: Path) -> Path:
+    fixture = FIXTURES / part["fixture"]
+    meta = fixture_meta.read(fixture)
+    image = out / f"landin-{part['part']}"
+    command = [str(refine), "compile", "--optimize=speed", *meta.library_arguments(fixture),
+               *meta.source_arguments(fixture), "-o", str(image)]
+    done = subprocess.run(command, capture_output=True, text=True,
+                          cwd=ROOT / "compiler/ada")
+    require(done.returncode == 0, f"{' '.join(command)}\n{done.stdout}{done.stderr}")
+    return image
+
+
+def reference_environment(attributes: list[str]) -> tuple[list[str], dict]:
+    """Compile flags and the environment for the nixpkgs ATTRIBUTES."""
+    include, lib, bins = [], [], []
+    for store in nix_paths([f"{name}^*" for name in attributes]):
+        for place, into in (("include", include), ("lib", lib), ("bin", bins)):
+            if (store / place).is_dir():
+                into.append(store / place)
+    flags = ([f"-I{p}" for p in include]
+             + [flag for p in lib for flag in (f"-L{p}", f"-Wl,-rpath,{p}")])
+    #  The pinned environment's own compile and link flags name the
+    #  firmware toolchains' headers, which hide the C library's from C++.
+    env = {name: value for name, value in os.environ.items()
+           if name not in ("NIX_CFLAGS_COMPILE", "NIX_LDFLAGS")}
+    env.update({"NIX_ENFORCE_NO_NATIVE": "0", "LC_ALL": "C"})
+    return flags, env
+
+
+def build_reference(part: dict, out: Path, cc: str, cxx: str) -> tuple[Path, str]:
+    spec = part["reference"]
+    source = PARTS / spec["source"]
+    require(source.is_file(), f"{source} is missing")
+    attributes = list(spec.get("nix", []))
+    compiler = cxx if spec.get("language") == "c++" else cc
+    flags, env = reference_environment(attributes)
+    #  A header from outside nixpkgs, such as klib's khash.h, is the file
+    #  benchmarks.json pins by URL and SHA-256.
+    flags += [f"-I{fetched_file(name).parent}" for name in spec.get("files", [])]
+    image = out / f"reference-{part['part']}"
+    command = [compiler, *FLAGS, *spec.get("flags", []), str(source), *flags,
+               "-o", str(image), *spec.get("link", []), "-lm"]
+    done = subprocess.run(command, capture_output=True, text=True, env=env)
+    require(done.returncode == 0, f"{' '.join(command)}\n{done.stdout}{done.stderr}")
+    return image, identity([compiler, "--version"], env)
+
+
+# --- running -----------------------------------------------------------------
+
+def run(image: Path, arguments: list[str], core: int | None, scratch: Path,
+        env: dict | None = None) -> tuple[float, str]:
+    """One run of a fresh copy of IMAGE: (wall seconds, standard output)."""
+    fresh = Path(tempfile.mkdtemp(dir=scratch)) / image.name
+    shutil.copy2(image, fresh)
+    command = [*(["taskset", "-c", str(core)] if core is not None else []),
+               str(fresh), *arguments]
+    start = time.perf_counter()
+    done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          stdin=subprocess.DEVNULL, timeout=RUN_LIMIT,
+                          env=env or {**os.environ, "LC_ALL": "C"})
+    seconds = time.perf_counter() - start
+    shutil.rmtree(fresh.parent)
+    require(done.returncode == 0, f"{image.name} {' '.join(arguments)} returned"
+            f" {done.returncode}: {done.stderr[-400:]!r}")
+    return seconds, done.stdout.decode(errors="replace")
+
+
+def result_of(output: str, operation: str) -> str:
+    for line in output.splitlines():
+        name, _, value = line.partition(" ")
+        if name == operation:
+            return value.strip()
+    raise Failure(f"no line for {operation} in {output[:200]!r}")
+
+
+def agree(rule: str, landin: str, reference: str) -> bool | None:
+    """Whether the two results agree by RULE; None when RULE is none."""
+    if rule == "none" or reference == "-":
+        return None
+    if rule == "exact":
+        #  The same number may be spelled `3145728.0` by one program and
+        #  `3145728` by the other.
+        try:
+            return landin == reference or float(landin) == float(reference)
+        except ValueError:
+            return False
+    kind, _, bound = rule.partition(" ")
+    require(kind == "relative", f"unknown comparison {rule!r}")
+    a, b = float(landin), float(reference)
+    if a == b:
+        return True
+    return abs(a - b) <= float(bound) * max(abs(a), abs(b))
+
+
+def cost(image, operation, reps, runs, core, scratch, env=None):
+    """Median seconds of `OP REPS` and of `OP 0`, and the output of the last."""
+    full, empty = [], []
+    output = ""
+    for index in range(runs):
+        order = ((reps, full), (0, empty)) if index % 2 == 0 else ((0, empty), (reps, full))
+        for count, into in order:
+            seconds, text = run(image, [operation, str(count)], core, scratch, env)
+            into.append(seconds)
+            if count == reps:
+                output = text
+    return median(full), median(empty), output
+
+
+def calibrated(image, operation, seconds, core, scratch) -> int:
+    """R such that `OP R` takes about SECONDS more than `OP 0`.  A rep
+    whose cost is within the noise of the operation's setup is repeated
+    more until the difference is a tenth of SECONDS, so that R is never
+    taken from a difference of two noisy runs (a sparse matrix's setup of
+    0.3 s once made one rep look free and R three million)."""
+    reps = 1
+    while True:
+        full, empty, _ = cost(image, operation, reps, 1, core, scratch)
+        spent = full - empty
+        if spent >= seconds / 10 or reps >= 10_000_000:
+            return max(1, min(10_000_000, math.ceil(reps * seconds / max(spent, 1e-9))))
+        reps = min(10_000_000, reps * min(100, max(2, math.ceil(seconds / 10 / max(spent, 1e-9)))))
+
+
+def run_command(args) -> int:
+    out = Path(args.output)
+    images = out / "images"
+    images.mkdir(parents=True, exist_ok=True)
+    scratch = out / "runs"
+    scratch.mkdir(exist_ok=True)
+    results = {"schema": 1, "host": host(), "core": args.core,
+               "refine": identity([str(args.refine), "--version"]),
+               "runs": args.runs, "seconds": args.seconds, "parts": {}}
+    differ = []
+    for part in parts(args.part):
+        name = part["part"]
+        print(f"{name}: building", flush=True)
+        landin = build_landin(args.refine, part, images)
+        reference, compiler = build_reference(part, images, args.cc, args.cxx)
+        env = {**os.environ, "LC_ALL": "C", **part["reference"].get("env", {})}
+        fixture = FIXTURES / part["fixture"]
+        meta = fixture_meta.read(fixture)
+        _, checked = run(landin, [], args.core, scratch)
+        expected = meta.run_expected(fixture)
+        require(expected is None or checked.encode() == expected,
+                f"{landin.name}'s output differs from its fixture's oracle")
+        entry = {"fixture": part["fixture"], "reference": part["reference"]["source"],
+                 "compiler": compiler, "image": image_size(landin), "operations": {}}
+        for op in part["operations"]:
+            operation = op["name"]
+            if args.only and operation not in args.only:
+                continue
+            #  R from Landin's own cost of one rep, so that `OP R` takes
+            #  about --seconds; both sides run the same R.
+            reps = calibrated(landin, operation, args.seconds, args.core, scratch)
+            full, empty, output = cost(landin, operation, reps, args.runs,
+                                       args.core, scratch)
+            mine = {"seconds": round(full, 6), "setup": round(empty, 6),
+                    "per_rep": (full - empty) / reps,
+                    "result": result_of(output, operation)}
+            #  An operation may have a second reference, PCRE2 beside RE2,
+            #  which the reference program answers as `OP@NAME`.
+            compared = [(operation, op.get("reference"), op.get("compare", "none"))]
+            if "second_reference" in op:
+                second = op["second_reference"]
+                compared.append((second["name"], second.get("reference"),
+                                 second.get("compare", "none")))
+            for asked, described, rule in compared:
+                full, empty, output = cost(reference, asked, reps, args.runs,
+                                           args.core, scratch, env)
+                theirs = {"seconds": round(full, 6), "setup": round(empty, 6),
+                          "per_rep": (full - empty) / reps,
+                          "result": result_of(output, asked)}
+                agreed = agree(rule, mine["result"], theirs["result"])
+                no_reference = theirs["result"] == "-"
+                ratio = (None if no_reference or theirs["per_rep"] <= 0
+                         else mine["per_rep"] / theirs["per_rep"])
+                entry["operations"][asked] = {
+                    "module": op.get("module"), "stated": op.get("stated"),
+                    "reference": described, "reps": reps, "landin": mine,
+                    "reference_run": None if no_reference else theirs,
+                    "agree": agreed, "ratio": None if ratio is None else round(ratio, 4)}
+                print(f"  {asked}: {reps} reps, Landin {mine['per_rep'] * 1e6:.2f} us"
+                      + ("" if ratio is None else
+                         f", reference {theirs['per_rep'] * 1e6:.2f} us,"
+                         f" ratio {ratio:.2f}")
+                      + ("" if agreed in (None, True) else ", RESULTS DIFFER"), flush=True)
+                if agreed is False:
+                    differ.append(f"{asked}: Landin printed {mine['result']} and the"
+                                  f" reference {theirs['result']}, beyond {rule}")
+        results["parts"][name] = entry
+        (out / "results.json").write_text(json.dumps(results, indent=1) + "\n")
+    (out / "report.md").write_text(report([results]))
+    print(f"wrote {out / 'results.json'} and {out / 'report.md'}")
+    #  A pair whose results disagree is timed and kept, and fails the run.
+    for line in differ:
+        print("DIFFER " + line, file=sys.stderr)
+    return 1 if differ else 0
+
+
+# --- the ranked list ---------------------------------------------------------
+
+def microseconds(seconds: float) -> str:
+    value = seconds * 1e6
+    return f"{value:,.0f}" if value >= 100 else f"{value:.3g}"
+
+
+def report(runs: list[dict]) -> str:
+    """Each part's operations ranked by their multiple of the reference's
+    time on the first run, the other runs' multiples beside it."""
+    first = runs[0]
+    lines = ["| part | operation | stated size | Landin µs | reference | reference µs |"
+             + "".join(f" × ({r['host']['cpu']}) |" for r in runs),
+             "|---|---|---|---:|---|---:|" + "---:|" * len(runs)]
+    ranked = []
+    for name, part in first["parts"].items():
+        for operation, figure in part["operations"].items():
+            ranked.append((name, operation, figure))
+    ranked.sort(key=lambda item: (item[0], -(item[2]["ratio"] or 0)))
+    for name, operation, figure in ranked:
+        multiples = []
+        for other in runs:
+            found = other["parts"].get(name, {}).get("operations", {}).get(operation)
+            multiples.append("—" if not found or found["ratio"] is None
+                             else f"{found['ratio']:.2f}")
+        reference = figure["reference_run"]
+        lines.append(f"| {name} | `{operation}` | {figure['stated'] or ''} |"
+                     f" {microseconds(figure['landin']['per_rep'])} |"
+                     f" {figure['reference'] or ''} |"
+                     f" {'—' if reference is None else microseconds(reference['per_rep'])} |"
+                     + "".join(f" {m} |" for m in multiples))
+    hosts = "\n".join(f"- {r['host']['cpu']}, {r['host']['system']}, core {r['core']},"
+                      f" {r['runs']} runs a side; {r['refine']}" for r in runs)
+    return ("# The library's operations against their references\n\n"
+            "Written by `scripts/library_costs.py report`. A multiple is Landin's"
+            " time for one operation over the reference's, on one core.\n\n"
+            f"{hosts}\n\n" + "\n".join(lines) + "\n")
+
+
+def report_command(args) -> int:
+    runs = [json.loads((Path(d) / "results.json").read_text()) for d in args.directories]
+    text = report(runs)
+    if args.output:
+        Path(args.output).write_text(text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    one = sub.add_parser("run", help="build and time every part's operations")
+    lane_refine.argument(one)
+    one.add_argument("--output", required=True)
+    one.add_argument("--core", type=int, help="the core every run is pinned to")
+    one.add_argument("--part", action="append", default=[])
+    one.add_argument("--only", action="append", default=[], help="an operation's name")
+    one.add_argument("--runs", type=int, default=5)
+    one.add_argument("--seconds", type=float, default=0.3,
+                     help="about how long one `OP R` run takes (default 0.3)")
+    one.add_argument("--cc", default="gcc")
+    one.add_argument("--cxx", default="g++")
+    two = sub.add_parser("report", help="write the ranked list from result directories")
+    two.add_argument("directories", nargs="+")
+    two.add_argument("--output")
+    args = parser.parse_args(argv)
+    try:
+        return run_command(args) if args.command == "run" else report_command(args)
+    except (Failure, subprocess.TimeoutExpired) as error:
+        print(f"library_costs.py: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

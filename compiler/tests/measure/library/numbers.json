@@ -1,0 +1,245 @@
+{
+ "part": "numbers",
+ "fixture": "runtime/measure-library-numbers",
+ "reference": {
+  "source": "numbers.c",
+  "language": "c",
+  "nix": [
+   "openlibm",
+   "gmp",
+   "gsl"
+  ],
+  "link": [
+   "-lopenlibm",
+   "-lgmp",
+   "-lgsl",
+   "-lgslcblas"
+  ],
+  "env": {}
+ },
+ "operations": [
+  {
+   "name": "math-sin-f64",
+   "module": "core/math",
+   "routine": "math.sin",
+   "stated": "sin of 100,000 f64 in [-1e3, 1e3]",
+   "small": "1,000",
+   "reference": "openlibm sin",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 1; x = u * 2000.0 - 1000.0",
+   "note": "result: the sum of the results' magnitudes over every rep"
+  },
+  {
+   "name": "math-sin-f32",
+   "module": "core/math",
+   "routine": "math.sin",
+   "stated": "sin of 100,000 f32 in [-1e3, 1e3]",
+   "small": "1,000",
+   "reference": "openlibm sinf",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 2; x = (f32)(u * 2000.0 - 1000.0)",
+   "note": "result: the sum of the results' magnitudes over every rep, each widened to f64"
+  },
+  {
+   "name": "math-exp-f64",
+   "module": "core/math",
+   "routine": "math.exp",
+   "stated": "exp of 100,000 f64 in [-10, 10]",
+   "small": "1,000",
+   "reference": "openlibm exp",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 3; x = u * 20.0 - 10.0"
+  },
+  {
+   "name": "math-exp-f32",
+   "module": "core/math",
+   "routine": "math.exp",
+   "stated": "exp of 100,000 f32 in [-10, 10]",
+   "small": "1,000",
+   "reference": "openlibm expf",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 4; x = (f32)(u * 20.0 - 10.0)"
+  },
+  {
+   "name": "math-log-f64",
+   "module": "core/math",
+   "routine": "math.log",
+   "stated": "log of 100,000 f64 in (0, 1e6]",
+   "small": "1,000",
+   "reference": "openlibm log",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 5; x = u * 1.0e6 + 1.0e-3"
+  },
+  {
+   "name": "math-pow-f64",
+   "module": "core/math",
+   "routine": "math.pow",
+   "stated": "pow of 100,000 f64 pairs, x in [0.1, 10.1), y in [-10, 10)",
+   "small": "1,000",
+   "reference": "openlibm pow",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 6; per element x = u * 10.0 + 0.1, then y = u * 20.0 - 10.0"
+  },
+  {
+   "name": "complex-multiply-f64",
+   "module": "core/complex",
+   "routine": "complex.multiply",
+   "stated": "20,000 f64 products z·w, parts in [-1, 1)",
+   "small": "1,000",
+   "reference": "C99 double complex `*` (gcc inline, libgcc __muldc3 for NaN)",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 7; per element four draws, each u * 2.0 - 1.0: z's real and imaginary part, then w's",
+   "note": "result: the sum of |re| + |im| over every rep; Landin's multiply sums each part with a fused multiply-add and checks both operands' range first, C's is a·c - b·d"
+  },
+  {
+   "name": "complex-divide-f64",
+   "module": "core/complex",
+   "routine": "complex.divide",
+   "stated": "20,000 f64 quotients z/w, parts in [-1, 1)",
+   "small": "1,000",
+   "reference": "C99 double complex `/` (libgcc __divdc3)",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 8; per element four draws, each u * 2.0 - 1.0: z's real and imaginary part, then w's",
+   "note": "result: the sum of |re| + |im| over every rep"
+  },
+  {
+   "name": "complex-exp-f64",
+   "module": "core/complex",
+   "routine": "complex.exp",
+   "stated": "exp of 20,000 f64 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3)",
+   "small": "1,000",
+   "reference": "openlibm cexp",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 9; per element re = u * 20.0 - 10.0, then im = u * 2000.0 - 1000.0"
+  },
+  {
+   "name": "complex-exp-f32",
+   "module": "core/complex",
+   "routine": "complex.exp",
+   "stated": "exp of 20,000 f32 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3)",
+   "small": "1,000",
+   "reference": "openlibm cexpf",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 10; per element re = (f32)(u * 20.0 - 10.0), then im = (f32)(u * 2000.0 - 1000.0)"
+  },
+  {
+   "name": "special-gamma-lower-f64",
+   "module": "core/special",
+   "routine": "special.gamma_lower",
+   "stated": "regularized lower incomplete gamma P(a, x) of 5,000 pairs, a in [0.01, 100.01), x in [0, 200)",
+   "small": "100",
+   "reference": "GSL gsl_sf_gamma_inc_P",
+   "compare": "relative 1e-11",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 11; per element a = u * 100.0 + 0.01, then x = u * 200.0",
+   "note": "GSL's error handler is turned off, as a program that calls it many times would"
+  },
+  {
+   "name": "special-beta-lower-f64",
+   "module": "core/special",
+   "routine": "special.beta_lower",
+   "stated": "regularized incomplete beta I_x(a, b) of 1,000 triples, a and b in [0.5, 50.5), x in [0, 1)",
+   "small": "100",
+   "reference": "GSL gsl_sf_beta_inc",
+   "compare": "relative 1e-11",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 12; per element a = u * 50.0 + 0.5, b = u * 50.0 + 0.5, then x = u"
+  },
+  {
+   "name": "special-bessel-j-f64",
+   "module": "core/special",
+   "routine": "special.bessel_j",
+   "stated": "Bessel J_nu(x) of 10,000 pairs, nu in [0, 20), x in [0, 50)",
+   "small": "100",
+   "reference": "GSL gsl_sf_bessel_Jnu",
+   "compare": "relative 1e-11",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 13; per element nu = u * 20.0, then x = u * 50.0",
+   "note": "result: the sum of |J| over every rep; the two agree to 1.6e-13 at the stated size, GSL's Jnu and Boost's method differing near the turning point"
+  },
+  {
+   "name": "polynomial-evaluate-f64",
+   "module": "core/polynomial",
+   "routine": "polynomial.evaluate",
+   "stated": "a degree-15 polynomial at 100,000 points in [-1, 1)",
+   "small": "1,000",
+   "reference": "GSL gsl_poly_eval",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 14; 16 coefficients u * 2.0 - 1.0, lowest first, then each point u * 2.0 - 1.0"
+  },
+  {
+   "name": "polynomial-roots-f64",
+   "module": "core/polynomial",
+   "routine": "polynomial.roots",
+   "stated": "every root of 50 polynomials of degree 20",
+   "small": "2",
+   "reference": "GSL gsl_poly_complex_solve (companion matrix QR), its workspace made once before the reps",
+   "compare": "relative 1e-10",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 15; 21 coefficients per polynomial, lowest first, each u * 2.0 - 1.0",
+   "note": "result: the sum of |re| + |im| of every root over every rep, which the roots' order does not change; Aberth's iteration against an eigenvalue method"
+  },
+  {
+   "name": "polynomial-chebyshev-fit-f64",
+   "module": "core/polynomial",
+   "routine": "polynomial.chebyshev_fit",
+   "stated": "50 Chebyshev fits of e^(a x) on [-1, 1] by 64 terms",
+   "small": "2",
+   "reference": "GSL gsl_cheb_init, its series made once before the reps",
+   "compare": "relative 1e-12",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 16; a = u * 4.0 - 2.0 for each fit",
+   "note": "result: the sum of |c_k| over every fit and rep, GSL's doubled c_0 halved; GSL takes the cosines unreduced, so the two differ by a few ulp"
+  },
+  {
+   "name": "big-multiply",
+   "module": "core/big",
+   "routine": "big.multiply",
+   "stated": "the product of two 65,536-bit integers",
+   "small": "2,048-bit",
+   "reference": "GMP mpz_mul",
+   "compare": "exact",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 17; limbs: each splitmix64 draw is two u32 limbs, low half first, the integer read least significant limb first (mpz_import order -1, size 4); the first operand's 2,048 limbs, then the second's (small: 64 each)",
+   "note": "result: FNV-1a 64 of each rep's result's low 64 bits, 8 bytes least significant first, then of the last result's magnitude bytes, least significant first with no high zero byte (mpz_export order -1, size 1)"
+  },
+  {
+   "name": "big-divide",
+   "module": "core/big",
+   "routine": "big.divide_truncating",
+   "stated": "a 65,536-bit integer by a 32,768-bit one, quotient and remainder",
+   "small": "2,048 by 1,024 bits",
+   "reference": "GMP mpz_tdiv_qr",
+   "compare": "exact",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 18; limbs: each splitmix64 draw is two u32 limbs, low half first, the integer read least significant limb first (mpz_import order -1, size 4); the numerator's 2,048 limbs, then the divisor's 1,024 (small: 64 and 32)",
+   "note": "result: FNV-1a 64 of each rep's result's low 64 bits, 8 bytes least significant first, then of the last result's magnitude bytes, least significant first with no high zero byte (mpz_export order -1, size 1); per rep the quotient's then the remainder's low word, and at the end the quotient's then the remainder's bytes"
+  },
+  {
+   "name": "big-power-modulo",
+   "module": "core/big",
+   "routine": "big.power_modulo",
+   "stated": "a 1,024-bit power modulo a 1,024-bit odd modulus",
+   "small": "128-bit",
+   "reference": "GMP mpz_powm",
+   "compare": "exact",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 19; limbs: each splitmix64 draw is two u32 limbs, low half first, the integer read least significant limb first (mpz_import order -1, size 4); base, exponent and modulus 32 limbs each in that order (small: 4), the modulus's lowest and top bits then set",
+   "note": "result: FNV-1a 64 of each rep's result's low 64 bits, 8 bytes least significant first, then of the last result's magnitude bytes, least significant first with no high zero byte (mpz_export order -1, size 1); Landin reduces by division after each product, GMP by Montgomery reduction (REDC)"
+  },
+  {
+   "name": "big-gcd",
+   "module": "core/big",
+   "routine": "big.gcd",
+   "stated": "the gcd of two 8,192-bit integers with a 2,048-bit common factor",
+   "small": "1,024-bit",
+   "reference": "GMP mpz_gcd",
+   "compare": "exact",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 20; limbs: each splitmix64 draw is two u32 limbs, low half first, the integer read least significant limb first (mpz_import order -1, size 4); with L = 256 limbs (small: 32), c of 3L/4 limbs, g of L/4, a = c·g, then a new c of 3L/4 and b = c·g, made before the reps",
+   "note": "result: FNV-1a 64 of each rep's result's low 64 bits, 8 bytes least significant first, then of the last result's magnitude bytes, least significant first with no high zero byte (mpz_export order -1, size 1); Landin runs Euclid's algorithm by division, GMP a subquadratic half-gcd"
+  },
+  {
+   "name": "big-decimal",
+   "module": "core/big",
+   "routine": "big.append_decimal",
+   "stated": "the decimal text of a 65,536-bit integer (about 19,700 digits)",
+   "small": "4,096-bit",
+   "reference": "GMP mpz_get_str base 10 into a buffer made once",
+   "compare": "exact",
+   "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 21; limbs: each splitmix64 draw is two u32 limbs, low half first, the integer read least significant limb first (mpz_import order -1, size 4); 2,048 limbs (small: 128)",
+   "note": "result: FNV-1a 64 of every rep's digits; Landin's conversion is quadratic, divides by 10^9 again and again, GMP's subquadratic"
+  }
+ ]
+}

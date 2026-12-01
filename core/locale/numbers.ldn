@@ -40,7 +40,10 @@ number_value: type = struct
     places: usize
 end number_value
 
---- `value` written plainly in `using`'s digits, grouping and signs.
+--- `value` written plainly in `using`'s digits, grouping and signs, to
+--- at most six places after the point, as ICU's `NumberFormatter` writes
+--- by default (D3257), where CLDR's decimal pattern and ICU's older
+--- `unum` formatter stop at three; `with_places` sets the count.
 public decimal: (using: locale, value: f64) -> (result: number) =
     result = (using: using, style: plain_style, value: value,
               integral: false, whole: 0, negative: false, pinned: false,
