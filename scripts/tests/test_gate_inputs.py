@@ -2589,6 +2589,9 @@ DOCUMENT_READERS = {
     "scripts/nix_tools.py": COMMENT,
     "scripts/benchmarks.py": "measures the Benchmarks Game ports by hand; no"
                              " lane runs it, and it names its method's guide",
+    "scripts/library_costs.py": "times the library against its references by"
+                                " hand; no lane runs it, and it names its"
+                                " method's guide",
     "scripts/build.sh": COMMENT,
     "scripts/dev-build.sh": COMMENT,
     "scripts/env.sh": COMMENT,
