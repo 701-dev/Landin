@@ -133,6 +133,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "xtensa-esp32s3/none-all/library-float": {
+   "cycles": 231894,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "3b3f781fbd7e69f0bb1b3974dda0033857901fc759272c26f25f93a78f31bf5d",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "xtensa-esp32s3/none-all/library-integer": {
+   "cycles": 389411,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "937548f6f5306668f3e7cad56cea984129559e0a091b76dbb02972e7b3606fd1",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "xtensa-esp32s3/none-all/mandelbrot": {
    "cycles": 16415798,
    "unit": "cycles",
@@ -288,6 +308,26 @@
    "image": "c89982fc5c0dc65d5be861e980c52f8b6c5bee9d3e5f276b4bfbeb5625389009",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "xtensa-esp32s3/none-auto/library-float": {
+   "cycles": 231894,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "3b3f781fbd7e69f0bb1b3974dda0033857901fc759272c26f25f93a78f31bf5d",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "xtensa-esp32s3/none-auto/library-integer": {
+   "cycles": 392615,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "56ed32a3f83e34a86e29e20b43ad09041ff28c1526ea71239ba04d1e66fb9c5d",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "xtensa-esp32s3/none-auto/mandelbrot": {
    "cycles": 16415798,
@@ -445,6 +485,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "xtensa-esp32s3/none-off/library-float": {
+   "cycles": 232342,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "4cbacfc0fb6f2f9b0dcc17c18dd704790820a22fc630d8a71de97cf0f8fe36d2",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "xtensa-esp32s3/none-off/library-integer": {
+   "cycles": 400176,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "33d470a94eeb2bdcedcd546d7cc05404ebeaabff8372db4c75179647b58bf410",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "xtensa-esp32s3/none-off/mandelbrot": {
    "cycles": 16415798,
    "unit": "cycles",
@@ -600,6 +660,26 @@
    "image": "ad400b0debbc7dbdd1d1dfa8f08765b2d7fc406d34a4aeb1cdf988af0800b088",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "xtensa-esp32s3/size-all/library-float": {
+   "cycles": 218899,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "007efd7503ae8e27d0ad7815aa31b8993fe720a2160a5489d47d61900594bf05",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "xtensa-esp32s3/size-all/library-integer": {
+   "cycles": 344949,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "5cc9740567929368344267f58f3ad699ee76b8325dc64465e17e3807a33ffaf4",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "xtensa-esp32s3/size-all/mandelbrot": {
    "cycles": 16582911,
@@ -757,6 +837,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "xtensa-esp32s3/size-auto/library-float": {
+   "cycles": 218899,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "007efd7503ae8e27d0ad7815aa31b8993fe720a2160a5489d47d61900594bf05",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "xtensa-esp32s3/size-auto/library-integer": {
+   "cycles": 348153,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "ab9d2b7fff103de2885f8e78d46eb0b7c8d9ea5bc318ea547626c084f75794e4",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "xtensa-esp32s3/size-auto/mandelbrot": {
    "cycles": 16582911,
    "unit": "cycles",
@@ -912,6 +1012,26 @@
    "image": "b3c294a9ae2a32a5f471bfeb11773571760308eb9a4d3b1d5674d1c9972a4994",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "xtensa-esp32s3/size-off/library-float": {
+   "cycles": 219347,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "16a7575db5f183079e9f40721943d2de2ec14a82b62d59b5532b347ccb52b102",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "xtensa-esp32s3/size-off/library-integer": {
+   "cycles": 356765,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "d53246bd3a3bd13b771efb095cd83063015251d8efb9087c21c448b9581e0399",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "xtensa-esp32s3/size-off/mandelbrot": {
    "cycles": 16582911,
@@ -1069,6 +1189,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "xtensa-esp32s3/speed-all/library-float": {
+   "cycles": 217747,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "b4603be6c7503391674aa59d2b1e9e1a12e80f5f5fb07abba617aebf95c26015",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "xtensa-esp32s3/speed-all/library-integer": {
+   "cycles": 324834,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "c8f11444286fb0aa4d5f8e5fe6e6da0bf5b1293ff46c1c7021095654c374fc2a",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "xtensa-esp32s3/speed-all/mandelbrot": {
    "cycles": 16582523,
    "unit": "cycles",
@@ -1225,6 +1365,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "xtensa-esp32s3/speed-auto/library-float": {
+   "cycles": 217747,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "b4603be6c7503391674aa59d2b1e9e1a12e80f5f5fb07abba617aebf95c26015",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "xtensa-esp32s3/speed-auto/library-integer": {
+   "cycles": 324834,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "c8f11444286fb0aa4d5f8e5fe6e6da0bf5b1293ff46c1c7021095654c374fc2a",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "xtensa-esp32s3/speed-auto/mandelbrot": {
    "cycles": 16582523,
    "unit": "cycles",
@@ -1380,6 +1540,26 @@
    "image": "972945a91a62350376bc3fb6a69584f91b80d7df9e8076057f85c38607efbdee",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "xtensa-esp32s3/speed-off/library-float": {
+   "cycles": 218195,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "9ebd16c73c8097beea30b45c9ccd478b4f3fda855893d40156c4e6b7821206cd",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "xtensa-esp32s3/speed-off/library-integer": {
+   "cycles": 333798,
+   "unit": "cycles",
+   "counter": "CCOUNT",
+   "clock": "xtal-40000000hz",
+   "placement": "text:iram,data:dram,stack:dram",
+   "image": "3d5cca1ad4ec743a55a344c6f1534e97c2f100ef3eeb2e16dc4963a2ae3b71a4",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "xtensa-esp32s3/speed-off/mandelbrot": {
    "cycles": 16582523,
