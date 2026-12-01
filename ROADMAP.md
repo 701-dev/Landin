@@ -6332,7 +6332,7 @@ penalty by Newton's method, Gaussian and categorical naive Bayes, CART
 classification and regression trees, the standard, min-max, max-abs and
 robust scalings, plain and stratified k-fold splits, shuffles and a
 train and test split, and accuracy, confusion counts, mean squared error
-and R-squared (D3936-D3954; the module is Q-652's default, and the datasets in
+and R-squared (D3936-D3954; the module is Q-652's answer, and the datasets in
 the tree Q-653's). `scripts/learn_datasets.py` fetches Iris, Wine,
 Airfoil Self-Noise and Zoo from the UCI repository by SHA-256 and writes
 them as test-support modules under their CC BY 4.0 notice. Eight `learn-*`
