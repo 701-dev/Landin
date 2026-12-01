@@ -3990,5 +3990,49 @@ class HarnessSelectors(unittest.TestCase):
             self.said(self.NAMED, {"ROADMAP.md": "--case='no suite'\n"}), [])
 
 
+class BuildModeShards(unittest.TestCase):
+    """The gate runs a build-modes shard for every 4,250 requests (D3997)."""
+
+    GATE = ".github/workflows/gate.yml"
+
+    def said(self, requests, shards=None):
+        from check_controls import tree
+        with tree(copied=[self.GATE]) as root:
+            if shards is not None:
+                path = root / self.GATE
+                text = path.read_text()
+                found = re.search(r"\n  build-modes:\n.*?\n        shard: (\[[0-9, ]+\])\n",
+                                  text, re.S)
+                path.write_text(text[:found.start(1)] + repr(list(range(1, shards + 1)))
+                                + text[found.end(1):])
+            return [why for _, _, why
+                    in checker.check_build_mode_shards(True, requests=requests)]
+
+    def test_the_rule_is_ceil_of_requests_over_4250(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        self.addCleanup(sys.path.remove, str(Path(__file__).resolve().parents[1]))
+        import emit_manifest
+        self.assertEqual([emit_manifest.shards_due(n) for n in (0, 1, 4250, 4251, 35532)],
+                         [1, 1, 1, 2, 9])
+
+    def test_the_rule_s_number_is_silent_and_one_request_more_is_refused(self):
+        self.assertEqual(self.said(9 * 4250, shards=9), [])
+        said = self.said(9 * 4250 + 1, shards=9)
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("build-modes runs 9 shards for 38251 requests", said[0])
+        self.assertIn("makes 10: the next shard is due", said[0])
+
+    def test_more_shards_than_the_rule_needs_are_allowed(self):
+        self.assertEqual(self.said(4250, shards=3), [])
+
+    def test_a_gate_without_the_matrix_is_reported(self):
+        from check_controls import tree
+        with tree(written={self.GATE: "jobs:\n  other:\n    runs-on: x\n"}):
+            said = [why for _, _, why
+                    in checker.check_build_mode_shards(True, requests=1)]
+        self.assertTrue(said)
+        self.assertIn("has no `build-modes` job", said[0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -83,7 +83,7 @@ Open:
 
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
-| [Q-662 — How should the build-mode comparison keep its margin as the corpus grows?](questions/Q-662.md) | option 2, eight shards under the same limit. It is the smallest change that keeps batch 11's slowest shard under about 38 minutes. It touches `.github/`, so it gates alone before batch 11, as Q-637's change did. | batch 11's push. Whichever change is chosen, its CI change gates alone first, or batch 11 risks a shard on a 7763 taking past 45 minutes. |
+| [Q-662 — How should the build-mode comparison keep its margin as the corpus grows?](questions/Q-662.md) | option 1, the rule, applied as D3997 because batch 12 does not fit eight shards. Before that the default was option 2, eight shards under the same limit, applied as D3976 before batch 11. Either touches `.github/`, so it gates alone. | nothing now. An answer other than option 1 is a CI change that gates alone before the next batch. |
 
 Answered:
 

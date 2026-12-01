@@ -755,6 +755,46 @@ def mode_refusals(root, targets):
     return found
 
 
+def mode_requests(entries):
+    """Each request `modes` compares for ENTRIES, `mode_entries`' sources:
+    (key, directory, arguments, target, level, optimize, specialize)."""
+    found = []
+    for name, directory, sources, wanted, level in entries:
+        link = (fixture_meta.read(directory, strict=False).get("link")
+                if name.startswith("runtime/") else None)
+        requested = requested_entries(name, directory)
+        for target in wanted:
+            for selected_level in configured_levels(target, level.get(target)):
+                for optimize, specialize in STANDARD_PROFILES:
+                    key = (f"{name}|{target}|"
+                           f"optimize={optimize}|specialize={specialize}"
+                           + level_key(target, selected_level))
+                    arguments = ((["--link=" + link] if link and target
+                                  not in FIRMWARE_TARGETS else [])
+                                 + entry_options(requested, target)
+                                 + sources)
+                    found.append((key, directory, arguments, target,
+                                  selected_level, optimize, specialize))
+    return found
+
+
+#  The requests one `build-modes` job compares, at most (D3997).  On the
+#  slowest runner the gate has met, an AMD EPYC 7763 at about 0.48 s a
+#  request, that is about 34 minutes after a minute of setup: ten minutes
+#  inside the job's 45.
+REQUESTS_PER_SHARD = 4250
+
+
+def shards_due(requests):
+    """The `build-modes` jobs REQUESTS need: ceil(requests / 4,250)."""
+    return max(1, -(-requests // REQUESTS_PER_SHARD))
+
+
+def mode_request_count(root):
+    """How many requests the gate's `build-modes` jobs compare in ROOT."""
+    return len(mode_requests(mode_entries(root, MODE_TARGETS)))
+
+
 def modes(debug, release, root, workers=None, targets=MODE_TARGETS, shard=(1, 1),
           clock=time.monotonic):
     """Both compilers over every request, or SHARD's share of them.
@@ -773,23 +813,7 @@ def modes(debug, release, root, workers=None, targets=MODE_TARGETS, shard=(1, 1)
     expected = mode_refusals(root, targets)
     disagree, unexpected, emitted, refused = [], [], 0, 0
     with tempfile.TemporaryDirectory() as tmp:
-        jobs = []
-        for name, directory, sources, wanted, level in entries:
-            link = (fixture_meta.read(directory, strict=False).get("link")
-                    if name.startswith("runtime/") else None)
-            requested = requested_entries(name, directory)
-            for target in wanted:
-                for selected_level in configured_levels(target, level.get(target)):
-                    for optimize, specialize in STANDARD_PROFILES:
-                        key = (f"{name}|{target}|"
-                               f"optimize={optimize}|specialize={specialize}"
-                               + level_key(target, selected_level))
-                        arguments = ((["--link=" + link] if link and target
-                                      not in FIRMWARE_TARGETS else [])
-                                     + entry_options(requested, target)
-                                     + sources)
-                        jobs.append((key, compilers, directory, arguments, target,
-                                     selected_level, optimize, specialize))
+        jobs = [(job[0], compilers) + job[1:] for job in mode_requests(entries)]
         listed = len(jobs)
         jobs = deal(jobs, shard)
         #  The shards hold an even share of the work (D1374), so a shard

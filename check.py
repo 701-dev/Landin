@@ -5657,6 +5657,56 @@ def reported_through(package):
 EMISSION_CALL = re.compile(r"\b(?:Emit|Lower)_\w+\s*\(")
 
 
+GATE_WORKFLOW = ".github/workflows/gate.yml"
+
+
+def build_mode_shards(text):
+    """The `build-modes` matrix's shard count in the gate's TEXT, or None."""
+    body = re.search(r"\n  build-modes:\n(.*?)(?=\n  [a-z-]+:\n)", text, re.S)
+    shards = body and re.search(r"\n        shard: \[([0-9, ]+)\]\n",
+                                body.group(1))
+    return len(shards.group(1).split(",")) if shards else None
+
+
+def check_build_mode_shards(full_run, requests=None):
+    """The gate runs as many `build-modes` shards as its requests need.
+
+    Each shard is to hold at most 4,250 requests, which keeps a slow
+    runner's job ten minutes inside its 45 (D3997).  A shard was added by
+    hand three times, each after a gate had come within minutes of the
+    limit; this says it is due in the change whose fixtures make it so.
+    REQUESTS replaces the count of this tree's, for the controls.
+    """
+    if not full_run:
+        return []
+    path = os.path.join(ROOT, GATE_WORKFLOW)
+    out = absent([path])
+    if out:
+        return out
+    shards = build_mode_shards(read_file(path, encoding="utf-8"))
+    if shards is None:
+        return [(GATE_WORKFLOW, 1, "has no `build-modes` job with a `shard:`"
+                 " matrix where check_build_mode_shards looks")]
+    spec = importlib.util.spec_from_file_location(
+        "check_emit_manifest", os.path.join(os.path.dirname(
+            os.path.abspath(__file__)), "scripts", "emit_manifest.py"))
+    manifest = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(manifest)
+    if requests is None:
+        requests = manifest.mode_request_count(ROOT)
+    due = manifest.shards_due(requests)
+    if shards < due:
+        out.append((GATE_WORKFLOW, 1,
+                    "build-modes runs %d shards for %d requests, and the rule"
+                    " ceil(requests / %d) makes %d: the next shard is due"
+                    " (D3997). Make the matrix 1 to %d, `--shard=I/%d` and"
+                    " the reuse list here and the lane's jobs in"
+                    " .github/gate-lanes.json, a CI change that gates alone"
+                    % (shards, requests, manifest.REQUESTS_PER_SHARD, due,
+                       due, due)))
+    return out
+
+
 def check_emission_order(full_run):
     """No two actuals of one call, or parts of one aggregate, emit IR.
 
@@ -13533,6 +13583,7 @@ def main(argv):
         (check_catalogue, (full_run,)),
         (check_catalogue_labels, (full_run,)),
         (check_emission_order, (full_run,)),
+        (check_build_mode_shards, (full_run,)),
         (check_stage_body_dependencies, (full_run,)),
         (check_diagnostic_matrix, (full_run,)),
         (check_explanations, (full_run,)),

@@ -34332,7 +34332,8 @@ to targets it does not choose.
 
 **Amended by D1374**, which deals a request by its key's digest, by
 D3635, which makes the shards six, by D3896, which makes them seven,
-and by D3976, which makes them eight.
+by D3976, which makes them eight, and by D3997, which makes their
+number follow a rule.
 
 **The discrepancy:** the gate's `build-modes` jobs split the five mode
 targets by hand, one Linux target with firmware targets in each, as the
@@ -34388,8 +34389,8 @@ until a profile or a mode is added.
 
 ### D3635 — The build-mode comparison runs in six shards
 
-**Amended by D3896**, which makes the shards seven, and by D3976,
-which makes them eight.
+**Amended by D3896**, which makes the shards seven, by D3976, which
+makes them eight, and by D3997, which makes their number follow a rule.
 
 **The discrepancy:** the gate ran D1365's comparison in four shards under
 a 45-minute limit, and in batch 6's gate 46282370497 they took 27.5, 37.9,
@@ -34444,7 +34445,8 @@ that a run names its requests, workers and processor.
 
 ### D3896 — The build-mode comparison runs in seven shards
 
-**Amended by D3976**, which makes the shards eight.
+**Amended by D3976**, which makes the shards eight, and by D3997,
+which makes their number follow a rule.
 
 **The discrepancy:** batch 9's gate 46412540247 ran D3635's six
 comparisons in 20.5, 21.7, 38.5, 25.6, 21.3 and 26.1 minutes of 45. The
@@ -34477,6 +34479,9 @@ that the shards together are every request once.
 
 ### D3976 — The build-mode comparison runs in eight shards
 
+**Amended by D3997**, which makes the shards nine and their number
+follow a rule.
+
 **The discrepancy:** batch 10's gate 46508791043 ran D3896's seven
 comparisons in 40.8, 38.3, 23.8, 27.8, 39.9, 22.3 and 21.4 minutes of 45
 over 35,188 requests, 4,912 to 5,118 each. The processor each job names
@@ -34500,6 +34505,41 @@ requests per fixture; and a faster runner class.
 **Pinned by** `scripts/tests/test_host_determinism.py`'s `Workflows`, that
 the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
 that the shards together are every request once.
+
+### D3997 — The build-mode comparison runs in a shard for every 4,250 requests
+
+**The discrepancy:** D3976's eight shards held one batch. Batch 11's
+gate 46587902383 ran them in 19.5 to 35.3 minutes of 45 over 35,532
+requests, the slow one on an AMD EPYC 7763, and the next batch does
+not fit them. The shards had been added one at a time, after a gate
+came within minutes of the limit, four times in five batches.
+
+**Chosen:** the number of shards is ceil(requests / 4,250), nine for
+the 35,532 requests now, about 3,950 each and about 32 minutes on a
+7763. The maintainer's open question on the comparison's margin
+recommended this rule, and it is applied as that question's default;
+the maintainer may still choose otherwise. 4,250 requests are about
+34 minutes on a 7763 after a minute of setup, ten minutes inside the
+45-minute limit. `check.py` counts the tree's requests, which takes
+under a second and compiles nothing, and refuses a gate whose
+`build-modes` matrix has fewer shards than the rule makes, naming the
+number to set. The change that adds the fixtures is told, rather than
+a gate that comes close to the limit. Nine shards are due up to 38,250
+requests, about a hundred fixtures more at 24 requests each. The push
+gate grows from 105 jobs to 106. Batch 11's gate already reached the
+account's cap of 60 jobs at once, so a ninth shard can wait for a
+runner at the peak; a job past the cap waits rather than fails.
+
+**The alternatives** are the question's: one more shard by hand, which
+D3976 did and which comes back each batch; a higher limit; fewer
+requests per fixture, the next step if the job count presses against
+the cap; and a faster runner class.
+
+**Pinned by** `scripts/tests/test_check_controls.py`'s
+`BuildModeShards`, that the check is silent at the rule's number and
+names the next shard one request past it, and
+`scripts/tests/test_host_determinism.py`'s `Workflows`, that the gate's
+jobs are shards 1 to N of `--shard=I/N`.
 
 ### D659 — The lowering record lowers a fixture where the harness compiles it
 
