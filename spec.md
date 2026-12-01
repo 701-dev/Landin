@@ -34515,8 +34515,8 @@ not fit them. The shards had been added one at a time, after a gate
 came within minutes of the limit, four times in five batches.
 
 **Chosen:** the number of shards is ceil(requests / 4,250), nine for
-the 35,532 requests now, about 3,950 each and about 32 minutes on a
-7763. The maintainer's open question on the comparison's margin
+the 35,532 requests now, about 3,950 each and about 32 minutes on
+a 7763. The maintainer's open question on the comparison's margin
 recommended this rule, and it is applied as that question's default;
 the maintainer may still choose otherwise. 4,250 requests are about
 34 minutes on a 7763 after a minute of setup, ten minutes inside the
