@@ -1768,7 +1768,7 @@ falling: n-body's `speed-off` by 768 bytes on Linux.
 
 ### R16.51 — A field at a constant offset is reached from its base
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 After R16.49 and R16.50 the floats of n-body's `advance` are in
