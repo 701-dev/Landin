@@ -1,0 +1,263 @@
+{
+ "part": "data",
+ "fixture": "runtime/measure-library-data",
+ "reference": {
+  "source": "data.cc",
+  "language": "c++",
+  "nix": [],
+  "link": [],
+  "env": {},
+  "files": [
+   "khash.h"
+  ],
+  "note": "khash.h is benchmarks.json's pinned file, by its URL and SHA-256, included as \"khash.h\" from the directory the script puts it in"
+ },
+ "inputs": "splitmix64 from a seed of each operation's own, its place in the program's order counting from one (map-count-u64 1 to map-lookup-bytes 26); every map is seeded with cmp.seed_from(0x0706050403020100, 0x0f0e0d0c0b0a0908)",
+ "operations": [
+  {
+   "name": "map-count-u64",
+   "module": "core/map",
+   "routine": "map.at, map.insert",
+   "stated": "100,000 u64 keys below 50,000 counted into a fresh map, then walked",
+   "small": "1,000",
+   "reference": "klib khash (KHASH_MAP_INIT_INT64)",
+   "compare": "exact",
+   "note": "each rep makes, fills, walks and releases its map; the result is the length and the sum of key x count^2, which no hash or order changes"
+  },
+  {
+   "name": "map-lookup-u64",
+   "module": "core/map",
+   "routine": "map.get",
+   "stated": "100,000 lookups in a map of 100,000 u64 keys, half present",
+   "small": "1,000",
+   "reference": "klib khash kh_get",
+   "compare": "exact"
+  },
+  {
+   "name": "map-remove-u64",
+   "module": "core/map",
+   "routine": "map.insert, map.remove",
+   "stated": "100,000 distinct u64 keys inserted into a fresh map, every other one removed, the rest walked",
+   "small": "1,000",
+   "reference": "klib khash kh_put, kh_del",
+   "compare": "exact"
+  },
+  {
+   "name": "map-count-bytes",
+   "module": "core/map",
+   "routine": "map.at, map.insert over []u8 keys",
+   "stated": "100,000 16-byte hexadecimal keys, 50,000 different, counted into a fresh map",
+   "small": "1,000",
+   "reference": "klib khash (KHASH_MAP_INIT_STR) over the same keys as NUL-terminated strings",
+   "compare": "exact",
+   "note": "khash hashes with its X31 string hash, core/map with SipHash-1-3"
+  },
+  {
+   "name": "cmp-hash-bytes",
+   "module": "core/cmp",
+   "routine": "cmp.hash_bytes",
+   "stated": "SipHash-1-3 of 65,536 messages of 64 bytes (4 MiB)",
+   "small": "64 messages",
+   "reference": "SipHash reference C implementation, cROUNDS 1, dROUNDS 3",
+   "compare": "exact",
+   "note": "key 00 01 .. 0f, cmp.seed_from(0x0706050403020100, 0x0f0e0d0c0b0a0908)"
+  },
+  {
+   "name": "cmp-hash-word",
+   "module": "core/cmp",
+   "routine": "cmp.hash_word",
+   "stated": "SipHash-1-3 of 1,000,000 u64 words",
+   "small": "1,000",
+   "reference": "SipHash reference C implementation of the word's 8 little-endian bytes",
+   "compare": "exact"
+  },
+  {
+   "name": "sort-u64",
+   "module": "core/sort",
+   "routine": "sort.sort",
+   "stated": "100,000 u64, a fresh copy sorted each rep",
+   "small": "1,000",
+   "reference": "C++ std::sort",
+   "compare": "exact",
+   "note": "the copy is in the rep on both sides"
+  },
+  {
+   "name": "sort-f64",
+   "module": "core/sort",
+   "routine": "sort.sort",
+   "stated": "100,000 f64 in [-1e6, 1e6), a fresh copy sorted each rep",
+   "small": "1,000",
+   "reference": "C++ std::sort",
+   "compare": "exact",
+   "note": "input (splitmix64() >> 11) * 2^-53 * 2 - 1, times 1e6; the result folds the sorted bits"
+  },
+  {
+   "name": "sort-by-record",
+   "module": "core/sort",
+   "routine": "sort.sort_by",
+   "stated": "100,000 records of a u32 key and index, ordered by a comparison passed by value",
+   "small": "1,000",
+   "reference": "C qsort with a comparison function",
+   "compare": "exact",
+   "note": "ties ordered by index, so stability does not matter"
+  },
+  {
+   "name": "vec-push-u64",
+   "module": "core/vec",
+   "routine": "vec.push",
+   "stated": "1,000,000 u64 pushed onto a fresh list, then released",
+   "small": "1,000",
+   "reference": "C++ std::vector push_back without reserve",
+   "compare": "exact"
+  },
+  {
+   "name": "vec-append-bytes",
+   "module": "core/vec",
+   "routine": "vec.append_bytes",
+   "stated": "65,536 chunks of 1 to 64 bytes appended to a fresh byte list (about 2 MiB)",
+   "small": "64 chunks",
+   "reference": "C++ std::vector<uint8_t>::insert at the end",
+   "compare": "exact"
+  },
+  {
+   "name": "tree-build",
+   "module": "core/tree",
+   "routine": "tree.add_leaf, tree.add_branch, tree.get",
+   "stated": "a tree of 100,000 leaves under branches of 16, level by level to one root, then every node read",
+   "small": "1,000 leaves",
+   "reference": "none in a library: a plain std::vector of nodes with names, leaf totals and child ranges",
+   "compare": "exact",
+   "note": "core/tree also checks every branch's children and keeps a double-word cumulative leaf sum the plain vector does not"
+  },
+  {
+   "name": "bits-ones-u64",
+   "module": "core/bits",
+   "routine": "bits.ones",
+   "stated": "set bits of 1,000,000 u64",
+   "small": "1,000",
+   "reference": "__builtin_popcountll at -march=native",
+   "compare": "exact"
+  },
+  {
+   "name": "bits-multiply-wide-u64",
+   "module": "core/bits",
+   "routine": "bits.multiply_wide",
+   "stated": "1,000,000 128-bit products of u64 pairs",
+   "small": "1,000",
+   "reference": "unsigned __int128 multiplication",
+   "compare": "exact"
+  },
+  {
+   "name": "bits-uleb128",
+   "module": "core/bits",
+   "routine": "bits.write_uleb128, bits.read_uleb128",
+   "stated": "1,000,000 u64 of 1 to 64 bits written as LEB128 and read back",
+   "small": "1,000",
+   "reference": "none in a library: the plain C LEB128 loops",
+   "compare": "exact"
+  },
+  {
+   "name": "bits-read-u32-big",
+   "module": "core/bits",
+   "routine": "bits.read_u32 with bits.big",
+   "stated": "1,000,000 big-endian u32 read from 4 MiB of bytes",
+   "small": "1,000",
+   "reference": "memcpy and __builtin_bswap32, as C reads one",
+   "compare": "exact",
+   "note": "GCC vectorises the C loop"
+  },
+  {
+   "name": "random-next",
+   "module": "core/random",
+   "routine": "random.next",
+   "stated": "1,000,000 xoshiro256** draws",
+   "small": "1,000",
+   "reference": "xoshiro256** 1.0 reference C (prng.di.unimi.it), seeded through splitmix64 as random.new is",
+   "compare": "exact"
+  },
+  {
+   "name": "random-shuffle",
+   "module": "core/random",
+   "routine": "random.shuffle",
+   "stated": "Fisher-Yates shuffle of 1,000,000 u32",
+   "small": "1,000",
+   "reference": "the same shuffle in C over the xoshiro256** reference, drawing below a bound by mask and rejection as random.below does",
+   "compare": "exact"
+  },
+  {
+   "name": "random-normal",
+   "module": "core/random",
+   "routine": "random.normal",
+   "stated": "sum of 200,000 normal draws",
+   "small": "1,000",
+   "reference": "Marsaglia's polar method in C over the xoshiro256** reference and glibc log and sqrt, as random.normal computes it",
+   "compare": "relative 1e-9",
+   "note": "the same draws; core/math's log and sqrt and glibc's may differ in the last place, which the sum carries"
+  },
+  {
+   "name": "arena-allocate",
+   "module": "core/arena",
+   "routine": "mem.allocate on arena.over_unchecked, arena.release",
+   "stated": "1,000,000 allocations of 8 to 64 bytes from one 64 MiB block, then released at once",
+   "small": "1,000",
+   "reference": "none in a library: a plain C bump allocator over one aligned_alloc block",
+   "compare": "exact"
+  },
+  {
+   "name": "zone-allocate",
+   "module": "core/zone",
+   "routine": "mem.allocate on zone.over the heap, zone.reset",
+   "stated": "1,000,000 allocations of 8 to 64 bytes, then a reset that keeps the newest block",
+   "small": "1,000",
+   "reference": "none in a library: a plain C bump allocator over a chain of malloc'd blocks, each twice the last, whose reset keeps the newest",
+   "compare": "exact"
+  },
+  {
+   "name": "region-allocate",
+   "module": "core/region",
+   "routine": "mem.allocate on region.over the heap, region.release",
+   "stated": "100,000 allocations of 8 to 64 bytes recorded, then all freed",
+   "small": "1,000",
+   "reference": "glibc malloc for each, the pointers kept in a std::vector and freed at the end",
+   "compare": "exact"
+  },
+  {
+   "name": "pool-allocate-free",
+   "module": "core/pool",
+   "routine": "mem.allocate, mem.release on pool.over",
+   "stated": "1,000,000 steps allocating or freeing 64-byte slots of a 4,096-slot pool",
+   "small": "1,000 steps of a 64-slot pool",
+   "reference": "none in a library: a plain C free list threaded through the free slots",
+   "compare": "exact",
+   "note": "core/pool reuses the lowest free slot, the free list the most recently freed; the result does not depend on which"
+  },
+  {
+   "name": "heap-allocate-free",
+   "module": "hosted/heap",
+   "routine": "mem.allocate, mem.release on heap.new",
+   "stated": "100,000 steps each freeing a block of a 1,024-block window and allocating one of 16 to 1,024 bytes in its place",
+   "small": "1,000 steps of a 64-block window",
+   "reference": "glibc malloc and free",
+   "compare": "exact"
+  },
+  {
+   "name": "cache-clean-cacheless",
+   "module": "core/cache",
+   "routine": "cache.clean on cache.cacheless",
+   "stated": "100,000 cleans of a 64 KiB range of 64-byte lines",
+   "small": "100",
+   "reference": "none: C has no portable cache maintenance; the operation is core/cache's range check and barrier",
+   "compare": "none",
+   "note": "measured for its own time; the reference prints `-`"
+  },
+  {
+   "name": "map-lookup-bytes",
+   "module": "core/map",
+   "routine": "map.get over []u8 keys",
+   "stated": "100,000 lookups of 16-byte keys in a map of 100,000, half present",
+   "small": "1,000",
+   "reference": "klib khash kh_get (KHASH_MAP_INIT_STR)",
+   "compare": "exact"
+  }
+ ]
+}
