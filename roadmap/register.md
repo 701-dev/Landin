@@ -83,7 +83,6 @@ Open:
 
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
-| [Q-647 — Which module holds R22.75's fields on meshes, and by what name?](questions/Q-647.md) | the module is `core/pde`, as R22.75 leaves it. | nothing; a release should not ship before it is answered, since the answer names the module programs import. |
 | [Q-662 — How should the build-mode comparison keep its margin as the corpus grows?](questions/Q-662.md) | option 2, eight shards under the same limit. It is the smallest change that keeps batch 11's slowest shard under about 38 minutes. It touches `.github/`, so it gates alone before batch 11, as Q-637's change did. | batch 11's push. Whichever change is chosen, its CI change gates alone first, or batch 11 risks a shard on a 7763 taking past 45 minutes. |
 
 Answered:
@@ -172,3 +171,4 @@ Answered:
 - [Q-612 — Which module holds R22.72's differential equations, and by what name?](questions/Q-612.md)
 - [Q-627 — Which modules hold R22.74's statistics and probability?](questions/Q-627.md)
 - [Q-637 — A seventh build-modes shard, or a higher limit?](questions/Q-637.md)
+- [Q-647 — Which module holds R22.75's fields on meshes, and by what name?](questions/Q-647.md)

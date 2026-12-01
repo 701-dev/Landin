@@ -6306,7 +6306,7 @@ program in `examples.md`.
 
 Done: `core/pde` holds both discretizations, a field's equation becoming
 `A·phi = b` over `core/sparse`'s compressed rows, assembled term by term
-into the caller's arrays (D3916, Q-647's default name). A grid's node
+into the caller's arrays (D3916, Q-647's answer). A grid's node
 stands for the box halfway to its neighbours, a node of fixed value held
 and its value moved into its neighbours' rows so that the diffusion's
 matrix stays symmetric (D3917). A mesh is OpenFOAM's points, faces,
@@ -6341,6 +6341,11 @@ grid's lower fixed-gradient convection held by no check; and a
 topology check that indexed before it checked; each is fixed. Met on
 the way: literal types in `if` arms and a whole array in a struct
 literal's slice field, merged into `SR-1979`. Filed: Q-647.
+Landed in batch-11 on gate 46587902383 and boards 46595370614, its third
+push: the first gate found `library-shared-pde` past the Cortex-M0
+reference's 32 KiB at none/off, so the freestanding probe of `core/pde`
+runs on the M7's map as `core/args`'s does; two fixtures of other items
+that timed out on the way were split in the same batch.
 
 ### R22.76 — Learning from data
 
