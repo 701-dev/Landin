@@ -42309,7 +42309,7 @@ invariant and a count an earlier `utf8_length` gave is never inside one.
 
 **The alternatives:** a size bound stated by each routine, which normalization's expansion makes three times the input and a decoding's depends on the encoding; and the byte builder with a check when the text is taken, which D948 refused.
 
-**Pinned by** `runtime/core-text-builder`.
+**Pinned by** `runtime/core-text-utf8-builder-growing`.
 
 ### D949 — `compiler.utf8_unvalidated` makes text of bytes known to be valid, inside `unchecked`
 

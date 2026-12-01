@@ -2635,6 +2635,9 @@
     "runtime/core-text-utf8-builder-firmware": {
       "mode": "execute"
     },
+    "runtime/core-text-utf8-builder-growing": {
+      "mode": "execute"
+    },
     "runtime/core-text-utf8-firmware": {
       "mode": "execute"
     },

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/text's builder appends bytes, text, a host string, every width's decimal extremes, hexadecimal and aligned pieces into a caller's buffer, refuses a piece that does not fit with no_space leaving the builder unchanged, a negative number's sign included, and a growing builder doubles through an arena in place and by copying, reports no_space when the arena runs out with its text intact, and releases, and a growing utf8 builder doubles past a four-byte scalar with its text whole and releases
+summary: core/text's builder appends bytes, text, a host string, every width's decimal extremes, hexadecimal and aligned pieces into a caller's buffer, refuses a piece that does not fit with no_space leaving the builder unchanged, a negative number's sign included, and a growing builder doubles through an arena in place and by copying, reports no_space when the arena runs out with its text intact, and releases
 program: main.ldn
 root: ../../../../..
 status: 42
