@@ -232,6 +232,8 @@ RUNNING_EXAMPLES = [
      "compiler/tests/fixtures/runtime/example-primes-on-threads/main.ldn"),
     ("Sensors",
      "compiler/tests/fixtures/runtime/example-sensors/main.ldn"),
+    ("Heat and transport",
+     "compiler/tests/fixtures/runtime/example-heat-and-transport/main.ldn"),
     ("Benchmarks Game fannkuch-redux",
      "compiler/tests/fixtures/runtime/benchmark-game-fannkuch-redux/main.ldn"),
     ("Benchmarks Game Mandelbrot",

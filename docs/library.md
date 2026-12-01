@@ -271,6 +271,8 @@ The library covers:
   programs, `core/optimize`;
 - initial value problems of ordinary differential equations, stiff ones
   and events among them, `core/ode`;
+- partial differential equations by finite differences on grids and
+  finite volumes on meshes of polygons and polyhedra, `core/pde`;
 - the common probability distributions, their densities, tails,
   quantiles and draws, `core/distribution`; and statistics of data, their
   moments, quantiles and histograms, the standard tests and linear
@@ -3733,6 +3735,93 @@ Nothing is ported: each routine is written from the published method its
 doc comment names. Nothing allocates.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-ode/main.ldn)
+
+## core/pde
+
+Partial differential equations over `f32` and `f64`: a scalar field that
+diffuses, is carried by a flow and has sources,
+`∂φ/∂t + ∇·(u·φ) − ∇·(Γ·∇φ) = s`, discretized by finite differences on a
+structured grid or by finite volumes on an unstructured mesh of polygons
+or polyhedra in OpenFOAM's form. Either way the equation becomes a sparse
+linear system, a row a node or a cell, which `core/sparse`'s solvers
+solve. Nothing allocates: the matrix, the mesh's geometry and every work
+space are the caller's arrays, and a function beside each routine gives
+their lengths.
+
+| Call | What it does |
+|---|---|
+| `pde.system`, `pde.clear`, `pde.add_source`, `pde.add_time`, `pde.rate` | The system `A·φ = b` of a grid or a mesh over `core/sparse`'s compressed rows; emptying it for a new assembly; a source; the time derivative of a step by the θ-method, implicit Euler at θ = 1 and Crank–Nicolson at 1/2; and `(b − A·φ)/V`, the field's rate of change, which a `core/ode` method follows by the method of lines. |
+| `pde.patch`, `pde.condition`, `pde.fixed_value`, `pde.fixed_gradient` | A part of the boundary, a side of a grid or a patch of a mesh, with a value or an outward normal gradient at each of its nodes or faces. |
+| `pde.scheme`, `pde.upwind`, `pde.central` | How convection takes a face's value: from upstream, of order 1, or linearly from both sides, of order 2. |
+| `pde.grid`, `pde.grid_over`, `pde.nodes`, `pde.coordinate`, `pde.side_nodes`, `pde.side_node`, `pde.grid_volumes` | A grid of equally spaced nodes in one to three dimensions, its nodes, their coordinates, the nodes of each side, and the box each node stands for. |
+| `pde.grid_system`, `pde.grid_entries`, `pde.clear_grid`, `pde.add_grid_diffusion`, `pde.add_grid_convection` | A grid's system and its pattern, emptied with its sides' fixed values held, and the diffusion and convection terms by differences of order 2, or upwind. |
+| `pde.mesh`, `pde.mesh_over`, `pde.mesh_storage`, `pde.mesh_scratch`, `pde.faces`, `pde.internal_faces`, `pde.patches`, `pde.patch_faces`, `pde.degenerate` | A mesh of points, faces, owners and neighbours, its geometry computed into the caller's storage: face centres and area vectors, cell centres and volumes, interpolation weights; and the failure of a degenerate one. |
+| `pde.mesh_system`, `pde.mesh_entries`, `pde.add_diffusion`, `pde.add_convection` | A mesh's system and its pattern, and the diffusion, corrected for faces askew to the lines between cell centres, and the convection terms. |
+| `pde.gradient`, `pde.gradient_scratch`, `pde.gradient_method`, `pde.least_squares`, `pde.gauss` | A field's gradient on a mesh, by least squares or by Gauss's theorem. |
+| `pde.flux`, `pde.interpolate`, `pde.divergence` | Each face's flux `u·S` from a velocity, a field's value at each face, and the divergence of face values carried by a flux. |
+
+```landin
+grid: () -> (ok: bool) =
+    ok = false
+    counts: [2]usize = [5, 5]
+    lower: [2]f32 = [0.0, 0.0]
+    upper: [2]f32 = [1.0, 1.0]
+    g := pde.grid_over(2, counts, lower, upper)
+    s := pde.grid_system(g, starts, indices, values, source, diagonal, held)
+    sides: [4]pde.patch(f32) = [(kind: pde.fixed_value, values: left[0..<5]),
+                                (kind: pde.fixed_value, values: right[0..<5]),
+                                (kind: pde.fixed_gradient, values: right[0..<5]),
+                                (kind: pde.fixed_gradient, values: right[0..<5])]
+    pde.clear_grid(s, g, sides)
+    pde.add_grid_diffusion(s, g, 1.0, sides)
+    done := sparse.solve_conjugate_gradients(dense.vector_over(field), s.matrix,
+                                             dense.vector_over(source),
+                                             sparse.no_preconditioner(s.matrix), 0.000001, 50,
+                                             scratch)
+    return when done.outcome <> sparse.converged
+    for node in usize(0)..<25 do
+        return when not close(field[node], f32(1.0) - pde.coordinate(g, node, 0))
+    end for
+    ok = true
+end grid
+```
+
+A system is assembled term by term, each `add_` routine adding its term
+integrated over the node's or cell's volume, and is solved by
+`core/sparse`. Diffusion alone gives a symmetric positive definite
+matrix, for conjugate gradients; with convection the matrix is not
+symmetric, for BiCGSTAB or GMRES. A node of a grid on a side of fixed
+value is held: its row says `φ = value`, and its neighbours take that
+value into their right-hand side, so the diffusion's matrix stays
+symmetric.
+
+On a mesh whose faces meet the lines between cell centres askew, the
+diffusion's flux needs the field's gradient as well as its values. That
+part comes from the gradient the caller passes, of the field the system
+is being assembled for. A steady problem is therefore solved several
+times, each assembly from the last solution's gradient, until it settles;
+the fixtures' meshes take six to eight. Upwind convection is of order 1
+and never oscillates; central convection is of order 2 and oscillates
+where convection outweighs diffusion across a cell.
+
+A mesh is OpenFOAM's form: the internal faces first, each with an owner
+and a neighbour, then the boundary's faces in patches. In two dimensions
+a face is an edge of two points. A face's area vector is turned to point
+out of its owner whichever way its points go. Mesh generation and mesh
+files are not part of the module: a program builds its mesh's arrays or
+reads them.
+
+The `pde-*` fixtures hold each scheme's order on manufactured solutions
+on grids and on meshes of skewed triangles, quadrilaterals, hexahedra and
+prisms, on every target, and
+[the measurements](../compiler/tests/pde/README.md) record the errors and
+orders. [Heat and transport](../examples.md#heat-and-transport) is a
+complete program.
+
+Nothing is ported: each scheme is written from the method its doc comment
+names.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-pde/main.ldn)
 
 ## core/fractional
 

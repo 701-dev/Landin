@@ -1318,6 +1318,27 @@ injector as arguments, as providers.
   a stated number of tolerances, every count recorded, on every target at
   f64 and f32 (D3782). Boundary value problems, delay, stochastic and
   differential-algebraic equations are not covered.
+- **Partial differential equations.** `core/pde` turns a scalar field
+  that diffuses, is carried by a flow and has sources into a sparse
+  system over `core/sparse`, assembled term by term into the caller's
+  arrays (D3916): by finite differences on structured grids of one to
+  three dimensions, each node standing for the box halfway to its
+  neighbours, a node of fixed value held and the diffusion's matrix
+  symmetric (D3917), or by finite volumes on unstructured meshes of
+  polygons or polyhedra in OpenFOAM's form, points, faces, owners and
+  neighbours, its geometry computed as OpenFOAM's (D3918). The diffusion
+  is corrected for faces askew to the lines between cell centres,
+  over-relaxed as Jasak gives it, the correction from the field's
+  gradient assembled again from each solution (D3919); the gradient is by least
+  squares or Gauss's theorem (D3920); convection is upwind or central
+  (D3921); boundaries take a fixed value or a fixed normal gradient. Time
+  is stepped by the theta method, implicit Euler or Crank–Nicolson, or by
+  `core/ode`'s methods through the system's rate (D3922). Manufactured
+  solutions converge at each scheme's order on grids and on skewed
+  meshes of triangles, quadrilaterals, hexahedra and prisms (D3923).
+  Mesh generation and mesh files, finite elements, pressure–velocity
+  coupling, turbulence models, adaptive refinement and parallel
+  decomposition are not covered.
 - **Statistics and probability.** Two modules: `core/distribution` for
   what a family's parameters determine and `core/statistics` for what
   data determine (D3852). `core/distribution` has the uniform, normal,

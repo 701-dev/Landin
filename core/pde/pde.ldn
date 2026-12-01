@@ -1,0 +1,238 @@
+--  Partial differential equations discretized: a scalar field φ that
+--  diffuses, is carried by a flow and has sources,
+--
+--      ∂φ/∂t + ∇·(u·φ) − ∇·(Γ·∇φ) = s,
+--
+--  on a structured grid by finite differences, or on an unstructured
+--  mesh of polygons or polyhedra by finite volumes in OpenFOAM's form.
+--  Either way the equation becomes a sparse linear system `A·φ = b`,
+--  one row a node of the grid or a cell of the mesh, held in a `system`
+--  over `core/sparse`'s compressed rows, and solved by its iterative
+--  solvers.  Every routine is generic over `math.floating`, which f32
+--  and f64 meet, and is written once; nothing allocates: the matrix,
+--  the mesh's geometry and every work space are the caller's arrays,
+--  whose lengths a function beside each routine gives.
+--
+--  A system is assembled term by term, each `add_` routine adding its
+--  term as the equation above writes it, integrated over the node's or
+--  cell's volume: diffusion `−∇·(Γ·∇φ)`, convection `∇·(u·φ)` and a
+--  source `s` on the right, in any order; then, for a step in time, the
+--  time derivative `∂φ/∂t` by the θ-method, once and last, since it
+--  scales the terms before it.  Diffusion alone gives a symmetric positive definite
+--  matrix, for conjugate gradients; with convection the matrix is not
+--  symmetric, for BiCGSTAB or GMRES.  `pde.rate` gives `∂φ/∂t` from a
+--  system holding the spatial terms alone, `(b − A·φ)/V`, which is the
+--  system a `core/ode` method follows: the method of lines.  The
+--  Laplacian of a field is the rate of a system holding a diffusion of
+--  `Γ = 1` alone.
+--
+--  The boundary is in parts, the sides of a grid or the patches of a
+--  mesh, each with a condition: a fixed value, or a fixed gradient
+--  along the outward normal, given for each node or face of the part.
+--
+--  On a mesh whose faces are not perpendicular to the line between the
+--  cells they join, the diffusion's flux takes the gradient of the field
+--  as well as its values: that part is explicit, added to `b` from the
+--  gradient of the field the system is assembled with, and a steady
+--  problem is solved by assembling and solving again from each solution
+--  until it settles, as OpenFOAM's non-orthogonal correctors do.
+--
+--  A view whose arrays disagree with its shape, or a system, field or
+--  boundary of the wrong length, is a mistake in the calling program
+--  and stops it, reported at the call.  A mesh whose geometry is
+--  degenerate, a face of no area, a cell of no volume or a cell centre
+--  on the wrong side of a face, fails with `pde.degenerate`: it is a
+--  condition a program that reads meshes meets.
+--
+--  Nothing here is ported: each scheme is written from the method its
+--  comment names.  The `pde-*` runtime fixtures hold each scheme's order
+--  on manufactured solutions on grids and meshes of polygons and
+--  polyhedra, as compiler/tests/pde/README.md describes.
+import core/dense
+import core/math
+import core/sparse
+
+--- The condition on a part of the boundary: `fixed_value`, the field's
+--- value there, or `fixed_gradient`, its derivative along the outward
+--- normal.
+public condition: type = fixed_value | fixed_gradient
+--- The field's value is given on the part.
+public fixed_value: atom
+--- The field's derivative along the outward normal is given on the part.
+public fixed_gradient: atom
+
+--- A part of the boundary, a side of a grid or a patch of a mesh, and
+--- its condition: `values` holds the value or the outward gradient at
+--- each of its nodes or faces, in their order.
+public patch: type (item: type is math.floating) = struct
+    kind: condition
+    values: []item
+end patch
+
+--- How convection takes the field at a face: `upwind`, from the side the
+--- flow comes from, of order 1 and never oscillating; or `central`, the
+--- linear interpolation of both sides, of order 2, which oscillates
+--- where convection outweighs diffusion across a cell.
+public scheme: type = upwind | central
+--- From the node or cell upstream.
+public upwind: atom
+--- Linear in the nodes or cells on both sides.
+public central: atom
+
+--- A mesh's geometry has a face of no area, a cell of no volume, or a
+--- face whose two cells' centres are not on its two sides.
+public degenerate: atom
+
+--- The linear system `A·φ = b` of a grid or a mesh: `matrix` is `A`, a
+--- row a node or cell, `source` is `b`.  `diagonal` holds where each
+--- row's diagonal is stored, and `faces` where each internal face of a
+--- mesh couples its two cells, two places a face.  A grid's node of a
+--- fixed value is `held`: its row says `φ = value` and its neighbours
+--- take that value into their `b`.  `pde.grid_system` and
+--- `pde.mesh_system` make one.
+public system: type (item: type is math.floating) = struct
+    matrix: sparse.matrix(item)
+    source: []mut item
+    diagonal: []mut usize
+    held: []mut bool
+    faces: []mut usize
+end system
+
+--  Where a call was written, the struct a `caller` parameter takes
+--  ([1560]): a mistaken call stops the program and is reported there.
+site: type = struct
+    file_id: u32
+    line: u32
+    column: u32
+end site
+
+--  Stop the program at the caller's call when `holds` is false.
+require: (holds: bool, caller where: site) -> none =
+    if not holds then
+        compiler.unreachable(where)
+    end if
+end require
+
+--  Where row `row`'s element in column `column` is stored, or the
+--  matrix's stored count when it is not: a binary search of the row.
+place: (item: type is math.floating, m: sparse.matrix(item), row: usize, column: usize)
+       -> (at: usize) =
+    mut low := m.starts[row]
+    mut high := m.starts[row + 1]
+    at = m.starts[m.rows]
+    while low < high do
+        middle := low + (high - low) / 2
+        here := m.indices[middle]
+        if here == column then
+            at = middle
+            return
+        elsif here < column then
+            low = middle + 1
+        else
+            high = middle
+        end if
+    end while
+end place
+
+--- Empty `s` for a new assembly: every stored element of its matrix and
+--- of `b` made 0, and no node fixed.
+public clear: (item: type is math.floating, s: system(item)) -> none =
+    for at in 0..<s.matrix.starts[s.matrix.rows] do
+        s.matrix.values[at] = item(0)
+    end for
+    for i in 0..<s.matrix.rows do
+        s.source[i] = item(0)
+        s.held[i] = false
+    end for
+end clear
+
+--  Add `coefficient·φ[column]` to row `row`'s left side; when `column`
+--  is a fixed node, whose `b` holds its value, move it to the right.
+couple: (item: type is math.floating, s: system(item), row: usize, column: usize,
+         coefficient: item) -> none =
+    if s.held[column] then
+        s.source[row] = s.source[row] - coefficient * s.source[column]
+    elsif row == column then
+        at := s.diagonal[row]
+        s.matrix.values[at] = s.matrix.values[at] + coefficient
+    else
+        at := place(s.matrix, row, column)
+        s.matrix.values[at] = s.matrix.values[at] + coefficient
+    end if
+end couple
+
+--- Add a source `s` to the equation: each row's `b` gains `values[i]`
+--- times `volumes[i]`, the source integrated over its node's or cell's
+--- volume.  Fixed nodes keep their value.  Stops the program unless both
+--- arrays are as long as the system.
+public add_source: (item: type is math.floating, s: system(item), volumes: []item,
+                    values: []item, caller where: site) -> none =
+    n := s.matrix.rows
+    require(lenof volumes == n and lenof values == n, where: where)
+    for i in 0..<n do
+        if not s.held[i] then
+            s.source[i] = s.source[i] + volumes[i] * values[i]
+        end if
+    end for
+end add_source
+
+--- Make `s`, which holds the spatial terms at the new time, the system
+--- of one step of `step` from the field `old` by the θ-method.  It scales
+--- the terms already in `s` by θ, so it is called once, after every
+--- spatial term of the step:
+---
+---     V·(φ − old)/step = θ·(b − A·φ) + (1 − θ)·V·old_rate,
+---
+--- where `old_rate` is `pde.rate` of the spatial terms at the old time.
+--- `theta` of 1 is the implicit Euler method, of order 1, which needs
+--- no old rate and may be given an empty one; `theta` of 1/2 is the
+--- Crank–Nicolson method, of order 2.  Fixed nodes keep their value.
+--- Stops the program unless `theta` is in (0, 1], `step` positive and
+--- the arrays as long as the system, `old_rate` empty only when `theta`
+--- is 1.
+public add_time: (item: type is math.floating, s: system(item), volumes: []item,
+                  step: item, old: []item, old_rate: []item, theta: item,
+                  caller where: site) -> none =
+    n := s.matrix.rows
+    require(theta > item(0) and theta <= item(1) and step > item(0)
+            and lenof volumes == n and lenof old == n
+            and (lenof old_rate == n or (theta == item(1) and lenof old_rate == 0)),
+            where: where)
+    for i in 0..<n do
+        if not s.held[i] then
+            for at in s.matrix.starts[i]..<s.matrix.starts[i + 1] do
+                s.matrix.values[at] = theta * s.matrix.values[at]
+            end for
+            inertia := volumes[i] / step
+            at := s.diagonal[i]
+            s.matrix.values[at] = s.matrix.values[at] + inertia
+            mut right := theta * s.source[i] + inertia * old[i]
+            if theta < item(1) then
+                right = right + (item(1) - theta) * volumes[i] * old_rate[i]
+            end if
+            s.source[i] = right
+        end if
+    end for
+end add_time
+
+--- Write `∂φ/∂t` of the field `field` into `into`: `(b − A·φ)/V` for
+--- each row of `s`, which holds the spatial terms alone, and 0 for a
+--- fixed node.  It is the system `core/ode` follows by the method of
+--- lines, and a step's old rate for `pde.add_time`.  Stops the program
+--- unless every array is as long as the system.
+public rate: (item: type is math.floating, s: system(item), volumes: []item,
+              field: []item, into: []mut item, caller where: site) -> none =
+    n := s.matrix.rows
+    require(lenof volumes == n and lenof field == n and lenof into == n, where: where)
+    for i in 0..<n do
+        if s.held[i] then
+            into[i] = item(0)
+        else
+            mut total := s.source[i]
+            for at in s.matrix.starts[i]..<s.matrix.starts[i + 1] do
+                total = total - s.matrix.values[at] * field[s.matrix.indices[at]]
+            end for
+            into[i] = total / volumes[i]
+        end if
+    end for
+end rate

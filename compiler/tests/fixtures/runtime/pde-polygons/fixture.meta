@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/pde's finite volumes on a mesh of triangles and quadrilaterals skewed by a smooth map: exact areas and centres, degenerate meshes refused, the least-squares gradient exact on linear fields and of order 1, diffusion corrected for non-orthogonality of order 2, convection of order 2 central and 1 upwind, the system's rate matching the divergence of interpolated faces, and implicit Euler and Crank–Nicolson steps of orders 1 and 2 in time, at f64, and a linear solution on eight triangles at f32
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290

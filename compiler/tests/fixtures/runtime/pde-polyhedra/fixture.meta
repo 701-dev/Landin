@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/pde's finite volumes on a mesh of hexahedra and triangular prisms skewed by a smooth map: exact volumes and centres, the least-squares gradient exact on linear fields, diffusion corrected for non-orthogonality of order 2 and convection of order 2 central and 1 upwind, at f64
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290
