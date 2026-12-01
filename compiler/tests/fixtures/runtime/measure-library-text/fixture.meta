@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: the library's text part measured: core/text's search, split, replace and number parsing and writing, core/unicode's normalization, case mapping and segmentation, core/encoding's UTF-16 and legacy decoders, core/regex compiling and searching logs and DNA, and core/locale's German numbers, each over input made by splitmix64, printing one checksum per operation at its small size; with arguments OP REPS it times one at its stated size against compiler/tests/measure/library/text.cc
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+stream: output
+status: 0
+constructs: 0260, 0290, 0310, 0350, 0400, 0520, 0540, 0900, 1150, 1360, 1370
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

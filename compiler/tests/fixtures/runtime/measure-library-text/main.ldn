@@ -1,0 +1,941 @@
+--  The library's text part, measured: the operations a user of
+--  core/text, core/unicode, core/encoding, core/regex and core/locale
+--  calls most, each on input made here by splitmix64 from a seed of its
+--  own, as compiler/tests/measure/library/text.cc makes the same input
+--  for the reference libraries.  With no arguments every operation runs
+--  once at its small size; `OP REPS` runs one at its stated size REPS
+--  times, and `all REPS` runs every one so.  REPS may be 0: the input,
+--  and whatever is made once before the repetitions, is made and nothing
+--  else runs.  Each line is the operation's name and a checksum, FNV-1a
+--  64 over what each repetition computed.  text.json says what each
+--  operation computes and at which sizes.
+
+import core/encoding
+import core/encoding/japanese
+import core/io
+import core/locale
+import core/mem
+import core/regex
+import core/text
+import core/unicode
+import core/vec
+import hosted/blocking
+import hosted/heap
+
+memory_of: type = heap.heap
+
+--- The operations, in the order `all` and the no-argument run take them.
+names: [26]utf8 = [
+    "text-find", "text-find-byte", "text-split", "text-replace",
+    "text-parse-i64", "text-format-i64", "text-parse-f64", "text-format-f64",
+    "unicode-nfc", "unicode-nfd", "unicode-lower", "unicode-fold",
+    "unicode-graphemes", "unicode-words",
+    "encoding-utf16-from-utf8", "encoding-utf16-to-utf8",
+    "encoding-decode-windows-1252", "encoding-decode-shift-jis",
+    "regex-compile", "regex-variants", "regex-ip", "regex-captures",
+    "regex-level", "regex-replace",
+    "locale-integer-de", "locale-decimal-de"
+]
+
+--- The input sizes: text in bytes, numbers in values, at the stated size
+--- and at the small one.
+text_stated: usize = 1048576
+text_small: usize = 8192
+numbers_stated: usize = 100000
+numbers_small: usize = 500
+locale_stated: usize = 20000
+locale_small: usize = 200
+
+fnv_basis: u64 = 0xcbf29ce484222325
+fnv_prime: u64 = 0x100000001b3
+
+--  FNV-1a 64: fold one byte.
+fold_byte: (inout state: u64, value: u8) -> none =
+    state = (state ^ u64(value)) *% fnv_prime
+end fold_byte
+
+--  Fold a u64's eight bytes, the lowest first.
+fold_u64: (inout state: u64, value: u64) -> none =
+    for shift in u64(0)..<8 do
+        fold_byte(state, u8((value >> (shift * 8)) & 0xff))
+    end for
+end fold_u64
+
+--  Fold a result's length and every sixteenth of its bytes, from the
+--  first: enough to tell results apart without the fold costing as much
+--  as the operation.
+fold_bytes: (inout state: u64, value: []u8) -> none =
+    fold_u64(state, u64(lenof value))
+    mut at: usize = 0
+    while at < lenof value do
+        fold_byte(state, value[at])
+        at += 16
+    end while
+end fold_bytes
+
+--  The next splitmix64 value.
+splitmix: (inout state: u64) -> (z: u64) =
+    state = state +% 0x9e3779b97f4a7c15
+    z = state
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    z = z ^ (z >> 31)
+end splitmix
+
+from_bits_f64: (bits: u64) -> (x: f64) =
+    view: ptr f64 = ptr(usize(addr bits))
+    x = view.val
+end from_bits_f64
+
+bits_f64: (x: f64) -> (bits: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    bits = view.val
+end bits_f64
+
+--  The next integer input: a magnitude of a random number of bits, so
+--  every length of decimal comes up, and a random sign.
+next_i64: (inout state: u64) -> (value: i64) =
+    r: u64 = splitmix(state)
+    magnitude: u64 = (splitmix(state) >> (r & 63)) >> 1
+    value = i64(magnitude)
+    if r & 64 <> 0 then
+        value = 0 - value
+    end if
+end next_i64
+
+--  The next float input: (splitmix64 >> 11) * 2^-53 times 2^k, k from -30
+--  to 30, and a random sign, all from one draw.
+next_f64: (inout state: u64) -> (value: f64) =
+    r: u64 = splitmix(state)
+    k: u64 = (r & 0x3ff) % 61
+    scale: f64 = from_bits_f64((993 + k) << 52)
+    value = f64(r >> 11) * 0x1.0p-53 * scale
+    if r & 0x400 <> 0 then
+        value = 0.0 - value
+    end if
+end next_f64
+
+--  Inputs.
+
+levels: [4]utf8 = ["INFO", "WARN", "ERROR", "DEBUG"]
+methods: [4]utf8 = ["GET", "POST", "PUT", "GET"]
+statuses: [8]usize = [200, 200, 200, 404, 500, 302, 200, 301]
+words: [16]utf8 = ["alpha", "beta", "gamma", "delta", "cache", "miss", "hit",
+                   "request", "timeout", "retry", "socket", "closed", "open",
+                   "read", "write", "error"]
+
+--  A server log of at least `size` bytes, whole lines, each
+--  "A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W\n".
+make_log: (inout into: text.builder, size: usize) -> none ! mem.out_of_memory =
+    mut state: u64 = 0x10c
+    while text.length(into) < size do
+        r: u64 = splitmix(state)
+        words_drawn: u64 = splitmix(state)
+        try text.append_u64(into, r & 0xff)
+        try text.append_byte(into, u8('.'))
+        try text.append_u64(into, (r >> 8) & 0xff)
+        try text.append_byte(into, u8('.'))
+        try text.append_u64(into, (r >> 16) & 0xff)
+        try text.append_byte(into, u8('.'))
+        try text.append_u64(into, (r >> 24) & 0xff)
+        try text.append_text(into, " - user")
+        try text.append_u64(into, (r >> 32) % 1000)
+        try text.append_text(into, " [")
+        try text.append_text(into, levels[usize((r >> 42) & 3)])
+        try text.append_text(into, "] ")
+        try text.append_text(into, methods[usize((r >> 44) & 3)])
+        try text.append_text(into, " /")
+        try text.append_text(into, words[usize(words_drawn & 15)])
+        try text.append_byte(into, u8('/'))
+        try text.append_text(into, words[usize((words_drawn >> 4) & 15)])
+        try text.append_text(into, " status=")
+        try text.append_usize(into, statuses[usize((r >> 46) & 7)])
+        try text.append_text(into, " bytes=")
+        try text.append_u64(into, (r >> 49) % 100000)
+        try text.append_text(into, " msg: ")
+        try text.append_text(into, words[usize((words_drawn >> 8) & 15)])
+        try text.append_byte(into, u8(' '))
+        try text.append_text(into, words[usize((words_drawn >> 12) & 15)])
+        try text.append_byte(into, u8('\n'))
+    end while
+end make_log
+
+bases: [4]u8 = [u8('a'), u8('c'), u8('g'), u8('t')]
+
+--  `size` bytes of DNA, 32 bases from each draw, the lowest bits first.
+make_dna: (inout into: text.builder, size: usize) -> none ! mem.out_of_memory =
+    mut state: u64 = 0xd7a
+    while text.length(into) < size do
+        r: u64 = splitmix(state)
+        for at in u64(0)..<32 do
+            break when text.length(into) == size
+            try text.append_byte(into, bases[usize((r >> (at * 2)) & 3)])
+        end for
+    end while
+end make_dna
+
+latin: [18]u32 = [0xe9, 0xe8, 0xea, 0xeb, 0xe0, 0xe2, 0xe4, 0xe7, 0xf1, 0xf6,
+                  0xfc, 0xdf, 0xe5, 0xf8, 0xc5, 0xc9, 0xdc, 0xd6]
+marks: [5]u32 = [0x301, 0x300, 0x308, 0x323, 0x302]
+special: [7]u32 = [0x130, 0x131, 0xfb01, 0x1e9e, 0x149, 0xdf, 0x1f80]
+
+--  The `index`th scalar of a word of kind `kind`, from six bits `b`, and
+--  the mark that follows it, or 0.
+word_scalar: (kind: u64, index: u64, b: u64) -> (scalar: u32, mark: u32) =
+    letter: u32 = 0x61 + u32(b % 26)
+    scalar = letter
+    mark = 0
+    if kind == 1 and index == 0 then
+        scalar = 0x41 + u32(b % 26)
+    elsif kind == 2 and b & 1 == 0 then
+        scalar = latin[usize(b % 18)]
+    elsif kind == 3 then
+        mark = marks[usize(b % 5)]
+    elsif kind == 4 then
+        scalar = 0x3b1 + u32(b % 25)
+    elsif kind == 5 then
+        scalar = 0x410 + u32(b)
+    elsif kind == 6 then
+        scalar = 0xac00 + u32(b) * 97
+    elsif kind == 7 and b & 1 == 0 then
+        scalar = special[usize((b >> 1) % 7)]
+    end if
+end word_scalar
+
+--  Words of mixed scripts until at least `size` bytes: ASCII, Latin
+--  precomposed and decomposed, some marks out of canonical order, Greek,
+--  Cyrillic, Hangul and scalars whose case mappings are special.
+make_unicode: (inout into: text.builder, size: usize)
+              -> none ! mem.out_of_memory | text.invalid_scalar =
+    mut state: u64 = 0xc0de
+    while text.length(into) < size do
+        r: u64 = splitmix(state)
+        kind: u64 = r & 7
+        count: u64 = 2 + ((r >> 3) & 7)
+        for index in u64(0)..<count do
+            b: u64 = (r >> (6 + 6 * index)) & 63
+            (scalar, mark) := word_scalar(kind, index, b)
+            try text.append_scalar(into, scalar)
+            if mark <> 0 then
+                try text.append_scalar(into, mark)
+                if b >= 48 then
+                    try text.append_scalar(into, 0x323)
+                end if
+            end if
+        end for
+        separator: u64 = (r >> 60) & 3
+        if separator == 2 then
+            try text.append_byte(into, u8(','))
+        elsif separator == 3 then
+            try text.append_byte(into, u8('.'))
+        end if
+        try text.append_byte(into, u8(' '))
+    end while
+end make_unicode
+
+--  At least `size` bytes of windows-1252, printable ASCII and every byte
+--  from 0x80 the encoding defines.
+make_1252: (inout into: text.builder, size: usize) -> none ! mem.out_of_memory =
+    mut state: u64 = 0x1252
+    while text.length(into) < size do
+        r: u64 = splitmix(state)
+        for at in u64(0)..<8 do
+            mut b: u64 = (r >> (at * 8)) & 0xff
+            if b < 0x80 then
+                b = 0x20 + b % 95
+            elsif b == 0x81 or b == 0x8d or b == 0x8f or b == 0x90
+              or b == 0x9d then
+                b = 0xe9
+            end if
+            try text.append_byte(into, u8(b))
+        end for
+    end while
+end make_1252
+
+--  At least `size` bytes of Shift_JIS: ASCII letters, hiragana, katakana
+--  and the first row of level-1 kanji, one from each 16 bits of a draw.
+make_shift_jis: (inout into: text.builder, size: usize)
+                -> none ! mem.out_of_memory =
+    mut state: u64 = 0x5715
+    while text.length(into) < size do
+        r: u64 = splitmix(state)
+        for at in u64(0)..<4 do
+            c: u64 = (r >> (at * 16)) & 0xffff
+            kind: u64 = c & 3
+            pick: u64 = c >> 2
+            if kind == 0 then
+                try text.append_byte(into, u8(0x61 + pick % 26))
+            elsif kind == 1 then
+                try text.append_byte(into, 0x82)
+                try text.append_byte(into, u8(0x9f + pick % 83))
+            elsif kind == 2 then
+                try text.append_byte(into, 0x83)
+                try text.append_byte(into, u8(0x40 + pick % 63))
+            else
+                try text.append_byte(into, 0x88)
+                try text.append_byte(into, u8(0x9f + pick % 94))
+            end if
+        end for
+    end while
+end make_shift_jis
+
+--  `count` integers in decimal, each ended by a newline, and where each
+--  ends.
+make_integers: (memory: memory_of, inout into: text.builder,
+                inout ends: vec.list(usize), count: usize, seed: u64)
+               -> none ! mem.out_of_memory =
+    mut state: u64 = seed
+    for index in usize(0)..<count do
+        _ = index
+        try text.append_i64(into, next_i64(state))
+        try vec.push(ends, memory, text.length(into))
+        try text.append_byte(into, u8('\n'))
+    end for
+end make_integers
+
+--  `count` floats with seventeen significant digits, as C's "%.16e"
+--  rounds them, each ended by a newline, and where each ends.
+make_floats: (memory: memory_of, inout into: text.builder,
+              inout ends: vec.list(usize), count: usize)
+             -> none ! mem.out_of_memory =
+    mut state: u64 = 0xf64
+    for index in usize(0)..<count do
+        _ = index
+        try text.append_f64_exponent(into, next_f64(state), 16)
+        try vec.push(ends, memory, text.length(into))
+        try text.append_byte(into, u8('\n'))
+    end for
+end make_floats
+
+--  The operations.  Each makes its input, then repeats the call `reps`
+--  times, folding each result.
+
+--  core/text: count "status=500" in a log.
+text_find: (memory: memory_of, size: usize, reps: usize)
+           -> (result: u64) ! mem.out_of_memory | text.invalid_text =
+    result = fnv_basis
+    mut log := text.growing(any(addr memory))
+    defer text.release(log)
+    try make_log(log, size)
+    source: utf8 = try text.from_bytes(text.used(log))
+    for rep in usize(0)..<reps do
+        _ = rep
+        fold_u64(result, u64(text.occurrences(source, "status=500")))
+    end for
+end text_find
+
+--  core/text: count a log's lines, a byte search at a time.
+text_find_byte: (memory: memory_of, size: usize, reps: usize)
+                -> (result: u64) ! mem.out_of_memory =
+    result = fnv_basis
+    mut log := text.growing(any(addr memory))
+    defer text.release(log)
+    try make_log(log, size)
+    source: []u8 = text.used(log)
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut count: u64 = 0
+        mut at: text.position = text.from_offset(source, 0)
+        loop do
+            found: text.position = text.find_byte_from(source, u8('\n'), at)
+                else begin
+                    break
+                end
+            inc count
+            at = text.from_offset(source, text.offset(found) + 1)
+        end loop
+        fold_u64(result, count)
+    end for
+end text_find_byte
+
+--  core/text: split a log at spaces, counting the parts and summing
+--  their lengths.
+text_split: (memory: memory_of, size: usize, reps: usize)
+            -> (result: u64) ! mem.out_of_memory | text.invalid_text =
+    result = fnv_basis
+    mut log := text.growing(any(addr memory))
+    defer text.release(log)
+    try make_log(log, size)
+    source: utf8 = try text.from_bytes(text.used(log))
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut count: u64 = 0
+        mut total: u64 = 0
+        for piece in text.split(source, " ") do
+            inc count
+            total += u64(text.offset(piece.ends) - text.offset(piece.begins))
+        end for
+        fold_u64(result, count)
+        fold_u64(result, total)
+    end for
+end text_split
+
+--  core/text: a log with every "status=" replaced by "code=".
+text_replace: (memory: memory_of, size: usize, reps: usize)
+              -> (result: u64) ! mem.out_of_memory | text.invalid_text =
+    result = fnv_basis
+    mut log := text.growing(any(addr memory))
+    defer text.release(log)
+    try make_log(log, size)
+    source: utf8 = try text.from_bytes(text.used(log))
+    mut out := text.growing(any(addr memory))
+    defer text.release(out)
+    for rep in usize(0)..<reps do
+        _ = rep
+        text.clear(out)
+        try text.append_replaced(out, source, "status=", "code=")
+        fold_bytes(result, text.used(out))
+    end for
+end text_replace
+
+--  core/text: parse `count` decimal integers, summing them.
+text_parse_i64: (memory: memory_of, count: usize, reps: usize)
+                -> (result: u64)
+                ! mem.out_of_memory | text.invalid_number
+                  | text.number_overflow =
+    result = fnv_basis
+    mut numbers := text.growing(any(addr memory))
+    defer text.release(numbers)
+    mut ends := vec.new(item: usize)
+    defer vec.release(ends, memory)
+    try make_integers(memory, numbers, ends, count, 0x1640)
+    source: []u8 = text.used(numbers)
+    stops: []mut usize = vec.used(ends)
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut sum: u64 = 0
+        mut begins: usize = 0
+        for stop in stops do
+            value: isize = try text.parse_isize(source[begins..<stop])
+            if value < 0 then
+                sum = sum -% u64(0 - value)
+            else
+                sum = sum +% u64(value)
+            end if
+            begins = stop + 1
+        end for
+        fold_u64(result, sum)
+    end for
+end text_parse_i64
+
+--  core/text: write `count` integers in decimal, each with a newline.
+text_format_i64: (memory: memory_of, count: usize, reps: usize)
+                 -> (result: u64) ! mem.out_of_memory =
+    result = fnv_basis
+    mut values := vec.new(item: i64)
+    defer vec.release(values, memory)
+    mut state: u64 = 0x1641
+    for index in usize(0)..<count do
+        _ = index
+        try vec.push(values, memory, next_i64(state))
+    end for
+    mut out := text.growing(any(addr memory))
+    defer text.release(out)
+    for rep in usize(0)..<reps do
+        _ = rep
+        text.clear(out)
+        for value in vec.used(values) do
+            try text.append_i64(out, value)
+            try text.append_byte(out, u8('\n'))
+        end for
+        fold_bytes(result, text.used(out))
+    end for
+end text_format_i64
+
+--  core/text: parse `count` floats written to seventeen digits, folding
+--  their bits.
+text_parse_f64: (memory: memory_of, count: usize, reps: usize)
+                -> (result: u64)
+                ! mem.out_of_memory | text.invalid_number
+                  | text.number_overflow =
+    result = fnv_basis
+    mut numbers := text.growing(any(addr memory))
+    defer text.release(numbers)
+    mut ends := vec.new(item: usize)
+    defer vec.release(ends, memory)
+    try make_floats(memory, numbers, ends, count)
+    source: []u8 = text.used(numbers)
+    stops: []mut usize = vec.used(ends)
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut sum: u64 = 0
+        mut begins: usize = 0
+        for stop in stops do
+            value: f64 = try text.parse_f64(source[begins..<stop])
+            sum = sum +% bits_f64(value)
+            begins = stop + 1
+        end for
+        fold_u64(result, sum)
+    end for
+end text_parse_f64
+
+--  core/text: write `count` floats in their shortest form, each with a
+--  newline.
+text_format_f64: (memory: memory_of, count: usize, reps: usize)
+                 -> (result: u64) ! mem.out_of_memory =
+    result = fnv_basis
+    mut values := vec.new(item: f64)
+    defer vec.release(values, memory)
+    mut state: u64 = 0xf64
+    for index in usize(0)..<count do
+        _ = index
+        try vec.push(values, memory, next_f64(state))
+    end for
+    mut out := text.growing(any(addr memory))
+    defer text.release(out)
+    for rep in usize(0)..<reps do
+        _ = rep
+        text.clear(out)
+        for value in vec.used(values) do
+            try text.append_f64(out, value)
+            try text.append_byte(out, u8('\n'))
+        end for
+        fold_bytes(result, text.used(out))
+    end for
+end text_format_f64
+
+--  The Unicode operations that write text: 0 NFC, 1 NFD, 2 lowercase,
+--  3 case folding, of the mixed text, into a buffer four times its size.
+unicode_written: (memory: memory_of, size: usize, reps: usize, which: u8)
+                 -> (result: u64)
+                 ! mem.out_of_memory | text.invalid_text | text.invalid_scalar =
+    result = fnv_basis
+    mut words_text := text.growing(any(addr memory))
+    defer text.release(words_text)
+    try make_unicode(words_text, size)
+    source: utf8 = try text.from_bytes(text.used(words_text))
+    mut buffer := try mem.allocate_bytes(memory, 4 * lenof source)
+    defer mem.release_bytes(memory, buffer)
+    mut out: text.utf8_builder = text.utf8_over(mem.bytes(buffer))
+    for rep in usize(0)..<reps do
+        _ = rep
+        text.utf8_clear(out)
+        if which == 0 then
+            try unicode.append_nfc(out, source)
+        elsif which == 1 then
+            try unicode.append_nfd(out, source)
+        elsif which == 2 then
+            try unicode.append_lower(out, source)
+        else
+            try unicode.append_folded(out, source)
+        end if
+        fold_bytes(result, text.utf8_bytes(out))
+    end for
+end unicode_written
+
+--  core/unicode: count the mixed text's grapheme clusters (`words`
+--  false) or its UAX #29 word segments (`words` true).
+unicode_segments: (memory: memory_of, size: usize, reps: usize, by_words: bool)
+                  -> (result: u64)
+                  ! mem.out_of_memory | text.invalid_text | text.invalid_scalar =
+    result = fnv_basis
+    mut words_text := text.growing(any(addr memory))
+    defer text.release(words_text)
+    try make_unicode(words_text, size)
+    source: utf8 = try text.from_bytes(text.used(words_text))
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut count: u64 = 0
+        if by_words then
+            for piece in unicode.words(source) do
+                _ = piece
+                inc count
+            end for
+        else
+            for piece in unicode.graphemes(source) do
+                _ = piece
+                inc count
+            end for
+        end if
+        fold_u64(result, count)
+    end for
+end unicode_segments
+
+--  Fold the length of UTF-16 `units` and every sixteenth unit, two bytes
+--  each, the lower first.
+fold_units: (inout state: u64, units: []u16) -> none =
+    fold_u64(state, u64(lenof units))
+    mut at: usize = 0
+    while at < lenof units do
+        fold_byte(state, u8(units[at] & 0xff))
+        fold_byte(state, u8(units[at] >> 8))
+        at += 16
+    end while
+end fold_units
+
+--  core/encoding: the mixed text in UTF-16 (`back` false), or that
+--  UTF-16 back in UTF-8 (`back` true).
+encoding_utf16: (memory: memory_of, size: usize, reps: usize, back: bool)
+                -> (result: u64)
+                ! mem.out_of_memory | text.invalid_text | text.invalid_scalar =
+    result = fnv_basis
+    mut words_text := text.growing(any(addr memory))
+    defer text.release(words_text)
+    try make_unicode(words_text, size)
+    source: utf8 = try text.from_bytes(text.used(words_text))
+    mut units := vec.new(item: u16)
+    defer vec.release(units, memory)
+    try vec.reserve(units, memory, lenof source)
+    for index in usize(0)..<lenof source do
+        _ = index
+        try vec.push(units, memory, 0)
+    end for
+    store: []mut u16 = vec.used(units)
+    if back then
+        wide: utf16 = try encoding.utf16_from_utf8(source, store)
+        count: usize = encoding.utf16_length(source)
+        mut buffer := try mem.allocate_bytes(memory, lenof source)
+        defer mem.release_bytes(memory, buffer)
+        mut out: text.utf8_builder = text.utf8_over(mem.bytes(buffer))
+        _ = count
+        for rep in usize(0)..<reps do
+            _ = rep
+            text.utf8_clear(out)
+            try encoding.append_utf16(out, wide)
+            fold_bytes(result, text.utf8_bytes(out))
+        end for
+    else
+        for rep in usize(0)..<reps do
+            _ = rep
+            wide: utf16 = try encoding.utf16_from_utf8(source, store)
+            _ = wide
+            fold_units(result, store[0..<encoding.utf16_length(source)])
+        end for
+    end if
+end encoding_utf16
+
+--  core/encoding: decode windows-1252 (`in_japanese` false) or Shift_JIS
+--  (`in_japanese` true) to UTF-8, the whole input as one piece.
+encoding_decode: (memory: memory_of, size: usize, reps: usize, in_japanese: bool)
+                 -> (result: u64) ! mem.out_of_memory | encoding.malformed =
+    result = fnv_basis
+    mut input := text.growing(any(addr memory))
+    defer text.release(input)
+    which: encoding.scheme = if in_japanese then japanese.shift_jis
+                             else encoding.windows_1252 end if
+    if in_japanese then
+        try make_shift_jis(input, size)
+    else
+        try make_1252(input, size)
+    end if
+    source: []u8 = text.used(input)
+    mut buffer := try mem.allocate_bytes(memory, 3 * lenof source)
+    defer mem.release_bytes(memory, buffer)
+    mut out: text.utf8_builder = text.utf8_over(mem.bytes(buffer))
+    for rep in usize(0)..<reps do
+        _ = rep
+        text.utf8_clear(out)
+        mut decoding := encoding.decoder_new(which, encoding.refusing)
+        try encoding.decode(decoding, out, source, true)
+        fold_bytes(result, text.utf8_bytes(out))
+    end for
+end encoding_decode
+
+--- The nine variants of regex-redux.
+variants: [9]utf8 = [
+    "agggtaaa|tttaccct", "[cgt]gggtaaa|tttaccc[acg]",
+    "a[act]ggtaaa|tttacc[agt]t", "ag[act]gtaaa|tttac[agt]ct",
+    "agg[act]taaa|ttta[agt]cct", "aggg[acg]aaa|ttt[cgt]ccct",
+    "agggt[cgt]aa|tt[acg]accct", "agggta[cgt]a|t[acg]taccct",
+    "agggtaa[cgt]|[acg]ttaccct"
+]
+
+--- The log patterns: an address, a key and its number, a level in any
+--- case, and every number.
+log_patterns: [4]utf8 = ["[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+",
+                         "([a-z]+)=([0-9]+)", "(?i)\\[(error|warn)\\]",
+                         "[0-9]+"]
+
+--  core/regex: compile the four log patterns, folding how many capturing
+--  groups each has: `group_count` counts the whole match too.
+regex_compile: (memory: memory_of, reps: usize)
+               -> (result: u64) ! regex.compile_failure =
+    result = fnv_basis
+    for rep in usize(0)..<reps do
+        _ = rep
+        for pattern in log_patterns do
+            mut compiled := try regex.compile(memory, pattern)
+            fold_u64(result, u64(regex.group_count(compiled) - 1))
+            regex.release(compiled, memory)
+        end for
+    end for
+end regex_compile
+
+--  How many matches of `compiled` `haystack` has.
+count_matches: (inout compiled: regex.regex, haystack: utf8) -> (count: u64) =
+    count = 0
+    for found in regex.matches(addr compiled, haystack) do
+        _ = found
+        inc count
+    end for
+end count_matches
+
+--  Release every pattern of `compiled`, then the list.
+release_all: (memory: memory_of, inout compiled: vec.list(regex.regex)) -> none =
+    for each in vec.used(compiled) do
+        mut held := each
+        regex.release(held, memory)
+    end for
+    vec.release(compiled, memory)
+end release_all
+
+--  core/regex: count the nine regex-redux variants over DNA, each
+--  compiled before the repetitions.
+regex_variants: (memory: memory_of, size: usize, reps: usize)
+                -> (result: u64)
+                ! mem.out_of_memory | text.invalid_text
+                  | regex.compile_failure =
+    result = fnv_basis
+    mut dna := text.growing(any(addr memory))
+    defer text.release(dna)
+    try make_dna(dna, size)
+    source: utf8 = try text.from_bytes(text.used(dna))
+    mut compiled := vec.new(item: regex.regex)
+    defer release_all(memory, compiled)
+    for pattern in variants do
+        made := try regex.compile(memory, pattern)
+        vec.push(compiled, memory, made) else (problem)
+            mut lost := made
+            regex.release(lost, memory)
+            fail problem
+        end
+    end for
+    patterns: []mut regex.regex = vec.used(compiled)
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut total: u64 = 0
+        for index in usize(0)..<lenof patterns do
+            total += count_matches(patterns[index], source)
+        end for
+        fold_u64(result, total)
+    end for
+end regex_variants
+
+--  core/regex over a log: 0 counts the addresses, 1 walks the key=number
+--  pairs folding where each group begins and ends, 2 counts the levels
+--  in any case, 3 replaces every number by "#".
+regex_log: (memory: memory_of, size: usize, reps: usize, which: usize)
+           -> (result: u64)
+           ! mem.out_of_memory | text.invalid_text | regex.compile_failure =
+    result = fnv_basis
+    mut log := text.growing(any(addr memory))
+    defer text.release(log)
+    try make_log(log, size)
+    source: utf8 = try text.from_bytes(text.used(log))
+    pattern: utf8 = if which == 0 then log_patterns[0]
+                    elsif which == 1 then log_patterns[1]
+                    elsif which == 2 then log_patterns[2]
+                    else log_patterns[3] end if
+    mut compiled := try regex.compile(memory, pattern)
+    defer regex.release(compiled, memory)
+    mut out := text.growing(any(addr memory))
+    defer text.release(out)
+    for rep in usize(0)..<reps do
+        _ = rep
+        if which == 1 then
+            mut at := regex.walk_start()
+            mut sum: u64 = 0
+            loop do
+                found := regex.next_match(compiled, source, at, true) else begin
+                    break
+                end
+                _ = found
+                key := regex.group(compiled, 1) else begin
+                    break
+                end
+                number := regex.group(compiled, 2) else begin
+                    break
+                end
+                sum = sum +% u64(text.offset(key.begins))
+                        +% u64(text.offset(number.ends))
+            end loop
+            fold_u64(result, sum)
+        elsif which == 3 then
+            text.clear(out)
+            replaced: usize = try regex.replace_all(compiled, source, "#", out)
+            fold_u64(result, u64(replaced))
+            fold_bytes(result, text.used(out))
+        else
+            fold_u64(result, count_matches(compiled, source))
+        end if
+    end for
+end regex_log
+
+--  core/locale: write `count` integers (`decimals` false) or floats with
+--  German's conventions, each with a newline, the floats to three places.
+locale_numbers: (memory: memory_of, count: usize, reps: usize, decimals: bool)
+                -> (result: u64) ! mem.out_of_memory =
+    result = fnv_basis
+    mut integers := vec.new(item: i64)
+    defer vec.release(integers, memory)
+    mut floats := vec.new(item: f64)
+    defer vec.release(floats, memory)
+    mut state: u64 = 0x10ca1e
+    for index in usize(0)..<count do
+        _ = index
+        if decimals then
+            try vec.push(floats, memory, next_f64(state))
+        else
+            try vec.push(integers, memory, next_i64(state))
+        end if
+    end for
+    mut out := text.growing(any(addr memory))
+    defer text.release(out)
+    for rep in usize(0)..<reps do
+        _ = rep
+        text.clear(out)
+        if decimals then
+            for value in vec.used(floats) do
+                try locale.append(out, locale.with_places(locale.decimal(locale.de, value), 3))
+                try text.append_byte(out, u8('\n'))
+            end for
+        else
+            for value in vec.used(integers) do
+                try locale.append(out, locale.integer(locale.de, value))
+                try text.append_byte(out, u8('\n'))
+            end for
+        end if
+        fold_bytes(result, text.used(out))
+    end for
+end locale_numbers
+
+--  Operation `index` at the stated size (`stated`) or the small one,
+--  `reps` times.
+run: (memory: memory_of, index: usize, stated: bool, reps: usize)
+     -> (result: u64)
+     ! mem.out_of_memory | text.invalid_text | text.invalid_scalar
+       | text.invalid_number | text.number_overflow | encoding.malformed
+       | regex.compile_failure =
+    size: usize = if stated then text_stated else text_small end if
+    count: usize = if stated then numbers_stated else numbers_small end if
+    places: usize = if stated then locale_stated else locale_small end if
+    if index == 0 then
+        result = try text_find(memory, size, reps)
+    elsif index == 1 then
+        result = try text_find_byte(memory, size, reps)
+    elsif index == 2 then
+        result = try text_split(memory, size, reps)
+    elsif index == 3 then
+        result = try text_replace(memory, size, reps)
+    elsif index == 4 then
+        result = try text_parse_i64(memory, count, reps)
+    elsif index == 5 then
+        result = try text_format_i64(memory, count, reps)
+    elsif index == 6 then
+        result = try text_parse_f64(memory, count, reps)
+    elsif index == 7 then
+        result = try text_format_f64(memory, count, reps)
+    elsif index == 8 then
+        result = try unicode_written(memory, size, reps, 0)
+    elsif index == 9 then
+        result = try unicode_written(memory, size, reps, 1)
+    elsif index == 10 then
+        result = try unicode_written(memory, size, reps, 2)
+    elsif index == 11 then
+        result = try unicode_written(memory, size, reps, 3)
+    elsif index == 12 then
+        result = try unicode_segments(memory, size, reps, false)
+    elsif index == 13 then
+        result = try unicode_segments(memory, size, reps, true)
+    elsif index == 14 then
+        result = try encoding_utf16(memory, size, reps, false)
+    elsif index == 15 then
+        result = try encoding_utf16(memory, size, reps, true)
+    elsif index == 16 then
+        result = try encoding_decode(memory, size, reps, false)
+    elsif index == 17 then
+        result = try encoding_decode(memory, size, reps, true)
+    elsif index == 18 then
+        result = try regex_compile(memory, reps)
+    elsif index == 19 then
+        result = try regex_variants(memory, size, reps)
+    elsif index == 20 then
+        result = try regex_log(memory, size, reps, 0)
+    elsif index == 21 then
+        result = try regex_log(memory, size, reps, 1)
+    elsif index == 22 then
+        result = try regex_log(memory, size, reps, 2)
+    elsif index == 23 then
+        result = try regex_log(memory, size, reps, 3)
+    elsif index == 24 then
+        result = try locale_numbers(memory, places, reps, false)
+    else
+        result = try locale_numbers(memory, places, reps, true)
+    end if
+end run
+
+--  Run operation `index` and write its line.
+report: (memory: memory_of, inout out: io.buffered_writer(blocking.host),
+         index: usize, stated: bool, reps: usize)
+        -> none
+        ! mem.out_of_memory | text.invalid_text | text.invalid_scalar
+          | text.invalid_number | text.number_overflow | encoding.malformed
+          | regex.compile_failure | io.io_failed =
+    result: u64 = try run(memory, index, stated, reps)
+    mut storage: [64]u8 = zeroed
+    mut line := text.over(storage)
+    try text.append_text(line, names[index])
+    try text.append_byte(line, u8(' '))
+    try text.append_u64(line, result)
+    try text.append_byte(line, u8('\n'))
+    try io.put(out, text.used(line))
+end report
+
+--  The operations the arguments name, `all` or one, and the repetitions.
+chosen: (host: blocking.host)
+        -> (first: usize, last: usize, reps: usize)
+        ! mem.not_found | text.invalid_number | text.number_overflow =
+    name := try io.argument(host, 0)
+    count := try io.argument(host, 1)
+    reps = try text.parse_usize(text.os_string_bytes(count))
+    if text.os_string_equal(name, "all") then
+        first = 0
+        last = lenof names
+        return
+    end if
+    for each, index in names do
+        if text.os_string_equal(name, each) then
+            first = index
+            last = index + 1
+            return
+        end if
+    end for
+    fail mem.not_found
+end chosen
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    memory := heap.new()
+    code = 1
+    mut first: usize = 0
+    mut last: usize = lenof names
+    mut reps: usize = 1
+    stated: bool = io.arguments_length(host) > 0
+    if stated then
+        (first: opening, last: closing, reps: times) := chosen(host) else (problem)
+            _ = problem
+            io.write(host, io.err(host),
+                     "usage: measure-library-text [OP|all REPS]\n") else none
+            return
+        end
+        first = opening
+        last = closing
+        reps = times
+    end if
+    mut storage: [4096]u8 = zeroed
+    mut out := io.buffered_over(host, io.out(host), storage)
+    defer io.flush(out) else none
+    for index in first..<last do
+        report(memory, out, index, stated, reps) else (problem)
+            _ = problem
+            io.write(host, io.err(host), "measure-library-text: ") else none
+            io.write(host, io.err(host), text.bytes(names[index])) else none
+            io.write(host, io.err(host), " failed\n") else none
+            return
+        end
+    end for
+    io.flush(out) else begin
+        return
+    end
+    code = 0
+end main
