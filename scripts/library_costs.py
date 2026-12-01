@@ -106,7 +106,11 @@ def reference_environment(attributes: list[str]) -> tuple[list[str], dict]:
                 into.append(store / place)
     flags = ([f"-I{p}" for p in include]
              + [flag for p in lib for flag in (f"-L{p}", f"-Wl,-rpath,{p}")])
-    env = {**os.environ, "NIX_ENFORCE_NO_NATIVE": "0", "LC_ALL": "C"}
+    #  The pinned environment's own compile and link flags name the
+    #  firmware toolchains' headers, which hide the C library's from C++.
+    env = {name: value for name, value in os.environ.items()
+           if name not in ("NIX_CFLAGS_COMPILE", "NIX_LDFLAGS")}
+    env.update({"NIX_ENFORCE_NO_NATIVE": "0", "LC_ALL": "C"})
     return flags, env
 
 
@@ -116,13 +120,7 @@ def build_reference(part: dict, out: Path, cc: str, cxx: str) -> tuple[Path, str
     require(source.is_file(), f"{source} is missing")
     attributes = list(spec.get("nix", []))
     compiler = cxx if spec.get("language") == "c++" else cc
-    if shutil.which(compiler) is None:
-        attributes.append("gcc")
     flags, env = reference_environment(attributes)
-    if shutil.which(compiler) is None:
-        compiler = next((str(Path(p) / compiler) for p in
-                         nix_paths(["gcc"]) if (Path(p) / "bin" / compiler).exists()),
-                        compiler)
     image = out / f"reference-{part['part']}"
     command = [compiler, *FLAGS, *spec.get("flags", []), str(source), *flags,
                "-o", str(image), *spec.get("link", []), "-lm"]
@@ -219,33 +217,41 @@ def run_command(args) -> int:
             one, none, _ = cost(landin, operation, 1, 1, args.core, scratch)
             per = max(one - none, 1e-7)
             reps = max(1, min(10_000_000, math.ceil(args.seconds / per)))
-            figures = {}
-            for side, image, side_env in (("landin", landin, None),
-                                          ("reference", reference, env)):
-                full, empty, output = cost(image, operation, reps, args.runs,
-                                           args.core, scratch, side_env)
-                figures[side] = {"seconds": round(full, 6), "setup": round(empty, 6),
-                                 "per_rep": (full - empty) / reps,
-                                 "result": result_of(output, operation)}
-            agreed = agree(op.get("compare", "none"), figures["landin"]["result"],
-                           figures["reference"]["result"])
-            no_reference = figures["reference"]["result"] == "-"
-            ratio = (None if no_reference or figures["reference"]["per_rep"] <= 0
-                     else figures["landin"]["per_rep"] / figures["reference"]["per_rep"])
-            entry["operations"][operation] = {
-                "module": op.get("module"), "stated": op.get("stated"),
-                "reference": op.get("reference"), "reps": reps,
-                "landin": figures["landin"],
-                "reference_run": None if no_reference else figures["reference"],
-                "agree": agreed, "ratio": None if ratio is None else round(ratio, 4)}
-            print(f"  {operation}: {reps} reps, Landin {figures['landin']['per_rep'] * 1e6:.2f} us"
-                  + ("" if ratio is None else
-                     f", reference {figures['reference']['per_rep'] * 1e6:.2f} us,"
-                     f" ratio {ratio:.2f}")
-                  + ("" if agreed in (None, True) else ", RESULTS DIFFER"), flush=True)
-            require(agreed is not False, f"{operation}: Landin printed"
-                    f" {figures['landin']['result']} and the reference"
-                    f" {figures['reference']['result']}, beyond {op.get('compare')}")
+            full, empty, output = cost(landin, operation, reps, args.runs,
+                                       args.core, scratch)
+            mine = {"seconds": round(full, 6), "setup": round(empty, 6),
+                    "per_rep": (full - empty) / reps,
+                    "result": result_of(output, operation)}
+            #  An operation may have a second reference, PCRE2 beside RE2,
+            #  which the reference program answers as `OP@NAME`.
+            compared = [(operation, op.get("reference"), op.get("compare", "none"))]
+            if "second_reference" in op:
+                second = op["second_reference"]
+                compared.append((second["name"], second.get("reference"),
+                                 second.get("compare", "none")))
+            for asked, described, rule in compared:
+                full, empty, output = cost(reference, asked, reps, args.runs,
+                                           args.core, scratch, env)
+                theirs = {"seconds": round(full, 6), "setup": round(empty, 6),
+                          "per_rep": (full - empty) / reps,
+                          "result": result_of(output, asked)}
+                agreed = agree(rule, mine["result"], theirs["result"])
+                no_reference = theirs["result"] == "-"
+                ratio = (None if no_reference or theirs["per_rep"] <= 0
+                         else mine["per_rep"] / theirs["per_rep"])
+                entry["operations"][asked] = {
+                    "module": op.get("module"), "stated": op.get("stated"),
+                    "reference": described, "reps": reps, "landin": mine,
+                    "reference_run": None if no_reference else theirs,
+                    "agree": agreed, "ratio": None if ratio is None else round(ratio, 4)}
+                print(f"  {asked}: {reps} reps, Landin {mine['per_rep'] * 1e6:.2f} us"
+                      + ("" if ratio is None else
+                         f", reference {theirs['per_rep'] * 1e6:.2f} us,"
+                         f" ratio {ratio:.2f}")
+                      + ("" if agreed in (None, True) else ", RESULTS DIFFER"), flush=True)
+                require(agreed is not False, f"{asked}: Landin printed"
+                        f" {mine['result']} and the reference {theirs['result']},"
+                        f" beyond {rule}")
         results["parts"][name] = entry
         (out / "results.json").write_text(json.dumps(results, indent=1) + "\n")
     (out / "report.md").write_text(report([results]))
