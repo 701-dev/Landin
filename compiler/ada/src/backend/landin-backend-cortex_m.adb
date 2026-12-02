@@ -7177,7 +7177,16 @@ package body Landin.Backend.Cortex_M is
                               Emit ("mov" & Inverse_Of (Condition) & " "
                                 & Into & ", #0");
                            else
+                              --  D4154: nothing writes a register after
+                              --  Into, which may be r7, where the jump to
+                              --  Done loads its address while it is long.
+                              --  The pool Long_Jump would flush after the
+                              --  MOVS, 4 bytes on, comes before it, so the
+                              --  jump stays a site and becomes a B.
                               Branch (Condition, Yes);
+                              if Pool_Distance + 4 + 16 >= 512 then
+                                 Flush_Literals;
+                              end if;
                               Emit ("movs " & Into & ", #0");
                               Jump (Done);
                               Put (Yes & ":");

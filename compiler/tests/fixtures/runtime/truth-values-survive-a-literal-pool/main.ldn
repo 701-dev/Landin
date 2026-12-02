@@ -1,0 +1,44 @@
+--  D4154: a comparison's truth value is made on Thumb-1 as a branch to
+--  its true arm, the false arm's `movs` and a jump over the true arm's.
+--  The fourth of each group's values is false and is held in r7 until
+--  the call, since r4 to r6 hold the other three.  The constants are
+--  literal words, so a pool falls among the instructions; at size/off,
+--  size/auto and speed/auto one fell where the jump was made, which kept
+--  it long, `ldr r7` and `bx r7`, and r7 then held the join's address:
+--  `tally` counted that value true and `main` returned 1.  The shape
+--  depends on where the pools fall; generated, then checked to fail
+--  before the fix at those three profiles.
+
+mut data: [8]u32 = [0xecf4bb99, 0xe95bafc8, 0x1e7a269f, 0x277219d3, 0x25ba2bdd, 0x6c6e4337, 0xe5e34124, 0x3b491044]
+
+tally: (a: bool, b: bool, c: bool, d: bool) -> (n: u32) =
+    n = 0
+    if a then n = n + 1 end if
+    if b then n = n + 2 end if
+    if c then n = n + 4 end if
+    if d then n = n + 8 end if
+end tally
+
+public main: () -> (code: i32) =
+    mut total: u32 = 0
+    a0: bool = data[4] > 0x25b6c69d
+    b0: bool = data[0] > 0xecf9cd11
+    c0: bool = data[6] > 0xe5ef290e
+    d0: bool = data[7] > 0x3b51a5b1
+    total = total + tally(a0, b0, c0, d0)
+    a1: bool = data[0] > 0xece5d2c1
+    b1: bool = data[5] > 0x6c7bd16f
+    c1: bool = data[2] > 0x1e81b4f1
+    d1: bool = data[3] > 0x2772dd45
+    data[5] = data[2] ^ 0
+    total = total + tally(a1, b1, c1, d1)
+    a2: bool = data[2] > 0x1e85a936
+    b2: bool = data[2] > 0x1e886948
+    c2: bool = data[6] > 0xe5eee91f
+    d2: bool = data[5] > 0x6c79d7c9
+    data[2] = data[6] ^ 0
+    data[7] = data[3] ^ 0
+    data[7] = data[4] ^ 0
+    total = total + tally(a2, b2, c2, d2)
+    code = if total == 2 then 42 else 1 end if
+end main

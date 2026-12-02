@@ -28356,6 +28356,38 @@ and a taken branch for each kept comparison.
 **Pinned by** the Cortex-M corpus at `armv7-m`, `armv7e-m` and
 `armv8-m.main`.
 
+### D4154 — On ARMv6-M nothing writes a register after a truth value's own
+
+**The tour said** nothing. D1567 lets a value's own operation write any
+register at the position the value is made, since selection writes the
+result after it has read every operand. ARMv6-M made a kept comparison's
+value with a branch to its true arm, the false arm's `movs`, and a jump
+over the true arm's `movs` to the join. That jump was a long one,
+`ldr r7` of the join's address and `bx r7`, shortened to a B afterwards
+unless a literal pool was flushed inside it. Where one was, and the value
+was held in r7, the false arm's value became the join's address: on
+Cortex-M0 `core/big`'s nearest `f64` to 2^-1075 came out as the least
+subnormal rather than zero, at `size/off`, `size/auto` and `speed/auto`.
+
+**Chosen:** the pool the jump would flush is flushed before the false
+arm's `movs`, under the same bound, so the jump is always a branch site
+and becomes a B, and the value's register is the last one the comparison
+writes. Pools otherwise fall where they did, and the writes D1567 records
+are those of before, so only an image where a pool fell inside that jump
+changes.
+
+**The alternatives:** emitting the B directly, which counts fewer bytes
+towards the next pool than the long form and so moved the pools of most
+ARMv6-M images; refusing r7 to a truth value, or recording the value's
+own position against its register, which would take a register from
+values that never meet the fault; and a long jump through another
+register, when every low one may hold a result at that point, r0 and r1
+a wide one's at its join.
+
+**Pinned by** `runtime/truth-values-survive-a-literal-pool`, which held a
+false value in r7 across such a pool and returned 1 at those three
+profiles, and by `runtime/big-rational-floats` on Cortex-M0.
+
 ### D1569 — Cortex-M's code labels are assembler-local
 
 **The tour said** nothing. A block's label and the emitter's own labels

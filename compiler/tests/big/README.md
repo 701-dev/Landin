@@ -72,7 +72,8 @@ there, and the `mps2-an500` lane, with 4 MiB, runs every profile.
 | `big-rational-products` | products and quotients | 26,184 bytes; none/off over |
 | `big-rational-powers` | powers | 27,104 bytes; none/off over |
 | `big-rational-rounding` | floor and truncation | 28,028 bytes; none/off over |
-| `big-rational-floats` | the nearest `f64` and `f32`: ties, quotients in the subnormal range, overflow; exact values of floats | over, 36,384 bytes |
+| `big-rational-floats` | the nearest `f64` and `f32`: ties, quotients in the subnormal range, overflow | 31,720 bytes; none/off over |
+| `big-rational-from-floats` | the exact values of floats | 27,212 bytes; none/off over |
 | `big-rational-text` | text written, read back and refused | 31,448 bytes; none/off over |
 
 `library-shared-big`, the module's small probe, is 10,240 bytes at

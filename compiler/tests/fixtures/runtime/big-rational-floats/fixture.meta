@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/big's rationals against Python's fractions: the nearest f64 and f32, rounded once, and the exact values of floats
+summary: core/big's rationals against Python's fractions: the nearest f64 and f32, rounded once
 program: main.ldn
 root: ../../../../..
 status: 42

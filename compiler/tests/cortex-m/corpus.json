@@ -1875,7 +1875,12 @@
     "runtime/big-rational-floats": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "core/big's rationals' conversions to and from floats, over the greatest common divisor, multiplication and division, take the image to 36,384 bytes of flash at size/auto, over the 32 KiB profile by 3,616, and to 60,400 at none/off. Each profile still attempts execution and none fits; the mps2-an500 lane's 4 MiB executes the whole fixture at every profile, its results checked. This image limit is not runtime evidence."
+      "reason": "At none/off core/big's rationals' nearest f64 and f32, over the greatest common divisor and division, take the image to 53,704 bytes of flash, over the 32 KiB profile by 20,936: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+    },
+    "runtime/big-rational-from-floats": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off core/big's rationals made exactly from f64 and f32, over the greatest common divisor and division, take the image to 47,084 bytes of flash, over the 32 KiB profile by 14,316: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/big-rational-powers": {
       "mode": "execute",
@@ -7769,6 +7774,9 @@
       ],
       "mode": "refuse",
       "reason": "runtime/volume-memory runs core/io's memory volume, the fake of io.file_system, on Cortex-M0 instead."
+    },
+    "runtime/truth-values-survive-a-literal-pool": {
+      "mode": "execute"
     },
     "runtime/try-inferred-in-generic-argument": {
       "mode": "execute"

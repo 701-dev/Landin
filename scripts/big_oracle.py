@@ -53,7 +53,7 @@ FIRMWARE_LIMITED = {
     'big-limbs', 'big-integer-quotients', 'big-integer-roots', 'big-integer-modular',
     'big-integer-bits', 'big-integer-conversion', 'big-integer-text', 'big-rational',
     'big-rational-products', 'big-rational-powers', 'big-rational-rounding',
-    'big-rational-floats', 'big-rational-text',
+    'big-rational-floats', 'big-rational-from-floats', 'big-rational-text',
 }
 
 MASK = (1 << 64) - 1
@@ -1399,7 +1399,7 @@ agrees: (provider: type is mem.allocator, inout at: usize, memory: provider)
     mut x := big.rational_new()
     mut y := big.rational_new()
     mut want := big.rational_new()
-    mut r := big.rational_new()
+    {r_mut}r := big.rational_new()
 {whole}    if op == 1 then
         --  The parts as written, not yet in lowest terms.
         mut top := big.new()
@@ -1448,6 +1448,7 @@ end main
            chain=chain(RATIONAL_ARMS, ops, 4),
            whole='    mut whole := big.new()\n' if ops & {8, 9} else '',
            w_mut='mut ' if ops & {7, 12, 13, 15} else '',
+           r_mut='mut ' if ops - {10, 11} else '',
            refusal_note=' and 2 when text that is no rational is not refused' if refusals else '',
            refusal_code=RATIONAL_REFUSALS if refusals else '',
            steps='\n    '.join(steps))
@@ -1500,9 +1501,12 @@ RATIONAL_GROUPS = {
     'big-rational-rounding': ({8, 9}, False,
                               "core/big's rationals against Python's fractions: floor and "
                               "truncation"),
-    'big-rational-floats': ({10, 11, 12, 13}, False,
+    'big-rational-floats': ({10, 11}, False,
                             "core/big's rationals against Python's fractions: the nearest "
-                            "f64 and f32, rounded once, and the exact values of floats"),
+                            "f64 and f32, rounded once"),
+    'big-rational-from-floats': ({12, 13}, False,
+                                 "core/big's rationals against Python's fractions: the "
+                                 "exact values of floats"),
     'big-rational-text': ({14}, True,
                           "core/big's rationals against Python's fractions: text written, "
                           "read back and refused"),

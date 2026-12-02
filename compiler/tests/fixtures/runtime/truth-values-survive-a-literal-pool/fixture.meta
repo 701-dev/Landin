@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: a truth value made from a comparison keeps its register when a literal pool falls between its two arms: on Cortex-M0 the false arm's jump to the join once loaded its address into r7, the register the value was held in (D4154)
+program: main.ldn
+status: 42
+constructs: 0350, 1870
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
