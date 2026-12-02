@@ -50,9 +50,9 @@ TARGETS = ('linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, '
 #  cortex-m0 out of their targets: the lane still runs every profile that
 #  fits, and mps2-an500 every profile.
 FIRMWARE_LIMITED = {
-    'big-limbs', 'big-limbs-products', 'big-integer-products', 'big-integer-quotients',
-    'big-integer-powers', 'big-integer-roots', 'big-integer-modular', 'big-integer-bits',
-    'big-integer-conversion', 'big-integer-text', 'big-rational', 'big-rational-products',
+    'big-limbs', 'big-integer-quotients', 'big-integer-roots', 'big-integer-modular',
+    'big-integer-bits', 'big-integer-conversion', 'big-integer-text', 'big-rational',
+    'big-rational-products', 'big-rational-powers', 'big-rational-rounding',
     'big-rational-floats', 'big-rational-text',
 }
 
@@ -567,6 +567,24 @@ def integer_cases(draw):
             record(28, p=bits, w=1)
         else:
             record(28, p=bits, r=int(value))
+    # Greatest common divisors long enough for Lehmer's steps, from their
+    # own draw so that the records above keep theirs: common factors of
+    # one to three limbs, consecutive Fibonacci numbers, whose quotients
+    # are all one, and a value and its multiple.  One is written over its
+    # first operand.
+    lehmer = random.Random(0x1e4e)
+    for la, lb, lc in [(3, 3, 1), (4, 2, 2), (6, 5, 3), (8, 3, 1)]:
+        common = lehmer.getrandbits(32 * lc) | 1
+        a = (lehmer.getrandbits(32 * la) | 1) * common
+        b = -(lehmer.getrandbits(32 * lb) | 1) * common
+        record(8, a, b, r=math.gcd(a, b))
+    record(0x108, a, b, r=math.gcd(a, b))
+    fibonacci = [1, 1]
+    while fibonacci[-1].bit_length() < 32 * 6:
+        fibonacci.append(fibonacci[-1] + fibonacci[-2])
+    record(8, fibonacci[-1], fibonacci[-2], r=1)
+    a = lehmer.getrandbits(32 * 4)
+    record(8, a * 0x123456789, a, r=a)
     return records
 
 
@@ -1474,9 +1492,14 @@ RATIONAL_GROUPS = {
     'big-rational': ({1, 2, 3, 7, 15, 16, 0x102}, False,
                      "core/big's rationals against Python's fractions: lowest terms, "
                      "sums, differences, comparison, sign and negation"),
-    'big-rational-products': ({4, 5, 6, 8, 9, 0x104, 0x105}, False,
-                              "core/big's rationals against Python's fractions: products, "
-                              "quotients, powers, floor and truncation"),
+    'big-rational-products': ({4, 5, 0x104, 0x105}, False,
+                              "core/big's rationals against Python's fractions: products "
+                              "and quotients"),
+    'big-rational-powers': ({6}, False,
+                            "core/big's rationals against Python's fractions: powers"),
+    'big-rational-rounding': ({8, 9}, False,
+                              "core/big's rationals against Python's fractions: floor and "
+                              "truncation"),
     'big-rational-floats': ({10, 11, 12, 13}, False,
                             "core/big's rationals against Python's fractions: the nearest "
                             "f64 and f32, rounded once, and the exact values of floats"),

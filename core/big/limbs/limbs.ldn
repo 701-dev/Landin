@@ -88,17 +88,11 @@ public add: (into: []mut u32, left: []u32, right: []u32)
             sum = u64(left[at]) + u64(right[at]) + (sum >> 32)
             into[at] = u32(sum & 0xffffffff)
         end for
-        if lenof left >= lenof right then
-            for at in short..<long do
-                sum = u64(left[at]) + (sum >> 32)
-                into[at] = u32(sum & 0xffffffff)
-            end for
-        else
-            for at in short..<long do
-                sum = u64(right[at]) + (sum >> 32)
-                into[at] = u32(sum & 0xffffffff)
-            end for
-        end if
+        rest: []u32 = if lenof left >= lenof right then left else right end if
+        for at in short..<long do
+            sum = u64(rest[at]) + (sum >> 32)
+            into[at] = u32(sum & 0xffffffff)
+        end for
     end unchecked
     carry = u32(sum >> 32)
 end add

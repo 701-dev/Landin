@@ -58,9 +58,14 @@ settle_ratio: (provider: type is mem.allocator, inout into: rational,
     undo release(denominator, memory)
     mut rest := new()
     defer release(rest, memory)
+    mut room := new()
+    defer release(room, memory)
     try gcd(divisor, memory, top, bottom)
-    try divide_truncating(numerator, memory, rest, top, divisor)
-    try divide_truncating(denominator, memory, rest, bottom, divisor)
+    --  The quotients are fresh values, so the division that may write over
+    --  its operands is not needed, nor linked into a program that has no
+    --  other use for it.
+    try divide_with(numerator, rest, memory, top, divisor, room)
+    try divide_with(denominator, rest, memory, bottom, divisor, room)
     if denominator.negative then
         negate(numerator)
         negate(denominator)
@@ -240,25 +245,30 @@ public rational_power: (provider: type is mem.allocator,
     end if
 end rational_power
 
+--  `into` = `value` rounded to an integer, down when `floor` and
+--  toward zero when not.
+rational_whole: (provider: type is mem.allocator, inout into: integer,
+                 memory: provider, value: rational, floor: bool)
+                -> none ! mem.out_of_memory =
+    mut one: [1]u32 = [1]
+    mut rest := new()
+    defer release(rest, memory)
+    try divide_either(into, rest, memory, value.top, denominator_of(value, one),
+                      floor)
+end rational_whole
+
 --- Make `into` the greatest integer not above `value`.
 public rational_floor: (provider: type is mem.allocator, inout into: integer,
                         memory: provider, value: rational)
                        -> none ! mem.out_of_memory =
-    mut one: [1]u32 = [1]
-    mut rest := new()
-    defer release(rest, memory)
-    try divide_floor(into, memory, rest, value.top, denominator_of(value, one))
+    try rational_whole(into, memory, value, true)
 end rational_floor
 
 --- Make `into` `value` rounded toward zero to an integer.
 public rational_truncate: (provider: type is mem.allocator, inout into: integer,
                            memory: provider, value: rational)
                           -> none ! mem.out_of_memory =
-    mut one: [1]u32 = [1]
-    mut rest := new()
-    defer release(rest, memory)
-    try divide_truncating(into, memory, rest, value.top,
-                          denominator_of(value, one))
+    try rational_whole(into, memory, value, false)
 end rational_truncate
 
 --  `into` = significand times 2^power exactly, signed.
@@ -319,6 +329,8 @@ rational_bits: (provider: type is mem.allocator, value: rational,
     defer release(quotient, memory)
     mut rest := new()
     defer release(rest, memory)
+    mut room := new()
+    defer release(room, memory)
     try set(top, memory, value.top)
     absolute(top)
     try set(under, memory, bottom)
@@ -327,7 +339,7 @@ rational_bits: (provider: type is mem.allocator, value: rational,
     else
         try shift_left(under, memory, under, usize(-scale))
     end if
-    try divide_truncating(quotient, memory, rest, top, under)
+    try divide_with(quotient, rest, memory, top, under, room)
     bits = rounded_digits(magnitude(quotient), rest.length > 0, -scale, format)
 end rational_bits
 

@@ -48547,6 +48547,36 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/big-integer-in-place`, which multiplies a hundred-limb value by one limb in place and divides it by that limb a thousand times in an 8 KiB arena, and which runs out of the arena without either change; and `runtime/benchmark-game-pidigits`.
 
+### D4151 — `core/big`'s greatest common divisor takes Lehmer's steps, and no half-GCD
+
+**The tour said** nothing; D2601 chose the multiplication and the division, and `gcd` was Euclid's algorithm by full division, 110 times GMP's `mpz_gcd` on x86-64 in compiler/tests/measure/library-costs.md's measurement of two 8,192-bit integers.
+
+**Chosen:** `big.gcd` takes Lehmer's steps (Knuth, volume 2, section 4.5.2, Algorithm L): from the same 62-bit window of both numbers, the larger's top bit in it, it runs Euclid's algorithm on the windows while the quotient at both ends of the interval the windows leave the numbers in agrees, and stops before a cofactor outgrows a limb; the steps are then applied to the whole numbers at once as two combinations of a limb times each, `multiply_limb` and `subtract_multiply_limb`. A window that decides no step is one division, whose quotient is large; two numbers of two limbs or fewer finish in a machine word. On the measurement's host `big-gcd` went from 5,359 to 393 µs, 105.7 to 8.2 times GMP, which is below the multiplication's, the division's and the power modulo's multiples of 10, 24 and 17, so the half-GCD, which pays only far above those lengths, is left out.
+
+**The alternatives:** Jebelean's or Möller's condition on a double-limb window, which decides as many steps with one quotient a step but whose bounds are harder to state and check; a 32-bit window with i64 cofactors, which decides half as many bits a round; and the half-GCD now. All were declined.
+
+**Pinned by** `runtime/big-integer-gcd`, whose records of three to eight limbs with common factors of one to three, consecutive Fibonacci numbers and a value and its multiple each take several rounds, and which fails when the quotient test or the cofactors' signs are broken; and `runtime/big-rational`, whose lowest terms are the gcd's.
+
+### D4152 — On firmware `core/big` multiplies by schoolbook alone and finds a gcd by division
+
+**The tour said** at [1500] that `fixed if` chooses declarations by target, as `core/mem`'s byte blocks do on firmware; D2601 kept the multiplication's thresholds on every target.
+
+**Chosen:** under `fixed if compiler.os == freestanding`, `limbs.multiply` is the schoolbook method at every length and `limbs.multiply_scratch` is 0, and `big.gcd` is Euclid's algorithm by division. On Cortex-M0's 32 KiB reference at `size/auto`, Karatsuba's and Toom-3's methods and their helpers took about 9.1 KiB of every image that multiplied, and Lehmer's steps about 3.8 KiB of one that keeps rationals; a program that both multiplies and divides did not fit with them. They gain only above 48 limbs, 1,536 bits, which such a part seldom holds, and a schoolbook product there still takes milliseconds. Every result is the same limbs on every target.
+
+**The alternatives:** a build option that keeps the faster methods on firmware, which a program would have to know to ask for and which no fixture could pin, since fixtures take no build options; choosing by `compiler.word_size`, which the 64-bit targets and the 32-bit firmware split the same way here but which says nothing of a part's flash; and a smaller Toom-3, which would still not let roots, the modular inverse and rationals fit. All were declined.
+
+**Pinned by** the Cortex-M0 and RV32 corpus lanes, which run every `big-*` fixture's products and gcds through the schoolbook method and Euclid's algorithm and hold their limbs to Python's; and `runtime/big-integer-roots`, `runtime/big-integer-modular`, `runtime/big-rational`, `runtime/big-rational-products`, `runtime/big-rational-powers`, `runtime/big-rational-rounding` and `runtime/big-rational-text`, which now execute on the reference at `size/off`, `size/auto` and `speed/auto`.
+
+### D4153 — A `core/big` routine calls what its results need, so a program links only that
+
+**The tour said** nothing; D2617 and D2676 had a module hold the routines a program uses so that an image links only those.
+
+**Chosen:** a routine whose results are fresh values divides through the internal division that may not write over its operands, rather than the public `divide_truncating`, which works results that are operands out on the stack: rationals' lowest terms and their conversion to a float do. `append_decimal` and `append_hex`, and `parse_decimal` and `parse_hex`, each write or read their own base rather than passing it to one routine, and `rational_floor` and `rational_truncate` share one body over the division that takes the rounding. A program of rationals' text on Cortex-M0's reference went from 45,640 bytes at `size/auto` to 31,448: these took about 5.1 KiB of it and D4152 8.8 KiB. The rational fixtures are split by what they call, products and quotients, powers, and floor and truncation each a fixture, so that each image holds one area, as compiler/tests/big/README.md has them.
+
+**The alternatives:** leaving the routines as they were and recording the rationals as larger than the reference; and a base passed as a function value, as D2676 does with tables, for routines this short. Both were declined.
+
+**Pinned by** `runtime/big-rational-text`, `runtime/big-rational-products`, `runtime/big-rational-powers` and `runtime/big-rational-rounding`, which fit the reference at `size/auto` with these and not without them, and `runtime/big-integer-text`, which reads and writes both bases.
+
 ### D2614 — `core/unicode`'s tables are generated from a pinned database into multi-stage tables a program links only in part
 
 **The tour said** nothing; the R22 phase requires a table derived from outside data to come from a generator with a pinned input, its output checked in and held by a check, and left to its Unicode item how a large constant table is laid out and what it costs a firmware image.
