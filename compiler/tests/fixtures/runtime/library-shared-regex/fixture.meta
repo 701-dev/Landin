@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/regex consumer compiles a pattern with lean options into an arena, reads a match and its numbered and named groups, walks the matches with for and replaces them from a template
+summary: Small shared core/regex consumer compiles a pattern with smallest options, the Pike VM alone, into an arena, reads a match and its numbered and named groups, walks the matches with for and replaces them from a template
 program: main.ldn
 root: ../../../../..
 status: 42

@@ -3,10 +3,11 @@ import core/regex
 import core/text
 
 --  A little of core/regex, as small as Cortex-M0 holds: a pattern
---  compiled with `lean` options into an arena, a match and its group, a
---  walk over the matches and a replacement.  The engines' code is past
---  the 32 KiB Cortex-M0 profile, so firmware runs it on the M7 lane's
---  map, with room for an arena as large as a hosted one.
+--  compiled with `smallest` options, the Pike VM alone, into an arena, a
+--  match and its group, a walk over the matches and a replacement.  The
+--  parser, the compiler and the Pike VM are still past the 32 KiB
+--  Cortex-M0 profile, so firmware runs it on the M7 lane's map, with room
+--  for an arena as large as a hosted one.
 arena_size: usize = 16384
 
 mut backing: [arena_size]u8 = zeroed
@@ -15,7 +16,7 @@ exercise: () -> (ok: bool) =
     ok = false
     mut space: arena.space = zeroed
     memory := arena.over_unchecked(space, addr backing[0], lenof backing)
-    settings := regex.with_cache_size(regex.lean(), 2048)
+    settings := regex.smallest()
     mut pattern := regex.compile_with(memory, "(?<key>[a-z]+)=([0-9]+)",
                                       settings) else begin
                                           return

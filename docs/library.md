@@ -1502,7 +1502,7 @@ left out.
 |---|---|
 | `regex.compile`, `regex.compile_with` | Compile a pattern, with the default options or with given ones. |
 | `regex.release` | Give a compiled pattern's storage back. |
-| `regex.defaults`, `regex.lean`, `regex.with_size_limit`, `regex.with_cache_size`, `regex.with_anchored`, `regex.with_engine` | Make and change options. |
+| `regex.defaults`, `regex.lean`, `regex.smallest`, `regex.with_size_limit`, `regex.with_cache_size`, `regex.with_anchored`, `regex.with_engine` | Make and change options. |
 | `regex.is_match`, `regex.find`, `regex.find_at` | Whether a text has a match, and where the first one is. |
 | `regex.captures`, `regex.captures_at`, `regex.group`, `regex.group_count`, `regex.group_named` | Find a match with what each group matched. |
 | `regex.walk_start`, `regex.next_match`, `regex.matches` | Walk every match of a text. |
@@ -1543,22 +1543,24 @@ the program holds in a `mut` binding, and fail with a
 ### Options
 
 A `regex.options` value says how a pattern is compiled. Start from one
-of two, and change it with the `with_` calls, each of which returns the
+of three, and change it with the `with_` calls, each of which returns the
 changed options:
 
 | Call | What it does |
 |---|---|
 | `defaults()` | The usual options. They use `core/unicode`'s tables for `\w`, `\d`, `\s`, `\b`, `\p` and `(?i)`. |
 | `lean()` | The same without Unicode's tables, so a program that compiles only with these links none of them. A pattern that needs them fails with `unicode_unavailable`. |
+| `smallest()` | The `lean()` options with the Pike VM alone, so a program that compiles only with these links neither the tables nor the lazy DFA, the one-pass DFA and the literal prefilter. Every search takes the Pike VM's time. An engine `with_engine` asks for is not there, and the Pike VM answers. |
 | `with_size_limit(settings, limit)` | Set the size limit, counted in the instructions and edges of the compiled program. It bounds a compiled pattern's storage, and so the time a search takes for each byte of text. The limit is 250,000 unless set. |
-| `with_cache_size(settings, bytes)` | Set the bound on the lazy DFA's caches, in bytes, which `compile_with` allocates. It is 512 KiB unless set. Below a few kilobytes the DFA is not used at all. |
+| `with_cache_size(settings, bytes)` | Set the bound on the lazy DFA's caches, in bytes, which `compile_with` allocates and the first search that uses the DFA fills as it builds states. It is 512 KiB unless set, and a small pattern takes far less of it. Below a few kilobytes the DFA is not used at all. |
 | `with_anchored(settings)` | Anchor every search: a match must begin where the search does, at the text's start or at `find_at`'s position, and in a walk each match must begin where the one before it ended. |
 | `with_engine(settings, which)` | Ask for one engine, for tests and measurement. See [Engines and linear time](#engines-and-linear-time). |
 
 Under `lean()` a pattern can still use the classes by asking for their
 ASCII meanings with the flag `(?-u)`: `(?-u)\w\d\s\b(?i)k` compiles with
-no tables. Firmware usually wants `lean()` and a small cache, as the
-first example below has them.
+no tables. Firmware usually wants `smallest()`, as the first example
+below has it, or `lean()` and a small cache where its searches need the
+DFA's speed.
 
 ### The syntax
 
@@ -1724,12 +1726,15 @@ The fixtures are the `regex-*` ones under
   one twice as long, and holds the work `regex.work` counts to linear
   growth.
 
-A program that compiles a pattern links the parser, the compiler and
-every engine: about 140 KB of Thumb code at `size/auto`, even under
-`lean()`. That is past the 32 KiB Cortex-M0 profile, which records it as
-a size limit, so firmware runs `regex-linear-time`, over shorter texts,
-and the first example below on the Cortex-M7 corpus lane, whose map has
-4 MiB. Both compile with `lean()` into an arena over a static buffer.
+A program that compiles a pattern with `lean()` links the parser, the
+compiler and every engine: about 140 KB of Thumb code at `size/auto`.
+With `smallest()` it links the Pike VM alone, about 113 KB, a third of
+it the containers' routines instantiated for each item type. Both are
+past the 32 KiB Cortex-M0 profile, which records them as size limits, so
+firmware runs `regex-linear-time`, over shorter texts and with `lean()`,
+and the first example below, with `smallest()`, on the Cortex-M7 corpus
+lane, whose map has 4 MiB. Both compile into an arena over a static
+buffer.
 
 `core/unicode` gives a class its scalars a run at a time, through
 `unicode.category_run_end` and `unicode.property_run_end`, so compiling
@@ -1737,8 +1742,8 @@ and the first example below on the Cortex-M7 corpus lane, whose map has
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-regex/main.ldn)
 
-The program compiles `(?<key>[a-z]+)=([0-9]+)` with `lean()` options and
-a 2 KiB cache into an arena, reads a match and its numbered and named
+The program compiles `(?<key>[a-z]+)=([0-9]+)` with `smallest()`
+options into an arena, reads a match and its numbered and named
 groups, counts the matches with `for`, and replaces each from the
 template `$2:${key}`. It runs on the Cortex-M7 corpus lane as on the
 hosted targets.
@@ -1748,7 +1753,8 @@ hosted targets.
 The program runs over a hosted heap. It shows a pattern for each failure
 of `compile`, the forms of a replacement template and what a missing
 group gives, a walk's empty matches, a search from a position, an
-anchored walk, and Unicode classes and case.
+anchored walk, Unicode classes and case, and `smallest()` options
+finding what the defaults find with the Pike VM alone.
 
 ## core/locale
 
