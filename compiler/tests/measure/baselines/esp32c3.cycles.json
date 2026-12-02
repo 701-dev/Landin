@@ -507,13 +507,13 @@
    "limit": "its instruction SRAM segment at 0x40380180 holds 7241 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-all/fannkuch-redux": {
-   "cycles": 4473651,
+   "cycles": 4399619,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "1a0c8dcc15b93d29d31dc9787af80f6ca6ff834af988e54881d19aa195da579e",
-   "runs": 1,
+   "image": "31eb563a4cc5920fb331d0536362103a31d01b1c103d82241d4fd738ed6c887f",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/size-all/fourier-q15": {
@@ -627,7 +627,7 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imc/size-all/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 16001 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 15869 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-all/mandelbrot": {
    "cycles": 33916016,
@@ -670,13 +670,13 @@
    "limit": "its instruction SRAM segment at 0x40380180 holds 7193 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-auto/fannkuch-redux": {
-   "cycles": 4473651,
+   "cycles": 4399619,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "1a0c8dcc15b93d29d31dc9787af80f6ca6ff834af988e54881d19aa195da579e",
-   "runs": 1,
+   "image": "31eb563a4cc5920fb331d0536362103a31d01b1c103d82241d4fd738ed6c887f",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/size-auto/fourier-q15": {
@@ -790,7 +790,7 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imc/size-auto/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 15981 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 15849 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-auto/mandelbrot": {
    "cycles": 33916016,
@@ -833,13 +833,13 @@
    "limit": "its instruction SRAM segment at 0x40380180 holds 7193 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-off/fannkuch-redux": {
-   "cycles": 4473651,
+   "cycles": 4399619,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "1a0c8dcc15b93d29d31dc9787af80f6ca6ff834af988e54881d19aa195da579e",
-   "runs": 1,
+   "image": "31eb563a4cc5920fb331d0536362103a31d01b1c103d82241d4fd738ed6c887f",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/size-off/fourier-q15": {
@@ -953,7 +953,7 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imc/size-off/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 16021 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 15889 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-off/mandelbrot": {
    "cycles": 33916016,
@@ -996,13 +996,13 @@
    "limit": "its instruction SRAM segment at 0x40380180 holds 6873 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-all/fannkuch-redux": {
-   "cycles": 4241051,
+   "cycles": 4185527,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f03fe9596bad3a6c4350e6d7331f74d1c603cce5855ef0840898bbd396683822",
-   "runs": 1,
+   "image": "ecf527cc22f61379a1cc36840c6cc86717afc889459fbf5313fab2e8d0f3386e",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/speed-all/fourier-q15": {
@@ -1116,7 +1116,7 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imc/speed-all/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 14633 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 14497 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-all/mandelbrot": {
    "cycles": 33648142,
@@ -1159,13 +1159,13 @@
    "limit": "its instruction SRAM segment at 0x40380180 holds 6873 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-auto/fannkuch-redux": {
-   "cycles": 4241051,
+   "cycles": 4185527,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f03fe9596bad3a6c4350e6d7331f74d1c603cce5855ef0840898bbd396683822",
-   "runs": 1,
+   "image": "ecf527cc22f61379a1cc36840c6cc86717afc889459fbf5313fab2e8d0f3386e",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/speed-auto/fourier-q15": {
@@ -1279,7 +1279,7 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imc/speed-auto/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 14633 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 14497 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-auto/mandelbrot": {
    "cycles": 33648142,
@@ -1322,13 +1322,13 @@
    "limit": "its instruction SRAM segment at 0x40380180 holds 6817 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-off/fannkuch-redux": {
-   "cycles": 4241051,
+   "cycles": 4185527,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f03fe9596bad3a6c4350e6d7331f74d1c603cce5855ef0840898bbd396683822",
-   "runs": 1,
+   "image": "ecf527cc22f61379a1cc36840c6cc86717afc889459fbf5313fab2e8d0f3386e",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/speed-off/fourier-q15": {
@@ -1442,7 +1442,7 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imc/speed-off/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 14661 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 14525 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-off/mandelbrot": {
    "cycles": 33648142,

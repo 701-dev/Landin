@@ -552,13 +552,13 @@
    "runs": 1
   },
   "rv32imac/size-all/fannkuch-redux": {
-   "cycles": 4147547,
+   "cycles": 4073515,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "ae759941a92b379adfa5830dd9ee9997444e3fbac274d22e043d6ca9edae3ffa",
-   "runs": 1,
+   "image": "b4cb06dbcff4acaf1cc13336af0e8e092d34407fa760b7e843f2d659b7f0bfd4",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/size-all/fourier-q15": {
@@ -672,12 +672,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/size-all/library-integer": {
-   "cycles": 556568,
+   "cycles": 546940,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "199378ffe37c82616b97c5dfedba149953f29bd83f0fd45b9c457fca16b834ad",
+   "image": "75c756af13e7cfbabae7ec01506c17d453ce61b83de15837c0567a6b7357db6e",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -728,13 +728,13 @@
    "runs": 1
   },
   "rv32imac/size-auto/fannkuch-redux": {
-   "cycles": 4147547,
+   "cycles": 4073515,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "ae759941a92b379adfa5830dd9ee9997444e3fbac274d22e043d6ca9edae3ffa",
-   "runs": 1,
+   "image": "b4cb06dbcff4acaf1cc13336af0e8e092d34407fa760b7e843f2d659b7f0bfd4",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/size-auto/fourier-q15": {
@@ -848,12 +848,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/size-auto/library-integer": {
-   "cycles": 557583,
+   "cycles": 547898,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "cf6d4d006b97c180efe1c1847727b143415e0f14306f5a3ccae9b97ca5dc66a6",
+   "image": "12d7b9011014ddd35159a161d2a69ff4c16c86a0c72dfe851d5e1d47087f237c",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -904,13 +904,13 @@
    "runs": 1
   },
   "rv32imac/size-off/fannkuch-redux": {
-   "cycles": 4147547,
+   "cycles": 4073515,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "ae759941a92b379adfa5830dd9ee9997444e3fbac274d22e043d6ca9edae3ffa",
-   "runs": 1,
+   "image": "b4cb06dbcff4acaf1cc13336af0e8e092d34407fa760b7e843f2d659b7f0bfd4",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/size-off/fourier-q15": {
@@ -1024,12 +1024,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/size-off/library-integer": {
-   "cycles": 560305,
+   "cycles": 550648,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "9ae848cb937454a76002b07307e77dd2e5d9348a4b0e54c0f301109e3ec8d561",
+   "image": "a9287414daf478dfd6b9e6c355a464c539a0690c85c0a2372dc86cf792d2a3c8",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -1080,13 +1080,13 @@
    "runs": 1
   },
   "rv32imac/speed-all/fannkuch-redux": {
-   "cycles": 3914927,
+   "cycles": 3859403,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "15e0202bb0290f5595dd3e12dfdfdbeccad51d20ab7505aa6c2c99d59a174527",
-   "runs": 1,
+   "image": "6ec91c2c364188dc6e4a11fe696312a56532fc8fde5499521fb23c2ce483913f",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/speed-all/fourier-q15": {
@@ -1200,12 +1200,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/speed-all/library-integer": {
-   "cycles": 509965,
+   "cycles": 499981,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "ce5db67b8a6c10ea993deca2b83d7b585d69d1941ad820544c11aae6ba85a352",
+   "image": "6e182bcb47aa1b9c47539e7b9c73c4357da7909ed7a9c8f5b825256906fab5d2",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -1256,13 +1256,13 @@
    "runs": 1
   },
   "rv32imac/speed-auto/fannkuch-redux": {
-   "cycles": 3914927,
+   "cycles": 3859403,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "15e0202bb0290f5595dd3e12dfdfdbeccad51d20ab7505aa6c2c99d59a174527",
-   "runs": 1,
+   "image": "6ec91c2c364188dc6e4a11fe696312a56532fc8fde5499521fb23c2ce483913f",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/speed-auto/fourier-q15": {
@@ -1376,12 +1376,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/speed-auto/library-integer": {
-   "cycles": 509965,
+   "cycles": 499981,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "ce5db67b8a6c10ea993deca2b83d7b585d69d1941ad820544c11aae6ba85a352",
+   "image": "6e182bcb47aa1b9c47539e7b9c73c4357da7909ed7a9c8f5b825256906fab5d2",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -1432,13 +1432,13 @@
    "runs": 1
   },
   "rv32imac/speed-off/fannkuch-redux": {
-   "cycles": 3914927,
+   "cycles": 3859403,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "15e0202bb0290f5595dd3e12dfdfdbeccad51d20ab7505aa6c2c99d59a174527",
-   "runs": 1,
+   "image": "6ec91c2c364188dc6e4a11fe696312a56532fc8fde5499521fb23c2ce483913f",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/speed-off/fourier-q15": {
@@ -1552,12 +1552,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/speed-off/library-integer": {
-   "cycles": 514474,
+   "cycles": 504492,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "8f66c5ec0690f25e9bda63e310a0952ba9ba6cb51d16a900c234b0fcb70bb958",
+   "image": "7cdfbb0990e4493564835beb657ecc8b071195e2b8f983476c3c7167b97e2a45",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },

@@ -552,13 +552,13 @@
    "runs": 1
   },
   "rv32imac/size-all/fannkuch-redux": {
-   "cycles": 4177429,
+   "cycles": 4120036,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "a12bca23af116cc29e3678474079744d5ec96dc01f12293b99e9945b3e2f2e91",
-   "runs": 1,
+   "image": "70fcbe5f9bc8d5812bf83917225f6dcac15eaff7dcc33d039ab192b12d208493",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/size-all/fourier-q15": {
@@ -672,12 +672,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/size-all/library-integer": {
-   "cycles": 568427,
+   "cycles": 558726,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "3583879d5b6c986ac79dc553c16d036518d789d8ee01710832cdc147798210ec",
+   "image": "e8ec3ded23cbcac841def5cfedc85eac801286f2237737daac38a6cc53f0337e",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -728,13 +728,13 @@
    "runs": 1
   },
   "rv32imac/size-auto/fannkuch-redux": {
-   "cycles": 4177429,
+   "cycles": 4120036,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "a12bca23af116cc29e3678474079744d5ec96dc01f12293b99e9945b3e2f2e91",
-   "runs": 1,
+   "image": "70fcbe5f9bc8d5812bf83917225f6dcac15eaff7dcc33d039ab192b12d208493",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/size-auto/fourier-q15": {
@@ -848,12 +848,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/size-auto/library-integer": {
-   "cycles": 569022,
+   "cycles": 559039,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "d3d9dfdbc6a20da9de4cd96a9efeaa9858fec1041069ca503073be4b03972667",
+   "image": "19a9ea54cd79e9016d0c3b98b1748919acdef5e1ec2037697504ec0f9a6cb03f",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -904,13 +904,13 @@
    "runs": 1
   },
   "rv32imac/size-off/fannkuch-redux": {
-   "cycles": 4177429,
+   "cycles": 4120036,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "a12bca23af116cc29e3678474079744d5ec96dc01f12293b99e9945b3e2f2e91",
-   "runs": 1,
+   "image": "70fcbe5f9bc8d5812bf83917225f6dcac15eaff7dcc33d039ab192b12d208493",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/size-off/fourier-q15": {
@@ -1024,12 +1024,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/size-off/library-integer": {
-   "cycles": 571335,
+   "cycles": 561369,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "3f7e5613c7d924373b784c6d83cdb8f472a0e09059762dd2f010610d9d2b71b3",
+   "image": "c0f4620b9154407b954d839a383ce24f81e43e0e31a30d968b4f99faa38a1d19",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -1080,13 +1080,13 @@
    "runs": 1
   },
   "rv32imac/speed-all/fannkuch-redux": {
-   "cycles": 3950205,
+   "cycles": 3909288,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "64b0ba2d3812f044d3e2357e21179630e418016b3b18f155d26d75e1050b6c78",
-   "runs": 1,
+   "image": "434cc631dc0e5565f6219d62c66985688cc5de86c9c02e63a503c56effeff071",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/speed-all/fourier-q15": {
@@ -1200,12 +1200,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/speed-all/library-integer": {
-   "cycles": 513334,
+   "cycles": 504027,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "37214c7ae6af41523b1d98dfd8f12b72aa903c72fc1f74e958fc4986b7d00f6e",
+   "image": "aba618fd9ffc25b615b69817686bda9b27781aa8db09709209021a1e8e1fbdb6",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -1256,13 +1256,13 @@
    "runs": 1
   },
   "rv32imac/speed-auto/fannkuch-redux": {
-   "cycles": 3950205,
+   "cycles": 3909288,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "64b0ba2d3812f044d3e2357e21179630e418016b3b18f155d26d75e1050b6c78",
-   "runs": 1,
+   "image": "434cc631dc0e5565f6219d62c66985688cc5de86c9c02e63a503c56effeff071",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/speed-auto/fourier-q15": {
@@ -1376,12 +1376,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/speed-auto/library-integer": {
-   "cycles": 513334,
+   "cycles": 504027,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "37214c7ae6af41523b1d98dfd8f12b72aa903c72fc1f74e958fc4986b7d00f6e",
+   "image": "aba618fd9ffc25b615b69817686bda9b27781aa8db09709209021a1e8e1fbdb6",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -1432,13 +1432,13 @@
    "runs": 1
   },
   "rv32imac/speed-off/fannkuch-redux": {
-   "cycles": 3950205,
+   "cycles": 3909288,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "64b0ba2d3812f044d3e2357e21179630e418016b3b18f155d26d75e1050b6c78",
-   "runs": 1,
+   "image": "434cc631dc0e5565f6219d62c66985688cc5de86c9c02e63a503c56effeff071",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/speed-off/fourier-q15": {
@@ -1552,12 +1552,12 @@
    "checksum": "0x76f46ebe"
   },
   "rv32imac/speed-off/library-integer": {
-   "cycles": 516726,
+   "cycles": 507417,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xtal-48000000hz",
    "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
-   "image": "a7338a574ef6d83ca4bc0f8bd38be7eac6017fcefef52fe700a6eb566e711dc5",
+   "image": "ab8a9e6156430f013689fe268214d63fd1949bd478cf9ae56e1db2275eef3368",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
