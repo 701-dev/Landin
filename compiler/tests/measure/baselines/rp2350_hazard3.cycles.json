@@ -133,6 +133,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imac/none-all/library-float": {
+   "cycles": 478278,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "bedd15c5a20af7a449eec8a940c2a990828eb553511cb4b58c1364ce79732f29",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imac/none-all/library-integer": {
+   "cycles": 942316,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "f55efd4b9f7d061302979d916b872182d5b09e2c15b1464f5954f388884ebbf3",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "rv32imac/none-all/mandelbrot": {
    "cycles": 36100459,
    "unit": "cycles",
@@ -288,6 +308,26 @@
    "image": "cac1db2cc2b8952d0863e87e08c2c862c5d11d03258b83a9e442237092304bbd",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "rv32imac/none-auto/library-float": {
+   "cycles": 478278,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "bedd15c5a20af7a449eec8a940c2a990828eb553511cb4b58c1364ce79732f29",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imac/none-auto/library-integer": {
+   "cycles": 944050,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "635ed9900711892f50634f2f9d42bfb477d663194ee5cf3ed45a8b57a745d7b9",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "rv32imac/none-auto/mandelbrot": {
    "cycles": 36100459,
@@ -445,6 +485,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imac/none-off/library-float": {
+   "cycles": 478390,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "95d557ba7bc7cc412503d106c013eac3e8d2be2a1b1cc0b2499559477bab6f4c",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imac/none-off/library-integer": {
+   "cycles": 944620,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "867e086606a40078d86eb9fb829a948a11f46f08b086f60e6ad473192e265b42",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "rv32imac/none-off/mandelbrot": {
    "cycles": 36100459,
    "unit": "cycles",
@@ -492,13 +552,13 @@
    "runs": 1
   },
   "rv32imac/size-all/fannkuch-redux": {
-   "cycles": 4147547,
+   "cycles": 4073515,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "ae759941a92b379adfa5830dd9ee9997444e3fbac274d22e043d6ca9edae3ffa",
-   "runs": 1,
+   "image": "b4cb06dbcff4acaf1cc13336af0e8e092d34407fa760b7e843f2d659b7f0bfd4",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/size-all/fourier-q15": {
@@ -601,6 +661,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imac/size-all/library-float": {
+   "cycles": 356301,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "fd45a8165fc5ad4d706553e505bc3e5c5c385d2bcf2e64f8f99f1ddda6a63aba",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imac/size-all/library-integer": {
+   "cycles": 546940,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "75c756af13e7cfbabae7ec01506c17d453ce61b83de15837c0567a6b7357db6e",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "rv32imac/size-all/mandelbrot": {
    "cycles": 32628343,
    "unit": "cycles",
@@ -648,13 +728,13 @@
    "runs": 1
   },
   "rv32imac/size-auto/fannkuch-redux": {
-   "cycles": 4147547,
+   "cycles": 4073515,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "ae759941a92b379adfa5830dd9ee9997444e3fbac274d22e043d6ca9edae3ffa",
-   "runs": 1,
+   "image": "b4cb06dbcff4acaf1cc13336af0e8e092d34407fa760b7e843f2d659b7f0bfd4",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/size-auto/fourier-q15": {
@@ -757,6 +837,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imac/size-auto/library-float": {
+   "cycles": 356301,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "fd45a8165fc5ad4d706553e505bc3e5c5c385d2bcf2e64f8f99f1ddda6a63aba",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imac/size-auto/library-integer": {
+   "cycles": 547898,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "12d7b9011014ddd35159a161d2a69ff4c16c86a0c72dfe851d5e1d47087f237c",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "rv32imac/size-auto/mandelbrot": {
    "cycles": 32628343,
    "unit": "cycles",
@@ -804,13 +904,13 @@
    "runs": 1
   },
   "rv32imac/size-off/fannkuch-redux": {
-   "cycles": 4147547,
+   "cycles": 4073515,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "ae759941a92b379adfa5830dd9ee9997444e3fbac274d22e043d6ca9edae3ffa",
-   "runs": 1,
+   "image": "b4cb06dbcff4acaf1cc13336af0e8e092d34407fa760b7e843f2d659b7f0bfd4",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/size-off/fourier-q15": {
@@ -913,6 +1013,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imac/size-off/library-float": {
+   "cycles": 357053,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "ecee198ef6687ea0fc39aaa1904d650fbe1e191cb8cbc6dc6b52ec1881c0ab33",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imac/size-off/library-integer": {
+   "cycles": 550648,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "a9287414daf478dfd6b9e6c355a464c539a0690c85c0a2372dc86cf792d2a3c8",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "rv32imac/size-off/mandelbrot": {
    "cycles": 32628343,
    "unit": "cycles",
@@ -960,13 +1080,13 @@
    "runs": 1
   },
   "rv32imac/speed-all/fannkuch-redux": {
-   "cycles": 3914927,
+   "cycles": 3859403,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "15e0202bb0290f5595dd3e12dfdfdbeccad51d20ab7505aa6c2c99d59a174527",
-   "runs": 1,
+   "image": "6ec91c2c364188dc6e4a11fe696312a56532fc8fde5499521fb23c2ce483913f",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/speed-all/fourier-q15": {
@@ -1069,6 +1189,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imac/speed-all/library-float": {
+   "cycles": 341825,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "cc5ba1a7218739a513b37357b9895d6288b380f06a6c80fc1b62db0f7f8bc542",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imac/speed-all/library-integer": {
+   "cycles": 499981,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "6e182bcb47aa1b9c47539e7b9c73c4357da7909ed7a9c8f5b825256906fab5d2",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "rv32imac/speed-all/mandelbrot": {
    "cycles": 32360534,
    "unit": "cycles",
@@ -1116,13 +1256,13 @@
    "runs": 1
   },
   "rv32imac/speed-auto/fannkuch-redux": {
-   "cycles": 3914927,
+   "cycles": 3859403,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "15e0202bb0290f5595dd3e12dfdfdbeccad51d20ab7505aa6c2c99d59a174527",
-   "runs": 1,
+   "image": "6ec91c2c364188dc6e4a11fe696312a56532fc8fde5499521fb23c2ce483913f",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/speed-auto/fourier-q15": {
@@ -1225,6 +1365,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "rv32imac/speed-auto/library-float": {
+   "cycles": 341825,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "cc5ba1a7218739a513b37357b9895d6288b380f06a6c80fc1b62db0f7f8bc542",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imac/speed-auto/library-integer": {
+   "cycles": 499981,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "6e182bcb47aa1b9c47539e7b9c73c4357da7909ed7a9c8f5b825256906fab5d2",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "rv32imac/speed-auto/mandelbrot": {
    "cycles": 32360534,
    "unit": "cycles",
@@ -1272,13 +1432,13 @@
    "runs": 1
   },
   "rv32imac/speed-off/fannkuch-redux": {
-   "cycles": 3914927,
+   "cycles": 3859403,
    "unit": "cycles",
    "counter": "mcycle",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "15e0202bb0290f5595dd3e12dfdfdbeccad51d20ab7505aa6c2c99d59a174527",
-   "runs": 1,
+   "image": "6ec91c2c364188dc6e4a11fe696312a56532fc8fde5499521fb23c2ce483913f",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imac/speed-off/fourier-q15": {
@@ -1380,6 +1540,26 @@
    "image": "d9c2f59fc0f7c3b2dafb9f184583028056590fb014a451dd38584bcd0eb30154",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "rv32imac/speed-off/library-float": {
+   "cycles": 342561,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "453147cdf878150f58df94a931cd38d984704524b8a9a50650f3def92a84d3fb",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "rv32imac/speed-off/library-integer": {
+   "cycles": 504492,
+   "unit": "cycles",
+   "counter": "mcycle",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "7cdfbb0990e4493564835beb657ecc8b071195e2b8f983476c3c7167b97e2a45",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "rv32imac/speed-off/mandelbrot": {
    "cycles": 32360534,

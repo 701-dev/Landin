@@ -211,6 +211,8 @@ package body Landin.Tests.X86_Optimization_Suite is
    procedure Operands_In_Place (Item : in out Landin.Testing.Context);
    procedure Low_Float_Slots (Item : in out Landin.Testing.Context);
    procedure Floats_Stored_From_XMM (Item : in out Landin.Testing.Context);
+   procedure Fields_At_Their_Offsets
+     (Item : in out Landin.Testing.Context);
    procedure Element_Addressing (Item : in out Landin.Testing.Context);
    function Merging_Moves (Text : String) return Natural;
    procedure Reciprocals_Divide_Exactly
@@ -2245,6 +2247,40 @@ package body Landin.Tests.X86_Optimization_Suite is
       end loop;
    end Floats_Stored_From_XMM;
 
+   --  D4097: at size and speed a field an element's address reaches,
+   --  read and written back by a compound assignment, is read and
+   --  written at its displacement from the address's register, which no
+   --  `addq` of the offset forms first.
+   procedure Fields_At_Their_Offsets
+     (Item : in out Landin.Testing.Context)
+   is
+      use type Opt.Objective;
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+   begin
+      Lower
+        (Item, Work,
+         "body: type = struct x: f64 vx: f64 end body "
+         & "public kick: (inout b: [4]body, dt: f64) -> none ="
+         & " mut i: usize = 0 while i < 4 do b[i].vx -= dt * b[i].x"
+         & " inc i end while end kick");
+      for Objective in Opt.Size .. Opt.Speed loop
+         declare
+            Text : constant String := Emitted (Work, (Objective, Opt.Off));
+            Routine : constant String :=
+              Text (Ada.Strings.Fixed.Index (Text, "kick:")
+                    .. Ada.Strings.Fixed.Index (Text, ".size kick"));
+         begin
+            Check_Assembly
+              (Item, Text,
+               Contains (Routine, "movsd 8(%")
+               and then Contains (Routine, ", 8(%")
+               and then not Contains (Routine, "addq $8,"),
+               "size and speed read and write a field at its displacement");
+         end;
+      end loop;
+   end Fields_At_Their_Offsets;
+
    --  Size and speed reach an element as one indexed memory operand
    --  after its bounds check: a frame array from %rbp, a slice element
    --  from its base, an element behind an address slot inside the access
@@ -2979,6 +3015,9 @@ package body Landin.Tests.X86_Optimization_Suite is
       Landin.Testing.Register
         (Into, "x86 opt", "floats stored from their XMM registers",
          Floats_Stored_From_XMM'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "fields at their offsets",
+         Fields_At_Their_Offsets'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "element addressing", Element_Addressing'Access);
       Landin.Testing.Register

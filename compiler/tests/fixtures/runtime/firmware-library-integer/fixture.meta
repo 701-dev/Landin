@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the library's integer work as firmware runs core/bits' counts, rotations and reversals, core/random's draws and shuffle, core/sort and core/cmp's SipHash-1-3 at small sizes, folds every result into an FNV-1a hash left in a module-level word, and returns 42 when it is the host's
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0150, 0290, 0300, 0320, 0330, 0650, 1140
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

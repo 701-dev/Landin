@@ -27822,6 +27822,46 @@ buffers out of the controllers' reach.
 `compiler/tests/measure/baselines/stm32h753.cycles.json`, whose keys name
 `text:itcm,data:dtcm,stack:dtcm`.
 
+### D4057 — The library is measured by one hosted workload a part and two firmware workloads, in the generated code's sets
+
+**The tour said** nothing; the roadmap asks that the time and size of the library's own code be measured and held in the gate as the generated code's workloads are (D1375), its workloads each module's operations at stated sizes, on every target the namespaces admit.
+
+**Chosen:** five hosted workloads, `library-numbers`, `-linalg`, `-methods`, `-text` and `-data`, each a program `runtime/measure-library-PART` that runs each of its part's operations, and two firmware workloads, `library-float` and `library-integer`, which run what of `core/math`, `core/complex`, `core/polynomial`, `core/bits`, `core/random`, `core/sort` and `core/cmp` fits the 32 KiB reference at every profile on every firmware target. They join `workloads.json`'s hosted and firmware sets, so their size, their instruction counts, their wall time in pairs and their cycles on the boards are held exactly as the other workloads' are, by the same jobs and baselines; the gate's timing run is `all 1`, every operation once at its stated size, and the oracle and the instruction counts take the fixture's own run at its small sizes. A workload's name says whose it is.
+
+**The alternatives:** a workload per operation, about a hundred, which would multiply the measuring jobs and the build-modes comparison by twenty while the gate needs only to see that a part moved; a workload per module, forty, the same at half the scale; a set of its own beside `hosted` and `firmware`, which every measuring script and job would have to learn while it would hold the same figures; and firmware workloads per module, which `core/big`, `core/map` and the f32 trigonometry would not fit.
+
+**Pinned by** `compiler/tests/measure/workloads.json`, the seven fixtures and the baselines under compiler/tests/measure/baselines.
+
+### D4058 — An operation's cost is its repeated run less its empty one, on one core, both programs at the same count
+
+**The tour said** nothing; the roadmap asks for the reference libraries' times on one core for the same operations, and a ranked list against them.
+
+**Chosen:** a part's Landin program and its reference program take the same arguments, `OP REPS`, and make the same inputs by splitmix64 from the operation's seed. An operation's cost is the median wall time of `OP R` less that of `OP 0`, which makes the inputs and any plan the repetitions reuse and runs nothing, over R, each of five runs a fresh copy pinned to one core, the two programs' runs interleaved. R is chosen from Landin's own runs, grown until `OP R` stands a tenth of the target out of `OP 0` and then sized so that `OP R` takes about 0.3 s, and both sides run it; each prints a result folded over its repetitions, which must agree with the other's exactly, within a stated relative bound, or, where the two compute different things by design, not at all, and a run where they disagree is refused. `scripts/library_costs.py` carries it out and writes the ranked list.
+
+**The alternatives:** a timer inside each program around its loop, which needs a clock the freestanding library does not have and charges nothing for what the loop leaves out; timing the whole run, which charges the inputs' making and the process's start to the operation, half of a text operation's run; R chosen for each side, which would let the two programs do different work; and R taken from one run of `OP 1`, which a setup of 0.3 s made look free and so sized three million.
+
+**Pinned by** `scripts/library_costs.py` and compiler/tests/measure/library-costs.md.
+
+### D4059 — The references are the libraries a C programmer reaches for, at nixpkgs' versions, on one thread
+
+**The tour said** nothing; the roadmap names msun, GMP, OpenBLAS and LAPACK, FFTW, RE2 and PCRE2 among the references.
+
+**Chosen:** msun's routines as openlibm packages them; GMP's `mpz`; OpenBLAS with its LAPACK, its 32-bit-integer build, which GSL can link beside it; FFTW at `FFTW_ESTIMATE`; RE2 and PCRE2 with its JIT, each regular-expression operation compared with both; ICU for Unicode, encodings and locale formatting; GSL where none of those has the operation; klib's `khash`, C++'s standard containers and `qsort` for the data structures; and a plain C loop where no library has the operation, which the operation's reference says. Each is nixpkgs' package at `flake.lock`'s revision, built against with the pinned C and C++ compilers at `-O2 -march=native` without the environment's flags for the firmware toolchains, and held to one thread by its own variables, `OMP_NUM_THREADS` as well as `OPENBLAS_NUM_THREADS` since nixpkgs' build of OpenBLAS ignores the second.
+
+**The alternatives:** FreeBSD's msun built from its source, which openlibm is; Intel's MKL or Eigen for the linear algebra, which a C programmer on another processor than Intel's does not reach for first; and Landin's own earlier routines as the reference, which say nothing about what the library could cost.
+
+**Pinned by** compiler/tests/measure/library/*.json and the reference programs beside them.
+
+### D4060 — A cost goes to R22's lane when the library's algorithm, layout or blocking pays it, and to R16's when the emitted code does
+
+**The tour said** nothing; the roadmap says a cost of the code the compiler emits goes to R16's lane and one of the library's algorithm, data layout or blocking to R22's.
+
+**Chosen:** the ranked list attributes each of its leading costs by what removes it. Where the library computes more than the reference, by a slower algorithm (Euclid's gcd by division, a quadratic decimal conversion, a heap of free indices), unblocked loops or a layout the reference does not use, it is the library's lane's, whose items take it. Where the same algorithm costs more because a routine is not inlined, a value crosses a call through memory or an instruction the target has is not selected (a population count, a fused multiply-add on a level that has one), it is R16's, named with the measurement that shows it. Where both pay, the list says which share each does, measured with and without the construct.
+
+**The alternatives:** ranking without attribution, which would leave the library's items to measure again what this list measured; and attributing by module, which would give the compiler's costs in `core/complex` to the library.
+
+**Pinned by** compiler/tests/measure/library-costs.md.
+
 ### D1403 — Each backend places its own values over one liveness analysis
 
 **The tour said** nothing; D211 leaves where a value lives to the
@@ -28649,6 +28689,55 @@ which writes every round a value nothing reads there.
 
 **Pinned by** `x86 opt/floats stored from their XMM registers`, and
 measured with `scripts/dense_timing.py`.
+
+### D4097 — A field at a constant offset is reached at that offset from its base
+
+**The tour said** nothing. A field of an element reached through an
+address slot, n-body's `bodies[i].vx`, was read by forming its address as
+a value of its own: on RV64 `Part_Address` moved the base into x5, added
+the offset there and the address went through two more registers before
+`fld f1, 0(x6)`, seven instructions where `fld f1, 8(x12)` would do, so
+128 of `advance`'s 262 instructions at `speed` were `mv`. On x86-64 a
+single access already took the offset as its displacement (D2254), but
+an update's load and store, which share the address, had it formed with
+`movq` and `addq` and used it as `(%r12)`.
+
+**Chosen:** at `size` and `speed`, RISC-V does not form an address slot's
+address plus a constant offset, a `Place_Address` or an unindexed
+`Storage_Address`, whose every use is an aligned indirect access later in
+its block, directly or through temporaries carrying it
+(`Landin.Backend.Reach_Of`), where nothing stores to the slot in between.
+Each access reads or writes at the offset from the slot's register, or
+from its cell loaded into x6, and an offset past the 12-bit immediate,
+less the four bytes a pair's high word adds, is added in x6. The choice
+reads the IR alone, so the emission that records writes (D1503), the
+placement and the emission over it agree; the slot's interval reaches
+its last access, which reads its register there, and a value replacing a
+slot's contents (D2307) counts such an access as a read of the slot.
+x86-64 offers the same address, the slot's register and displacement,
+to the accesses sharing it, as D2573 offers an element's, and forms it with one `leaq`
+where they cannot share it; a store from the register its slot is held
+in, and a place's address folded into its one access, write nothing the
+shared address names. RV64 `advance` falls from 262 instructions to 156
+and its `mv` from 128 to 39 at `speed`, n-body from 2,584,938 to
+1,684,285 instructions at rv64gc `speed` without specialization and from
+2,128,367 to 1,227,714 with it; x86-64 `advance` from 132 instructions
+to 116, and n-body at x86-64-v1 `speed-off` from 1,220,020,942 to
+1,085,020,860 and at `speed-auto` from 1,027,020,539 to 892,020,457.
+No RV64 instruction count and no RISC-V or x86-64 `.text` rose.
+
+**The alternatives:** rewriting the IR's indirect access through a
+carried field address into a field access on the address slot, which
+every backend would have met at once and whose cost on arm64, Cortex-M
+and Xtensa nothing measured; and leaving RV64's copies of the base to
+the allocator. Of the 39 `mv` left in `advance`, most copy one element
+address into the further address slots the lowering stores it in, which
+is the allocator's question and not selection's.
+
+**Pinned by** `backend/RISC-V reaches fields at their offsets`,
+`x86 opt/fields at their offsets`, the runtime fixture
+`field-updated-at-its-offset` on every target and the RV64 and x86-64
+baselines under `compiler/tests/measure/baselines/`.
 
 ### D2092 — x86-64 reads float constants from a read-only pool
 
@@ -42338,6 +42427,16 @@ invariant and a count an earlier `utf8_length` gave is never inside one.
 `negative/core-text-utf8-builder-takes-no-bytes` and
 `negative/core-text-utf8-builder-view-escapes`.
 
+### D4061 — A text builder grows from an allocator as the byte builder does
+
+**The tour said** nothing; D948's `text.utf8_builder` was made only over the caller's buffer, so a routine whose output length the caller cannot know first, a normalization, a case mapping or a decoding, left the caller to guess a buffer, and the library's text workload guessed four times its input.
+
+**Chosen:** `text.utf8_growing(memory)` makes a `utf8_builder` over a growing byte builder, doubling as `text.growing`'s does, and `text.utf8_release` gives its storage back, each the byte builder's call with `utf8_` before it, as D948 names the others. What it holds stays UTF-8 by the same appends.
+
+**The alternatives:** a size bound stated by each routine, which normalization's expansion makes three times the input and a decoding's depends on the encoding; and the byte builder with a check when the text is taken, which D948 refused.
+
+**Pinned by** `runtime/core-text-utf8-builder-growing`.
+
 ### D949 — `compiler.utf8_unvalidated` makes text of bytes known to be valid, inside `unchecked`
 
 **Amended by D3235.** `compiler.utf16_unvalidated(units)` makes `utf16` of
@@ -50051,6 +50150,196 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** a routine per width with its own constants, which D3295 declined for the special functions; and a failure atom for a parameter outside its domain, which a numeric domain does not call for and which would make every p-value a `try`.
 
 **Pinned by** `runtime/distribution-continuous-symmetric`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-exponential` and `runtime/distribution-continuous-beta`.
+
+### D3936 — Learning from data is one module, `core/learn`, over a dense matrix of samples by features, and nothing in it allocates
+
+**The tour said** nothing; the roadmap asks for k-means, principal components, nearest neighbours, linear and logistic regression, naive Bayes and decision trees, with the scalings and splits they are used with, and naming its modules is the maintainer's, asked among the roadmap's questions; the maintainer chose one module.
+
+**Chosen:** `core/learn` is one module, its source in several files under `core/learn/`, holding every routine of these methods. Data is a `dense.matrix(item)` of samples by features, one sample a row, whose strides are free, so a view of a larger matrix or a transposed one serves. A class is a `usize` counted from 0, a column of them a `[]usize`; a regression target is an `item`. Every routine is generic over `math.floating` and written once, both widths run by every fixture. Nothing allocates: a model is the caller's arrays, a struct of slices or separate slices, and a routine that needs work space takes `scratch: []mut item`, and `indices: []mut usize` where it needs indices, with a public function beside it, `NAME_scratch`, giving the length. A mistake in a call's shape, such as lengths that disagree, scratch too short or k larger than the number of samples, stops the program, reported at the call through a `caller` parameter ([1560]), as `core/statistics` does; a numeric condition, such as an iteration limit reached, is a field of the result and not a failure. A routine that draws, k-means++ seeding and the shuffles, takes `core/random`'s generator, so a seed means the same on every target. The module spells "centre" and "neighbours" as `core` spells them, and "normalize" as it does; its decision trees are named `decision_tree`, never `tree`, which `core/tree` holds.
+
+**The alternatives:** a module a method, which gives a program that only scales its data the whole of the others and splits routines that share their data layout, their scalings and their splits; a matrix of `f64` only, which would leave the 32 KB microcontroller its soft double; a model type that owns its storage, which needs an allocator the module does not have; and failure atoms for a mistaken shape, which would make every fit a `try` for a mistake in the program and not in the data.
+
+**Pinned by** `runtime/library-shared-learn`, and the `learn-*` fixtures of the decisions that follow.
+
+### D3937 — The evidence is four UCI datasets fetched by hash and written as test-support modules under CC BY 4.0
+
+**The tour said** nothing; the roadmap asks for each method's results on public datasets fetched by hash, against an established implementation's. Whether the tree carries the datasets was also the maintainer's question, asked among the roadmap's questions: carried, since nothing of them reaches a user's program or what an installation ships, and whoever redistributes the source receives the notice beside them.
+
+**Chosen:** `scripts/learn_datasets.py` pins four datasets of the UCI Machine Learning Repository by the URL and SHA-256 of the zip archive the repository serves, verifies each, and writes one file of it as Landin source, `compiler/tests/learn/datasets/NAME/NAME.ldn`: `samples`, `width`, `features` row by row, and `classes` with `labels`, counted from 0 in the order the dataset's description lists them, or `targets`. The datasets are Iris, as Bezdek's corrected file `bezdekIris.data`, 150 by 4 and 3 classes, which is what scikit-learn's `load_iris` holds; Wine, 178 by 13 and 3 classes, as `load_wine`; Airfoil Self-Noise, 1503 by 5 with the sound pressure as the target; and Zoo, 101 by 16 and 7 classes, the animals' names left out, fifteen columns 0 or 1 and the thirteenth the number of legs. Only the notation changes, each value the nearest `f64` to the file's decimal in the shortest literal that reads back, the rows in the file's order. The datasets are under CC BY 4.0, whose notice and the citations it asks for are `compiler/tests/learn/datasets/NOTICE`, as D3663 did for the SuiteSparse matrices. `--fetch` fetches and writes, `--check` verifies that the modules are what the cache writes, and `--csv DIR` writes each as CSV for the reference programs. A fixture copies a dataset into module-level work arrays of its own width, never into a large local, since firmware stacks are 4 KiB.
+
+**The alternatives:** the datasets fetched when the tests run, which the gate's offline lanes and firmware cannot do; generated data alone, which tests nothing a real dataset's conditioning and ties do; and scikit-learn's bundled copies, which bind the evidence to its installation.
+
+**Pinned by** `scripts/tests/test_learn_datasets.py` and the `learn-*` fixtures, which import the modules.
+
+### D3938 — The reference is scikit-learn 1.8.0, one program a part, discrete results held exactly and continuous ones within a measured bound
+
+**The tour said** nothing; the roadmap asks for results against an established implementation's, recorded with its version.
+
+**Chosen:** the reference is scikit-learn 1.8.0 with NumPy 2.4.4 and SciPy 1.17.1, and mpmath 1.4.1 for the decision trees' exact comparison, none of them part of the pinned environment: each part has one program under `compiler/tests/learn/`, `answers_cluster.py`, `answers_neighbours.py`, `answers_regression.py`, `answers_prepare.py` and `answers_trees.py`, which names the versions, reads the datasets through `scripts/learn_datasets.py` and prints the values its fixture holds, and the fixture's comment names the program. Discrete results, which are labels, predictions, neighbours, folds and tree structure, are held exactly at f64 and at f32 wherever the data allow; where they do not, the fixture's comment says why. Continuous results, which are centres, coefficients, variances and probabilities, are held within a stated bound: between 2^-40 and 2^-46 relative at f64, and between 2^-11 and 2^-18 at f32, each bound stated beside its check. Each fixture exits 42 only when every check holds, and a failure's number says which. `compiler/tests/learn/README.md` records the largest error measured for each, as a fraction of its bound.
+
+**The alternatives:** bounds written from the routine's own output, which would pin a regression and not agreement; one tolerance for every quantity, too loose for a mean and too tight for a logistic fit's coefficients; and statistical agreement alone, which would not say that a tree is the same tree.
+
+**Pinned by** the `learn-*` fixtures, and the README's tables.
+
+### D3939 — Every target runs the small f32 consumer, and the datasets' fixtures run where their images fit
+
+**The tour said** nothing; the roadmap asks for the methods on every target.
+
+**Chosen:** `runtime/library-shared-learn` is the small consumer that every target runs, firmware included: eight points in two groups at f32, scaled by `standard_scaling` and `apply_scaling`, clustered by `kmeans` from two of them, and a new point given the class of its three nearest neighbours by `nearest_brute` and `nearest_class`. Its arrays are a few hundred bytes. It executes at every profile on Cortex-M0, within 31,960 bytes of its 32 KiB at none/off, on the Cortex-M33 and the Cortex-M7, on both Xtensa lanes, and on both RV32 lanes but at none/off, where its image is past their 32 KiB by about 16 KiB, which `compiler/tests/cortex-m/corpus.json` records. The eight fixtures that hold the datasets, with up to Airfoil's 60 KB of features and their work arrays at both widths, execute at every profile on the Cortex-M7 lane, whose map has 4 MiB, and on both Xtensa lanes, and on Cortex-M0, the Cortex-M33 and the RV32 lanes they are image limits, from 81 KB of flash and 33 KB of RAM for `learn-kmeans` at size/auto to 214 KB and 252 KB for `learn-linear`, each row's sizes recorded.
+
+**The alternatives:** the datasets' fixtures cut to subsets for firmware, which would be a second set of expected values to compute and keep.
+
+**Pinned by** `runtime/library-shared-learn`.
+
+### D3940 — k-means is Lloyd's iteration to strict convergence, with scikit-learn's move of an empty cluster
+
+**The tour said** nothing; the roadmap asks for k-means.
+
+**Chosen:** `kmeans(data, centres, labels, limit, scratch)` runs Lloyd's iterations from the caller's centres until one iteration changes no label (`converged`) or `limit` iterations have run; when the limit stops it, the samples are assigned once more to the final centres, as scikit-learn does. Ties go to the centre of smaller index. A cluster left empty takes the sample farthest from its old centre, several empty clusters the farthest samples in order, farthest first and the smaller index on equal distance; the moved sample keeps its label until the next assignment, as scikit-learn's `_relocate_empty_clusters_dense` does. The result is `clustering(item)`, with `inertia`, `iterations` and `converged`, and `nearest_centres` is `KMeans.predict`, returning the inertia. One difference is stated in the routine's comment: when the farthest sample was its cluster's only one, that cluster is put on the largest cluster's mean, where scikit-learn copies the largest cluster's sum when that cluster comes later in index order, which reads as an accident of its loop. From explicit centres on Iris and standardized Wine the labels and iteration counts equal `KMeans(init=array, n_init=1, algorithm='lloyd', tol=0)` exactly, and the centres and inertia agree to 5.2e-16 relative at f64 and 2.9e-7 at f32.
+
+**The alternatives:** scikit-learn's tolerance on the centres' shift as well, which is one more parameter with no use the fixtures show and makes the comparison depend on it; leaving empty clusters where they are; Elkan's algorithm; and sample weights.
+
+**Pinned by** `runtime/learn-kmeans`.
+
+### D3941 — k-means++ seeding is greedy with scikit-learn's trial count and `core/random`'s draws
+
+**The tour said** nothing; the roadmap asks for k-means++ seeding.
+
+**Chosen:** `kmeans_plus_plus(data, source, centres, chosen, scratch)` takes the first centre by `random.below`, and each further one as the best of 2 + floor(ln k) candidates drawn by D squared sampling (Arthur and Vassilvitskii, 2007), the draw `random.unit_f64` times the f64 sum of the squared distances and the candidate the first sample whose running f64 sum reaches it, the best being the one that leaves the least potential and the first on a tie. `chosen` returns the samples' indices, as scikit-learn's `kmeans_plusplus` does. When every distance is zero, with fewer than k distinct samples, the draw is sample 0, as scikit-learn's search gives. There is no `n_init` loop: the caller seeds and fits as often as it likes and keeps the least inertia. A seed here and a `random_state` there choose different centres, so the evidence is not the same centres: from eight seeds on Iris every fit is a fixed point of Lloyd's iteration and four of the eight reach 78.85..., the least inertia `KMeans(n_init=10)` finds over `random_state` 0 to 9, at each width.
+
+**The alternatives:** reproducing NumPy's Mersenne Twister and its `choice` to match scikit-learn's seeds draw for draw, which is a port of a generator for a test; the non-greedy one-candidate k-means++; and a built-in `n_init`.
+
+**Pinned by** `runtime/learn-kmeans`.
+
+### D3942 — Principal components are the SVD of a centred copy, each component signed by its largest element
+
+**The tour said** nothing; the roadmap asks for principal component analysis.
+
+**Chosen:** `principal_components(data, means, components, variances, ratios, values, scratch)`, which fails with `dense.not_converged`, centres a copy of the data in scratch, takes `dense.singular_value_decomposition` with the right vectors only, and writes the first q = `components.rows` components, each signed so that its element of largest magnitude, the first of equals, is positive, which is scikit-learn 1.8.0's `svd_flip(u_based_decision=False)` on every solver path of `PCA`. The variances are the squared singular values over n - 1, the ratios are over the sum of all min(n, d) variances, so a truncated q still gives shares of the whole, and `values` are the singular values. `data` is not changed. `principal_components_scratch(rows, columns)` gives the fastest length, but only n d + k d + 4k is required, which matters where the SVD's blocked length would not fit. `project(data, means, components, into)` subtracts the means and then multiplies; scikit-learn projects the data and subtracts the means' projection, and the two differ by rounding, 4.9e-15 measured. Against `PCA(svd_solver='full')` on Iris and standardized Wine the components agree to 8.2e-15 at f64 and 1.2e-6 at f32.
+
+**The alternatives:** the eigen-decomposition of the covariance matrix, scikit-learn's `covariance_eigh`, faster for many samples but squaring the condition; signs from the left vectors, as scikit-learn before 1.5; overwriting the caller's data; and a struct holding the model's slices.
+
+**Pinned by** `runtime/learn-components`.
+
+### D3943 — The k-d tree is balanced, halved at the median of the widest feature, and keeps only its planes
+
+**The tour said** nothing; the roadmap asks for a k-d tree and nearest-neighbour queries.
+
+**Chosen:** `build_kd_tree` splits each node's run of `order` at its index midpoint, m / 2 samples below, by Hoare's selection on the feature of widest spread, the first such feature on a tie, and the threshold is the least value of the upper half (Friedman, Bentley and Finkel, 1977). Every leaf is at the same depth, the fewest halvings after which no part exceeds `leaf_size`, so the tree is implicit: internal node i's children are 2i + 1 and 2i + 2, each node's run is found by halving during the search, and the caller's arrays are `order`, one index a sample, and `features` and `thresholds`, 2^depth - 1 of each, whose length `kd_tree_nodes` gives. Only the splitting planes are kept. The build takes O(n log n) expected time with no scratch. On airfoil, 1503 samples by 5 with leaves of 16, 300 queries for 5 neighbours compute 7.0% of brute force's distances.
+
+**The alternatives:** Friedman, Bentley and Finkel's unbalanced tree that stops at a leaf size, whose node count depends on the data, so the caller could not size the arrays beforehand; scikit-learn's `BinaryTree`, which halves the same way but also keeps each node's bounding box, 2 d floats a node, and prunes on the box, which prunes better and costs the storage; and sliding-midpoint splits.
+
+**Pinned by** `runtime/learn-neighbours`.
+
+### D3944 — Search is exact in (squared distance, row) order, with a bound that rounding cannot push past a distance
+
+**The tour said** nothing; the roadmap asks for k-d tree queries equal to brute force.
+
+**Chosen:** the neighbours are the k least pairs of squared distance and row, the squared distance being the squares of the differences added in feature order from zero, by one private routine for the tree and for brute force, and the distances returned are their correctly rounded square roots. The tree enters a far child unless the bound to its cell is strictly greater than the k-th square found. The bound is recomputed at each far child as the squares of the per-feature offsets to the splitting planes on the way, added in the same feature order from zero (Arya and Mount's offsets), so that each term and each partial sum is at most the corresponding term and sum of any sample's computed square, since rounding is monotone: the tree's answer equals brute force's exactly, ties included. `nearest` and `nearest_brute` return the same rows and distances; `within` counts a sample at exactly the radius, as scikit-learn's `query_radius` does, and writes the smallest rows ascending, as many as the caller's array holds. k = 0 enters no node. It differs from scikit-learn on purpose only in the order of exact ties: on airfoil its `KDTree` gives other neighbour sets on 7 of 300 queries, every one tied at the 5th neighbour, and its brute force on 11, two of them untied near-ties that its expanded formula, |x|^2 - 2 x.y + |y|^2, rounds differently.
+
+**The alternatives:** Arya and Mount's incremental update of the bound, cheaper but not monotone under rounding, so it can prune a sample that ties or wins by an ulp; pruning at an equal bound, which misses a tie whose smaller row is across the plane, as the fixture's edge case shows; and scikit-learn's order, which leaves exact ties arbitrary.
+
+**Pinned by** `runtime/learn-neighbours`.
+
+### D3945 — The vote and the mean act on a neighbour list
+
+**The tour said** nothing; the roadmap asks for k-nearest-neighbour classification and regression.
+
+**Chosen:** `nearest_class(labels, neighbours, counts)` and `nearest_mean(targets, neighbours)` take the rows a search found, whichever search found them, with uniform weights. The vote's tie goes to the smallest class, as the argmax of scikit-learn's counts does, and the mean adds in neighbour order. No neighbours give class 0 and NaN. The evidence standardizes the data with sums in sample order, and the reference repeats that arithmetic in NumPy at each width, so the data are bit for bit the same; the folds are `KFold(5)`'s contiguous ones; and the classifications of every sample of Iris and Wine equal `KNeighborsClassifier(5, algorithm='brute')`, at both widths. The regression is compared on the 273 of 300 airfoil queries that are untied at both widths and whose neighbours scikit-learn's brute force also finds, agreeing to 2.5e-16 relative at f64 and 1.4e-7 at f32.
+
+**The alternatives:** a classify and a regress routine for each kind of search, each needing the search's arrays as well; and distance weights, which were not asked for.
+
+**Pinned by** `runtime/learn-neighbours`.
+
+### D3946 — Least squares is a pivoted QR of the centred data and ridge is a Cholesky factorization of the centred normal equations
+
+**The tour said** nothing; the roadmap asks for linear and ridge regression.
+
+**Chosen:** `fit_least_squares` centres the features and the targets on their means and solves the centred problem with `dense.solve_least_squares_rank`, QR with column pivoting, the rank threshold epsilon times max(rows, columns), which is SciPy's `lstsq` default; it returns the intercept and the rank, and for a rank-deficient design the least-norm solution. `fit_ridge` forms the centred X^T X + alpha I and X^T y from the data and the means, with no copy of the data, and solves them with `dense.factor_cholesky` and `dense.solve_cholesky`; `alpha` must be positive, and a failed factorization, from NaN or infinite data, gives NaN coefficients and intercept and not a failure. The intercept is never penalized. `least_squares_scratch` gives the fastest length, and only rows columns + max(rows, columns) + 3 columns + 2 min(rows, columns) is required. At f32 with many rows the threshold is large: 1503 rows give 1.8e-4, so raw airfoil, condition 3.8e5, has rank 4, and the fixture's f32 checks use the features standardized, as the comment says. Against `LinearRegression` and `Ridge(alpha=10)` on airfoil the coefficients agree to 2^-44 relative at f64 and 2^-19 at f32; with a repeated column in Iris the rank is 3 and the least-norm solution splits the repeated coefficient in two, to 2^-48.
+
+**The alternatives:** the normal equations for least squares as well, which square the condition, 1.5e11 for raw airfoil; `dense.solve_least_squares`, full rank only, which fails with `dense.singular` where scikit-learn answers; an SVD, which gives the same least-norm solution at more cost; `alpha` of 0 for ridge, where the system can be singular and `fit_least_squares` is the routine; and a `dense.not_positive_definite` failure from ridge, which would make a numeric condition a failure.
+
+**Pinned by** `runtime/learn-linear`.
+
+### D3947 — Logistic regression is Newton's method with a Cholesky-factored Hessian
+
+**The tour said** nothing; the roadmap asks for logistic regression.
+
+**Chosen:** `fit_logistic` minimizes scikit-learn's objective, the mean log loss plus ||W||^2 / (2 C n) with the intercepts unpenalized, `C` being `inverse_penalty`, by Newton's method from zero: the gradient and the full Hessian are accumulated sample by sample, the Hessian is factored by `dense.factor_cholesky`, a backtracking line search halves the step under Armijo's rule with 1e-4, and a full step is accepted when the objective changes by no more than 16 epsilon relative. It has converged when the gradient's largest element is at most `tolerance`, scikit-learn's `tol` for `newton-cholesky` on the same scale. For more than two classes the intercepts' block of the Hessian has a matrix of ones added: the Hessian's only null direction is adding one constant to every intercept, and with that added it is positive definite, and since the gradient is orthogonal to the direction the step keeps the intercepts' sum, which starts at zero, at zero, which is the answer scikit-learn's `newton-cholesky` gives. The Hessian is m^2 elements for m = rows (columns + 1) variables, 1764 for Wine, and `logistic_scratch` gives the length. The reference is `LogisticRegression(solver='newton-cholesky', tol=1e-12)`, to which the coefficients agree to 2^-46 relative at f64 and 2^-15 at f32; scikit-learn's own `lbfgs` differs from its `newton-cholesky` by 8e-7 on Wine at the same tolerance.
+
+**The alternatives:** `optimize.limited_memory_bfgs`, scikit-learn's default solver, which a generic routine cannot be handed as a function value (D138), since `core/optimize` has no interface that calls back into a generic objective, and which would agree only to the optimizer's tolerance; Newton's method without the Hessian's storage, which needs more code and is still iterative; and a parameterization with one class as the reference, which is not scikit-learn's model, and whose penalty differs.
+
+**Pinned by** `runtime/learn-logistic`.
+
+### D3948 — A logistic model has the rows scikit-learn's `coef_` has, and its predictions have scikit-learn's ties
+
+**The tour said** nothing; the roadmap asks for predicted classes and probabilities.
+
+**Chosen:** a model of 2 classes has one row of coefficients and one intercept, class 1 against class 0; more classes have one row each, `logistic_rows(classes)` giving the count. The coefficients are a `dense.matrix` view of the caller's storage, rows by columns, and the intercepts a slice. `predict_logistic` gives class 1 for a binary model when the score is greater than 0, so a score of exactly 0 is class 0, as `decision_function > 0`; for more classes it gives the largest score, the smaller class on ties, as NumPy's `argmax`; a NaN score never wins. `logistic_probabilities` gives 1 - p and p for a binary model and a softmax with the largest score subtracted for more. A NaN gradient, from NaN in the data, sets every coefficient, every intercept and the value to NaN and returns unconverged. The result is `logistic_fit` with `value`, `iterations` and `converged`; `core/learn` does not import `core/optimize` for its `outcome`, three values not being worth the dependency. Every predicted class equals scikit-learn's, 100 of Iris and 178 of Wine, at both widths, and the figures are the same on x86-64 and arm64.
+
+**The alternatives:** always K rows, which makes a binary model overparameterized and gives a penalty differing from scikit-learn's by a factor; a `dense.not_positive_definite` failure on NaN data; and `core/optimize`'s `result` and `outcome`.
+
+**Pinned by** `runtime/learn-logistic`.
+
+### D3949 — A scaling is a centres and scales pair, and differs from scikit-learn only at the edges
+
+**The tour said** nothing; the roadmap asks for scalings.
+
+**Chosen:** every scaling, standard, min-max, max-abs and robust, is fitted into two caller slices, `centres` and `scales`, one entry a feature, and `apply_scaling` and `undo_scaling` map x to (x - c) / s and back to x s + c. The standard scaling's mean is Neumaier's compensated sum and its deviation, the population's, is Chan, Golub and LeVeque's corrected two-pass; min-max maps to [0, 1] only; the robust scaling takes `lower` and `upper` probabilities, 0.25 and 0.75 for the interquartile range, and type-7 quantiles from `core/statistics` over a sorted copy in `scratch`. A zero scale becomes 1, and an all-equal feature, standard, is centred at that value and scaled by 1. A NaN in a feature makes its centre and scale NaN. The differences from scikit-learn are named in each routine's comment. With plain summation the f32 airfoil centres were 2^-15 off; compensated they are 2^-18, and the f64 disagreement that remains, 2^-45, is scikit-learn's own mean, 1.3e-14 from the exactly rounded one.
+
+**The alternatives:** a struct a scaler with its own fields, as `mean_` and `scale_`; scikit-learn's min-max form x scale + min with a feature range, which is an affine map of [0, 1] the caller can make; fits that ignore NaN, which need counts a feature and change every fit's meaning where `core/statistics` propagates; scikit-learn's tests for a constant feature, a variance within rounding of zero, which are absolute and wrong for data of small magnitude, where an exact test is exact; and plain summation.
+
+**Pinned by** `runtime/learn-prepare`.
+
+### D3950 — Splits are a fold a sample, stratification is scikit-learn 1.8's exactly, and shuffling is `core/random`'s
+
+**The tour said** nothing; the roadmap asks for cross-validation splits.
+
+**Chosen:** `k_fold` and `stratified_k_fold` write `fold_of[i]`, the fold in which sample i is a test sample, and not index lists, so one usize a sample serves any number of folds and both the train set, `fold_of[i] <> f`, and the test set. `k_fold` is `KFold`'s: contiguous folds, the first n mod k one longer. `stratified_k_fold` is `StratifiedKFold(shuffle=False)` of 1.8.0, computed from counts without a sort: the classes are ranked by first appearance, the round-robin allocation of the rank-sorted labels is computed arithmetically, and each class's samples fill fold 0's share, fold 1's and so on in order; its scratch is 4 times the classes. Shuffled folds are `random.shuffle(fold_of)`, which has the distribution of `KFold(shuffle=True)`; `permutation` fills 0 to n - 1 and shuffles it by Fisher-Yates, and `train_test_split` leaves the permutation in `order`, the test samples first, and returns `test_count`, the ceiling of fraction times n. The program stops unless 2 <= folds <= n, some class has at least `folds` samples, as scikit-learn's error says, and 0 < fraction < 1 with both sets non-empty. The unshuffled assignments, which are what scikit-learn's results depend on, equal its exactly in eight configurations on Iris, Wine and Zoo.
+
+**The alternatives:** index lists for each fold as scikit-learn's generator yields them; sorting the labels to deal them round robin, as its code does; NumPy's Mersenne Twister to reproduce its shuffles, which would tie `core/learn` to a second generator for a property no user needs; and a stratified train and test split.
+
+**Pinned by** `runtime/learn-prepare`.
+
+### D3951 — Naive Bayes models are structs of the caller's views, and a class with no samples has prior 0
+
+**The tour said** nothing; the roadmap asks for naive Bayes.
+
+**Chosen:** `gaussian_bayes(item)` is `means` and `variances`, classes by features `dense.matrix` views, and `priors`; `categorical_bayes(item)` is `categories`, one count a feature, `log_probabilities`, one flat table feature by feature, each classes by categories laid out by rows, whose length `categorical_bayes_length` gives, and `priors`. Priors are frequencies, `class_prior_`, and the categorical table holds logarithms, `feature_log_prob_`. The Gaussian fit takes per-class means and population variances in two passes and adds smoothing times the greatest per-feature variance over all samples to every variance (`var_smoothing`), returning that epsilon. The categorical fit is Lidstone's, (n_cjv + alpha) / (n_c + alpha k_j) with alpha >= 0 kept as given, and `categories_of` gives the largest value plus 1 for each feature, as scikit-learn counts them. A prediction is the argmax of the joint log-likelihood, the first of equals as `np.argmax`, and the log-posteriors are by log-sum-exp. A class with no training sample, possible since labels count from 0, gets prior 0 and is never predicted, its log-posterior being minus infinity; its Gaussian means are 0 and its variances the epsilon, its categorical table 1 / k_j. A value that is not a whole number below its feature's categories stops the program at the call, where scikit-learn raises an error. Against `GaussianNB` on Iris and Wine and `CategoricalNB` on Zoo every prediction is equal, and the parameters agree to 2^-48 relative at f64 and 2^-17 at f32.
+
+**The alternatives:** separate slices for each routine; log priors, where the frequencies are what `GaussianNB` reports and the table's logarithms are what prediction uses; a ragged array of tables, which needs a slice of slices; an unseen category that contributes nothing; and dropping absent classes, which would break the convention that classes count from 0.
+
+**Pinned by** `runtime/learn-bayes`.
+
+### D3952 — Ties between splits go to the first feature and then the first threshold, within n epsilon B
+
+**The tour said** nothing; the roadmap asks for decision trees whose structure agrees with scikit-learn's.
+
+**Chosen:** among a node's splits the one with the greatest impurity reduction wins, and of equal ones the first in order of feature and then of threshold, where a candidate replaces the best so far only when its reduction exceeds the best's by more than n epsilon B, n being the node's samples, epsilon the width's epsilon and B the most the node's summed impurity can be: n for Gini's, n log2 of the classes for the entropy, and the node's sum of squares about its mean for the squared error. The fixture compares with scikit-learn fitted with the first `random_state` from 0 whose tree is the one this rule grows, and `answers_trees.py` proves, node by node in exact arithmetic, fractions and mpmath at 50 digits for the entropy, that every split of that tree is the rule's, the same feature and the same samples on each side. The tolerance is far below every gap between distinct partitions the reference measured: the least relative gap is 2.1e-3 on Iris, 4.2e-3 and 6.6e-3 on Wine, and 1.7e-7 of the uncentred sum on airfoil, about 5e-5 of the node's sum of squares, against a tolerance of at most 9e-5 at f32 and 3e-13 at f64 for the largest node.
+
+**The alternatives:** scikit-learn's own rule, a feature order drawn from a random state and the first strictly better split kept, which would need NumPy's Mersenne Twister and scikit-learn's Fisher-Yates variant in `core/random`, and would still depend on rounding, since one partition reached by two features is compared by sums taken in two orders (on airfoil at depth 6 no `random_state` below 400 grows a tree a fixed rule can match, for that reason); a plain strict comparison, which grows the same trees on the fixtures' datasets but chooses the later feature for rounding alone in the fixture's made case, six samples whose two features split alike and whose targets' sums round a unit apart; and comparing only each node's impurity decrease, which would not hold the structure.
+
+**Pinned by** `runtime/learn-trees`.
+
+### D3953 — A tree is the caller's arrays, numbered as scikit-learn numbers its nodes
+
+**The tour said** nothing; the roadmap asks for decision trees.
+
+**Chosen:** `decision_tree(item)` is a struct of caller slices, `feature`, `threshold`, `left`, `right`, `samples`, `impurity` and `value`, and `width`, the number of values a node, which is the classes, or 1 for regression. Nodes are numbered depth first, left first, as scikit-learn's builder numbers them, so the arrays compare element by element. A leaf has `left` and `right` 0, the root never being a child, and `feature` and `threshold` 0. `value` holds class shares, as scikit-learn 1.8's classifier `tree_.value` does, and the mean for regression. `decision_tree_classifier` and `decision_tree_regressor` return a `decision_tree_size` of nodes, leaves and depth. The capacity is `decision_tree_nodes(samples, limits)`, the least of 2 n - 1, 2^(depth + 1) - 1 and 2 floor(n / leaf) - 1; the work space is `decision_tree_scratch(samples, width)`, n + 2 width items, and `decision_tree_indices(samples)`, 5 n indices, the sample order and a stack of the nodes waiting, four indices each, of which there are never more than depth + 1. The limits are a `decision_tree_limits` of counts, `depth`, `split` and `leaf`, and no limit on depth is a depth of at least the number of samples. Growth is iterative, since a recursive builder is bounded only by the depth, which at full depth can reach n - 1, too deep for a 4 KiB firmware stack. Predictions are `decision_tree_leaf`, `decision_tree_class`, `decision_tree_proportions` and `decision_tree_value`.
+
+**The alternatives:** scikit-learn's -1 for leaf children and -2 for leaf features, which `usize` cannot hold; counts in `value`, where scikit-learn 1.8 stores shares and `predict_proba` reads shares; and a fractional `min_samples_split` or `min_samples_leaf`, which the caller can compute as a count.
+
+**Pinned by** `runtime/learn-trees`.
+
+### D3954 — A node is split on each feature's sorted values, and its impurity is computed about the mean
+
+**The tour said** nothing; the roadmap asks for classification trees by Gini's impurity and the entropy and regression trees by squared error.
+
+**Chosen:** at each node, for each feature in order, the node's samples are sorted by value and then sample index by a heapsort in `core/learn`, and every boundary between two distinct consecutive values that leaves `leaf` samples on each side is a candidate; the threshold is a / 2 + b / 2 at the width, or a when that rounds to b or overflows, as scikit-learn's. Values are distinct when they differ at all. Gini's impurity is 1 - sum of c^2 over n^2, scikit-learn's formula, and the entropy is in bits. The regression sums are taken about the node's mean, and a node's impurity is the mean square about its mean by two passes. A node is a leaf when its samples are pure, one class or all targets equal, at the depth limit, below `split` samples, below 2 `leaf` samples, or when no candidate remains. NaN in the data is outside the domain. Centring is why the f32 airfoil tree equals scikit-learn's, the uncentred f32 sums of about 1500 targets near 125 decibels losing the digits that separate candidates; the sort by (value, index) makes a node's order, and so its sums, independent of the order the samples arrive in. Scikit-learn's one-pass impurity, the mean square less the square of the mean, loses digits when the mean is large against the spread: its largest relative error on airfoil is 1.3e-11 against 1.2e-15 here.
+
+**The alternatives:** presorting each feature once and keeping the orders through the splits, faster for large n and costing n p more indices of work space and more code, where the fixture's largest tree grows in 0.03 seconds; `core/sort`'s `sort_by`, which takes a function value and a generic routine is not one (D138); scikit-learn's `FEATURE_THRESHOLD` of 1e-7, under which values that close are one value, an absolute threshold wrong for data of small scale; scikit-learn's leaf test of impurity <= the f64 epsilon, which can fail in a constant-target node and split it on rounding; and its support for missing values, which has no use without a NaN convention across `core/learn`.
+
+**Pinned by** `runtime/learn-trees`.
 
 ### D3916 — Fields on meshes are `core/pde`, a linear system over `core/sparse` assembled term by term
 

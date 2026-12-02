@@ -1766,6 +1766,90 @@ Landed in batch-9 on gate 46412540247 and boards 46412555779, which
 recorded the 252 size figures it moved, all on x86-64 and `.text`
 falling: n-body's `speed-off` by 768 bytes on Linux.
 
+### R16.51 — A field at a constant offset is reached from its base
+
+Status: complete
+Depends on: R16.10
+
+After R16.49 and R16.50 the floats of n-body's `advance` are in
+registers on RV64 and x86-64, and what is left there is integer address
+forming, `SR-2523`. On RV64, 128 of `advance`'s 270 instructions at
+`speed` are `mv`: each field access copies the body's base through four
+to six registers before its `fld` or `fsd`, as `mv x16, x12; mv x5, x16;
+addi x5, x5, 8; mv x9, x5; mv x16, x9; mv x6, x16; fld f1, 0(x6)` where
+`fld f1, 8(x12)` would do. `Part_Address` forms the address in a fixed
+scratch register and adds the offset there, the address is held as a
+value of its own, and `Memory` copies it into the register it takes. On
+x86-64 each velocity is reached as `movq %rbx, %r12; addq $24, %r12;
+movsd (%r12), %xmm13` and stored back through `(%r12)`, where `24(%rbx)`
+would serve both. A field or element at a constant offset from a held
+base is reached with the offset in the load or store itself, on both
+backends; a base and offset shared by a load and a store are not held as
+an address value for that alone. RV32 shares the RISC-V selection and
+takes the same change. If the copies prove to be the allocator's rather
+than selection's, the item records that in `SR-2523` and splits the
+allocator's part off as an item of its own.
+
+Exit evidence: `advance`'s `mv` count on RV64 and its instruction count
+on x86-64 at `speed` read before and after; RV64 n-body and
+spectral-norm instruction counts at rv64gc speed-off and speed-auto
+below the item's base, and n-body's x86-64-v1 speed-off instructions
+measured before and after, from 1,220,020,942; RV64 and RV32 `.text`
+not above the base; a GDB stop in `advance` on each backend showing a
+field read at its offset; no other combination over its own.
+
+Done: at `size` and `speed` RISC-V no longer forms an address slot's
+address plus a field's offset when every use of it is an aligned access
+later in its block: each access takes the offset from the slot's
+register, the temporaries carrying the address move nothing, and the
+slot's interval reaches its last access; x86-64 lets a field's load and
+the store after it share the slot's register and displacement, and
+forms the address with one `leaq` where they cannot (D4097). At `speed`
+RV64 `advance` falls from 262 instructions to 156 and its `mv` from 128
+to 39, and x86-64 `advance` from 132 instructions to 116. At rv64gc
+n-body runs 1,684,285 instructions at `speed-off`, from 2,584,938, and
+1,227,714 at `speed-auto`, from 2,128,367; spectral-norm 17,194,191 and
+17,194,114, from 17,200,218 and 17,200,141. At x86-64-v1 n-body runs
+1,085,020,860 instructions at `speed-off`, from 1,220,020,942, and
+892,020,457 at `speed-auto`, from 1,027,020,539. No RV64 instruction
+count rose, nor any RV64, RV32 or x86-64 `.text`. A GDB stop in
+`advance` at `bodies[i].vx -= dx * pull_on_i` shows `movsd
+0x18(%rbx),%xmm13` on x86-64 and `fld ft3,24(a4)` on RV64 reading
+`bodies[0].vx` at its address. The 39 `mv` left are mostly the
+allocator's: one element address copied into the further address slots
+the lowering stores it in, which R16.52 takes. `SR-2523` is settled.
+
+Landed in batch-14 on gate 46841804730 and boards 46849848842, its third
+push, beside the register sweep of 2026-12-01c and the answers to Q-662
+and Q-678. The batch's boards moved three RV32 boards' images, whose
+hardware records were taken again on the rig (aeffa2bf7), and its smaller
+image brought `library-map-reserve-after-removal` at `size-off` under
+sifive-e's 32 KiB, where its stack passes 4 KiB, a limit the corpus now
+records (8f966fe9f); the batch recorded the FreeBSD x86-64 sizes and the
+RV32 boards' cycles from those runs.
+
+### R16.52 — An address slot that copies a value holds its register
+
+Status: planned
+Depends on: R16.10
+
+After R16.51, 39 of RV64 `advance`'s 156 instructions at `speed` are
+still `mv`, most of them one element's address copied into the further
+address slots the lowering stores it in: `bodies[i]`'s address is stored
+into a slot for each field the statement names, and each store is `mv
+x16, x11` though the value stored already holds x11 and outlives the
+slot. RV64's placement gives such a slot a register of its own over its
+interval before any value is placed, so the store moves the address; a
+slot stored once from a value whose register holds it through the slot's
+last use could hold that register too, as an x86-64 float slot holds its
+value's (D3738). Taken from R16.51, which found these copies the
+allocator's rather than selection's.
+
+Exit evidence: `advance`'s `mv` count on RV64 at `speed` read before and
+after, from 39; RV64 n-body instruction counts at rv64gc speed-off and
+speed-auto below the item's base; RV64 and RV32 `.text` not above the
+base; no other combination over its own.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
@@ -6349,7 +6433,7 @@ that timed out on the way were split in the same batch.
 
 ### R22.76 — Learning from data
 
-Status: planned
+Status: complete
 Depends on: R22.17, R22.71, R22.74
 
 The methods most data work starts with: k-means clustering with
@@ -6366,9 +6450,34 @@ Exit evidence: each method's results on public datasets fetched by hash
 against an established implementation's, recorded with its version; k-d
 tree queries against brute force; on every target.
 
+Done: `core/learn` holds k-means by Lloyd's iterations with greedy
+k-means++ seeding, principal components by `core/dense`'s singular value
+decomposition, a k-d tree with exact nearest-neighbour and radius search
+beside brute force, the neighbours' vote and mean, least squares and
+ridge regression, binary and multinomial logistic regression with an L2
+penalty by Newton's method, Gaussian and categorical naive Bayes, CART
+classification and regression trees, the standard, min-max, max-abs and
+robust scalings, plain and stratified k-fold splits, shuffles and a
+train and test split, and accuracy, confusion counts, mean squared error
+and R-squared (D3936-D3954; the module is Q-652's answer, and the datasets in
+the tree Q-653's). `scripts/learn_datasets.py` fetches Iris, Wine,
+Airfoil Self-Noise and Zoo from the UCI repository by SHA-256 and writes
+them as test-support modules under their CC BY 4.0 notice. Eight `learn-*`
+fixtures hold every routine at both widths against scikit-learn 1.8.0:
+folds, labels, neighbours, predictions and every tree node for node
+exactly, fitted values within bounds of 2^-40 to 2^-50 relative at f64,
+and every k-d tree query against brute force exactly. They execute at
+every profile on the Cortex-M7 and both Xtensa lanes and are image
+limits on the 32 KiB maps; `library-shared-learn` executes on Cortex-M0.
+Rows SR-2644 and SR-2645 record what outlives the item, and SR-1979,
+SR-2173 and SR-2503 were met again.
+Landed in batch-12 on gate 46647192282 and boards 46647204630, its first
+push, beside the register sweep of 2026-12-01 and R16.51's planning; the
+links check then refused a placeholder URL in Q-653, reworded in the batch.
+
 ### R22.80 — The library measured
 
-Status: planned
+Status: complete
 Depends on: R22.18, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.63, R22.73, R22.75, R22.76
 
 The basis of R22's continuous lane, as R16.10 is of R16's: the time and
@@ -6384,6 +6493,56 @@ or blocking goes to R22's.
 Exit evidence: the workloads and baselines on every target their
 namespaces admit, held as R16.10's are; a ranked list of each part's
 largest costs against its reference, from which R22.90 takes its scope.
+
+Done: five hosted workloads, `library-numbers`, `-linalg`, `-methods`,
+`-text` and `-data`, one program a part running 117 operations of 36
+modules at stated sizes, and two firmware workloads, `library-float` and
+`library-integer`, joined `workloads.json`'s sets (D4057), so the gate
+holds their size, instructions, wall time and cycles as R16.10's are; the
+baselines of their size on the Linux, RV64, Windows and firmware targets
+and their instruction counts under QEMU were measured in the pinned
+environment and recorded, and the batch's gate and boards report the
+Darwin and FreeBSD sizes and the boards' cycles, which `measure.py record
+--from-run` and `timing.py record` take. `scripts/library_costs.py` times
+each operation against a reference program in C or C++ on one core,
+(`OP R` − `OP 0`)/R with both at the same R and their results held to
+agree (D4058), the references openlibm's msun, GMP, OpenBLAS with LAPACK,
+FFTW, RE2, PCRE2, ICU, GSL, khash and plain C (D4059).
+`compiler/tests/measure/library-costs.md` is the ranked list, from a run
+on a rented CCX33 and one on an arm64 workstation's Cortex-X925 core kept
+under `compiler/tests/measure/library-runs/`, each leading cost attributed
+to R22's lane or R16's (D4060): the numbers part is 9.8 times its
+references by geometric mean on x86-64, text 5.0, data 4.7, linear algebra
+4.7 and the methods 3.5; at the head `complex.multiply` (723 times on
+x86-64, 102 on arm64), Student's t quantile, `bits.read_u32`, regular
+expression compilation, `big.gcd`, Unicode normalization and `big`'s
+decimal text, from which R22.90 takes its scope. For the rows that name
+this item, left open by Q-678's default: `SR-2342`'s check is 52% of
+`firmware-fourier-q31` on Cortex-M0 at `speed/auto` (7,436,061
+instructions, 3,602,951 with its four twiddle products `*%`); for
+`SR-2390`, rv32imc's `.text` is 1.44 to 1.55 times Cortex-M0's for
+`library-float` and 1.65 to 1.79 times for `library-integer`, which has no
+float; for `SR-2289`, `beta_lower` is 25 times GSL's time and the Bessel J
+1.8; `SR-2340`'s `core/fractional` is held by the existing fractional
+workloads. Fixed on the way: a `utf8_builder` could not grow, so a
+normalization's or a decoding's caller guessed a buffer, and
+`text.utf8_growing` and `utf8_release` now make and free one (D4061);
+`locale.decimal`'s doc comment now states its six places. Met and recorded
+on `SR-2481`: the firmware workloads hold only what fits every firmware
+target, `math.sin` at f32, `core/map` and `core/big` among what does not.
+Met by the comparison script and fixed in it: the pinned environment's
+`NIX_CFLAGS_COMPILE` names the firmware toolchains' headers, which hide
+the C library's from C++, and its `NIX_ENFORCE_NO_NATIVE` drops
+`-march=native`; nixpkgs' OpenBLAS ignores `OPENBLAS_NUM_THREADS`, being
+an OpenMP build. `measure.py instructions` takes `--skip` as `size` does.
+The CCX33 lived from 14:41:56Z to 15:05:40Z on 2026-12-01 and the project
+held no server or key after it.
+Landed in batch-13 on gate 46722337526 and boards 46722356592, its first
+push, beside the register sweep of 2026-12-01b; the batch's checks moved
+the growing builder's case into `runtime/core-text-utf8-builder-growing`,
+which brought `core-text-builder` back under Cortex-M0's 32 KiB, and the
+batch recorded the Darwin and FreeBSD sizes and boards' cycles from those
+runs.
 
 ### R22.90 — The library's first costs
 

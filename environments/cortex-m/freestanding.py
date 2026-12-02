@@ -21,7 +21,7 @@ import lane_refine  # noqa: E402
 MODULES = tuple('core/'+name for name in
                 ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'calculus', 'cmp', 'complex', 'dense', 'diag', 'distribution', 'encoding', 'failure', 'fault', 'filter',
                  'fibre', 'fourier', 'fractional', 'geometry',
-                 'interpolation', 'io', 'iter', 'line', 'locale', 'map', 'math', 'mem', 'net', 'optimize', 'panic',
+                 'interpolation', 'io', 'iter', 'learn', 'line', 'locale', 'map', 'math', 'mem', 'net', 'optimize', 'panic',
                  'ode', 'pde', 'polynomial', 'pool', 'random',
                  'regex', 'region', 'sort', 'sparse', 'special', 'spill', 'statistics', 'text', 'time', 'tree', 'unicode',
                  'vec', 'zone')) + ('platform/cortex_m',)

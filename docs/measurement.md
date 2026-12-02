@@ -23,8 +23,8 @@ failed measurement, never a figure.
 
 | set | workloads | runs on |
 |---|---|---|
-| hosted | the five Benchmarks Game ports of [`docs/benchmarks.md`](benchmarks.md) and the pidigits, regex-redux, k-nucleotide, n-body and spectral-norm ports of [`examples.md`](../examples.md); `measure-fibre-switches` and `measure-thread-switches`, two fibres taking turns through a chain of calls, on the main stack and on a started thread's, which pay the prologue's stack check on every call | every hosted target |
-| firmware | `sieve-of-eratosthenes`, `merge-sort`, `binary-search` and `cmp-siphash-vectors`, which the firmware lanes already execute; firmware forms of fannkuch-redux and mandelbrot, new fixtures; and `fractional-q15`, `fractional-q31` and `fractional-f32`, one block of signal work in fixed point at each width and in soft float, with `fractional-angle-q15`, `-q31` and `-f32` and `fractional-sine-q15` and `-q31`, the trigonometry apart, which compare their costs (D3381); `fourier-q15` and `fourier-q31`, a 256-point transform and its inverse at each (D3824); each fitting the constrained 32 KiB reference | every firmware target and level |
+| hosted | the five Benchmarks Game ports of [`docs/benchmarks.md`](benchmarks.md) and the pidigits, regex-redux, k-nucleotide, n-body and spectral-norm ports of [`examples.md`](../examples.md); `measure-fibre-switches` and `measure-thread-switches`, two fibres taking turns through a chain of calls, on the main stack and on a started thread's, which pay the prologue's stack check on every call; and the library's five parts, `library-numbers` to `library-data` ([The library](#the-library)) | every hosted target |
+| firmware | `sieve-of-eratosthenes`, `merge-sort`, `binary-search` and `cmp-siphash-vectors`, which the firmware lanes already execute; firmware forms of fannkuch-redux and mandelbrot, new fixtures; and `fractional-q15`, `fractional-q31` and `fractional-f32`, one block of signal work in fixed point at each width and in soft float, with `fractional-angle-q15`, `-q31` and `-f32` and `fractional-sine-q15` and `-q31`, the trigonometry apart, which compare their costs (D3381); `fourier-q15` and `fourier-q31`, a 256-point transform and its inverse at each (D3824); `library-float` and `library-integer`, what of the library fits (D4057); each fitting the constrained 32 KiB reference | every firmware target and level |
 | counterpart | prototype 5's firmware counterpart, which fits the constrained reference's 32 KiB at `size` and `speed` since D1567 | `cortex-m0`, on the 256 KiB description its lane uses (D1036) |
 
 `compiler/tests/measure/workloads.json` names each workload, its fixture and
@@ -334,6 +334,61 @@ which each frame quantity has the build report's name: `frame_bytes` is
 what a routine's prologue reserves and `stack_bytes` its whole stack.
 Version 1's `frame_bytes` was the whole stack, so a consumer that reads it
 by name must ask for the version.
+
+## The library
+
+The library's own code is measured the same way, so that a later change
+to it is held as the compiler's emission is. Each part of the library has
+one hosted workload, `library-PART`, whose program
+`runtime/measure-library-PART` runs each of the part's operations: the
+numbers (`core/math`, `core/complex`, `core/special`, `core/big`,
+`core/polynomial`), linear algebra (`core/dense`, `core/sparse`,
+`core/geometry`), the numerical methods (`core/fourier` to `core/learn`),
+text (`core/text`, `core/unicode`, `core/encoding`, `core/regex`,
+`core/locale`) and data (the containers, `core/sort`, `core/cmp`'s
+SipHash, `core/bits`, `core/random`, the allocators and `hosted/heap`).
+Two firmware workloads, `library-float` and `library-integer`, run the
+freestanding parts that fit the 32 KiB reference. They are in the sets of
+`workloads.json`, so their size, instructions, wall time and cycles are
+held exactly as the other workloads' are, on every target the set runs
+on, and their baselines are beside the others (D4057).
+
+A workload's program takes the operation and a count of repetitions:
+
+| arguments | runs |
+|---|---|
+| none | every operation once at its small size: the fixture's oracle, and the run the instruction counters count |
+| `OP REPS` | operation OP, REPS times at its stated size |
+| `all REPS` | every operation, REPS times each: the timing run |
+
+Each operation prints one line, its name and a result folded over its
+repetitions, so that no repetition can be removed. Inputs are made in the
+program by splitmix64 from a seed of the operation's own.
+
+The workload times the part as a whole. What each operation costs against
+the library a C programmer would reach for is measured apart, by
+`scripts/library_costs.py`, from a reference program for each part,
+`compiler/tests/measure/library/PART.c` or `.cc`, which takes the same
+arguments and computes on the same inputs; `PART.json` beside it names
+each operation's module, stated size, reference routine and how the two
+results must agree. An operation's cost is the median time of `OP R` less
+that of `OP 0`, which makes the inputs and runs nothing, over R, each run
+a fresh copy pinned to one core and the two programs interleaved; R is
+chosen from Landin's own runs, grown until a run's difference from `OP 0`
+stands out of the setup's noise and then sized so that a run takes about
+0.3 s, and both sides run the same R (D4058). The references are msun's routines as
+openlibm packages them, GMP, OpenBLAS with its LAPACK, FFTW, RE2, PCRE2,
+ICU, GSL where none of those has the operation, and a plain C loop where
+no library has it, each at nixpkgs' version at `flake.lock`'s revision,
+built with `-O2 -march=native` and held to one thread (D4059).
+
+[`compiler/tests/measure/library-costs.md`](../compiler/tests/measure/library-costs.md)
+is the ranked list: each part's operations by their multiple of the
+reference's time, from a recorded run on a dedicated machine and one on
+an idle arm64 workstation, kept under
+`compiler/tests/measure/library-runs/`, each cost attributed to the library's
+algorithm, data layout or blocking, R22's lane, or to the code the
+compiler emits, R16's (D4060).
 
 ## What the measurements found
 

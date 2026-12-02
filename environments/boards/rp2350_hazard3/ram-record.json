@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "image_sha256": "aeab91f3ddd36010d16f2bec908242593b632d27f8386898be5d6825bf22c1d4",
+  "image_sha256": "2cfa8f1257aa0c25e0c044535404fdc6b6c3ce757a934ff5c155f469888958df",
   "image_name": "board.elf",
   "amoadd": [
     {
@@ -34,7 +34,7 @@
       "held_by_fifo": 32,
       "restarts": 3,
       "dma_completions": 2,
-      "timer_events": 1634,
+      "timer_events": 1630,
       "echoed": 11202,
       "sent": 11572
     },
@@ -62,7 +62,7 @@
     "reports": 7,
     "trans_count": 1094
   },
-  "uart_sha256": "d41b57059b33d7887798a9b087c881219c3bb1179bb90106eacbe432418b8339",
+  "uart_sha256": "67073609fa216a772714bdf6a7eb92a892a747291a9050ea11e4cb77578eb9be",
   "mode": "ram",
   "warm_load": {
     "board": "rp2350_hazard3",
@@ -94,7 +94,7 @@
       "rom_reset": false,
       "timer0_debug_pause": 2
     },
-    "elf_sha256": "aeab91f3ddd36010d16f2bec908242593b632d27f8386898be5d6825bf22c1d4",
+    "elf_sha256": "2cfa8f1257aa0c25e0c044535404fdc6b6c3ce757a934ff5c155f469888958df",
     "entry": 536870912,
     "flash_written": false,
     "format_version": 1,
@@ -109,11 +109,11 @@
       },
       {
         "address": 536871696,
-        "bytes": 18940,
-        "sha256": "8712a48cfb8993e2ff05c9cfcd1d84b7a9922417ae46b0ad7f9bc14b20e560a5"
+        "bytes": 18596,
+        "sha256": "f6167c07fc0c84042055f7b31faed9f06b97edb793aaa410cb4532a439c39f36"
       },
       {
-        "address": 536890640,
+        "address": 536890296,
         "bytes": 24,
         "sha256": "0baeda3ef5f538e158d6ac7360696feeb17ae6c79c7051b93d129730e8a806e2"
       }
@@ -122,10 +122,10 @@
     "status": "passed",
     "vector": 536871424
   },
-  "seconds": 12.663,
+  "seconds": 12.885,
   "kernel_usb": {
-    "since": 1795853705.2845993,
-    "until": 1795853717.929431,
+    "since": 1796195483.9220068,
+    "until": 1796195496.7874954,
     "lines": [],
     "status": "captured"
   },
@@ -143,7 +143,7 @@
       "h": "00002bc2",
       "c": "00000003",
       "d": "00000002",
-      "m": "00000662",
+      "m": "0000065e",
       "u": "00000001",
       "p": "8000000b",
       "n": "00000446",

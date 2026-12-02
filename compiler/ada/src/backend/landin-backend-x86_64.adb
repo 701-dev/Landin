@@ -4010,11 +4010,20 @@ package body Landin.Backend.X86_64 is
                         Slot_Place : Allocation.Location renames
                           Allocation_Plan.Slot (Positive
                             (Landin.IR.Slot_Of (Of_Unit, Item, Other)));
+                        Stored : Allocation.Location renames
+                          Allocation_Plan.Value (Positive
+                            (Landin.IR.Nth_Operand (Of_Unit, Item, Other, 1)));
                      begin
+                        --  D4097: a store from the register the slot is
+                        --  held in leaves it as it was.
                         if Slot_Place.Kind = Allocation.GP
                           and then Names_Register
                             (Allocation.Name (Slot_Place.Register,
                                               Landin.Targets.Byte_8))
+                          and then not
+                            (Stored.Kind = Allocation.GP
+                             and then Allocation."="
+                               (Stored.Register, Slot_Place.Register))
                         then
                            return True;
                         end if;
@@ -4073,22 +4082,43 @@ package body Landin.Backend.X86_64 is
                end;
                --  An access reads Address before it writes anything, so
                --  only what lies before the last access matters; the
-               --  carrying stores and loads are not emitted.
-               for Position in Current_Position + 1 .. Found.Last - 1 loop
-                  declare
-                     Other : constant Landin.IR.Value_Id :=
-                       Landin.IR.Nth_Value
-                         (Of_Unit, Item, Current_Block, Position);
-                  begin
-                     if not (Carrier (Other)
-                             and then (for some Index in 1 .. Found.Count =>
-                                         Found.Values (Index) = Other))
-                       and then Clobbers (Other)
-                     then
-                        return False;
-                     end if;
-                  end;
-               end loop;
+               --  carrying stores and loads are not emitted.  D4097: nor
+               --  is a place's address folded into the one access using
+               --  it, nor its carrying store and load; forming it writes
+               --  %rcx at most.
+               declare
+                  Other_Fold : Address_Fold;
+               begin
+                  for Position in Current_Position + 1 .. Found.Last - 1 loop
+                     declare
+                        Other : constant Landin.IR.Value_Id :=
+                          Landin.IR.Nth_Value
+                            (Of_Unit, Item, Current_Block, Position);
+                        Folded_Here : constant Boolean :=
+                          Landin.IR.Op_Of (Of_Unit, Item, Other)
+                            = Landin.IR.Place_Address
+                          and then Fold_Of
+                            (Of_Unit, Item, Current_Block, Position, Uses,
+                             References).Access_Value /= Landin.IR.No_Value;
+                     begin
+                        if Folded_Here then
+                           Other_Fold := Fold_Of
+                             (Of_Unit, Item, Current_Block, Position, Uses,
+                              References);
+                        elsif (Carrier (Other)
+                               and then
+                                 (for some Index in 1 .. Found.Count =>
+                                    Found.Values (Index) = Other))
+                          or else Other = Other_Fold.Store
+                          or else Other = Other_Fold.Load
+                        then
+                           null;
+                        elsif Clobbers (Other) then
+                           return False;
+                        end if;
+                     end;
+                  end loop;
+               end;
                Reach_Operands.Append
                  (Unbounded.To_Unbounded_String (Address));
                for Index in 1 .. Found.Count loop
@@ -4172,6 +4202,39 @@ package body Landin.Backend.X86_64 is
                      Storage_Address (Place, Field, "%rcx", Nested => Nested);
                      Deliver_Address ("(%rcx)");
                   end if;
+               elsif Place.Kind = Landin.IR.Runtime_Address
+                 and then Allocation_Plan.Slot
+                   (Positive (Place.Address)).Kind = Allocation.GP
+                 and then Machine.Fits_Arithmetic_Immediate (Offset)
+               then
+                  --  D4097: several accesses, a load and the store after
+                  --  it, read at the offset from the slot's register while
+                  --  it holds; else the address is formed in one lea, or
+                  --  at no offset copied as before.
+                  declare
+                     Address : constant String :=
+                       (if Offset = 0 then ""
+                        else Trimmed
+                          (Landin.Targets.Byte_Count'Image (Offset)))
+                       & "(" & Slot_Cell (Place.Address) & ")";
+                  begin
+                     if Offset /= 0 then
+                        Deliver_Address (Address);
+                     elsif Optimized and then Reach (Address) then
+                        null;
+                     elsif Allocation_Plan.Value (Positive (Value)).Kind
+                       = Allocation.GP
+                     then
+                        Storage_Address
+                          (Place, Field, Value_Operand (Value),
+                           Nested => Nested);
+                     else
+                        Storage_Address
+                          (Place, Field, "%rax", Nested => Nested);
+                        Carry (Landin.Targets.Byte_8, "%rax",
+                               Value_Operand (Value));
+                     end if;
+                  end;
                elsif Allocation_Plan.Value (Positive (Value)).Kind
                  = Allocation.GP
                then

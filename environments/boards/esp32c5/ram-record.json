@@ -1,8 +1,8 @@
 {
   "status": "passed",
-  "image_sha256": "bd987f291c8e86dce323d8ba230e5c3475809292924674a0f302c361e9c6a281",
+  "image_sha256": "bc20b6b8405d2aa33698cca87a070e9bf90e74acc80cd7c923e56fdcfa8f6fab",
   "image_name": "board.elf",
-  "elf_sha256": "bd987f291c8e86dce323d8ba230e5c3475809292924674a0f302c361e9c6a281",
+  "elf_sha256": "bc20b6b8405d2aa33698cca87a070e9bf90e74acc80cd7c923e56fdcfa8f6fab",
   "instructions": [
     "amoadd.w.aqrl",
     "lr.w.aq",
@@ -52,7 +52,7 @@
       "timer_interrupts_meanwhile": 100
     },
     "stream": {
-      "timer_events": 2503,
+      "timer_events": 2483,
       "receive_interrupts": 6630,
       "echoed": 3014,
       "sent": 3614
@@ -121,9 +121,9 @@
   },
   "readback": [
     "0x40800000+0x1c0",
-    "0x408001c0+0x5744"
+    "0x408001c0+0x56a4"
   ],
-  "uart_sha256": "22dac54983d5f3e78dfdfd84f078d9b4c40ec6f43e75018b74c3f6f96e052388",
+  "uart_sha256": "99558bfda3fbd3367aef96d22f5285d993922d52593da370244e5a62ada084b0",
   "mode": "ram",
   "warm_load": {
     "board": "esp32c5",
@@ -133,7 +133,7 @@
       "peripheral_sources_stopped": true,
       "rom_reset": false
     },
-    "elf_sha256": "bd987f291c8e86dce323d8ba230e5c3475809292924674a0f302c361e9c6a281",
+    "elf_sha256": "bc20b6b8405d2aa33698cca87a070e9bf90e74acc80cd7c923e56fdcfa8f6fab",
     "entry": 1082130432,
     "flash_written": false,
     "format_version": 1,
@@ -148,11 +148,11 @@
       },
       {
         "address": 1082130880,
-        "bytes": 22340,
-        "sha256": "4e2fcc2c8374445d24e246d5f7db4a966064bff03abe9f45a92009684c24a0d8"
+        "bytes": 22180,
+        "sha256": "ce23986005f1615337c676787db562c88c8b0a34692f7827a449770da56c5448"
       },
       {
-        "address": 1082153224,
+        "address": 1082153064,
         "bytes": 104,
         "sha256": "e665fcc5d0a6c9ce3a1dea5a3e20dd62ab3158e84e77f4bbae062448934c1bfc"
       }
@@ -161,10 +161,10 @@
     "status": "passed",
     "vector": 1082130688
   },
-  "seconds": 27.826,
+  "seconds": 27.861,
   "kernel_usb": {
-    "since": 1795854020.2776904,
-    "until": 1795854048.0772316,
+    "since": 1796195613.5342376,
+    "until": 1796195641.3677385,
     "lines": [],
     "status": "captured"
   },
@@ -193,7 +193,7 @@
       "h": "00000c9a",
       "c": "00000002",
       "i": "00001b8e",
-      "m": "000010c0",
+      "m": "000010a6",
       "p": "b8000011",
       "q": "b8000012",
       "k": "00000064",

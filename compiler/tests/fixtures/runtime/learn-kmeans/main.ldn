@@ -1,0 +1,352 @@
+--  core/learn's k-means against scikit-learn 1.8.0 (NumPy 2.4.4, SciPy
+--  1.17.1), whose answers compiler/tests/learn/answers_cluster.py prints
+--  with `kmeans`.  `kmeans` from given centres at f64 and f32, compared
+--  with KMeans(init=centres, n_init=1, algorithm='lloyd', tol=0): on Iris
+--  from samples 0, 50 and 100; on Iris from those and a fourth centre at
+--  20 in every feature, so that the first iteration leaves a cluster
+--  empty and moves it to the farthest sample; and on Wine standardized
+--  from samples 0, 59 and 130.  The labels and the iteration count are
+--  scikit-learn's exactly, the centres within a tolerance relative to
+--  their largest magnitude, the inertia within it relative, and
+--  `nearest_centres` assigns the samples to the final centres as
+--  `kmeans` left them.  Then `kmeans_plus_plus` and `kmeans` on Iris from
+--  eight seeds: each seeding chooses distinct samples, each fit
+--  converges to a fixed point of Lloyd's iteration, and at least one
+--  reaches the least inertia KMeans(n_init=10) finds over random_state
+--  0 to 9.  Then the edges: four samples of which two pairs coincide,
+--  seeded with three centres, whose third repeats sample 0 and whose fit
+--  has inertia 0.  The tolerances are about 16 times the largest error
+--  measured: 2^-46 at f64 and 2^-18 at f32.  The program exits 42 when
+--  every check holds and otherwise with the number of the first that
+--  did not, from 1.
+import compiler/tests/learn/datasets/iris
+import compiler/tests/learn/datasets/wine
+import core/dense
+import core/learn
+import core/math
+import core/random
+
+--  The tolerances, relative.
+wide_tolerance: f64 = 0x1.0p-46
+narrow_tolerance: f64 = 0x1.0p-18
+
+--  The worst relative error each group of checks met, for measuring the
+--  tolerances above: from 0 at f64 and from 8 at f32.
+mut worst: [16]f64 = zeroed
+
+mut data_wide: [2314]f64 = zeroed
+mut centres_wide: [52]f64 = zeroed
+mut work_wide: [256]f64 = zeroed
+mut data_narrow: [2314]f32 = zeroed
+mut centres_narrow: [52]f32 = zeroed
+mut work_narrow: [256]f32 = zeroed
+mut labels: [178]usize = zeroed
+mut again: [178]usize = zeroed
+mut chosen: [4]usize = zeroed
+
+--  The storage one width's checks use.
+storage: type (item: type is math.floating) = struct
+    data: []mut item
+    centres: []mut item
+    work: []mut item
+end storage
+
+--  Whether `got` is within `tolerance` of `want` relative to `scale`,
+--  the error kept in `worst[group]`.
+close: (item: type is math.floating, got: item, want: f64, scale: f64, tolerance: f64,
+        group: usize) -> (yes: bool) =
+    error := math.abs(math.to_f64(got) - want) / scale
+    worst[group] = math.max(worst[group], error)
+    yes = error <= tolerance
+end close
+
+--  `rows` by `columns` of `features` into `s.data` as a matrix laid out
+--  by rows, each column standardized at f64 as StandardScaler does
+--  when `standardize`.
+load: (item: type is math.floating, s: storage(item), features: []f64, rows: usize,
+       columns: usize, standardize: bool) -> (x: dense.matrix(item) from s) =
+    for f in 0..<columns do
+        mut mean: f64 = 0.0
+        mut deviation: f64 = 1.0
+        if standardize then
+            for i in 0..<rows do
+                mean += features[i * columns + f]
+            end for
+            mean = mean / f64(rows)
+            mut squares: f64 = 0.0
+            for i in 0..<rows do
+                d := features[i * columns + f] - mean
+                squares += d * d
+            end for
+            deviation = math.sqrt(squares / f64(rows))
+        end if
+        for i in 0..<rows do
+            s.data[i * columns + f] = math.from_f64(item: item,
+                                                    x: (features[i * columns + f] - mean)
+                                                       / deviation)
+        end for
+    end for
+    x = dense.rows_over(s.data[0..<rows * columns], rows, columns)
+end load
+
+--  Put samples `first`, `second` and `third` of `x` in the first three
+--  rows of `c`.
+start: (item: type is math.floating, x: dense.matrix(item), c: dense.matrix(item),
+        first: usize, second: usize, third: usize) -> none =
+    for f in 0..<x.columns do
+        dense.set_element(c, 0, f, dense.element(x, first, f))
+        dense.set_element(c, 1, f, dense.element(x, second, f))
+        dense.set_element(c, 2, f, dense.element(x, third, f))
+    end for
+end start
+
+--  Fit `x` from the centres in `c` and compare with scikit-learn's.
+matches: (item: type is math.floating, s: storage(item), x: dense.matrix(item),
+          c: dense.matrix(item), want_labels: []u8, want_centres: []f64, want_inertia: f64,
+          want_iterations: usize, tolerance: f64, group: usize) -> (yes: bool) =
+    yes = false
+    n := x.rows
+    k := c.rows
+    r := learn.kmeans(x, c, labels[0..<n], 300, s.work[0..<learn.kmeans_scratch(n, x.columns, k)])
+    if not (r.converged and r.iterations == want_iterations) then
+        return
+    end if
+    for i in 0..<n do
+        if labels[i] <> usize(want_labels[i]) then
+            return
+        end if
+    end for
+    mut scale: f64 = 0.0
+    for i in 0..<lenof want_centres do
+        scale = math.max(scale, math.abs(want_centres[i]))
+    end for
+    for j in 0..<k do
+        for f in 0..<x.columns do
+            if not close(dense.element(c, j, f), want_centres[j * x.columns + f], scale, tolerance,
+                         group) then
+                return
+            end if
+        end for
+    end for
+    if not close(r.inertia, want_inertia, want_inertia, tolerance, group) then
+        return
+    end if
+    inertia := learn.nearest_centres(x, c, again[0..<n])
+    for i in 0..<n do
+        if again[i] <> labels[i] then
+            return
+        end if
+    end for
+    yes = close(inertia, math.to_f64(r.inertia), math.to_f64(r.inertia), tolerance, group + 1)
+end matches
+
+--  The three fits from given centres at one width: the first check
+--  that failed, from 1, or 0.
+given: (item: type is math.floating, s: storage(item), tolerance: f64, base: usize)
+       -> (failed: u8) =
+    failed = 0
+    x := load(s, iris.features, iris.samples, iris.width, false)
+    c := dense.rows_over(s.centres[0..<12], 3, 4)
+    start(x, c, 0, 50, 100)
+    if not matches(s, x, c, iris_labels, iris_centres, iris_inertia[0], iris_iterations,
+                   tolerance, base) then
+        failed = 1
+        return
+    end if
+    far := dense.rows_over(s.centres[0..<16], 4, 4)
+    start(x, far, 0, 50, 100)
+    for f in usize(0)..<4 do
+        dense.set_element(far, 3, f, item(20))
+    end for
+    if not matches(s, x, far, iris_far_labels, iris_far_centres, iris_far_inertia[0],
+                   iris_far_iterations, tolerance, base + 2) then
+        failed = 2
+        return
+    end if
+    w := load(s, wine.features, wine.samples, wine.width, true)
+    cw := dense.rows_over(s.centres[0..<39], 3, 13)
+    start(w, cw, 0, 59, 130)
+    if not matches(s, w, cw, wine_labels, wine_centres, wine_inertia[0], wine_iterations,
+                   tolerance, base + 4) then
+        failed = 3
+        return
+    end if
+end given
+
+--  K-means++ from eight seeds on Iris at one width: the first check that
+--  failed, from 1, or 0.
+seeded: (item: type is math.floating, s: storage(item), tolerance: f64) -> (failed: u8) =
+    failed = 0
+    x := load(s, iris.features, iris.samples, iris.width, false)
+    n := x.rows
+    c := dense.rows_over(s.centres[0..<12], 3, 4)
+    mut reached: usize = 0
+    for seed in u64(1)..<9 do
+        mut source := random.new(seed)
+        seeding := s.work[0..<learn.kmeans_plus_plus_scratch(n)]
+        learn.kmeans_plus_plus(x, source, c, chosen[0..<3], seeding)
+        if chosen[0] == chosen[1] or chosen[0] == chosen[2] or chosen[1] == chosen[2] then
+            failed = 1
+            return
+        end if
+        for j in usize(0)..<3 do
+            for f in usize(0)..<4 do
+                if dense.element(c, j, f) <> dense.element(x, chosen[j], f) then
+                    failed = 2
+                    return
+                end if
+            end for
+        end for
+        r := learn.kmeans(x, c, labels[0..<n], 300, s.work[0..<learn.kmeans_scratch(n, 4, 3)])
+        _ = learn.nearest_centres(x, c, again[0..<n])
+        for i in 0..<n do
+            if again[i] <> labels[i] then
+                failed = 3
+                return
+            end if
+        end for
+        if not r.converged then
+            failed = 4
+            return
+        end if
+        if math.abs(math.to_f64(r.inertia) - iris_best[0]) <= tolerance * iris_best[0] then
+            inc reached
+        end if
+    end for
+    if reached == 0 then
+        failed = 5
+    end if
+end seeded
+
+--  Four samples of which two pairs coincide, at one width: three
+--  centres repeat sample 0, and the fit's inertia is 0.  The first check
+--  that failed, from 1, or 0.
+edges: (item: type is math.floating, s: storage(item)) -> (failed: u8) =
+    failed = 0
+    for i in usize(0)..<8 do
+        s.data[i] = if i < 4 then item(0) else item(1) end if
+    end for
+    x := dense.rows_over(s.data[0..<8], 4, 2)
+    c := dense.rows_over(s.centres[0..<6], 3, 2)
+    mut source := random.new(7)
+    learn.kmeans_plus_plus(x, source, c, chosen[0..<3], s.work[0..<4])
+    if not (chosen[2] == 0
+            and dense.element(x, chosen[0], 0) <> dense.element(x, chosen[1], 0)) then
+        failed = 1
+        return
+    end if
+    r := learn.kmeans(x, c, labels[0..<4], 300, s.work[0..<learn.kmeans_scratch(4, 2, 3)])
+    if not (r.converged and r.inertia == item(0) and labels[0] == labels[1]
+            and labels[2] == labels[3] and labels[0] <> labels[2]) then
+        failed = 2
+    end if
+end edges
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    wide: storage(f64) = (data: data_wide[0..<2314], centres: centres_wide[0..<52],
+                          work: work_wide[0..<256])
+    narrow: storage(f32) = (data: data_narrow[0..<2314], centres: centres_narrow[0..<52],
+                            work: work_narrow[0..<256])
+    failed = given(wide, wide_tolerance, 0)
+    if failed <> 0 then
+        return
+    end if
+    failed = given(narrow, narrow_tolerance, 8)
+    if failed <> 0 then
+        failed += 10
+        return
+    end if
+    failed = seeded(wide, wide_tolerance)
+    if failed <> 0 then
+        failed += 20
+        return
+    end if
+    failed = seeded(narrow, narrow_tolerance)
+    if failed <> 0 then
+        failed += 30
+        return
+    end if
+    failed = edges(wide)
+    if failed <> 0 then
+        failed += 50
+        return
+    end if
+    failed = edges(narrow)
+    if failed <> 0 then
+        failed += 60
+        return
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
+
+--  The answers, as compiler/tests/learn/answers_cluster.py kmeans
+--  prints them.
+
+iris_labels: [150]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                        1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                        2, 1, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1, 1, 2, 2, 2, 2, 1, 2, 1, 2, 1, 2,
+                        2, 1, 1, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 1]
+
+iris_centres: [12]f64 = [0x1.40624dd2f1aa0p+2, 0x1.b6c8b43958106p+1, 0x1.7645a1cac0832p+0,
+                         0x1.f7ced916872c4p-3, 0x1.79b4069b4069bp+2, 0x1.5fcb25fcb25fdp+1,
+                         0x1.192fe592fe593p+2, 0x1.6f122af122af1p+0, 0x1.b666666666666p+2,
+                         0x1.896e7bf53896ep+1, 0x1.6f7ea712dcf7ep+2, 0x1.091840ac76918p+1]
+
+iris_inertia: [1]f64 = [0x1.3b67e042df06dp+6]
+
+iris_iterations: usize = 4
+
+iris_far_labels: [150]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 1, 1, 1, 3, 1, 3, 1, 3, 1, 3, 3, 3, 3, 1, 3, 1, 1, 3, 1, 3, 1, 3,
+                            1, 1, 1, 1, 1, 1, 1, 3, 3, 3, 3, 1, 3, 1, 1, 1, 3, 3, 3, 1, 3, 3, 3, 3,
+                            3, 1, 3, 3, 2, 1, 2, 2, 2, 2, 3, 2, 2, 2, 1, 1, 2, 1, 1, 2, 2, 2, 2, 1,
+                            2, 1, 2, 1, 2, 2, 1, 1, 2, 2, 2, 2, 2, 1, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2,
+                            2, 2, 1, 1, 2, 1]
+
+iris_far_centres: [16]f64 = [0x1.40624dd2f1aa0p+2, 0x1.b6c8b43958106p+1, 0x1.7645a1cac0832p+0,
+                             0x1.f7ced916872c4p-3, 0x1.8f2436f2436f2p+2, 0x1.6de486de486dep+1,
+                             0x1.33ab153ab153bp+2, 0x1.9f3831f3831f4p+0, 0x1.ba66666666666p+2,
+                             0x1.8cccccccccccdp+1, 0x1.7633333333334p+2, 0x1.10cccccccccccp+1,
+                             0x1.61e573ac901e5p+2, 0x1.4fa4fa4fa4fa5p+1, 0x1.f86a314dbf86ap+1,
+                             0x1.37f0d4629b7f1p+0]
+
+iris_far_inertia: [1]f64 = [0x1.ca0c4e9cb3d8bp+5]
+
+iris_far_iterations: usize = 9
+
+wine_labels: [178]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1,
+                        1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1,
+                        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 0, 1, 1, 1,
+                        1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                        2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                        2, 2, 2]
+
+wine_centres: [39]f64 = [0x1.aba38a2f46823p-1, -0x1.3719e2b32f35fp-2, 0x1.75758028d7966p-2,
+                         -0x1.386afe4a02b05p-1, 0x1.27b974fa0736cp-1, 0x1.c53dd4ea88089p-1,
+                         0x1.f4a4c3d671c4bp-1, -0x1.1fca37117c323p-1, 0x1.291b529c99facp-1,
+                         0x1.5e568777f5c71p-3, 0x1.e55bf845ca3b5p-2, 0x1.8ef97a131b64ep-1,
+                         0x1.200c2498e0477p+0, -0x1.da2616c189b36p-1, -0x1.937f9fc927e80p-2,
+                         -0x1.fa629a005fe0ap-2, 0x1.5d647ff2ff82cp-3, -0x1.f7834fdc91df5p-2,
+                         -0x1.373993fd3ddc4p-4, 0x1.54fe3d5698e07p-6, -0x1.12b4fc50e9f59p-5,
+                         0x1.dd4f9eac1fbccp-5, -0x1.cdc7aca87e0c3p-1, 0x1.d8e30be2a4f08p-2,
+                         0x1.15433522bade1p-2, -0x1.81f82083bb531p-1, 0x1.51bb013b0d06ap-3,
+                         0x1.be3b6a9a47b2dp-1, 0x1.7ec48d2f3867ap-3, 0x1.0c79e435f59edp-1,
+                         -0x1.3522ee98a9c95p-4, -0x1.f56ac77f70397p-1, -0x1.371a781a6d0eap+0,
+                         0x1.73be998de5d9ep-1, -0x1.8f35acfda8661p-1, 0x1.e2115d8ca3c10p-1,
+                         -0x1.2a2f96c59525bp+0, -0x1.4adb7d03db3e4p+0, -0x1.a0dbaa60651eap-2]
+
+wine_inertia: [1]f64 = [0x1.3f7b6c5c799c5p+10]
+
+wine_iterations: usize = 7
+
+iris_best: [1]f64 = [0x1.3b67e042df06dp+6]

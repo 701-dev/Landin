@@ -1,0 +1,262 @@
+--  core/learn's logistic regression against scikit-learn 1.8.0's (NumPy
+--  2.4.4, SciPy 1.17.1), whose answers
+--  compiler/tests/learn/answers_regression.py prints from the same UCI
+--  data the imported modules hold, `LogisticRegression(C=1.0, tol=1e-12,
+--  solver='newton-cholesky')`.  Binary: iris's versicolor against
+--  virginica, 100 samples of 4 features: the coefficients and intercept,
+--  the first three samples' probabilities, and every sample's class.
+--  Multinomial: wine's 178 samples of 13 features standardized, as
+--  `StandardScaler`, 3 classes: the 3 by 13 coefficients and the 3
+--  intercepts, the first three samples' probabilities, and every
+--  sample's class.  Then a NaN among the features, which leaves the fit
+--  unconverged.  The fits stop when the gradient's largest element is
+--  at most 10^-12 at f64 and 10^-7 at f32.  At f64 every value is within
+--  2^-42 relative of scikit-learn's, at f32 within 2^-11, and every class
+--  is equal at both.  The program exits 42 when every check holds and
+--  otherwise with the number of the first that did not, from 1.
+import compiler/tests/learn/datasets/iris
+import compiler/tests/learn/datasets/wine
+import core/dense
+import core/learn
+import core/math
+
+iris_binary: [5]f64 = [-0x1.93e65eaba877dp-2, -0x1.06cc4bc3977f5p-1, 0x1.7722dc812daf8p+1,
+                       0x1.35614f8d24b46p+1, -0x1.cdc8c56109e26p+3]
+
+iris_binary_probabilities: [3]f64 = [0x1.42d80e0d6cf0ep-3, 0x1.2699c9aa1bfb4p-3,
+                                     0x1.46e6249140914p-2]
+
+iris_binary_classes: [100]usize = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+                                   0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                                   0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1,
+                                   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                                   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+
+wine_multinomial: [42]f64 = [0x1.9eca2c10df8dep-1, 0x1.a1642333039dep-3, 0x1.e389276c6dad6p-2,
+                             -0x1.b088a024fb96bp-1, 0x1.959cef774ea83p-5, 0x1.b5a832c50204dp-3,
+                             0x1.4bb78e889c315p-1, -0x1.994a1621613adp-3, 0x1.1b56894c7922ep-3,
+                             0x1.5f74060bc5a89p-3, 0x1.0c1a208513f04p-3, 0x1.73b187cd6966dp-1,
+                             0x1.14363d0432c1cp+0, -0x1.02a5115cb8082p+0, -0x1.c3058c882ab44p-2,
+                             -0x1.b234f242fd78fp-1, 0x1.2acd2e84e7d98p-1, -0x1.903594e2b361ep-4,
+                             0x1.c34583474720ap-6, 0x1.6a7b7e911e6cdp-2, 0x1.b3cb02cf5c5acp-3,
+                             0x1.0dacf0447a101p-2, -0x1.0a8f7545b0386p+0, 0x1.5d725cb8ddd65p-1,
+                             0x1.b13dbd6c77541p-5, -0x1.240a4df77dc9cp+0, 0x1.99ffdaa2420a0p-3,
+                             0x1.e4a6f5dd51cd7p-3, 0x1.80e0bd198d451p-2, 0x1.0b76e34027784p-2,
+                             0x1.8ace3a4e18283p-5, -0x1.ee10e32deae75p-3, -0x1.007aa6e895b36p+0,
+                             -0x1.a80ecadfb1e30p-7, -0x1.9b5834eab69f3p-2, 0x1.bd41e9086f06ep-1,
+                             -0x1.a078e4da22d29p-1, -0x1.8ec563a430dccp-1, 0x1.fa821e696107dp-5,
+                             0x1.a63d541a93e3cp-2, 0x1.68e0999fa41ecp-1, -0x1.1dffa1d677084p+0]
+
+wine_probabilities: [9]f64 = [0x1.ffe338fb1ba98p-1, 0x1.99bfd6501a8e2p-13, 0x1.9583bfaa6d82cp-16,
+                              0x1.fd7eb9d3c1657p-1, 0x1.382232e548801p-8, 0x1.101c674098b32p-13,
+                              0x1.fecfc3f166a26p-1, 0x1.1295a49a4ccd8p-9, 0x1.da669ff10c30ap-13]
+
+wine_classes: [178]usize = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                            1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                            1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                            1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                            2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+                            2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+
+--  The tolerances, relative: about 16 times the largest error measured,
+--  2^-46 at f64 and 2^-15 at f32, on x86-64 and arm64 alike.
+tolerance_wide: f64 = 0x1.0p-42
+tolerance_narrow: f64 = 0x1.0p-11
+
+--  The worst relative error each group of checks met, for measuring the
+--  tolerances above.
+mut worst: [8]f64 = zeroed
+
+mut data_wide: [2314]f64 = zeroed
+mut coefficients_wide: [39]f64 = zeroed
+mut intercepts_wide: [3]f64 = zeroed
+mut work_wide: [2000]f64 = zeroed
+mut probabilities_wide: [9]f64 = zeroed
+mut data_narrow: [2314]f32 = zeroed
+mut coefficients_narrow: [39]f32 = zeroed
+mut intercepts_narrow: [3]f32 = zeroed
+mut work_narrow: [2000]f32 = zeroed
+mut probabilities_narrow: [9]f32 = zeroed
+mut labels: [178]usize = zeroed
+mut predicted: [178]usize = zeroed
+
+--  Whether `got` is within `tolerance` relative of `want`, the error
+--  kept in `worst[group]`; a `want` of 0 must be met exactly.
+close: (item: type is math.floating, got: item, want: f64, tolerance: f64, group: usize)
+       -> (yes: bool) =
+    g := math.to_f64(got)
+    if want == 0.0 then
+        yes = g == 0.0
+    else
+        error := math.abs(g - want) / math.abs(want)
+        worst[group] = math.max(worst[group], error)
+        yes = error <= tolerance
+    end if
+end close
+
+--  The storage one width's checks use.
+storage: type (item: type is math.floating) = struct
+    data: []mut item
+    coefficients: []mut item
+    intercepts: []mut item
+    work: []mut item
+    probabilities: []mut item
+end storage
+
+--  Iris's versicolor and virginica into the storage, by rows, and their
+--  classes, 0 and 1, into `labels`.
+load_iris: (item: type is math.floating, s: storage(item)) -> (rows: usize) =
+    rows = 0
+    for i in 0..<iris.samples do
+        if iris.labels[i] > 0 then
+            for j in 0..<iris.width do
+                s.data[rows * iris.width + j] = math.from_f64(item: item,
+                                                              x: iris.features[i * iris.width + j])
+            end for
+            labels[rows] = iris.labels[i] - 1
+            inc rows
+        end if
+    end for
+end load_iris
+
+--  Wine's features standardized by their means and population standard
+--  deviations, as scikit-learn's `StandardScaler`, into the storage, by
+--  rows, and its classes into `labels`.
+load_wine: (item: type is math.floating, s: storage(item)) -> none =
+    n := wine.samples
+    w := wine.width
+    for j in 0..<w do
+        mut sum: f64 = 0.0
+        for i in 0..<n do
+            sum += wine.features[i * w + j]
+        end for
+        mean := sum / f64(n)
+        mut squares: f64 = 0.0
+        for i in 0..<n do
+            d := wine.features[i * w + j] - mean
+            squares += d * d
+        end for
+        deviation := math.sqrt(squares / f64(n))
+        for i in 0..<n do
+            s.data[i * w + j] = math.from_f64(item: item,
+                                              x: (wine.features[i * w + j] - mean) / deviation)
+        end for
+    end for
+    for i in 0..<n do
+        labels[i] = wine.labels[i]
+    end for
+end load_wine
+
+--  Every check at one width, numbered from `first`: 0 when all hold,
+--  else the number of the first that did not.
+checks: (item: type is math.floating, s: storage(item), first: usize, tolerance: f64,
+         gradient: f64, group: usize) -> (failed: usize) =
+    failed = 0
+    stop := math.from_f64(item: item, x: gradient)
+    n := load_iris(s)
+    x := dense.rows_over(s.data[0..<n * iris.width], n, iris.width)
+    weights := dense.rows_over(s.coefficients[0..<iris.width], 1, iris.width)
+    one := s.intercepts[0..<1]
+    scratch := s.work[0..<learn.logistic_scratch(iris.width, 2)]
+    binary := learn.fit_logistic(x, labels[0..<n], 2, item(1), weights, one, stop, 50, scratch)
+    if not binary.converged then
+        failed = first
+        return
+    end if
+    mut good := close(one[0], iris_binary[iris.width], tolerance, group)
+    for j in 0..<iris.width do
+        good = good and close(dense.element(weights, usize(0), j), iris_binary[j], tolerance,
+                              group)
+    end for
+    if not good then
+        failed = first + 1
+        return
+    end if
+    chances := dense.rows_over(s.probabilities[0..<6], 3, 2)
+    learn.logistic_probabilities(dense.block(x, usize(0), usize(0), usize(3), iris.width), weights,
+                                 one, 2, chances)
+    for i in 0..<chances.rows do
+        p := dense.element(chances, i, usize(1))
+        if not (close(p, iris_binary_probabilities[i], tolerance, group + 1)
+                and dense.element(chances, i, usize(0)) == item(1) - p) then
+            failed = first + 2
+            return
+        end if
+    end for
+    learn.predict_logistic(x, weights, one, 2, predicted[0..<n])
+    for i in 0..<n do
+        if predicted[i] <> iris_binary_classes[i] then
+            failed = first + 3
+            return
+        end if
+    end for
+    load_wine(s)
+    m := wine.samples
+    z := dense.rows_over(s.data[0..<m * wine.width], m, wine.width)
+    rows := learn.logistic_rows(wine.classes)
+    table := dense.rows_over(s.coefficients[0..<rows * wine.width], rows, wine.width)
+    three := s.intercepts[0..<rows]
+    space := s.work[0..<learn.logistic_scratch(wine.width, wine.classes)]
+    multinomial := learn.fit_logistic(z, labels[0..<m], wine.classes, item(1), table, three, stop,
+                                      50, space)
+    if not multinomial.converged then
+        failed = first + 4
+        return
+    end if
+    good = true
+    for k in 0..<rows do
+        good = good and close(three[k], wine_multinomial[rows * wine.width + k], tolerance,
+                              group + 2)
+        for j in 0..<wine.width do
+            good = good and close(dense.element(table, k, j), wine_multinomial[k * wine.width + j],
+                                  tolerance, group + 2)
+        end for
+    end for
+    if not good then
+        failed = first + 5
+        return
+    end if
+    shares := dense.rows_over(s.probabilities[0..<9], 3, 3)
+    learn.logistic_probabilities(dense.block(z, usize(0), usize(0), usize(3), wine.width), table,
+                                 three, wine.classes, shares)
+    for i in 0..<shares.rows do
+        for k in 0..<shares.columns do
+            if not close(dense.element(shares, i, k), wine_probabilities[i * 3 + k], tolerance,
+                         group + 3) then
+                failed = first + 6
+                return
+            end if
+        end for
+    end for
+    learn.predict_logistic(z, table, three, wine.classes, predicted[0..<m])
+    for i in 0..<m do
+        if predicted[i] <> wine_classes[i] then
+            failed = first + 7
+            return
+        end if
+    end for
+    s.data[5] = math.nan(item: item)
+    missing := learn.fit_logistic(z, labels[0..<m], wine.classes, item(1), table, three, stop, 50,
+                                  space)
+    if missing.converged or not math.is_nan(dense.element(table, usize(0), usize(0))) then
+        failed = first + 8
+        return
+    end if
+end checks
+
+public main: () -> (code: i32) =
+    wide: storage(f64) = (data: data_wide[0..<2314], coefficients: coefficients_wide[0..<39],
+                          intercepts: intercepts_wide[0..<3], work: work_wide[0..<2000],
+                          probabilities: probabilities_wide[0..<9])
+    narrow: storage(f32) = (data: data_narrow[0..<2314],
+                            coefficients: coefficients_narrow[0..<39],
+                            intercepts: intercepts_narrow[0..<3], work: work_narrow[0..<2000],
+                            probabilities: probabilities_narrow[0..<9])
+    mut failed := checks(wide, 1, tolerance_wide, 1.0e-12, 0)
+    if failed == 0 then
+        failed = checks(narrow, 10, tolerance_narrow, 1.0e-7, 4)
+    end if
+    code = if failed == 0 then 42 else i32(failed) end if
+end main

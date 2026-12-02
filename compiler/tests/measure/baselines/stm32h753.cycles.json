@@ -133,6 +133,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "armv7e-m/none-all/library-float": {
+   "cycles": 253932,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "6b518bce5c0e69488bec1fb8395a4a6fabb5f9a72f9d2e650f768de08041a230",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv7e-m/none-all/library-integer": {
+   "cycles": 1331592,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "aec1972490cb82389f26a85ffd6bb353c5d5fd4d639ea7a6b9f529586cef2a0e",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "armv7e-m/none-all/mandelbrot": {
    "cycles": 9814020,
    "unit": "cycles",
@@ -288,6 +308,26 @@
    "image": "77bde1b301ff329dce39bcf07e47bd12ffa2dbd2323137a0b9b5be2d5704f805",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "armv7e-m/none-auto/library-float": {
+   "cycles": 253932,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "6b518bce5c0e69488bec1fb8395a4a6fabb5f9a72f9d2e650f768de08041a230",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv7e-m/none-auto/library-integer": {
+   "cycles": 1339783,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "9847852dcaeebe003f8e53d70e99a4191fc627282098c6030e931f9be0bfdf16",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "armv7e-m/none-auto/mandelbrot": {
    "cycles": 9814020,
@@ -445,6 +485,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "armv7e-m/none-off/library-float": {
+   "cycles": 255381,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "5a8baf667ad48dbfad9f9b5333e28933cf6f2826138a662f8254516cdc67492d",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv7e-m/none-off/library-integer": {
+   "cycles": 1349052,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "65d5943c83d3f245b235da2364f486be018dc6e2552c15ebfd17c90265b2a60c",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "armv7e-m/none-off/mandelbrot": {
    "cycles": 9814020,
    "unit": "cycles",
@@ -600,6 +660,26 @@
    "image": "3c0e33cb247ada5cbea22056c4691360c15c92a532b681cfba75be98ca6229d0",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "armv7e-m/size-all/library-float": {
+   "cycles": 61966,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "feb55a18fd795c4296256632286cad77ef6569395a73e0fe86ec1dd828c01dc0",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv7e-m/size-all/library-integer": {
+   "cycles": 317580,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "d89cd9261f61354c01ce3fb0308fc23b047f4a81a2ed88ca6021546309fb88c4",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "armv7e-m/size-all/mandelbrot": {
    "cycles": 1737960,
@@ -757,6 +837,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "armv7e-m/size-auto/library-float": {
+   "cycles": 61966,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "feb55a18fd795c4296256632286cad77ef6569395a73e0fe86ec1dd828c01dc0",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv7e-m/size-auto/library-integer": {
+   "cycles": 320290,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "8fb5b4cbf89449cafcee47bf68ba6f30885b328e2543cf9a8ecd7d9f88c5d9a7",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "armv7e-m/size-auto/mandelbrot": {
    "cycles": 1737960,
    "unit": "cycles",
@@ -912,6 +1012,26 @@
    "image": "69110bd6f65b969397371f83325aadbd4c1bc076a005113bfeb0c294808fad3e",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "armv7e-m/size-off/library-float": {
+   "cycles": 62943,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "5dae6304cfc85d5352a27e28886b38e9b5fc9f3386acfd72f454b9b1e759002e",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv7e-m/size-off/library-integer": {
+   "cycles": 323265,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "60fba0a8dfd95804acb63ced7adbccb03be408a1045938b78ceb0fd57162f6e7",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "armv7e-m/size-off/mandelbrot": {
    "cycles": 1737960,
@@ -1069,6 +1189,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "armv7e-m/speed-all/library-float": {
+   "cycles": 58891,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "f0c205b9f1b3f631739eba3eeaab1abd05809c95df985679a709676b752f16d7",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv7e-m/speed-all/library-integer": {
+   "cycles": 302438,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "191818a8dc34eb4ec5ae477d1679ff72f433cae2ad6af8d40c58dafb5b09e16c",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "armv7e-m/speed-all/mandelbrot": {
    "cycles": 1582793,
    "unit": "cycles",
@@ -1225,6 +1365,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "armv7e-m/speed-auto/library-float": {
+   "cycles": 58891,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "f0c205b9f1b3f631739eba3eeaab1abd05809c95df985679a709676b752f16d7",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv7e-m/speed-auto/library-integer": {
+   "cycles": 302438,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "191818a8dc34eb4ec5ae477d1679ff72f433cae2ad6af8d40c58dafb5b09e16c",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "armv7e-m/speed-auto/mandelbrot": {
    "cycles": 1582793,
    "unit": "cycles",
@@ -1380,6 +1540,26 @@
    "image": "4a3eb61ffbd60412e0971c40dd7a87d226661a8b2c2d5a56a85f49d823ca9cc7",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "armv7e-m/speed-off/library-float": {
+   "cycles": 59143,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "e5f338daeaeb13c8f9ee4e40c72824f72d6328a97d6e74ef828c79754c1f429c",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv7e-m/speed-off/library-integer": {
+   "cycles": 307591,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "hsi-64000000hz",
+   "placement": "text:itcm,data:dtcm,stack:dtcm",
+   "image": "cd20dabb6e5e6fdeaa5a2db64d06e271b2505bc0bc0eef1d3923d2751f055017",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "armv7e-m/speed-off/mandelbrot": {
    "cycles": 1582793,

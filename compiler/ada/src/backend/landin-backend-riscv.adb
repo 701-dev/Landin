@@ -744,13 +744,138 @@ package body Landin.Backend.RiscV is
    --  routine whose scalar traffic pays for their saves.
    --  One placement over Use_Of, with the gaps Gaps gives its slots
    --  (D3535); an empty Gaps gives none.
-   function Place_Registers
+   --  D4097: the field addresses a routine never forms.  An address
+   --  slot's address plus a constant offset, a Place_Address's or an
+   --  unindexed Storage_Address's, whose every use is an aligned
+   --  indirect access later in its block, directly or through the
+   --  temporaries carrying it (Landin.Backend.Reach_Of), while nothing
+   --  stores to the slot, is not formed: each access reads or writes at
+   --  the offset from the slot's register, or from its cell loaded into
+   --  x6, and the temporaries' stores and loads move nothing.  Reached
+   --  maps the address, its accesses and those stores and loads to the
+   --  address, and every other value to No_Value.  It reads the IR
+   --  alone, so the emission that records writes, the allocation over
+   --  them and the emission over its plan agree; each access reads the
+   --  slot, which its interval then reaches.
+   type Value_Marks is array (Positive range <>) of Landin.IR.Value_Id;
+   package Mark_Buffers is new Landin.Backend.Work_Arrays
+     (Landin.IR.Value_Id, Value_Marks, Landin.IR.No_Value);
+
+   procedure Find_Base_Reaches
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
-      Facts : Landin.Targets.Target_Facts;
-      Options : Landin.Optimization.Options;
-      Writes : Write_Masks;
-      Use_Of : Landin.Backend.Placement.Usage;
-      Gaps : Slot_Vectors.Vector) return Allocation_Plan;
+      Reached : out Value_Marks)
+     with Pre => Reached'First = 1
+       and then Reached'Last = Landin.IR.Value_Count (Of_Unit, Item);
+
+   procedure Find_Base_Reaches
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Reached : out Value_Marks)
+   is
+      use type Landin.IR.Storage_Kind;
+      package Use_Buffers is new Landin.Backend.Work_Arrays
+        (Natural, Use_Counts, 0);
+      Use_Data : Use_Buffers.Buffer (Landin.IR.Value_Count (Of_Unit, Item));
+      Reference_Data : Use_Buffers.Buffer
+        (Landin.IR.Slot_Count (Of_Unit, Item));
+      Uses : Use_Counts renames Use_Data.Data.all;
+      References : Use_Counts renames Reference_Data.Data.all;
+   begin
+      Reached := [others => Landin.IR.No_Value];
+      if Reached'Length = 0 then
+         return;
+      end if;
+      Count_Uses (Of_Unit, Item, Uses, References);
+      for Block in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
+         for Position in 1 .. Landin.IR.Length
+           (Of_Unit, Item, Landin.IR.Block_Id (Block))
+         loop
+            declare
+               Value : constant Landin.IR.Value_Id := Landin.IR.Nth_Value
+                 (Of_Unit, Item, Landin.IR.Block_Id (Block), Position);
+               Op : constant Landin.IR.Opcode :=
+                 Landin.IR.Op_Of (Of_Unit, Item, Value);
+            begin
+               if (Op = Landin.IR.Place_Address
+                   or else (Op = Landin.IR.Storage_Address
+                            and then not Landin.IR.Storage_Address_Has_Index
+                              (Of_Unit, Item, Value)))
+                 and then Landin.IR.Destination_Of (Of_Unit, Item, Value).Kind
+                   = Landin.IR.Runtime_Address
+               then
+                  declare
+                     Base : constant Landin.IR.Slot_Id :=
+                       Landin.IR.Destination_Of (Of_Unit, Item, Value)
+                         .Address;
+                     Found : constant Address_Reach := Reach_Of
+                       (Of_Unit, Item, Landin.IR.Block_Id (Block), Position,
+                        Uses, References);
+                     Clear : Boolean := Found.Count > 0;
+                  begin
+                     for At_Position in Position + 1 .. Found.Last loop
+                        declare
+                           Other : constant Landin.IR.Value_Id :=
+                             Landin.IR.Nth_Value
+                               (Of_Unit, Item, Landin.IR.Block_Id (Block),
+                                At_Position);
+                        begin
+                           if Landin.IR.Op_Of (Of_Unit, Item, Other)
+                               = Landin.IR.Assembly
+                             or else
+                               (Landin.IR.Op_Of (Of_Unit, Item, Other)
+                                  = Landin.IR.Store
+                                and then Landin.IR.Slot_Of
+                                  (Of_Unit, Item, Other) = Base)
+                           then
+                              Clear := False;
+                           end if;
+                        end;
+                     end loop;
+                     for Index in 1 .. Found.Count loop
+                        declare
+                           Other : constant Landin.IR.Value_Id :=
+                             Found.Values (Index);
+                           Carrier : constant Landin.IR.Slot_Id :=
+                             (if Landin.IR.Op_Of (Of_Unit, Item, Other)
+                                in Landin.IR.Load_Indirect
+                                 | Landin.IR.Store_Indirect
+                              then Landin.IR.Indirect_Address_Slot
+                                (Of_Unit, Item, Other)
+                              else Landin.IR.No_Slot);
+                        begin
+                           if Carrier /= Landin.IR.No_Slot
+                             and then Landin.IR.Is_Unaligned_Address
+                               (Of_Unit, Item, Carrier)
+                           then
+                              Clear := False;
+                           end if;
+                        end;
+                     end loop;
+                     if Clear then
+                        Reached (Positive (Value)) := Value;
+                        for Index in 1 .. Found.Count loop
+                           Reached (Positive (Found.Values (Index))) := Value;
+                        end loop;
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+      end loop;
+   end Find_Base_Reaches;
+
+   --  The slot whose register or cell Value, an access Find_Base_Reaches
+   --  marked, reads its address from; No_Slot for any other value.
+   function Reached_Base
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Reached : Value_Marks; Value : Landin.IR.Value_Id)
+      return Landin.IR.Slot_Id
+   is
+     (if Landin.IR."=" (Reached (Positive (Value)), Landin.IR.No_Value)
+        or else Landin.IR.Op_Of (Of_Unit, Item, Value)
+          not in Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
+      then Landin.IR.No_Slot
+      else Landin.IR.Destination_Of
+        (Of_Unit, Item, Reached (Positive (Value))).Address);
 
    function Place_Registers
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
@@ -758,7 +883,17 @@ package body Landin.Backend.RiscV is
       Options : Landin.Optimization.Options;
       Writes : Write_Masks;
       Use_Of : Landin.Backend.Placement.Usage;
-      Gaps : Slot_Vectors.Vector) return Allocation_Plan
+      Gaps : Slot_Vectors.Vector;
+      Reached : Value_Marks) return Allocation_Plan;
+
+   function Place_Registers
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Facts : Landin.Targets.Target_Facts;
+      Options : Landin.Optimization.Options;
+      Writes : Write_Masks;
+      Use_Of : Landin.Backend.Placement.Usage;
+      Gaps : Slot_Vectors.Vector;
+      Reached : Value_Marks) return Allocation_Plan
    is
       Value_Count : constant Natural := Landin.IR.Value_Count (Of_Unit, Item);
       Slot_Count : constant Natural := Landin.IR.Slot_Count (Of_Unit, Item);
@@ -1222,11 +1357,15 @@ package body Landin.Backend.RiscV is
                      Reader : constant Landin.IR.Value_Id :=
                        Landin.IR.Value_Id (Sequence (Between));
                   begin
-                     if Landin.IR.Op_Of (Of_Unit, Item, Reader)
-                         in Landin.IR.Load
-                       and then Landin.IR.Slot_Of (Of_Unit, Item, Reader)
+                     if (Landin.IR.Op_Of (Of_Unit, Item, Reader)
+                           in Landin.IR.Load
+                         and then Landin.IR.Slot_Of (Of_Unit, Item, Reader)
+                           = Landin.IR.Slot_Id (Slot))
+                       or else Reached_Base (Of_Unit, Item, Reached, Reader)
                          = Landin.IR.Slot_Id (Slot)
                      then
+                        --  D4097: an access reading through the slot
+                        --  reads it too.
                         return 0;
                      end if;
                      for Which in 1 .. Landin.IR.Operand_Count
@@ -1767,6 +1906,8 @@ package body Landin.Backend.RiscV is
         Options.Optimize = Landin.Optimization.Speed;
       Use_Of : Landin.Backend.Placement.Usage
         (Value_Count, Slot_Count, Value_Count + 1);
+      Reached_Data : Mark_Buffers.Buffer (Value_Count);
+      Reached : Value_Marks renames Reached_Data.Data.all;
    begin
       Landin.Backend.Placement.Measure (Of_Unit, Item, Speed, Use_Of);
       if Use_Of.Has_Assembly or else Writes'First /= 0
@@ -1774,10 +1915,38 @@ package body Landin.Backend.RiscV is
       then
          return Allocate (Of_Unit, Item, Facts, Options);
       end if;
+      --  D4097: a slot an access reads its address through is live up
+      --  to the access, which reads its register there.
+      Find_Base_Reaches (Of_Unit, Item, Reached);
+      for Index in 1 .. Value_Count loop
+         declare
+            Base : constant Landin.IR.Slot_Id := Reached_Base
+              (Of_Unit, Item, Reached, Landin.IR.Value_Id (Index));
+            At_Position : constant Natural :=
+              Use_Of.Starts.Data (Index);
+         begin
+            if Landin.IR."/=" (Base, Landin.IR.No_Slot) then
+               declare
+                  Span : Landin.IR.Liveness.Interval :=
+                    Use_Of.Spans (Positive (Base));
+                  Last : Natural renames
+                    Use_Of.Last_Use.Data (Positive (Base));
+               begin
+                  if not Landin.IR.Liveness.Is_Empty (Span)
+                    and then Span.Last < At_Position
+                  then
+                     Span.Last := At_Position;
+                     Use_Of.Spans.Replace_Element (Positive (Base), Span);
+                  end if;
+                  Last := Natural'Max (Last, At_Position);
+               end;
+            end if;
+         end;
+      end loop;
       declare
          First : constant Allocation_Plan := Place_Registers
            (Of_Unit, Item, Facts, Options, Writes, Use_Of,
-            Slot_Vectors.Empty_Vector);
+            Slot_Vectors.Empty_Vector, Reached);
       begin
          if not Speed then
             return First;
@@ -1791,7 +1960,8 @@ package body Landin.Backend.RiscV is
             end if;
             declare
                Second : constant Allocation_Plan := Place_Registers
-                 (Of_Unit, Item, Facts, Options, Writes, Use_Of, Gaps);
+                 (Of_Unit, Item, Facts, Options, Writes, Use_Of, Gaps,
+                  Reached);
             begin
                if Gap_Cost (Of_Unit, Item, Second)
                  < Gap_Cost (Of_Unit, Item, First)
@@ -2480,7 +2650,8 @@ package body Landin.Backend.RiscV is
       procedure Restore_Stack (Bytes : Landin.Targets.Byte_Count);
       procedure Address (Register, Name : String; Imported : Boolean := False);
       procedure Memory
-        (Store : Boolean; Size : Held_Size; Register, Base : String);
+        (Store : Boolean; Size : Held_Size; Register, Base : String;
+         Offset : Integer := 0);
       procedure Byte_Memory
         (Store : Boolean; Size : Held_Size; Register, Base : String);
       procedure Frame_Memory
@@ -2703,22 +2874,23 @@ package body Landin.Backend.RiscV is
             & Base & ")");
 
       procedure Memory
-        (Store : Boolean; Size : Held_Size; Register, Base : String) is
+        (Store : Boolean; Size : Held_Size; Register, Base : String;
+         Offset : Integer := 0) is
       begin
          if Is_Float_Name (Register) then
-            Emit (Float_Memory (Store, Size, Register, Base));
+            Emit (Float_Memory (Store, Size, Register, Base, Offset));
          elsif Pairs and then Size = Landin.Targets.Byte_8 then
             --  The high word first, so a pair loaded through its own low
             --  register still reads its base.
             Emit (RiscV_Instructions.Memory
               (Store, Landin.Targets.Byte_4, Reg (High (Register)),
-               Reg (Base), Width, 4));
+               Reg (Base), Width, Offset + 4));
             Emit (RiscV_Instructions.Memory
               (Store, Landin.Targets.Byte_4, Reg (Register), Reg (Base),
-               Width));
+               Width, Offset));
          else
             Emit (RiscV_Instructions.Memory
-              (Store, Size, Reg (Register), Reg (Base), Width));
+              (Store, Size, Reg (Register), Reg (Base), Width, Offset));
          end if;
       end Memory;
 
@@ -3833,6 +4005,22 @@ package body Landin.Backend.RiscV is
          Status_Load : Landin.IR.Value_Id := Landin.IR.No_Value;
          Readers : Landin.Backend.Placement.Count_Buffers.Buffer
            (Landin.IR.Value_Count (Of_Unit, Item));
+         --  D4097: at size and speed, the field addresses not formed,
+         --  Find_Base_Reaches' marks, which Allocate_Registers placed by.
+         Reaching : constant Boolean :=
+           Options.Optimize /= Landin.Optimization.None;
+         Base_Reach_Data : Mark_Buffers.Buffer
+           (if Reaching then Landin.IR.Value_Count (Of_Unit, Item) else 0);
+         Base_Reach : Value_Marks renames Base_Reach_Data.Data.all;
+
+         --  Whether Value is a marked address or a carrier of one, which
+         --  is not emitted.
+         function Skipped (Value : Landin.IR.Value_Id) return Boolean is
+           (Reaching
+            and then Landin.IR."/=" (Base_Reach (Positive (Value)),
+                                     Landin.IR.No_Value)
+            and then Landin.IR.Op_Of (Of_Unit, Item, Value)
+              not in Landin.IR.Load_Indirect | Landin.IR.Store_Indirect);
 
          --  D2112: whether Value is a comparison the branch after it is
          --  the only reader of.
@@ -5126,6 +5314,37 @@ package body Landin.Backend.RiscV is
             Add_Offset (Register, Offset);
          end Part_Address;
 
+         --  D4097: what Part_Address adds to the address an address slot
+         --  holds, for Place, Field and Nested.
+         function Address_Offset
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array)
+            return Landin.Targets.Byte_Count;
+         function Address_Offset
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array)
+            return Landin.Targets.Byte_Count
+         is
+            Offset : Landin.Targets.Byte_Count := 0;
+         begin
+            if Field > 0 then
+               Offset := Path_Offset
+                 (Landin.IR.Address_Shape (Of_Unit, Item, Place.Address),
+                  [1 => (Field => Landin.IR.Part_Position (Field),
+                         Case_Index => 0)]);
+            end if;
+            if Nested'Length > 0 then
+               Offset := Offset + Path_Offset
+                 ((if Field = 0 then Root_Shape_Of (Place, 0)
+                   else Part_Shape_Of
+                     (Place, Landin.IR.Part_Position (Field))),
+                  Nested);
+            end if;
+            return Offset;
+         end Address_Offset;
+
          procedure Storage_Address
            (Place         : Landin.IR.Storage;
             Field         : Natural;
@@ -5764,6 +5983,48 @@ package body Landin.Backend.RiscV is
                   and then Landin.IR.Is_Unaligned_Address
                     (Of_Unit, Item,
                      Landin.IR.Indirect_Address_Slot (Of_Unit, Item, Value)));
+            --  D4097: an access Find_Base_Reaches marked reads its
+            --  address slot's register, or its cell loaded into x6, at
+            --  the field's offset; an offset past the immediate's reach,
+            --  less the four bytes a pair's high word adds, goes to x6.
+            Reach_Base : Unbounded.Unbounded_String;
+            Reach_Offset : Integer := 0;
+            function Reached return Boolean is
+              (Reaching
+               and then Landin.IR."/=" (Base_Reach (Positive (Value)),
+                                        Landin.IR.No_Value));
+            procedure Reach_Through;
+            procedure Reach_Through is
+               Anchor : constant Landin.IR.Value_Id :=
+                 Base_Reach (Positive (Value));
+               Place : constant Landin.IR.Storage :=
+                 Landin.IR.Destination_Of (Of_Unit, Item, Anchor);
+               Bytes : constant Landin.Targets.Byte_Count := Address_Offset
+                 (Place, Landin.IR.Element_Field_Of (Of_Unit, Item, Anchor),
+                  Landin.IR.Path_Of (Of_Unit, Item, Anchor));
+               Held : constant Natural :=
+                 Plan.Slots (Positive (Place.Address)).Register;
+            begin
+               if Held /= 0 and then Held not in Float_Register
+                 and then Plan.Slots (Positive (Place.Address)).High = 0
+               then
+                  Reach_Base := Unbounded.To_Unbounded_String
+                    ("x" & Image (Held));
+               else
+                  Load_Slot (Place.Address, "x6");
+                  Reach_Base := Unbounded.To_Unbounded_String ("x6");
+               end if;
+               if Bytes <= 2043 then
+                  Reach_Offset := Integer (Bytes);
+               else
+                  if Unbounded.To_String (Reach_Base) /= "x6" then
+                     Emit ("mv x6, " & Unbounded.To_String (Reach_Base));
+                  end if;
+                  Add_Offset ("x6", Bytes);
+                  Reach_Base := Unbounded.To_Unbounded_String ("x6");
+                  Reach_Offset := 0;
+               end if;
+            end Reach_Through;
             procedure FP_Save;
             procedure Index_Address
               (Storage : Landin.IR.Storage; Field : Natural;
@@ -5821,40 +6082,43 @@ package body Landin.Backend.RiscV is
                end if;
             end FP_Save;
 
-            --  D3696: the result loaded from memory at Base, straight into
-            --  the float register it is held in, else through x5.
-            procedure Memory_Load (Base : String);
-            procedure Memory_Load (Base : String) is
+            --  D3696: the result loaded from memory at Offset from Base,
+            --  straight into the float register it is held in, else
+            --  through x5.
+            procedure Memory_Load (Base : String; Offset : Integer := 0);
+            procedure Memory_Load (Base : String; Offset : Integer := 0) is
                Held : constant Natural :=
                  Plan.Values (Positive (Value)).Register;
             begin
                if Held in Float_Register then
                   Intended := True;
                   Memory (False, Size_Of_Value (Value), Register_Name (Held),
-                          Base);
+                          Base, Offset);
                   Intended := False;
                else
-                  Memory (False, Size_Of_Value (Value), "x5", Base);
+                  Memory (False, Size_Of_Value (Value), "x5", Base, Offset);
                   Store_Value (Value);
                end if;
             end Memory_Load;
 
-            --  Stored stored to memory at Base, from the float register it
-            --  is held in, else through x5.
+            --  Stored stored to memory at Offset from Base, from the float
+            --  register it is held in, else through x5.
             procedure Memory_Store
-              (Stored : Landin.IR.Value_Id; Base : String);
+              (Stored : Landin.IR.Value_Id; Base : String;
+               Offset : Integer := 0);
             procedure Memory_Store
-              (Stored : Landin.IR.Value_Id; Base : String)
+              (Stored : Landin.IR.Value_Id; Base : String;
+               Offset : Integer := 0)
             is
                Held : constant Natural :=
                  Plan.Values (Positive (Stored)).Register;
             begin
                if Held in Float_Register then
                   Memory (True, Size_Of_Value (Stored), Register_Name (Held),
-                          Base);
+                          Base, Offset);
                else
                   Load_Value (Stored);
-                  Memory (True, Size_Of_Value (Stored), "x5", Base);
+                  Memory (True, Size_Of_Value (Stored), "x5", Base, Offset);
                end if;
             end Memory_Store;
 
@@ -7073,6 +7337,12 @@ package body Landin.Backend.RiscV is
                   end;
 
                when Landin.IR.Load_Indirect =>
+                  if Reached then
+                     Reach_Through;
+                     Memory_Load
+                       (Unbounded.To_String (Reach_Base), Reach_Offset);
+                     return;
+                  end if;
                   Load_Value (Operand (1), "x6");
                   if Unaligned_Indirect then
                      Byte_Memory (False, Size_Of_Value (Value), "x5", "x6");
@@ -7081,6 +7351,13 @@ package body Landin.Backend.RiscV is
                      Memory_Load ("x6");
                   end if;
                when Landin.IR.Store_Indirect =>
+                  if Reached then
+                     Reach_Through;
+                     Memory_Store
+                       (Operand (2), Unbounded.To_String (Reach_Base),
+                        Reach_Offset);
+                     return;
+                  end if;
                   Load_Value (Operand (1), "x6");
                   if Unaligned_Indirect then
                      Load_Value (Operand (2));
@@ -8460,6 +8737,9 @@ package body Landin.Backend.RiscV is
                end loop;
             end;
          end if;
+         if Reaching then
+            Find_Base_Reaches (Of_Unit, Item, Base_Reach);
+         end if;
          for Index in 1 .. Landin.IR.Value_Count (Of_Unit, Item) loop
             for Which in 1 .. Landin.IR.Operand_Count
               (Of_Unit, Item, Landin.IR.Value_Id (Index))
@@ -8551,7 +8831,9 @@ package body Landin.Backend.RiscV is
                   Put (Dwarf.Source_Line (Debug.all,
                     Landin.IR.Origin_Of (Of_Unit, Item, Current_Value)));
                end if;
-               if Current_Value /= Fused then
+               if Current_Value /= Fused
+                 and then not Skipped (Current_Value)
+               then
                   Instruction (Current_Value);
                end if;
                if Debug /= null then

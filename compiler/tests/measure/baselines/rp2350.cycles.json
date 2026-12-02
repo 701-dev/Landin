@@ -133,6 +133,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "armv8-m.main/none-all/library-float": {
+   "cycles": 408614,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "90e11369f3905f478617a6046725df26b0be597aa7310e628ea8ce05bb9d6a27",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv8-m.main/none-all/library-integer": {
+   "cycles": 930440,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "39f858c8b4dd76968ea3ed74981791534690fd6c9ff7cce54fb1675cf154a298",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "armv8-m.main/none-all/mandelbrot": {
    "cycles": 22472174,
    "unit": "cycles",
@@ -288,6 +308,26 @@
    "image": "e763b2b5a8a833ded08a254c1d001b5ae1ceba1bf2e38dce0ba19b00b094d9d6",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "armv8-m.main/none-auto/library-float": {
+   "cycles": 408614,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "90e11369f3905f478617a6046725df26b0be597aa7310e628ea8ce05bb9d6a27",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv8-m.main/none-auto/library-integer": {
+   "cycles": 933109,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "fbbb00b2d8e22022bbac504f34e53c27ba41e2cc6b70c060a2e9034e407e75e0",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "armv8-m.main/none-auto/mandelbrot": {
    "cycles": 22472174,
@@ -445,6 +485,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "armv8-m.main/none-off/library-float": {
+   "cycles": 409060,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "d0e1a0133424e083a16e43b37e412f9d85f1c619890c82f5ee2937ae5350b5c6",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv8-m.main/none-off/library-integer": {
+   "cycles": 935997,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "c56e69a2ab185619b732fcee4f270df567c4fcd8a1b49307b60fb5d37fc61241",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "armv8-m.main/none-off/mandelbrot": {
    "cycles": 22472174,
    "unit": "cycles",
@@ -600,6 +660,26 @@
    "image": "c4123e23d7071734a4cd95642ea29acd2958aee86cd2015bcf272f3f5dba4355",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "armv8-m.main/size-all/library-float": {
+   "cycles": 234328,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "1674f40e6963e251973615173e655246be0eca394acfb2651651161b802a7336",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv8-m.main/size-all/library-integer": {
+   "cycles": 388534,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "16405c29c7903188b29ca6997318ac69ed9acc10db85aa9de2cd15ddf14775bf",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "armv8-m.main/size-all/mandelbrot": {
    "cycles": 19508757,
@@ -757,6 +837,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "armv8-m.main/size-auto/library-float": {
+   "cycles": 234328,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "1674f40e6963e251973615173e655246be0eca394acfb2651651161b802a7336",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv8-m.main/size-auto/library-integer": {
+   "cycles": 389836,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "37b2a10c8c08d86c7540eca1ad5eff342b4d10f59791fa172656ef459f0c1f2a",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "armv8-m.main/size-auto/mandelbrot": {
    "cycles": 19508757,
    "unit": "cycles",
@@ -912,6 +1012,26 @@
    "image": "fbcc4f887263a6ab462f0dc573914aff9d95671ddf7764781d31eef6adad4d0c",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "armv8-m.main/size-off/library-float": {
+   "cycles": 234551,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "0e00df60cbd6a526bfa44da3910d763d45736e2fd28aa522380191a50580cbf2",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv8-m.main/size-off/library-integer": {
+   "cycles": 392710,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "e4b4544f8b5dcfed0363b7288815ab87b878c392555abfae7a530bc7a35b581e",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "armv8-m.main/size-off/mandelbrot": {
    "cycles": 19508757,
@@ -1069,6 +1189,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "armv8-m.main/speed-all/library-float": {
+   "cycles": 231053,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "0902e4c74d1261d5cadc4ae1cf78cf1983f653fa015e5d6e738a678dbb14398e",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv8-m.main/speed-all/library-integer": {
+   "cycles": 370227,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "e6184d84e65ced1b828234b688cc53fbb4087ae37c36de9030bec798837735e6",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "armv8-m.main/speed-all/mandelbrot": {
    "cycles": 19474159,
    "unit": "cycles",
@@ -1225,6 +1365,26 @@
    "runs": 3,
    "checksum": "0x9558faa5"
   },
+  "armv8-m.main/speed-auto/library-float": {
+   "cycles": 231053,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "0902e4c74d1261d5cadc4ae1cf78cf1983f653fa015e5d6e738a678dbb14398e",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv8-m.main/speed-auto/library-integer": {
+   "cycles": 370227,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "e6184d84e65ced1b828234b688cc53fbb4087ae37c36de9030bec798837735e6",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
+  },
   "armv8-m.main/speed-auto/mandelbrot": {
    "cycles": 19474159,
    "unit": "cycles",
@@ -1380,6 +1540,26 @@
    "image": "04e7fb421901f508daba1022fe7b12e5e490885bd7baca9f890707d764e88482",
    "runs": 3,
    "checksum": "0x9558faa5"
+  },
+  "armv8-m.main/speed-off/library-float": {
+   "cycles": 231279,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "0d157f0020906f5f126d3396a70f46906e06dc07e907654bd9d292a177cd0efa",
+   "runs": 3,
+   "checksum": "0x76f46ebe"
+  },
+  "armv8-m.main/speed-off/library-integer": {
+   "cycles": 374865,
+   "unit": "cycles",
+   "counter": "DWT_CYCCNT",
+   "clock": "xosc-12000000hz",
+   "placement": "text:sram,data:sram,stack:sram",
+   "image": "9660c2e02bf2f193f9738af066656005c84dff0fcf61f68802e9f1a62101e99b",
+   "runs": 3,
+   "checksum": "0x92e77f6b"
   },
   "armv8-m.main/speed-off/mandelbrot": {
    "cycles": 19474159,

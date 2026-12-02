@@ -1,0 +1,370 @@
+--  core/learn's principal components against scikit-learn 1.8.0 (NumPy
+--  2.4.4, SciPy 1.17.1), whose answers compiler/tests/learn/
+--  answers_cluster.py prints with `components`: PCA(svd_solver='full')
+--  on Iris, all four components, and on Wine standardized as
+--  StandardScaler does, the first five of thirteen, at f64 and f32.  The
+--  means, each component with its sign, the explained variances, their
+--  ratios and the singular values are compared with scikit-learn's, and
+--  `project`'s scores of every seventh sample with `PCA.transform`'s.
+--  Means and components are within a tolerance relative to the largest
+--  magnitude of the data or of a unit vector, the variances, ratios and
+--  singular values within it relative, and the scores within it
+--  relative to the largest score.  Then the edges: two samples, whose
+--  one component points from one to the other, with a ratio of 1; and
+--  a constant feature, which takes no part in the first component.  The
+--  tolerances are about 16 times the largest error measured: 2^-43 at
+--  f64 and 2^-15 at f32.  The program exits 42 when every check holds
+--  and otherwise with the number of the first that did not, from 1.
+import compiler/tests/learn/datasets/iris
+import compiler/tests/learn/datasets/wine
+import core/dense
+import core/learn
+import core/math
+
+--  The tolerances, relative.
+wide_tolerance: f64 = 0x1.0p-43
+narrow_tolerance: f64 = 0x1.0p-15
+
+--  The worst relative error each group of checks met, for measuring the
+--  tolerances above: from 0 at f64 and from 8 at f32.
+mut worst: [16]f64 = zeroed
+
+mut data_wide: [2314]f64 = zeroed
+mut work_wide: [3072]f64 = zeroed
+mut out_wide: [512]f64 = zeroed
+mut data_narrow: [2314]f32 = zeroed
+mut work_narrow: [3072]f32 = zeroed
+mut out_narrow: [512]f32 = zeroed
+
+--  The storage one width's checks use.
+storage: type (item: type is math.floating) = struct
+    data: []mut item
+    work: []mut item
+    out: []mut item
+end storage
+
+--  Whether `got` is within `tolerance` of `want` relative to `scale`,
+--  the error kept in `worst[group]`.
+close: (item: type is math.floating, got: item, want: f64, scale: f64, tolerance: f64,
+        group: usize) -> (yes: bool) =
+    error := math.abs(math.to_f64(got) - want) / scale
+    worst[group] = math.max(worst[group], error)
+    yes = error <= tolerance
+end close
+
+--  The largest magnitude of `values`.
+largest: (values: []f64) -> (scale: f64) =
+    scale = 0.0
+    for i in 0..<lenof values do
+        scale = math.max(scale, math.abs(values[i]))
+    end for
+end largest
+
+--  `rows` by `columns` of `features` into `s.data` as a matrix laid out
+--  by rows, each column standardized at f64 as StandardScaler does
+--  when `standardize`.
+load: (item: type is math.floating, s: storage(item), features: []f64, rows: usize,
+       columns: usize, standardize: bool) -> (x: dense.matrix(item) from s) =
+    for f in 0..<columns do
+        mut mean: f64 = 0.0
+        mut deviation: f64 = 1.0
+        if standardize then
+            for i in 0..<rows do
+                mean += features[i * columns + f]
+            end for
+            mean = mean / f64(rows)
+            mut squares: f64 = 0.0
+            for i in 0..<rows do
+                d := features[i * columns + f] - mean
+                squares += d * d
+            end for
+            deviation = math.sqrt(squares / f64(rows))
+        end if
+        for i in 0..<rows do
+            s.data[i * columns + f] = math.from_f64(item: item,
+                                                    x: (features[i * columns + f] - mean)
+                                                       / deviation)
+        end for
+    end for
+    x = dense.rows_over(s.data[0..<rows * columns], rows, columns)
+end load
+
+--  The analysis of `x` into `q` components compared with scikit-learn's,
+--  the scores of every seventh sample too; the means compared relative
+--  to `scale`, the data's largest magnitude.
+matches: (item: type is math.floating, s: storage(item), x: dense.matrix(item), q: usize,
+          scale: f64, means: []f64, components: []f64, variances: []f64, ratios: []f64,
+          values: []f64, scores: []f64, tolerance: f64, group: usize) -> (yes: bool) =
+    yes = false
+    n := x.rows
+    d := x.columns
+    m := s.out[0..<d]
+    c := dense.rows_over(s.out[d..<d + q * d], q, d)
+    v := s.out[d + q * d..<d + q * d + q]
+    r := s.out[d + q * d + q..<d + q * d + 2 * q]
+    sv := s.out[d + q * d + 2 * q..<d + q * d + 3 * q]
+    learn.principal_components(x, m, c, v, r, sv,
+                               s.work) else begin
+                                   return
+                               end
+    for f in 0..<d do
+        if not close(m[f], means[f], scale, tolerance, group) then
+            return
+        end if
+    end for
+    for j in 0..<q do
+        for f in 0..<d do
+            if not close(dense.element(c, j, f), components[j * d + f], 1.0, tolerance,
+                         group + 1) then
+                return
+            end if
+        end for
+        if not (close(v[j], variances[j], variances[j], tolerance, group + 2)
+                and close(r[j], ratios[j], ratios[j], tolerance, group + 2)
+                and close(sv[j], values[j], values[j], tolerance, group + 2)) then
+            return
+        end if
+    end for
+    --  Every seventh sample, projected.
+    picked := (n + 6) / 7
+    for i in 0..<picked do
+        for f in 0..<d do
+            s.work[i * d + f] = dense.element(x, 7 * i, f)
+        end for
+    end for
+    some := dense.rows_over(s.work[0..<picked * d], picked, d)
+    into := dense.rows_over(s.out[d + q * d + 3 * q..<d + q * d + 3 * q + picked * q], picked, q)
+    learn.project(some, m, c, into)
+    top := largest(scores)
+    for i in 0..<picked do
+        for j in 0..<q do
+            if not close(dense.element(into, i, j), scores[i * q + j], top, tolerance,
+                         group + 3) then
+                return
+            end if
+        end for
+    end for
+    yes = true
+end matches
+
+--  Two samples, and three samples with a constant feature, at one
+--  width: the first check that failed, from 1, or 0.
+edges: (item: type is math.floating, s: storage(item)) -> (failed: u8) =
+    failed = 0
+    --  (1, 2) and (4, 6): one component, (3, 4) / 5, of variance 12.5.
+    s.data[0] = item(1)
+    s.data[1] = item(2)
+    s.data[2] = item(4)
+    s.data[3] = item(6)
+    two := dense.rows_over(s.data[0..<4], 2, 2)
+    c := dense.rows_over(s.out[2..<4], 1, 2)
+    learn.principal_components(two, s.out[0..<2], c, s.out[4..<5], s.out[5..<6], s.out[6..<7],
+                               s.work[0..<learn.principal_components_scratch(2, 2)]) else begin
+                                   failed = 1
+                                   return
+                               end
+    near := item(8) * math.epsilon(item: item)
+    if not (math.abs(s.out[2] - item(0.6)) <= near and math.abs(s.out[3] - item(0.8)) <= near
+            and math.abs(s.out[4] - item(12.5)) <= item(16) * near
+            and math.abs(s.out[5] - item(1)) <= near and s.out[0] == item(2.5)) then
+        failed = 2
+        return
+    end if
+    --  (0, 5), (1, 5), (3, 5): the first component is (1, 0).
+    s.data[0] = item(0)
+    s.data[2] = item(1)
+    s.data[4] = item(3)
+    for i in usize(0)..<3 do
+        s.data[2 * i + 1] = item(5)
+    end for
+    three := dense.rows_over(s.data[0..<6], 3, 2)
+    first := dense.rows_over(s.out[2..<4], 1, 2)
+    learn.principal_components(three, s.out[0..<2], first, s.out[4..<5], s.out[5..<6],
+                               s.out[6..<7],
+                               s.work[0..<learn.principal_components_scratch(3, 2)]) else begin
+                                   failed = 3
+                                   return
+                               end
+    if not (s.out[2] == item(1) and s.out[3] == item(0) and s.out[5] == item(1)) then
+        failed = 4
+    end if
+end edges
+
+--  One width's checks: the first that failed, from 1, or 0.
+width: (item: type is math.floating, s: storage(item), tolerance: f64, base: usize)
+       -> (failed: u8) =
+    failed = 0
+    x := load(s, iris.features, iris.samples, iris.width, false)
+    if not matches(s, x, 4, largest(iris.features), iris_means, iris_components,
+                   iris_variances, iris_ratios, iris_values, iris_scores, tolerance, base) then
+        failed = 1
+        return
+    end if
+    w := load(s, wine.features, wine.samples, wine.width, true)
+    if not matches(s, w, 5, 1.0, wine_means, wine_components, wine_variances, wine_ratios,
+                   wine_values, wine_scores, tolerance, base + 4) then
+        failed = 2
+        return
+    end if
+    edge := edges(s)
+    if edge <> 0 then
+        failed = 10 + edge
+    end if
+end width
+
+--  The first check that failed, from 1, or 0.
+run: () -> (failed: u8) =
+    wide: storage(f64) = (data: data_wide[0..<2314], work: work_wide[0..<3072],
+                          out: out_wide[0..<512])
+    narrow: storage(f32) = (data: data_narrow[0..<2314], work: work_narrow[0..<3072],
+                            out: out_narrow[0..<512])
+    failed = width(wide, wide_tolerance, 0)
+    if failed <> 0 then
+        return
+    end if
+    failed = width(narrow, narrow_tolerance, 8)
+    if failed <> 0 then
+        failed += 20
+    end if
+end run
+
+public main: () -> (code: i32) =
+    failed := run()
+    code = if failed == 0 then 42 else i32(failed) end if
+end main
+
+--  The answers, as compiler/tests/learn/answers_cluster.py components
+--  prints them.
+
+iris_means: [4]f64 = [0x1.75f92c5f92c61p+2, 0x1.8756b2dbd1944p+1, 0x1.e10624dd2f1b0p+1,
+                      0x1.33078263ab59ap+0]
+
+iris_components: [16]f64 = [0x1.720f53a3b967ep-2, -0x1.5a34479aeda90p-4, 0x1.b69d8797ff82cp-1,
+                            0x1.6ee35d011aa18p-2, 0x1.502c674732146p-1, 0x1.75d7b836677d2p-1,
+                            -0x1.631134e5d4424p-3, -0x1.352b96003a488p-4, -0x1.29ffd1114f82bp-1,
+                            0x1.32215e4a687d4p-1, 0x1.384351c6d2978p-4, 0x1.177737ab4f658p-1,
+                            0x1.430f131f51528p-2, -0x1.47657e4816298p-2, -0x1.eb5ae951f36dep-2,
+                            0x1.81df62d3cb147p-1]
+
+iris_variances: [4]f64 = [0x1.0e9b8319c030ep+2, 0x1.f0fd5c70650c4p-3, 0x1.40589acebbcc8p-4,
+                          0x1.8683a0345b804p-6]
+
+iris_ratios: [4]f64 = [0x1.d967a012d7654p-1, 0x1.b2b87b300ca2bp-5, 0x1.18358b73489dfp-6,
+                       0x1.5595ef46c5d80p-8]
+
+iris_values: [4]f64 = [0x1.9199701ee12c9p+4, 0x1.80d7681e42d12p+2, 0x1.b4f37cb828c2ep+1,
+                       0x1.e27021f45c126p+0]
+
+iris_scores: [88]f64 = [-0x1.57916db2f2853p+1, 0x1.471012620fd30p-2, -0x1.c95b45e47b0a0p-6,
+                        0x1.288aca760cc38p-9, -0x1.502584bb1c1b8p+1, 0x1.4e9cc61480320p-3,
+                        -0x1.667882b210600p-6, -0x1.731485132ade8p-5, -0x1.52872e47712fcp+1,
+                        0x1.2dc384eb2e434p+0, -0x1.36887db8e54acp-3, 0x1.460fbe94c8762p-3,
+                        -0x1.45982208168d6p+1, 0x1.bb6351ec52180p-2, 0x1.aaeba01ec175cp-3,
+                        0x1.50686431d13f7p-5, -0x1.51dc46079ddc3p+1, 0x1.3f8768989ebe0p-2,
+                        -0x1.2ad2487ad8fbcp-3, 0x1.0d72f6e373651p-4, -0x1.6ee101a7242f7p+1,
+                        0x1.1c1deb8f0d600p-4, -0x1.508d74d602068p-3, 0x1.4d006a09369aap-3,
+                        -0x1.7fab04893880cp+1, -0x1.5e21dd49f6900p-2, 0x1.8a424503e0edap-3,
+                        -0x1.31e150bfea88cp-4, -0x1.5a07b17f39c0ap+1, 0x1.b92a035ea4dc0p-4,
+                        -0x1.6dbf8de253250p-4, 0x1.1bebcdce76684p-5, 0x1.1855e54524770p+0,
+                        0x1.2245819578cb0p-2, 0x1.5bc57895d1136p-3, -0x1.563f6a9ec8b0ep-4,
+                        0x1.f849560e59358p-1, -0x1.ff410196dfa80p-4, -0x1.fcd75b0b58120p-5,
+                        -0x1.5b20da32159c9p-3, 0x1.1dc4bbfbcb1e0p+0, -0x1.5a97334ddf900p-4,
+                        0x1.d6a6e299c511cp-2, -0x1.3354491b91965p-4, 0x1.8ecc1f3da5a78p+0,
+                        0x1.11ea53981b120p-2, -0x1.51c217bcd2958p-3, 0x1.1e981c30ebf61p-4,
+                        0x1.2d0f2e37f6c70p-1, -0x1.efe90a9abbf50p-2, 0x1.c71993379e8d0p-2,
+                        -0x1.00ffde483971ep-2, 0x1.c818ee00697c8p-1, -0x1.1a552dadf8000p-5,
+                        -0x1.45f0ebbd05a00p-7, -0x1.3a562b301c8e9p-3, -0x1.d01cd17187930p-1,
+                        -0x1.831eab7487d60p-1, -0x1.9cdd8119e3c00p-7, 0x1.dc3b3a7b07d67p-3,
+                        0x1.b2d22a514c054p+1, 0x1.1a0743b02f968p-1, -0x1.64ccd08b64a88p-2,
+                        -0x1.cc4637f848292p-4, 0x1.15321caa53370p+1, 0x1.baeeb1a687960p-3,
+                        0x1.11030899d1fa0p-5, 0x1.4df32d1fa48b7p-3, 0x1.4d00af88afc28p+0,
+                        -0x1.85b567b7b3a78p-1, -0x1.6146611b5a848p-2, -0x1.776579f2b84d0p-5,
+                        0x1.422d973f255d4p+0, -0x1.7009114226140p-3, 0x1.77959a9edafa0p-5,
+                        0x1.2e167f2513546p-3, 0x1.71b48d19f4ba4p+0, -0x1.25b5ee1dc8fa0p-3,
+                        -0x1.39d2b04ef58b8p-3, -0x1.872919372ef54p-3, 0x1.283638ac6f8a8p+1,
+                        0x1.781e296f32320p-3, 0x1.4a703acaed8cdp-2, 0x1.1c514595f63aap-2,
+                        0x1.c3ac29318b21cp+0, 0x1.4301809282940p-4, 0x1.0b39f418e15b8p-3,
+                        0x1.18941fb61af9ap-3]
+
+wine_means: [13]f64 = [0x1.1a84508a11423p-47, 0x1.19e33c678cf1ap-52, -0x1.247e8fd1fa3f4p-48,
+                       -0x1.47e8fd1fa3f48p-54, -0x1.cc398730e61ccp-56, -0x1.c2e05c0b81703p-53,
+                       0x1.102e05c0b8170p-50, -0x1.e1cc398730e62p-52, -0x1.bc0b81702e05cp-50,
+                       -0x1.dc0b81702e05cp-52, 0x1.930e61cc39873p-50, 0x1.3284508a11423p-49,
+                       -0x1.42284508a1142p-54]
+
+wine_components: [65]f64 = [0x1.27962b88f650dp-3, -0x1.f624e7f4b899cp-3, -0x1.0cd633a6bcdf0p-9,
+                            -0x1.ea20d116ace59p-3, 0x1.22ccb943d7bcdp-3, 0x1.9421f8fa4aa68p-2,
+                            0x1.b115b032e7e68p-2, -0x1.31b2a967db094p-2, 0x1.40f3a8e788be0p-2,
+                            -0x1.6af9598ac0655p-4, 0x1.2fd5f14b66d44p-2, 0x1.8132079bc66bcp-2,
+                            0x1.25a260324ecc4p-2, 0x1.ef4259f2238c5p-2, 0x1.cca89700aeb5cp-3,
+                            0x1.43a78b0e18d17p-2, -0x1.5b07927ced620p-7, 0x1.32d34192b4677p-2,
+                            0x1.0a66df0362c1cp-4, -0x1.b860962edcb00p-9, 0x1.d785ec0f6ae4cp-6,
+                            0x1.41f5af7d25e4cp-5, 0x1.0f5b97bd1ff04p-1, -0x1.1defd190e9ffcp-2,
+                            -0x1.50e361445ea10p-3, 0x1.75a916832986dp-2, -0x1.a8b838a2b5132p-3,
+                            0x1.6c98c68d4b053p-4, 0x1.40a06b4c6a2f5p-1, 0x1.3962987b152e9p-1,
+                            0x1.0bca4ab741d8ap-3, 0x1.2b5fe05c3d1f6p-3, 0x1.3498b64156948p-3,
+                            0x1.5ce9fbacea1d0p-3, 0x1.321519db15d84p-3, -0x1.1933ffe1773acp-3,
+                            0x1.5d11a9a11c08cp-4, 0x1.53fa36a69334fp-3, -0x1.03935d0f4777ap-3,
+                            -0x1.248ec1b1d9d95p-6, 0x1.12e34882c64efp-1, -0x1.b6a1ad5a35a53p-3,
+                            0x1.f28f715820f38p-5, -0x1.683d5cda5024ep-2, 0x1.95a4dba4de25bp-3,
+                            0x1.37e65550f19d2p-3, -0x1.a05c48fd60404p-3, 0x1.98a24697c3f8ep-2,
+                            0x1.0e08166a08f68p-4, -0x1.b609b555ff28cp-2, 0x1.79144bc53900ep-3,
+                            -0x1.db47f79ccadb4p-3, -0x1.100a21f42ac60p-2, 0x1.207854bc5064ap-5,
+                            -0x1.24ea8a235e2bcp-3, 0x1.0ec1f543b5f8ep-4, 0x1.743fb3f3236f1p-1,
+                            -0x1.31cdd9a5528dap-3, -0x1.be91e0a59473ap-4, -0x1.005c2433b3dc0p-1,
+                            0x1.1849f63ff89eap-3, -0x1.3915c5c635c9ep-4, -0x1.639002b347c95p-3,
+                            -0x1.9e5afc2cd2142p-4, -0x1.4350b7a530ea9p-3]
+
+wine_variances: [5]f64 = [0x1.2ee03f584690ep+2, 0x1.416b199337b19p+1, 0x1.744931eedfe00p+0,
+                          0x1.d92c44bc2f455p-1, 0x1.b75227f834b8ep-1]
+
+wine_ratios: [5]f64 = [0x1.72ad1bbdaea57p-2, 0x1.895e91075e0c9p-3, 0x1.c79fb85a8e8fcp-4,
+                       0x1.218c2767def93p-4, 0x1.0cd51f514d2dcp-4]
+
+wine_values: [5]f64 = [0x1.cf12927a877f1p+4, 0x1.5150e6daf55bfp+4, 0x1.00b30f23fdc7ep+4,
+                       0x1.9945855f784e7p+3, 0x1.8a5c18160f32ep+3]
+
+wine_scores: [130]f64 = [0x1.a88b4a65b8d21p+1, 0x1.7186c46764d38p+0, -0x1.536efe02504fap-3,
+                         -0x1.b99cd81482e4cp-3, 0x1.62d682de1dccap-1, 0x1.079ba09d804ebp+1,
+                         0x1.9be500ef17d3cp+0, 0x1.2b95d5fdf939cp-3, -0x1.314ec23127168p+0,
+                         0x1.3aff286dcb796p-4, 0x1.1404a6ca917c5p+2, 0x1.0c48ed7aa71abp+1,
+                         -0x1.438fc9405ffd8p+0, 0x1.391c9b671853ep-2, -0x1.0799ef6174677p+0,
+                         0x1.162974bc4ca98p+0, 0x1.ef173e37f2918p-3, 0x1.dfb96e47df02dp-1,
+                         0x1.07a82bdcdc914p+0, 0x1.438e1585858f1p-2, 0x1.181db2e26a4b3p+1,
+                         0x1.610f44f21d14cp-1, 0x1.650255c956478p+0, -0x1.8e13681b1339cp-1,
+                         -0x1.9f04e0052e525p-1, 0x1.e76127ec8acf4p+0, 0x1.69e76e5e6679ep-3,
+                         0x1.cda7b3636713ap-2, 0x1.22eea9be85cc3p-2, -0x1.4db870525dd96p-3,
+                         0x1.8910341612ea1p+1, 0x1.27ea4e0377446p+0, -0x1.4043a7b83a2f6p-2,
+                         0x1.19bee861a5964p-1, -0x1.376cb70eb3cb3p-2, 0x1.5a8f133703a7cp+1,
+                         0x1.c080ef9d9bf01p+0, -0x1.49462ff64fcb7p-1, -0x1.9a8c5dcb2fda5p-4,
+                         -0x1.fa960d9467a68p-2, 0x1.5eea0f1b9c226p+1, 0x1.6fc1a93c4b7a0p+0,
+                         -0x1.39961ce88c7f2p-1, 0x1.a55eea138bc7ep-3, 0x1.bcafaa8d3ab15p-2,
+                         0x1.066ef8ec646fdp+1, -0x1.ecceefd0b4b4fp+0, -0x1.e2eb91ba9e0abp-8,
+                         0x1.71511abc49171p-1, -0x1.4c4b74e081cb5p-4, -0x1.927cc31d8924ep+0,
+                         -0x1.c51c827d10897p-1, -0x1.420c04f2fdd09p-1, -0x1.2bfe204a98c8ap+0,
+                         0x1.ee41a4b90ee42p-1, -0x1.7516a979d0206p+0, -0x1.6223576f0bd8ep+0,
+                         -0x1.d18647fd34ebbp-3, -0x1.6488e3413363ap-1, 0x1.113ea5e31948ap+0,
+                         0x1.abaf150451232p-1, -0x1.794279275852bp+0, 0x1.385e2f6631d19p-1,
+                         0x1.2a78ab23f1ec4p-1, 0x1.cc61f2ad2cd4fp-1, -0x1.9081ee9aba557p+0,
+                         -0x1.da2abb1c28c92p+0, 0x1.8fe80493b235ep-1, -0x1.35ccf747e4540p-1,
+                         -0x1.086e25f9f0a3ap-1, 0x1.203e9164d7193p+1, -0x1.6ec8239c3f575p+0,
+                         -0x1.d7776b730cba1p-3, 0x1.d7a3bceb5a3fap-1, -0x1.eb5cb6cdd9cafp-3,
+                         -0x1.c5c27fe4074c7p+0, -0x1.b7a03795c4b7ep+0, 0x1.e4e1884112ae2p-1,
+                         0x1.09bdaad840293p-2, -0x1.013c3e4e3f60bp+0, -0x1.4d9ae893fbbf5p+0,
+                         -0x1.86be8580bee89p-1, 0x1.ffe58e91bc9d1p+0, -0x1.b9d06157992c8p+0,
+                         -0x1.7845a28f9ace8p-1, -0x1.1a286877d87e7p-1, -0x1.1c6fca2981d26p+1,
+                         -0x1.6cc7401e9ee78p-2, 0x1.5d028839eb120p+0, 0x1.bbd563292d40ep-3,
+                         0x1.3b4965255baabp-5, -0x1.444a8586a5253p+0, 0x1.600a36527b36dp-1,
+                         0x1.45dbbce43afc0p+0, -0x1.698682b9a7a03p-2, -0x1.12cab50d36defp+1,
+                         0x1.7917d37bc5065p-2, -0x1.d02e37642d746p-2, 0x1.8d89ae1ba3ae0p-5,
+                         0x1.ba048ecc7aa63p+0, -0x1.63b02485e439dp+1, 0x1.25b02d357313dp-2,
+                         0x1.3826aeb79e851p-1, -0x1.c239c14925dcbp-1, -0x1.1bdd74434656dp-1,
+                         -0x1.ca93fe130549dp+1, 0x1.45cfd8ef9ba81p+0, -0x1.c5c57ba845c88p-4,
+                         0x1.0cc6d6d22b1eap+0, -0x1.0c0efe9cfc6cap-1, -0x1.5e5af2964cadap+1,
+                         0x1.a3b93a0211188p-2, -0x1.30be5c82a4b70p+0, -0x1.537aa938ac5e8p-1,
+                         0x1.d60dbc9e64608p-2, -0x1.1ebd760fb17aap+1, 0x1.2ceb4b0a0dc20p+0,
+                         -0x1.9f3d6b1a3bf6cp-4, -0x1.2a4fb4b95e5bep+0, -0x1.0ecbcb95adff1p-2,
+                         -0x1.173888b009d0fp+1, 0x1.09ecbe1f350d7p+1, 0x1.870e81b065274p-1,
+                         -0x1.8ef18d41314cap-2, 0x1.7082b49dd3cc0p-2, -0x1.56c371862cf79p+1,
+                         0x1.6165248b0c69cp+1, -0x1.e1c322378773bp-1, 0x1.3f860959b1d9ap-2,
+                         0x1.4577857f5319bp+0]

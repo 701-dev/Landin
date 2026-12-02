@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/learn's decision trees against scikit-learn 1.8.0's on iris, wine and airfoil, at f64 and f32: every node's feature, threshold, children and samples and every prediction exactly, shares, means and impurities within stated bounds of their exact values, and made cases for ties, depth 0, constant features and leaf limits
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290
