@@ -50,7 +50,7 @@ The textbook one-pass Σx² - (Σx)²/n: -512 for the four values' m2 = 90 at f6
 | Fixture | What it holds |
 |---|---|
 | `distribution-continuous-symmetric` | 156 rows: the uniform, normal and log-normal families' densities, log-densities, both tails, both quantiles and both round trips (`below` of `quantile`, `above` of `quantile_above`), at f64 against mpmath's 40-digit values within each routine's stated bound, and at f32 within one float where the inputs are f32 floats; tails to 1e-300, the normal at 37.5 deviations. |
-| `distribution-continuous-student-t` | 113 rows: Student's t of 0.5, 3.5, 30, 10^6 and infinitely many degrees, `x` from -10^10 to 50, quantiles from 1e-300 (an infinity at 0.5 degrees) to 0.975. |
+| `distribution-continuous-student-t` | 117 rows: Student's t of 0.5, 3.5, 30, 10^6 and infinitely many degrees, `x` from -10^10 to 50, quantiles from 1e-300 (an infinity at 0.5 degrees) to 0.975; both tails at |t| = 3.7e148, 2.06 degrees, a quantile of 2.1e-270 at 1.83, where y is below 2^-900, and one of 1/2 + 2.7e-6 at 101,507 degrees. |
 | `distribution-continuous-gamma` | 116 rows: the gamma of shapes 0.5, 2.5, 100 and 1000 at zero, near the mode and in both tails, quantiles from 1e-200; chi-squared of 1 and 50 degrees. |
 | `distribution-continuous-exponential` | 115 rows: the exponential of rates 0.5 and 3, the Weibull of shapes 0.5, 1.5 and 5, quantiles from 1e-300. |
 | `distribution-continuous-beta` | 191 rows: the beta of (1/2, 1/2), (2, 3), (1/4, 4) and (1000, 2000) at both ends, near the mean and in the tails; Snedecor's F of (1, 1), (3, 7), (500, 1000) and (1/2, 2). |
@@ -82,9 +82,16 @@ sample was correctly rounded.
 | gamma | 163 (22.3) | 1.90 | 5.69 | 5.53 | 6.04 | 4.68 |
 | chi_squared | 130 (16.0) | 1.27 | 7.78 | 8.17 | 4.30 | 5.46 |
 | beta | 343 (26.7) | 2.56 | 10.9 | 12.8 | 21.5 | 16.7 |
-| student_t | 95.5 (10.3) | 1.01 | 4.54 | 3.96 | 18.3 | 13.4 |
+| student_t | 95.5 (10.3) | 1.01 | 4.54 | 3.96 | 3.98 [15.7] | 5.35 [31.9] |
 | f | 145 (14.3) | 6.72 | 16.0 | 18.1 | 17.9 | 12.3 |
 | weibull | 447 (13.1) | 1.81 | 1.44 | 367 (3.64) | 8.98 | 3.53 |
+
+Student's t quantiles were measured again on 2,200 inputs when they came
+to start from a closed form (1,292 and 908 a routine, `p` also within
+10^-15 to 10^-1 of 1/2): the figure from 1 degree up, and in square
+brackets below it, where the incomplete beta function's inverse finds them
+and the result's sensitivity to `p` grows as 1/n; the fixture holds each
+range to its own bound.
 
 The large figures are far-tail densities and tails whose exponent is
 several hundred: the result's relative error is that exponent's absolute
