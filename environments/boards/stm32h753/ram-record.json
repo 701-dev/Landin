@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "image_sha256": "2e2287952bc9ea891dd43c30278a31f22329fc2a89898c4178509e291f0146e1",
+  "image_sha256": "9f1eebcb359048bbbe0ae6fc1910fd807d274e2db032dd9c81e98eb6690ee473",
   "image_name": "board.elf",
   "image": {
     "float_unit": "passed",
@@ -15,7 +15,7 @@
   },
   "verdicts": {
     "boot": {
-      "rcc_rsr": 0,
+      "rcc_rsr": 16646144,
       "vtor": 603979776,
       "cpacr": 15728640,
       "ccr": 262656,
@@ -113,12 +113,12 @@
   "swd": {
     "handled": 12014,
     "recoveries": 3,
-    "dma_entries": 48,
+    "dma_entries": 47,
     "usart_entries": 141,
     "s0ndtr": 229,
     "s0cr": 1049617
   },
-  "uart_sha256": "ad9b7fd69e5580116df04839e308a8166db7fa24e06745401c958d7b96496dfd",
+  "uart_sha256": "dd16331903e4f58c60d615a9839f2941a16ef979c2c8afa7e7b210c2eccbf9fe",
   "mode": "ram",
   "warm_load": {
     "board": "stm32h753",
@@ -128,28 +128,28 @@
       "peripheral_sources_stopped": true,
       "rom_reset": false
     },
-    "elf_sha256": "2e2287952bc9ea891dd43c30278a31f22329fc2a89898c4178509e291f0146e1",
-    "entry": 603986133,
+    "elf_sha256": "9f1eebcb359048bbbe0ae6fc1910fd807d274e2db032dd9c81e98eb6690ee473",
+    "entry": 603986009,
     "flash_written": false,
     "format_version": 1,
     "helper_source_sha256": "fc2f5b5081e7f4778195e621b04081bd05ac04dee304934a44bab3475aff0880",
     "mode": "warm",
-    "previous_pc": 603987800,
+    "previous_pc": 22,
     "segments": [
       {
         "address": 603979776,
-        "bytes": 18360,
-        "sha256": "c78353072e11f5a2f4278f68efb1d39b77951b3d1665f3a01806e1733a07002a"
+        "bytes": 18232,
+        "sha256": "af56fbf915ea6be6080106d4b57cba6f31572cb4c0956c2f822e058b2a53c6be"
       }
     ],
     "stack": 604504064,
     "status": "passed",
     "vector": 603979776
   },
-  "seconds": 21.018,
+  "seconds": 21.334,
   "kernel_usb": {
-    "since": 1795853874.9914465,
-    "until": 1795853895.9916127,
+    "since": 1796254688.0343766,
+    "until": 1796254709.3506877,
     "lines": [],
     "status": "captured"
   },
@@ -157,7 +157,7 @@
   "frames": [
     {
       "tag": "b",
-      "r": "00000000",
+      "r": "00fe0000",
       "v": "24000000",
       "a": "00f00000",
       "c": "00040200",
@@ -171,8 +171,8 @@
       "c": "00000003",
       "d": "00000002",
       "w": "0000002f",
-      "k": "00000030",
-      "m": "00003ebd",
+      "k": "0000002f",
+      "m": "00003f01",
       "u": "0000008d",
       "p": "00000037",
       "n": "000000e5",
