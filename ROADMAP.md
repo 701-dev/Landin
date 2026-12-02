@@ -1867,6 +1867,11 @@ hardware record moves; the RV32 boards' cycles at `speed` do. The
 `slli`/`add` pair RISC-V selection forms an indexed address with now
 indents its second line as every other line of text.
 
+Landed in batch-15 on gate 46926133985 and boards 46926143025, its first
+push, beside the register sweep of 2026-12-02. The batch recorded the
+RV64 instruction counts and RV64 and RV32 sizes from the gate and the 70
+RV32 boards' cycle figures at `speed` from the boards (842a31c8d), none up.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
