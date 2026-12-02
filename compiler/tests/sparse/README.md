@@ -190,9 +190,9 @@ python3 scripts/measure.py count --target cortex-m0 --level armv6-m \
 
 | fixture | iterations: none, Jacobi, Gauss–Seidel, IC(0) or ILU(0) | flash at `size/auto` | instructions at `size/auto` | at `speed/auto` |
 |---|---|---:|---:|---:|
-| `runtime/sparse-poisson-cg` | 10, 10, 9, 8 | 23,844 | 14,075,683 | 13,917,559 |
-| `runtime/sparse-poisson-bicgstab` | 8, 8, 5, 4 | 25,120 | 16,236,659 | 16,050,805 |
-| `runtime/sparse-poisson-gmres` | 13, 13, 9, 8 | 26,708 | 19,834,567 | 19,613,338 |
+| `runtime/sparse-poisson-cg` | 10, 10, 9, 8 | 23,520 | 14,075,683 | 13,917,559 |
+| `runtime/sparse-poisson-bicgstab` | 8, 8, 5, 4 | 24,796 | 16,236,659 | 16,050,805 |
+| `runtime/sparse-poisson-gmres` | 13, 13, 9, 8 | 26,384 | 19,834,567 | 19,613,338 |
 
 Jacobi's preconditioner is the identity scaled here, every diagonal
 element being 4, so it takes the unpreconditioned iterations. A Poisson

@@ -28356,6 +28356,40 @@ and a taken branch for each kept comparison.
 **Pinned by** the Cortex-M corpus at `armv7-m`, `armv7e-m` and
 `armv8-m.main`.
 
+### D4154 — On ARMv6-M nothing writes a register after a truth value's own
+
+**The tour said** nothing. D1567 lets a value's own operation write any
+register at the position the value is made, since selection writes the
+result after it has read every operand. ARMv6-M made a kept comparison's
+value with a branch to its true arm, the false arm's `movs`, and a jump
+over the true arm's `movs` to the join. That jump was a long one,
+`ldr r7` of the join's address and `bx r7`, shortened to a B afterwards
+unless a literal pool was flushed inside it. Where one was, and the value
+was held in r7, the false arm's value became the join's address: on
+Cortex-M0 `core/big`'s nearest `f64` to 2^-1075 came out as the least
+subnormal rather than zero, at `size/off`, `size/auto` and `speed/auto`.
+
+**Chosen:** the pool the jump would flush is flushed before the false
+arm's `movs`, under the same bound, so the jump is always a branch site
+and becomes a B, and the value's register is the last one the comparison
+writes. Pools otherwise fall where they did, and the writes D1567 records
+are those of before, so only an image where a pool fell inside that jump
+changes: of 1,493 compilations of the Cortex-M corpus's programs at its
+profiles, 161 changed, every one at such a jump, and nine of them held
+the value in r7.
+
+**The alternatives:** emitting the B directly, which counts fewer bytes
+towards the next pool than the long form and so moved the pools of most
+ARMv6-M images; refusing r7 to a truth value, or recording the value's
+own position against its register, which would take a register from
+values that never meet the fault; and a long jump through another
+register, when every low one may hold a result at that point, r0 and r1
+a wide one's at its join.
+
+**Pinned by** `runtime/truth-values-survive-a-literal-pool`, which held a
+false value in r7 across such a pool and returned 1 at those three
+profiles, and by `runtime/big-rational-floats` on Cortex-M0.
+
 ### D1569 — Cortex-M's code labels are assembler-local
 
 **The tour said** nothing. A block's label and the emitter's own labels
@@ -29185,6 +29219,38 @@ backend would then have to take apart again where its forms differ.
 
 **Pinned by** `cortex ABI/Thumb-2 selection forms`, the Cortex-M corpus
 at every level and `compiler/tests/measure/baselines/`.
+
+### D4149 — Cortex-M shifts an eight-byte value by a constant without a test
+
+**The tour said** that an amount at or past the width gives zero [0290].
+D1767 shifted a word by a constant with one instruction; an eight-byte
+value, `x >> 32` among them, still took the variable count's sequence at
+every level: tests of the count's high word and of 64, a branch on 32,
+register shifts by the count and by 32 less it, and the long jumps
+between, about 22 instructions where it is emitted. `core/math`'s `f32`
+sine, cosine and tangent reduce in integers (D4155) with two dozen of
+them, which took `runtime/math-tangent` 288 bytes past Cortex-M0's 32 KiB
+at `size/auto`.
+
+**Chosen:** at `size` and `speed` a shift of an eight-byte integer by a
+constant below 64 is made from its words, the low in r0 and the high in
+r1. By 32 or more one word moves into the other, shifted by the rest with
+an immediate, and the word it leaves is zero, or for a signed `>>` the
+sign. Below 32 each word shifts by an immediate and takes the bits that
+cross from the other, shifted the other way into r3, with an `orrs`: four
+instructions. Zero moves nothing. A count of 64 or more, and a negative
+one, keep the variable count's sequence, which gives zero or traps. The
+same sixteen-bit forms serve every Cortex-M level.
+
+**The alternatives:** Thumb-2's shifted-operand `orr.w`, one instruction
+fewer below 32 at those levels, which the M0 reference does not have and
+which no measured program has yet needed; and helper calls such as
+libgcc's `__aeabi_llsl`, which are a call where four instructions do.
+
+**Pinned by** `runtime/wide-shifts-by-constants`, which shifts a `u64`
+and an `i64` left and right by 0, 1, 31, 32, 33 and 63 on every target
+and Cortex-M level, and `runtime/math-tangent`, which fits Cortex-M0's
+32 KiB again at `size/off`, `size/auto` and `speed/auto`.
 
 ### D1768 — At the Thumb-2 levels a test against zero is CBZ or CBNZ
 

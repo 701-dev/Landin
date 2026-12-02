@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: a u64 and an i64 shifted left and right by constant amounts at each edge, 0, 1, 31, 32, 33 and 63: on Cortex-M0 by moving words and shifting them by immediates (D4149)
+program: main.ldn
+status: 42
+constructs: 0150, 0290
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
