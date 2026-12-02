@@ -50545,6 +50545,16 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/bits-varints`: known encodings at both signs and both ends of the range, every length from one byte to ten in both encodings, padding accepted, and truncated, eleven-byte and overflowing ones refused with their atoms.
 
+### D4144 — A fixed-width read or write checks once and moves its bytes by constant shifts, one sequence for both orders
+
+**The tour said** nothing; D3035 fixes what the routines take and how they fail, not how they move the bytes. The library's measured costs (`compiler/tests/measure/library-costs.md`) put `bits.read_u32` with `bits.big` at 128 times C's load and byte swap on x86-64 and 28 on arm64: every width went through one routine that looped over the bytes and, for each, checked the offset's sum, the index, the order's atom and a product and a shift for overflow, which was 41 instructions a byte on x86-64 and 244 a 32-bit word with the call.
+
+**Chosen:** `bits.read_u16`, `bits.read_u32` and their `write_*` counterparts each check the bytes or room left once, take a view of the value's bytes, and combine or store them with shifts by constants and no loop. The index of the most significant byte, `top`, is the first byte in big-endian and the last in little-endian; flipping its bits gives each byte below it, so one sequence of loads or stores serves both orders and the order is read once. A `u64` is two `u32` halves after one check of eight, the first the high half in big-endian, which keeps the code a 32-bit target links small. `read_u8` and `write_u8` index the byte, and each signed width calls its unsigned one and converts. A read is 102 instructions a word on x86-64 where it was 244, and a program calling all sixteen routines grows by 1,924 bytes of Cortex-M0 text unoptimized and 684 at `--optimize=size`.
+
+**The alternatives:** the loop kept with its checks hoisted out of it, which grew the same program by 1,064 bytes rather than 1,924 but read a word in about three times as long; separate sequences for each order, which made `read_u32` slower and larger; eight-byte reads and writes as one sequence of eight, which took a program using them past 32 KiB of RV32 text unoptimized; and one load of the word with the bytes swapped, which needs a load at any alignment from a `[]u8` that the language has only for a packed record's field, and a backend that recognises the swap, which R16 owns.
+
+**Pinned by** `runtime/bits-byte-order`, which round-trips every width in both orders, checks the bytes each order lays down and refuses each short read and full buffer without moving `at`, and `runtime/example-wasm-sections`, which reads a module's fixed-width fields.
+
 ### D3037 — A set's union, intersection, difference and emptiness are library routines, not a language rule
 
 **The tour said** at [0730] that a set is a packed struct of `bool` and has no set operator, because a struct needs none. The roadmap asks whether combining two sets needs a language rule or library functions, so that flags outside a register need no masks.
