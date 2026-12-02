@@ -5980,7 +5980,7 @@ seeded generated patterns, and `runtime/regex-linear-time` pins linear
 work on ten adversarial patterns on every hosted target and on the
 Cortex-M7 corpus lane (D2680): the engines are 140 KB of Thumb code, so
 the 32 KiB ARMv6-M profile records a size limit, which Q-336 asks about
-and SR-1968 records. `SR-100` is taken.
+and `SR-1968` records. `SR-100` is taken.
 
 ### R22.61 — A finished `for` no longer holds its source
 
@@ -6574,15 +6574,15 @@ Depends on: R22.80
 The costs at the head of R22.80's ranked list, and, wherever they rank,
 the two that keep library programs off Cortex-M0's 32 KiB reference:
 SR-1929's `core/big` programs that both multiply and divide,
-SR-1968's lean `core/regex` program of one pattern and one search, and
-SR-1950's `f32` trigonometry, which reduces in `f64` and so links about
+`SR-1968`'s lean `core/regex` program of one pattern and one search, and
+`SR-1950`'s `f32` trigonometry, which reduces in `f64` and so links about
 8 KiB of double soft float on Cortex-M0 (the register sweep of
 2026-11-28b).
 
 Exit evidence: each cost taken measured lower than its R22.80 baseline,
 and no other workload over its own; SR-1929's fixtures fitting the
 reference at `size/auto` with their profile limits removed, and
-SR-1968's program measured again with its sizes recorded; SR-1950's
+`SR-1968`'s program measured again with its sizes recorded; `SR-1950`'s
 routines reducing in `f32` or integers with their error unchanged and
 their Cortex-M0 size measured before and after.
 
