@@ -1830,7 +1830,7 @@ RV32 boards' cycles from those runs.
 
 ### R16.52 — An address slot that copies a value holds its register
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 After R16.51, 39 of RV64 `advance`'s 156 instructions at `speed` are
@@ -1849,6 +1849,23 @@ Exit evidence: `advance`'s `mv` count on RV64 at `speed` read before and
 after, from 39; RV64 n-body instruction counts at rv64gc speed-off and
 speed-auto below the item's base; RV64 and RV32 `.text` not above the
 base; no other combination over its own.
+
+Done: at `speed` RISC-V gives a slot of one block that is stored once,
+whose value outlives it or is stored into another such slot too, the
+value's register at the store instead of placing it in a register of its
+own over its interval first, and offers the value the registers clear
+through those slots' last uses (D4098). RV64 `advance` at `speed` falls
+from 39 `mv` to 19 and from 155 instructions to 131, by its lines of
+text, the 19 left the scratch moves of address and index forming. At
+rv64gc n-body runs 1,504,226 instructions at `speed-off`, from
+1,684,285, and 1,053,675 at `speed-auto`, from 1,227,714; spectral-norm
+17,192,539 and 17,192,466, from 17,194,191 and 17,194,114. Of the 612
+RV64 instruction counts 204 fell and none rose; of the `.text` sizes 204
+of 612 RV64 and 90 of 324 RV32 fell and none rose, all at `speed`, and
+every RV32 image at `none` and `size` is unchanged, so no board's
+hardware record moves; the RV32 boards' cycles at `speed` do. The
+`slli`/`add` pair RISC-V selection forms an indexed address with now
+indents its second line as every other line of text.
 
 ### The continuous items
 

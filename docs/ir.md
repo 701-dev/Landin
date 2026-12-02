@@ -996,7 +996,11 @@ constant offset from the address an address slot holds, every use of
 whose address is an aligned access later in its block, is loaded and
 stored at that offset from the slot's register, or from its cell loaded
 into x6; the address is not formed, the temporaries carrying it move
-nothing, and the slot's interval reaches its last access (D4097).
+nothing, and the slot's interval reaches its last access (D4097). At
+speed a slot of one block stored once, whose value outlives it or is
+stored into another such slot too, takes the value's register at the
+store rather than one of its own over its interval, so the store moves
+nothing (D4098).
 What no register holds reuses nonoverlapping homes, a value's home freed
 once the operation that reads it last has run. The explicit LP64D and
 ilp32 planner assigns C carriers without putting register banks or stack

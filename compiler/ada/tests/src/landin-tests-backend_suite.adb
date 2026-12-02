@@ -10381,6 +10381,133 @@ package body Landin.Tests.Backend_Suite is
       end loop;
    end RISCV_Reaches_Fields_At_Their_Offsets;
 
+   --  D4098: at speed an element's address, stored into the
+   --  address slot of each field a statement names, is held in one
+   --  register that every slot shares, so each field is loaded and stored
+   --  at its offset from that register and no store copies the address.
+   procedure RISCV_Address_Slots_Hold_Their_Register
+     (Item : in out Landin.Testing.Context);
+
+   procedure RISCV_Address_Slots_Hold_Their_Register
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "body: type = struct" & LF
+        & "    x: f64" & LF
+        & "    y: f64" & LF
+        & "    vx: f64" & LF
+        & "    vy: f64" & LF
+        & "end body" & LF
+        & "kick: (inout b: [4]body, dt: f64) -> none =" & LF
+        & "    first: usize = 0" & LF
+        & "    n: usize = 4" & LF
+        & "    for i in first..<n do" & LF
+        & "        b[i].vx -= dt * b[i].x" & LF
+        & "        b[i].vy -= dt * b[i].y" & LF
+        & "    end for" & LF
+        & "end kick" & LF
+        & "mut bodies: [4]body = zeroed" & LF
+        & "public main: () -> (code: i32) =" & LF
+        & "    kick(bodies, 0.5)" & LF
+        & "    code = i32(bodies[1].vx)" & LF
+        & "end main" & LF;
+   begin
+      declare
+         Objective : constant Landin.Optimization.Objective :=
+           Landin.Optimization.Speed;
+      begin
+         declare
+            Facts : constant Landin.Targets.Target_Facts :=
+              Landin.Targets.Linux_RV64;
+            Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+            Ran : Natural;
+            Report : Landin.Build_Reports.Report;
+            Assembly : Ada.Strings.Unbounded.Unbounded_String;
+            Name : constant String :=
+              "RV64 " & Landin.Optimization.Spelling (Objective);
+         begin
+            Lower (Work, Source, Ran);
+            Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+            if not Landin.Stages.Failed (Work) then
+               Landin.IR.Pipeline.Run_On_Verified
+                 (Landin.Stages.Code (Work).all, Facts,
+                  (Objective, Landin.Optimization.Off), Report);
+               Landin.Backend.RiscV.Emit
+                 (Landin.Stages.Code (Work).all,
+                  Landin.Stages.Meanings (Work).all,
+                  Landin.Stages.Identities (Work).all, Facts,
+                  (Objective, Landin.Optimization.Off), Assembly, Report,
+                  Level => Landin.Targets.Levels.Default_Level (Facts));
+               declare
+                  Text : constant String :=
+                    Ada.Strings.Unbounded.To_String (Assembly);
+                  Kick : constant Natural := Index (Text, LF & "kick:");
+                  Ends : constant Natural :=
+                    (if Kick = 0 then 0
+                     else Ada.Strings.Fixed.Index
+                       (Text, ".size kick,", Kick));
+                  Routine : constant String :=
+                    (if Ends = 0 then "" else Text (Kick .. Ends));
+                  --  The register the first field is loaded from.
+                  First : constant Natural := Index (Routine, "fld f1, 16(");
+                  Close : constant Natural :=
+                    (if First = 0 then 0
+                     else Ada.Strings.Fixed.Index (Routine, ")", First));
+                  Base : constant String :=
+                    (if Close = 0 then ""
+                     else Routine (First + 11 .. Close - 1));
+               begin
+                  Landin.Testing.Check
+                    (Item, Routine /= "" and then Base /= "",
+                     Name & ": kick loads its first field");
+                  if Base /= "" then
+                     Landin.Testing.Check_Equal
+                       (Item,
+                        Ada.Strings.Fixed.Count (Routine, "(" & Base & ")"),
+                        6,
+                        Name & ": all six accesses are made from " & Base);
+                     declare
+                        Copies : Boolean := False;
+                        --  From the move that gives Base the address on.
+                        Formed : constant Natural :=
+                          Index (Routine, HT & "mv " & Base & ", x6" & LF);
+                        At_Line : Natural :=
+                          (if Formed = 0 then 0
+                           else Ada.Strings.Fixed.Index
+                             (Routine, HT & "mv ", Formed + 1));
+                     begin
+                        Landin.Testing.Check
+                          (Item, Formed /= 0,
+                           Name & ": the address is formed in " & Base);
+                        while At_Line /= 0 loop
+                           declare
+                              Ends_At : constant Natural :=
+                                Ada.Strings.Fixed.Index
+                                  (Routine, "" & LF, At_Line);
+                           begin
+                              exit when Ends_At = 0;
+                              if Ends_At - At_Line > Base'Length + 2
+                                and then Routine
+                                  (Ends_At - Base'Length - 2 .. Ends_At - 1)
+                                  = ", " & Base
+                              then
+                                 Copies := True;
+                              end if;
+                              At_Line := Ada.Strings.Fixed.Index
+                                (Routine, HT & "mv ", Ends_At);
+                           end;
+                        end loop;
+                        Landin.Testing.Check
+                          (Item, not Copies,
+                           Name & ": no move copies " & Base);
+                     end;
+                  end if;
+               end;
+            end if;
+         end;
+      end;
+   end RISCV_Address_Slots_Hold_Their_Register;
+
    --  D2307: at speed RISC-V makes a value whose last use stores it
    --  into a slot held in a register in that register, so a loop's body
    --  moves nothing into its slots; D2308: at XLEN 32 the loop's head,
@@ -12275,6 +12402,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RISC-V reaches fields at their offsets",
          RISCV_Reaches_Fields_At_Their_Offsets'Access);
+      Landin.Testing.Register
+        (Into, "backend", "RISC-V address slots hold their register",
+         RISCV_Address_Slots_Hold_Their_Register'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V holds floats in float registers",
          RISCV_Holds_Floats_In_Float_Registers'Access);
