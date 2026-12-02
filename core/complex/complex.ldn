@@ -81,38 +81,104 @@ public project: (item: type is math.floating, z: number(item))
     end if
 end project
 
---  a·b - c·d, its error under 2 ulp: the error of c·d, which an fma
---  gives exactly, is added back to a·b - c·d rounded once (Kahan).  An
---  exact zero keeps the sign IEEE's exact arithmetic gives it.
-difference_of_products: (item: type is math.floating, a: item, b: item, c: item, d: item)
-                        -> (result: item) =
-    cd := c * d
-    error := math.fma(-c, d, cd)
-    first := math.fma(a, b, -cd)
-    result = if error == item(0) then first else first + error end if
-end difference_of_products
+--  a·b - c·d, its error under 2 ulp, for operands whose products' errors
+--  are exact, as those `ordinary` accepts: Kahan's form, the fused a·b - k
+--  less m, for h and k the rounded products and l and m their exact
+--  errors, without an fma.  The fused a·b - k is h - k + l: h - k is
+--  rounded to s, its own error found exactly by Knuth's sum, and u, that
+--  error and l negated and summed, is taken from s.  Where the parts may
+--  cancel, h and k have one sign within a factor of 2, h - k is exact,
+--  its error zero, and this is Kahan's fused value itself; elsewhere the
+--  error and l lie far below the sum's last place.  An exact zero keeps
+--  the sign IEEE's exact arithmetic gives it: u and m, formed as
+--  differences, are +0 where they are zero, which taken from either zero
+--  leaves its sign.
+--
+--  A product's exact error is the same value however it is formed, so
+--  the bits are the same on every target.  On the 64-bit architectures,
+--  whose float unit does both widths, it is Dekker's product of halves
+--  split by Veltkamp's constant, 2^27 + 1 at f64 and 2^12 + 1 at f32: a
+--  dozen of the unit's operations inline, cheaper than `math.fma`, which
+--  is software on x86-64's default level and a call on the others.  On
+--  firmware it is `math.fma`, a single-precision unit's instruction or
+--  the software routine, shorter there than a dozen software operations,
+--  called from a copy of the routine so that no wrapper takes flash.
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
+    product_error: (item: type is math.floating, a: item, b: item, h: item)
+                   -> (error: item) =
+        split: item = if sizeof item == 8 then item(134217729) else item(4097) end if
+        ta := split * a
+        a_high := ta - (ta - a)
+        a_low := a - a_high
+        tb := split * b
+        b_high := tb - (tb - b)
+        b_low := b - b_high
+        error = ((a_high * b_high - h) + a_high * b_low + a_low * b_high) + a_low * b_low
+    end product_error
 
---  Whether a nonzero `v` lies outside [2^-limit, 2^limit], a quarter of
---  the exponent range, where a product of two such can overflow or lose
---  bits to underflow.
-far_out: (item: type is math.floating, v: item) -> (yes: bool) =
-    limit := math.greatest_exponent(item: item) / 4
-    m := math.abs(v)
-    yes = m <> item(0) and (m > math.scale(item(1), limit) or m < math.scale(item(1), -limit))
-end far_out
+    ordinary_difference: (item: type is math.floating, a: item, b: item, c: item, d: item)
+                         -> (result: item) =
+        h := a * b
+        k := c * d
+        s := h - k
+        v := s - h
+        u := (k + v) - (h - (s - v)) - product_error(a, b, h)
+        result = s - u - product_error(c, d, k)
+    end ordinary_difference
+else
+    ordinary_difference: (item: type is math.floating, a: item, b: item, c: item, d: item)
+                         -> (result: item) =
+        h := a * b
+        k := c * d
+        s := h - k
+        v := s - h
+        u := (k + v) - (h - (s - v)) - math.fma(a, b, -h)
+        result = s - u - math.fma(c, d, -k)
+    end ordinary_difference
+end if
 
-outside: (item: type is math.floating, a: item, b: item, c: item, d: item)
-         -> (yes: bool) =
-    yes = far_out(a) or far_out(b) or far_out(c) or far_out(d)
-end outside
+--  Whether `v` is zero, the one number equal to its negation, or of
+--  magnitude within [2^-q, 2^q], so that its square lies within [low,
+--  high].
+ordinary: (item: type is math.floating, v: item, low: item, high: item) -> (yes: bool) =
+    square := v * v
+    yes = (square <= high and square >= low) or v == -v
+end ordinary
+
+--  Whether each of `a`, `b`, `c` and `d` is zero or of magnitude within
+--  [2^-q, 2^q], q 248 at f64 and 31 at f32, under a quarter of the
+--  exponent range, where neither a product of two such, nor its error,
+--  nor a sum or quotient of products can overflow or lose bits to
+--  underflow: the one test `multiply` and `divide` make before their
+--  common case.  NaN and the infinities are not.  A square rounds past
+--  2^(2q) or below 2^(-2q) exactly when its operand lies outside, and
+--  comparing it needs no magnitude.  The bounds are formed once, exactly,
+--  from constants an f32 holds, and with no division, so that a program
+--  that only multiplies links none: the smallest code on firmware, where
+--  the optimizer drops the other width's branch.
+all_ordinary: (item: type is math.floating, a: item, b: item, c: item, d: item)
+              -> (yes: bool) =
+    mut high: item = item(0x1.0p62)
+    mut low: item = item(0x1.0p-62)
+    if sizeof item == 8 then
+        high = item(0x1.0p124) * item(0x1.0p124)
+        high = high * high
+        low = item(0x1.0p-124) * item(0x1.0p-124)
+        low = low * low
+    end if
+    yes = ordinary(a, low, high) and ordinary(b, low, high) and ordinary(c, low, high)
+          and ordinary(d, low, high)
+end all_ordinary
 
 --  p·q + r·s for finite p, q, r and s, as `value · 2^power`, with neither
 --  overflow nor underflow on the way, whatever the operands' magnitudes,
 --  and an error under 2 ulp: each operand is split into a significand in
 --  [1, 2) and an exponent, the smaller product's significand scaled to the
---  larger's exponent, and the two summed as `difference_of_products`
---  sums them.  A term the scaling takes below the subnormals is beyond
---  the other's last place.
+--  larger's exponent, and the two summed as `ordinary_difference` sums
+--  them.  The scaling stops at 2^-(2p + 2), p the precision: a term
+--  further below lies beyond the twice-precise grid of the other product,
+--  so only its sign can move the sum's rounding, and stopping there keeps
+--  every product's error exact, as `ordinary_difference` needs.
 product_sum: (item: type is math.floating, p: item, q: item, r: item, s: item)
              -> (value: item, power: i32) =
     zero: item = item(0)
@@ -141,34 +207,41 @@ product_sum: (item: type is math.floating, p: item, q: item, r: item, s: item)
     mq := math.scale(q, -exponent(q))
     mr := math.scale(r, -exponent(r))
     ms := math.scale(s, -exponent(s))
+    gap: i32 = if sizeof item == 8 then -108 else -50 end if
+    mut shift := if e1 >= e2 then e2 - e1 else e1 - e2 end if
+    if shift < gap then
+        shift = gap
+    end if
     if e1 >= e2 then
-        value = difference_of_products(mp, mq, -math.scale(mr, e2 - e1), ms)
+        value = ordinary_difference(mp, mq, -math.scale(mr, shift), ms)
         power = e1
     else
-        value = difference_of_products(math.scale(mp, e1 - e2), mq, -mr, ms)
+        value = ordinary_difference(math.scale(mp, shift), mq, -mr, ms)
         power = e2
     end if
 end product_sum
 
---- `z · w`, each part within 1.0 ulp at both widths: the parts' products
---- are summed with the error of one product recovered by a fused
---- multiply-add, so a part that cancels keeps its accuracy, and finite
---- operands whose products would overflow or underflow are scaled first.
---- An infinite operand gives an infinite product where IEEE's arithmetic
---- would give NaN, as Annex G's multiplication does: `(∞ + NaN·i) · (1 +
---- 1·i)` is an infinity.
+--- `z · w`, each part within 1.0 ulp at both widths: each part is summed
+--- from its two products' rounded values and their exact errors, so a
+--- part that cancels keeps its accuracy.  Where every part of `z` and `w`
+--- is zero or within 2^±248 at f64 and 2^±31 at f32, which a comparison
+--- of each part's square finds, nothing is scaled; a finite
+--- operand beyond that is scaled first, so no product overflows or
+--- underflows on the way.  An infinite operand gives an infinite product
+--- where IEEE's arithmetic would give NaN, as Annex G's multiplication
+--- does: `(∞ + NaN·i) · (1 + 1·i)` is an infinity.
 public multiply: (item: type is math.floating, z: number(item), w: number(item))
                  -> (result: number(item)) =
     mut a := z.real
     mut b := z.imaginary
     mut c := w.real
     mut d := w.imaginary
+    if all_ordinary(a, b, c, d) then
+        result = (real: ordinary_difference(a, c, b, d),
+                  imaginary: ordinary_difference(a, d, -b, c))
+        return
+    end if
     if math.is_finite(a) and math.is_finite(b) and math.is_finite(c) and math.is_finite(d) then
-        if not outside(a, b, c, d) then
-            result = (real: difference_of_products(a, c, b, d),
-                      imaginary: difference_of_products(a, d, -b, c))
-            return
-        end if
         (value: real, power: real_power) := product_sum(a, c, -b, d)
         (value: imaginary, power: imaginary_power) := product_sum(a, d, b, c)
         result = (real: math.scale(real, real_power),
@@ -211,10 +284,11 @@ end multiply
 
 --- `z / w`, each part within 3.21 ulp at f64 and 3.32 at f32: `z ·
 --- conj(w) / |w|²`, its numerator's parts summed as `multiply` sums them,
---- each over operands scaled by powers of 2 so that nothing overflows or
---- underflows on the way.  As Annex G's division does, an infinity over a
---- finite number is an infinity, a finite number over an infinity a zero,
---- and a nonzero number over zero an infinity in its direction.
+--- over operands scaled by powers of 2 where any part lies outside
+--- `multiply`'s range, so that nothing overflows or underflows on the
+--- way.  As Annex G's division does, an infinity over a finite number is
+--- an infinity, a finite number over an infinity a zero, and a nonzero
+--- number over zero an infinity in its direction.
 public divide: (item: type is math.floating, z: number(item), w: number(item))
                -> (result: number(item)) =
     mut a := z.real
@@ -225,14 +299,18 @@ public divide: (item: type is math.floating, z: number(item), w: number(item))
     one: item = item(1)
     mut x := zero
     mut y := zero
-    if math.is_finite(a) and math.is_finite(b) and math.is_finite(c) and math.is_finite(d)
-      and (c <> zero or d <> zero) then
-        if not outside(a, b, c, d) then
-            denominator := c * c + d * d
-            result = (real: difference_of_products(a, c, -b, d) / denominator,
-                      imaginary: difference_of_products(b, c, a, d) / denominator)
+    if all_ordinary(a, b, c, d) then
+        --  Nonzero exactly where `w` is, as no square of a part here
+        --  underflows.
+        denominator := c * c + d * d
+        if denominator <> zero then
+            result = (real: ordinary_difference(a, c, -b, d) / denominator,
+                      imaginary: ordinary_difference(b, c, a, d) / denominator)
             return
         end if
+    end if
+    if math.is_finite(a) and math.is_finite(b) and math.is_finite(c) and math.is_finite(d)
+      and (c <> zero or d <> zero) then
         --  |w|² from w scaled by 2^-e to a larger part in [1, 2), and each
         --  part of z · conj(w) as `product_sum` gives it.
         e := exponent(math.max(math.abs(c), math.abs(d)))
