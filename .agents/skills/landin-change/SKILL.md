@@ -147,7 +147,8 @@ own beyond what `item.py` keeps:
   the agent's whole first message. Create the agent in that worktree, one
   item each, with the host's own rules for model and account. From inside
   a Paseo agent, `paseo run --cwd` starts it in the caller's directory
-  unless `PASEO_AGENT_CWD` and `PASEO_WORKSPACE_ID` are unset first, as
+  unless `PASEO_AGENT_CWD`, `PASEO_WORKSPACE_ID` and `PASEO_AGENT_ID` are
+  unset first, as
   `item.py start` prints; the checked-in hook names a brief that arrives
   in the wrong checkout.
 - `item.py status` lists the running items; `item.py stalled` names any

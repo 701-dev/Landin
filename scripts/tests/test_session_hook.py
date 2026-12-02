@@ -313,7 +313,7 @@ class Rooted(unittest.TestCase):
         self.assertIn("runs in the clone's main checkout, %s" % self.main, said)
         self.assertIn("item wk-10's brief, whose worktree is %s on branch r9-10"
                       % self.worktree, said)
-        self.assertIn("env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run --cwd %s"
+        self.assertIn("env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --cwd %s"
                       % self.worktree, said)
         self.assertIn("`cd %s && ...`" % self.worktree, said)
         other = self.scratch / "Landin-other"
