@@ -54,8 +54,9 @@ public words: (problem: compile_failure) -> (phrase: []u8) =
     end match
 end words
 
---- How a pattern is compiled: `defaults` gives the usual options, and
---- `lean` the same without Unicode's tables.
+--- How a pattern is compiled: `defaults` gives the usual options, `lean`
+--- the same without Unicode's tables, and `smallest` those with the Pike
+--- VM alone.
 public options: type = options_value
 
 options_value: type = struct
@@ -64,6 +65,7 @@ options_value: type = struct
     cache_size: usize
     anchored: bool
     engine: engine
+    engines: engine_set
 end options_value
 
 --- Which engine answers: `automatic` chooses per pattern and search, as
@@ -90,7 +92,8 @@ public literal_prefilter: atom
 --- `\b`, `\p` and `(?i)`, and a size limit of 250,000 instructions.
 public defaults: () -> (result: options) =
     result = (unicode: unicode_tables(), size_limit: 250_000,
-              cache_size: 512 * 1024, anchored: false, engine: automatic)
+              cache_size: 512 * 1024, anchored: false, engine: automatic,
+              engines: every_engine())
 end defaults
 
 --- The options without Unicode's tables, so that a program that uses
@@ -98,8 +101,19 @@ end defaults
 --- needs them then fails with `unicode_unavailable`.
 public lean: () -> (result: options) =
     result = (unicode: no_tables(), size_limit: 250_000,
-              cache_size: 512 * 1024, anchored: false, engine: automatic)
+              cache_size: 512 * 1024, anchored: false, engine: automatic,
+              engines: every_engine())
 end lean
+
+--- The `lean` options with the Pike VM alone, so that a program that
+--- compiles only with these links neither Unicode's tables nor the lazy
+--- DFA, the one-pass DFA and the literal prefilter: the smallest image,
+--- for firmware, whose searches all take the Pike VM's time.  An engine
+--- `with_engine` asks for is not there, and the Pike VM answers.
+public smallest: () -> (result: options) =
+    result = (unicode: no_tables(), size_limit: 250_000, cache_size: 0,
+              anchored: false, engine: pike_vm, engines: no_engines())
+end smallest
 
 --- The options with a different size limit, counted in instructions and
 --- edges of the compiled program, which bounds a compiled pattern's
@@ -146,6 +160,7 @@ regex_value: type = struct
     pass_table: one_pass
     literals: literal_set
     engine: engine
+    engines: engine_set
     fallbacks: usize
     scanned: u64
     groups: u32
@@ -176,59 +191,67 @@ end compile
 public compile_with: (provider: type is mem.allocator, memory: provider,
                       pattern: utf8, settings: options)
                      -> (result: regex) ! compile_failure =
+    --  Everything below takes the allocator erased, so that the module's
+    --  routines and the containers' are instantiated once, for it, whatever
+    --  allocators a program compiles with, and the engines' table, whose
+    --  routines cannot be generic, can take it.
+    erased: any mem.allocator = any(addr memory)
     mut tree: hir = new_hir()
-    defer release_hir(tree, memory)
-    try parse(tree, memory, pattern, settings.unicode)
+    defer release_hir(tree, erased)
+    try parse(tree, erased, pattern, settings.unicode)
     result = (forward: new_program(), backward: new_program(),
               forward_dfa: new_dfa_cache(), backward_dfa: new_dfa_cache(),
               pass_table: new_one_pass(), literals: new_literal_set(),
-              engine: settings.engine,
+              engine: settings.engine, engines: settings.engines,
               fallbacks: 0, scanned: 0, groups: tree.groups,
               names: vec.new(item: group_name),
               name_bytes: vec.new(item: u8), pike: new_pike_cache(),
               source: settings.unicode, anchored: settings.anchored,
               captured: 0)
-    undo release(result, memory)
-    try compile_program(result.forward, memory, tree, false,
+    undo release_parts(result, erased)
+    try compile_program(result.forward, erased, tree, false,
                         settings.size_limit)
+    --  The other engines are reached through the options' table, so that
+    --  `smallest` links none of them.
+    engines: engine_set = settings.engines
     if settings.engine <> pike_vm then
-        try size_dfa_cache(result.forward_dfa, memory, result.forward,
-                           settings.cache_size / 2, false)
+        try engines.size_dfa(erased, result.forward_dfa, result.forward,
+                             settings.cache_size / 2, false)
         --  The reversed program only finds where a match the forward DFA
         --  found begins.
         if result.forward_dfa.usable then
-            try compile_program(result.backward, memory, tree, true,
+            try compile_program(result.backward, erased, tree, true,
                                 settings.size_limit)
-            try size_dfa_cache(result.backward_dfa, memory, result.backward,
-                               settings.cache_size / 2, true)
+            try engines.size_dfa(erased, result.backward_dfa, result.backward,
+                                 settings.cache_size / 2, true)
         end if
     end if
     if settings.engine == automatic or settings.engine == literal_prefilter
     then
-        try extract_literals(result.literals, memory, tree)
+        try engines.literals(erased, result.literals, tree)
     end if
     if (settings.engine == automatic or settings.engine == one_pass_dfa)
       and tree.groups > 1 then
         mut classes: [256]u8 = zeroed
-        for class, byte in vec.used(result.forward_dfa.classes) do
+        for class, byte in mem.used(result.forward_dfa.classes) do
             classes[byte] = class
         end for
-        try build_one_pass(result.pass_table, memory, result.forward, classes,
-                           result.forward_dfa.stride,
-                           usize(tree.groups) * 2, settings.cache_size / 2)
+        try engines.one_pass(erased, result.pass_table, result.forward,
+                             classes, result.forward_dfa.stride,
+                             usize(tree.groups) * 2, settings.cache_size / 2)
     end if
     pattern_bytes: []u8 = text.bytes(pattern)
     for name in vec.used(tree.names) do
         begins: usize = vec.length(result.name_bytes)
         for byte in pattern_bytes[usize(name.begins)..<usize(name.ends)] do
-            try vec.push(result.name_bytes, memory, byte)
+            try vec.push(result.name_bytes, erased, byte)
         end for
         kept: group_name = (group: name.group, begins: u32(begins),
                             ends: u32(vec.length(result.name_bytes)))
-        try vec.push(result.names, memory, kept)
+        try vec.push(result.names, erased, kept)
     end for
     slot_count: usize = usize(tree.groups) * 2
-    try size_pike_cache(result.pike, memory, vec.length(result.forward.insts),
+    try size_pike_cache(result.pike, erased, vec.length(result.forward.insts),
                         slot_count)
 end compile_with
 
@@ -236,6 +259,13 @@ end compile_with
 --- with.  The pattern is empty afterwards and matches nothing.
 public release: (provider: type is mem.allocator, inout expression: regex,
                  memory: provider) -> none =
+    erased: any mem.allocator = any(addr memory)
+    release_parts(expression, erased)
+end release
+
+--  `release`, for the allocator erased as `compile_with` erases it.
+release_parts: (inout expression: regex_value, memory: any mem.allocator)
+               -> none =
     release_program(expression.forward, memory)
     release_program(expression.backward, memory)
     release_dfa_cache(expression.forward_dfa, memory)
@@ -247,7 +277,7 @@ public release: (provider: type is mem.allocator, inout expression: regex,
     release_pike_cache(expression.pike, memory)
     expression.groups = 0
     expression.captured = 0
-end release
+end release_parts
 
 --- How many searches the lazy DFA has left to the Pike VM since the
 --- pattern was compiled, because its cache was cleared too often or a
@@ -369,10 +399,11 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
     end if
     width: usize = if wanted < expression.pike.slot_count then wanted
                    else expression.pike.slot_count end if
+    engines: engine_set = expression.engines
     if expression.anchored and width > 2 and expression.pass_table.usable then
-        matched = one_pass_search(expression.pass_table, expression.source,
-                                  bytes, start, lenof bytes,
-                                  vec.used(expression.pike.found), width)
+        matched = engines.pass(expression.pass_table, expression.source,
+                               bytes, start, lenof bytes,
+                               vec.used(expression.pike.found), width)
         expression.scanned += u64(lenof bytes - start) + 1
         if matched then expression.captured = width end if
         return
@@ -386,8 +417,8 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
         may_stop: bool = expression.engine <> literal_prefilter
                          and expression.forward_dfa.usable
         (at: literal_at_position, length: length,
-         stopped: set_aside) := next_literal(expression.literals, watch,
-                                             bytes, start, may_stop)
+         stopped: set_aside) := engines.literal(expression.literals, watch,
+                                                bytes, start, may_stop)
         ended: usize = if literal_at_position > lenof bytes then lenof bytes
                        else literal_at_position end if
         expression.scanned += u64(ended - start) + 1
@@ -406,12 +437,9 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
         end if
     end if
     if expression.engine <> pike_vm then
-        (outcome: ahead, ends: ends) := dfa_forward(expression.forward_dfa,
-                                                    expression.forward,
-                                                    expression.literals,
-                                                    watch, bytes, start,
-                                                    expression.anchored,
-                                                    earliest)
+        (outcome: ahead, ends: ends) := engines.forward(
+            expression.forward_dfa, expression.forward, expression.literals,
+            watch, bytes, start, expression.anchored, earliest)
         return when ahead == dfa_none
         if ahead == dfa_found then
             matched = true
@@ -419,7 +447,7 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
             mut begins: usize = start
             mut behind: u8 = dfa_found
             if not expression.anchored then
-                (outcome: back, begins: found_begins) := dfa_reverse(
+                (outcome: back, begins: found_begins) := engines.reverse(
                     expression.backward_dfa, expression.backward, bytes, ends,
                     start)
                 behind = back
@@ -434,11 +462,11 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
                     return
                 end if
                 if expression.pass_table.usable then
-                    matched = one_pass_search(expression.pass_table,
-                                              expression.source, bytes,
-                                              begins, ends,
-                                              vec.used(expression.pike.found),
-                                              width)
+                    matched = engines.pass(expression.pass_table,
+                                           expression.source, bytes,
+                                           begins, ends,
+                                           vec.used(expression.pike.found),
+                                           width)
                     expression.scanned += u64(ends - begins) + 1
                 else
                     matched = pike_search(expression.pike, expression.forward,
@@ -689,6 +717,146 @@ found_span: (expression: regex, bytes: []u8) -> (found: span) =
     found = (begins: text.from_offset(bytes, slots[0]),
              ends: text.from_offset(bytes, slots[1]))
 end found_span
+
+--  The engines beside the Pike VM, as function values the options hold:
+--  a program whose options hold only `no_engines` links none of them, as
+--  one whose options hold `no_tables` links none of Unicode's tables
+--  (D2676).  The routines that build an engine take the allocator erased,
+--  as a function value cannot be generic.
+engine_set: type = struct
+    size_dfa: (memory: any mem.allocator, inout cache: dfa_cache,
+               code: program, budget: usize, longest: bool)
+              -> none ! mem.out_of_memory
+    one_pass: (memory: any mem.allocator, inout table: one_pass,
+               code: program, classes: []u8, stride: usize,
+               slot_count: usize, budget: usize)
+              -> none ! mem.out_of_memory
+    literals: (memory: any mem.allocator, inout set: literal_set, tree: hir)
+              -> none ! mem.out_of_memory
+    forward: (inout cache: dfa_cache, code: program, literals: literal_set,
+              inout watch: prefilter_watch, bytes: []u8, origin: usize,
+              anchored: bool, earliest: bool) -> (outcome: u8, ends: usize)
+    reverse: (inout cache: dfa_cache, code: program, bytes: []u8,
+              ends: usize, origin: usize) -> (outcome: u8, begins: usize)
+    pass: (table: one_pass, source: unicode_source, bytes: []u8,
+           origin: usize, stop: usize, found: []mut usize, width: usize)
+          -> (matched: bool)
+    literal: (set: literal_set, inout watch: prefilter_watch, bytes: []u8,
+              origin: usize, may_stop: bool)
+             -> (at: usize, length: usize, stopped: bool)
+end engine_set
+
+every_engine: () -> (engines: engine_set) =
+    engines = (size_dfa: erased_size_dfa, one_pass: erased_one_pass,
+               literals: erased_literals, forward: dfa_forward,
+               reverse: dfa_reverse, pass: one_pass_search,
+               literal: next_literal)
+end every_engine
+
+no_engines: () -> (engines: engine_set) =
+    engines = (size_dfa: no_size_dfa, one_pass: no_one_pass,
+               literals: no_literals, forward: no_forward,
+               reverse: no_reverse, pass: no_pass, literal: no_literal)
+end no_engines
+
+erased_size_dfa: (memory: any mem.allocator, inout cache: dfa_cache,
+                  code: program, budget: usize, longest: bool)
+                 -> none ! mem.out_of_memory =
+    try size_dfa_cache(cache, memory, code, budget, longest)
+end erased_size_dfa
+
+erased_one_pass: (memory: any mem.allocator, inout table: one_pass,
+                  code: program, classes: []u8, stride: usize,
+                  slot_count: usize, budget: usize)
+                 -> none ! mem.out_of_memory =
+    try build_one_pass(table, memory, code, classes, stride, slot_count,
+                       budget)
+end erased_one_pass
+
+erased_literals: (memory: any mem.allocator, inout set: literal_set,
+                  tree: hir) -> none ! mem.out_of_memory =
+    try extract_literals(set, memory, tree)
+end erased_literals
+
+--  The stand-ins `smallest` holds: no engine is built, and a search that
+--  asks for one gives up to the Pike VM.
+no_size_dfa: (memory: any mem.allocator, inout cache: dfa_cache,
+              code: program, budget: usize, longest: bool)
+             -> none ! mem.out_of_memory =
+    _ = memory
+    _ = code
+    _ = budget
+    cache.longest = longest
+end no_size_dfa
+
+no_one_pass: (memory: any mem.allocator, inout table: one_pass,
+              code: program, classes: []u8, stride: usize,
+              slot_count: usize, budget: usize)
+             -> none ! mem.out_of_memory =
+    _ = memory
+    _ = code
+    _ = classes
+    _ = slot_count
+    _ = budget
+    table.stride = stride
+end no_one_pass
+
+no_literals: (memory: any mem.allocator, inout set: literal_set, tree: hir)
+             -> none ! mem.out_of_memory =
+    _ = memory
+    _ = tree
+    set.usable = false
+end no_literals
+
+no_forward: (inout cache: dfa_cache, code: program, literals: literal_set,
+             inout watch: prefilter_watch, bytes: []u8, origin: usize,
+             anchored: bool, earliest: bool) -> (outcome: u8, ends: usize) =
+    _ = code
+    _ = literals
+    _ = bytes
+    _ = origin
+    _ = anchored
+    _ = earliest
+    _ = watch
+    cache.usable = false
+    outcome = dfa_gave_up
+    ends = 0
+end no_forward
+
+no_reverse: (inout cache: dfa_cache, code: program, bytes: []u8,
+             ends: usize, origin: usize) -> (outcome: u8, begins: usize) =
+    _ = code
+    _ = bytes
+    _ = ends
+    cache.usable = false
+    outcome = dfa_gave_up
+    begins = origin
+end no_reverse
+
+no_pass: (table: one_pass, source: unicode_source, bytes: []u8,
+          origin: usize, stop: usize, found: []mut usize, width: usize)
+         -> (matched: bool) =
+    _ = table
+    _ = source
+    _ = bytes
+    _ = origin
+    _ = stop
+    _ = found
+    _ = width
+    matched = false
+end no_pass
+
+no_literal: (set: literal_set, inout watch: prefilter_watch, bytes: []u8,
+             origin: usize, may_stop: bool)
+            -> (at: usize, length: usize, stopped: bool) =
+    _ = set
+    _ = origin
+    _ = may_stop
+    _ = watch
+    at = lenof bytes + 1
+    length = 0
+    stopped = false
+end no_literal
 
 --  `core/unicode`'s tables, as a pattern reads them.
 unicode_tables: () -> (source: unicode_source) =

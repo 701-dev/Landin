@@ -29,7 +29,7 @@ end pass_step
 one_pass: type = struct
     usable: bool
     stride: usize
-    classes: vec.list(u8)
+    classes: mem.storage(u8)
     table: vec.list(pass_step)
     --  Each state's match: whether it has one, and that path's slots and
     --  looks.
@@ -44,7 +44,7 @@ one_pass: type = struct
 end one_pass
 
 new_one_pass: () -> (result: one_pass) =
-    result = (usable: false, stride: 0, classes: vec.new(item: u8),
+    result = (usable: false, stride: 0, classes: mem.empty_storage(item: u8),
               table: vec.new(item: pass_step),
               accepting: vec.new(item: pass_step),
               state_of: vec.new(item: u32), seeds: vec.new(item: u32),
@@ -54,7 +54,7 @@ end new_one_pass
 
 release_one_pass: (provider: type is mem.allocator, inout table: one_pass,
                    memory: provider) -> none =
-    vec.release(table.classes, memory)
+    mem.release_storage(table.classes, memory)
     vec.release(table.table, memory)
     vec.release(table.accepting, memory)
     vec.release(table.state_of, memory)
@@ -75,7 +75,8 @@ build_one_pass: (provider: type is mem.allocator, inout table: one_pass,
     return when slot_count > one_pass_slots or stride == 0
     count: usize = vec.length(code.insts)
     table.stride = stride
-    for class in classes do try vec.push(table.classes, memory, class) end for
+    try mem.reserve_storage(table.classes, memory, lenof classes)
+    try mem.admit_copy(table.classes, classes)
     try fill(table.state_of, memory, count, nothing)
     try fill(table.visited, memory, count, nothing)
     blank: pass_step = (next: nothing, slots: 0, looks: 0)
@@ -205,7 +206,7 @@ end fill_pass_state
 claim: (inout table: one_pass, state: usize, low: u8, high: u8,
         target: u32, path: pass_step) -> (held: bool) =
     held = false
-    classes: []u8 = vec.used(table.classes)
+    classes: []u8 = mem.used(table.classes)
     row: []mut pass_step = vec.used(table.table)
     base: usize = state * table.stride
     mut byte: usize = usize(low)
@@ -254,7 +255,7 @@ one_pass_search: (table: one_pass, source: unicode_source,
                   bytes: []u8, origin: usize, stop: usize,
                   found: []mut usize, width: usize) -> (matched: bool) =
     matched = false
-    classes: []u8 = vec.used(table.classes)
+    classes: []u8 = mem.used(table.classes)
     row: []pass_step = vec.used(table.table)
     accepting: []pass_step = vec.used(table.accepting)
     slots: []mut usize = vec.used(table.slots)
