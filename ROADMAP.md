@@ -1819,6 +1819,15 @@ count rose, nor any RV64, RV32 or x86-64 `.text`. A GDB stop in
 allocator's: one element address copied into the further address slots
 the lowering stores it in, which R16.52 takes. `SR-2523` is settled.
 
+Landed in batch-14 on gate 46841804730 and boards 46849848842, its third
+push, beside the register sweep of 2026-12-01c and the answers to Q-662
+and Q-678. The batch's boards moved three RV32 boards' images, whose
+hardware records were taken again on the rig (aeffa2bf7), and its smaller
+image brought `library-map-reserve-after-removal` at `size-off` under
+sifive-e's 32 KiB, where its stack passes 4 KiB, a limit the corpus now
+records (8f966fe9f); the batch recorded the FreeBSD x86-64 sizes and the
+RV32 boards' cycles from those runs.
+
 ### R16.52 — An address slot that copies a value holds its register
 
 Status: planned
