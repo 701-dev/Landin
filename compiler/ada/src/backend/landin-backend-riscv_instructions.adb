@@ -77,7 +77,8 @@ package body Landin.Backend.RiscV_Instructions is
            & ", " & Register (Index) & ", " & Count;
       else
          return "slli " & Register (Scratch) & ", " & Register (Index)
-           & ", " & Count & Character'Val (10) & "add "
+           & ", " & Count & Character'Val (10) & Character'Val (9)
+           & "add "
            & Register (Destination) & ", " & Register (Base) & ", "
            & Register (Scratch);
       end if;

@@ -1304,6 +1304,7 @@ package body Landin.Tests.Backend_Plans_Suite is
       package R renames Landin.Backend.RiscV_Instructions;
       package ISA renames Targets.RiscV_ISA;
       LF : constant Character := Character'Val (10);
+      HT : constant Character := Character'Val (9);
       use type R.Pattern;
    begin
       for Zba in Boolean loop
@@ -1350,7 +1351,7 @@ package body Landin.Tests.Backend_Plans_Suite is
          "memory selection respects XLEN, signedness and immediate limits");
       Landin.Testing.Check
         (Item, R.Indexed_Address (5, 5, 6, 7, 3, 64, False, False)
-           = "slli x7, x6, 3" & LF & "add x5, x5, x7"
+           = "slli x7, x6, 3" & LF & HT & "add x5, x5, x7"
          and then R.Indexed_Address (5, 5, 6, 7, 3, 64, False, True)
            = "th.addsl x5, x5, x6, 3"
          and then R.Indexed_Address (5, 5, 6, 7, 3, 32, True, False)
@@ -1358,7 +1359,7 @@ package body Landin.Tests.Backend_Plans_Suite is
          and then R.Indexed_Address (5, 5, 6, 7, 3, 64, True, True)
            = "sh3add x5, x6, x5"
          and then R.Indexed_Address (5, 5, 6, 7, 4, 64, True, True)
-           = "slli x7, x6, 4" & LF & "add x5, x5, x7",
+           = "slli x7, x6, 4" & LF & HT & "add x5, x5, x7",
          "independent extensions select equivalent address arithmetic");
    end RiscV_Selection;
 

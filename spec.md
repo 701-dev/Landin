@@ -28739,6 +28739,40 @@ is the allocator's question and not selection's.
 `field-updated-at-its-offset` on every target and the RV64 and x86-64
 baselines under `compiler/tests/measure/baselines/`.
 
+### D4098 — An RV64 address slot stored once holds its value's register
+
+**The tour said** nothing. After D4097, 39 of RV64 `advance`'s
+instructions at `speed` were still `mv`, most of them `bodies[i]`'s
+address copied into the address slot the lowering stores it in for each
+field a statement names. RISC-V's placement gave each such slot a
+register of its own over its interval before any value was placed, so the
+value could not be made there, and each store moved it.
+
+**Chosen:** at `speed` a slot of one block, stored once before anything
+reads it, is not placed over its interval first when its value outlives
+its last use or is stored once into another such slot too. The scan gives
+it the stored value's register at the store, as x86-64 does (D2157,
+D3738), while the value holds the register through the slot's last use,
+or nothing but the value and other such slots of it hold it; the
+register then keeps the value, since nothing placed later takes it before
+the slot's last use. The value is offered first the registers clear
+through the last use of each such slot. RV64 `advance` falls from 39 `mv`
+to 19, and n-body from 1,684,285 to 1,504,226 instructions at rv64gc
+`speed` without specialization and from 1,227,714 to 1,053,675 with it.
+No RV64 instruction count and no RISC-V `.text` rose; `size` and `none`
+emit what they did.
+
+**The alternatives:** every slot stored once waiting for the scan, which
+took the weighted interval placement from slots whose value went to the
+frame and raised fasta's RV64 count at `speed` by 2.8%; the same at
+`size`, which raised the linear-algebra workload's `.text` there; and a
+value taking the register of a slot placed over its interval, which
+serves only one of the slots an element's address is stored into where
+their intervals overlap.
+
+**Pinned by** `backend/RISC-V address slots hold their register` and the
+RV64 and RV32 baselines under `compiler/tests/measure/baselines/`.
+
 ### D2092 — x86-64 reads float constants from a read-only pool
 
 **The tour said** nothing. x86-64 has no load-immediate into an XMM

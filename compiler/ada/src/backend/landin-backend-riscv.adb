@@ -924,7 +924,10 @@ package body Landin.Backend.RiscV is
          Next_Release_Data, Next_Free_Data, Opening_Data :
            Count_Buffers.Buffer (Value_Count);
          Release_Data : Count_Buffers.Buffer (Value_Count + 1);
-         Interval_Data : Count_Buffers.Buffer (Slot_Count);
+         Interval_Data, Store_Data : Count_Buffers.Buffer (Slot_Count);
+         Hold_Data : Count_Buffers.Buffer (Value_Count);
+         Deferred_Data :
+           Landin.Backend.Placement.Mask_Buffers.Buffer (Slot_Count);
          Sequence : Counts renames Use_Of.Sequence.Data.all;
          Lasts : Counts renames Use_Of.Lasts.Data.all;
          Written_After : Counts renames Use_Of.Written_After.Data.all;
@@ -946,6 +949,17 @@ package body Landin.Backend.RiscV is
          --  at a position opens such a span.
          Interval_Slots : Counts renames Interval_Data.Data.all;
          Opening : Counts renames Opening_Data.Data.all;
+         --  How many stores each slot has; D4098: whether one opening a
+         --  span waits for the scan rather than taking a register over its
+         --  interval, and for each register the value the slots the scan
+         --  gave it as that value's register hold, and through when.
+         Stores : Counts renames Store_Data.Data.all;
+         Deferred : Home_Mask renames Deferred_Data.Data.all;
+         Alias_Of, Alias_Until : array (0 .. 63) of Natural :=
+           [others => 0];
+         --  D4098: for each value, the last position it or a slot waiting
+         --  for the scan that it is stored into is read at.
+         Hold : Counts renames Hold_Data.Data.all;
          Free_Homes : array (Held_Size) of Natural := [others => 0];
          Busy_Until : array (0 .. 63) of Natural := [others => 0];
          Placed : array (0 .. 63) of Reservations.Map;
@@ -1019,6 +1033,29 @@ package body Landin.Backend.RiscV is
                             or else Partner (Number) not in Argument_Register
                             or else not Slot_Wide (Index)))
                or else (not Pairs and then Number = 9 + Parameter_Of (Index)));
+
+         --  Whether a slot may take a span from the store that opens it:
+         --  one of a single block that stores it before anything reads
+         --  it, and at size a compiler temporary.
+         function Opens_Span (Index : Positive) return Boolean is
+           (Eligible (Index) and then not Across_Blocks (Index)
+            and then Parameter_Of (Index) = 0
+            and then
+              (Speed
+               or else Landin.IR.Declares
+                 (Of_Unit, Item, Landin.IR.Slot_Id (Index))
+                 = Landin.IR.No_Declaration)
+            and then First_Use (Index) /= 0
+            and then Landin.IR.Op_Of
+              (Of_Unit, Item,
+               Landin.IR.Value_Id (Sequence (First_Use (Index))))
+              = Landin.IR.Store);
+
+         --  The value the store that opens a slot's span stores.
+         function Stored_From (Index : Positive) return Positive is
+           (Positive (Landin.IR.Nth_Operand
+              (Of_Unit, Item,
+               Landin.IR.Value_Id (Sequence (First_Use (Index))), 1)));
 
          --  The last position a slot placed in a register holds it.
          function Holds_Through (Slot : Positive) return Natural is
@@ -1165,6 +1202,7 @@ package body Landin.Backend.RiscV is
          begin
             for Index in 1 .. Slot_Count loop
                if Eligible (Index) and then Uses (Index) >= 2
+                 and then not Deferred (Index)
                  and then not Landin.IR.Liveness.Is_Empty (Spans (Index))
                then
                   Count := Count + 1;
@@ -1405,10 +1443,11 @@ package body Landin.Backend.RiscV is
             Slot : Slot_Location renames Result.Slots (Index);
             Last : constant Natural := Last_Use (Index);
             Pair : constant Boolean := Slot_Wide (Index);
-            Stored : constant Natural := Result.Values (Positive
+            Value : constant Positive := Positive
               (Landin.IR.Nth_Operand
                  (Of_Unit, Item, Landin.IR.Value_Id (Sequence (Position)),
-                  1))).Register;
+                  1));
+            Stored : constant Natural := Result.Values (Value).Register;
 
             procedure Take (Number : Natural);
             procedure Take (Number : Natural) is
@@ -1432,16 +1471,54 @@ package body Landin.Backend.RiscV is
                end if;
             end Take;
 
+            --  Whether the slot may take Number, the stored value's
+            --  register, through Last: the value dies at the store and
+            --  nothing else holds the register past it, or the slot is
+            --  never read.  D4098: at speed a slot stored once holds what the
+            --  value holds, so it may also take the register while the value
+            --  holds it through Last, while nothing but the value holds it
+            --  past the value's last use, or while nothing but the value
+            --  and other such slots of it do; the register then keeps the
+            --  value through Last, since nothing placed later may take it
+            --  before then.
             function Free_After (Number : Natural) return Boolean is
-              ((Busy_Until (Number) = Position or else Last = Position)
+              ((Busy_Until (Number) = Position or else Last = Position
+                or else
+                  (Speed and then Stores (Index) = 1
+                   and then
+                     (Last <= Lasts (Value)
+                      or else Busy_Until (Number) <= Lasts (Value)
+                      or else
+                        (Alias_Of (Number) = Value
+                         and then Busy_Until (Number)
+                           <= Alias_Until (Number)))))
                and then
                  (not Reservations.Has_Element (Upcoming (Number))
                   or else Last < Reservations.Key (Upcoming (Number))));
+
+            --  D4098: Number holds Value through Last for the slot too.
+            procedure Note (Number : Natural);
+            procedure Note (Number : Natural) is
+            begin
+               if Speed and then Stores (Index) = 1 then
+                  Alias_Until (Number) :=
+                    (if Alias_Of (Number) = Value
+                     then Natural'Max (Alias_Until (Number), Last)
+                     else Last);
+                  Alias_Of (Number) := Value;
+               end if;
+            end Note;
          begin
             if Stored /= 0 and then Free_After (Stored)
               and then (not Pair or else Free_After (Partner (Stored)))
             then
                Take (Stored);
+               if Slot.Register = Stored then
+                  Note (Stored);
+                  if Pair then
+                     Note (Partner (Stored));
+                  end if;
+               end if;
             end if;
             for Number of Offered_To (Slot_Kind (Index)) loop
                if Clear (Number, Position, Last, Pair) then
@@ -1467,28 +1544,59 @@ package body Landin.Backend.RiscV is
             Result.Values (Index).Address_Required :=
               Use_Of.Address_Required.Data (Index);
          end loop;
-         Place_Intervals;
          --  A slot loaded and stored in one block only, which stores it
          --  before reading it, and not placed over its interval, is dead
          --  before that store and after its last use there.  Like a value
          --  it needs a register only in between, which the scan gives it
          --  at the store when it can.  Size leaves a source variable in
-         --  its frame cell instead, for debuggers.
+         --  its frame cell instead, for debuggers.  D4098: at speed one
+         --  stored once, with a value that outlives its last use or that
+         --  is stored once into another such slot too, as an element's
+         --  address is into the address slot of each field a statement
+         --  names, is not placed over its interval first, which would give
+         --  it a register of its own and the store a move: the scan offers
+         --  it the stored value's register (Open_Span), as x86-64 does
+         --  (D2157, D3738), and the value first the registers clear through
+         --  the last use of each such slot (Hold).
+         for Position in 1 .. Value_Count loop
+            declare
+               Value : constant Landin.IR.Value_Id :=
+                 Landin.IR.Value_Id (Sequence (Position));
+            begin
+               if Landin.IR.Op_Of (Of_Unit, Item, Value) = Landin.IR.Store
+               then
+                  Stores (Positive (Landin.IR.Slot_Of (Of_Unit, Item, Value)))
+                    := Stores (Positive
+                      (Landin.IR.Slot_Of (Of_Unit, Item, Value))) + 1;
+               end if;
+            end;
+         end loop;
+         --  Hold first counts, for each value, the slots stored once
+         --  from it that may open a span.
          for Index in 1 .. Slot_Count loop
-            if Eligible (Index) and then Interval_Slots (Index) = 0
-              and then not Across_Blocks (Index)
-              and then Parameter_Of (Index) = 0
+            if Opens_Span (Index) and then Stores (Index) = 1 then
+               Hold (Stored_From (Index)) := Hold (Stored_From (Index)) + 1;
+            end if;
+         end loop;
+         for Index in 1 .. Slot_Count loop
+            Deferred (Index) := Speed and then Opens_Span (Index)
+              and then Stores (Index) = 1
               and then
-                (Speed
-                 or else Landin.IR.Declares
-                   (Of_Unit, Item, Landin.IR.Slot_Id (Index))
-                   = Landin.IR.No_Declaration)
-              and then First_Use (Index) /= 0
-              and then Landin.IR.Op_Of
-                (Of_Unit, Item,
-                 Landin.IR.Value_Id (Sequence (First_Use (Index))))
-                = Landin.IR.Store
-            then
+                (Lasts (Stored_From (Index)) >= Last_Use (Index)
+                 or else Hold (Stored_From (Index)) >= 2);
+         end loop;
+         for Index in 1 .. Value_Count loop
+            Hold (Index) := Lasts (Index);
+         end loop;
+         for Index in 1 .. Slot_Count loop
+            if Deferred (Index) then
+               Hold (Stored_From (Index)) :=
+                 Natural'Max (Hold (Stored_From (Index)), Last_Use (Index));
+            end if;
+         end loop;
+         Place_Intervals;
+         for Index in 1 .. Slot_Count loop
+            if Opens_Span (Index) and then Interval_Slots (Index) = 0 then
                Opening (First_Use (Index)) := Index;
             end if;
          end loop;
@@ -1555,6 +1663,21 @@ package body Landin.Backend.RiscV is
                            Share (Stored_Late (Index, Position));
                            Place.Replaces := Place.Register /= 0;
                         end if;
+                        --  D4098: a register the slots waiting for the
+                        --  scan that the value is stored into may share.
+                        for Number of Offered_To (Kind) loop
+                           exit when Place.Register /= 0
+                             or else Hold (Index) = Last;
+                           if Clear (Number, Position + 1, Hold (Index), Pair)
+                             and then Busy_Until (Number) < Position
+                             and then
+                               (not Pair
+                                or else Busy_Until (Partner (Number))
+                                  < Position)
+                           then
+                              Share (Number);
+                           end if;
+                        end loop;
                         for Number of Offered_To (Kind) loop
                            exit when Place.Register /= 0;
                            if Clear (Number, Position + 1, Last, Pair)
