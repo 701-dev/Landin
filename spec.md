@@ -48325,6 +48325,16 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** admitting BSD and MIT sources with a notice every linking program reproduces, which would add an obligation for the project's users, and which the maintainer refused; and porting nothing, which replaces measured code with new code for no licensing gain.
 
 **Pinned by** `LICENSE`'s list of third-party material, the notice in `core/math/math.ldn` and each `core/math` file's opening comment naming the msun files it ports, and `core/unicode/LICENSE.unicode` named in `tables.ldn`'s header.
+### D4155 — `core/math`'s `f32` sine, cosine and tangent reduce and evaluate in integers, and round once
+
+**The tour said** nothing. D2554 ported msun's `f32` sine, cosine and tangent, which reduce their argument and evaluate their kernels in `f64`, so an `f32` program on a target without a double float unit linked libgcc's soft double, some 6.7 KB of it on Cortex-M0, for them alone, and a large argument took the Payne-Hanek routine `f64` shares.
+
+**Chosen:** one routine for the three, written here from the mathematics, in integer arithmetic. |x| from 2^-12 up, times 128 bits of 2/pi that its exponent picks from a table of 30 words, is taken modulo four quadrants, as Arm's optimized-routines reduce a large `f32` argument; the table holds zeros before the binary point, so a small argument takes the same path. The rest y, |y| at most 1/2 in units of pi/2, keeps 33 significant bits or more beside x = 0x1.47d0fep+34, where any `f32` cancels most, and 32 more below them. sin(y·pi/2) = y·S(y²) and cos(y·pi/2) = C(y²), S and C of degree 5 within 2^-47 and 2^-44 on [0, 1/4], are evaluated in fixed point with 32-bit products; the integer result is converted to `f32` once and scaled by a power of two, which is exact, and tan divides the two through a reciprocal by Newton's method. A 64-bit host converts with its float unit; elsewhere the routine rounds by hand, since libgcc's 64-bit integer conversion goes through `f64`. Every target gives the same bits. Over every `f32` input each is within 0.5003 ulp, and 47,352, 47,324 and 68,620 inputs are not correctly rounded, where msun's routines measured 0.5009, 0.5009 and 0.7999 ulp with 625,106, 647,594 and 303,818,252. On Cortex-M0 a program calling `math.sin` at `f32` alone needs 11,816 bytes of flash at `none/off` and 6,968 at `size/auto`, where it needed 26,012 and 18,996; `runtime/geometry-angles-f32` and `runtime/complex-exp-f32` now execute at `size/off`, `size/auto` and `speed/auto`, where at `size/auto` they needed 44,372 and 32,844. A fixture holding both widths takes the integer routine beside msun's `f64` ones, and `runtime/math-tangent` grows past 32 KiB to 33,056 bytes at `size/auto`, its `f32` routine's two dozen 64-bit shifts by a constant emitted by the Cortex-M0 backend as shifts by a variable amount. On x86-64 the library measurement's `math-sin-f32` takes about three quarters of the time it took, and `complex-exp-f32`, a sine and a cosine each, the same.
+
+**The alternatives:** the kernels in `f32` with a double-`f32` reduction, which keeps the soft double out but loses accuracy at every step that needs a pair; the `f64` routines on a target with a double float unit and the integer ones elsewhere, which would give different bits on different targets; and the 64-bit high product from one instruction in an assembly block on the hosts, which measured slower, since a routine holding a block is never copied into its caller.
+
+**Pinned by** `runtime/math-sine`, `runtime/math-cosine` and `runtime/math-tangent`, whose `f32` tables hold MPFR's results on every target, the firmware lanes' soft float among them, and the exhaustive and bit-for-bit runs compiler/tests/math/README.md describes.
+
 ### D3295 — The special functions compute at `f64` for both widths, and their domains are the oracle's
 
 **The tour said** nothing; the roadmap asks for the incomplete gamma and beta functions and their inverses, the logarithm of the beta function, digamma, the inverse error function, the exponential integral and the Bessel functions of real order.
@@ -49547,6 +49557,8 @@ forgets a join, or a second library value is as unsafe to forget.
 **Pinned by** the `geometry-*` runtime fixtures, on every target the gate runs.
 
 ### D3482 — `core/geometry`'s fixtures run on Cortex-M0 one width each, and the trigonometric ones are image limits there
+
+**Amended by D4155.** `core/math`'s `f32` trigonometric routines no longer reduce in `f64`: the angles' `f32` image needs 28,724 bytes at `size/auto` and executes there, at `size/off` and at `speed/auto`, and only its `none/off` image, 43,572 bytes, remains a limit.
 
 **The tour said** nothing; the roadmap asks for the image size on Cortex-M0 measured, and a fixture whose image passes the constrained reference's 32 KiB of flash is a profile limit there, not an execution.
 

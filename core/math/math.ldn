@@ -1,10 +1,10 @@
 --  The elementary functions of C's <math.h> that most programs use, over
---  f32 and f64, written in Landin from FreeBSD's msun, so that a result is
---  the same on every target, Cortex-M0's soft float included: the same
---  bits, save which NaN a NaN result is, which is the target's own.  Every
---  routine is generic over `floating`, which f32 and f64 meet, so one name
---  serves both widths; the evidence below names each width's own routine,
---  in the module's other files by subject.
+--  f32 and f64, written in Landin, most from FreeBSD's msun, so that a
+--  result is the same on every target, Cortex-M0's soft float included:
+--  the same bits, save which NaN a NaN result is, which is the target's
+--  own.  Every routine is generic over `floating`, which f32 and f64
+--  meet, so one name serves both widths; the evidence below names each
+--  width's own routine, in the module's other files by subject.
 --
 --  Each routine's error is stated in units in the last place of the exact
 --  result: the largest MPFR measured, over every input of a one-argument
@@ -456,7 +456,7 @@ public cos: (item: type is floating, x: item) -> (result: item) =
     result = item.cos(x)
 end cos
 
---- The tangent of `x` radians.  Within 0.81 ulp at f64 and 0.80 at f32.
+--- The tangent of `x` radians.  Within 0.81 ulp at f64 and 0.51 at f32.
 --- C's `tan`.
 public tan: (item: type is floating, x: item) -> (result: item) =
     result = item.tan(x)

@@ -1,16 +1,15 @@
 --  The trigonometric functions and their inverses.  msun's k_sin.c,
 --  k_cos.c, k_tan.c, s_sin.c, s_cos.c, s_tan.c, e_rem_pio2.c,
---  k_rem_pio2.c, k_sinf.c, k_cosf.c, k_tanf.c, s_sinf.c, s_cosf.c,
---  s_tanf.c, e_rem_pio2f.c, e_asin.c, e_asinf.c, e_acos.c, e_acosf.c,
---  s_atan.c, s_atanf.c, e_atan2.c and e_atan2f.c, under Sun's notice in
---  math.ldn.
+--  k_rem_pio2.c, e_asin.c, e_asinf.c, e_acos.c, e_acosf.c, s_atan.c,
+--  s_atanf.c, e_atan2.c and e_atan2f.c, under Sun's notice in math.ldn;
+--  the f32 sine, cosine and tangent are this module's own.
 --
 --  sin, cos and tan reduce their argument to r in [-π/4, π/4] and a
 --  quadrant n with x = n·π/2 + r, and evaluate a polynomial kernel on r.
 --  The reduction is exact for every finite argument: with π/2 in three
 --  pieces for arguments below 2^20·π/2, and Payne and Hanek's method,
---  with 2/π to 1584 bits, beyond.  The f32 routines compute in f64, which
---  their reduction and kernels need far fewer bits of.
+--  with 2/π to 1584 bits, beyond.  The f32 routines reduce and evaluate in
+--  integers, as the comment above two_over_pi_f32 says.
 
 --  Payne-Hanek reduction.  `two_over_pi_digits[i]` holds bits 24i to
 --  24i+23 of 2/π after the binary point; `pi_over_2_pieces` is π/2 in
@@ -471,206 +470,200 @@ tan_f64: (x: f64) -> (result: f64) =
     end if
 end tan_f64
 
---  msun's __ieee754_rem_pio2f: x - n·π/2 in f64, for |x| above π/4.
---  Below 2^28·π/2, 33+53 bits of π/2 are enough; beyond,
---  rem_pio2_large on the one 24-bit piece x is.
-rem_pio2_f32: (x: f32) -> (n: i32, reduced: f64) =
-    invpio2: f64 = 0x1.45f306dc9c883p-1
-    pio2_1: f64 = 0x1.921fb50000000p+0
-    pio2_1t: f64 = 0x1.110b4611a6263p-26
+--  The f32 routines reduce and evaluate in integers, and round to f32
+--  once, so that an f32 program needs no f64 arithmetic, which a target
+--  without a double float unit takes from libgcc's soft float (D4155).
+--  |x| times 128 bits of 2/π, chosen by its exponent, is taken modulo
+--  four, as Arm's optimized-routines reduce a large f32 argument; the
+--  rest after the nearest multiple of π/2 keeps 33 bits or more where
+--  any f32 argument cancels most, beside x = 0x1.47d0fep+34, and 32 more
+--  below them.
+
+--  2/π's bits for trig_f32: entry j holds bits 8j - 39 to 8j - 8 after
+--  the binary point, zeros standing for the bits before it, so that the
+--  window an exponent picks drops only multiples of four times π/2.
+two_over_pi_f32: [30]u32 = [
+    0x00000000, 0x00000000, 0x000000a2, 0x0000a2f9, 0x00a2f983, 0xa2f9836e,
+    0xf9836e4e, 0x836e4e44, 0x6e4e4415, 0x4e441529, 0x441529fc, 0x1529fc27,
+    0x29fc2757, 0xfc2757d1, 0x2757d1f5, 0x57d1f534, 0xd1f534dd, 0xf534ddc0,
+    0x34ddc0db, 0xddc0db62, 0xc0db6295, 0xdb629599, 0x6295993c, 0x95993c43,
+    0x993c4390, 0x3c439041, 0x439041fe, 0x9041fe51, 0x41fe5163, 0xfe5163ab]
+
+--  The high 64 bits of a·b less at most 2, from three 32-bit products:
+--  the low halves' product and the carries out of the middle ones are
+--  dropped, the same on every target.
+multiply_high: (a: u64, b: u64) -> (result: u64) =
+    ah := a >> 32
+    al := a & 0xffffffff
+    bh := b >> 32
+    bl := b & 0xffffffff
+    result = (ah *% bh) +% ((ah *% bl) >> 32) +% ((al *% bh) >> 32)
+end multiply_high
+
+--  How many zeros lead a nonzero x, which here is at most 18.
+leading_zeros_f32: (x: u32) -> (count: u32) =
+    count = 0
+    mut rest: u32 = x
+    while rest < 0x80000000 do
+        rest = rest << 1
+        count = count +% 1
+    end while
+end leading_zeros_f32
+
+--  `value`, at least 2^32, rounded to the nearest f32, ties to even: the
+--  float unit's conversion on a 64-bit host, and elsewhere by hand,
+--  since libgcc converts a 64-bit integer through f64.
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
+    integer_to_f32: (value: u64) -> (result: f32) =
+        result = f32(value)
+    end integer_to_f32
+else
+    integer_to_f32: (value: u64) -> (result: f32) =
+        --  Its top 32 bits, shifted until the first is set, the rest of
+        --  them sticky in the lowest bit, which lies below the rounding.
+        high := u32(value >> 32)
+        low := u32(value & 0xffffffff)
+        zeros := leading_zeros_f32(high)
+        mut top: u32 = (high << zeros) | (low >> (32 -% zeros))
+        if low << zeros <> 0 then
+            top = top | 1
+        end if
+        kept := top >> 8
+        rest := top & 0xff
+        up: u32 = if rest > 0x80 or (rest == 0x80 and kept & 1 == 1) then 1 else 0 end if
+        result = from_bits_f32(((189 -% zeros) << 23) +% kept +% up)
+    end integer_to_f32
+end if
+
+--  sin(x) for `mode` 0, cos(x) for 1 and tan(x) for 2.  For |x| from
+--  2^-12 up, T = |x|·(2/π)·2^62 modulo 2^64, with 32 bits more below it;
+--  the quadrant n is T's top two bits rounded, and the rest is y·2^62,
+--  |y| at most 1/2.  sin(y·π/2) = y·S(y²) and cos(y·π/2) = C(y²), S(u) =
+--  s0 - u·(s1 - u·(s2 - ... - u·s5)) and C likewise, each coefficient in
+--  its own fixed point, as the comments beside them say, u in 2^-64 and
+--  its high half in 2^-32 for the inner steps.  The integer result is
+--  converted to f32, which rounds it once, and scaled by a power of two,
+--  which is exact.  tan is the quotient of the two, through a reciprocal
+--  from 48/17 - 32/17·d and four Newton steps.  One routine for the
+--  three, which on a 64-bit host calls only routines that call none and
+--  return one value, so that at speed every call is copied in.
+trig_f32: (x: f32, mode: u32) -> (result: f32) =
     hx := bits_f32(x)
     ix := hx & 0x7fffffff
-    if ix < 0x4dc90fdb then
-        fn := (f64(x) * invpio2 + 0x1.8p52) - 0x1.8p52
-        n = i32(fn)
-        r := f64(x) - fn * pio2_1
-        w := fn * pio2_1t
-        reduced = r - w
+    if ix < 0x39800000 then
+        --  Below 2^-12, sin(x) and tan(x) round to x and cos(x) to 1.
+        result = if mode == 1 then 1.0 else x end if
         return
-    end if
-    if ix >= 0x7f800000 then
-        reduced = f64(x - x)
-        n = 0
-        return
-    end if
-    --  z = |x| scaled to [2^23, 2^24).
-    e0 := i32(ix >> 23) - 150
-    mut pieces: [3]f64 = zeroed
-    pieces[0] = f64(from_bits_f32(ix - (u32(e0) << 23)))
-    (n: quadrant, high: high, low: _) := rem_pio2_large(pieces, e0, 1, 0)
-    if hx < 0x80000000 then
-        n = quadrant
-        reduced = high
-    else
-        n = -quadrant
-        reduced = -high
-    end if
-end rem_pio2_f32
-
---  msun's __kernel_sindf: sin(x) on [-π/4, π/4] in f64, |sin(x)/x -
---  s(x)| < 2^-37.5.
-sin_kernel_f32: (x: f64) -> (result: f32) =
-    s1: f64 = -0x1.5555554cbac77p-3
-    s2: f64 = 0x1.11110896efbb2p-7
-    s3: f64 = -0x1.a00f9e2cae774p-13
-    s4: f64 = 0x1.6cd878c3b46a7p-19
-    z := x * x
-    w := z * z
-    r := s3 + z * s4
-    s := z * x
-    result = f32((x + s * (s1 + z * s2)) + s * w * r)
-end sin_kernel_f32
-
---  msun's __kernel_cosdf: cos(x) on [-π/4, π/4] in f64, |cos(x) - c(x)|
---  < 2^-34.1.
-cos_kernel_f32: (x: f64) -> (result: f32) =
-    one: f64 = 1.0
-    c0: f64 = -0x1.ffffffd0c5e81p-2
-    c1: f64 = 0x1.55553e1053a42p-5
-    c2: f64 = -0x1.6c087e80f1e27p-10
-    c3: f64 = 0x1.99342e0ee5069p-16
-    z := x * x
-    w := z * z
-    r := c2 + z * c3
-    result = f32(((one + z * c0) + w * c1) + (w * z) * r)
-end cos_kernel_f32
-
---  msun's __kernel_tandf: tan(x), or -1/tan(x) for `odd` -1, on
---  [-π/4, π/4] in f64, |tan(x)/x - t(x)| < 2^-25.5.  The polynomial is
---  split into small terms added from the lowest degree up.
-tan_kernel_f32: (x: f64, odd: i32) -> (result: f32) =
-    t0: f64 = 0x1.5554d3418c99fp-2
-    t1: f64 = 0x1.112fd38999f72p-3
-    t2: f64 = 0x1.b54c91d865afep-5
-    t3: f64 = 0x1.91df3908c33cep-6
-    t4: f64 = 0x1.85dadfcecf44ep-9
-    t5: f64 = 0x1.362b9bf971bcdp-7
-    z := x * x
-    mut r: f64 = t4 + z * t5
-    t := t2 + z * t3
-    w := z * z
-    s := z * x
-    u := t0 + z * t1
-    r = (x + s * u) + (s * w) * (t + w * r)
-    result = if odd == 1 then f32(r) else f32(-1.0 / r) end if
-end tan_kernel_f32
-
---  The quadrant's kernel for sin_f32 and, a quadrant on, cos_f32.
-sin_quadrant_f32: (n: i32, y: f64) -> (result: f32) =
-    quadrant := n & 3
-    if quadrant == 0 then
-        result = sin_kernel_f32(y)
-    elsif quadrant == 1 then
-        result = cos_kernel_f32(y)
-    elsif quadrant == 2 then
-        result = sin_kernel_f32(-y)
-    else
-        result = -cos_kernel_f32(y)
-    end if
-end sin_quadrant_f32
-
---  Small multiples of π/2 in f64, so that x less one is exact.
-pio2_f64: f64 = 0x1.921fb54442d18p+0
-pi_f64: f64 = 0x1.921fb54442d18p+1
-three_pio2_f64: f64 = 0x1.2d97c7f3321d2p+2
-two_pi_f64: f64 = 0x1.921fb54442d18p+2
-
-sin_f32: (x: f32) -> (result: f32) =
-    hx := bits_f32(x)
-    ix := hx & 0x7fffffff
-    positive := hx < 0x80000000
-    wide := f64(x)
-    if ix <= 0x3f490fda then
-        --  |x| ~<= π/4; below 2^-12, sin(x) rounds to x.
-        result = if ix < 0x39800000 then x else sin_kernel_f32(wide) end if
-    elsif ix <= 0x407b53d1 then
-        --  |x| ~<= 5π/4
-        if ix <= 0x4016cbe3 then
-            --  |x| ~<= 3π/4
-            result = if positive then cos_kernel_f32(wide - pio2_f64)
-                     else -cos_kernel_f32(wide + pio2_f64) end if
-        else
-            result = sin_kernel_f32((if positive then pi_f64 else -pi_f64 end if) - wide)
-        end if
-    elsif ix <= 0x40e231d5 then
-        --  |x| ~<= 9π/4
-        if ix <= 0x40afeddf then
-            --  |x| ~<= 7π/4
-            result = if positive then -cos_kernel_f32(wide - three_pio2_f64)
-                     else cos_kernel_f32(wide + three_pio2_f64) end if
-        else
-            result = sin_kernel_f32(wide + (if positive then -two_pi_f64 else two_pi_f64 end if))
-        end if
     elsif ix >= 0x7f800000 then
         result = x - x
-    else
-        (n: quadrant, reduced: y) := rem_pio2_f32(x)
-        result = sin_quadrant_f32(quadrant, y)
+        return
     end if
+    unchecked begin
+        --  Every value below is in its type's range by construction: the
+        --  exponent of |x| is from 115 to 254, so the table's last index is
+        --  29, and each product is of two values below 2^32.
+        biased := ix >> 23
+        at := usize(biased >> 3) - 14
+        significand := u64(((ix & 0x7fffff) | 0x800000) << (biased & 7))
+        p0 := significand * u64(two_over_pi_f32[at])
+        p1 := significand * u64(two_over_pi_f32[at + 4])
+        p2 := significand * u64(two_over_pi_f32[at + 8])
+        p3 := significand * u64(two_over_pi_f32[at + 12])
+        low := (p2 & 0xffffffff) + (p3 >> 32)
+        t := (p0 << 32) + p1 + (p2 >> 32) + (low >> 32)
+        quadrant := (t + 0x2000000000000000) >> 62
+        mut rest: u64 = t - (quadrant << 62)
+        below := rest >= 0x8000000000000000
+        --  A negative rest negated without a branch: every bit of the 96
+        --  flipped and one added at the bottom.
+        flip := 0 - (rest >> 63)
+        extra := ((low & 0xffffffff) ^ (flip >> 32)) + (flip & 1)
+        rest = (rest ^ flip) + (extra >> 32)
+        y := rest << 2
+        u := multiply_high(y, y)
+        uh := u64(u32(u >> 32))
+        --  cos(x) = sin(x + π/2).
+        n := u32(quadrant) + (if mode == 1 then 1 else 0 end if)
+        odd := n & 1 == 1
+        --  sin(y·π/2) is sine·2^-63, or sine·2^-79 for |y| below 2^-16, near
+        --  a multiple of π/2, where y is taken 16 bits further so that sine
+        --  keeps 47 bits or more.  The coefficients s5 to s0 are in units of
+        --  2^-50, 2^-44, 2^-39, 2^-35, 2^-63 and 2^-63.
+        mut sine: u64 = 0
+        mut deep: bool = false
+        if mode == 2 or not odd then
+            mut p: u32 = 0xa838e726 - u32((uh * 0xeeaa4030) >> 38)
+            p = 0x99696322 - u32((uh * u64(p)) >> 37)
+            p = 0xa335e339 - u32((uh * u64(p)) >> 36)
+            mut far: u64 = y
+            if rest < 0x400000000000 then
+                far = (rest << 18) | ((extra & 0xffffffff) >> 14)
+                deep = true
+            end if
+            sine = multiply_high(far, 0xc90fdaa22167cfe0
+                                      - multiply_high(u, 0x52aef39895e8a896 - ((uh * u64(p)) >> 4)))
+        end if
+        --  cos(y·π/2) is cosine·2^-63; c5 to c0 are in units of 2^-47,
+        --  2^-41, 2^-37, 2^-33, 2^-63 and 2^-63.
+        mut cosine: u64 = 0
+        if mode == 2 or odd then
+            mut p: u32 = 0x7879f333 - u32((uh * 0xd0770996) >> 38)
+            p = 0xaae9dd18 - u32((uh * u64(p)) >> 36)
+            p = 0x81e0f83a - u32((uh * u64(p)) >> 36)
+            cosine = 0x7ffffffffff82d2b
+                     - multiply_high(u, 0x9de9e64de961a824 - ((uh * u64(p)) >> 2))
+        end if
+        mut negative: bool = false
+        if mode == 2 then
+            --  tan for an even quadrant, -1/tan for an odd one: top/bottom
+            --  times 2^power, bottom shifted until its top bit is set.  top
+            --  is at least 2^47, so the quotient keeps 45 bits or more.
+            mut top: u64 = sine
+            mut bottom: u64 = cosine
+            mut power: i32 = if deep then -16 else 0 end if
+            if odd then
+                top = cosine
+                bottom = sine
+                power = -power
+            end if
+            beneath := leading_zeros_f32(u32(bottom >> 32))
+            bottom = bottom << u64(beneath)
+            --  2^62/d for d = bottom·2^-64 in [1/2, 1), within 1/17 and
+            --  then each step squaring the error.
+            mut inverse: u64 = 0xb4b4b4b4b4b4b4b4 - multiply_high(bottom, 0x7878787878787878)
+            mut steps: u32 = 4
+            while steps > 0 do
+                inverse = multiply_high(inverse, 0x8000000000000000 - multiply_high(bottom, inverse)) << 2
+                steps = steps - 1
+            end while
+            --  top/bottom is the product·2^(beneath - 62).
+            power = power + i32(beneath) - 62
+            scale := from_bits_f32(u32(127 + power) << 23)
+            result = integer_to_f32(multiply_high(top, inverse)) * scale
+            negative = (below <> odd) <> (hx >= 0x80000000)
+        elsif odd then
+            result = integer_to_f32(cosine) * 0x1.0p-63
+            negative = (n & 2 == 2) <> (mode == 0 and hx >= 0x80000000)
+        else
+            result = integer_to_f32(sine) * (if deep then 0x1.0p-79 else 0x1.0p-63 end if)
+            negative = ((n & 2 == 2) <> below) <> (mode == 0 and hx >= 0x80000000)
+        end if
+        if negative then
+            result = -result
+        end if
+    end unchecked
+end trig_f32
+
+sin_f32: (x: f32) -> (result: f32) =
+    result = trig_f32(x, 0)
 end sin_f32
 
 cos_f32: (x: f32) -> (result: f32) =
-    hx := bits_f32(x)
-    ix := hx & 0x7fffffff
-    positive := hx < 0x80000000
-    wide := f64(x)
-    if ix <= 0x3f490fda then
-        --  |x| ~<= π/4; below 2^-12, cos(x) rounds to 1.
-        result = if ix < 0x39800000 then 1.0 else cos_kernel_f32(wide) end if
-    elsif ix <= 0x407b53d1 then
-        --  |x| ~<= 5π/4
-        if ix > 0x4016cbe3 then
-            --  |x| ~> 3π/4
-            result = -cos_kernel_f32(wide + (if positive then -pi_f64 else pi_f64 end if))
-        else
-            result = if positive then sin_kernel_f32(pio2_f64 - wide)
-                     else sin_kernel_f32(wide + pio2_f64) end if
-        end if
-    elsif ix <= 0x40e231d5 then
-        --  |x| ~<= 9π/4
-        if ix > 0x40afeddf then
-            --  |x| ~> 7π/4
-            result = cos_kernel_f32(wide + (if positive then -two_pi_f64 else two_pi_f64 end if))
-        else
-            result = if positive then sin_kernel_f32(wide - three_pio2_f64)
-                     else sin_kernel_f32(-three_pio2_f64 - wide) end if
-        end if
-    elsif ix >= 0x7f800000 then
-        result = x - x
-    else
-        (n: quadrant, reduced: y) := rem_pio2_f32(x)
-        result = sin_quadrant_f32(quadrant + 1, y)
-    end if
+    result = trig_f32(x, 1)
 end cos_f32
 
 tan_f32: (x: f32) -> (result: f32) =
-    hx := bits_f32(x)
-    ix := hx & 0x7fffffff
-    positive := hx < 0x80000000
-    wide := f64(x)
-    if ix <= 0x3f490fda then
-        --  |x| ~<= π/4; below 2^-12, tan(x) rounds to x.
-        result = if ix < 0x39800000 then x else tan_kernel_f32(wide, 1) end if
-    elsif ix <= 0x407b53d1 then
-        --  |x| ~<= 5π/4
-        if ix <= 0x4016cbe3 then
-            result = tan_kernel_f32(wide + (if positive then -pio2_f64 else pio2_f64 end if), -1)
-        else
-            result = tan_kernel_f32(wide + (if positive then -pi_f64 else pi_f64 end if), 1)
-        end if
-    elsif ix <= 0x40e231d5 then
-        --  |x| ~<= 9π/4
-        if ix <= 0x40afeddf then
-            result = tan_kernel_f32(wide + (if positive then -three_pio2_f64 else three_pio2_f64 end if), -1)
-        else
-            result = tan_kernel_f32(wide + (if positive then -two_pi_f64 else two_pi_f64 end if), 1)
-        end if
-    elsif ix >= 0x7f800000 then
-        result = x - x
-    else
-        (n: quadrant, reduced: y) := rem_pio2_f32(x)
-        result = tan_kernel_f32(y, 1 - ((quadrant & 1) << 1))
-    end if
+    result = trig_f32(x, 2)
 end tan_f32
 
 --  The rational approximation msun's asin and acos share:
