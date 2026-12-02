@@ -34332,8 +34332,8 @@ to targets it does not choose.
 
 **Amended by D1374**, which deals a request by its key's digest, by
 D3635, which makes the shards six, by D3896, which makes them seven,
-by D3976, which makes them eight, and by D3997, which makes their
-number follow a rule.
+by D3976, which makes them eight, and by D3997, which makes them
+eleven at most.
 
 **The discrepancy:** the gate's `build-modes` jobs split the five mode
 targets by hand, one Linux target with firmware targets in each, as the
@@ -34390,7 +34390,7 @@ until a profile or a mode is added.
 ### D3635 — The build-mode comparison runs in six shards
 
 **Amended by D3896**, which makes the shards seven, by D3976, which
-makes them eight, and by D3997, which makes their number follow a rule.
+makes them eight, and by D3997, which makes them eleven at most.
 
 **The discrepancy:** the gate ran D1365's comparison in four shards under
 a 45-minute limit, and in batch 6's gate 46282370497 they took 27.5, 37.9,
@@ -34446,7 +34446,7 @@ that a run names its requests, workers and processor.
 ### D3896 — The build-mode comparison runs in seven shards
 
 **Amended by D3976**, which makes the shards eight, and by D3997,
-which makes their number follow a rule.
+which makes them eleven at most.
 
 **The discrepancy:** batch 9's gate 46412540247 ran D3635's six
 comparisons in 20.5, 21.7, 38.5, 25.6, 21.3 and 26.1 minutes of 45. The
@@ -34479,8 +34479,8 @@ that the shards together are every request once.
 
 ### D3976 — The build-mode comparison runs in eight shards
 
-**Amended by D3997**, which makes the shards nine and their number
-follow a rule.
+**Amended by D3997**, which makes the shards eleven, a check holding
+them to the requests, and past eleven the requests fewer.
 
 **The discrepancy:** batch 10's gate 46508791043 ran D3896's seven
 comparisons in 40.8, 38.3, 23.8, 27.8, 39.9, 22.3 and 21.4 minutes of 45
@@ -34506,38 +34506,52 @@ requests per fixture; and a faster runner class.
 the gate's jobs are shards 1 to N of `--shard=I/N`, and its `BuildModes`,
 that the shards together are every request once.
 
-### D3997 — The build-mode comparison runs in a shard for every 4,250 requests
+### D3997 — The build-mode comparison runs in eleven shards, and past them in fewer requests
 
-**The discrepancy:** D3976's eight shards held one batch. Batch 11's
-gate 46587902383 ran them in 19.5 to 35.3 minutes of 45 over 35,532
-requests, the slow one on an AMD EPYC 7763, and the next batch does
-not fit them. The shards had been added one at a time, after a gate
-came within minutes of the limit, four times in five batches.
+**The discrepancy:** D3976's eight shards were the fourth one-step
+increase in five batches, each made when a gate came within minutes of
+the 45-minute limit. Batch 13's gate 46722337526 ran them over 35,860
+requests, 4,440 to 4,565 each. Four ran on an AMD EPYC 7763, at about
+0.47 to 0.52 seconds a request, in 36.1 to 39.9 minutes; the slowest
+left 5.1 minutes. The other four took 22.6 to 31.4 minutes on faster
+processors.
 
-**Chosen:** the number of shards is ceil(requests / 4,250), nine for
-the 35,532 requests now, about 3,950 each and about 32 minutes on
-a 7763. The maintainer's open question on the comparison's margin
-recommended this rule, and it is applied as that question's default;
-the maintainer may still choose otherwise. 4,250 requests are about
-34 minutes on a 7763 after a minute of setup, ten minutes inside the
-45-minute limit. `check.py` counts the tree's requests, which takes
-under a second and compiles nothing, and refuses a gate whose
-`build-modes` matrix has fewer shards than the rule makes, naming the
-number to set. The change that adds the fixtures is told, rather than
-a gate that comes close to the limit. Nine shards are due up to 38,250
-requests, about a hundred fixtures more at 24 requests each. The push
-gate grows from 105 jobs to 106. Batch 11's gate already reached the
-account's cap of 60 jobs at once, so a ninth shard can wait for a
-runner at the peak; a job past the cap waits rather than fails.
+**Chosen:** `build-modes-1` to `build-modes-11`, `--shard=I/11`, under
+the same 45-minute limit, the maintainer's answer to the question this
+raised: about 3,260 requests a shard now and about 29 minutes on a 7763.
+A shard is to hold
+at most 3,900 requests, about 35 minutes on a 7763 at 0.52 seconds a
+request with its minute of setup, ten minutes inside the limit, and
+there are at most eleven shards. `check.py` counts the tree's requests,
+which takes under a second and compiles nothing, and refuses a gate
+with fewer shards than ceil(requests / 3,900) or with more than eleven.
+Eleven hold 42,900 requests, about 290 fixtures more at 24 requests
+each. Past that the check does not ask for a twelfth shard: it says to
+compare fewer requests, the numeric fixtures at two profiles,
+`none/off` and `speed/auto`, instead of four. The push gate grows from
+105 jobs to 108. Batch 13's gate ran at most 57 at once, so the three
+new shards, which start with the others near the peak, bring it to
+about 60, the account's cap. A job past the cap waits for a runner
+rather than failing.
 
-**The alternatives** are the question's: one more shard by hand, which
-D3976 did and which comes back each batch; a higher limit; fewer
-requests per fixture, the next step if the job count presses against
-the cap; and a faster runner class.
+The check counts requests, not their time. A numeric fixture's request
+costs about 6 seconds against about 1.25 for the rest, so a shard's
+time follows how many of them the corpus has; the 3,900 is set from
+gates whose corpus already held 5,256 numeric requests or more, and
+weighting each request by its kind would need a list of which modules
+are numeric that nothing else keeps. Why a numeric request costs that
+much is a register row's, measured again when eleven shards no longer
+hold.
+
+**The alternatives** are the question's: shards by a rule with no ceiling, nine
+now, one more at each step past 4,250 requests a shard, which would
+reach the cap within a few batches; a higher limit at eight shards;
+fewer requests now; and a faster runner class.
 
 **Pinned by** `scripts/tests/test_check_controls.py`'s
-`BuildModeShards`, that the check is silent at the rule's number and
-names the next shard one request past it, and
+`BuildModeShards`, that the check is silent at the rule's number, asks
+for the next shard one request past it, says fewer requests past
+eleven shards and refuses a twelfth, and
 `scripts/tests/test_host_determinism.py`'s `Workflows`, that the gate's
 jobs are shards 1 to N of `--shard=I/N`.
 

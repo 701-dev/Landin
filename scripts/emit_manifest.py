@@ -778,15 +778,19 @@ def mode_requests(entries):
     return found
 
 
-#  The requests one `build-modes` job compares, at most (D3997).  On the
-#  slowest runner the gate has met, an AMD EPYC 7763 at about 0.48 s a
-#  request, that is about 34 minutes after a minute of setup: ten minutes
-#  inside the job's 45.
-REQUESTS_PER_SHARD = 4250
+#  The requests one `build-modes` job compares, at most, and the most
+#  jobs there are (D3997).  On the slowest runner the gate has met, an AMD
+#  EPYC 7763 at up to 0.52 s a request, 3,900 requests are about 35
+#  minutes with a minute of setup: ten inside the job's 45.  Eleven jobs
+#  bring the push gate's peak to the account's cap of 60 jobs at once, so
+#  past eleven jobs' requests the gate compares fewer requests rather than
+#  running a twelfth job.
+REQUESTS_PER_SHARD = 3900
+MOST_SHARDS = 11
 
 
 def shards_due(requests):
-    """The `build-modes` jobs REQUESTS need: ceil(requests / 4,250)."""
+    """The `build-modes` jobs REQUESTS need: ceil(requests / 3,900)."""
     return max(1, -(-requests // REQUESTS_PER_SHARD))
 
 

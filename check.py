@@ -5669,13 +5669,15 @@ def build_mode_shards(text):
 
 
 def check_build_mode_shards(full_run, requests=None):
-    """The gate runs as many `build-modes` shards as its requests need.
+    """The gate runs enough `build-modes` shards, and no more than eleven.
 
-    Each shard is to hold at most 4,250 requests, which keeps a slow
-    runner's job ten minutes inside its 45 (D3997).  A shard was added by
-    hand three times, each after a gate had come within minutes of the
-    limit; this says it is due in the change whose fixtures make it so.
-    REQUESTS replaces the count of this tree's, for the controls.
+    Each shard is to hold at most 3,900 requests, which keeps a slow
+    runner's job ten minutes inside its 45, and there are at most eleven,
+    which bring the push gate's peak to the account's cap of 60 jobs at
+    once (D3997).  A shard was added by hand three times, each after a
+    gate had come within minutes of the limit; this says what is due in
+    the change whose fixtures make it so.  REQUESTS replaces the count of
+    this tree's, for the controls.
     """
     if not full_run:
         return []
@@ -5695,13 +5697,27 @@ def check_build_mode_shards(full_run, requests=None):
     if requests is None:
         requests = manifest.mode_request_count(ROOT)
     due = manifest.shards_due(requests)
-    if shards < due:
+    most = manifest.MOST_SHARDS
+    if shards > most:
         out.append((GATE_WORKFLOW, 1,
-                    "build-modes runs %d shards for %d requests, and the rule"
-                    " ceil(requests / %d) makes %d: the next shard is due"
-                    " (D3997). Make the matrix 1 to %d, `--shard=I/%d` and"
-                    " the reuse list here and the lane's jobs in"
-                    " .github/gate-lanes.json, a CI change that gates alone"
+                    "build-modes runs %d shards, and D3997 keeps them at %d"
+                    " or fewer, which bring the push gate to the account's"
+                    " cap of 60 jobs at once" % (shards, most)))
+    elif due > most:
+        out.append((GATE_WORKFLOW, 1,
+                    "the build-modes requests have outgrown %d shards: %d"
+                    " requests need ceil(requests / %d) = %d (D3997). Compare"
+                    " fewer requests rather than adding a shard: the numeric"
+                    " fixtures at two profiles, none/off and speed/auto, as"
+                    " the maintainer decided" % (most, requests,
+                                        manifest.REQUESTS_PER_SHARD, due)))
+    elif shards < due:
+        out.append((GATE_WORKFLOW, 1,
+                    "build-modes runs %d shards for %d requests, and"
+                    " ceil(requests / %d) makes %d (D3997). Make the matrix"
+                    " 1 to %d, `--shard=I/%d` and the reuse list here and the"
+                    " lane's jobs in .github/gate-lanes.json, a CI change that"
+                    " gates alone"
                     % (shards, requests, manifest.REQUESTS_PER_SHARD, due,
                        due, due)))
     return out

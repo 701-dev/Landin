@@ -140,7 +140,7 @@ jobs:
             windows-arm64-emit windows-arm64-runtime windows-arm64-microsoft \
             windows-arm64-debugger \
             measure-size build-modes-1 build-modes-2 \
-            build-modes-3 build-modes-4 build-modes-5 build-modes-6 build-modes-7 build-modes-8 build-modes-9 rv64-qemu-1 rv64-qemu-2 outside-user-stock \
+            build-modes-3 build-modes-4 build-modes-5 build-modes-6 build-modes-7 build-modes-8 build-modes-9 build-modes-10 build-modes-11 rv64-qemu-1 rv64-qemu-2 outside-user-stock \
             linux-release-clean linux-release-compare \
             'determinism / manifest (x86_64-linux 1)' \
             'determinism / manifest (x86_64-linux 2)' \
@@ -791,9 +791,10 @@ jobs:
   #  standard profiles, and must emit the same bytes.  Emission needs no
   #  assembler; the debug compiler is most of the cost.
   #
-  #  Every mode target's requests, dealt round nine shards (D1365, D3635,
+  #  Every mode target's requests, dealt round eleven shards (D1365, D3635,
   #  D3896, D3976, D3997).  check.py's check_build_mode_shards refuses
-  #  fewer than ceil(requests / 4,250), so it says when one more is due.
+  #  fewer than ceil(requests / 3,900) and more than eleven, and past what
+  #  eleven hold it says to compare fewer requests, not to add a shard.
   #  Split by target, one part took 29.7 minutes of its 30 on a slow
   #  runner, twice the time the same part took on a fast one; a third of
   #  the work took about ten minutes on a fast runner and twenty on the
@@ -811,8 +812,9 @@ jobs:
   #  shard was a seventh.  Batch 10's sevenths took 21.4 to 40.8 minutes
   #  (46508791043), the slow ones on AMD EPYC 7763 runners at about 0.48 s
   #  a request, so a shard was an eighth (D3976).  Batch 11's eighths took
-  #  19.5 to 35.3 minutes (46587902383), the slow one on a 7763, and the
-  #  shards now follow the rule above, nine for 35,532 requests (D3997).
+  #  19.5 to 35.3 minutes (46587902383) and batch 13's 22.6 to 39.9
+  #  (46722337526), four on 7763s at up to 0.52 s a request, so a shard is
+  #  an eleventh, about 29 minutes on a 7763 (D3997).
   build-modes:
     name: build-modes-${{ matrix.shard }}
     needs: [inputs, linux-debug-build, linux-release-build]
@@ -822,7 +824,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     env:
       LANDIN_BUILD_REUSE: 'yes'
     steps:
@@ -852,12 +854,12 @@ jobs:
           ./scripts/build.sh -q
           LANDIN_BUILD_MODE=release ./scripts/build.sh -q
 
-      - name: Both builds emit the same bytes, shard ${{ matrix.shard }} of 9
+      - name: Both builds emit the same bytes, shard ${{ matrix.shard }} of 11
         run: >-
           python3 scripts/emit_manifest.py modes
           compiler/ada/build/linux-amd64/debug/bin/refine
           compiler/ada/build/linux-amd64/release/bin/refine
-          . --shard=${{ matrix.shard }}/9
+          . --shard=${{ matrix.shard }}/11
 
   #  refine bindings, with the debug compiler, against its pinned Clang,
   #  including the byte-for-byte regeneration of the committed fixture.
