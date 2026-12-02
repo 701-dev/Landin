@@ -49,7 +49,8 @@ is skipped.
     table [--write]            the lane table's kept figures and the
                                causes file, from the cached history
     shadow                     the shadow period: complete gates, the
-                               lanes they would have skipped, the misses
+                               lanes they would have skipped, the misses,
+                               as of the cache's newest run; `fetch` first
     select                     (inputs job) the selection, as `shadow=`
     finish                     (gate job) the emission part, the record
     rerun RUN                  (gate-rerun.yml) re-run a branch run's
@@ -653,11 +654,16 @@ def read_manifests(directory):
 # ------------------------------------------------------------ shadow figures
 
 def shadow_runs(runs):
-    return [run for run in runs if (shadow_note(run) or "").startswith("base=")]
+    """The complete gates that recorded a selection: a run cancelled before
+    its software lanes recorded one too, and selected nothing it ran."""
+    return [run for run in runs
+            if complete(run) and (shadow_note(run) or "").startswith("base=")]
 
 
 def shadow_summary(table, runs, rows):
-    """The shadow period's figures: complete gates, misses and the rate."""
+    """The shadow period's figures: complete gates, misses and the rate,
+    and the newest cached run's date, since they are only as new as the
+    last `fetch`."""
     index = lane_index(table)
     ignored = set(table["rules"].get("ignored_branches", []))
     gates = [run for run in shadow_runs(runs) if run["branch"] not in ignored]
@@ -682,6 +688,7 @@ def shadow_summary(table, runs, rows):
     else:
         span = 0
     return {"since": gates[0]["created"][:10] if gates else None,
+            "cached_through": runs[-1]["created"][:16] if runs else None,
             "complete_gates": len(gates), "target_gates": table["rules"]["shadow_gates"],
             "weeks": round(span, 1), "missed_runs": len(misses), "missed_defects": episodes,
             "per_week": round(episodes / span, 2) if span else None,
