@@ -173,3 +173,4 @@ Answered:
 - [Q-637 — A seventh build-modes shard, or a higher limit?](questions/Q-637.md)
 - [Q-647 — Which module holds R22.75's fields on meshes, and by what name?](questions/Q-647.md)
 - [Q-668 — Should the build-mode comparison grow by more than one shard at a time?](questions/Q-668.md)
+- [Q-669 — How should the gate's RV32 job make room for a slow runner?](questions/Q-669.md)

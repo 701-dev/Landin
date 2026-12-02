@@ -1153,12 +1153,15 @@ jobs:
   #  `rv32`, the RV32 controls and corpora on Espressif's QEMU (D695), which
   #  together are every lane once (environments/cortex-m/test.py holds the
   #  parts and this matrix to that), and no leg is FILTERED.
+  #  `rv32` runs its two corpus lanes one after the other, about 47 minutes
+  #  on an ordinary runner and past 60 on a slow one, which cancelled it in
+  #  46722337526 and 46821055800, so it has 90 and the others 60 (D3998).
   cortex-m:
     name: cortex-m-${{ matrix.part }}
     needs: [inputs, linux-release-build]
     if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.part == 'rv32' && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix:

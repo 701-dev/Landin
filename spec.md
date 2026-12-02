@@ -34555,6 +34555,29 @@ eleven shards and refuses a twelfth, and
 `scripts/tests/test_host_determinism.py`'s `Workflows`, that the gate's
 jobs are shards 1 to N of `--shard=I/N`.
 
+### D3998 — The gate's RV32 job has 90 minutes
+
+**The discrepancy:** the gate's `cortex-m-rv32` job runs the RV32
+controls and both RV32 corpus lanes, esp32c3 and sifive-e, one after
+the other, under the 60 minutes of the whole `cortex-m` matrix. On an
+ordinary runner it takes about 47 minutes, each lane about 1,337
+seconds (46647192282). A runner about 1.4 times slower cancelled it at
+the limit in two batches running: in 46722337526 after 60.4 minutes,
+its esp32c3 lane done in 1,864 seconds, and in 46821055800 after 60.5,
+esp32c3 in 1,826, sifive-e unfinished both times. The batches had not
+moved the lanes.
+
+**Chosen:** `timeout-minutes` is 90 for the `rv32` part and stays 60
+for `programs` and `corpus`, the maintainer's answer to the question
+this raised. A slow runner's job of about 66 minutes keeps about 24.
+
+**The alternatives** were splitting the job into one part for each
+lane, which costs a job at the gate's peak and changes `run.py`'s
+parts, and leaving the limit and re-running a cancelled job alone.
+
+**Pinned by** nothing beyond the workflow: a job past its limit is
+cancelled, which fails the gate.
+
 ### D659 — The lowering record lowers a fixture where the harness compiles it
 
 **The tour said** nothing; `compiler/tests/lowering.ir` lowered every
