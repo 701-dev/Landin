@@ -4669,7 +4669,13 @@
     "runtime/library-map-reserve-after-removal": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "The map composition with an injector over an arena exceeds the selected 32 KiB flash profile in every measured optimization profile, as runtime/library-map-reserve-rollback's limit records. Each profile still attempts execution; runtime/library-shared-map requires execution; this image limit is not runtime evidence."
+      "reason": "The map composition with an injector over an arena exceeds the selected 32 KiB flash profile in every measured optimization profile, as runtime/library-map-reserve-rollback's limit records. Each profile still attempts execution; runtime/library-shared-map requires execution; this image limit is not runtime evidence.",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: since D4097 RV32's size/off image fits this lane's 32 KiB, FLASH 32600 of 32768, and runs, but its frames go past the 4 KiB stack reservation in siphash, called from hash_word, which the harness's watchpoint stops; size/auto and speed/auto use 3984 and 3968 bytes of it and execute, and none/off is past the flash, as profile_limit records on the reference."
+        }
+      }
     },
     "runtime/library-map-reserve-rollback": {
       "mode": "execute",
