@@ -77,7 +77,7 @@ the rest is the fixture's own tables and checks.
 | `math-atanh` | 6594 | 13498 | 3560 | 23136 |
 | `math-cbrt` | 2690 | 11806 | 3488 | 17424 |
 | `math-cosh` | 11154 | 13498 | 3632 | 27768 |
-| `math-cosine` | 15542 | 10504 | 3648 | 29076 |
+| `math-cosine` | 16846 | 10680 | 3648 | 30556 |
 | `math-erf` | 12136 | 13498 | 3640 | 28756 |
 | `math-erfc` | 12366 | 13498 | 3688 | 29036 |
 | `math-exp` | 4880 | 13498 | 3704 | 21564 |
@@ -99,18 +99,24 @@ the rest is the fixture's own tables and checks.
 | `math-remainder-nearest` | 5270 | 13250 | 3784 | 21788 |
 | classification and the representation (`math-representation`) | 8312 | 12866 | 4776 | 25404 |
 | `math-round` | 2586 | 2132 | 4724 | 8856 |
-| `math-sine` | 15498 | 10504 | 3648 | 29032 |
+| `math-sine` | 16842 | 10680 | 3648 | 30552 |
 | `math-sinh` | 11292 | 13498 | 3632 | 27908 |
 | `math-sqrt` | 3636 | 8802 | 3488 | 15364 |
-| `math-tangent` | 15680 | 12498 | 3648 | 31236 |
+| `math-tangent` | 17326 | 12674 | 3648 | 33056 |
 | `math-tanh` | 7348 | 13498 | 3536 | 23864 |
 
 The trigonometric fixtures carry the Payne-Hanek argument reduction and
 its table, about 9 KiB at `none/off` and 5 at `size/auto`, which every
-`sin`, `cos` and `tan` takes at both widths. At `none/off` the images of
-the trigonometric, hyperbolic, error and gamma fixtures and `pow` at `f64`
-exceed the 32 KiB of flash, which `compiler/tests/cortex-m/corpus.json`
-records as their profile limits; the other profiles execute them.
+`sin`, `cos` and `tan` takes at `f64`; at `f32` they reduce and evaluate
+in integers and link no soft double (D4155), so a program calling
+`math.sin` at `f32` alone needs 11,816 bytes at `none/off` and 6,968 at
+`size/auto`. At `none/off` the images of the trigonometric, hyperbolic,
+error and gamma fixtures and `pow` at `f64` exceed the 32 KiB of flash,
+which `compiler/tests/cortex-m/corpus.json` records as their profile
+limits; the other profiles execute them, but for `math-tangent`, 288 bytes
+past it at `size/auto`, whose `f32` routine holds two dozen 64-bit shifts
+by a constant that the Cortex-M0 backend emits as shifts by a variable
+amount.
 
 ## The special functions against Arb
 

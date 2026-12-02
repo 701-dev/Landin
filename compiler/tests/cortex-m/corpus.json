@@ -2268,7 +2268,7 @@
     "runtime/complex-exp-f32": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off the image holding exp's f32 routine with the exponential, sine and cosine it calls, whose argument reduction is in f64, is 44,240 bytes of flash, over the 32 KiB profile by 11,472: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+      "reason": "At none/off the image holding exp's f32 routine with the exponential, sine and cosine it calls is 36,908 bytes of flash, over the 32 KiB profile by 4,140: the Cortex-M0 backend at none gives every IR slot a frame home of its own, and core/complex derives its f32 constants from f64 ones (D3297), so the image links libgcc's soft double. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/complex-exp-f64": {
       "mode": "execute",
@@ -4270,7 +4270,7 @@
     "runtime/geometry-angles-f32": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding the angle identities' checks, with core/math's sine, cosine, tangent and arctangent at f32 is past the 32 KiB profile: 44,372 bytes of flash at size/auto, over by 11,604. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the fixture; this image limit is not runtime evidence."
+      "reason": "At none/off the image holding the angle identities' checks, with core/math's sine, cosine, tangent and arctangent at f32, is 43,572 bytes of flash, over the 32 KiB profile by 10,804: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked (D4155); this image limit is not runtime evidence."
     },
     "runtime/geometry-angles-f64": {
       "mode": "execute",
@@ -5225,7 +5225,7 @@
     "runtime/math-cosine": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off the argument reduction's Payne-Hanek routine, 9 KiB of it, and the f64 and f32 kernels take the image to 41,512 bytes of flash, over the 32 KiB profile by 8,744: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+      "reason": "At none/off the f64 argument reduction's Payne-Hanek routine, 9 KiB of it, the f64 kernels and the f32 routine take the image to 46,048 bytes of flash, over the 32 KiB profile by 13,280: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/math-erf": {
       "mode": "execute",
@@ -5431,7 +5431,7 @@
     "runtime/math-sine": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off the argument reduction's Payne-Hanek routine, 9 KiB of it, and the f64 and f32 kernels take the image to 41,488 bytes of flash, over the 32 KiB profile by 8,720: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+      "reason": "At none/off the f64 argument reduction's Payne-Hanek routine, 9 KiB of it, the f64 kernels and the f32 routine take the image to 46,048 bytes of flash, over the 32 KiB profile by 13,280: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/math-sinh": {
       "mode": "execute",
@@ -5444,7 +5444,7 @@
     "runtime/math-tangent": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off the argument reduction's Payne-Hanek routine, 9 KiB of it, and the f64 and f32 kernels take the image to 43,792 bytes of flash, over the 32 KiB profile by 11,024: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding tan at f64, with its Payne-Hanek reduction, and at f32, whose integer routine (D4155) holds two dozen 64-bit shifts by a constant that the Cortex-M0 backend emits as shifts by a variable amount, is past the 32 KiB profile: 33,056 bytes of flash at size/auto, over by 288, and 48,816 at none/off. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/math-tanh": {
       "mode": "execute",
