@@ -50057,6 +50057,8 @@ forgets a join, or a second library value is as unsafe to forget.
 
 ### D3841 — Quantiles find both tails directly, Student's t and F through the beta inverse
 
+**Partly superseded.** F's quantile and Student's t below 1 degree, beyond 2^40 and for a tail probability under 2^-1000 stand; Student's t from 1 to 2^40 degrees starts from a closed form instead (D4141); what follows is history.
+
 **The tour said** nothing; the roadmap asks for the quantiles of each family from below and from above.
 
 **Chosen:** Student's t quantile is t = +-sqrt(n y/z) with I_z(n/2, 1/2) = 2p, z from `special.beta_lower_inverse` and, where z > 1/2, y = 1 - z from `special.beta_upper_inverse(1/2, n/2, 2p)` rather than by subtraction; F's quantile is (n/m) z/(1 - z) found the same way; infinite degrees give the normal for t, and F requires finite degrees (NaN otherwise). The normal quantile is sqrt 2 erfc^-1(2p) with one Newton step on the tail, carried as a pair into mean + deviation z and into the log-normal's exp; Weibull's quantile carries the logarithm of -log(1 - p) as a pair and divides it by the shape. The log-normal quantile's largest error is 37 ulp with the step, 122 without, at p = 1e-264, where mean and deviation z nearly cancel.
@@ -50074,6 +50076,26 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** passing the rounded argument and stating the error as its rounding times the slope; and leaving the beta inverse as Boost.Math has it, which fails the same way for such p. The fix is in the module that owns the defect, and inputs where Halley converged are unchanged.
 
 **Pinned by** `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-beta` and `runtime/special-beta`.
+
+### D4141 — Student's t quantile starts from a closed form and finishes with Halley's steps
+
+**The tour said** nothing; the library's measured costs (D4059) put the quantile at 151 times GSL's `gsl_cdf_tdist_Pinv` on x86-64 (100 on arm64), about 120 µs against 1 µs, the cost of the incomplete beta function's inverse (D3841).
+
+**Chosen:** from 1 to 2^40 degrees, for a tail probability q = min(p, 1 - p) of at least 2^-1000, |t| is cot(pi q) at 1 degree, as tan(pi (1/2 - q)) from q = 1/4, and (1 - 2q)/sqrt(2q(1 - q)) at 2. Otherwise Hill's algorithm 396 (1970), as GSL and R's `qt` take it, gives a start, its expansion about the normal quantile or its tail series, and the series' leading term sqrt(n/y) in logarithms where y = (2dq)^(2/n) is below e^-600; Halley's steps then finish it, on the tail below q = 1/4 and from 1/4 on the central probability P(0 < T <= s) = 1/2 I_x(1/2, n/2) against 1/2 - q, which is exact there, so that |t| keeps its relative accuracy as it goes to 0. A step is the residual relative to the target times target/density from their logarithms, so neither underflows in the tail, and the steps stop once one is below 2^-26 of |t|; a start that does not settle in eight takes D3841's way. Below 1 degree, beyond 2^40 and under 2^-1000, D3841's beta inverse stands: there the result's sensitivity to p grows as 1/n, which no start removes, and the tail underflows. Against mpmath on 2,200 inputs: within 3.98 ulp from below and 5.35 from above from 1 degree up (D3841's figures were 18.3 and 13.4, its largest near p = 1/2, where this measures 19.0), 15.7 and 31.9 below it. The measured operation took 11.9 times GSL's time on an x86-64 development host after, against 99 before, nearly all of it the one or two evaluations of the incomplete beta function that the steps need.
+
+**The alternatives:** the Cornish-Fisher expansion, which is as close as Hill's for large n and worse near 1 degree; Newton's steps, which need one more evaluation from Hill's start; steps on the tail alone, which lose |t|'s relative accuracy near p = 1/2 as 1/|t|; the same start for n below 1, which Hill's form does not cover and where the conditioning gives the steps no advantage; and keeping the beta inverse for all n.
+
+**Pinned by** `runtime/distribution-continuous-student-t`, its quantile bounds 4 and 6 ulp from 1 degree up and 16 and 32 below, its quantile at 1/2 + 2.7e-6 and 101,507 degrees, which D3841's way missed by 19 ulp, and `runtime/measure-library-methods`.
+
+### D4142 — Student's t tail takes its leading term in logarithms where y is below 2^-900
+
+**The tour said** nothing; D3841's quantile measured the tail only at its own roots, and D4141's steps take the tail at every start.
+
+**Chosen:** P(T > |t|) takes the leading term of I_y(n/2, 1/2), y^(n/2)/((n/2) B(n/2, 1/2)) with log y = log n - 2 log |t| as pairs, wherever y = n/(n + t^2) is below 2^-900, that is from t^2 = 2^900 n, not only where t^2 overflows, and -log(n/2) - log B(n/2, 1/2) is added as an exact pair. The incomplete beta function's scaled powers lost up to 697 ulp there near 2 degrees (|t| about 10^148, the tail about 10^-300); the term's next is y times at most 1/2, below the rounding. Elsewhere the tail is unchanged, and a far-tail sweep at 1/16 to 40 degrees measures 3.4 ulp.
+
+**The alternatives:** the leading term from y = 2^-55, where its next term is below the rounding too, which is 4.8 ulp against the beta function's 3.0 in between; and correcting `core/special`'s powers, which owns the defect but whose scaling serves every incomplete beta caller, and which a later item may take.
+
+**Pinned by** `runtime/distribution-continuous-student-t`: both tails at |t| = 3.7e148 and 2.06 degrees, which D3841's tail missed by 697 ulp, and the quantile of 2.1e-270 at 1.83 degrees, whose steps take the tail there.
 
 ### D3843 — The discrete families' masses are Loader's, their tails are the special functions', their quantiles are searched, and `no_count` stands for a count that does not exist
 
