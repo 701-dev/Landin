@@ -5696,6 +5696,9 @@
     "runtime/narrow-scalars-in-stack-slots": {
       "mode": "execute"
     },
+    "runtime/narrowed-shift-values": {
+      "mode": "execute"
+    },
     "runtime/negative-left-shift-traps": {
       "mode": "execute"
     },

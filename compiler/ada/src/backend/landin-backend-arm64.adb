@@ -5462,6 +5462,32 @@ package body Landin.Backend.Arm64 is
                      Into_Signed : constant Boolean :=
                        Landin.Types.Is_Signed (Into_Type);
                   begin
+                     --  D4156: an unsigned value shifted right by a
+                     --  constant that leaves no bit above the narrower
+                     --  unsigned width already holds the result
+                     --  zero-extended, as `u32(x >> 32)` does, so the
+                     --  narrowing reads it where it is.
+                     if Into_Bits < From_Bits
+                       and then not From_Signed and then not Into_Signed
+                       and then Landin.IR.Op_Of (Of_Unit, Item, Operand (1))
+                         = Landin.IR.Shift_Right
+                     then
+                        declare
+                           Count : constant Landin.IR.Value_Id :=
+                             Landin.IR.Nth_Operand
+                               (Of_Unit, Item, Operand (1), 2);
+                        begin
+                           if Is_Constant (Count)
+                             and then Constant_Of (Count)
+                               >= Pattern (From_Bits - Into_Bits)
+                             and then Constant_Of (Count) < Pattern (From_Bits)
+                           then
+                              Deliver (Value, Read (Operand (1)),
+                                       Extended => True);
+                              return True;
+                           end if;
+                        end;
+                     end if;
                      if Into_Bits < From_Bits
                        or else (From_Signed and then not Into_Signed)
                        or else (Into_Signed and then not From_Signed

@@ -30049,6 +30049,30 @@ arm64's selection does not uniformly allow.
 
 **Pinned by** the measured hosted programs on arm64 at size and speed.
 
+### D4156 — arm64 narrows a shifted value where the shift left it
+
+**The tour said** nothing. `u32(x >> 38)` of a `u64` `x`, which core/math's
+f32 sine, cosine and tangent take four times in their inner steps, was a
+`lsr` followed by a `mov` into x9 and a `ubfx` keeping the low 32 bits,
+though no bit above them could be set: two instructions on the dependency
+chain of each step, 6% of the cycles of an f32 cosine loop on a
+Cortex-X925.
+
+**Chosen:** at size and speed an unsigned integer narrowed from an unsigned
+value shifted right by a constant at least the difference of the two
+widths, and less than the wider one, is read where the shift left it,
+which holds it zero-extended as every value is held; with D2253 it takes
+that register, and the narrowing emits nothing. A shift any shorter keeps
+the conversion's test and its `ubfx`, and so do a signed result, a slot's
+load and a shift by a variable count.
+
+**The alternatives:** a range of every value in the IR, from which any
+narrowing whose operand fits would follow, which no backend has; and
+leaving it, as x86-64 does, where the narrowing is one 32-bit `movl`.
+
+**Pinned by** the arm64 selection suite's `a narrowed shift moves
+nothing` and `runtime/narrowed-shift-values`.
+
 ### D2254 — x86-64 reads a field behind an address slot in its home at its displacement
 
 **The tour said** nothing. A field or constant element behind an address
