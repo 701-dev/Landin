@@ -6,6 +6,13 @@
 --  multiplied as two equal lengths are.  Every step's room comes from the
 --  caller's scratch, whose length `multiply_scratch` states by following
 --  the same steps.
+--
+--  On firmware the schoolbook method does every product.  Karatsuba's and
+--  Toom's methods and their helpers take about 9 KiB of a 32 KiB flash
+--  image at Cortex-M0's size/auto, a program that both multiplies and
+--  divides does not fit without them gone, and they gain only above 48
+--  limbs, 1,536 bits, where a product on such a part is rare and its
+--  schoolbook time is still a few milliseconds.
 
 import core/cmp
 import core/panic
@@ -296,79 +303,109 @@ toom: (into: []mut u32, left: []u32, right: []u32, scratch: []mut u32)
     add_at(into[0..<2 * count], 3 * third, at_2)
 end toom
 
---- The length of scratch `multiply` needs for operands of `left` and
---- `right` limbs.
-public multiply_scratch: (left: usize, right: usize) -> (slots: usize) =
-    long: usize = if left >= right then left else right end if
-    short: usize = if left >= right then right else left end if
-    slots = 0
-    if short < karatsuba_from then
-        return
-    elsif long == short then
-        slots = balanced_scratch(short)
-        return
-    end if
-    mut below: usize = balanced_scratch(short)
-    piece: usize = long % short
-    if piece > 0 then
-        other: usize = multiply_scratch(short, piece)
-        if other > below then below = other end if
-    end if
-    slots = 2 * short + below
-end multiply_scratch
+fixed if compiler.os == freestanding then
+    --- The length of scratch `multiply` needs for operands of `left` and
+    --- `right` limbs.
+    public multiply_scratch: (left: usize, right: usize) -> (slots: usize) =
+        _ = left
+        _ = right
+        slots = 0
+    end multiply_scratch
 
---- Write `left` times `right` into `into`'s first `lenof left + lenof
---- right` limbs, taking room from `scratch`, at least
---- `multiply_scratch(lenof left, lenof right)` limbs long.  `into`
---- overlaps neither operand nor the scratch.
-public multiply: (into: []mut u32, left: []u32, right: []u32,
-                  scratch: []mut u32) -> none =
-    total: usize = lenof left + lenof right
-    panic.require(lenof into >= total)
-    panic.require(lenof scratch >= multiply_scratch(lenof left, lenof right))
-    if lenof left == 0 or lenof right == 0 then
-        clear(into[0..<total])
-        return
-    end if
-    mut long: []u32 = left
-    mut short: []u32 = right
-    if lenof right > lenof left then
-        long = right
-        short = left
-    end if
-    size: usize = lenof short
-    if size < karatsuba_from then
-        schoolbook(into[0..<total], long, short)
-        return
-    end if
-    if lenof long == size then
-        balanced(into[0..<total], long, short, scratch)
-        return
-    end if
-    --  Pieces of `long` as long as `short`: the first straight into place,
-    --  each later one through the scratch, added over the last one's top.
-    balanced(into[0..<2 * size], long[0..<size], short, scratch)
-    product: []mut u32 = scratch[0..<2 * size]
-    deeper: []mut u32 = scratch[2 * size..<lenof scratch]
-    mut offset: usize = size
-    while offset + size <= lenof long do
-        balanced(product, long[offset..<offset + size], short, deeper)
-        carry := add(into[offset..<offset + size],
-                     into[offset..<offset + size], product[0..<size])
-        copy(into[offset + size..<offset + 2 * size], product[size..<2 * size])
-        more := add_limb(into[offset + size..<offset + 2 * size],
-                         into[offset + size..<offset + 2 * size], carry)
+    --- Write `left` times `right` into `into`'s first `lenof left + lenof
+    --- right` limbs, taking room from `scratch`, at least
+    --- `multiply_scratch(lenof left, lenof right)` limbs long.  `into`
+    --- overlaps neither operand nor the scratch.
+    public multiply: (into: []mut u32, left: []u32, right: []u32,
+                      scratch: []mut u32) -> none =
+        _ = scratch
+        total: usize = lenof left + lenof right
+        panic.require(lenof into >= total)
+        if lenof left == 0 or lenof right == 0 then
+            clear(into[0..<total])
+            return
+        end if
+        if lenof right > lenof left then
+            schoolbook(into[0..<total], right, left)
+        else
+            schoolbook(into[0..<total], left, right)
+        end if
+    end multiply
+else
+    --- The length of scratch `multiply` needs for operands of `left` and
+    --- `right` limbs.
+    public multiply_scratch: (left: usize, right: usize) -> (slots: usize) =
+        long: usize = if left >= right then left else right end if
+        short: usize = if left >= right then right else left end if
+        slots = 0
+        if short < karatsuba_from then
+            return
+        elsif long == short then
+            slots = balanced_scratch(short)
+            return
+        end if
+        mut below: usize = balanced_scratch(short)
+        piece: usize = long % short
+        if piece > 0 then
+            other: usize = multiply_scratch(short, piece)
+            if other > below then below = other end if
+        end if
+        slots = 2 * short + below
+    end multiply_scratch
+
+    --- Write `left` times `right` into `into`'s first `lenof left + lenof
+    --- right` limbs, taking room from `scratch`, at least
+    --- `multiply_scratch(lenof left, lenof right)` limbs long.  `into`
+    --- overlaps neither operand nor the scratch.
+    public multiply: (into: []mut u32, left: []u32, right: []u32,
+                      scratch: []mut u32) -> none =
+        total: usize = lenof left + lenof right
+        panic.require(lenof into >= total)
+        panic.require(lenof scratch >= multiply_scratch(lenof left, lenof right))
+        if lenof left == 0 or lenof right == 0 then
+            clear(into[0..<total])
+            return
+        end if
+        mut long: []u32 = left
+        mut short: []u32 = right
+        if lenof right > lenof left then
+            long = right
+            short = left
+        end if
+        size: usize = lenof short
+        if size < karatsuba_from then
+            schoolbook(into[0..<total], long, short)
+            return
+        end if
+        if lenof long == size then
+            balanced(into[0..<total], long, short, scratch)
+            return
+        end if
+        --  Pieces of `long` as long as `short`: the first straight into place,
+        --  each later one through the scratch, added over the last one's top.
+        balanced(into[0..<2 * size], long[0..<size], short, scratch)
+        product: []mut u32 = scratch[0..<2 * size]
+        deeper: []mut u32 = scratch[2 * size..<lenof scratch]
+        mut offset: usize = size
+        while offset + size <= lenof long do
+            balanced(product, long[offset..<offset + size], short, deeper)
+            carry := add(into[offset..<offset + size],
+                         into[offset..<offset + size], product[0..<size])
+            copy(into[offset + size..<offset + 2 * size], product[size..<2 * size])
+            more := add_limb(into[offset + size..<offset + 2 * size],
+                             into[offset + size..<offset + 2 * size], carry)
+            panic.require(more == 0)
+            offset = offset + size
+        end while
+        piece: usize = lenof long - offset
+        return when piece == 0
+        part: []mut u32 = scratch[0..<size + piece]
+        multiply(part, short, long[offset..<lenof long], deeper)
+        carry := add(into[offset..<offset + size], into[offset..<offset + size],
+                     part[0..<size])
+        copy(into[offset + size..<total], part[size..<size + piece])
+        more := add_limb(into[offset + size..<total], into[offset + size..<total],
+                         carry)
         panic.require(more == 0)
-        offset = offset + size
-    end while
-    piece: usize = lenof long - offset
-    return when piece == 0
-    part: []mut u32 = scratch[0..<size + piece]
-    multiply(part, short, long[offset..<lenof long], deeper)
-    carry := add(into[offset..<offset + size], into[offset..<offset + size],
-                 part[0..<size])
-    copy(into[offset + size..<total], part[size..<size + piece])
-    more := add_limb(into[offset + size..<total], into[offset + size..<total],
-                     carry)
-    panic.require(more == 0)
-end multiply
+    end multiply
+end if

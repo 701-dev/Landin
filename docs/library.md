@@ -4316,7 +4316,11 @@ divisor or denominator, an even root of a negative value, a root of degree
 float is rounded once: `to_f32` never goes through an `f64`.
 
 Multiplication is schoolbook, Karatsuba and Toom-3 by size; division and
-decimal text are quadratic. On x86-64, a product of two million-bit
+decimal text are quadratic; the greatest common divisor takes Lehmer's
+steps, a limb's worth of Euclid's algorithm decided from the numbers' top
+bits and applied at once. On firmware every product is schoolbook and a
+greatest common divisor is Euclid's by division, which keeps the code
+small and gives the same results (D4152). On x86-64, a product of two million-bit
 numbers takes about 65 ms, and a division of two million bits by one
 million about 2.1 s;
 [the measurements](../compiler/tests/big/README.md#timing) have the table. The
@@ -4325,9 +4329,12 @@ room for, no FFT or Toom variant above three, no primality test or
 factoring, and no constant-time operation: Landin writes no cryptography.
 
 On Cortex-M0's 32 KiB reference, a program that adds and compares
-integers fits with room, and one that multiplies or divides fits. One
-that needs both, as roots, the modular inverse and power, and every
-rational routine do, takes 36 to 51 KiB and needs a larger part.
+integers fits with room, and so does one that multiplies and divides, as
+roots, the modular inverse and power and the rationals do: their
+fixtures take 26 to 32 KiB at `size/auto`. A program takes only the
+routines it calls, so one that writes decimal text links no hexadecimal
+(D4153). Converting rationals to and from floats as well takes 36 KiB
+and needs a larger part.
 
 The `big-*` fixtures check every routine against Python's integers and
 fractions on every target;
@@ -4352,7 +4359,7 @@ bits on every target, so a result is the same limbs everywhere.
 | `limbs.multiply_limb`, `limbs.add_multiply_limb`, `limbs.subtract_multiply_limb` | A number times one limb, written, added to or subtracted from the destination, returning the high limb; the last two are GMP's `addmul_1` and `submul_1`. |
 | `limbs.shift_left`, `limbs.shift_right` | A shift by a count below 32, returning the bits shifted out. |
 | `limbs.divide_limb`, `limbs.remainder_limb` | Division by one limb, returning the remainder, with or without the quotient. |
-| `limbs.multiply`, `limbs.multiply_scratch` | The product, of `lenof left + lenof right` limbs: schoolbook below 48 limbs, Karatsuba below 150 and Toom-3 above. `multiply_scratch` is the scratch length it needs. |
+| `limbs.multiply`, `limbs.multiply_scratch` | The product, of `lenof left + lenof right` limbs: schoolbook below 48 limbs, Karatsuba below 150 and Toom-3 above, and schoolbook at every length on firmware. `multiply_scratch` is the scratch length it needs, 0 on firmware. |
 | `limbs.divide`, `limbs.divide_scratch` | The quotient and remainder by Knuth's Algorithm D, for a divisor whose top limb is not zero and which is no longer than the numerator. `divide_scratch` is the scratch length it needs. |
 | `limbs.write_decimal`, `limbs.decimal_length`, `limbs.write_hex`, `limbs.hex_length` | Digits written to bytes, returning their count; the hex is lower case, with no leading zero, and `0` for zero. The lengths are what the bytes must hold: 10 a limb and one for decimal, 8 a limb and one for hex. |
 | `limbs.read_decimal`, `limbs.decimal_limbs`, `limbs.read_hex`, `limbs.hex_limbs` | Digits read into limbs, returning the limb count and failing `text.invalid_number`. The lengths are what the limbs must hold: for decimal, one limb for every nine digits and one more. |
@@ -4370,8 +4377,8 @@ and `divide_limb`. For every other routine it must not overlap an
 operand. Reading digits is the layer's only failure.
 
 On Cortex-M0, a program takes only the routines it calls. The whole layer
-is 20,310 bytes at `size/auto`: multiplication through Toom-3 is about
-9.5 KiB of it, and division 1.9 KiB.
+is 10,992 bytes at `size/auto`: multiplication, schoolbook on firmware,
+is 858 of it, division 1,930 and text both ways 2,894.
 
 The `big-limbs` fixtures check the routines against Python's integers on
 every target; [their description](../compiler/tests/big/README.md#the-fixtures) says
