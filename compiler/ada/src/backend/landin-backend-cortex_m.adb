@@ -7306,6 +7306,60 @@ package body Landin.Backend.Cortex_M is
                         end;
                         return;
                      end if;
+                     --  D4149: so does one of an eight-byte value, in
+                     --  r0 (low) and r1 (high): from 32 on one word moves
+                     --  to the other, shifted, and below it each word
+                     --  shifts and takes the other's crossing bits from
+                     --  r3.
+                     if Wide and then Deferred (Operand (2))
+                       and then Constant_Of (Operand (2)) < 64
+                     then
+                        declare
+                           Count : constant Natural :=
+                             Natural (Constant_Of (Operand (2)));
+                           Right_Op : constant String :=
+                             (if Signed then "asrs" else "lsrs");
+
+                           function Image (Number : Natural) return String
+                             is ("#" & Trimmed (Natural'Image (Number)));
+                        begin
+                           Load_Value (Operand (1));
+                           if Count = 0 then
+                              null;
+                           elsif Op = Landin.IR.Shift_Left then
+                              if Count < 32 then
+                                 Emit ("lsrs r3, r0, " & Image (32 - Count));
+                                 Emit ("lsls r1, r1, " & Image (Count));
+                                 Emit ("orrs r1, r3");
+                                 Emit ("lsls r0, r0, " & Image (Count));
+                              else
+                                 if Count = 32 then
+                                    Emit ("mov r1, r0");
+                                 else
+                                    Emit ("lsls r1, r0, "
+                                      & Image (Count - 32));
+                                 end if;
+                                 Emit ("movs r0, #0");
+                              end if;
+                           elsif Count < 32 then
+                              Emit ("lsls r3, r1, " & Image (32 - Count));
+                              Emit ("lsrs r0, r0, " & Image (Count));
+                              Emit ("orrs r0, r3");
+                              Emit (Right_Op & " r1, r1, " & Image (Count));
+                           else
+                              if Count = 32 then
+                                 Emit ("mov r0, r1");
+                              else
+                                 Emit (Right_Op & " r0, r1, "
+                                   & Image (Count - 32));
+                              end if;
+                              Emit (if Signed then "asrs r1, r1, #31"
+                                    else "movs r1, #0");
+                           end if;
+                           Store_Value (Value);
+                        end;
+                        return;
+                     end if;
                      Load_Value (Operand (1));
                      Load_Value (Operand (2), "r2");
                      Extend ("r0", Kind (Value));
