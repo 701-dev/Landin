@@ -249,11 +249,19 @@ class Shadow(unittest.TestCase):
                 run(3, "x", "s3", "t3", "2026-11-21T10:00:00Z", [job(30, "b", "FAILURE")],
                     gates=[["2026-11-21T10:20:00Z", note]]),
                 run(4, "x", "s4", "t4", "2026-11-27T10:00:00Z", [],
-                    gates=[["2026-11-27T10:20:00Z", note]])]
+                    gates=[["2026-11-27T10:20:00Z", note]]),
+                #  Cancelled before its software lanes: no complete gate.
+                run(5, "x", "s5", "t5", "2026-11-28T10:00:00Z",
+                    [job(50, history.MARKER, "SKIPPED")],
+                    gates=[["2026-11-28T10:20:00Z", {history.SHADOW_NOTE: "base=- skip="}]])]
+        for each in runs[:4]:
+            each["jobs"].append([99, history.MARKER, "SUCCESS", None, None])
         found = history.shadow_summary(lanes, runs, history.causes(runs))
         self.assertEqual((found["complete_gates"], found["missed_runs"], found["missed_defects"]),
                          (4, 2, 1))
         self.assertEqual(found["weeks"], 1.0)
+        #  The figures are as new as the cache, which says how new it is.
+        self.assertEqual(found["cached_through"], "2026-11-28T10:00")
 
 
 class Rerun(unittest.TestCase):
