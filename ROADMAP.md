@@ -6568,7 +6568,7 @@ runs.
 
 ### R22.90 — The library's first costs
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 The costs at the head of R22.80's ranked list, and, wherever they rank,
