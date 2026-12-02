@@ -376,7 +376,8 @@ that of `OP 0`, which makes the inputs and runs nothing, over R, each run
 a fresh copy pinned to one core and the two programs interleaved; R is
 chosen from Landin's own runs, grown until a run's difference from `OP 0`
 stands out of the setup's noise and then sized so that a run takes about
-0.3 s, and both sides run the same R (D4058). The references are msun's routines as
+0.3 s, and both sides run the same R (D4058); `--reps R` fixes R instead,
+so that a tree before a change and the tree after it are timed at one R. The references are msun's routines as
 openlibm packages them, GMP, OpenBLAS with its LAPACK, FFTW, RE2, PCRE2,
 ICU, GSL where none of those has the operation, and a plain C loop where
 no library has it, each at nixpkgs' version at `flake.lock`'s revision,

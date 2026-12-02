@@ -168,6 +168,13 @@ class Hooks(unittest.TestCase):
                 self.assertIn("--wait DIR", reason)
                 self.assertIn("600000", reason)
 
+    def test_a_refusal_names_the_part_that_kept_the_command_from_passing(self):
+        said = self.background(
+            "cd /tmp && python3 scripts/run_logged.py --wait /tmp/x | tail -5")
+        reason = said["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("`tail -5` is neither setup nor a detached run's", reason)
+        self.assertNotIn("`cd /tmp`", reason)
+
     def test_short_or_surviving_background_commands_and_foreground_ones_pass(self):
         for command, extra in (
                 ("sleep 30", {"timeout": 600000}),

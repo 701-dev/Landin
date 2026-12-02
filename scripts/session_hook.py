@@ -419,9 +419,19 @@ def background(given, out=sys.stdout):
     split = parts(str(tool_input.get("command", "")))
     if split and all(survives(words) for words in split):
         return 0
+    reason = REFUSAL
+    others = [words for words in split or [] if not survives(words)]
+    if others:
+        #  Name what kept it from passing: a filter piped after a wait
+        #  was refused with no word that the pipe, not the wait, was it.
+        reason += (
+            "\nIn this command, %s is neither setup nor a detached run's"
+            " start, wait or stop; give the wait as a command of its own, its"
+            " exit status unfiltered." % ", ".join(
+                "`%s`" % shlex.join(words) for words in others))
     out.write(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "deny",
-        "permissionDecisionReason": REFUSAL}}) + "\n")
+        "permissionDecisionReason": reason}}) + "\n")
     return 0
 
 
