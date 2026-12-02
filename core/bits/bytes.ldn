@@ -48,20 +48,6 @@ public take: (bytes: []u8, inout at: usize, count: usize)
     at = at + count
 end take
 
---  The next `count` bytes, at most eight, as an unsigned value.
-read_raw: (bytes: []u8, inout at: usize, count: usize, order: byte_order)
-          -> (value: u64) ! mem.out_of_bounds =
-    fail mem.out_of_bounds when count > left_after(bytes, at)
-    value = 0
-    for index in usize(0)..<count do
-        byte: u64 = u64(bytes[at + index])
-        place: usize = if order == little then index
-                       else count - 1 - index end if
-        value = value | (byte << u64(8 * place))
-    end for
-    at = at + count
-end read_raw
-
 --  The two's complement reading of the low `width` bits of `value`.
 signed_of: (value: u64, width: u64) -> (result: i64) =
     if width == 64 then
@@ -74,52 +60,77 @@ signed_of: (value: u64, width: u64) -> (result: i64) =
              else i64(value) - i64(half) - i64(half) end if
 end signed_of
 
+--  Each fixed-width routine checks the bytes left once, takes a view of
+--  the value's bytes and combines them by shifts of constants, with no
+--  loop.  `top` is the index of the most significant byte, the first in
+--  big-endian and the last in little-endian; flipping its bits gives the
+--  index of each byte below it, so one sequence of loads reads both
+--  orders.  Eight bytes are two such halves, which keeps the code a
+--  32-bit target links small (D4144).
+
 --- The next byte.
 public read_u8: (bytes: []u8, inout at: usize)
                 -> (value: u8) ! mem.out_of_bounds =
-    value = u8(try read_raw(bytes, at, 1, little))
+    fail mem.out_of_bounds when 1 > left_after(bytes, at)
+    value = bytes[at]
+    at = at + 1
 end read_u8
 
 --- The next byte, read as two's complement.
 public read_i8: (bytes: []u8, inout at: usize)
                 -> (value: i8) ! mem.out_of_bounds =
-    value = i8(signed_of(try read_raw(bytes, at, 1, little), 8))
+    value = i8(signed_of(u64(try read_u8(bytes, at)), 8))
 end read_i8
 
 --- The next two bytes as a u16 in `order`.
 public read_u16: (bytes: []u8, inout at: usize, order: byte_order)
                  -> (value: u16) ! mem.out_of_bounds =
-    value = u16(try read_raw(bytes, at, 2, order))
+    fail mem.out_of_bounds when 2 > left_after(bytes, at)
+    word: []u8 = bytes[at..<at + 2]
+    top: usize = if order == big then 0 else 1 end if
+    value = (u16(word[top]) << 8) | u16(word[top ^ 1])
+    at = at + 2
 end read_u16
 
 --- The next two bytes as an i16 in `order`.
 public read_i16: (bytes: []u8, inout at: usize, order: byte_order)
                  -> (value: i16) ! mem.out_of_bounds =
-    value = i16(signed_of(try read_raw(bytes, at, 2, order), 16))
+    value = i16(signed_of(u64(try read_u16(bytes, at, order)), 16))
 end read_i16
 
 --- The next four bytes as a u32 in `order`.
 public read_u32: (bytes: []u8, inout at: usize, order: byte_order)
                  -> (value: u32) ! mem.out_of_bounds =
-    value = u32(try read_raw(bytes, at, 4, order))
+    fail mem.out_of_bounds when 4 > left_after(bytes, at)
+    word: []u8 = bytes[at..<at + 4]
+    top: usize = if order == big then 0 else 3 end if
+    value = (u32(word[top]) << 24) | (u32(word[top ^ 1]) << 16)
+            | (u32(word[top ^ 2]) << 8) | u32(word[top ^ 3])
+    at = at + 4
 end read_u32
 
 --- The next four bytes as an i32 in `order`.
 public read_i32: (bytes: []u8, inout at: usize, order: byte_order)
                  -> (value: i32) ! mem.out_of_bounds =
-    value = i32(signed_of(try read_raw(bytes, at, 4, order), 32))
+    value = i32(signed_of(u64(try read_u32(bytes, at, order)), 32))
 end read_i32
 
 --- The next eight bytes as a u64 in `order`.
 public read_u64: (bytes: []u8, inout at: usize, order: byte_order)
                  -> (value: u64) ! mem.out_of_bounds =
-    value = try read_raw(bytes, at, 8, order)
+    fail mem.out_of_bounds when 8 > left_after(bytes, at)
+    mut next: usize = at
+    first: u64 = u64(try read_u32(bytes, next, order))
+    second: u64 = u64(try read_u32(bytes, next, order))
+    value = if order == big then (first << 32) | second
+            else (second << 32) | first end if
+    at = next
 end read_u64
 
 --- The next eight bytes as an i64 in `order`.
 public read_i64: (bytes: []u8, inout at: usize, order: byte_order)
                  -> (value: i64) ! mem.out_of_bounds =
-    value = signed_of(try read_raw(bytes, at, 8, order), 64)
+    value = signed_of(try read_u64(bytes, at, order), 64)
 end read_i64
 
 --- The next unsigned LEB128 integer, as DWARF, WebAssembly and protocol
@@ -179,70 +190,85 @@ public read_sleb128: (bytes: []u8, inout at: usize)
     at = next
 end read_sleb128
 
---  The low `count` bytes of `value` in `order`.
-write_raw: (buffer: []mut u8, inout at: usize, value: u64, count: usize,
-            order: byte_order) -> none ! mem.out_of_memory =
-    fail mem.out_of_memory when count > left_after(buffer, at)
-    for index in usize(0)..<count do
-        place: usize = if order == little then index
-                       else count - 1 - index end if
-        buffer[at + index] = u8((value >> u64(8 * place)) & 0xff)
-    end for
-    at = at + count
-end write_raw
-
 --  `value`'s two's complement as a u64.
 unsigned_of: (value: i64) -> (result: u64) =
     result = if value >= 0 then u64(value)
              else ~u64(0 - (value + 1)) end if
 end unsigned_of
 
+--  Each fixed-width write checks the room left once and stores the
+--  bytes into a view of them, the most significant at `top` as the
+--  reads find it, and eight bytes as two halves (D4144).
+
 --- Write one byte.
 public write_u8: (buffer: []mut u8, inout at: usize, value: u8)
                  -> none ! mem.out_of_memory =
-    try write_raw(buffer, at, u64(value), 1, little)
+    fail mem.out_of_memory when 1 > left_after(buffer, at)
+    buffer[at] = value
+    at = at + 1
 end write_u8
 
 --- Write one byte in two's complement.
 public write_i8: (buffer: []mut u8, inout at: usize, value: i8)
                  -> none ! mem.out_of_memory =
-    try write_raw(buffer, at, unsigned_of(i64(value)), 1, little)
+    try write_u8(buffer, at, u8(unsigned_of(i64(value)) & 0xff))
 end write_i8
 
 --- Write `value` as two bytes in `order`.
 public write_u16: (buffer: []mut u8, inout at: usize, value: u16,
                    order: byte_order) -> none ! mem.out_of_memory =
-    try write_raw(buffer, at, u64(value), 2, order)
+    fail mem.out_of_memory when 2 > left_after(buffer, at)
+    word: []mut u8 = buffer[at..<at + 2]
+    top: usize = if order == big then 0 else 1 end if
+    word[top] = u8(value >> 8)
+    word[top ^ 1] = u8(value & 0xff)
+    at = at + 2
 end write_u16
 
 --- Write `value` as two bytes of two's complement in `order`.
 public write_i16: (buffer: []mut u8, inout at: usize, value: i16,
                    order: byte_order) -> none ! mem.out_of_memory =
-    try write_raw(buffer, at, unsigned_of(i64(value)), 2, order)
+    try write_u16(buffer, at, u16(unsigned_of(i64(value)) & 0xffff), order)
 end write_i16
 
 --- Write `value` as four bytes in `order`.
 public write_u32: (buffer: []mut u8, inout at: usize, value: u32,
                    order: byte_order) -> none ! mem.out_of_memory =
-    try write_raw(buffer, at, u64(value), 4, order)
+    fail mem.out_of_memory when 4 > left_after(buffer, at)
+    word: []mut u8 = buffer[at..<at + 4]
+    top: usize = if order == big then 0 else 3 end if
+    word[top] = u8(value >> 24)
+    word[top ^ 1] = u8((value >> 16) & 0xff)
+    word[top ^ 2] = u8((value >> 8) & 0xff)
+    word[top ^ 3] = u8(value & 0xff)
+    at = at + 4
 end write_u32
 
 --- Write `value` as four bytes of two's complement in `order`.
 public write_i32: (buffer: []mut u8, inout at: usize, value: i32,
                    order: byte_order) -> none ! mem.out_of_memory =
-    try write_raw(buffer, at, unsigned_of(i64(value)), 4, order)
+    try write_u32(buffer, at, u32(unsigned_of(i64(value)) & 0xffffffff),
+                  order)
 end write_i32
 
 --- Write `value` as eight bytes in `order`.
 public write_u64: (buffer: []mut u8, inout at: usize, value: u64,
                    order: byte_order) -> none ! mem.out_of_memory =
-    try write_raw(buffer, at, value, 8, order)
+    fail mem.out_of_memory when 8 > left_after(buffer, at)
+    high: u32 = u32(value >> 32)
+    low: u32 = u32(value & 0xffffffff)
+    mut next: usize = at
+    try write_u32(buffer, next, if order == big then high else low end if,
+                  order)
+    try write_u32(buffer, next, if order == big then low else high end if,
+                  order)
+    at = next
 end write_u64
 
 --- Write `value` as eight bytes of two's complement in `order`.
 public write_i64: (buffer: []mut u8, inout at: usize, value: i64,
                    order: byte_order) -> none ! mem.out_of_memory =
-    try write_raw(buffer, at, unsigned_of(value), 8, order)
+    try write_u64(buffer, at, unsigned_of(value), order)
 end write_i64
 
 --- Write `value` as unsigned LEB128 in the fewest bytes, from one to
