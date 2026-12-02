@@ -49708,6 +49708,26 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/complex-pow`, whose bound is 4 units of the larger part at f64 and 1 at f32.
 
+### D4138 — `core/complex`'s `multiply` tests its operands' range once and forms each part in Kahan's form from exact product errors, without an fma call
+
+**The tour said** nothing; D2636 stated `multiply` within 1.0 unit in each part, and the library's measurement (D4057) put it at 723 times C's `double complex *` on x86-64 and 102 on arm64, from four `math.fma` calls a product, software on x86-64's default level, and a range check of each operand through `math.scale` and `greatest_exponent`.
+
+**Chosen:** one test of the four parts, each zero or with its square within [2^-496, 2^496] at f64 and [2^-62, 2^62] at f32, bounds formed from constants an f32 holds, chooses the common case; Annex G's recovery and the scaled path of D2636 lie beyond it. Each part `a·b - c·d` is Kahan's, `(a·b - k) - m` with the first difference fused, for the rounded products h and k and their exact errors l and m, but the fused difference is formed without an fma: h - k is rounded to s and its own error found exactly by Knuth's sum, and that error and l are added to s. Where the part may cancel, h and k have one sign within a factor of 2, h - k is exact and the value is Kahan's own; elsewhere the added terms lie far below s's last place. An exact error is Dekker's product of Veltkamp's halves on x86-64, arm64 and RV64, where `math.fma` is software or an out-of-line call and the dozen operations of the float unit inline are cheaper, and `math.fma` on firmware; both give the same value, so a result has the same bits on every target, as D2634 promises, and a build at x86-64-v3 prints the same as one at the default level. The scaled path sums its significands the same way, the smaller term's scaling stopped at 2^-(2p + 2) for precision p, below which only its sign moves the sum's rounding, so that its products' errors are exact too. A million random inputs per width give 0.9995 units at f64 and at f32.
+
+**The alternatives:** C's form, four products and a recovery on NaN only, which `math_oracle.py measure` put at 1.22 units where products of one sign cancel even mildly, past D2636's bound; Kahan's form with two `math.fma` calls a part, which keeps the software fma on x86-64's default level and an out-of-line call elsewhere; choosing the fused form only where the products have one sign, whose branch the processor mispredicts on half of random operands and whose two forms did not fit `runtime/complex-divide-f32` in Cortex-M0's 32 KiB at none/off; and Cornea, Harrison and Tang's sum of the rounded products and their errors, which loses all accuracy where the rounded products differ by one unit and their errors nearly cancel it.
+
+**Pinned by** `runtime/complex-multiply-f64` and `runtime/complex-multiply-f32`, whose bound stays 1 unit, `runtime/measure-library-numbers`, whose results are unchanged, and compiler/tests/math/README.md's measurements.
+
+### D4139 — `core/complex`'s `divide` keeps `z·conj(w)/|w|²`, its numerator as `multiply`'s parts, and scales only beyond `multiply`'s range
+
+**The tour said** nothing; D2636 stated `divide` within 3.21 units at f64 and 3.32 at f32, and the library's measurement put it at 86 times C's `double complex /` on x86-64 and 21 on arm64, from the same range checks and fused multiply-adds as `multiply`.
+
+**Chosen:** where `multiply`'s one test accepts the four parts and `c² + d²` is not zero, which no square of such a part underflows to, the quotient's parts are D4138's `a·c + b·d` and `b·c - a·d`, each divided by `c² + d²`; beyond it the scaled path and Annex G's recovery of D2636 are unchanged. A million random inputs give 3.20 units at f64 and 3.31 at f32, within the stated error.
+
+**The alternatives:** Smith's quotient, `(a + b·r)/(c + d·r)` with `r = d/c`, and Baudin and Smith's scaled form of it, which round `r` before a sum that can cancel and so have no bound in units of a part that cancels; C's `__divdc3` is a form of Smith's. Each would save two multiplications, which are cheap beside the exact errors that keep each part's bound.
+
+**Pinned by** `runtime/complex-divide-f64` and `runtime/complex-divide-f32`, whose bound stays 4 units, `runtime/measure-library-numbers`, and compiler/tests/math/README.md's measurements.
+
 ### D3818 — `core/fourier` makes a plan once in the caller's storage and transforms in place with the caller's work space
 
 **The tour said** nothing; the library's linear algebra takes its scratch from the caller and states how much a call needs (D2700).
