@@ -1,8 +1,8 @@
 {
   "status": "passed",
-  "image_sha256": "dc5439fc2b8dd774004ddfea7913b0a65da2b5308a600e28b436d66bbea2b7a8",
+  "image_sha256": "2aec3e2c3407df33c5fee7541785299cf34c86d093523c8580bf9e5b8e2f429f",
   "image_name": "board.elf.bin",
-  "elf_sha256": "13ee43088e0d9663aa3485f824cf41d158b0c41355ed6a54b71a6c7f186fbf28",
+  "elf_sha256": "eaed5edf30288db78d0fc1db41db144e4158a2a43abca30933fed7b14b124755",
   "image": {
     "chip": 5,
     "revisions": [
@@ -12,11 +12,11 @@
     "entry": "0x40380000",
     "segments": [
       "0x40380000+0x180",
-      "0x40380180+0x4b6c",
-      "0x40384cf0+0x54"
+      "0x40380180+0x4ad4",
+      "0x40384c58+0x54"
     ],
-    "checksum": "0x56",
-    "sha256": "0f02e0eb3d5e915876471fd835291cb3fb42ede9366beac804f1727e2dfed6d4"
+    "checksum": "0x37",
+    "sha256": "8dbabb687c518c3050d64ea6ba97cee19b9b0d420e355f9979175309a79ff6bb"
   },
   "instructions": [],
   "flash": {
@@ -28,8 +28,8 @@
     "boot": "SPI_FAST_FLASH_BOOT",
     "loads": [
       "0x40380000+0x180",
-      "0x40380180+0x4b6c",
-      "0x40384cf0+0x54"
+      "0x40380180+0x4ad4",
+      "0x40384c58+0x54"
     ],
     "entry": "0x40380000"
   },
@@ -68,8 +68,8 @@
       "timer_interrupts_meanwhile": 100
     },
     "stream": {
-      "timer_events": 3458,
-      "receive_interrupts": 6347,
+      "timer_events": 3465,
+      "receive_interrupts": 6344,
       "echoed": 3014,
       "sent": 3614
     },
@@ -88,7 +88,7 @@
     "recoveries": 2,
     "dropped": 44,
     "overflows": 1,
-    "entries": 6349,
+    "entries": 6346,
     "boot_reason": 1,
     "byte_cell": 116,
     "half_cell": 29789,
@@ -96,9 +96,9 @@
   },
   "readback": [
     "0x40380000+0x180",
-    "0x40380180+0x4b6c"
+    "0x40380180+0x4ad4"
   ],
-  "uart_sha256": "b00bca7fac5c0aff5673dd8bdb69a4e2a62c5eaa2012cc8d4413b4421aad472f",
+  "uart_sha256": "db421d2b36fa06fa1ef0fa1e17119a5c38728f5bd48aa216904569efe5b5d3f5",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
@@ -110,33 +110,33 @@
       "elf_sha256": "2467faacc5d3eda3b659e77a77992204ab5a20009271ad1fa63c94db9ccab726"
     }
   },
-  "seconds": 27.867,
+  "seconds": 28.005,
   "kernel_usb": {
-    "since": 1795853983.9614825,
-    "until": 1795854011.8035505,
+    "since": 1796195575.9889781,
+    "until": 1796195603.9655285,
     "lines": [
       {
-        "time": 1795853988.108723,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 98"
+        "time": 1796195580.252699,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 5"
       },
       {
-        "time": 1795853991.03272,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 115 using xhci_hcd"
+        "time": 1796195583.204685,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 20 using xhci_hcd"
       },
       {
-        "time": 1795853991.136694,
+        "time": 1796195583.308704,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.2:1.0: ttyACM4: USB ACM device"
       },
       {
-        "time": 1795854007.148722,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 115"
+        "time": 1796195599.292731,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 20"
       },
       {
-        "time": 1795854010.119085,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 116 using xhci_hcd"
+        "time": 1796195602.28874,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 21 using xhci_hcd"
       },
       {
-        "time": 1795854010.220718,
+        "time": 1796195602.388716,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.2:1.0: ttyACM4: USB ACM device"
       }
     ],
@@ -159,8 +159,8 @@
       "tag": "t",
       "h": "00000bc7",
       "c": "00000002",
-      "i": "000018cd",
-      "m": "00000db0",
+      "i": "000018ca",
+      "m": "00000db7",
       "p": "80000001",
       "q": "80000002",
       "k": "00000064",
