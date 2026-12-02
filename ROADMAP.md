@@ -1830,7 +1830,7 @@ RV32 boards' cycles from those runs.
 
 ### R16.52 — An address slot that copies a value holds its register
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 After R16.51, 39 of RV64 `advance`'s 156 instructions at `speed` are
