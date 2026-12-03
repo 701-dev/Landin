@@ -7110,7 +7110,7 @@ where an atom's words come from; the size baselines moved and explained.
 
 ### R24.30 — Library roots in one table, and a module that moves
 
-Status: planned
+Status: active
 Depends on: none
 
 The compiler names `core`, `hosted` and `platform` in five packages, and
