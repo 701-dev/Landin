@@ -488,7 +488,9 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   this command applies. Anonymous functions, a written `in` on a parameter,
   several names in one binding, field or atom declaration, the inline
   struct declaration and selected imports are refused so, each with its
-  rewrite (D1654-D1658, D1888).
+  rewrite (D1654-D1658, D1888). An import of a library module that moved
+  whole, `core/c` or `core/heap`, is refused naming the path it is at now,
+  and the fix rewrites the import and nothing else (D4239).
 - `refine svd --policy=POLICY.json --out-dir=DIR DEVICE.svd` reads a
   vendor's CMSIS-SVD file and a reviewed selection policy, requires the SVD
   to be the file the policy names by SHA-256, and writes a register module

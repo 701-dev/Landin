@@ -174,3 +174,6 @@ Answered:
 - [Q-689 — Should `core/regex` keep the new public name `regex.smallest()`?](questions/Q-689.md)
 - [Q-690 — May Student's t quantile state 16 and 32 units below one degree of freedom?](questions/Q-690.md)
 - [Q-694 — Which of five register rows may retire as not worth doing?](questions/Q-694.md)
+- [Q-714 — What is the numerical libraries' namespace called?](questions/Q-714.md)
+- [Q-715 — Do `core/complex` and `core/fractional` stay in `core/*`?](questions/Q-715.md)
+- [Q-716 — What is the namespace of Unicode, encodings, locales and patterns called?](questions/Q-716.md)

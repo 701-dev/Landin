@@ -7110,7 +7110,7 @@ where an atom's words come from; the size baselines moved and explained.
 
 ### R24.30 — Library roots in one table, and a module that moves
 
-Status: planned
+Status: complete
 Depends on: none
 
 The compiler names `core`, `hosted` and `platform` in five packages, and
@@ -7135,17 +7135,36 @@ read; `spec.md`'s rule for a subject namespace, as available as `core/*`;
 a module move applied by `refine fix` in a fixture, with the refusal that
 names the new path; the questions answered and recorded.
 
+Done: `Landin.Library_Roots` holds the roots, each with its availability,
+Everywhere, Hosted or Scoped, and the loader, the availability check, the
+import suggestions, the debug adapter's source map, the checker's library
+test and every message that lists the roots read it;
+`scripts/library_roots.py` reads the same table for `add_fixture.py` and
+`emit_manifest.py` (D4238, with the rule for a subject namespace).
+`Landin.Modules.Removed` gained a table of whole modules moved, which the
+loader consults for an import the library no longer holds: L0696 names
+the new path and its exact fix rewrites the import alone (D4239). Its
+first rows are the two moves releases 0.2.0 to 0.2.7 shipped, `core/c` to
+`platform/c` and `core/heap` to `hosted/heap`, pinned by
+`negative/library-module-moved`. The maintainer answered
+the questions on 2026-12-03: [Q-714](roadmap/questions/Q-714.md), the
+numerical namespace is `numeric/*`; [Q-715](roadmap/questions/Q-715.md),
+`core/complex` and `core/fractional` move with the numerical libraries;
+and [Q-716](roadmap/questions/Q-716.md), the namespace of R24.50 is
+`strings/*`, chosen over the recommended `writing/*`. R24.40 and R24.50
+add each as one row of the table.
+
 ### R24.40 — The numerical libraries leave `core/*`
 
 Status: planned
 Depends on: R24.20, R24.30
 
-The numerical methods move to their namespace: `dense`, `sparse`,
+The numerical methods move to `numeric/*` (Q-714): `dense`, `sparse`,
 `calculus`, `ode`, `pde`, `optimize`, `interpolation`, `polynomial`,
 `fourier`, `filter`, `statistics`, `distribution`, `learn`, `special` and
-`geometry`, as R24.30's answer amends the list. What a number is stays:
-`core/math`, which `core/random` needs, `core/big`, which `core/text`
-needs, and `core/bits`. Nothing left in `core/*` imports the new
+`geometry`, and `complex` and `fractional` with them (Q-715). What a
+number is stays: `core/math`, which `core/random` needs, `core/big`, which
+`core/text` needs, and `core/bits`. Nothing left in `core/*` imports the new
 namespace. The fixtures, examples, oracles, measured workloads, the
 reference and the guide follow, and R22's sentence that every
 mathematical module is in `core/*` is rewritten.
@@ -7161,9 +7180,8 @@ measured costs and size baselines unchanged but for their names.
 Status: planned
 Depends on: R24.40
 
-`unicode`, `encoding`, `locale` and `regex` move to the namespace R24.30
-named. They hold about 1.5 MB of generated tables and import only each
-other and `mem`, `text`, `iter`, `sort` and `vec`; `core/text` stays,
+`unicode`, `encoding`, `locale` and `regex` move to `strings/*` (Q-716).
+They hold about 1.5 MB of generated tables and import only each other and `mem`, `text`, `iter`, `sort` and `vec`; `core/text` stays,
 since `io`, `net`, `args` and `big` are written over it. The generators
 of the tables, their licence notices (D2814) and the conformance data
 follow the modules.

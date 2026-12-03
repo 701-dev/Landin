@@ -1,0 +1,14 @@
+error[L0696]: module `core/c` moved to `platform/c`
+  --> ../tests/fixtures/negative/library-module-moved/main.ldn:4:8
+  |
+4 | import core/c
+  |        ^^^^^^
+  = note: D4239: `core/c` is `platform/c`; C's types are available where a C ABI is (D267)
+  = help: write `platform/c`
+error[L0696]: module `core/heap` moved to `hosted/heap`
+  --> ../tests/fixtures/negative/library-module-moved/main.ldn:5:8
+  |
+5 | import core/heap as memory
+  |        ^^^^^^^^^
+  = note: D4239: `core/heap` is `hosted/heap`; the system's heap needs a hosted target (D267)
+  = help: write `hosted/heap`

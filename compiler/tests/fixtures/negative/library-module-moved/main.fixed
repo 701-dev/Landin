@@ -1,0 +1,12 @@
+--  D4239: a library module that moved whole is refused at its import,
+--  naming the path it is at now, and the fix writes that path.  The
+--  import binds the name it bound before, so no use of it changes.
+import platform/c
+import hosted/heap as memory
+
+public main: () -> (code: i32) =
+    handle := memory.new()
+    _ = memory.in_use(handle)
+    width: c.c_int = 0
+    code = width
+end main

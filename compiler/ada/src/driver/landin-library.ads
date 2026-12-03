@@ -1,10 +1,11 @@
 --  Where the repository-owned library is.
 --
---  `core`, `hosted` and `platform` are not packages.  The compiler names
---  them, decides their availability by target (D267) and holds its hosted
---  contracts to them, so a compiler and a library from different revisions
---  are a fault, and the library is found beside the compiler that was built
---  with it rather than wherever a request happens to point.  Two layouts
+--  `core`, `hosted` and `platform`, Landin.Library_Roots' rows, are not
+--  packages.  The compiler names them, decides their availability by
+--  target (D267) and holds its hosted contracts to them, so a compiler
+--  and a library from different revisions are a fault, and the library is
+--  found beside the compiler that was built with it rather than wherever
+--  a request happens to point.  Two layouts
 --  hold one: an installation puts it in PREFIX/lib/landin beside
 --  PREFIX/bin/refine, and a checkout's build leaves `refine` in
 --  REPO/compiler/ada/build/TAG/MODE/bin with the library at REPO.  An
@@ -19,12 +20,12 @@ with Landin.Platform;
 package Landin.Library is
 
    --  Whether an import's logical path names the library: its first
-   --  segment is `core`, `hosted` or `platform`.  Such an import resolves
+   --  segment is one of Landin.Library_Roots' roots.  Such an import resolves
    --  from the library root alone whenever there is one.
    function Is_Library_Import (Logical : String) return Boolean;
 
-   --  Whether Directory holds a library: it has a `core`, `hosted` or
-   --  `platform` directory.  A build that stages only the modules it
+   --  Whether Directory holds a library: it has a directory of one of
+   --  Landin.Library_Roots' roots.  A build that stages only the modules it
    --  reaches, as the firmware lanes do, still names a library.
    function Holds_Library
      (Host : Landin.Platform.Filesystem'Class; Directory : String)
