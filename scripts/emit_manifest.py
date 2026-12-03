@@ -143,6 +143,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler/tests"))
 import build_lock  # noqa: E402
 import fixture_meta  # noqa: E402
+import library_roots  # noqa: E402
 
 TARGETS = ("linux-x86-64", "linux-arm64", "darwin-arm64", "cortex-m0",
            "freebsd-x86-64", "freebsd-arm64", "windows-x86-64",
@@ -943,10 +944,11 @@ def main(argv):
             return 2
         if given.library and not any(
                 (Path(given.library) / part).is_dir()
-                for part in ("core", "hosted", "platform")):
-            print("emit: --library=%s holds no core, hosted or platform"
-                  " directory; name the directory that holds them, a"
-                  " checkout's root" % given.library, file=sys.stderr)
+                for part in library_roots.ROOTS):
+            print("emit: --library=%s holds no %s directory; name the"
+                  " directory that holds them, a checkout's root"
+                  % (given.library, library_roots.listed("or")),
+                  file=sys.stderr)
             return 2
         unknown = sorted(set(given.fixture) - known_names(given.root))
         if unknown:

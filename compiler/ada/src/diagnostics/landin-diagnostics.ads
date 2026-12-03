@@ -145,7 +145,8 @@ package Landin.Diagnostics is
       Import_Whole,    --  D1658: selected names become `m.name`
       Name_Operand,    --  D1662: a positional assembly value is named
       Library_Name,    --  D2129: a removed library name becomes its successor
-      Add_Import);     --  D2174: the import a qualified name lacked
+      Add_Import,      --  D2174: the import a qualified name lacked
+      Moved_Import);   --  D4239: an import of a moved module names its path
 
    type Fix is private;
 

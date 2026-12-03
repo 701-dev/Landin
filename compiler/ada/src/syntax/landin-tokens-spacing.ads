@@ -17,8 +17,9 @@
 --  the compilation that holds it ends.  Nothing is handed out by reference:
 --  a piece is two offsets and a kind, and is returned by value.
 --
---  Nothing here changes what a program means.  The parser never reads this
---  table, and no stage after it may decide anything by it.
+--  The parser never reads this table.  A doc comment's summary is the one
+--  thing here a program can see (D4221): `compiler.summary` reads it
+--  through Landin.Stages.Naming, and no stage decides anything else by it.
 
 private with Ada.Containers.Vectors;
 private with Ada.Finalization;

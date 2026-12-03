@@ -342,8 +342,8 @@ no level to select. `refine targets` lists each target's levels.
 
 An import names a source namespace unavailable for the selected target (D267).
 `hosted/*` requires a hosted target; `platform/c` requires one of the currently
-enabled C ABIs, the four LP64 ones or Cortex-M's AAPCS32 (D920), so RV32 and
-Xtensa refuse it; the submodules of `platform/cortex_m`, its constrained
+enabled C ABIs, the four LP64 ones, Windows' two LLP64 ones or Cortex-M's
+AAPCS32 (D920), so RV32 and Xtensa refuse it; the submodules of `platform/cortex_m`, its constrained
 reference description among them, require an M-profile target, including its
 higher supported feature levels. `platform/cortex_m` itself is available on
 every target and declares its operations only on an M-profile one (D575), so
@@ -352,8 +352,9 @@ compiler.arch == cortex_m0` arm; a call outside one is L0201 on a hosted
 target. `platform/riscv`, `platform/xtensa` and `platform/x86_64` are the
 same for `rv32`, `xtensa` and `x86_64` (D687, D1021, D2476), and the POSIX
 layer, `platform/posix` with
-`platform/linux`, `platform/libc` and `platform/kqueue`, requires Linux,
-Darwin or FreeBSD. Select an applicable target or remove the import.
+`platform/linux`, `platform/libc` and `platform/kqueue`, and
+`platform/windows` require a hosted target, each declaring nothing on a
+system not its own (D2267). Select an applicable target or remove the import.
 Project-first root selection cannot change namespace availability. A
 `platform` module the compiler gives no scope is refused on every target,
 and the note says it declares no targets (D1022): that is a fault of the
@@ -3379,6 +3380,14 @@ library atom becomes `system.words` (D2008), and the fix imports
 application of a parameterized alias (D1659) names the template's union
 beside the application (D2181).
 
+An import of a library module that moved whole is refused at the import
+(D4239): `import core/c` names `platform/c`, and `import core/heap`
+names `hosted/heap`, where releases 0.2.0 to 0.2.7 had them. The note
+names the decision and why the module moved, and the fix writes the new
+path in place of the old. The import binds the name it bound before, so
+no use of the module changes; a move that renamed the module adds `as`
+and the old name when the import has no alias of its own.
+
 ```landin
 public main: () -> (code: i32) =
     code = 0
@@ -3423,4 +3432,20 @@ a target whose float unit has the instruction.
 root: (x: f32) -> (result: f32) =
     result = compiler.square_root(x)
 end root
+```
+
+### L0699
+
+`compiler.name(x)` is the name of the declaration `x` names, and
+`compiler.summary(x)` the first paragraph of its doc comment (D4218). The
+operand names a routine, a type, a concept, a binding, a parameter, a field
+selected through a value or an imported module, or holds an atom, and then
+the answer is that atom's. A literal, arithmetic, or a call whose result is
+no atom names nothing. Write the name of what you mean, or bind the value
+and ask about the binding.
+
+```landin
+seven: () -> (said: utf8) =
+    said = compiler.name(3 + 4)
+end seven
 ```

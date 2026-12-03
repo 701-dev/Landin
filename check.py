@@ -3342,6 +3342,83 @@ def check_citations(paths, guide_paths=()):
     return sorted(set(out))
 
 
+TARGET_SELECTION = "compiler/ada/src/stages/landin-targets-selection.adb"
+#  How the README names a described target's system or firmware family,
+#  and a hosted target's architecture.  synthetic-32 is the test
+#  harness's own and is no place a program runs.
+TARGET_FAMILIES = {"linux": "Linux", "darwin": "macOS", "freebsd": "FreeBSD",
+                   "windows": "Windows", "cortex-m0": "Cortex-M",
+                   "rv32": "RV32", "xtensa": "Xtensa"}
+TARGET_ARCHITECTURES = {"x86-64": "x86-64", "arm64": "arm64", "rv64": "RV64"}
+UNLISTED_TARGETS = {"synthetic-32"}
+
+
+def check_status_places(full_run):
+    """The README's status names every place refine builds for.
+
+    Its bold status line is the front page's strip of places and the
+    headline of its status box, and the paragraph after it names each
+    system's architectures.  Windows reached the compiler in the third
+    roadmap and arm64 Windows after it; the status went on saying Linux,
+    macOS and FreeBSD, and Windows (x86-64), on the site's front page,
+    and nothing said so.  The places are read from the compiler's own
+    list of described targets, which capabilities.md's table must also
+    hold, so a new target is refused until the README names it.
+    """
+    if not full_run:
+        return []
+    readme, inventory = "README.md", "docs/capabilities.md"
+    out = absent([os.path.join(ROOT, p)
+                  for p in (readme, inventory, TARGET_SELECTION)])
+    if out:
+        return out
+    source = read_file(os.path.join(ROOT, TARGET_SELECTION), encoding="utf-8")
+    names = [n for n in re.findall(r'when \d+ => "([a-z0-9-]+)"', source)
+             if n not in UNLISTED_TARGETS]
+    if not names:
+        return [(TARGET_SELECTION, 1, "names no described target where"
+                 " check_status_places looks")]
+    table = read_file(os.path.join(ROOT, inventory), encoding="utf-8")
+    text = read_file(os.path.join(ROOT, readme), encoding="utf-8")
+    status = re.search(r"^\*\*(Status:.*?)\*\*\n\n(.+?)\n\n", text, re.M | re.S)
+    if not status:
+        return [(readme, 1, "has no bold status line followed by a"
+                 " paragraph")]
+    line = text.count("\n", 0, status.start()) + 1
+    headline = " ".join(status.group(1).split())
+    detail = " ".join(status.group(2).split())
+    detail_line = text.count("\n", 0, status.start(2)) + 1
+    unnamed = set()
+    for name in names:
+        if not re.search(r"^\| `%s` \|" % re.escape(name), table, re.M):
+            out.append((inventory, 1, "the Targets table has no row for"
+                        " `%s`, which %s describes" % (name, TARGET_SELECTION)))
+        family = next((f for f in TARGET_FAMILIES
+                       if name == f or name.startswith(f + "-")), None)
+        if family is None:
+            out.append(("check.py", 1, "TARGET_FAMILIES has no family for"
+                        " the described target `%s`" % name))
+            continue
+        word = TARGET_FAMILIES[family]
+        if word not in unnamed and not re.search(r"\b%s\b" % re.escape(word),
+                                                  headline):
+            unnamed.add(word)
+            out.append((readme, line, "the status line does not name %s,"
+                        " which `%s` builds for; the front page reads its"
+                        " places from it" % (word, name)))
+        architecture = name[len(family) + 1:]
+        if not architecture:
+            continue
+        spelled = TARGET_ARCHITECTURES.get(architecture, architecture)
+        group = re.search(r"\b%s \(([^)]*)\)" % re.escape(word), detail)
+        if not group or not re.search(r"(?<![\w-])%s(?![\w-])"
+                                      % re.escape(spelled), group.group(1)):
+            out.append((readme, detail_line, "the paragraph after the status"
+                        " line does not name %s among %s's architectures,"
+                        " written `%s (...)`" % (spelled, word, word)))
+    return out
+
+
 def check_specification_version(full_run):
     """Every place that states the version states one.
 
@@ -8028,7 +8105,7 @@ def check_coverage_registers(full_run):
             "concepts.conformance", "any.construction", "any.dispatch",
             "modules.availability", "modules.visibility",
             "entry.point", "module.images", "configuration.fixed",
-            "unchecked.region", "pointer.optional"}
+            "declarations.text", "unchecked.region", "pointer.optional"}
         classes = {"static", "trap", "beyond-lifetime", "outside"}
         for line, row in guarantees:
             key = row["Operation"].strip("`")
@@ -13542,6 +13619,7 @@ def main(argv):
         (check_roadmap_citations, (full_run,)),
         (check_register, (full_run,)),
         (check_specification_version, (full_run,)),
+        (check_status_places, (full_run,)),
         (check_finding_letters, (full_run,)),
         (check_prototype_scopes, (full_run,)),
         (check_site_documents, (full_run,)),

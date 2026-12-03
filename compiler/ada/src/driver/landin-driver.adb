@@ -38,6 +38,7 @@ with Landin.Driver.Checking;
 with Landin.Driver.ESP_Image;
 with Landin.Driver.Image_Block;
 with Landin.Library;
+with Landin.Library_Roots;
 with Landin.Driver.Loading;
 with Landin.Formatting;
 with Landin.IR;
@@ -3313,7 +3314,8 @@ package body Landin.Driver is
                  ("a static link of " & Landin.Targets.Name (Facts)
                   & " starts at platform/linux's `_landin_start`, and"
                   & " no library holding platform/linux was found",
-                  "name the directory holding core, hosted and platform"
+                  "name the directory holding "
+                  & Landin.Library_Roots.Listed
                   & " with --library=DIR, or link with --link=libc, which"
                   & " keeps C's runtime");
                return True;
@@ -6143,8 +6145,9 @@ package body Landin.Driver is
                   Bad_Use := True;
                   Note_Failure
                     (Code_Unknown_Option,
-                     "--library=" & Named & " holds no core, hosted or"
-                     & " platform directory; name the directory that"
+                     "--library=" & Named & " holds no "
+                     & Landin.Library_Roots.Listed ("or")
+                     & " directory; name the directory that"
                      & " holds them");
                end if;
             end;

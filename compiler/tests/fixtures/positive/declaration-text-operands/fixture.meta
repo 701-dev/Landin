@@ -1,0 +1,5 @@
+class: positive
+summary: D4218 compiler.name and compiler.summary accept an atom, an atom set, a module binding, a struct, a field selected through a parameter, a parameter, a doc-commented local, a struct with a variant part, a concept, a generic routine and its type parameter, the routine asking, an atom-typed parameter, a named return and the predeclared `u32`; runtime/declaration-name-and-summary asks about modules
+constructs: 0030, 0630, 1300, 1560, 2000
+program: program.ldn
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64

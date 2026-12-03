@@ -488,7 +488,9 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   this command applies. Anonymous functions, a written `in` on a parameter,
   several names in one binding, field or atom declaration, the inline
   struct declaration and selected imports are refused so, each with its
-  rewrite (D1654-D1658, D1888).
+  rewrite (D1654-D1658, D1888). An import of a library module that moved
+  whole, `core/c` or `core/heap`, is refused naming the path it is at now,
+  and the fix rewrites the import and nothing else (D4239).
 - `refine svd --policy=POLICY.json --out-dir=DIR DEVICE.svd` reads a
   vendor's CMSIS-SVD file and a reviewed selection policy, requires the SVD
   to be the file the policy names by SHA-256, and writes a register module
@@ -581,8 +583,9 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   under the directory that holds `bin/refine`, and is looked for nowhere
   else. Any other NAME is a contributed `refine-NAME` on `PATH`, where the
   first directory that has one wins (D1384, D1484). Every word after NAME
-  is passed to the command as written. `svd`, `bindings` and `site` are
-  split commands, `refine-svd`, `refine-bindings` and `refine-site`, each
+  is passed to the command as written. `svd`, `bindings`, `site` and `dap`
+  are split commands, `refine-svd`, `refine-bindings`, `refine-site` and
+  `refine-dap`, each
   built from the same tree as `refine` and linked from the same library
   without its front end (D1383, D1543); `compiler/ada/split-commands.json`
   lists them, and the release archive and the flake ship them in
@@ -756,6 +759,14 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   given its routine's `caller` parameter traps at the call that filled it,
   through any forwarding wrappers, in the hosted report, a selected
   handler and firmware alike (D1262).
+- **Names and summaries.** `compiler.name(x)` gives the spelled name of
+  the declaration `x` names and `compiler.summary(x)` the first paragraph
+  of its doc comment, lines joined by single spaces, or the name when it
+  has none: a routine, type, concept, binding, parameter, field or
+  imported module, as constant text. An atom-typed operand answers for
+  the atom it holds, at run time for a failure's `problem` whatever set
+  it comes from, the library's atoms and the program's own alike, at
+  about 22 bytes of Cortex-M0 code an atom of the set (D4218-D4221).
 - **Matching and places.** A match's `_ (rest):` arm binds the atoms no
   other arm named, and `ptr (sink p):` consumes the matched place.
   Destructured results are local places, and an assignment on every edge
@@ -1522,7 +1533,8 @@ process ignores SIGPIPE and gives its children the default back.
 - `hosted/heap`, `hosted/system`, `hosted/blocking` and `hosted/events`
   supply the hosted heap, what the system offers that does not wait, the I/O
   provider that blocks the thread while it waits and the one that switches
-  fibres, written once over `platform/posix` (D476, D478, D479).
+  fibres, written over `platform/posix` on Linux, macOS and FreeBSD and
+  over `platform/windows` on Windows (D476, D478, D479).
   `hosted/events` is one handle over state its caller declares, which
   holds its last-error and last-signal cells too (D1372); it supplies
   every concept the blocking provider does, and `fibre.turns` and
@@ -1597,7 +1609,8 @@ process ignores SIGPIPE and gives its children the default back.
   (D923), and refuses an image whose archives bring C constructors,
   thread-local storage or a dynamic linkage, with L0587 (D924).
 - `platform/c` supplies aliases for the supported C ABIs, the four LP64
-  ones and Cortex-M's ILP32 AAPCS32, and
+  ones, the two Windows LLP64 ones (x64 and arm64) and Cortex-M's ILP32
+  AAPCS32, and
   `platform/cortex_m` supplies M-profile CPU operations; it declares nothing
   on another target, so a program for every target imports it and calls it
   from a `fixed if compiler.arch == cortex_m0` arm (D575).
@@ -1646,7 +1659,8 @@ process ignores SIGPIPE and gives its children the default back.
 ## Code generation
 
 - **Determinism.** Target code and the build report are byte-identical
-  whatever the build directory, environment or order, on all ten targets, with both Xtensa configurations;
+  whatever the build directory, environment or order, on every target,
+  with both Xtensa configurations;
   a hosted linked image without `--debug` is too, on one host's toolchain
   and under one output name (D810).
 - **Switches.** D209 and D211 specify compact numeric-array arithmetic and
@@ -1839,10 +1853,14 @@ Add `--target=darwin-arm64` for native macOS output, then open
   reference's flash at `size` and `speed`, about 32 KB.
 - **Example programs.** Every hosted program in
   [`examples.md`](../examples.md)
-  runs on every hosted target against its recorded output: everyday tools,
+  runs against its recorded output on Linux (x86-64, arm64 and RV64),
+  macOS and FreeBSD: everyday tools,
   the printing and failure lessons, the classic exercises from FizzBuzz to
   merge sort, the sensor-polling program, and ten Benchmarks Game ports at
-  correctness scale. Its firmware example builds for Cortex-M0 and is held
+  correctness scale. On Windows all but seven run: the primes-on-threads
+  example, plugin loading, the shell, the tree copy, and the binary-trees,
+  mandelbrot and reverse-complement ports do not. Its firmware example
+  builds for Cortex-M0 and is held
   to its serial output on the emulator.
 
 ## Where the evidence comes from

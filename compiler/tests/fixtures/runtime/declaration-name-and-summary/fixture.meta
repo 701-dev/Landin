@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D4218 compiler.name and compiler.summary of an atom, a type, a field, a local, routines with and without doc comments, another module's declaration, a module and u32, and of atoms held at run time from a set mixing mem.not_found with the program's own, directly and through a generic
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0030, 0630, 0640, 1560, 2000

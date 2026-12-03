@@ -11,6 +11,7 @@ with Landin.Diagnostics.Citations;
 with Landin.Diagnostics.Text;
 with Landin.Diagnostics.Warning_Policy;
 with Landin.Library;
+with Landin.Library_Roots;
 with Landin.Paths;
 with Landin.Presentation;
 with Landin.Response_Files;
@@ -874,9 +875,9 @@ package body Landin.Commands is
          if Named /= ""
            and then not Landin.Library.Holds_Library (Host, Named)
          then
-            Refuse ("--library=" & Named & " holds no core, hosted or"
-              & " platform directory; name the directory that holds"
-              & " them");
+            Refuse ("--library=" & Named & " holds no "
+              & Landin.Library_Roots.Listed ("or")
+              & " directory; name the directory that holds them");
             return;
          end if;
          for Item of External.Scan

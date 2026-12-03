@@ -1130,7 +1130,8 @@ Compare a category with `==`, as in
 
 The four `append_` routines apply Unicode's default full mappings, which
 are right for every language except Turkish, Azerbaijani and Lithuanian.
-Those three need a locale, which a later item adds.
+For those three, the `_in` routines, `unicode.append_upper_in` among
+them, take a `core/locale` locale.
 
 Three calls compare two texts without case, by each scalar's full case
 folding, and keep no buffer:
@@ -2392,6 +2393,11 @@ How signals are delivered:
 - A signal never runs a handler of Landin code. The provider reads it as
   it reads any other event, through signalfd on Linux and kqueue's
   signal filter on Darwin and FreeBSD, and wakes the fibre that waits.
+- On Windows `hosted/events` reads the console's control events: Ctrl+C
+  and Ctrl+Break are `signal.interrupt`, the console closing is
+  `signal.hangup`, and logging off and system shutdown are
+  `signal.terminate`. `child`, `user1` and `user2` name nothing Windows
+  sends, and watching one fails with `io_failed`.
 - `signals` refines `fibre.turns`: only a provider whose fibres take
   turns supplies it, so a fibre waiting for a signal lets the others run.
   `hosted/events` supplies it. Over `hosted/blocking` a program cannot
@@ -6624,16 +6630,16 @@ declares nothing.
 ## platform/c
 
 C scalar spellings for the target's C ABI, on every target whose C ABI is
-enabled: the four LP64 ones and Cortex-M's ILP32 AAPCS32.
+enabled: the four LP64 ones, the two Windows LLP64 ones (x64 and arm64)
+and Cortex-M's ILP32 AAPCS32.
 
-LP64 and ILP32 are data models, not architectures:
+LP64, LLP64 and ILP32 are data models, not architectures:
 
 - Under LP64, C `int` is 32 bits while `long` and pointers are 64, as on
   every 64-bit Unix.
 - Under Cortex-M's ILP32, all three are 32 bits.
-- Windows' LLP64 keeps `long` at 32 bits with 64-bit pointers. It is not
-  admitted here.
-- RV32's and Xtensa's ILP32 ABIs are not admitted either: the compiler
+- Windows' LLP64 keeps `long` at 32 bits with 64-bit pointers.
+- RV32's and Xtensa's ILP32 ABIs are not admitted: the compiler
   describes them but does not enable them.
 
 The C ABI, the application binary interface, depends on the operating

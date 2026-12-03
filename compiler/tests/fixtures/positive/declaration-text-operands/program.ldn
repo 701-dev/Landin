@@ -1,0 +1,54 @@
+--  D4218: compiler.name and compiler.summary of every kind of operand
+--  that names a declaration, and of operands that hold an atom.
+--- Ready to go.
+ready: atom
+waiting: atom
+
+state: type = ready | waiting
+
+--- How many there are.
+limit: u32 = 4
+
+--- One place on a grid.
+place: type = struct
+    --- Across.
+    x: i32
+    y: i32
+end place
+
+shape: type = struct
+    kind: variant
+        dot |
+        line: (length: u32)
+    end kind
+end shape
+
+--- Something that measures itself.
+measured: type = concept (t: type)
+    measure: (value: t) -> (size: usize)
+end measured
+
+--- The answer for any type.
+named: (t: type) -> (said: utf8) =
+    said = compiler.name(t)
+end named
+
+ask: (given: place, now: state) -> (said: utf8) =
+    --- A local's own words.
+    here := given
+    said = compiler.name(ready)
+    said = compiler.summary(state)
+    said = compiler.summary(limit)
+    said = compiler.summary(place)
+    said = compiler.summary(given.x)
+    said = compiler.name(given)
+    said = compiler.summary(here)
+    said = compiler.name(shape)
+    said = compiler.summary(measured)
+    said = compiler.summary(named)
+    said = compiler.name(ask)
+    said = compiler.summary(now)
+    said = compiler.name(said)
+    said = compiler.summary(u32)
+    said = named(t: place)
+end ask

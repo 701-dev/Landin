@@ -7069,7 +7069,7 @@ path is refused with the new one named.
 
 ### R24.10 — A declaration's name and summary
 
-Status: planned
+Status: complete
 Depends on: none
 
 Two members of the `compiler` namespace, as the maintainer chose on
@@ -7101,6 +7101,34 @@ each operand kind, and a runtime fixture on every target that words a set
 mixing a library atom with the program's own; the grammar, the
 formatter, the language server's hover and the highlighters agreeing; the
 Cortex-M0 cost of the table stated.
+
+Done: `compiler.name(x)` and `compiler.summary(x)` (D4218-D4221), checked
+and lowered through `Landin.Stages.Naming`, which now holds the doc-comment
+reader the hover used alone, so a summary is the first paragraph of what a
+hover shows. An operand that names nothing is the new L0699, a wrong count
+L0327, an `else` or a `try` L0329. An atom held at run time is compared
+with each atom its type admits but the last: on Cortex-M0 at the size
+objective about 22 bytes of code an atom of the set, 44 for two atoms, 88
+for four, 176 for eight and 364 for sixteen, plus each text and a NUL, and
+nothing for a program that never asks, as the maintainer chose answering
+`Q-709`. Another module's declaration is spelled as the asking module
+writes it, `mem.not_found`, as the maintainer chose answering `Q-710`; a
+module is its path and a predeclared scalar its spelling. Pinned by `runtime/declaration-name-and-summary` on every
+target, Cortex-M0's corpus included, `positive/declaration-text-operands`,
+`negative/declaration-text-names-nothing` and
+`negative/declaration-text-call-contract`; the grammar needs nothing new,
+the editor grammar parses the fixtures, and the tour teaches both members
+at [0030] and [1560]. Filed: `SR-2796`, a `compiler` call in a module
+value refused first as a field selection, and `SR-2797`,
+`add_fixture.py` taking a positive fixture that imports the library.
+
+Landed in batch-18, with R24.30, the records renewal, the documentation
+fixes and the register sweep of 2026-12-03b, on gate 47185345809 and
+boards 47185360623, whose legs were batch-16's passed run 47035286937 on
+the same board identity; its second push carried the checker fix
+660982ead, a struct with no layout no longer followed into its fields,
+for the server fuzz's seed 502785 in gate 47165190065, pinned by
+`negative/struct-image-of-a-refused-struct`.
 
 ### R24.20 — Failure words from their atoms
 
@@ -7144,7 +7172,7 @@ where an atom's words come from; the size baselines moved and explained.
 
 ### R24.30 — Library roots in one table, and a module that moves
 
-Status: planned
+Status: complete
 Depends on: none
 
 The compiler names `core`, `hosted` and `platform` in five packages, and
@@ -7169,17 +7197,42 @@ read; `spec.md`'s rule for a subject namespace, as available as `core/*`;
 a module move applied by `refine fix` in a fixture, with the refusal that
 names the new path; the questions answered and recorded.
 
+Done: `Landin.Library_Roots` holds the roots, each with its availability,
+Everywhere, Hosted or Scoped, and the loader, the availability check, the
+import suggestions, the debug adapter's source map, the checker's library
+test and every message that lists the roots read it;
+`scripts/library_roots.py` reads the same table for `add_fixture.py` and
+`emit_manifest.py` (D4238, with the rule for a subject namespace).
+`Landin.Modules.Removed` gained a table of whole modules moved, which the
+loader consults for an import the library no longer holds: L0696 names
+the new path and its exact fix rewrites the import alone (D4239). Its
+first rows are the two moves releases 0.2.0 to 0.2.7 shipped, `core/c` to
+`platform/c` and `core/heap` to `hosted/heap`, pinned by
+`negative/library-module-moved`. The maintainer answered
+the questions on 2026-12-03: [Q-714](roadmap/questions/Q-714.md), the
+numerical namespace is `numeric/*`; [Q-715](roadmap/questions/Q-715.md),
+`core/complex` and `core/fractional` move with the numerical libraries;
+and [Q-716](roadmap/questions/Q-716.md), the namespace of R24.50 is
+`strings/*`, chosen over the recommended `writing/*`. R24.40 and R24.50
+add each as one row of the table.
+
+Landed in batch-18, with R24.10, the records renewal, the documentation
+fixes and the register sweep of 2026-12-03b, on gate 47185345809 and
+boards 47185360623, whose legs were batch-16's passed run 47035286937 on
+the same board identity; its fix 7d3bcb425 put `Landin.Library_Roots` into
+the unit closures `test_unit_closure` pins.
+
 ### R24.40 — The numerical libraries leave `core/*`
 
 Status: planned
 Depends on: R24.20, R24.30
 
-The numerical methods move to their namespace: `dense`, `sparse`,
+The numerical methods move to `numeric/*` (Q-714): `dense`, `sparse`,
 `calculus`, `ode`, `pde`, `optimize`, `interpolation`, `polynomial`,
 `fourier`, `filter`, `statistics`, `distribution`, `learn`, `special` and
-`geometry`, as R24.30's answer amends the list. What a number is stays:
-`core/math`, which `core/random` needs, `core/big`, which `core/text`
-needs, and `core/bits`. Nothing left in `core/*` imports the new
+`geometry`, and `complex` and `fractional` with them (Q-715). What a
+number is stays: `core/math`, which `core/random` needs, `core/big`, which
+`core/text` needs, and `core/bits`. Nothing left in `core/*` imports the new
 namespace. The fixtures, examples, oracles, measured workloads, the
 reference and the guide follow, and R22's sentence that every
 mathematical module is in `core/*` is rewritten.
@@ -7195,9 +7248,8 @@ measured costs and size baselines unchanged but for their names.
 Status: planned
 Depends on: R24.40
 
-`unicode`, `encoding`, `locale` and `regex` move to the namespace R24.30
-named. They hold about 1.5 MB of generated tables and import only each
-other and `mem`, `text`, `iter`, `sort` and `vec`; `core/text` stays,
+`unicode`, `encoding`, `locale` and `regex` move to `strings/*` (Q-716).
+They hold about 1.5 MB of generated tables and import only each other and `mem`, `text`, `iter`, `sort` and `vec`; `core/text` stays,
 since `io`, `net`, `args` and `big` are written over it. The generators
 of the tables, their licence notices (D2814) and the conformance data
 follow the modules.

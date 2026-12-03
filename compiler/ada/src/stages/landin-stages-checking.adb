@@ -25,8 +25,10 @@ with Landin.Diagnostics.Checking;
 with Landin.Diagnostics.Fixes;
 with Landin.Diagnostics.Resolution;
 with Landin.Diagnostics.Suggestions;
+with Landin.Library_Roots;
 with Landin.Modules;
 with Landin.Modules.Removed;
+with Landin.Stages.Naming;
 with Landin.Provenance;
 with Landin.Resolution;
 with Landin.Source.Names;
@@ -2278,6 +2280,9 @@ package body Landin.Stages.Checking is
          return Ty.Type_Kind;
       --  Taking, when it is named, is the parameter Node is passed to, for
       --  a refusal of Node itself to name; nothing Node contains is told.
+      --  [1930]'s place typed where it stands; its body says which.
+      function Discarded_Place
+        (Of_Tree : Syn.Tree; Value : Syn.Node_Id) return Ty.Type_Kind;
       function Selected_From
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Ty.Type_Kind;
       --  [0520]: whether a name or a selection holds a whole array.
@@ -28358,6 +28363,8 @@ package body Landin.Stages.Checking is
                     (Spellings.all, Of_Tree, Operand)
                     or else Landin.Configuration.Unvalidated_Text_Call
                       (Spellings.all, Of_Tree, Operand)
+                    or else Landin.Configuration.Declaration_Text_Call
+                      (Spellings.all, Of_Tree, Operand)
                   then
                      Bad.Report
                        (Item    => Bad.Error_Contract_Violated,
@@ -28948,6 +28955,116 @@ package body Landin.Stages.Checking is
                             else Landin.Checking.Bytes_To_Utf8_Unvalidated));
                         return Kept (Ty.Slice_Value);
                      end;
+                  end;
+               end if;
+
+               --  D4218: the spelled name of a declaration, or the first
+               --  paragraph of its doc comment, as read-only UTF-8 text in
+               --  the program's own data.  An operand of an atom type
+               --  answers for the atom it holds; any other must name a
+               --  declaration, and is not evaluated.  A type, a concept, a
+               --  module and an atom written by name are no values, so
+               --  they are answered before the operand is typed.
+               if Landin.Configuration.Declaration_Text_Call
+                 (Spellings.all, Of_Tree, Node)
+               then
+                  declare
+                     Builtin : constant String :=
+                       (if Landin.Configuration.Summary_Call
+                          (Spellings.all, Of_Tree, Node)
+                        then "compiler.summary" else "compiler.name");
+                  begin
+                     if Syn.Argument_Count (Of_Tree, Node) /= 1
+                       or else Syn.Kind
+                         (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 1))
+                           = Syn.Call_Argument
+                     then
+                        Bad.Report
+                          (Item    => Bad.Call_Argument_Match,
+                           Source  => Syn.Source_Of (Of_Tree),
+                           Where   => Syn.Where (Of_Tree, Node),
+                           Message => "this call gives "
+                                      & Counted (Syn.Argument_Count
+                                                   (Of_Tree, Node),
+                                                 "argument")
+                                      & " and " & Builtin
+                                      & " takes one operand",
+                           Note    => "D4218: " & Builtin & "(x) answers"
+                                      & " for the declaration x names, or"
+                                      & " the atom x holds",
+                           Related => Syn.Origin
+                             (Of_Tree, Syn.Callee_Of (Of_Tree, Node)),
+                           Because => "this builtin",
+                           Into    => Found);
+                        return Kept (Ty.Ill_Typed);
+                     elsif Syn.Recovery_Of (Of_Tree, Node) /= Syn.No_Node
+                     then
+                        Bad.Report
+                          (Item    => Bad.Error_Contract_Violated,
+                           Source  => Syn.Source_Of (Of_Tree),
+                           Where   => Syn.Where
+                             (Of_Tree, Syn.Recovery_Of (Of_Tree, Node)),
+                           Message => "this call cannot fail, so it has no"
+                                      & " error for `else` to handle",
+                           Note    => "[1030]: call-site `else` handles"
+                                      & " only the declared error channel",
+                           Related => Syn.Origin (Of_Tree, Node),
+                           Because => "this call reads nothing it could"
+                                      & " refuse",
+                           Into    => Found);
+                        return Kept (Ty.Ill_Typed);
+                     end if;
+                     declare
+                        Operand : constant Syn.Node_Id :=
+                          Syn.Nth_Argument (Of_Tree, Node, 1);
+                        use type Landin.Stages.Naming.Named_Kind;
+                     begin
+                        if Landin.Stages.Naming.Operand_Of
+                          (Context, Of_Tree, Operand, Typed => False).Kind
+                            = Landin.Stages.Naming.Nothing_Named
+                        then
+                           --  A place is typed where it stands, as a
+                           --  discard's is: a whole struct or array is
+                           --  named, not copied.
+                           declare
+                              Got : Ty.Type_Kind :=
+                                Discarded_Place (Of_Tree, Operand);
+                           begin
+                              if Got = Ty.Undecided then
+                                 Got := Synthesise (Of_Tree, Operand);
+                              end if;
+                              if Got = Ty.Ill_Typed then
+                                 return Kept (Ty.Ill_Typed);
+                              end if;
+                           end;
+                           if Landin.Stages.Naming.Operand_Of
+                             (Context, Of_Tree, Operand, Typed => True).Kind
+                               = Landin.Stages.Naming.Nothing_Named
+                           then
+                              Bad.Report
+                                (Item    => Bad.Declaration_Text_Operand,
+                                 Source  => Syn.Source_Of (Of_Tree),
+                                 Where   => Syn.Where (Of_Tree, Operand),
+                                 Message => "this operand holds no atom and"
+                                            & " names no declaration, so "
+                                            & Builtin & " has nothing to"
+                                            & " answer for",
+                                 Note    => "D4218: the operand names a"
+                                            & " routine, type, concept,"
+                                            & " binding, parameter, field"
+                                            & " or module, or holds an"
+                                            & " atom",
+                                 Related => Landin.Provenance.No_Origin,
+                                 Because => "",
+                                 Into    => Found);
+                              return Kept (Ty.Ill_Typed);
+                           end if;
+                        end if;
+                     end;
+                     Landin.Checking.Note_Reference
+                       (Types.all, Of_Tree, Node,
+                        Text_Reference (Ty.Utf8_View));
+                     return Kept (Ty.Slice_Value);
                   end;
                end if;
 
@@ -31116,12 +31233,7 @@ package body Landin.Stages.Checking is
             At_Word : constant Natural := Written'First + Skip;
             Last : Natural := At_Word + 5;
          begin
-            if (Path'Length >= 5
-                and then Path (Path'First .. Path'First + 4) = "core/")
-              or else (Path'Length >= 7
-                and then Path (Path'First .. Path'First + 6) = "hosted/")
-              or else (Path'Length >= 9
-                and then Path (Path'First .. Path'First + 8) = "platform/")
+            if Landin.Library_Roots.Is_Library_Path (Path)
               or else Written'Last < Last
               or else Written (At_Word .. At_Word + 4) /= "inout"
               or else Written (Last) not in ' ' | ASCII.HT
@@ -35281,9 +35393,6 @@ package body Landin.Stages.Checking is
       --  where it stands.  Its computed indexes still run and are checked;
       --  nothing is copied, so a whole array or struct needs no value rule
       --  of its own.  Undecided means this is not such a place.
-      function Discarded_Place
-        (Of_Tree : Syn.Tree; Value : Syn.Node_Id) return Ty.Type_Kind;
-
       function Discarded_Place
         (Of_Tree : Syn.Tree; Value : Syn.Node_Id) return Ty.Type_Kind
       is
@@ -39855,6 +39964,15 @@ package body Landin.Stages.Checking is
 
          Reaches : Boolean := True;
       begin
+         --  A struct whose body was refused, as one naming a field type
+         --  nobody declared, has no layout, so its fields have no shape to
+         --  follow.  Its refusal already stands; the image is invalid, as
+         --  Validate_Module_Image says of a module value of that type.
+         if Wrote = Landin.Checking.No_Nominal_Type
+           or else not Landin.Checking.Has_Layout (Types.all, Wrote)
+         then
+            return False;
+         end if;
          for Position in
            1 .. Construction_Field_Count (Of_Tree, Literal)
          loop

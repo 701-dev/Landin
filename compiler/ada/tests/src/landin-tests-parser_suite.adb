@@ -10,7 +10,7 @@ with Landin.Testing.Fakes;
 with Landin.Testing.Fixes;
 with Landin.Platform.Native;
 with Landin.Platform.Overlays;
-with Landin.Server.Navigation;
+with Landin.Stages.Naming;
 with Landin.Tokens.Spacing;
 with Landin.Source.Names;
 with Landin.Source.Sets;
@@ -5758,7 +5758,7 @@ package body Landin.Tests.Parser_Suite is
                   "the documented annotated declaration still parses");
             end;
             Landin.Testing.Check_Equal
-              (Item, Landin.Server.Navigation.Doc_Comment
+              (Item, Landin.Stages.Naming.Doc_Comment
                  (Fixed, Landin.Source.Byte_Offset
                     (Ada.Strings.Fixed.Index
                        (Fixed,

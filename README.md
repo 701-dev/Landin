@@ -5,12 +5,13 @@
 > when you are being an idiot.
 
 **Status: version 0.2.11. Landin programs build and run on Linux,
-macOS and FreeBSD, and firmware builds for Cortex-M, RV32 and windowed Xtensa.**
+macOS, FreeBSD and Windows, and firmware builds for Cortex-M, RV32 and
+Xtensa microcontrollers.**
 
 The language is pre-v1 and still growing. Its compiler, `refine`, runs
 programs on Linux (x86-64, arm64 and RV64), FreeBSD (x86-64 and arm64),
-macOS (arm64) and Windows (x86-64), and builds firmware for Cortex-M,
-32-bit RISC-V and windowed Xtensa.
+macOS (arm64) and Windows (x86-64 and arm64), and builds firmware for
+Cortex-M, 32-bit RISC-V and the Xtensa cores of the ESP32 and ESP32-S3.
 [Current compiler capabilities](#current-compiler-capabilities) lists what
 works today.
 
@@ -518,8 +519,8 @@ it names.
 
 `refine help reference` prints the complete interface of the built-in
 commands, and [the command line](docs/capabilities.md#the-command-line)
-describes it. `svd`, `bindings` and `site` are split commands, executables
-of their own that `refine` runs from `libexec/landin`, and print their own
+describes it. `svd`, `bindings`, `site` and `dap` are split commands,
+executables of their own that `refine` runs from `libexec/landin`, and print their own
 help: `refine help svd` or `refine svd --help`.
 
 ## Current compiler capabilities
@@ -562,8 +563,10 @@ run records and what the gate checks for each target.
   modules, atomics, volatile access and packed register images, and
   stackful fibres on every native target.
 - **The library:** `core` modules of allocators, containers, text, I/O,
-  time, networking, random numbers, atomic cells, the elementary
-  mathematical functions, complex numbers, Fourier transforms,
+  time, networking, serial line settings, random numbers, atomic cells,
+  bit operations and byte order, the elementary
+  mathematical functions and the special ones, complex numbers, Q15 and
+  Q31 fixed point, Fourier transforms,
   convolution and correlation, dense linear algebra's vectors
   and matrices with LAPACK's factorizations, solves, least squares,
   eigenvalues and singular values, and a matrix's exponential and square
@@ -577,14 +580,16 @@ run records and what the gate checks for each target.
   principal components, nearest neighbours, regression, naive Bayes and
   decision trees, digital filters with their
   windows, FIR and IIR filtering and the design of both, sparse matrices and their iterative solvers, small vectors,
-  rotations and transforms, Unicode text, numbers written for CLDR's locales,
+  rotations and transforms, Unicode text, character encodings, numbers
+  written for CLDR's locales,
   integers and rationals of any size, regular
   expressions, command-line arguments parsed against a table with their
   help, and floats written and read as text, with a template's
   placeholders taking Rust's format specification, each provider with a
   fake for testing, and
-  `hosted` providers over POSIX, among them threads started as a group a
-  function joins. A Linux executable links no C library unless
+  `hosted` providers over POSIX on Linux, macOS and FreeBSD and over
+  Windows' own interface (`platform/windows`) on Windows, among them
+  threads started as a group a function joins. A Linux executable links no C library unless
   `--link=libc` asks for one.
 - **The C boundary:** each hosted target's C ABI, packed and flexible
   records, callbacks and variadic calls, Cortex-M's AAPCS32 with its float
@@ -595,7 +600,9 @@ run records and what the gate checks for each target.
   speed; and only the functions a program reaches are emitted.
   [The Benchmarks Game, measured](docs/benchmarks.md) compares all ten
   of the game's programs with C, Ada, Rust, Go, Node.js and Python.
-- **Tooling:** source debugging on every target, a formatter, a language
+- **Tooling:** source debugging with GDB or LLDB on the hosted targets,
+  line and function debugging with GDB on Cortex-M and line information
+  under `--debug=lines` on RV32 and Xtensa, a formatter, a language
   server, a debug adapter that an editor runs over GDB or LLDB, explained
   diagnostics with fixes, stack-depth reports, and `refine site`, which
   turns a panic site into its source line.

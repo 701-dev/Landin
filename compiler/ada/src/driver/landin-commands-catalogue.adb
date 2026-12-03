@@ -2,6 +2,7 @@ with Ada.Strings.Fixed;
 with Landin.Diagnostics.Catalogue;
 with Landin.Diagnostics.Suggestions;
 with Landin.Diagnostics.Warning_Policy;
+with Landin.Library_Roots;
 
 package body Landin.Commands.Catalogue is
 
@@ -96,7 +97,8 @@ package body Landin.Commands.Catalogue is
            "CPU feature level whose instructions to use; default the baseline",
          when Root => "Append an ordered module import root (repeatable)",
          when Library =>
-           "Where core, hosted and platform are; default beside refine",
+           "Where " & Landin.Library_Roots.Listed
+           & " are; default beside refine",
          when Library_Directory =>
            "Search DIR for linker.library's libraries (repeatable)",
          when Build_Option => "Override a declared NAME=VALUE build option",

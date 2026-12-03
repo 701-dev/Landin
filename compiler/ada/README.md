@@ -131,7 +131,8 @@ different responsibilities.
 | `Landin.Formatting` | D252's layout of one source's bytes: the scan and the parse as locals, the edits that take the source to the layout, a re-scan that the edits changed no token and no comment, and D359's account of each line the edits change | read anything later than the parse, keep anything past the call, break or join a line, or write a file |
 | `Landin.Modules` | the deterministic reached graph: module identities, selected directories/root ordinals, source membership and resolved import edges | read the host, parse source, own a scope or depend on a stage |
 | `Landin.Modules.Availability` | source namespace availability from target facts, independent of root selection | read the host, resolve imports, enable an ABI or select runtime authority |
-| `Landin.Modules.Removed` | D2129's table of the library names R20's breaking list removed: by module and name, or by type or concept and field, each with its successor, how a use is rewritten and the note naming the decision | read the host, resolve a name, build a diagnostic or decide that a name is missing |
+| `Landin.Modules.Removed` | D2129's table of the library names R20's breaking list removed: by module and name, or by type or concept and field, each with its successor, how a use is rewritten and the note naming the decision; and D4239's table of whole modules moved, each with the path it is at now | read the host, resolve a name, build a diagnostic or decide that a name is missing |
+| `Landin.Library_Roots` | D4238's table of the library's roots, `core`, `hosted` and `platform`, each with its availability; the names every reader of the roots takes, `scripts/library_roots.py` among them | read the host, scope a module of a scoped root or name a root anywhere else |
 | `Landin.Resolution` | declarations, scopes, which declaration each name means and which declaration each declaring node made, and the fields and fill of a construction as it classified them | hold a diagnostic, or decide what a name may be called |
 | `Landin.Types` | the scalar names and value categories, their widths, and ordinary scalar storage size against a target | hold a machine fact of its own, or ask the host for one |
 | `Landin.Evidence` | target-neutral semantic evidence-table positions: size, alignment, then direct concept functions in declaration order | know machine bytes, target offsets, or physical layout |
@@ -237,6 +238,7 @@ different responsibilities.
 | `Landin.Stages.Configuration` | validate and select D139 fixed declaration arms, collect and evaluate D202's global typed options, fixed compiler facts, scalar target measurements, assertions and library directives before resolution | execute user code, mutate syntax, resolve ordinary declarations or add a runtime declaration |
 | `Landin.Stages.Resolution` | the order the trees are walked in through the D139 activity view, including D185's condition-initializer outer scope and guarded-body binding scope and D186's caller-skipping positional call map | own the resolution table, or a code |
 | `Landin.Stages.Wanted_Imports` | D2174's answer for a qualified name's prefix that resolved to nothing: the import a sibling file of its module has, or the one reached library module of that name, its note and its exact fix, asked by resolution and checking alike | ask the host, read the library's directories, or report a diagnostic itself |
+| `Landin.Stages.Naming` | D4218's answer for `compiler.name` and `compiler.summary`: what an operand names, a declaration's spelled name and summary, a selected field's declaration, and [2000]'s doc-comment reader the checker, lowering and a server's hover share | report a diagnostic, type an operand, or read a doc comment a second way |
 | `Landin.Stages.Checking` | D247's routine-declaration and struct-field bounds, the type passes, concept and conformance collection, generic interning and instantiation, fixed-expression evaluation, inferred-error fixed points and checking-stage diagnostic order; the full list is under "What the four largest packages own" below | own a table, a code, execute user code, synthesize a declaration, or choose a target-dependent operator width |
 | `Landin.Stages.Folding` | the shared constant folder for checked ordinary expressions in checking and lowering, a generic both stages instantiate with their tables and the few answers only each stage has: how a name reaches its tree, which scalar a conversion targets, a character's value, a float special's bits, and what to do when a module value is worked out from itself; integers and bools fold to their value, floats to their IEEE bit pattern, and an overflow is a distinct outcome from an unknown | report a diagnostic, hold a cycle set of its own, or fold anything the checker has not typed |
 | `Landin.Stages.Checking.Flow` | definite assignment, including D156/D157's conservative post-loop assignment boundary and D185's initialized condition binding, D178's complete fixed-array traversal element, D180's copied iterable Item and D182's whole-view utf8 index read, use-after-`sink`, restoration of consumed `inout` parts, explicit fallthrough/return-compatible edge facts, and lexical cleanup execution states | decide a type, infer a nonliteral condition's value, or lower a value |
@@ -276,7 +278,7 @@ different responsibilities.
 | `Landin.Server.Documents` | the documents an editor holds open, each held over the filesystem by path, and the module each belongs to: its directory under the roots, or itself alone | read a file a document does not hold, or decide what a module means |
 | `Landin.Server.Sessions` | one session from `initialize` to `exit`: dispatch, the lifecycle's refusals, when to analyse, and the exit status | keep a compilation past one analysis, or answer a request it does not offer |
 | `Landin.Server.Answers` | each answer as the protocol's JSON: capabilities, published diagnostics, formatting edits, code actions, definitions and hover | decide anything a stage decided, or convert a position itself |
-| `Landin.Server.Navigation` | what is at a byte of a checked module: the name it is in, where that is declared, its type as the checker spells one, its written header and its doc comment [2000] | answer where the stages decided nothing, or inside a held body |
+| `Landin.Server.Navigation` | what is at a byte of a checked module: the name it is in, where that is declared, its type as the checker spells one, its written header and its doc comment [2000], read through `Landin.Stages.Naming` | answer where the stages decided nothing, or inside a held body |
 | `Landin.Build_Reports.Sources` | off-target report provenance rendered from the compilation | read the host or add report data to the executable |
 | `Landin.Build_Reports.Firmware` | post-link Cortex ELF load extents, selected libgcc members, the second stage, the image block and the selected profile for build evidence, a profile's limits alone (D589), D546's linker script contract, and D924's sections a firmware image's C archives brought that startup cannot honour | infer bytes from instruction counts or include toolchain paths in the report |
 | `Landin.Build_Reports.Stacks` | D447's depth report: each emitted routine's backend frame, the deepest stack its call graph closes, and where that graph is opened, rendered from the compilation and the backends' routine statistics | read the host, guess an opening's cost or size a backing |
@@ -341,9 +343,10 @@ not the bodyless import flag or a concrete callee item. Checking admits only
 [1975]'s selected C subset and lowering promotes unnamed outgoing C arguments;
 verification checks the same signature facts for direct and indirect calls.
 `compiler.c_sysv_lp64`, `compiler.c_darwin_lp64`, `compiler.c_aapcs64_lp64`,
-`compiler.c_riscv_lp64d` and `compiler.c_aapcs32`
+`compiler.c_riscv_lp64d`, `compiler.c_win64_llp64`,
+`compiler.c_windows_arm64_llp64` and `compiler.c_aapcs32`
 are early fixed configuration bools, with no runtime storage. Ordinary `platform/c`
-accepts any supported contract, LP64 or Cortex-M's ILP32 AAPCS32; generated
+accepts any supported contract, LP64, Windows' LLP64 or Cortex-M's ILP32 AAPCS32; generated
 bindings assert their selected contract. Header
 parsing and C adapter generation belong to the separate bindings tool, not to
 the scanner, parser, type checker or native backend.
@@ -517,7 +520,8 @@ included, is its reader's arithmetic. The same measure decides D474:
 anything, a program that prepares a stack and selects a handler that does
 not fit the margin or whose graph is open.
 
-`--debug=full` requests Linux or Darwin source-debugger metadata; `--debug=none` is the
+`--debug=full` requests source-debugger metadata, DWARF on Linux, Darwin,
+FreeBSD and Cortex-M and CodeView with a PDB on Windows; `--debug=none` is the
 default. This control is independent of `--build-mode`, `--optimize` and
 `--specialize`. Full debugging writes line information using the compilation's
 source IDs and expands the existing `.sources.json` table to every source.
@@ -1072,7 +1076,13 @@ DWARF records them in `comp_dir` and `.file` (see
 [Deterministic artifacts](../../docs/targets.md#deterministic-artifacts)).
 The finishing
 half depends on the selected target's driver: Linux uses
-`x86_64-pc-linux-gnu-gcc` or `aarch64-linux-gnu-gcc`, Cortex-M uses `arm-eabi-gcc` and then `arm-none-eabi-gcc`, and Darwin uses
+`x86_64-pc-linux-gnu-gcc`, `aarch64-linux-gnu-gcc` or
+`riscv64-linux-gnu-gcc`, Cortex-M uses `arm-eabi-gcc` and then
+`arm-none-eabi-gcc`, RV32 `riscv64-elf-gcc` and then
+`riscv64-unknown-elf-gcc`, Xtensa `xtensa-esp32-elf-gcc` or
+`xtensa-esp32s3-elf-gcc`, FreeBSD the triplet's Clang, or the base
+system's `cc` on FreeBSD itself, Windows llvm-mingw's
+`x86_64-w64-mingw32-clang` or `aarch64-w64-mingw32-clang`, and Darwin uses
 `/usr/bin/clang` with `-arch arm64`. Direct Darwin assembly with full debugging
 uses an explicitly named object and `/usr/bin/dsymutil` before publication;
 the driver owns executing those commands through Platform, while Toolchain

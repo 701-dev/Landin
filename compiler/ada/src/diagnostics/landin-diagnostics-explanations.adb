@@ -259,26 +259,28 @@ package body Landin.Diagnostics.Explanations is
                "An import names a source namespace unavailable for the s"
                & "elected target (D267). `hosted/*` requires a hosted targ"
                & "et; `platform/c` requires one of the currently enabled C"
-               & " ABIs, the four LP64 ones or Cortex-M's AAPCS32 (D920), "
-               & "so RV32 and Xtensa refuse it; the submodules of `platfor"
-               & "m/cortex_m`, its constrained reference description among"
-               & " them, require an M-profile target, including its higher"
-               & " supported feature levels. `platform/cortex_m` itself is"
-               & " available on every target and declares its operations o"
-               & "nly on an M-profile one (D575), so a program for every t"
-               & "arget imports it and calls it from a `fixed if compiler."
-               & "arch == cortex_m0` arm; a call outside one is L0201 on a"
-               & " hosted target. `platform/riscv`, `platform/xtensa` and "
-               & "`platform/x86_64` are the same for `rv32`, `xtensa` and "
-               & "`x86_64` (D687, D1021, D2476), and the POSIX layer, `pla"
-               & "tform/posix` with `platform/linux`, `platform/libc` and "
-               & "`platform/kqueue`, requires Linux, Darwin or FreeBSD. Se"
-               & "lect an applicable target or remove the import. Project-"
-               & "first root selection cannot change namespace availabilit"
-               & "y. A `platform` module the compiler gives no scope is re"
-               & "fused on every target, and the note says it declares no "
-               & "targets (D1022): that is a fault of the library, which i"
-               & "ts maintainer corrects as `core/README.md` describes.",
+               & " ABIs, the four LP64 ones, Windows' two LLP64 ones or Co"
+               & "rtex-M's AAPCS32 (D920), so RV32 and Xtensa refuse it; t"
+               & "he submodules of `platform/cortex_m`, its constrained re"
+               & "ference description among them, require an M-profile tar"
+               & "get, including its higher supported feature levels. `pla"
+               & "tform/cortex_m` itself is available on every target and "
+               & "declares its operations only on an M-profile one (D575),"
+               & " so a program for every target imports it and calls it f"
+               & "rom a `fixed if compiler.arch == cortex_m0` arm; a call "
+               & "outside one is L0201 on a hosted target. `platform/riscv"
+               & "`, `platform/xtensa` and `platform/x86_64` are the same "
+               & "for `rv32`, `xtensa` and `x86_64` (D687, D1021, D2476), "
+               & "and the POSIX layer, `platform/posix` with `platform/lin"
+               & "ux`, `platform/libc` and `platform/kqueue`, and `platfor"
+               & "m/windows` require a hosted target, each declaring nothi"
+               & "ng on a system not its own (D2267). Select an applicable"
+               & " target or remove the import. Project-first root selecti"
+               & "on cannot change namespace availability. A `platform` mo"
+               & "dule the compiler gives no scope is refused on every tar"
+               & "get, and the note says it declares no targets (D1022): t"
+               & "hat is a fault of the library, which its maintainer corr"
+               & "ects as `core/README.md` describes.",
             when Catalogue.Root_Holds_Library_Module =>
                "A warning: an import of `core`, `hosted` or `platform` w"
                & "as read from the compiler's own library, and a `--root=`"
@@ -2438,7 +2440,18 @@ package body Landin.Diagnostics.Explanations is
                & "nd the fix imports `hosted/system` the same way. Separat"
                & "ely, a pointer union refused at the application of a par"
                & "ameterized alias (D1659) names the template's union besi"
-               & "de the application (D2181).",
+               & "de the application (D2181)."
+               & LF
+               & LF
+               & "An import of a library module that moved whole is refuse"
+               & "d at the import (D4239): `import core/c` names `platform"
+               & "/c`, and `import core/heap` names `hosted/heap`, where r"
+               & "eleases 0.2.0 to 0.2.7 had them. The note names the deci"
+               & "sion and why the module moved, and the fix writes the ne"
+               & "w path in place of the old. The import binds the name it"
+               & " bound before, so no use of the module changes; a move t"
+               & "hat renamed the module adds `as` and the old name when t"
+               & "he import has no alias of its own.",
             when Catalogue.Atom_Named_Twice =>
                "An atom set names one member twice, as the failure set `"
                & "! mem.not_found | mem.not_found` or the type `north | so"
@@ -2460,7 +2473,17 @@ package body Landin.Diagnostics.Explanations is
                & "h.sqrt` from `core/math` instead: it uses the instructio"
                & "n where there is one and computes the same correctly rou"
                & "nded result where there is not. Otherwise, compile for a"
-               & " target whose float unit has the instruction.");
+               & " target whose float unit has the instruction.",
+            when Catalogue.Declaration_Text_Operand =>
+               "`compiler.name(x)` is the name of the declaration `x` na"
+               & "mes, and `compiler.summary(x)` the first paragraph of it"
+               & "s doc comment (D4218). The operand names a routine, a ty"
+               & "pe, a concept, a binding, a parameter, a field selected "
+               & "through a value or an imported module, or holds an atom,"
+               & " and then the answer is that atom's. A literal, arithmet"
+               & "ic, or a call whose result is no atom names nothing. Wri"
+               & "te the name of what you mean, or bind the value and ask "
+               & "about the binding.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3656,6 +3679,13 @@ package body Landin.Diagnostics.Explanations is
                & "    result = compiler.square_root(x)"
                & LF
                & "end root"
+               & LF,
+            when Catalogue.Declaration_Text_Operand =>
+               "seven: () -> (said: utf8) ="
+               & LF
+               & "    said = compiler.name(3 + 4)"
+               & LF
+               & "end seven"
                & LF);
 
    function Fixture (Of_Code : Catalogue.Code_Name) return String
@@ -4530,6 +4560,8 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Atom_Named_Twice =>
                "",
             when Catalogue.Square_Root_Unavailable =>
+               "",
+            when Catalogue.Declaration_Text_Operand =>
                "");
 
 end Landin.Diagnostics.Explanations;

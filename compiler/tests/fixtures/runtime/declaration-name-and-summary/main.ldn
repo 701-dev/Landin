@@ -1,0 +1,120 @@
+--  D4218: compiler.name gives a declaration's spelled name and
+--  compiler.summary the first paragraph of its doc comment, its lines
+--  joined by single spaces, or the name when it has none.  An operand of
+--  an atom type answers for the atom it holds, here from a set mixing a
+--  library atom with the program's own, read where the call fails and
+--  through a generic.  It exits 42 when every answer is right.
+import core/mem
+import core/text as words
+
+--- Nothing to read
+--- is left.
+---
+--- This paragraph is not the summary.
+exhausted: atom
+--- The reader was told to stop.
+stopped: atom
+--- Unused: its text is never asked for.
+unused: atom
+
+--- A position on a line,
+---    counted   from one.
+cursor: type = struct
+    --- The line, from one.
+    line: u32
+    column: u32
+end cursor
+
+read: (left: u32) -> none ! mem.not_found | exhausted | stopped =
+    if left == 0 then
+        fail exhausted
+    elsif left == 1 then
+        fail stopped
+    end if
+    fail mem.not_found
+end read
+
+--- What its value's atom says.
+said: (e: type, value: e) -> (text: utf8) =
+    text = compiler.summary(value)
+end said
+
+public main: () -> (code: i32) =
+    mut failed: i32 = 0
+    at := cursor(line: 1, column: 2)
+    --  Declarations, answered where they are written.
+    if not words.equal(compiler.name(exhausted), "exhausted") then
+        failed = failed + 1
+    end if
+    if not words.equal(compiler.summary(exhausted),
+                       "Nothing to read is left.") then
+        failed = failed + 1
+    end if
+    if not words.equal(compiler.summary(cursor),
+                       "A position on a line, counted from one.") then
+        failed = failed + 1
+    end if
+    if not words.equal(compiler.name(cursor), "cursor") then
+        failed = failed + 1
+    end if
+    if not words.equal(compiler.name(at.line), "line") then
+        failed = failed + 1
+    end if
+    if not words.equal(compiler.summary(at.line), "The line, from one.")
+    then
+        failed = failed + 1
+    end if
+    --  A field, a local and a routine with no doc comment give the name.
+    if not words.equal(compiler.summary(at.column), "column") then
+        failed = failed + 1
+    end if
+    if not words.equal(compiler.summary(at), "at") then
+        failed = failed + 1
+    end if
+    if not words.equal(compiler.summary(read), "read") then
+        failed = failed + 1
+    end if
+    if not words.equal(compiler.summary(said), "What its value's atom says.")
+    then
+        failed = failed + 1
+    end if
+    --  Another module's declaration is spelled as this module writes it.
+    if not words.equal(compiler.name(words.equal), "words.equal") then
+        failed = failed + 1
+    end if
+    if not words.equal(compiler.name(mem.not_found), "mem.not_found") then
+        failed = failed + 1
+    end if
+    if not words.equal(compiler.name(words), "core/text") then
+        failed = failed + 1
+    end if
+    --  A predeclared type has no declaration and gives its spelling.
+    if not words.equal(compiler.summary(u32), "u32") then
+        failed = failed + 1
+    end if
+    --  Atoms held at run time, through each atom of the set.
+    for left in 0..2 do
+        read(u32(left)) else (problem)
+            name := compiler.name(problem)
+            summary := compiler.summary(problem)
+            if left == 0 then
+                if not words.equal(name, "exhausted")
+                  or not words.equal(summary, "Nothing to read is left.")
+                  or not words.equal(said(value: problem), summary) then
+                    failed = failed + 1
+                end if
+            elsif left == 1 then
+                if not words.equal(name, "stopped")
+                  or not words.equal(summary,
+                                     "The reader was told to stop.") then
+                    failed = failed + 1
+                end if
+            elsif not words.equal(name, "mem.not_found")
+              or lenof summary == 0
+              or not words.equal(said(value: problem), summary) then
+                failed = failed + 1
+            end if
+        end
+    end for
+    code = 42 - failed
+end main
