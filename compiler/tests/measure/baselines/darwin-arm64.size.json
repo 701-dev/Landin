@@ -76,10 +76,10 @@
   },
   "armv8-a/none-all/library-data": {
    "sections": {
-    "__TEXT,__text": 918416,
+    "__TEXT,__text": 919620,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2487,
-    "__TEXT,__cstring": 76097,
+    "__TEXT,__cstring": 76260,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -106,10 +106,10 @@
   },
   "armv8-a/none-all/library-methods": {
    "sections": {
-    "__TEXT,__text": 2374352,
+    "__TEXT,__text": 2409748,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11612,
-    "__TEXT,__cstring": 180543,
+    "__TEXT,__const": 11636,
+    "__TEXT,__cstring": 180599,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
     "__DATA_CONST,__const": 1048,
@@ -121,10 +121,10 @@
   },
   "armv8-a/none-all/library-numbers": {
    "sections": {
-    "__TEXT,__text": 1270208,
+    "__TEXT,__text": 1300496,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 8088,
-    "__TEXT,__cstring": 85192,
+    "__TEXT,__const": 8176,
+    "__TEXT,__cstring": 86082,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -136,10 +136,10 @@
   },
   "armv8-a/none-all/library-text": {
    "sections": {
-    "__TEXT,__text": 1917552,
+    "__TEXT,__text": 1979596,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 108283,
-    "__TEXT,__cstring": 173691,
+    "__TEXT,__cstring": 174454,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -180,10 +180,10 @@
   },
   "armv8-a/none-all/pidigits": {
    "sections": {
-    "__TEXT,__text": 397032,
+    "__TEXT,__text": 393912,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1149,
-    "__TEXT,__cstring": 48165,
+    "__TEXT,__cstring": 47946,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -195,10 +195,10 @@
   },
   "armv8-a/none-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1206240,
+    "__TEXT,__text": 1260848,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32444,
-    "__TEXT,__cstring": 104668,
+    "__TEXT,__cstring": 105432,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -325,10 +325,10 @@
   },
   "armv8-a/none-auto/library-data": {
    "sections": {
-    "__TEXT,__text": 927488,
+    "__TEXT,__text": 928692,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2487,
-    "__TEXT,__cstring": 76602,
+    "__TEXT,__cstring": 76765,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -355,10 +355,10 @@
   },
   "armv8-a/none-auto/library-methods": {
    "sections": {
-    "__TEXT,__text": 2374416,
+    "__TEXT,__text": 2409812,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11612,
-    "__TEXT,__cstring": 180543,
+    "__TEXT,__const": 11636,
+    "__TEXT,__cstring": 180599,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
     "__DATA_CONST,__const": 1048,
@@ -370,10 +370,10 @@
   },
   "armv8-a/none-auto/library-numbers": {
    "sections": {
-    "__TEXT,__text": 1270480,
+    "__TEXT,__text": 1300768,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 8088,
-    "__TEXT,__cstring": 85192,
+    "__TEXT,__const": 8176,
+    "__TEXT,__cstring": 86082,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -385,10 +385,10 @@
   },
   "armv8-a/none-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 1918576,
+    "__TEXT,__text": 1979916,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 108283,
-    "__TEXT,__cstring": 173691,
+    "__TEXT,__cstring": 174454,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -429,10 +429,10 @@
   },
   "armv8-a/none-auto/pidigits": {
    "sections": {
-    "__TEXT,__text": 397032,
+    "__TEXT,__text": 393912,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1149,
-    "__TEXT,__cstring": 48165,
+    "__TEXT,__cstring": 47946,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -444,10 +444,10 @@
   },
   "armv8-a/none-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1207008,
+    "__TEXT,__text": 1260848,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32444,
-    "__TEXT,__cstring": 104668,
+    "__TEXT,__cstring": 105432,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -574,10 +574,10 @@
   },
   "armv8-a/none-off/library-data": {
    "sections": {
-    "__TEXT,__text": 927624,
+    "__TEXT,__text": 928828,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2487,
-    "__TEXT,__cstring": 76602,
+    "__TEXT,__cstring": 76765,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -604,10 +604,10 @@
   },
   "armv8-a/none-off/library-methods": {
    "sections": {
-    "__TEXT,__text": 2375152,
+    "__TEXT,__text": 2410548,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11612,
-    "__TEXT,__cstring": 180543,
+    "__TEXT,__const": 11636,
+    "__TEXT,__cstring": 180599,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
     "__DATA_CONST,__const": 1048,
@@ -619,10 +619,10 @@
   },
   "armv8-a/none-off/library-numbers": {
    "sections": {
-    "__TEXT,__text": 1270936,
+    "__TEXT,__text": 1301216,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 8088,
-    "__TEXT,__cstring": 85192,
+    "__TEXT,__const": 8176,
+    "__TEXT,__cstring": 86082,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -634,10 +634,10 @@
   },
   "armv8-a/none-off/library-text": {
    "sections": {
-    "__TEXT,__text": 1918800,
+    "__TEXT,__text": 1980140,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 108283,
-    "__TEXT,__cstring": 173691,
+    "__TEXT,__cstring": 174454,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -678,10 +678,10 @@
   },
   "armv8-a/none-off/pidigits": {
    "sections": {
-    "__TEXT,__text": 397200,
+    "__TEXT,__text": 394080,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1149,
-    "__TEXT,__cstring": 48165,
+    "__TEXT,__cstring": 47946,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -693,10 +693,10 @@
   },
   "armv8-a/none-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1207152,
+    "__TEXT,__text": 1260992,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32444,
-    "__TEXT,__cstring": 104668,
+    "__TEXT,__cstring": 105432,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -808,7 +808,7 @@
   },
   "armv8-a/size-all/k-nucleotide": {
    "sections": {
-    "__TEXT,__text": 119572,
+    "__TEXT,__text": 119556,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 1935,
     "__TEXT,__cstring": 40252,
@@ -823,10 +823,10 @@
   },
   "armv8-a/size-all/library-data": {
    "sections": {
-    "__TEXT,__text": 238616,
+    "__TEXT,__text": 238408,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 57250,
+    "__TEXT,__cstring": 57255,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -838,7 +838,7 @@
   },
   "armv8-a/size-all/library-linalg": {
    "sections": {
-    "__TEXT,__text": 531860,
+    "__TEXT,__text": 531836,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 203029,
@@ -853,9 +853,9 @@
   },
   "armv8-a/size-all/library-methods": {
    "sections": {
-    "__TEXT,__text": 442960,
+    "__TEXT,__text": 448332,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 133822,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -868,10 +868,10 @@
   },
   "armv8-a/size-all/library-numbers": {
    "sections": {
-    "__TEXT,__text": 243972,
+    "__TEXT,__text": 247904,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 60130,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 61148,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -883,10 +883,10 @@
   },
   "armv8-a/size-all/library-text": {
    "sections": {
-    "__TEXT,__text": 477508,
+    "__TEXT,__text": 482760,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 120304,
+    "__TEXT,__cstring": 121338,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -912,7 +912,7 @@
   },
   "armv8-a/size-all/n-body": {
    "sections": {
-    "__TEXT,__text": 63640,
+    "__TEXT,__text": 63624,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 1794,
     "__TEXT,__cstring": 25661,
@@ -927,10 +927,10 @@
   },
   "armv8-a/size-all/pidigits": {
    "sections": {
-    "__TEXT,__text": 94148,
+    "__TEXT,__text": 93852,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35028,
+    "__TEXT,__cstring": 34851,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -942,10 +942,10 @@
   },
   "armv8-a/size-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 307824,
+    "__TEXT,__text": 310080,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71748,
+    "__TEXT,__cstring": 72782,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -970,7 +970,7 @@
   },
   "armv8-a/size-all/spectral-norm": {
    "sections": {
-    "__TEXT,__text": 80608,
+    "__TEXT,__text": 80592,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1815,
     "__TEXT,__cstring": 31738,
@@ -1057,7 +1057,7 @@
   },
   "armv8-a/size-auto/k-nucleotide": {
    "sections": {
-    "__TEXT,__text": 119608,
+    "__TEXT,__text": 119592,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 1935,
     "__TEXT,__cstring": 40252,
@@ -1072,10 +1072,10 @@
   },
   "armv8-a/size-auto/library-data": {
    "sections": {
-    "__TEXT,__text": 240824,
+    "__TEXT,__text": 240616,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 57755,
+    "__TEXT,__cstring": 57760,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -1087,7 +1087,7 @@
   },
   "armv8-a/size-auto/library-linalg": {
    "sections": {
-    "__TEXT,__text": 535248,
+    "__TEXT,__text": 535224,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 203029,
@@ -1102,9 +1102,9 @@
   },
   "armv8-a/size-auto/library-methods": {
    "sections": {
-    "__TEXT,__text": 446076,
+    "__TEXT,__text": 451508,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 133822,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -1117,10 +1117,10 @@
   },
   "armv8-a/size-auto/library-numbers": {
    "sections": {
-    "__TEXT,__text": 249352,
+    "__TEXT,__text": 253256,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 60130,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 61148,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -1132,10 +1132,10 @@
   },
   "armv8-a/size-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 478148,
+    "__TEXT,__text": 482960,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 120304,
+    "__TEXT,__cstring": 121338,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -1161,7 +1161,7 @@
   },
   "armv8-a/size-auto/n-body": {
    "sections": {
-    "__TEXT,__text": 63640,
+    "__TEXT,__text": 63624,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 1794,
     "__TEXT,__cstring": 25661,
@@ -1176,10 +1176,10 @@
   },
   "armv8-a/size-auto/pidigits": {
    "sections": {
-    "__TEXT,__text": 94148,
+    "__TEXT,__text": 93852,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35028,
+    "__TEXT,__cstring": 34851,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -1191,10 +1191,10 @@
   },
   "armv8-a/size-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 308304,
+    "__TEXT,__text": 310080,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71748,
+    "__TEXT,__cstring": 72782,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -1219,7 +1219,7 @@
   },
   "armv8-a/size-auto/spectral-norm": {
    "sections": {
-    "__TEXT,__text": 80608,
+    "__TEXT,__text": 80592,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1815,
     "__TEXT,__cstring": 31738,
@@ -1306,7 +1306,7 @@
   },
   "armv8-a/size-off/k-nucleotide": {
    "sections": {
-    "__TEXT,__text": 119780,
+    "__TEXT,__text": 119764,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 1935,
     "__TEXT,__cstring": 40252,
@@ -1321,10 +1321,10 @@
   },
   "armv8-a/size-off/library-data": {
    "sections": {
-    "__TEXT,__text": 241212,
+    "__TEXT,__text": 241004,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 57755,
+    "__TEXT,__cstring": 57760,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -1336,7 +1336,7 @@
   },
   "armv8-a/size-off/library-linalg": {
    "sections": {
-    "__TEXT,__text": 537908,
+    "__TEXT,__text": 537884,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 203029,
@@ -1351,9 +1351,9 @@
   },
   "armv8-a/size-off/library-methods": {
    "sections": {
-    "__TEXT,__text": 454068,
+    "__TEXT,__text": 459728,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 133822,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -1366,10 +1366,10 @@
   },
   "armv8-a/size-off/library-numbers": {
    "sections": {
-    "__TEXT,__text": 252948,
+    "__TEXT,__text": 256684,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 60130,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 61148,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -1381,10 +1381,10 @@
   },
   "armv8-a/size-off/library-text": {
    "sections": {
-    "__TEXT,__text": 478372,
+    "__TEXT,__text": 483184,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 120304,
+    "__TEXT,__cstring": 121338,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -1410,7 +1410,7 @@
   },
   "armv8-a/size-off/n-body": {
    "sections": {
-    "__TEXT,__text": 63812,
+    "__TEXT,__text": 63796,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 1794,
     "__TEXT,__cstring": 25661,
@@ -1425,10 +1425,10 @@
   },
   "armv8-a/size-off/pidigits": {
    "sections": {
-    "__TEXT,__text": 94288,
+    "__TEXT,__text": 93992,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35028,
+    "__TEXT,__cstring": 34851,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -1440,10 +1440,10 @@
   },
   "armv8-a/size-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 308376,
+    "__TEXT,__text": 310152,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71748,
+    "__TEXT,__cstring": 72782,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -1468,7 +1468,7 @@
   },
   "armv8-a/size-off/spectral-norm": {
    "sections": {
-    "__TEXT,__text": 80820,
+    "__TEXT,__text": 80804,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1815,
     "__TEXT,__cstring": 31738,
@@ -1570,10 +1570,10 @@
   },
   "armv8-a/speed-all/library-data": {
    "sections": {
-    "__TEXT,__text": 251300,
+    "__TEXT,__text": 251204,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 55538,
+    "__TEXT,__cstring": 55593,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -1585,7 +1585,7 @@
   },
   "armv8-a/speed-all/library-linalg": {
    "sections": {
-    "__TEXT,__text": 637300,
+    "__TEXT,__text": 637236,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 206613,
@@ -1600,9 +1600,9 @@
   },
   "armv8-a/speed-all/library-methods": {
    "sections": {
-    "__TEXT,__text": 476712,
+    "__TEXT,__text": 483272,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 131391,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -1615,10 +1615,10 @@
   },
   "armv8-a/speed-all/library-numbers": {
    "sections": {
-    "__TEXT,__text": 285808,
+    "__TEXT,__text": 288364,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 59913,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 60978,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -1630,10 +1630,10 @@
   },
   "armv8-a/speed-all/library-text": {
    "sections": {
-    "__TEXT,__text": 532352,
+    "__TEXT,__text": 538328,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 116951,
+    "__TEXT,__cstring": 117985,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -1674,10 +1674,10 @@
   },
   "armv8-a/speed-all/pidigits": {
    "sections": {
-    "__TEXT,__text": 106636,
+    "__TEXT,__text": 106220,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35199,
+    "__TEXT,__cstring": 35022,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -1689,10 +1689,10 @@
   },
   "armv8-a/speed-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 343716,
+    "__TEXT,__text": 344540,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71033,
+    "__TEXT,__cstring": 72067,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -1819,10 +1819,10 @@
   },
   "armv8-a/speed-auto/library-data": {
    "sections": {
-    "__TEXT,__text": 251300,
+    "__TEXT,__text": 251204,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 55538,
+    "__TEXT,__cstring": 55593,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -1834,7 +1834,7 @@
   },
   "armv8-a/speed-auto/library-linalg": {
    "sections": {
-    "__TEXT,__text": 637300,
+    "__TEXT,__text": 637236,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 206613,
@@ -1849,9 +1849,9 @@
   },
   "armv8-a/speed-auto/library-methods": {
    "sections": {
-    "__TEXT,__text": 476712,
+    "__TEXT,__text": 483272,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 131391,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -1864,10 +1864,10 @@
   },
   "armv8-a/speed-auto/library-numbers": {
    "sections": {
-    "__TEXT,__text": 285808,
+    "__TEXT,__text": 288364,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 59913,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 60978,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -1879,10 +1879,10 @@
   },
   "armv8-a/speed-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 532352,
+    "__TEXT,__text": 538328,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 116951,
+    "__TEXT,__cstring": 117985,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -1923,10 +1923,10 @@
   },
   "armv8-a/speed-auto/pidigits": {
    "sections": {
-    "__TEXT,__text": 106636,
+    "__TEXT,__text": 106220,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35199,
+    "__TEXT,__cstring": 35022,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -1938,10 +1938,10 @@
   },
   "armv8-a/speed-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 343716,
+    "__TEXT,__text": 344540,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71033,
+    "__TEXT,__cstring": 72067,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -2068,10 +2068,10 @@
   },
   "armv8-a/speed-off/library-data": {
    "sections": {
-    "__TEXT,__text": 250380,
+    "__TEXT,__text": 250284,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 56043,
+    "__TEXT,__cstring": 56098,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -2083,7 +2083,7 @@
   },
   "armv8-a/speed-off/library-linalg": {
    "sections": {
-    "__TEXT,__text": 641792,
+    "__TEXT,__text": 641728,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 206613,
@@ -2098,9 +2098,9 @@
   },
   "armv8-a/speed-off/library-methods": {
    "sections": {
-    "__TEXT,__text": 492800,
+    "__TEXT,__text": 500352,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 131343,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -2113,10 +2113,10 @@
   },
   "armv8-a/speed-off/library-numbers": {
    "sections": {
-    "__TEXT,__text": 299152,
+    "__TEXT,__text": 301208,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 60158,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 61223,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -2128,10 +2128,10 @@
   },
   "armv8-a/speed-off/library-text": {
    "sections": {
-    "__TEXT,__text": 526020,
+    "__TEXT,__text": 536924,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 117000,
+    "__TEXT,__cstring": 118034,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -2172,10 +2172,10 @@
   },
   "armv8-a/speed-off/pidigits": {
    "sections": {
-    "__TEXT,__text": 105712,
+    "__TEXT,__text": 105296,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35248,
+    "__TEXT,__cstring": 35071,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -2187,10 +2187,10 @@
   },
   "armv8-a/speed-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 337892,
+    "__TEXT,__text": 345212,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71033,
+    "__TEXT,__cstring": 72067,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -2317,10 +2317,10 @@
   },
   "armv8.1-a/none-all/library-data": {
    "sections": {
-    "__TEXT,__text": 918384,
+    "__TEXT,__text": 919588,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2487,
-    "__TEXT,__cstring": 76097,
+    "__TEXT,__cstring": 76260,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -2347,10 +2347,10 @@
   },
   "armv8.1-a/none-all/library-methods": {
    "sections": {
-    "__TEXT,__text": 2374352,
+    "__TEXT,__text": 2409748,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11612,
-    "__TEXT,__cstring": 180543,
+    "__TEXT,__const": 11636,
+    "__TEXT,__cstring": 180599,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
     "__DATA_CONST,__const": 1048,
@@ -2362,10 +2362,10 @@
   },
   "armv8.1-a/none-all/library-numbers": {
    "sections": {
-    "__TEXT,__text": 1270176,
+    "__TEXT,__text": 1300464,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 8088,
-    "__TEXT,__cstring": 85192,
+    "__TEXT,__const": 8176,
+    "__TEXT,__cstring": 86082,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -2377,10 +2377,10 @@
   },
   "armv8.1-a/none-all/library-text": {
    "sections": {
-    "__TEXT,__text": 1917520,
+    "__TEXT,__text": 1979564,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 108283,
-    "__TEXT,__cstring": 173691,
+    "__TEXT,__cstring": 174454,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -2421,10 +2421,10 @@
   },
   "armv8.1-a/none-all/pidigits": {
    "sections": {
-    "__TEXT,__text": 397000,
+    "__TEXT,__text": 393880,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1149,
-    "__TEXT,__cstring": 48165,
+    "__TEXT,__cstring": 47946,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -2436,10 +2436,10 @@
   },
   "armv8.1-a/none-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1206208,
+    "__TEXT,__text": 1260816,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32444,
-    "__TEXT,__cstring": 104668,
+    "__TEXT,__cstring": 105432,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -2566,10 +2566,10 @@
   },
   "armv8.1-a/none-auto/library-data": {
    "sections": {
-    "__TEXT,__text": 927456,
+    "__TEXT,__text": 928660,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2487,
-    "__TEXT,__cstring": 76602,
+    "__TEXT,__cstring": 76765,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -2596,10 +2596,10 @@
   },
   "armv8.1-a/none-auto/library-methods": {
    "sections": {
-    "__TEXT,__text": 2374416,
+    "__TEXT,__text": 2409812,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11612,
-    "__TEXT,__cstring": 180543,
+    "__TEXT,__const": 11636,
+    "__TEXT,__cstring": 180599,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
     "__DATA_CONST,__const": 1048,
@@ -2611,10 +2611,10 @@
   },
   "armv8.1-a/none-auto/library-numbers": {
    "sections": {
-    "__TEXT,__text": 1270448,
+    "__TEXT,__text": 1300736,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 8088,
-    "__TEXT,__cstring": 85192,
+    "__TEXT,__const": 8176,
+    "__TEXT,__cstring": 86082,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -2626,10 +2626,10 @@
   },
   "armv8.1-a/none-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 1918544,
+    "__TEXT,__text": 1979884,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 108283,
-    "__TEXT,__cstring": 173691,
+    "__TEXT,__cstring": 174454,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -2670,10 +2670,10 @@
   },
   "armv8.1-a/none-auto/pidigits": {
    "sections": {
-    "__TEXT,__text": 397000,
+    "__TEXT,__text": 393880,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1149,
-    "__TEXT,__cstring": 48165,
+    "__TEXT,__cstring": 47946,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -2685,10 +2685,10 @@
   },
   "armv8.1-a/none-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1206976,
+    "__TEXT,__text": 1260816,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32444,
-    "__TEXT,__cstring": 104668,
+    "__TEXT,__cstring": 105432,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -2815,10 +2815,10 @@
   },
   "armv8.1-a/none-off/library-data": {
    "sections": {
-    "__TEXT,__text": 927592,
+    "__TEXT,__text": 928796,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2487,
-    "__TEXT,__cstring": 76602,
+    "__TEXT,__cstring": 76765,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -2845,10 +2845,10 @@
   },
   "armv8.1-a/none-off/library-methods": {
    "sections": {
-    "__TEXT,__text": 2375152,
+    "__TEXT,__text": 2410548,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11612,
-    "__TEXT,__cstring": 180543,
+    "__TEXT,__const": 11636,
+    "__TEXT,__cstring": 180599,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
     "__DATA_CONST,__const": 1048,
@@ -2860,10 +2860,10 @@
   },
   "armv8.1-a/none-off/library-numbers": {
    "sections": {
-    "__TEXT,__text": 1270904,
+    "__TEXT,__text": 1301184,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 8088,
-    "__TEXT,__cstring": 85192,
+    "__TEXT,__const": 8176,
+    "__TEXT,__cstring": 86082,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -2875,10 +2875,10 @@
   },
   "armv8.1-a/none-off/library-text": {
    "sections": {
-    "__TEXT,__text": 1918768,
+    "__TEXT,__text": 1980108,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 108283,
-    "__TEXT,__cstring": 173691,
+    "__TEXT,__cstring": 174454,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -2919,10 +2919,10 @@
   },
   "armv8.1-a/none-off/pidigits": {
    "sections": {
-    "__TEXT,__text": 397168,
+    "__TEXT,__text": 394048,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1149,
-    "__TEXT,__cstring": 48165,
+    "__TEXT,__cstring": 47946,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -2934,10 +2934,10 @@
   },
   "armv8.1-a/none-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1207120,
+    "__TEXT,__text": 1260960,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32444,
-    "__TEXT,__cstring": 104668,
+    "__TEXT,__cstring": 105432,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -3049,7 +3049,7 @@
   },
   "armv8.1-a/size-all/k-nucleotide": {
    "sections": {
-    "__TEXT,__text": 119540,
+    "__TEXT,__text": 119524,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 1935,
     "__TEXT,__cstring": 40252,
@@ -3064,10 +3064,10 @@
   },
   "armv8.1-a/size-all/library-data": {
    "sections": {
-    "__TEXT,__text": 238584,
+    "__TEXT,__text": 238376,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 57250,
+    "__TEXT,__cstring": 57255,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -3079,7 +3079,7 @@
   },
   "armv8.1-a/size-all/library-linalg": {
    "sections": {
-    "__TEXT,__text": 531828,
+    "__TEXT,__text": 531804,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 203029,
@@ -3094,9 +3094,9 @@
   },
   "armv8.1-a/size-all/library-methods": {
    "sections": {
-    "__TEXT,__text": 442960,
+    "__TEXT,__text": 448332,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 133822,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -3109,10 +3109,10 @@
   },
   "armv8.1-a/size-all/library-numbers": {
    "sections": {
-    "__TEXT,__text": 243940,
+    "__TEXT,__text": 247872,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 60130,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 61148,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -3124,10 +3124,10 @@
   },
   "armv8.1-a/size-all/library-text": {
    "sections": {
-    "__TEXT,__text": 477476,
+    "__TEXT,__text": 482728,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 120304,
+    "__TEXT,__cstring": 121338,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -3153,7 +3153,7 @@
   },
   "armv8.1-a/size-all/n-body": {
    "sections": {
-    "__TEXT,__text": 63640,
+    "__TEXT,__text": 63624,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 1794,
     "__TEXT,__cstring": 25661,
@@ -3168,10 +3168,10 @@
   },
   "armv8.1-a/size-all/pidigits": {
    "sections": {
-    "__TEXT,__text": 94116,
+    "__TEXT,__text": 93820,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35028,
+    "__TEXT,__cstring": 34851,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -3183,10 +3183,10 @@
   },
   "armv8.1-a/size-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 307792,
+    "__TEXT,__text": 310048,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71748,
+    "__TEXT,__cstring": 72782,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -3211,7 +3211,7 @@
   },
   "armv8.1-a/size-all/spectral-norm": {
    "sections": {
-    "__TEXT,__text": 80576,
+    "__TEXT,__text": 80560,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1815,
     "__TEXT,__cstring": 31738,
@@ -3298,7 +3298,7 @@
   },
   "armv8.1-a/size-auto/k-nucleotide": {
    "sections": {
-    "__TEXT,__text": 119576,
+    "__TEXT,__text": 119560,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 1935,
     "__TEXT,__cstring": 40252,
@@ -3313,10 +3313,10 @@
   },
   "armv8.1-a/size-auto/library-data": {
    "sections": {
-    "__TEXT,__text": 240792,
+    "__TEXT,__text": 240584,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 57755,
+    "__TEXT,__cstring": 57760,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -3328,7 +3328,7 @@
   },
   "armv8.1-a/size-auto/library-linalg": {
    "sections": {
-    "__TEXT,__text": 535216,
+    "__TEXT,__text": 535192,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 203029,
@@ -3343,9 +3343,9 @@
   },
   "armv8.1-a/size-auto/library-methods": {
    "sections": {
-    "__TEXT,__text": 446076,
+    "__TEXT,__text": 451508,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 133822,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -3358,10 +3358,10 @@
   },
   "armv8.1-a/size-auto/library-numbers": {
    "sections": {
-    "__TEXT,__text": 249320,
+    "__TEXT,__text": 253224,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 60130,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 61148,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -3373,10 +3373,10 @@
   },
   "armv8.1-a/size-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 478116,
+    "__TEXT,__text": 482928,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 120304,
+    "__TEXT,__cstring": 121338,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -3402,7 +3402,7 @@
   },
   "armv8.1-a/size-auto/n-body": {
    "sections": {
-    "__TEXT,__text": 63640,
+    "__TEXT,__text": 63624,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 1794,
     "__TEXT,__cstring": 25661,
@@ -3417,10 +3417,10 @@
   },
   "armv8.1-a/size-auto/pidigits": {
    "sections": {
-    "__TEXT,__text": 94116,
+    "__TEXT,__text": 93820,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35028,
+    "__TEXT,__cstring": 34851,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -3432,10 +3432,10 @@
   },
   "armv8.1-a/size-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 308272,
+    "__TEXT,__text": 310048,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71748,
+    "__TEXT,__cstring": 72782,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -3460,7 +3460,7 @@
   },
   "armv8.1-a/size-auto/spectral-norm": {
    "sections": {
-    "__TEXT,__text": 80576,
+    "__TEXT,__text": 80560,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1815,
     "__TEXT,__cstring": 31738,
@@ -3547,7 +3547,7 @@
   },
   "armv8.1-a/size-off/k-nucleotide": {
    "sections": {
-    "__TEXT,__text": 119748,
+    "__TEXT,__text": 119732,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 1935,
     "__TEXT,__cstring": 40252,
@@ -3562,10 +3562,10 @@
   },
   "armv8.1-a/size-off/library-data": {
    "sections": {
-    "__TEXT,__text": 241180,
+    "__TEXT,__text": 240972,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 57755,
+    "__TEXT,__cstring": 57760,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -3577,7 +3577,7 @@
   },
   "armv8.1-a/size-off/library-linalg": {
    "sections": {
-    "__TEXT,__text": 537876,
+    "__TEXT,__text": 537852,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 203029,
@@ -3592,9 +3592,9 @@
   },
   "armv8.1-a/size-off/library-methods": {
    "sections": {
-    "__TEXT,__text": 454068,
+    "__TEXT,__text": 459728,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 133822,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -3607,10 +3607,10 @@
   },
   "armv8.1-a/size-off/library-numbers": {
    "sections": {
-    "__TEXT,__text": 252916,
+    "__TEXT,__text": 256652,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 60130,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 61148,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -3622,10 +3622,10 @@
   },
   "armv8.1-a/size-off/library-text": {
    "sections": {
-    "__TEXT,__text": 478340,
+    "__TEXT,__text": 483152,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 120304,
+    "__TEXT,__cstring": 121338,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -3651,7 +3651,7 @@
   },
   "armv8.1-a/size-off/n-body": {
    "sections": {
-    "__TEXT,__text": 63812,
+    "__TEXT,__text": 63796,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 1794,
     "__TEXT,__cstring": 25661,
@@ -3666,10 +3666,10 @@
   },
   "armv8.1-a/size-off/pidigits": {
    "sections": {
-    "__TEXT,__text": 94256,
+    "__TEXT,__text": 93960,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35028,
+    "__TEXT,__cstring": 34851,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -3681,10 +3681,10 @@
   },
   "armv8.1-a/size-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 308344,
+    "__TEXT,__text": 310120,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71748,
+    "__TEXT,__cstring": 72782,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -3709,7 +3709,7 @@
   },
   "armv8.1-a/size-off/spectral-norm": {
    "sections": {
-    "__TEXT,__text": 80788,
+    "__TEXT,__text": 80772,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 1815,
     "__TEXT,__cstring": 31738,
@@ -3811,10 +3811,10 @@
   },
   "armv8.1-a/speed-all/library-data": {
    "sections": {
-    "__TEXT,__text": 251268,
+    "__TEXT,__text": 251172,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 55538,
+    "__TEXT,__cstring": 55593,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -3826,7 +3826,7 @@
   },
   "armv8.1-a/speed-all/library-linalg": {
    "sections": {
-    "__TEXT,__text": 637268,
+    "__TEXT,__text": 637204,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 206613,
@@ -3841,9 +3841,9 @@
   },
   "armv8.1-a/speed-all/library-methods": {
    "sections": {
-    "__TEXT,__text": 476712,
+    "__TEXT,__text": 483272,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 131391,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -3856,10 +3856,10 @@
   },
   "armv8.1-a/speed-all/library-numbers": {
    "sections": {
-    "__TEXT,__text": 285776,
+    "__TEXT,__text": 288332,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 59913,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 60978,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -3871,10 +3871,10 @@
   },
   "armv8.1-a/speed-all/library-text": {
    "sections": {
-    "__TEXT,__text": 532320,
+    "__TEXT,__text": 538296,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 116951,
+    "__TEXT,__cstring": 117985,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -3915,10 +3915,10 @@
   },
   "armv8.1-a/speed-all/pidigits": {
    "sections": {
-    "__TEXT,__text": 106572,
+    "__TEXT,__text": 106156,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35199,
+    "__TEXT,__cstring": 35022,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -3930,10 +3930,10 @@
   },
   "armv8.1-a/speed-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 343684,
+    "__TEXT,__text": 344508,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71033,
+    "__TEXT,__cstring": 72067,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -4060,10 +4060,10 @@
   },
   "armv8.1-a/speed-auto/library-data": {
    "sections": {
-    "__TEXT,__text": 251268,
+    "__TEXT,__text": 251172,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 55538,
+    "__TEXT,__cstring": 55593,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -4075,7 +4075,7 @@
   },
   "armv8.1-a/speed-auto/library-linalg": {
    "sections": {
-    "__TEXT,__text": 637268,
+    "__TEXT,__text": 637204,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 206613,
@@ -4090,9 +4090,9 @@
   },
   "armv8.1-a/speed-auto/library-methods": {
    "sections": {
-    "__TEXT,__text": 476712,
+    "__TEXT,__text": 483272,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 131391,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -4105,10 +4105,10 @@
   },
   "armv8.1-a/speed-auto/library-numbers": {
    "sections": {
-    "__TEXT,__text": 285776,
+    "__TEXT,__text": 288332,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 59913,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 60978,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -4120,10 +4120,10 @@
   },
   "armv8.1-a/speed-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 532320,
+    "__TEXT,__text": 538296,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 116951,
+    "__TEXT,__cstring": 117985,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -4164,10 +4164,10 @@
   },
   "armv8.1-a/speed-auto/pidigits": {
    "sections": {
-    "__TEXT,__text": 106572,
+    "__TEXT,__text": 106156,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35199,
+    "__TEXT,__cstring": 35022,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -4179,10 +4179,10 @@
   },
   "armv8.1-a/speed-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 343684,
+    "__TEXT,__text": 344508,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71033,
+    "__TEXT,__cstring": 72067,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
@@ -4309,10 +4309,10 @@
   },
   "armv8.1-a/speed-off/library-data": {
    "sections": {
-    "__TEXT,__text": 250348,
+    "__TEXT,__text": 250252,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2263,
-    "__TEXT,__cstring": 56043,
+    "__TEXT,__cstring": 56098,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1280,
@@ -4324,7 +4324,7 @@
   },
   "armv8.1-a/speed-off/library-linalg": {
    "sections": {
-    "__TEXT,__text": 641760,
+    "__TEXT,__text": 641696,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 2285,
     "__TEXT,__cstring": 206613,
@@ -4339,9 +4339,9 @@
   },
   "armv8.1-a/speed-off/library-methods": {
    "sections": {
-    "__TEXT,__text": 492800,
+    "__TEXT,__text": 500352,
     "__TEXT,__stubs": 48,
-    "__TEXT,__const": 11452,
+    "__TEXT,__const": 11476,
     "__TEXT,__cstring": 131343,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 32,
@@ -4354,10 +4354,10 @@
   },
   "armv8.1-a/speed-off/library-numbers": {
    "sections": {
-    "__TEXT,__text": 299120,
+    "__TEXT,__text": 301176,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 7840,
-    "__TEXT,__cstring": 60158,
+    "__TEXT,__const": 7928,
+    "__TEXT,__cstring": 61223,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 1232,
@@ -4369,10 +4369,10 @@
   },
   "armv8.1-a/speed-off/library-text": {
    "sections": {
-    "__TEXT,__text": 525988,
+    "__TEXT,__text": 536892,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 107731,
-    "__TEXT,__cstring": 117000,
+    "__TEXT,__cstring": 118034,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
@@ -4413,10 +4413,10 @@
   },
   "armv8.1-a/speed-off/pidigits": {
    "sections": {
-    "__TEXT,__text": 105680,
+    "__TEXT,__text": 105264,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 957,
-    "__TEXT,__cstring": 35248,
+    "__TEXT,__cstring": 35071,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 440,
@@ -4428,10 +4428,10 @@
   },
   "armv8.1-a/speed-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 337860,
+    "__TEXT,__text": 345180,
     "__TEXT,__stubs": 132,
     "__TEXT,__const": 32068,
-    "__TEXT,__cstring": 71033,
+    "__TEXT,__cstring": 72067,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
     "__DATA,__data": 2728,
