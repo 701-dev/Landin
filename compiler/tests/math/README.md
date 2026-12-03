@@ -69,48 +69,52 @@ the rest is the fixture's own tables and checks.
 
 | fixture | `core/math` | libgcc | the fixture | text |
 |---|---:|---:|---:|---:|
-| the constants, `floor`, `round`, `round_even`, `split`, `scale`, `classify` (`library-shared-math`) | 3794 | 5882 | 1806 | 10928 |
-| `math-acosh` | 13256 | 14114 | 3536 | 30356 |
-| `math-arcsine` | 9536 | 14334 | 5204 | 28516 |
-| `math-arctangent` | 7590 | 13250 | 7308 | 27636 |
-| `math-asinh` | 13518 | 14114 | 3536 | 30620 |
-| `math-atanh` | 6594 | 13498 | 3560 | 23136 |
-| `math-cbrt` | 2690 | 11806 | 3488 | 17424 |
-| `math-cosh` | 11154 | 13498 | 3632 | 27768 |
-| `math-cosine` | 15542 | 10504 | 3648 | 29076 |
-| `math-erf` | 12136 | 13498 | 3640 | 28756 |
-| `math-erfc` | 12366 | 13498 | 3688 | 29036 |
-| `math-exp` | 4880 | 13498 | 3704 | 21564 |
-| `math-exp2` | 4920 | 13250 | 3752 | 21404 |
-| `math-expm1` | 5924 | 13498 | 3752 | 22656 |
-| `math-floor` | 2894 | 2132 | 6080 | 10524 |
-| `math-fma-f32` | 2520 | 9808 | 1848 | 13592 |
-| `math-fma-f64` | 6862 | 5292 | 3262 | 15188 |
-| `math-gamma` | 10420 | 13718 | 3760 | 27384 |
-| `math-hypot-f32` | 2506 | 4712 | 1548 | 8716 |
-| `math-hypot-f64` | 4564 | 9370 | 2676 | 16408 |
-| `math-log` | 4996 | 13498 | 3608 | 21584 |
-| `math-log10` | 4168 | 13498 | 3680 | 20828 |
-| `math-log1p` | 5366 | 13498 | 3704 | 22052 |
-| `math-log2` | 4002 | 13498 | 3656 | 20636 |
-| `math-pow-f32` | 5960 | 4856 | 1980 | 12748 |
-| `math-pow-f64` | 9724 | 9474 | 3540 | 22536 |
-| `math-remainder` | 3264 | 6910 | 3784 | 13440 |
-| `math-remainder-nearest` | 5270 | 13250 | 3784 | 21788 |
-| classification and the representation (`math-representation`) | 8312 | 12866 | 4776 | 25404 |
-| `math-round` | 2586 | 2132 | 4724 | 8856 |
-| `math-sine` | 15498 | 10504 | 3648 | 29032 |
-| `math-sinh` | 11292 | 13498 | 3632 | 27908 |
-| `math-sqrt` | 3636 | 8802 | 3488 | 15364 |
-| `math-tangent` | 15680 | 12498 | 3648 | 31236 |
-| `math-tanh` | 7348 | 13498 | 3536 | 23864 |
+| the constants, `floor`, `round`, `round_even`, `split`, `scale`, `classify` (`library-shared-math`) | 3498 | 5882 | 1806 | 10656 |
+| `math-acosh` | 12322 | 14114 | 3410 | 29320 |
+| `math-arcsine` | 8646 | 14334 | 5078 | 27528 |
+| `math-arctangent` | 7548 | 13250 | 7182 | 27496 |
+| `math-asinh` | 12584 | 14114 | 3410 | 29584 |
+| `math-atanh` | 6508 | 13498 | 3434 | 22952 |
+| `math-cbrt` | 2606 | 11806 | 3362 | 17240 |
+| `math-cosh` | 11070 | 13498 | 3506 | 27584 |
+| `math-cosine` | 15426 | 10680 | 3522 | 29016 |
+| `math-erf` | 12052 | 13498 | 3514 | 28576 |
+| `math-erfc` | 12282 | 13498 | 3562 | 28856 |
+| `math-exp` | 4796 | 13498 | 3578 | 21384 |
+| `math-exp2` | 4756 | 13250 | 3626 | 21144 |
+| `math-expm1` | 5840 | 13498 | 3626 | 22472 |
+| `math-floor` | 2722 | 2132 | 5954 | 10256 |
+| `math-fma-f32` | 2520 | 9808 | 1848 | 13604 |
+| `math-fma-f64` | 6144 | 5292 | 3136 | 14364 |
+| `math-gamma` | 10248 | 13718 | 3634 | 27112 |
+| `math-hypot-f32` | 2182 | 4712 | 1548 | 8404 |
+| `math-hypot-f64` | 3916 | 9370 | 2550 | 15652 |
+| `math-log` | 4914 | 13498 | 3482 | 21400 |
+| `math-log10` | 4086 | 13498 | 3554 | 20648 |
+| `math-log1p` | 5280 | 13498 | 3578 | 21864 |
+| `math-log2` | 3920 | 13498 | 3530 | 20456 |
+| `math-pow-f32` | 5636 | 4856 | 1980 | 12436 |
+| `math-pow-f64` | 9032 | 9474 | 3414 | 21732 |
+| `math-remainder` | 2572 | 6910 | 3658 | 12648 |
+| `math-remainder-nearest` | 4496 | 13250 | 3658 | 20912 |
+| classification and the representation (`math-representation`) | 8058 | 12866 | 4728 | 25124 |
+| `math-round` | 2464 | 2132 | 4598 | 8632 |
+| `math-sine` | 15422 | 10680 | 3522 | 29008 |
+| `math-sinh` | 11208 | 13498 | 3506 | 27728 |
+| `math-sqrt` | 2788 | 8802 | 3362 | 14416 |
+| `math-tangent` | 15906 | 12674 | 3522 | 31512 |
+| `math-tanh` | 7264 | 13498 | 3410 | 23680 |
 
 The trigonometric fixtures carry the Payne-Hanek argument reduction and
 its table, about 9 KiB at `none/off` and 5 at `size/auto`, which every
-`sin`, `cos` and `tan` takes at both widths. At `none/off` the images of
-the trigonometric, hyperbolic, error and gamma fixtures and `pow` at `f64`
-exceed the 32 KiB of flash, which `compiler/tests/cortex-m/corpus.json`
-records as their profile limits; the other profiles execute them.
+`sin`, `cos` and `tan` takes at `f64`; at `f32` they reduce and evaluate
+in integers and link no soft double (D4155), so a program calling
+`math.sin` at `f32` alone needs 11,816 bytes at `none/off` and 5,804 at
+`size/auto`, where its two dozen 64-bit shifts by a constant are a few
+instructions each (D4149). At `none/off` the images of the trigonometric,
+hyperbolic, error and gamma fixtures and `pow` at `f64` exceed the 32 KiB
+of flash, which `compiler/tests/cortex-m/corpus.json` records as their
+profile limits; the other profiles execute them.
 
 ## The special functions against Arb
 

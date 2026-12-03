@@ -62,6 +62,8 @@ package body Landin.Tests.Arm64_Selection_Suite is
    procedure Reciprocals_Select_Exactly
      (Item : in out Landin.Testing.Context);
    procedure Arithmetic_Shapes (Item : in out Landin.Testing.Context);
+   procedure Narrowed_Shifts_Move_Nothing
+     (Item : in out Landin.Testing.Context);
    procedure Shifts_Rotate (Item : in out Landin.Testing.Context);
    procedure Speed_Multiplies_Known_Divisors
      (Item : in out Landin.Testing.Context);
@@ -739,6 +741,59 @@ package body Landin.Tests.Arm64_Selection_Suite is
       end;
    end Arithmetic_Shapes;
 
+   --  D4156: u32 of a u64 shifted right by 32 or more is read where the
+   --  shift left it at size and speed, with no mov or ubfx; by 31 the
+   --  conversion still tests the value, and none keeps its sequence.
+   procedure Narrowed_Shifts_Move_Nothing
+     (Item : in out Landin.Testing.Context)
+   is
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_Arm64);
+
+      --  The lines of Name's routine in Text, or none.
+      function Routine (Text, Name : String) return String;
+
+      function Routine (Text, Name : String) return String is
+         First : constant Natural :=
+           Ada.Strings.Fixed.Index (Text, LF & Name & ":" & LF);
+         Last : constant Natural :=
+           Ada.Strings.Fixed.Index (Text, ".size " & Name & ",");
+      begin
+         return (if First = 0 or else Last <= First then ""
+                 else Text (First .. Last));
+      end Routine;
+   begin
+      Lower
+        (Item, Work,
+         "public high: (x: u64) -> (r: u32) = r = u32(x >> 32) end high "
+         & "public top: (x: u64) -> (r: u32) = r = u32(x >> 63) end top "
+         & "public wide: (x: u64) -> (r: u32) = r = u32(x >> 31) end wide");
+      for Objective in Opt.Objective loop
+         declare
+            Text : constant String := Emitted (Work, Objective);
+            High : constant String := Routine (Text, "high");
+            Top : constant String := Routine (Text, "top");
+            Wide : constant String := Routine (Text, "wide");
+         begin
+            Landin.Testing.Check
+              (Item, High'Length > 0 and then Top'Length > 0
+               and then Contains (Wide, "ubfx x14, x9, #0, #32")
+               and then
+                 (if Objective = Opt.None
+                  then Contains (High, "ubfx") and then Contains (Top, "ubfx")
+                  else Contains (High, HT & "lsr x")
+                    and then Contains (High, ", #32" & LF)
+                    and then Contains (Top, ", #63" & LF)
+                    and then not Contains (High, "ubfx")
+                    and then not Contains (Top, "ubfx")
+                    and then not Contains (High, "x9")
+                    and then not Contains (Top, "x9")),
+               "a shift by 32 or more narrows with no mov or ubfx at size "
+               & "and speed; a shift by 31 still tests the value");
+         end;
+      end loop;
+   end Narrowed_Shifts_Move_Nothing;
+
    --  Speed divides by every known divisor without a divide instruction
    --  or the division's traps, at every width; size and none keep the
    --  divide for any divisor that is not a power of two, and size and
@@ -1404,6 +1459,9 @@ package body Landin.Tests.Arm64_Selection_Suite is
       Landin.Testing.Register
         (Into, "arm64 selection", "arithmetic shapes",
          Arithmetic_Shapes'Access);
+      Landin.Testing.Register
+        (Into, "arm64 selection", "a narrowed shift moves nothing",
+         Narrowed_Shifts_Move_Nothing'Access);
       Landin.Testing.Register
         (Into, "arm64 selection", "shifts that rotate",
          Shifts_Rotate'Access);

@@ -175,9 +175,9 @@ Before an item closes:
    the passes only the gate runs that those paths reach: the editor
    grammar's corpus, `./highlight/test.sh --integration`, when the grammar,
    a positive, runtime or ABI fixture or `core/` changed; the flake's
-   build when `flake.nix`, `flake.lock` or `environments/pins.sh` did; and
+   build when `flake.nix`, `flake.lock` or `environments/pins.sh` did;
    `python3 scripts/actionlint.py` when anything under `.github/`, that
-   script or the pins did. Take
+   script or the pins did; and step 2's checks when its paths did. Take
    each listed row into the item, or restate its activation; run each listed
    pass inside `nix develop`, or add `--run` to have it run them. A row
    counts only the changes made after the commit that added it or last
@@ -187,9 +187,9 @@ Before an item closes:
    named, and `--whole-window` counts every change since REV for every row.
    A commit marked `[beside the row's statement]` was made on a parallel
    branch and merged, by the merge it names: it counts, but it may be the
-   very change the row records, so read it before taking the row.
+   very change the row records, so read it first.
 
-   It is a heuristic and says so: it matches paths an activation writes,
+   It is a heuristic: it matches paths an activation writes,
    in backticks or bare, base names of tracked files, Ada unit names and a
    few names of an area that always mean one file. A row that names an area
    in words is counted and not matched; `--unmatched` lists those rows, to
@@ -508,12 +508,12 @@ a branch other than the recorded one (`git switch BRANCH`, then
 `item.py resume ITEM`) or hooks main changed after the branch left it
 (merge main, then a fresh session); at the first prompt, a brief naming
 `landin-items/ITEM` whose worktree is not the session's checkout. That
-last is how `paseo run --cwd` has failed: run from inside a Paseo agent it
-takes the caller's `PASEO_AGENT_CWD` and `PASEO_WORKSPACE_ID` over
-`--cwd`, so `env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run --cwd
-WORKTREE` starts the agent where it was meant to be, as `item.py start`
-says. An agent without the hook checks the same at its start: `pwd` and
-`git branch --show-current` against its brief, and `item.py resume ITEM`.
+last is how `paseo run --cwd` has failed: inside a Paseo agent it takes
+the caller's `PASEO_AGENT_CWD`, `PASEO_WORKSPACE_ID` and
+`PASEO_AGENT_ID` over `--cwd`, so `env -u PASEO_AGENT_CWD -u
+PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --cwd WORKTREE` starts
+the agent where meant, as `item.py start` says. An agent without the hook
+checks the same at its start: `pwd` and `git branch --show-current` against its brief, and `item.py resume ITEM`.
 Claude Code's WorktreeCreate hook is no place for this: it replaces the
 creation of `claude --worktree`'s worktrees, gets only a name, and never
 sees those `item.py start` cuts from a freshly fetched main.

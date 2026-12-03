@@ -846,23 +846,28 @@ end continuous_beta_at
 --  x = n / (n + t^2) is below 1/2.  Each is found as a pair, and its low
 --  part's first-order term, the beta density times it, added, so that
 --  its rounding, which the function's slope multiplies by about t^2 / 2
---  in relative terms, is removed.  Beyond |t| = 2^500, where t^2 would
---  overflow, the leading term of I_y(n/2, 1/2) for small y, y^(n/2) / ((n
---  / 2) B(n/2, 1/2)), in logarithms.
+--  in relative terms, is removed.  Where y is below 2^-900, so from t^2
+--  = 2^900 n and where t^2 would overflow, the leading term of I_y(n/2,
+--  1/2) for small y, y^(n/2) / ((n / 2) B(n/2, 1/2)), in logarithms: the
+--  incomplete beta function's powers lost up to 700 ulps there, near 2
+--  degrees.
 continuous_student_t_tail_f64: (t: f64, degrees: f64) -> (q: f64) =
     n := degrees
     a := 0.5 * n
-    if math.abs(t) >= 0x1.0p500 then
+    mut t2: continuous_pair = (high: f64.infinity, low: 0.0)
+    if math.abs(t) < 0x1.0p500 then
+        t2 = continuous_product(t, t)
+    end if
+    if t2.high >= 0x1.0p900 * n then
         --  a log y - log(a B(a, 1/2)), log y = log n - 2 log |t| as pairs.
         lt := continuous_log(continuous_single(math.abs(t)))
         ln := continuous_log(continuous_single(n))
         ly := continuous_add(ln, continuous_negate(continuous_scale(lt, 2.0)))
         e := continuous_add(continuous_scale(ly, a),
-                            continuous_single(-math.log(a) - special.log_beta(a, 0.5)))
+                            continuous_two_sum(-math.log(a), -special.log_beta(a, 0.5)))
         q = 0.5 * (math.exp(e.high) * (1.0 + e.low))
         return
     end if
-    t2 := continuous_product(t, t)
     s := continuous_add(t2, continuous_single(n))
     if t2.high < n then
         x := continuous_divide(t2, s)
@@ -895,10 +900,106 @@ continuous_student_t_below_f64: (t: f64, degrees: f64) -> (p: f64) =
     end if
 end continuous_student_t_below_f64
 
---  Student's t quantile of lower probability p, by the inverse of the
---  incomplete beta function: for p below 1/2, t = -sqrt(n y / z) where
+--  P(0 < T <= s) = 1/2 - P(T > s) for s > 0: while s^2 < n, as 1/2
+--  I_x(1/2, n/2) at x = s^2 / (n + s^2), so that it keeps its relative
+--  accuracy as s goes to 0, x a pair and its low part's first-order
+--  term added as in the tail; beyond, 1/2 less the tail, which is then
+--  below 1/4.
+continuous_student_t_centre_f64: (s: f64, degrees: f64) -> (c: f64) =
+    t2 := continuous_product(s, s)
+    if t2.high < degrees then
+        a := 0.5 * degrees
+        x := continuous_divide(t2, continuous_add(t2, continuous_single(degrees)))
+        c = 0.5 * special.beta_lower(0.5, a, x.high)
+        if x.low <> 0.0 and x.high > 0.0 then
+            c += 0.5 * continuous_beta_at(0.5, a, x.high) * x.low
+        end if
+    else
+        c = 0.5 - continuous_student_t_tail_f64(s, degrees)
+    end if
+end continuous_student_t_centre_f64
+
+--  |t| at lower tail probability `tail` in [2^-1000, 1/2) for `degrees`
+--  in [1, 2^40], or NaN where the steps below do not settle.  At 1
+--  degree, Cauchy's cot(pi tail), as tan(pi (1/2 - tail)) from tail 1/4,
+--  where 1/2 - tail is exact; at 2, (1 - 2 tail) / sqrt(2 tail (1 -
+--  tail)).  Otherwise Hill's start (Algorithm 396, CACM 13(10), 1970, as
+--  GSL and R's qt take it), its normal expansion or its tail series by
+--  the size of y = (d 2 tail)^(2/n), and for y below e^-600 the series'
+--  leading term sqrt(n / y), in logarithms.  Then Halley's steps: on the
+--  tail itself below 1/4, and from 1/4 on the central probability P(0 <
+--  T <= s), against 1/2 - tail, which is exact there, so that s keeps
+--  its relative accuracy as it goes to 0.  Each step is the residual
+--  relative to the target times target / density, from the logarithms
+--  of both, so that neither underflows far out in the tail; it stops
+--  once a step is below 2^-26 of s, the error then about its cube.
+continuous_student_t_point: (tail: f64, degrees: f64) -> (s: f64) =
+    n := degrees
+    if n == 1.0 then
+        s = if tail < 0.25 then 1.0 / math.tan(math.pi * tail)
+            else math.tan(math.pi * (0.5 - tail)) end if
+        return
+    elsif n == 2.0 then
+        s = (1.0 - 2.0 * tail) / math.sqrt(2.0 * tail * (1.0 - tail))
+        return
+    end if
+    two_tail := 2.0 * tail
+    a := 1.0 / (n - 0.5)
+    b := 48.0 / (a * a)
+    mut c: f64 = ((20700.0 * a / b - 98.0) * a - 16.0) * a + 96.36
+    d := ((94.5 / (b + c) - 3.0) / b + 1.0) * math.sqrt(a * (0.5 * math.pi)) * n
+    ly := (2.0 / n) * math.log(d * two_tail)
+    if ly > math.log(0.05 + a) or (n < 2.1 and two_tail > 0.5) then
+        --  Hill's expansion about the normal quantile x of the tail.
+        x := -continuous_root_two * special.inverse_erfc(two_tail)
+        x2 := x * x
+        if n < 5.0 then
+            c += 0.3 * (n - 4.5) * (x + 0.6)
+        end if
+        c = (((0.05 * d * x - 5.0) * x - 7.0) * x - 2.0) * x + b + c
+        y := (((((0.4 * x2 + 6.3) * x2 + 36.0) * x2 + 94.5) / c - x2 - 3.0) / b + 1.0) * x
+        s = math.sqrt(n * math.expm1(a * y * y))
+    elsif ly > -600.0 then
+        y := math.exp(ly)
+        w := ((1.0 / (((n + 6.0) / (n * y) - 0.089 * d - 0.822) * (n + 2.0) * 3.0)
+               + 0.5 / (n + 4.0)) * y - 1.0) * (n + 1.0) / (n + 2.0) + 1.0 / y
+        s = math.sqrt(n * w)
+    else
+        s = math.exp(0.5 * (math.log(n) - ly))
+    end if
+    central := tail >= 0.25
+    target := if central then 0.5 - tail else tail end if
+    log_target := math.log(target)
+    for i in usize(0)..<8 do
+        _ = i
+        if not (s > 0.0 and s < f64.infinity) then
+            s = not_a_number()
+            return
+        end if
+        mut residual: f64 = 0.0
+        if central then
+            residual = target - continuous_student_t_centre_f64(s, n)
+        else
+            residual = continuous_student_t_tail_f64(s, n) - target
+        end if
+        k := if s < 0x1.0p500 then (n + 1.0) * s / (n + s * s) else (n + 1.0) / (s + n / s) end if
+        log_density := continuous_student_t_density_f64(s, n, true)
+        delta := residual / target * math.exp(log_target - log_density)
+        step := delta / (1.0 - 0.5 * delta * k)
+        s += step
+        if math.abs(step) <= 0x1.0p-26 * s then
+            return
+        end if
+    end for
+    s = not_a_number()
+end continuous_student_t_point
+
+--  Student's t quantile of lower probability p.  For p below 1/2 and
+--  degrees n in [1, 2^40], -continuous_student_t_point(p, n) where p is
+--  at least 2^-1000; otherwise, and where that does not settle, by the
+--  inverse of the incomplete beta function: t = -sqrt(n y / z) where
 --  I_z(n/2, 1/2) = 2p and y = 1 - z, the smaller of the two found
---  directly; above 1/2, the negated quantile of 1 - p.
+--  directly.  Above 1/2, the negated quantile of 1 - p.
 continuous_student_t_quantile_f64: (p: f64, degrees: f64, upper: bool) -> (t: f64) =
     if not (degrees > 0.0 and continuous_probability(p)) then
         t = not_a_number()
@@ -915,6 +1016,13 @@ continuous_student_t_quantile_f64: (p: f64, degrees: f64, upper: bool) -> (t: f6
         if p > 0.5 then
             tail = 1.0 - p
             sign = -sign
+        end if
+        if degrees >= 1.0 and degrees <= 0x1.0p40 and tail >= 0x1.0p-1000 then
+            s := continuous_student_t_point(tail, degrees)
+            if not math.is_nan(s) then
+                t = sign * s
+                return
+            end if
         end if
         a := 0.5 * degrees
         z := special.beta_lower_inverse(a, 0.5, 2.0 * tail)
@@ -1594,22 +1702,27 @@ public student_t_above: (item: type is math.floating, x: item, degrees: item) ->
     q = item.from_f64(continuous_student_t_below_f64(-item.to_f64(x), item.to_f64(degrees)))
 end student_t_above
 
---- Student's t quantile: the `x` at which `student_t_below` is `p`, by the
---- inverse of the incomplete beta function, both of its tails found directly;
---- -infinity at 0, 0 at 1/2, +infinity at 1, and the normal quantile at
---- infinite degrees.  Measured against mpmath at 40 digits on 400 random
---- inputs, `degrees` in [1/16, 2^20], and infinite in 3% of them and `p` drawn
---- uniformly from (0, 1) or log-uniformly down to 1e-300: within 18.3 ulp at
---- f64; correctly rounded at f32 on every input.
+--- Student's t quantile: the `x` at which `student_t_below` is `p`.  From 1
+--- to 2^40 degrees, a closed form (exact at 1 and 2 degrees, Hill's 1970
+--- approximation otherwise) finished by Halley's steps on the distribution
+--- function; below 1 degree, beyond and for `p` or 1 - `p` under 2^-1000, by
+--- the inverse of the incomplete beta function, both of its tails found
+--- directly.  -infinity at 0, 0 at 1/2, +infinity at 1, and the normal
+--- quantile at infinite degrees.  Measured against mpmath at 40 digits on
+--- 1,292 random inputs, `degrees` in [1/16, 2^20], and infinite in 3% of
+--- them and `p` drawn uniformly from (0, 1), log-uniformly down to 1e-300 or
+--- within 10^-15 to 10^-1 of 1/2: within 3.98 ulp at f64 from 1 degree up;
+--- below, the error grows as 1/`degrees`, 15.7 ulp at 0.098; correctly
+--- rounded at f32 on every input of f32.
 public student_t_quantile: (item: type is math.floating, p: item, degrees: item) -> (x: item) =
     x = item.from_f64(continuous_student_t_quantile_f64(item.to_f64(p), item.to_f64(degrees),
                                                         false))
 end student_t_quantile
 
---- The `x` at which `student_t_above` is `q`.  Measured against mpmath at 40
---- digits on 400 random inputs, `degrees` in [1/16, 2^20], and infinite in 3%
---- of them and `q` drawn uniformly from (0, 1) or log-uniformly down to
---- 1e-300: within 13.4 ulp at f64; correctly rounded at f32 on every input.
+--- The `x` at which `student_t_above` is `q`, found as `student_t_quantile`
+--- finds it.  Measured as it is, on 908 inputs: within 5.35 ulp at f64 from
+--- 1 degree up, 31.9 ulp at 0.075 degrees; correctly rounded at f32 on every
+--- input of f32.
 public student_t_quantile_above: (item: type is math.floating, q: item, degrees: item)
                                  -> (x: item) =
     x = item.from_f64(continuous_student_t_quantile_f64(item.to_f64(q), item.to_f64(degrees),

@@ -58,13 +58,13 @@ chips execute them. Their image at `size/auto` on Cortex-M0:
 
 | fixture | flash | RAM |
 |---|---:|---:|
-| `fourier-complex-f64` | 37,896 | 30,752 |
-| `fourier-complex-f32` | 41,272 | 19,488 |
-| `fourier-real-f64` | 49,880 | 47,584 |
-| `fourier-real-f32` | 52,784 | 30,464 |
-| `fourier-cosine-f64` | 39,464 | 25,120 |
-| `fourier-cosine-f32` | 42,704 | 17,696 |
-| `fourier-convolution` | 63,928 | 54,304 |
+| `fourier-complex-f64` | 36,584 | 30,752 |
+| `fourier-complex-f32` | 39,952 | 19,488 |
+| `fourier-real-f64` | 48,560 | 47,584 |
+| `fourier-real-f32` | 51,464 | 30,464 |
+| `fourier-cosine-f64` | 38,144 | 25,120 |
+| `fourier-cosine-f32` | 41,392 | 17,696 |
+| `fourier-convolution` | 63,288 | 54,304 |
 
 The complex fixtures stop at 128 points so that Xtensa's soft double
 sums their references within the lane's 20 seconds; the real ones reach

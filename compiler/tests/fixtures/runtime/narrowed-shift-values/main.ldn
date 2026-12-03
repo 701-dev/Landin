@@ -1,0 +1,22 @@
+--  u32 of a u64 shifted right: at 31 the conversion still checks the
+--  value; from 32 on the shifted value fits and, on arm64 at size and
+--  speed, is read where it is (D4156).
+bytes: [8]u64 = [0xf0, 0xe1, 0xd2, 0xc3, 0xb4, 0xa5, 0x96, 0x87]
+
+public main: () -> (code: i32) =
+    mut x: u64 = 0
+    for b in bytes do
+        x = (x << 8) | b
+    end for
+    half: u64 = x >> 1
+    at_31: u32 = u32(half >> 31)
+    at_32: u32 = u32(x >> 32)
+    at_33: u32 = u32(x >> 33)
+    at_63: u32 = u32(x >> 63)
+    if at_31 == 0xf0e1d2c3 and at_32 == 0xf0e1d2c3 and at_33 == 0x7870e961
+      and at_63 == 1 and at_32 +% at_63 == 0xf0e1d2c4 then
+        code = 42
+    else
+        code = 1
+    end if
+end main

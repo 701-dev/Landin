@@ -119,9 +119,61 @@ searches_hold: () -> (yes: bool) =
     end
 end searches_hold
 
+--  `smallest` options build no engine beside the Pike VM, refuse what
+--  `lean` refuses, and find what the defaults find; asking them for the
+--  lazy DFA leaves every search to the Pike VM.
+smallest_holds: () -> (yes: bool) =
+    yes = false
+    return when not refused("\\w", regex.smallest(), regex.unicode_unavailable)
+    memory := heap.new()
+    pattern: utf8 = "(?<key>[a-z]+)=([0-9]+)"
+    haystack: utf8 = "a=1, bc=23, d=x"
+    mut full := regex.compile(memory, pattern) else begin
+        return
+    end
+    defer regex.release(full, memory)
+    asked: [3]regex.engine = [regex.pike_vm, regex.lazy_dfa, regex.one_pass_dfa]
+    for which in asked do
+        settings := regex.with_engine(regex.smallest(), which)
+        mut small := regex.compile_with(memory, pattern, settings) else begin
+            return
+        end
+        defer regex.release(small, memory)
+        (lazy: lazy, one_pass: one_pass, literals: literals) :=
+            regex.prepared(small)
+        return when lazy or one_pass or literals
+        mut at_full := regex.walk_start()
+        mut at_small := regex.walk_start()
+        loop do
+            want := regex.next_match(full, haystack, at_full, true) else begin
+                _ = regex.next_match(small, haystack, at_small, true) else begin
+                    break
+                end
+                return
+            end
+            got := regex.next_match(small, haystack, at_small, true) else begin
+                return
+            end
+            return when text.offset(want.begins) <> text.offset(got.begins)
+              or text.offset(want.ends) <> text.offset(got.ends)
+            two := regex.group(full, 2) else begin
+                return
+            end
+            mine := regex.group(small, 2) else begin
+                return
+            end
+            return when text.offset(two.begins) <> text.offset(mine.begins)
+              or text.offset(two.ends) <> text.offset(mine.ends)
+        end loop
+        return when which == regex.lazy_dfa and regex.fallbacks(small) == 0
+    end for
+    yes = true
+end smallest_holds
+
 public main: () -> (code: i32) =
     code = 1
-    if failures_hold() and replacements_hold() and searches_hold() then
+    if failures_hold() and replacements_hold() and searches_hold()
+      and smallest_holds() then
         code = 42
     end if
 end main

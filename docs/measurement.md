@@ -131,7 +131,11 @@ image weekly, so a committed figure would rarely meet a run on its own
 processor. The ratio of candidate to base in one job, on one processor,
 is what the tolerance judges. A workload the candidate adds has no
 fixture in the base's tree and so no pair: the commit that adds it names
-it new and times it from the next. The committed `wall` figures record the
+it new and times it from the next. Each side's runs of a workload must
+print one result, which shows each did its whole work; the two sides may
+differ, as when a library routine rounds a printed figure otherwise, and
+the pair is timed all the same, `time.json` naming the workload and both
+results under `changed_outputs`. The committed `wall` figures record the
 processor model and image beside the median, a trend and not a threshold.
 
 The `cycles` counters, each enabled by the probe before the run:
@@ -376,7 +380,8 @@ that of `OP 0`, which makes the inputs and runs nothing, over R, each run
 a fresh copy pinned to one core and the two programs interleaved; R is
 chosen from Landin's own runs, grown until a run's difference from `OP 0`
 stands out of the setup's noise and then sized so that a run takes about
-0.3 s, and both sides run the same R (D4058). The references are msun's routines as
+0.3 s, and both sides run the same R (D4058); `--reps R` fixes R instead,
+so that a tree before a change and the tree after it are timed at one R. The references are msun's routines as
 openlibm packages them, GMP, OpenBLAS with its LAPACK, FFTW, RE2, PCRE2,
 ICU, GSL where none of those has the operation, and a plain C loop where
 no library has it, each at nixpkgs' version at `flake.lock`'s revision,

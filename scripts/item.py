@@ -585,7 +585,8 @@ def launch_notes(worktree):
             " gives them" % (worktree, worktree))
     notes.append(
         "start its agent in %s; from inside a Paseo agent, `env -u"
-        " PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run --cwd %s ...`,"
+        " PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run"
+        " --cwd %s ...`,"
         " since without that paseo run starts it in the caller's directory"
         % (worktree, worktree))
     return notes

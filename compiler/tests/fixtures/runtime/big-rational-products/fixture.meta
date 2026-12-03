@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/big's rationals against Python's fractions: products, quotients, powers, floor and truncation
+summary: core/big's rationals against Python's fractions: products and quotients
 program: main.ldn
 root: ../../../../..
 status: 42

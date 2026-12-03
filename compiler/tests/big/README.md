@@ -56,24 +56,27 @@ there, and the `mps2-an500` lane, with 4 MiB, runs every profile.
 
 | fixture | what it checks | Cortex-M0 at `size/auto` |
 |---|---|---|
-| `big-limbs` | every routine of `core/big/limbs` but multiplication and division, results over an operand among them, decimal and hexadecimal text both ways, and text that is no number refused | 15,764 bytes; none/off over |
-| `big-limbs-products` | products and quotients of drawn operands from 1 to 320 limbs, on each side of the Karatsuba and Toom-3 thresholds, operands of all one bits among them | 21,908 bytes; none/off over |
-| `big-integer` | sums, differences, comparison, sign, negation, absolute value | 13,180 bytes, every profile |
-| `big-integer-products` | products, and products of drawn operands to 160 by 151 limbs | 26,676 bytes; none/off over |
-| `big-integer-quotients` | both divisions, and those of drawn operands | 23,076 bytes; none/off over |
-| `big-integer-powers` | powers | 25,256 bytes; none/off over |
-| `big-integer-roots` | integer roots, of negative values at odd degrees | over, 36,588 bytes |
-| `big-integer-gcd` | the greatest common divisor | 16,652 bytes, every profile |
-| `big-integer-modular` | the inverse modulo a modulus, the power modulo one | over, 39,508 bytes |
-| `big-integer-bits` | and, or, exclusive or, complement, shifts, single bits, bit lengths, of negative values among them | 20,240 bytes; none/off over |
-| `big-integer-conversion` | to and from `i64`, `u64`, `f64` and `f32`: the limits of each, ties to even, overflow to infinity | 18,436 bytes; none/off over |
-| `big-integer-text` | decimal and hexadecimal text written and read back, and refusals | 21,556 bytes; none/off over |
-| `big-rational` | lowest terms, sums, differences, comparison, sign, negation | over, 43,128 bytes |
-| `big-rational-products` | products, quotients, powers, floor and truncation | over, 48,788 bytes |
-| `big-rational-floats` | the nearest `f64` and `f32`: ties, quotients in the subnormal range, overflow; exact values of floats | over, 50,968 bytes |
-| `big-rational-text` | text written, read back and refused | over, 47,212 bytes |
+| `big-limbs` | every routine of `core/big/limbs` but multiplication and division, results over an operand among them, decimal and hexadecimal text both ways, and text that is no number refused | 22,804 bytes; none/off over |
+| `big-limbs-products` | products and quotients of drawn operands from 1 to 320 limbs, on each side of the Karatsuba and Toom-3 thresholds, operands of all one bits among them | 12,864 bytes, every profile |
+| `big-integer` | sums, differences, comparison, sign, negation, absolute value | 17,108 bytes, every profile |
+| `big-integer-products` | products, and products of drawn operands to 160 by 151 limbs | 16,344 bytes, every profile |
+| `big-integer-quotients` | both divisions, and those of drawn operands | 23,836 bytes; none/off over |
+| `big-integer-powers` | powers | 14,684 bytes, every profile |
+| `big-integer-roots` | integer roots, of negative values at odd degrees | 25,576 bytes; none/off over |
+| `big-integer-gcd` | the greatest common divisor, of numbers of three to eight limbs with common factors and of consecutive Fibonacci numbers among them, which take Lehmer's steps on the hosted targets | 17,532 bytes, every profile |
+| `big-integer-modular` | the inverse modulo a modulus, the power modulo one | 28,420 bytes; none/off over |
+| `big-integer-bits` | and, or, exclusive or, complement, shifts, single bits, bit lengths, of negative values among them | 24,528 bytes; none/off over |
+| `big-integer-conversion` | to and from `i64`, `u64`, `f64` and `f32`: the limits of each, ties to even, overflow to infinity | 21,240 bytes; none/off over |
+| `big-integer-text` | decimal and hexadecimal text written and read back, and refusals | 20,616 bytes; none/off over |
+| `big-rational` | lowest terms, sums, differences, comparison, sign, negation | 29,692 bytes; none/off over |
+| `big-rational-products` | products and quotients | 25,660 bytes; none/off over |
+| `big-rational-powers` | powers | 26,448 bytes; none/off over |
+| `big-rational-rounding` | floor and truncation | 27,356 bytes; none/off over |
+| `big-rational-floats` | the nearest `f64` and `f32`: ties, quotients in the subnormal range, overflow | 31,136 bytes; none/off over |
+| `big-rational-from-floats` | the exact values of floats | 26,528 bytes; none/off over |
+| `big-rational-text` | text written, read back and refused | 30,808 bytes; none/off over |
 
-`library-shared-big`, the module's small probe, is 11,584 bytes at
+`library-shared-big`, the module's small probe, is 9,916 bytes at
 `size/auto` and runs at every profile. A routine that loops keeps its
 temporaries (D2596), so each record runs in an arena of a few KiB, inside
 the reference's 16 KiB of RAM.
@@ -83,21 +86,26 @@ the reference's 16 KiB of RAM.
 What `core/big/limbs` takes in an image on Cortex-M0's constrained
 reference at `size/auto`, from the lane's map of `big-limbs` and
 `big-limbs-products`, in bytes. A program takes only the routines it
-calls.
+calls. On firmware every product is schoolbook and a greatest common
+divisor is Euclid's by division (D4152): Karatsuba's and Toom-3's
+methods took about 9.1 KiB of every image that multiplied, and Lehmer's
+steps 3.8 KiB of one that keeps rationals.
 
 | part | bytes |
 |---|---:|
-| the whole layer | 20,310 |
-| multiplication: schoolbook, Karatsuba and Toom-3 with their helpers | 9,724 |
-| division by Algorithm D | 1,918 |
-| decimal and hexadecimal text both ways | 2,884 |
-| the rest: sums, differences, one-limb products and quotients, shifts, comparison | 5,784 |
+| the whole layer | 10,288 |
+| multiplication, schoolbook | 858 |
+| division by Algorithm D | 1,828 |
+| decimal and hexadecimal text both ways | 2,894 |
+| the rest: sums, differences, one-limb products and quotients, shifts, comparison | 4,708 |
 
 The integers above it add their storage and the routines a program
 calls: `library-shared-big`, which adds and compares in an arena, is
-11,584 bytes all told. A program that both multiplies and divides, as an
-integer root, a modular inverse or power and every rational routine do,
-outgrows the reference's 32 KiB.
+9,916 bytes all told. A program that both multiplies and divides, as an
+integer root, a modular inverse or power and the rationals do, fits the
+reference's 32 KiB at `size/off`, `size/auto` and `speed/auto`, and so
+does one that converts rationals to floats, or floats to rationals, as
+well. On RV32's lanes, whose code is larger, none of those fits 32 KiB.
 
 ## Timing
 

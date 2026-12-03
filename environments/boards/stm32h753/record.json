@@ -1,12 +1,12 @@
 {
   "status": "passed",
-  "image_sha256": "d06df5920fc55e7ae13733d8fbbb65e0d7034123fc6bd319e9775ef1f57b153a",
+  "image_sha256": "d24de9acf07853efe12cf05fb18664d204b70bc04d7cafbd8b83671ab0f8a091",
   "image_name": "board.elf",
   "image": {
     "copied_text": {
-      "end": 17312,
+      "end": 17192,
       "load": 134218640,
-      "sha256": "62f2beab81ba420aaa9c87ee42585b8c89d72e530c24ee0f273db642c2708c5a",
+      "sha256": "24856a802360f001cf4a39f43f962f9073212d05736dfc5d1475694fbb499221",
       "start": 0
     },
     "float_unit": "passed",
@@ -121,16 +121,16 @@
     "handled": 12014,
     "recoveries": 3,
     "dma_entries": 47,
-    "usart_entries": 150,
+    "usart_entries": 149,
     "s0ndtr": 229,
     "s0cr": 1049617,
     "itcm": {
       "start": 0,
-      "bytes": 17312,
-      "sha256": "62f2beab81ba420aaa9c87ee42585b8c89d72e530c24ee0f273db642c2708c5a"
+      "bytes": 17192,
+      "sha256": "24856a802360f001cf4a39f43f962f9073212d05736dfc5d1475694fbb499221"
     }
   },
-  "uart_sha256": "0b0db4d610eca80700e85ef068b9713deb9869b8a719bbe94598461f6209d401",
+  "uart_sha256": "45800627266a4d6f5f8827e67a2390489e35965f60dc20971fb3133399242694",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
@@ -142,49 +142,49 @@
       "elf_sha256": "413ac4b4224bcd5083b2bcd10dc429d34623bbfa9222eae4419ae4ae4fb8271d"
     }
   },
-  "seconds": 35.539,
+  "seconds": 35.332,
   "kernel_usb": {
-    "since": 1795853916.2042565,
-    "until": 1795853951.7216291,
+    "since": 1796254718.4783607,
+    "until": 1796254753.7895079,
     "lines": [
       {
-        "time": 1795853921.972692,
-        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 96"
+        "time": 1796254724.468718,
+        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 54"
       },
       {
-        "time": 1795853923.884679,
-        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 113 using xhci_hcd"
+        "time": 1796254726.408668,
+        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 71 using xhci_hcd"
       },
       {
-        "time": 1795853924.034577,
+        "time": 1796254726.55831,
         "text": "rigpi kernel: usb-storage 1-1.2.3.2:1.1: USB Mass Storage device detected"
       },
       {
-        "time": 1795853924.038431,
+        "time": 1796254726.562521,
         "text": "rigpi kernel: scsi host0: usb-storage 1-1.2.3.2:1.1"
       },
       {
-        "time": 1795853924.052698,
+        "time": 1796254726.568675,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.2:1.2: ttyACM1: USB ACM device"
       },
       {
-        "time": 1795853948.120766,
-        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 113"
+        "time": 1796254750.792935,
+        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 71"
       },
       {
-        "time": 1795853950.068681,
-        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 114 using xhci_hcd"
+        "time": 1796254752.720674,
+        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 72 using xhci_hcd"
       },
       {
-        "time": 1795853950.218171,
+        "time": 1796254752.870997,
         "text": "rigpi kernel: usb-storage 1-1.2.3.2:1.1: USB Mass Storage device detected"
       },
       {
-        "time": 1795853950.222655,
+        "time": 1796254752.874732,
         "text": "rigpi kernel: scsi host0: usb-storage 1-1.2.3.2:1.1"
       },
       {
-        "time": 1795853950.236963,
+        "time": 1796254752.877359,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.2:1.2: ttyACM1: USB ACM device"
       }
     ],
@@ -209,8 +209,8 @@
       "d": "00000002",
       "w": "0000002f",
       "k": "0000002f",
-      "m": "00003fad",
-      "u": "00000096",
+      "m": "00004018",
+      "u": "00000095",
       "p": "00000037",
       "n": "000000e5",
       "e": "0000001b",
@@ -237,7 +237,6 @@
     "flash-readback",
     "hub-status",
     "power-cycle",
-    "hub-wait",
     "hub-wait",
     "resident-ready"
   ]

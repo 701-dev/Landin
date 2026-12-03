@@ -19,11 +19,12 @@ and print one line `OP RESULT` per operation.  An operation's cost is
 a fresh copy of the image pinned to one core, the two programs' runs
 interleaved, so neither setup nor process start is charged to it.  R is
 chosen once, from Landin's own first runs, so that `OP R` takes about
---seconds, and both sides run the same R; their lines must agree by the
+--seconds, and both sides run the same R (`--reps R` fixes it instead, so
+that two trees, before and after a change, are timed at one R); their lines must agree by the
 operation's `compare`: `exact`, `relative E`, or `none` where the two
 compute different things by design.
 
-    library_costs.py run --refine PATH --core N --output DIR [--part P ...] [--only OP ...]
+    library_costs.py run --refine PATH --core N --output DIR [--part P ...] [--only OP ...] [--reps R]
     library_costs.py report DIR [DIR ...]
 
 `run` writes DIR/results.json and DIR/report.md; `report` writes the
@@ -239,7 +240,8 @@ def run_command(args) -> int:
                 continue
             #  R from Landin's own cost of one rep, so that `OP R` takes
             #  about --seconds; both sides run the same R.
-            reps = calibrated(landin, operation, args.seconds, args.core, scratch)
+            reps = args.reps or calibrated(landin, operation, args.seconds,
+                                           args.core, scratch)
             full, empty, output = cost(landin, operation, reps, args.runs,
                                        args.core, scratch)
             mine = {"seconds": round(full, 6), "setup": round(empty, 6),
@@ -346,6 +348,8 @@ def main(argv=None) -> int:
     one.add_argument("--runs", type=int, default=5)
     one.add_argument("--seconds", type=float, default=0.3,
                      help="about how long one `OP R` run takes (default 0.3)")
+    one.add_argument("--reps", type=int, default=0,
+                     help="run every operation at this R rather than calibrating one")
     one.add_argument("--cc", default="gcc")
     one.add_argument("--cxx", default="g++")
     two = sub.add_parser("report", help="write the ranked list from result directories")

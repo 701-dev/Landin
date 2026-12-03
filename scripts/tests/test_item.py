@@ -170,7 +170,7 @@ class Start(Clone):
         #  The base has no checked-in hooks, which start names, and the
         #  agent's directory, which `paseo run --cwd` alone does not keep.
         self.assertIn("%s has no checked-in session hooks" % worktree, out)
-        self.assertIn("env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run"
+        self.assertIn("env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run"
                       " --cwd %s" % worktree, out)
         (worktree / ".claude").mkdir()
         (worktree / ".claude" / "settings.json").write_text(

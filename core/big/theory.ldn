@@ -6,6 +6,7 @@
 --  call takes however many steps it runs.  The temporaries are given back
 --  before the call returns.
 
+import core/big/limbs
 import core/cmp
 import core/mem
 import core/panic
@@ -116,35 +117,187 @@ public root: (provider: type is mem.allocator, inout into: integer,
     replace(into, memory, guess)
 end root
 
---- Make `into` the greatest common divisor of `left` and `right`, which
---- is never negative and is zero only when both are, by Euclid's
---- algorithm.
-public gcd: (provider: type is mem.allocator, inout into: integer,
-             memory: provider, left: integer, right: integer)
-            -> none ! mem.out_of_memory =
-    mut first := new()
-    undo release(first, memory)
-    mut second := new()
-    defer release(second, memory)
-    mut quotient := new()
-    defer release(quotient, memory)
-    mut rest := new()
-    defer release(rest, memory)
-    mut room := new()
-    defer release(room, memory)
-    try set(first, memory, left)
-    try set(second, memory, right)
-    absolute(first)
-    absolute(second)
-    while second.length > 0 do
-        try divide_with(quotient, rest, memory, first, second, room)
-        --  The handles move round: first takes second, second the
-        --  remainder, and the old first's block is the next one's room.
-        exchange(first, second)
-        exchange(second, rest)
-    end while
-    replace(into, memory, first)
-end gcd
+--  On firmware the greatest common divisor is Euclid's algorithm by
+--  division, whose code is the division's: Lehmer's steps take about
+--  3.8 KiB more of a 32 KiB flash image at Cortex-M0's size/auto, enough
+--  to keep a program of rationals from fitting, and gain on numbers of
+--  many limbs, which such a part seldom holds.
+fixed if compiler.os == freestanding then
+    --- Make `into` the greatest common divisor of `left` and `right`, which
+    --- is never negative and is zero only when both are.
+    public gcd: (provider: type is mem.allocator, inout into: integer,
+                 memory: provider, left: integer, right: integer)
+                -> none ! mem.out_of_memory =
+        mut first := new()
+        undo release(first, memory)
+        mut second := new()
+        defer release(second, memory)
+        mut quotient := new()
+        defer release(quotient, memory)
+        mut rest := new()
+        defer release(rest, memory)
+        mut room := new()
+        defer release(room, memory)
+        try set(first, memory, left)
+        try set(second, memory, right)
+        absolute(first)
+        absolute(second)
+        while second.length > 0 do
+            try divide_with(quotient, rest, memory, first, second, room)
+            --  The handles move round: first takes second, second the
+            --  remainder, and the old first's block is the next one's room.
+            exchange(first, second)
+            exchange(second, rest)
+        end while
+        replace(into, memory, first)
+    end gcd
+else
+    --  The magnitude of a value of at most two limbs.
+    word_of: (value: integer) -> (word: u64) =
+        word = 0
+        if value.length > 1 then word = u64(value.limbs[1]) << 32 end if
+        if value.length > 0 then word = word | u64(value.limbs[0]) end if
+    end word_of
+
+    --  Lehmer's inner loop (Knuth, The Art of Computer Programming, volume
+    --  2, section 4.5.2, Algorithm L) over `high` and `low`, the same 62-bit
+    --  window of two numbers, the larger's top bit in it: the steps of
+    --  Euclid's algorithm the two numbers are sure to share, those whose
+    --  quotient is the same at both ends of the interval the windows leave
+    --  them in, stopped also before a cofactor outgrows a limb.  The
+    --  cofactors' magnitudes are those of the matrix (a, b; c, d) whose signs
+    --  alternate: after an even count of steps the numbers become
+    --  a x - b y and d y - c x, after an odd count b y - a x and c x - d y.
+    lehmer_steps: (high: u64, low: u64)
+                  -> (steps: usize, a: u64, b: u64, c: u64, d: u64) =
+        most: u64 = 0xffffffff
+        mut x: u64 = high
+        mut y: u64 = low
+        a = 1
+        b = 0
+        c = 0
+        d = 1
+        steps = 0
+        loop do
+            --  The windows' interval: with an even count, x - b to x + a over
+            --  y - c to y + d, the other way round with an odd one.
+            even: bool = steps % 2 == 0
+            top_one: u64 = if even then x + a else x - a end if
+            bottom_one: u64 = if even then y - c else y + c end if
+            top_two: u64 = if even then x - b else x + b end if
+            bottom_two: u64 = if even then y + d else y - d end if
+            break when even and (y < c or x < b)
+            break when not even and (x < a or y < d)
+            break when bottom_one == 0 or bottom_two == 0
+            q: u64 = top_one / bottom_one
+            break when q <> top_two / bottom_two
+            --  Each new cofactor is the old one above it plus q times it.
+            break when c > 0 and q > (most - a) / c
+            break when d > 0 and q > (most - b) / d
+            next_c: u64 = a + q * c
+            next_d: u64 = b + q * d
+            a = c
+            b = d
+            c = next_c
+            d = next_d
+            rest: u64 = x - q * y
+            x = y
+            y = rest
+            inc steps
+        end loop
+    end lehmer_steps
+
+    --  `into[0..<n+1]` = `plus` times `times` less `minus` times `by`, which
+    --  is not negative, `n` the longer operand's length.
+    lehmer_combine: (into: []mut u32, plus: []u32, times: u64, minus: []u32, by: u64)
+                    -> none =
+        limbs.clear(into)
+        into[lenof plus] = limbs.multiply_limb(into[0..<lenof plus], plus,
+                                               u32(times))
+        borrow: u32 = limbs.subtract_multiply_limb(into[0..<lenof minus], minus,
+                                                   u32(by))
+        if borrow <> 0 then
+            span: usize = lenof minus
+            owed := limbs.subtract_limb(into[span..<lenof into],
+                                        into[span..<lenof into], borrow)
+            _ = owed
+        end if
+    end lehmer_combine
+
+    --  Lehmer's form of Euclid's algorithm: the steps a pair of numbers'
+    --  top bits decide are taken on those bits alone, and applied to the
+    --  whole numbers at once.
+    --- Make `into` the greatest common divisor of `left` and `right`, which
+    --- is never negative and is zero only when both are.
+    public gcd: (provider: type is mem.allocator, inout into: integer,
+                 memory: provider, left: integer, right: integer)
+                -> none ! mem.out_of_memory =
+        mut first := new()
+        undo release(first, memory)
+        mut second := new()
+        defer release(second, memory)
+        mut quotient := new()
+        defer release(quotient, memory)
+        mut rest := new()
+        defer release(rest, memory)
+        mut spare := new()
+        defer release(spare, memory)
+        mut room := new()
+        defer release(room, memory)
+        try set(first, memory, left)
+        try set(second, memory, right)
+        absolute(first)
+        absolute(second)
+        if compare(first, second) == cmp.less then exchange(first, second) end if
+        while second.length > 0 do
+            if first.length <= 2 then
+                --  Both fit a machine word: Euclid's algorithm on it.
+                mut x: u64 = word_of(first)
+                mut y: u64 = word_of(second)
+                while y > 0 do
+                    held: u64 = x % y
+                    x = y
+                    y = held
+                end while
+                try set_u64(first, memory, x)
+                break
+            end if
+            offset: usize = bit_length(first) - 62
+            (steps: steps, a: a, b: b, c: c, d: d) :=
+                lehmer_steps(bits_at(magnitude(first), offset),
+                             bits_at(magnitude(second), offset))
+            if steps == 0 then
+                --  The top bits decide nothing: one step by division, whose
+                --  quotient is large.  The handles move round: first takes
+                --  second, second the remainder, and the old first's block is
+                --  the next one's room.
+                try divide_with(quotient, rest, memory, first, second, room)
+                exchange(first, second)
+                exchange(second, rest)
+            else
+                count: usize = first.length + 1
+                try reserve(rest, memory, count)
+                try reserve(spare, memory, count)
+                if steps % 2 == 0 then
+                    lehmer_combine(rest.limbs[0..<count], magnitude(first), a,
+                                   magnitude(second), b)
+                    lehmer_combine(spare.limbs[0..<count], magnitude(second), d,
+                                   magnitude(first), c)
+                else
+                    lehmer_combine(rest.limbs[0..<count], magnitude(second), b,
+                                   magnitude(first), a)
+                    lehmer_combine(spare.limbs[0..<count], magnitude(first), c,
+                                   magnitude(second), d)
+                end if
+                settle(rest, count, false)
+                settle(spare, count, false)
+                exchange(first, rest)
+                exchange(second, spare)
+            end if
+        end while
+        replace(into, memory, first)
+    end gcd
+end if
 
 --- Make `into` the inverse of `value` modulo `modulus`: the integer from
 --- 0 to `modulus - 1` whose product with `value` leaves one, by the
