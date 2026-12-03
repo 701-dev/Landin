@@ -52,7 +52,9 @@ arm64 and `macos-26` with `DEVELOPER_DIR` set to Xcode 26.6 for Darwin,
 which `environments/macos-arm64/policy.json` records; a Mac of one's own
 needs tools that policy admits, and the
 [macOS guide](../environments/macos-arm64/README.md#reproduce) says what
-happens with a newer Xcode. The repository is
+happens with a newer Xcode. The gate's Windows jobs run on
+`windows-2025` for x86-64 and `windows-11-arm` for arm64, the Windows
+images themselves emitted on Linux. The repository is
 public, so these minutes are free. The one exception is the gate's
 physical board legs, which run on the self-hosted `landin-rig` runner on
 the rig host for a push to `main`, the daily schedule and a manual
@@ -127,7 +129,7 @@ See the [FreeBSD VMs](../environments/freebsd/README.md) for the guests.
 | Apple Container, `linux/arm64` on Apple silicon | Linux arm64 work before a push: the pinned aarch64 toolchain runs natively, with no emulation, in a Debian container | working |
 | QEMU user emulation on Linux x86-64 | a cross lane for another Linux architecture, with a cross driver: evidence about the emitted code, none about the pinned toolchain; `nix develop` provides it, and the gate's `rv64-qemu` jobs run RV64's | working |
 | FreeBSD amd64 and arm64 system VMs on Linux | independent runtime, native guest LLDB and C ABI gate lanes with checked CPU levels | working |
-| GitHub Actions | `gate.yml` runs every target unless a reuse condition applies: both compiler modes on Linux x86-64 and on Linux arm64 with GDB, the host suite, parity and LLDB on macOS arm64, FreeBSD's VM lanes, RV64 under QEMU user emulation, every Cortex-M and Xtensa lane, the called `determinism.yml` comparison and, on a board-scope event, the physical boards on the rig; `links.yml`, `release.yml` and `pages.yml` run separately | working |
+| GitHub Actions | `gate.yml` runs every target unless a reuse condition applies: both compiler modes on Linux x86-64 and on Linux arm64 with GDB, the host suite, parity and LLDB on macOS arm64, the runtime, Microsoft-toolchain and LLDB lanes on Windows x86-64 and arm64, FreeBSD's VM lanes, RV64 under QEMU user emulation, every Cortex-M and Xtensa lane, the called `determinism.yml` comparison and, on a board-scope event, the physical boards on the rig; `links.yml`, `release.yml` and `pages.yml` run separately | working |
 
 The exact-revision acceptance on the native Linux runner, its Darwin
 counterpart and the builds.sr.ht manifests are retired; the
@@ -566,8 +568,8 @@ checksums in `compiler/ada/TOOLCHAIN.md` are verified rather than
 transcribed. It does not execute x86-64 instructions on x86-64 hardware —
 Rosetta translates them — so its instruction-level and timing-sensitive
 results are not authority. The gate executes emitted code on its target's
-hardware for Linux x86-64 and arm64, macOS arm64 and FreeBSD amd64, the last
-under KVM, and on a board-scope event on the boards on the rig; FreeBSD arm64 and RV64 run
+hardware for Linux x86-64 and arm64, macOS arm64, Windows x86-64 and arm64
+and FreeBSD amd64, the last under KVM, and on a board-scope event on the boards on the rig; FreeBSD arm64 and RV64 run
 emulated, and the Cortex-M, RV32 and Xtensa lanes under QEMU.
 
 Hosting is canonical GitHub, mirrored to git.sr.ht. GitHub Actions runs the

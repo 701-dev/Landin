@@ -342,8 +342,8 @@ no level to select. `refine targets` lists each target's levels.
 
 An import names a source namespace unavailable for the selected target (D267).
 `hosted/*` requires a hosted target; `platform/c` requires one of the currently
-enabled C ABIs, the four LP64 ones or Cortex-M's AAPCS32 (D920), so RV32 and
-Xtensa refuse it; the submodules of `platform/cortex_m`, its constrained
+enabled C ABIs, the four LP64 ones, Windows' two LLP64 ones or Cortex-M's
+AAPCS32 (D920), so RV32 and Xtensa refuse it; the submodules of `platform/cortex_m`, its constrained
 reference description among them, require an M-profile target, including its
 higher supported feature levels. `platform/cortex_m` itself is available on
 every target and declares its operations only on an M-profile one (D575), so
@@ -352,8 +352,9 @@ compiler.arch == cortex_m0` arm; a call outside one is L0201 on a hosted
 target. `platform/riscv`, `platform/xtensa` and `platform/x86_64` are the
 same for `rv32`, `xtensa` and `x86_64` (D687, D1021, D2476), and the POSIX
 layer, `platform/posix` with
-`platform/linux`, `platform/libc` and `platform/kqueue`, requires Linux,
-Darwin or FreeBSD. Select an applicable target or remove the import.
+`platform/linux`, `platform/libc` and `platform/kqueue`, and
+`platform/windows` require a hosted target, each declaring nothing on a
+system not its own (D2267). Select an applicable target or remove the import.
 Project-first root selection cannot change namespace availability. A
 `platform` module the compiler gives no scope is refused on every target,
 and the note says it declares no targets (D1022): that is a fault of the

@@ -341,9 +341,10 @@ not the bodyless import flag or a concrete callee item. Checking admits only
 [1975]'s selected C subset and lowering promotes unnamed outgoing C arguments;
 verification checks the same signature facts for direct and indirect calls.
 `compiler.c_sysv_lp64`, `compiler.c_darwin_lp64`, `compiler.c_aapcs64_lp64`,
-`compiler.c_riscv_lp64d` and `compiler.c_aapcs32`
+`compiler.c_riscv_lp64d`, `compiler.c_win64_llp64`,
+`compiler.c_windows_arm64_llp64` and `compiler.c_aapcs32`
 are early fixed configuration bools, with no runtime storage. Ordinary `platform/c`
-accepts any supported contract, LP64 or Cortex-M's ILP32 AAPCS32; generated
+accepts any supported contract, LP64, Windows' LLP64 or Cortex-M's ILP32 AAPCS32; generated
 bindings assert their selected contract. Header
 parsing and C adapter generation belong to the separate bindings tool, not to
 the scanner, parser, type checker or native backend.
@@ -517,7 +518,8 @@ included, is its reader's arithmetic. The same measure decides D474:
 anything, a program that prepares a stack and selects a handler that does
 not fit the margin or whose graph is open.
 
-`--debug=full` requests Linux or Darwin source-debugger metadata; `--debug=none` is the
+`--debug=full` requests source-debugger metadata, DWARF on Linux, Darwin,
+FreeBSD and Cortex-M and CodeView with a PDB on Windows; `--debug=none` is the
 default. This control is independent of `--build-mode`, `--optimize` and
 `--specialize`. Full debugging writes line information using the compilation's
 source IDs and expands the existing `.sources.json` table to every source.
@@ -1072,7 +1074,13 @@ DWARF records them in `comp_dir` and `.file` (see
 [Deterministic artifacts](../../docs/targets.md#deterministic-artifacts)).
 The finishing
 half depends on the selected target's driver: Linux uses
-`x86_64-pc-linux-gnu-gcc` or `aarch64-linux-gnu-gcc`, Cortex-M uses `arm-eabi-gcc` and then `arm-none-eabi-gcc`, and Darwin uses
+`x86_64-pc-linux-gnu-gcc`, `aarch64-linux-gnu-gcc` or
+`riscv64-linux-gnu-gcc`, Cortex-M uses `arm-eabi-gcc` and then
+`arm-none-eabi-gcc`, RV32 `riscv64-elf-gcc` and then
+`riscv64-unknown-elf-gcc`, Xtensa `xtensa-esp32-elf-gcc` or
+`xtensa-esp32s3-elf-gcc`, FreeBSD the triplet's Clang, or the base
+system's `cc` on FreeBSD itself, Windows llvm-mingw's
+`x86_64-w64-mingw32-clang` or `aarch64-w64-mingw32-clang`, and Darwin uses
 `/usr/bin/clang` with `-arch arm64`. Direct Darwin assembly with full debugging
 uses an explicitly named object and `/usr/bin/dsymutil` before publication;
 the driver owns executing those commands through Platform, while Toolchain
