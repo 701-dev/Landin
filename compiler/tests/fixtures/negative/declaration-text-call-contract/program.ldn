@@ -1,0 +1,10 @@
+--  D4218: compiler.name and compiler.summary take one operand
+--  and cannot fail, so neither `else` nor `try` has an error to handle.
+ready: atom
+
+ask: () -> (said: utf8) ! ready =
+    said = compiler.name()
+    said = compiler.summary(ready, ready)
+    said = compiler.name(ready) else "none"
+    said = try compiler.summary(ready)
+end ask

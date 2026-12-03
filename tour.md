@@ -164,8 +164,12 @@ line.
 --- [0030] Doc comment. Attaches to the declaration that follows.
 ```
 
-A doc comment changes nothing about what the program means. Spec [2000]
-says which lines count as a declaration's doc comment.
+The first paragraph of a doc comment is the declaration's summary. A
+program can ask for it with `compiler.summary` ([1560]) and print it.
+Apart from that, a doc comment changes nothing about what the program
+means: a program that never asks means the same with every doc comment
+removed. Spec [2000] says which lines count as a declaration's doc
+comment.
 
 ## DECLARATIONS
 
@@ -4699,11 +4703,11 @@ without an import, which is why nobody else can use their bare names.
 
 | module | what it reaches |
 | --- | --- |
-| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)` and `compiler.utf16_unvalidated(units)`; `compiler.square_root(x)` |
+| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)` and `compiler.utf16_unvalidated(units)`; `compiler.square_root(x)`; `compiler.name(x)` and `compiler.summary(x)` |
 | `assembler` | inline assembly |
 | `linker` | libraries, sections, entry |
 
-Three of those calls:
+Four of those calls:
 
 - `compiler.unreachable()` is a call that never returns. It stops the
   program as a failed check does ([1670]). Given a `caller` parameter of
@@ -4716,6 +4720,39 @@ Three of those calls:
   in one instruction, on a target whose float unit has that instruction.
   Programs call `math.sqrt` instead, which uses the instruction there and
   computes the root everywhere else.
+- `compiler.name(x)` gives the name of the declaration `x` names, as it
+  is spelled. `compiler.summary(x)` gives the first paragraph of that
+  declaration's doc comment ([0030]), or its name when it has none. Both
+  give `utf8` text that you can keep or return anywhere, and neither can
+  fail.
+
+The lines of the summary are joined by single spaces, so rewrapping a doc
+comment changes nothing.
+
+The operand can name a function, a type, a concept, a binding, a
+parameter, a field selected through a value (`p.x`) or an imported
+module. A module's name is its path, such as `core/text`. A declaration
+of another module is spelled as the program writes it, such as
+`mem.not_found`.
+
+An operand of an atom type answers for the atom it holds, which is found
+when the program runs:
+
+```landin
+--- Nothing is left to read.
+exhausted: atom
+stopped: atom
+
+reason: (problem: exhausted | stopped) -> (words: utf8) =
+    words = compiler.summary(problem)
+end reason
+```
+
+`reason(exhausted)` is `"Nothing is left to read."`. `stopped` has no doc
+comment, so `reason(stopped)` is `"stopped"`. This is how a program words
+its failure atoms, its own and the library's alike: in a failure's
+`else (problem)` block, `compiler.summary(problem)` gives the words of
+the atom that arrived.
 
 The members of all three modules are built into the compiler; you cannot
 write one yourself.

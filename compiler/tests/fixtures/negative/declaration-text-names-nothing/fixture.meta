@@ -1,0 +1,8 @@
+class: negative
+summary: D4218 compiler.name and compiler.summary of arithmetic, a call whose result is no atom, an element and a text literal are refused as L0699, each naming nothing to answer for
+constructs: 1560
+program: program.ldn
+codes: L0699, L0699, L0699, L0699
+expect: expected.txt
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+args: ../tests/fixtures/negative/declaration-text-names-nothing/program.ldn

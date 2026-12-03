@@ -1022,9 +1022,10 @@ runtime or type value and is likewise refused.
 
 ### [2000] What a doc comment is about
 
-A doc comment [0030] is about the declaration that follows it, and the
-language gives it no other meaning: a program means the same with every doc
-comment removed. The doc comment of a declaration is the run of doc comment
+A doc comment [0030] is about the declaration that follows it. Its one
+meaning to a program is its summary, which `compiler.summary` gives below: a
+program that never asks for one means the same with every doc comment
+removed. The doc comment of a declaration is the run of doc comment
 lines directly above the line it begins on, read top to bottom. Each line of
 the run holds nothing but blanks and one doc comment, and the run ends at the
 first line above it that holds anything else, a blank line among them, so a
@@ -1044,6 +1045,51 @@ end larger
 
 total: u32 = 0
 ```
+
+`compiler.name(x)` and `compiler.summary(x)` give text about one declaration
+as a `utf8` view of read-only data with no origin, so it may be returned and
+kept anywhere (D4218). `compiler.name` gives the declaration's spelled name.
+A declaration of a module is spelled as the module asking writes it: the
+name its import binds, an `as` alias included, a dot and the name, as
+`mem.not_found`, or the bare name where the asking module reaches it
+unqualified; a local, a parameter, a named return and a field are their own
+names, and an imported module is the path its import writes, as
+`core/text` (D4220). `compiler.summary` gives the first paragraph of the
+declaration's doc comment, its lines before the first empty one with each run
+of blanks and line breaks made one space and none at either end, so
+rewrapping the comment does not change it; with no doc comment, or none
+before an empty line, it gives the name. A module has no doc comment, so its
+summary is its name (D4221).
+
+The operand's type decides what it answers for. An operand of an atom type
+answers for the atom it holds, whatever expression it is: written by name
+the answer is a constant, and otherwise the operand is evaluated once and
+its atom found among the atoms its type admits (D4219). Any other operand
+names a declaration, a routine, a type, a concept, a type parameter, a
+binding, a parameter, a named return, a field selected through a value or
+an imported module, or is a predeclared scalar type, which gives its own
+spelling; it is not evaluated, and the answer is a constant. A
+whole struct or array is named, not copied. An operand that names nothing,
+a literal, arithmetic, an element or a call whose result is no atom, is
+L0699. Each call takes one operand, L0327 otherwise, and cannot fail, so an
+`else` or a `try` on it is L0329. Only the texts some reached call can give
+are emitted (D296); a module value cannot hold one, since it is a call
+[1940].
+
+```landin
+--- Nothing is left to read.
+---
+--- A second paragraph is not the summary.
+exhausted: atom
+stopped: atom
+
+reason: (problem: exhausted | stopped) -> (words: utf8) =
+    words = compiler.summary(problem)
+end reason
+```
+
+`reason(exhausted)` is `Nothing is left to read.` and `reason(stopped)` is
+`stopped`.
 
 ### [1870] The kernel's types, and what each of them holds
 
@@ -3020,6 +3066,9 @@ program warns.
 
 ### D254 — A doc comment is the run of lines directly above a declaration
 
+**Amended by D4221:** a doc comment's first paragraph is now program data,
+which `compiler.summary` gives; the attachment below is unchanged.
+
 **From** [0030] and [1780].
 
 **The tour said** that a doc comment attaches to the declaration that
@@ -3043,6 +3092,125 @@ trailing remark documentation.
 
 **Pinned by** `server/doc comments are the run above` and the `hover`
 session under `compiler/tests/server/`.
+
+### D4218 — A declaration's name and summary are two calls of `compiler`
+
+**From** [1560] and [2000].
+
+**The tour said** nothing a program could learn about a declaration but its
+value, and an atom no text of its own: `core/failure` held a phrase for
+every failure atom of the library in one closed `match`, importing each
+module that declares one.
+
+**Chosen:** `compiler.name(x)` is the spelled name of the declaration `x`
+names and `compiler.summary(x)` the first paragraph of its doc comment,
+both `utf8` views of read-only data with no origin. The operand's type
+decides the case: an atom type answers for the atom it holds, any other
+operand must name a declaration, a routine, type, concept, type parameter,
+binding, parameter, named return, field selected through a value, or an
+imported module, and is not evaluated. A whole struct or array operand is
+typed where it stands, as a discarded place is [1930], so it is named and
+not copied. An operand that names nothing is the new L0699; one operand,
+L0327 otherwise; neither call fails, so `else` and `try` are L0329. A
+predeclared scalar type such as `u32` has no declaration and no doc comment,
+so both give its spelling. A module value cannot hold either, as it holds
+no call [1940].
+
+**The alternatives:** one member giving both, as a record, which every
+reader of one would pay the other's text for; a listing of a type's fields
+or a set's atoms, which is reflection and which serialization may want
+another day, not this; an attribute syntax such as `x'name`, a new form for
+what a call of the existing namespace says; and refusing a predeclared
+type, which resolution did at first with "a type is not a value" and a note
+on conversions, a refusal that misleads where a name is what is asked for.
+
+**Pinned by** `runtime/declaration-name-and-summary`,
+`positive/declaration-text-operands`,
+`negative/declaration-text-names-nothing` and
+`negative/declaration-text-call-contract`.
+
+### D4219 — An atom held at run time finds its text among its type's atoms
+
+**From** [0630] and [2000].
+
+**The tour said** that an atom has no number behind it the program can see
+[0630], and nothing about how a text could be found from one.
+
+**Chosen:** an atom keeps its code. A call whose operand holds an atom at
+run time stores the operand once in a sealed temporary, as an atom `match`
+does, and compares it with each atom its type admits but the last, the
+last taken without a comparison; each atom's text is one read-only datum,
+pooled with the program's text literals, and only the texts of a reached
+call are emitted (D296). In a generic, the instance's set is the one
+compared. On Cortex-M0 at the default size objective the comparisons and
+stores cost about 22 bytes of code an atom of the set, 44 for two atoms,
+88 for four, 176 for eight and 364 for sixteen, plus each text and a NUL;
+a program that never asks pays nothing. The maintainer's question on it
+has this as its default.
+
+**The alternatives:** an atom as the address of a record holding its texts,
+one load and no comparisons, but a word for every atom and every atom's
+texts emitted whether asked for or not; and one program-wide table indexed
+by a dense code, which renumbers every atom of every program to serve the
+programs that ask.
+
+**Pinned by** `runtime/declaration-name-and-summary`, whose atoms, from a
+set mixing `mem.not_found` with the program's own, are found at run time on
+every target, Cortex-M0 included.
+
+### D4220 — A name is spelled as the asking module writes it
+
+**From** [1420] and [2000].
+
+**The tour said** nothing about the text of a name from another module.
+
+**Chosen:** a declaration of a module is spelled with the qualifier the
+asking module's source writes before it, D201's: the name its import of
+the declaring module binds, an `as` alias included, so `mem.not_found` and
+`words.equal` under `import core/text as words`; the bare name where that
+source reaches it unqualified, its own module's, a selected import's, the
+entry module's. A local, a parameter, a named return and a field are their
+own bare names, and a type parameter its formal's name, not the type an
+instance gives it. An imported module is the path its import writes,
+`core/text`, which no alias changes. The maintainer's question on it has
+this as its default.
+
+**The alternatives:** the declaring module's full path, `core/mem.not_found`,
+the same wherever asked but never what the program wrote; and the bare name
+always, which cannot tell `dense.singular` from `geometry.singular`.
+
+**Pinned by** `runtime/declaration-name-and-summary`, which spells
+`mem.not_found`, `words.equal` and `core/text`.
+
+### D4221 — A doc comment's summary is program data
+
+**From** [0030] and [2000].
+
+**The tour said** at [0030] that a doc comment changes nothing about what a
+program means, and D254 that the language gives it no other meaning.
+
+**Chosen:** a doc comment's first paragraph is what `compiler.summary`
+gives, so a program that asks prints it, and editing the comment changes
+that program's output. The attachment is D254's and the text is what an
+editor's hover shows, read by one reader the checker, lowering and the
+language server share; the summary is that text's lines before the first
+empty one, each run of blanks and line breaks made one space and none at
+either end, so `refine fmt` rewrapping the comment, or a person, changes
+nothing a program prints. A declaration with no doc comment, or one that
+does not begin its line, as a parameter on its routine's line, gives its
+name; a module, which has no doc comment, gives its name too. A program
+that asks for no summary still means the same with every doc comment
+removed.
+
+**The alternatives:** the whole comment, which makes every later paragraph,
+an example or a citation, part of what a program prints; the first sentence,
+which a period inside a name or a number breaks; and leaving doc comments
+meaningless, with an atom's words in a list of their own, which needs
+every module that declares an atom to be imported by the list's.
+
+**Pinned by** `runtime/declaration-name-and-summary`, whose summaries
+rewrap a comment of two lines and stop at its empty line, and the `server`
+suite's doc-comment case, which holds the shared reader to what hover shows.
 
 ### D381 — A refusal that reached a hiding local names the local and what it hides
 
@@ -15775,6 +15943,7 @@ classified failure boundary before the repository gate can pass.
 | `unchecked.region` | outside | 0290, 0300, 0310, 0320, 0430, 0470, 0570, 0580, 0700, 1100, 1110, 1120, 1950, 1960 | non-guarantee: inside [1120]'s region the compiler emits no integer overflow edge for `+`, `-`, `*` and unary `-`, no element-index or slice-range edge, and no destination-range edge for an integer-to-integer or pointer-to-integer conversion; the results are [0320]'s wrapping value, [0430]'s pointer non-guarantee at the computed address, and the low-order bits of the source; every static refusal, every division, shift, bool and float conversion edge and every text boundary edge stays, and a [1100] `defer` or [1110] `undo` call keeps the edges of the place its registration is written rather than those of the exit that runs it | `positive/unchecked-regions`, `positive/unchecked-marks-only-the-edges-it-removes`, `runtime/unchecked-arithmetic-wraps`, `runtime/unchecked-integer-conversion-truncates`, `runtime/unchecked-slice-index-passes-the-length`, `runtime/checks-return-after-the-region`, `runtime/unchecked-does-not-cross-a-call`, `runtime/unchecked-does-not-reach-an-anonymous-body`, `runtime/unchecked-keeps-the-divisor-check`, `runtime/unchecked-keeps-the-shift-check`, `runtime/unchecked-keeps-text-boundary-traps`, `runtime/unchecked-keeps-bool-conversion-traps`, `runtime/unchecked-keeps-float-conversion-traps`, `runtime/unchecked-pointer-conversion-truncates`, `runtime/unchecked-does-not-reach-an-outer-cleanup`, `runtime/unchecked-reaches-a-cleanup-written-inside`, `negative/unchecked-keeps-a-known-index`, `negative/unchecked-keeps-permissions`, `negative/unchecked-keeps-definite-assignment`, `negative/unchecked-region-end-name-mismatch` |
 | `pointer.optional` | static | 0430, 0440, 0470, 0480, 0630, 0640, 1210, 1870 | L0335 for every use that would read an atom case as an address — `.val` in a read, in an assignment target and under `addr`, an integer conversion, `any` construction, a comparison with another union or a pointer (D429 admits one with the union's own atom), a `ptr T` position, and `ptr(n)` into one — L0333 for an `inout` arm binding, L0338 for a union of two pointer types and L0696 for one of two or more atoms and a pointer (D1659); the `zeroed` context is L0301; L0333 for an arm outside the union, L0301 for a widening atom outside it, for a narrowing to its atom and for a permission the member does not relax to; L0311 for a case named twice and L0312 for a case no arm and no `_` names; the bound pointer carries the subject's origin and an atom case carries none | `positive/pointer-unions`, `runtime/pointer-unions`, `runtime/pointer-union-atom-comparison`, `negative/pointer-union-dereference`, `negative/pointer-union-assignment-target`, `negative/pointer-union-address-of-referent`, `negative/pointer-union-any-construction`, `negative/pointer-union-case-named-twice`, `negative/pointer-union-present-arm-named-twice`, `negative/pointer-union-is-not-a-pointer`, `negative/pointer-union-match-not-exhaustive`, `negative/pointer-union-frame-escape`, `negative/r440-parser-frame-arena`, `negative/pointer-union-comparison`, `negative/pointer-union-integer-conversion`, `negative/pointer-union-from-an-integer`, `negative/pointer-union-inout-binding`, `negative/pointer-union-zeroed`, `negative/pointer-union-two-pointers`, `negative/pointer-case-arm-is-not-an-atom`, `negative/pointer-union-holds-one-atom`, `negative/pointer-union-atom-outside-the-set`, `negative/pointer-union-foreign-atom-arm`, `negative/pointer-union-does-not-narrow`, `negative/pointer-union-permission-does-not-widen` |
 | `configuration.fixed` | static | 1480, 1500, 1510, 1530, 1540, 1560, 1590, 1980 | L0200 for duplicate option names; L0203 for reserved tool names; L0300, L0301, L0305 or L0306 for invalid fixed evaluation; L0324 for a false compiler assertion; L0390 for invalid option declarations; L0391 for invalid tool directives | `negative/fixed-conditional-evaluator`, `negative/r430-assertion-false`, `negative/r430-option-cycle`, `negative/r430-option-duplicate`, `negative/r430-option-reserved`, `negative/r430-library-injection`, `positive/r430-fixed-options`, `runtime/r430-fixed-tools`, `runtime/r430-static-library` |
+| `declarations.text` | static | 0030, 0630, 1560, 2000 | D4218: `compiler.name` and `compiler.summary` take one operand that holds an atom or names a declaration, else L0699, L0327 for any other count and L0329 for an `else` or `try`; an atom held at run time is found among its type's atoms (D4219) | `negative/declaration-text-call-contract`, `negative/declaration-text-names-nothing`, `positive/declaration-text-operands`, `runtime/declaration-name-and-summary` |
 
 This is a coverage register, not an optimizer contract. D187 adds
 `unchecked.region` for [1120], which weakens the four trapping rows it names

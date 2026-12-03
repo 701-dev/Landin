@@ -2460,7 +2460,17 @@ package body Landin.Diagnostics.Explanations is
                & "h.sqrt` from `core/math` instead: it uses the instructio"
                & "n where there is one and computes the same correctly rou"
                & "nded result where there is not. Otherwise, compile for a"
-               & " target whose float unit has the instruction.");
+               & " target whose float unit has the instruction.",
+            when Catalogue.Declaration_Text_Operand =>
+               "`compiler.name(x)` is the name of the declaration `x` na"
+               & "mes, and `compiler.summary(x)` the first paragraph of it"
+               & "s doc comment (D4218). The operand names a routine, a ty"
+               & "pe, a concept, a binding, a parameter, a field selected "
+               & "through a value or an imported module, or holds an atom,"
+               & " and then the answer is that atom's. A literal, arithmet"
+               & "ic, or a call whose result is no atom names nothing. Wri"
+               & "te the name of what you mean, or bind the value and ask "
+               & "about the binding.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3656,6 +3666,13 @@ package body Landin.Diagnostics.Explanations is
                & "    result = compiler.square_root(x)"
                & LF
                & "end root"
+               & LF,
+            when Catalogue.Declaration_Text_Operand =>
+               "seven: () -> (said: utf8) ="
+               & LF
+               & "    said = compiler.name(3 + 4)"
+               & LF
+               & "end seven"
                & LF);
 
    function Fixture (Of_Code : Catalogue.Code_Name) return String
@@ -4530,6 +4547,8 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Atom_Named_Twice =>
                "",
             when Catalogue.Square_Root_Unavailable =>
+               "",
+            when Catalogue.Declaration_Text_Operand =>
                "");
 
 end Landin.Diagnostics.Explanations;

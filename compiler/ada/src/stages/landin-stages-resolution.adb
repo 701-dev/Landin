@@ -1610,6 +1610,40 @@ package body Landin.Stages.Resolution is
             return;
          end if;
 
+         --  D4218: the operand of `compiler.name` or `compiler.summary`
+         --  may name a module or a scalar type, which no other expression
+         --  may, so a lone name no value takes that an import binds or
+         --  [1790] predeclares is left unresolved here and answered by the
+         --  checker as that module or type.
+         if Landin.Configuration.Declaration_Text_Call
+           (Spellings.all, Of_Tree, Node)
+         then
+            for I in 1 .. Syn.Argument_Count (Of_Tree, Node) loop
+               declare
+                  Argument : constant Syn.Node_Id :=
+                    Syn.Nth_Argument (Of_Tree, Node, I);
+               begin
+                  if Syn.Kind (Of_Tree, Argument) /= Syn.Name_Reference
+                    or else Res.Visible
+                      (Meanings.all, Inside, Syn.Name (Of_Tree, Argument))
+                        /= Res.No_Declaration
+                    or else
+                      (Res.Imported_Module_Of
+                         (Meanings.all, Syn.Source_Of (Of_Tree),
+                          Syn.Name (Of_Tree, Argument))
+                           = Landin.Modules.No_Module
+                       and then
+                         (for all Scalar in Landin.Types.Scalar_Name =>
+                            Spelled (Syn.Name (Of_Tree, Argument))
+                              /= Landin.Types.Spelling (Scalar)))
+                  then
+                     Resolve (Of_Tree, Argument, Inside);
+                  end if;
+               end;
+            end loop;
+            return;
+         end if;
+
          declare
             use type Landin.Memory.Operation;
             Op : constant Landin.Memory.Operation :=
