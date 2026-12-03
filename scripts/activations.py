@@ -112,12 +112,12 @@ PASSES = (
      (("sh", "-c", 'python3 environments/cortex-m/firmware.py --all-profiles'
        ' --refine "$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"'
        ' --output "$(mktemp -d)/firmware"'),)),
-    #  docs/process.md's closing checklist, step 2: what the gate's
+    #  The process guide's closing checklist, step 2: what the gate's
     #  build-modes, determinism and scaling jobs alone check otherwise.  A
     #  library item that comes to change a backend owes them as a backend
     #  item does, and its brief does not say so.
     ("the closing checklist's build-modes comparison, this host's manifest"
-     " and the scaling check (docs/process.md, \"Closing an item\", step 2;"
+     " and the scaling check (the process guide's \"Closing an item\", step 2;"
      " the scaling check alone on its host)",
      ("compiler/ada/src/backend/", "compiler/ada/src/stages/landin-stages-lowering.",
       "compiler/ada/src/stages/landin-targets.", "compiler/ada/src/stages/landin-targets-",
