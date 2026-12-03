@@ -5020,6 +5020,11 @@ aged the replay saves 3.4%. Answering `Q-370`, the maintainer had R22.37
 rewritten to decide whether a selected gate pays before applying one. Filed: `SR-2033`, a deleted branch's runs pooled as
 one branch by `causes`.
 
+Landed in batch-17, with the register sweep of 2026-12-03 and R24's plan,
+on gate 47065616509 and boards 47065627205, whose legs were batch-16's
+passed run 47035286937 on the same board identity; its one push followed
+the sweep's fix efc6f0692, which `test_gate_inputs` asked for.
+
 ### R22.37 — Whether a selected gate pays, and what it selects
 
 Status: planned
