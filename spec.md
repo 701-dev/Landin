@@ -3145,8 +3145,8 @@ call are emitted (D296). In a generic, the instance's set is the one
 compared. On Cortex-M0 at the default size objective the comparisons and
 stores cost about 22 bytes of code an atom of the set, 44 for two atoms,
 88 for four, 176 for eight and 364 for sixteen, plus each text and a NUL;
-a program that never asks pays nothing. The maintainer's question on it
-has this as its default.
+a program that never asks pays nothing. The maintainer chose it on
+2026-12-03.
 
 **The alternatives:** an atom as the address of a record holding its texts,
 one load and no comparisons, but a word for every atom and every atom's
@@ -3172,8 +3172,8 @@ source reaches it unqualified, its own module's, a selected import's, the
 entry module's. A local, a parameter, a named return and a field are their
 own bare names, and a type parameter its formal's name, not the type an
 instance gives it. An imported module is the path its import writes,
-`core/text`, which no alias changes. The maintainer's question on it has
-this as its default.
+`core/text`, which no alias changes. The maintainer chose it on
+2026-12-03.
 
 **The alternatives:** the declaring module's full path, `core/mem.not_found`,
 the same wherever asked but never what the program wrote; and the bare name

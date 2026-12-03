@@ -7076,10 +7076,10 @@ L0327, an `else` or a `try` L0329. An atom held at run time is compared
 with each atom its type admits but the last: on Cortex-M0 at the size
 objective about 22 bytes of code an atom of the set, 44 for two atoms, 88
 for four, 176 for eight and 364 for sixteen, plus each text and a NUL, and
-nothing for a program that never asks, `Q-709`'s default. Another module's
-declaration is spelled as the asking module writes it, `mem.not_found`,
-`Q-710`'s default; a module is its path and a predeclared scalar its
-spelling. Pinned by `runtime/declaration-name-and-summary` on every
+nothing for a program that never asks, as the maintainer chose answering
+`Q-709`. Another module's declaration is spelled as the asking module
+writes it, `mem.not_found`, as the maintainer chose answering `Q-710`; a
+module is its path and a predeclared scalar its spelling. Pinned by `runtime/declaration-name-and-summary` on every
 target, Cortex-M0's corpus included, `positive/declaration-text-operands`,
 `negative/declaration-text-names-nothing` and
 `negative/declaration-text-call-contract`; the grammar needs nothing new,
