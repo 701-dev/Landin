@@ -7088,6 +7088,14 @@ at [0030] and [1560]. Filed: `SR-2796`, a `compiler` call in a module
 value refused first as a field selection, and `SR-2797`,
 `add_fixture.py` taking a positive fixture that imports the library.
 
+Landed in batch-18, with R24.30, the records renewal, the documentation
+fixes and the register sweep of 2026-12-03b, on gate 47185345809 and
+boards 47185360623, whose legs were batch-16's passed run 47035286937 on
+the same board identity; its second push carried the checker fix
+660982ead, a struct with no layout no longer followed into its fields,
+for the server fuzz's seed 502785 in gate 47165190065, pinned by
+`negative/struct-image-of-a-refused-struct`.
+
 ### R24.20 — Failure words from their atoms
 
 Status: planned
@@ -7173,6 +7181,12 @@ numerical namespace is `numeric/*`; [Q-715](roadmap/questions/Q-715.md),
 and [Q-716](roadmap/questions/Q-716.md), the namespace of R24.50 is
 `strings/*`, chosen over the recommended `writing/*`. R24.40 and R24.50
 add each as one row of the table.
+
+Landed in batch-18, with R24.10, the records renewal, the documentation
+fixes and the register sweep of 2026-12-03b, on gate 47185345809 and
+boards 47185360623, whose legs were batch-16's passed run 47035286937 on
+the same board identity; its fix 7d3bcb425 put `Landin.Library_Roots` into
+the unit closures `test_unit_closure` pins.
 
 ### R24.40 — The numerical libraries leave `core/*`
 
