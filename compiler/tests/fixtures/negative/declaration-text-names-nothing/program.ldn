@@ -1,0 +1,12 @@
+--  D4218: an operand that holds no atom and names no declaration has
+--  nothing for compiler.name or compiler.summary to answer for.
+count: () -> (n: u32) =
+    n = 3
+end count
+
+ask: (values: [4]u32) -> (said: utf8) =
+    said = compiler.name(3 + 4)
+    said = compiler.summary(count())
+    said = compiler.name(values[1])
+    said = compiler.summary("text")
+end ask

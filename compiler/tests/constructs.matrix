@@ -17,8 +17,8 @@
 #  transferred, as their [1830] note says.  State, targets,
 #  gaps and owner come from the inventory, whose
 #  disposition column explains every row.
-#  206 constructs, 200 with fixture evidence, 6 with none.
-#  States: 196 executed, 4 compiled, 2 transferred, 4 advisory.
+#  206 constructs, 201 with fixture evidence, 5 with none.
+#  States: 197 executed, 4 compiled, 2 transferred, 3 advisory.
 #  6 rows name an open owner; 0 have target gaps.
 #
 #  id | in | evidence | linux-x86-64 | linux-arm64 | darwin-arm64 | freebsd-x86-64 | freebsd-arm64 | linux-rv64 | cortex-m0 | refusals | state | targets | gaps | owner | title
@@ -227,4 +227,4 @@
 1990 | spec | accepted emitted executed refused | executed | executed | executed | executed | executed | executed | executed | - | executed | cortex-m | none | none | Firmware and machine directives have explicit target contracts
 1995 | spec | accepted emitted executed refused | executed | executed | executed | executed | executed | executed | executed | - | executed | all | none | none | A stack switch resumes another stack, and every frame checks its stack
 1996 | spec | accepted emitted executed refused | executed | executed | executed | executed | executed | executed | executed | - | executed | all | none | none | Each thread has its own instance of thread storage
-2000 | spec | - | - | - | - | - | - | - | - | - | advisory | none | none | none | What a doc comment is about
+2000 | spec | accepted emitted executed | executed | executed | executed | executed | executed | executed | executed | - | executed | all | none | none | What a doc comment is about

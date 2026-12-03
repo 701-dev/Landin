@@ -2438,7 +2438,18 @@ package body Landin.Diagnostics.Explanations is
                & "nd the fix imports `hosted/system` the same way. Separat"
                & "ely, a pointer union refused at the application of a par"
                & "ameterized alias (D1659) names the template's union besi"
-               & "de the application (D2181).",
+               & "de the application (D2181)."
+               & LF
+               & LF
+               & "An import of a library module that moved whole is refuse"
+               & "d at the import (D4239): `import core/c` names `platform"
+               & "/c`, and `import core/heap` names `hosted/heap`, where r"
+               & "eleases 0.2.0 to 0.2.7 had them. The note names the deci"
+               & "sion and why the module moved, and the fix writes the ne"
+               & "w path in place of the old. The import binds the name it"
+               & " bound before, so no use of the module changes; a move t"
+               & "hat renamed the module adds `as` and the old name when t"
+               & "he import has no alias of its own.",
             when Catalogue.Atom_Named_Twice =>
                "An atom set names one member twice, as the failure set `"
                & "! mem.not_found | mem.not_found` or the type `north | so"
@@ -2460,7 +2471,17 @@ package body Landin.Diagnostics.Explanations is
                & "h.sqrt` from `core/math` instead: it uses the instructio"
                & "n where there is one and computes the same correctly rou"
                & "nded result where there is not. Otherwise, compile for a"
-               & " target whose float unit has the instruction.");
+               & " target whose float unit has the instruction.",
+            when Catalogue.Declaration_Text_Operand =>
+               "`compiler.name(x)` is the name of the declaration `x` na"
+               & "mes, and `compiler.summary(x)` the first paragraph of it"
+               & "s doc comment (D4218). The operand names a routine, a ty"
+               & "pe, a concept, a binding, a parameter, a field selected "
+               & "through a value or an imported module, or holds an atom,"
+               & " and then the answer is that atom's. A literal, arithmet"
+               & "ic, or a call whose result is no atom names nothing. Wri"
+               & "te the name of what you mean, or bind the value and ask "
+               & "about the binding.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3656,6 +3677,13 @@ package body Landin.Diagnostics.Explanations is
                & "    result = compiler.square_root(x)"
                & LF
                & "end root"
+               & LF,
+            when Catalogue.Declaration_Text_Operand =>
+               "seven: () -> (said: utf8) ="
+               & LF
+               & "    said = compiler.name(3 + 4)"
+               & LF
+               & "end seven"
                & LF);
 
    function Fixture (Of_Code : Catalogue.Code_Name) return String
@@ -4530,6 +4558,8 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Atom_Named_Twice =>
                "",
             when Catalogue.Square_Root_Unavailable =>
+               "",
+            when Catalogue.Declaration_Text_Operand =>
                "");
 
 end Landin.Diagnostics.Explanations;

@@ -13,7 +13,18 @@
 #  assembler, linker or emulator, so a host job installs the pinned
 #  toolchain, builds the compiler and emits for all ten targets -- which
 #  makes the matrix hosts + targets rather than hosts x targets.
-#  Called by gate.yml; also supports standalone manual dispatch.
+#
+#  Which hosts emit is the caller's `hosts` (D4178): `x86_64-linux` emits
+#  that host's manifest alone, which the selection in shadow reads, and
+#  compares nothing; `all` emits the three hosts' and `agree` compares
+#  them.  The gate asks for `all` on an event that runs the boards, so a
+#  batch's boards dispatch, main's push that runs its own boards and the
+#  daily schedule compare the hosts, and a branch push emits x86-64's
+#  alone: none of the 55 manifest failures a change caused, in eight runs
+#  from 2026-10-07 to 11-24, failed another host without failing x86-64
+#  in the same run, and `agree` failed on none (docs/process.md,
+#  "Cross-host determinism").
+#  Called by gate.yml; also supports standalone manual dispatch, every host.
 
 name: determinism
 
@@ -24,6 +35,14 @@ on:
         description: Reuse the gate's same-run debug compiler builds
         type: boolean
         default: false
+      hosts:
+        description: 'x86_64-linux: that host''s manifest alone; all: every host''s, compared'
+        type: string
+        default: all
+    outputs:
+      hosts:
+        description: The hosts that emitted, which the aggregate holds to its event
+        value: ${{ jobs.agree.outputs.hosts || jobs.manifest.outputs.hosts }}
   workflow_dispatch:
 
 permissions:
@@ -32,6 +51,8 @@ permissions:
 jobs:
   manifest:
     name: manifest (${{ matrix.platform }} ${{ matrix.shard }})
+    outputs:
+      hosts: x86_64-linux
     strategy:
       fail-fast: false
       matrix:
@@ -48,27 +69,87 @@ jobs:
         #  Darwin's took 14 to 24 minutes each after its debug build's
         #  seven and were the gate's last jobs, and a slow x86-64 runner
         #  took 13 minutes for a third of that host's requests.
+        #  No Xcode on Linux: the key is there so that these legs' steps
+        #  read the same matrix as the other hosts'.
         include:
           - runner: ubuntu-24.04
             platform: x86_64-linux
             build: linux-amd64
             shard: 1
             shards: 4
+            developer-dir: ''
           - runner: ubuntu-24.04
             platform: x86_64-linux
             build: linux-amd64
             shard: 2
             shards: 4
+            developer-dir: ''
           - runner: ubuntu-24.04
             platform: x86_64-linux
             build: linux-amd64
             shard: 3
             shards: 4
+            developer-dir: ''
           - runner: ubuntu-24.04
             platform: x86_64-linux
             build: linux-amd64
             shard: 4
             shards: 4
+            developer-dir: ''
+    runs-on: ${{ matrix.runner }}
+    env:
+      DEVELOPER_DIR: ${{ matrix.developer-dir }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the pinned toolchain
+        uses: ./.github/actions/pinned-toolchain
+        with:
+          platform: ${{ matrix.platform }}
+
+      #  The hosted images' processors, four on Linux and three on macOS,
+      #  as the gate's debug builds take them (docs/environments.md).  An
+      #  event that runs the boards alone builds here (D4178).
+      - name: Build refine for a standalone run
+        if: ${{ !inputs.debug-artifacts }}
+        run: ./scripts/build.sh --compiler-only -j${{ runner.os == 'macOS' && 3 || 4 }}
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: inputs.debug-artifacts
+        with:
+          name: ${{ matrix.build }}-debug
+          path: ${{ runner.temp }}/debug-compiler
+
+      - name: Restore and verify this host's debug compiler
+        if: inputs.debug-artifacts
+        run: |
+          mkdir -p compiler/ada/build/${{ matrix.build }}/debug
+          tar -xzf "$RUNNER_TEMP/debug-compiler/${{ matrix.build }}-debug.tar.gz" \
+            -C compiler/ada/build/${{ matrix.build }}/debug
+          LANDIN_BUILD_REUSE=yes ./scripts/build.sh --compiler-only -q
+
+      - name: Emit this host's manifest, shard ${{ matrix.shard }} of ${{ matrix.shards }}
+        run: |
+          python3 scripts/emit_manifest.py emit \
+            compiler/ada/build/${{ matrix.build }}/debug/bin/refine \
+            . manifest-${{ matrix.platform }}-${{ matrix.shard }}.json \
+            --shard=${{ matrix.shard }}/${{ matrix.shards }}
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: manifest-${{ matrix.platform }}-${{ matrix.shard }}
+          path: manifest-${{ matrix.platform }}-${{ matrix.shard }}.json
+
+  #  The other two hosts' legs, the same steps, only when every host is
+  #  asked for; their names are the manifest legs' own.
+  hosts:
+    name: manifest (${{ matrix.platform }} ${{ matrix.shard }})
+    if: inputs.hosts != 'x86_64-linux'
+    strategy:
+      fail-fast: false
+      matrix:
+        #  As `manifest`'s legs.
+        include:
           - runner: ubuntu-24.04-arm
             platform: aarch64-linux
             build: linux-arm64
@@ -119,10 +200,12 @@ jobs:
         with:
           platform: ${{ matrix.platform }}
 
-      #  Four workers, the hosted images' four vCPUs (docs/environments.md).
+      #  The hosted images' processors, four on Linux and three on macOS,
+      #  as the gate's debug builds take them (docs/environments.md).  An
+      #  event that runs the boards alone builds here (D4178).
       - name: Build refine for a standalone run
         if: ${{ !inputs.debug-artifacts }}
-        run: ./scripts/build.sh --compiler-only -j4
+        run: ./scripts/build.sh --compiler-only -j${{ runner.os == 'macOS' && 3 || 4 }}
 
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         if: inputs.debug-artifacts
@@ -151,8 +234,11 @@ jobs:
           path: manifest-${{ matrix.platform }}-${{ matrix.shard }}.json
 
   agree:
-    needs: manifest
+    needs: [manifest, hosts]
+    if: inputs.hosts != 'x86_64-linux'
     runs-on: ubuntu-24.04
+    outputs:
+      hosts: all
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1

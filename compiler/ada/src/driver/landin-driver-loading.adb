@@ -15,8 +15,10 @@ with Landin.Diagnostics.Modules;
 with Landin.Diagnostics.Resolution;
 with Landin.Diagnostics.Suggestions;
 with Landin.Library;
+with Landin.Library_Roots;
 with Landin.Modules;
 with Landin.Modules.Availability;
+with Landin.Modules.Removed;
 with Landin.Paths;
 with Landin.Source.Names;
 with Landin.Syntax;
@@ -276,9 +278,9 @@ package body Landin.Driver.Loading is
       if Library = "" then
          return;
       end if;
-      Walk ("core", 0);
-      Walk ("hosted", 0);
-      Walk ("platform", 0);
+      for Root in Landin.Library_Roots.Root_Index loop
+         Walk (Landin.Library_Roots.Name (Root), 0);
+      end loop;
    end List_Library_Modules;
 
    --  Both loads' discovery.  Named_Files is Load_Library_Imports': the
@@ -785,9 +787,10 @@ package body Landin.Driver.Loading is
                  and then not Landin.Library.Is_Library_Import
                    (Logical)
                then
-                  Offer_Library (Offered, Written, "core");
-                  Offer_Library (Offered, Written, "hosted");
-                  Offer_Library (Offered, Written, "platform");
+                  for Root in Landin.Library_Roots.Root_Index loop
+                     Offer_Library
+                       (Offered, Written, Landin.Library_Roots.Name (Root));
+                  end loop;
                end if;
 
                if Deeper.Is_Empty then
@@ -804,6 +807,63 @@ package body Landin.Driver.Loading is
          end loop;
          return Landin.Diagnostics.No_Fixes;
       end Modules_Near;
+
+      --  D4239: an import of a library module that moved whole, refused
+      --  naming the path it is at now, with the import rewritten to it as
+      --  the one exact fix.  The rewrite keeps the name the import bound:
+      --  a move that renamed the module adds `as` and the old name unless
+      --  the import already names one.
+      procedure Report_Moved
+        (Of_Tree : Landin.Syntax.Tree;
+         Node    : Landin.Syntax.Node_Id);
+
+      procedure Report_Moved
+        (Of_Tree : Landin.Syntax.Tree;
+         Node    : Landin.Syntax.Node_Id)
+      is
+         use type Landin.Syntax.Node_Id;
+         Logical  : constant String := Import_Path (Of_Tree, Node);
+         New_Path : constant String :=
+           Landin.Modules.Removed.Moved_To (Logical);
+         Count    : constant Positive :=
+           Landin.Syntax.Import_Segment_Count (Of_Tree, Node);
+         Path_At  : constant Landin.Source.Span :=
+           (First => Landin.Syntax.Where
+                       (Of_Tree,
+                        Landin.Syntax.Nth_Import_Segment
+                          (Of_Tree, Node, 1)).First,
+            Last  => Landin.Syntax.Where
+                       (Of_Tree,
+                        Landin.Syntax.Nth_Import_Segment
+                          (Of_Tree, Node, Count)).Last);
+
+         function Last_Segment (Path : String) return String is
+           (Path (Ada.Strings.Fixed.Index
+                    (Path, "/", Ada.Strings.Backward) + 1 .. Path'Last));
+
+         Renamed : constant Boolean :=
+           Last_Segment (New_Path) /= Last_Segment (Logical)
+           and then Landin.Syntax.Import_Alias_Of (Of_Tree, Node)
+             = Landin.Syntax.No_Node;
+         Found : Landin.Diagnostics.Diagnostic_List;
+      begin
+         Module_Diagnostics.Report
+           (Item    => Module_Diagnostics.Removed_Form,
+            Source  => Landin.Syntax.Source_Of (Of_Tree),
+            Where   => Path_At,
+            Message => "module `" & Logical & "` moved to `" & New_Path
+              & "`",
+            Note    => Landin.Modules.Removed.Moved_Note (Logical),
+            Fixes   =>
+              [1 => Landin.Diagnostics.Fixes.Moved_Import
+                      (Landin.Syntax.Source_Of (Of_Tree), Path_At,
+                       New_Path
+                       & (if Renamed then " as " & Last_Segment (Logical)
+                          else ""),
+                       New_Path)],
+            Into    => Found);
+         Landin.Stages.Report (Context, Landin.Diagnostics.Get (Found, 1));
+      end Report_Moved;
 
       --  D366: a library module taken from the library while a project
       --  root holds a directory of the same path, which D275 does not read.
@@ -837,8 +897,8 @@ package body Landin.Driver.Loading is
                      Message => "`" & Logical & "` is read from refine's"
                        & " library, " & Library & ", and not from "
                        & Joined_Path (Searched.Element (Index), Logical),
-                     Note    => "D275: core, hosted and platform come from"
-                       & " the library alone; to compile against "
+                     Note    => "D275: " & Landin.Library_Roots.Listed
+                       & " come from the library alone; to compile against "
                        & Searched.Element (Index) & "'s, name it with"
                        & " --library=" & Searched.Element (Index),
                      Into    => Found);
@@ -1400,8 +1460,9 @@ package body Landin.Driver.Loading is
                                          & Landin.Library.Looked_In
                                              (Host),
                                        Note    => "D275: name the directory"
-                                         & " holding core, hosted and"
-                                         & " platform with --library=DIR"
+                                         & " holding "
+                                         & Landin.Library_Roots.Listed
+                                         & " with --library=DIR"
                                          & " after the command, as in"
                                          & " `refine check --library=DIR`",
                                        Into    => Found);
@@ -1409,6 +1470,11 @@ package body Landin.Driver.Loading is
                                       (Context,
                                        Landin.Diagnostics.Get (Found, 1));
                                  end;
+                              elsif Directory_Path = ""
+                                and then Landin.Modules.Removed.Moved_To
+                                  (Logical) /= ""
+                              then
+                                 Report_Moved (Tree.all, Import_Node);
                               elsif Directory_Path = "" then
                                  if Missing_Directories /= null then
                                     for Index in First_Root (Logical)

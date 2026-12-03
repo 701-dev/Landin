@@ -29,6 +29,7 @@ with Landin.Source;
 with Landin.Source.Names;
 with Landin.Source.Sets;
 with Landin.Stages;
+with Landin.Stages.Naming;
 with Landin.Syntax;
 with Landin.Syntax.Forest;
 with Landin.Stages.Syntax;
@@ -2127,7 +2128,7 @@ package body Landin.Tests.Server_Suite is
    procedure Doc_Comments_Are_The_Run_Above
      (Item : in out Landin.Testing.Context)
    is
-      package N renames Landin.Server.Navigation;
+      package N renames Landin.Stages.Naming;
 
       function Doc (Text : String) return String;
 
@@ -2188,6 +2189,21 @@ package body Landin.Tests.Server_Suite is
       Landin.Testing.Check_Equal
         (Item, Doc ("---" & LF & "--- last" & LF & "f: u8 = 0"),
          LF & "last", "empty lines above text retain their separator");
+      --  D4221: compiler.summary is the first paragraph of exactly what a
+      --  hover shows, its lines joined by single spaces.
+      Landin.Testing.Check_Equal
+        (Item, N.First_Paragraph
+           (Doc ("--- A point," & LF & "---   counted  from one." & LF
+                 & "---" & LF & "--- More." & LF & "f: u8 = 0" & LF)),
+         "A point, counted from one.",
+         "a summary rewraps its paragraph and stops at an empty line");
+      Landin.Testing.Check_Equal
+        (Item, N.First_Paragraph
+           (Doc ("---" & LF & "--- last" & LF & "f: u8 = 0")),
+         "last", "a summary skips the empty lines above its text");
+      Landin.Testing.Check_Equal
+        (Item, N.First_Paragraph (Doc ("f: u8 = 0" & LF)), "",
+         "no doc comment, no summary, so the name stands for it");
       declare
          Text : Unbounded.Unbounded_String;
          Expected : Unbounded.Unbounded_String;

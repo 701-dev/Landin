@@ -194,6 +194,67 @@ package body Landin.Modules.Removed is
          "`make_temporary` of `io.file_system` takes `names` before"
          & " `directory`, then `into`; a capability comes before the inputs")];
 
+   --  D4239: modules moved whole.  The first two left `core` in
+   --  19b8d3e43 (D267's split of the hosted and platform layers) after
+   --  releases 0.2.0 to 0.2.7 had shipped them, and were not changed in
+   --  the move; each later move adds its own.
+   type Move_Row is record
+      Old_Path : Unbounded_String;
+      New_Path : Unbounded_String;
+      Decision : Unbounded_String;
+      Why      : Unbounded_String;
+   end record;
+
+   function M (Old_Path, New_Path, Decision, Why : String) return Move_Row
+   is (Old_Path => +Old_Path, New_Path => +New_Path, Decision => +Decision,
+       Why => +Why);
+
+   Moves : constant array (Positive range <>) of Move_Row :=
+     [M ("core/c", "platform/c", "D4239",
+         "C's types are available where a C ABI is (D267)"),
+      M ("core/heap", "hosted/heap", "D4239",
+         "the system's heap needs a hosted target (D267)")];
+
+   --  The row whose old path is Module or a parent of it, or 0.
+   function Move_Of (Module : String) return Natural;
+   function Move_Of (Module : String) return Natural is
+   begin
+      for Index in Moves'Range loop
+         declare
+            Old : constant String := To_String (Moves (Index).Old_Path);
+         begin
+            if Module = Old
+              or else (Module'Length > Old'Length
+                       and then Module
+                         (Module'First .. Module'First + Old'Length) =
+                           Old & "/")
+            then
+               return Index;
+            end if;
+         end;
+      end loop;
+      return 0;
+   end Move_Of;
+
+   function Moved_To (Module : String) return String is
+      Index : constant Natural := Move_Of (Module);
+   begin
+      if Index = 0 then
+         return "";
+      end if;
+      return To_String (Moves (Index).New_Path)
+        & Module (Module'First + Length (Moves (Index).Old_Path)
+                  .. Module'Last);
+   end Moved_To;
+
+   function Moved_Note (Module : String) return String is
+      This : constant Move_Row := Moves (Move_Of (Module));
+   begin
+      return To_String (This.Decision) & ": `" & To_String (This.Old_Path)
+        & "` is `" & To_String (This.New_Path) & "`; "
+        & To_String (This.Why);
+   end Moved_Note;
+
    function Member (Module, Name : String) return Row is
    begin
       for Index in Members'Range loop

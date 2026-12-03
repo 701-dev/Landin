@@ -19,8 +19,10 @@ rewritten as R21 for today's library, second Io and threads.
 This roadmap makes the language smaller and the tools around it ordinary:
 the project's own process first, then `refine` split into commands, a
 breaking simplification of the language, a review of the standard library,
-Windows, the library a newcomer expects to find, and the install routes
-that make a release quick to reach. Optimization runs beside all of it.
+Windows, the library a newcomer expects to find, the install routes
+that make a release quick to reach, and a library divided by subject
+once `core/*` had grown past what its name says. Optimization runs beside
+all of it.
 
 Outside it, and staying outside: a build tool and package manager, the
 Companion tool and ecosystem family's; self-hosting and separate
@@ -95,7 +97,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23, R24
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -4639,7 +4641,7 @@ Status: complete
 Depends on: none
 
 What a user installing a release meets, scheduled by the register sweep
-of 2026-11-26, before the next release: SR-1850's macOS archive, which
+of 2026-11-26, before the next release: `SR-1850`'s macOS archive, which
 needs macOS 26 and says so nowhere, which Q-347's answer makes the
 minimum it states;
 `SR-1820`'s `install.sh`, which refuses the FreeBSD archive the release
@@ -4663,7 +4665,7 @@ workflow install the real archive with the script. The gate's flake
 matrix builds `.#refine` and the development shell on an arm64 runner
 (D2976). The scheduled package fetch was not built: the Cortex-M lock has
 held no Debian package since D2572, so `SR-1894` is retired by D2977 in
-its place. `SR-1820` and `SR-1516` are taken; SR-1850 keeps the
+its place. `SR-1820` and `SR-1516` are taken; `SR-1850` keeps the
 formula's `depends_on macos: :tahoe`, which is the tap's.
 Landed in batch-1, with every other item of it, on gate 46067889013
 and boards 46067909961, whose figures 1a4d01a49 records.
@@ -4954,7 +4956,7 @@ and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.36 — Failure causes recorded, and the selection in shadow
 
-Status: active
+Status: complete
 Depends on: none
 
 Why a gate job failed is recorded nowhere: the gate-time study of
@@ -4991,73 +4993,107 @@ control; every gate's summary naming the lanes it would have skipped;
 and the measured miss rate, the defects that only skipped lanes showed,
 set against the study's replay of November, 1.7 a week.
 
-Landed, the shadow period to run: `scripts/gate_history.py`, the lane
-table `.github/gate-lanes.json` with its control, the causes of the
-1,025 failed jobs from 2026-09-21 in `.github/gate-causes.jsonl`, the
-`inputs` job's selection and the aggregate's record of it and of the
-outside signatures, and `gate-rerun.yml` (D2794-D2798). Against the
-study's readers the rule with its signatures agreed on 96.5% of its
-defects and found 97.3% of theirs, on the logs the signatures came from.
-On the history to that day it samples `arm64-compiler`,
-`arm64-compiler-checks`, `build-modes`, `darwin-host`,
-`darwin-debug-build`, `rv64-qemu`, the three determinism hosts and
-`freebsd-arm64-runtime`; the study's replay sampled the same but
-`rv64-qemu` and `darwin-debug-build`. No lane is keyed by its emission
-yet (SR-2032). The miss rate is read with `gate_history.py shadow` and in
-the table's `shadow` entry, which the weekly `table --write` keeps.
-Its own gate run 45902780283 and boards run 45902794687 passed; it landed
-with R22.15 as one train on gate run 45920421418, passed on its second
-attempt after two known flakes (`SR-1882`, `SR-1940`), and boards run
-45920432106. The shadow period, the causes it records and the measured
-miss rate remain for the item to close.
+Done: `scripts/gate_history.py`, the lane table `.github/gate-lanes.json`
+with its control, the causes of the 1,025 failed jobs from 2026-09-21 in
+`.github/gate-causes.jsonl`, the `inputs` job's selection and the
+aggregate's record of it and of the outside signatures, and
+`gate-rerun.yml` (D2794-D2798). Against the study's readers the rule with
+its signatures agreed on 96.5% of its defects and found 97.3% of theirs,
+on the logs the signatures came from. It landed with R22.15 as one train
+on gate run 45920421418, passed on its second attempt after two known
+flakes (`SR-1882`, `SR-1940`), and boards run 45920432106. The shadow
+period, read with `gate_history.py shadow` from a cache fetched on
+2026-12-02 (newest run 46946674458), ran 83 complete gates from
+45893601406 to 46926133985: 45 passed, 24 failed, 14 cancelled after their
+software lanes ran, and 4 with no base after the history was rewritten on
+2026-11-29. Every one of them recorded its selection; 13 earlier complete
+gates, from branches cut before R22.36 landed, recorded none. Their 156
+failed jobs have causes: 141 the change's, 14 outside (9 passed on a
+re-run, 3 on the same tree, 2 by signature), 1 unresolved; `SR-2033` moves
+7 of the 141 to pending. No gate missed a defect, 0 a week against the
+study's 1.7, whichever of the four classes are counted, but the selection
+skipped lanes on 3 gates only (45955221957, 45982797898, 46461288835) and
+would have saved 921 of the 115,446 job-minutes the 83 ran: under four
+weeks old, under five job-minutes, alone showing a defect and a batch's
+change reaching the inputs kept nearly every lane, and with every lane
+aged the replay saves 3.4%. Answering `Q-370`, the maintainer had R22.37
+rewritten to decide whether a selected gate pays before applying one. Filed: `SR-2033`, a deleted branch's runs pooled as
+one branch by `causes`.
 
-### R22.37 — The selected gate applied
+Landed in batch-17, with the register sweep of 2026-12-03 and R24's plan,
+on gate 47065616509 and boards 47065627205, whose legs were batch-16's
+passed run 47035286937 on the same board identity; its one push followed
+the sweep's fix efc6f0692, which `test_gate_inputs` asked for.
+
+### R22.37 — Whether a selected gate pays, and what it selects
 
 Status: planned
 Depends on: R22.36
 Promotion: maintainer
 
-The selected gate R22.36 measured, applied once the maintainer accepts
-its miss rate. A development push runs it unless it asks for the
-complete gate, and an item lands on main on the selected gate and main's
-own gate: an item's landing is no longer tied to a complete gate
-(the maintainer, 2026-11-26). The complete gate, every lane and the
-boards with no reuse, runs at every phase's gate claim, and on main once
-a day when no phase gate ran that day and main moved (the maintainer's
-answer to Q-363); a phase gate is claimed on a commit a complete gate
-passed, and R22.38 puts each release on such a tree. A scheduled
-complete gate that fails holds only the landings whose changes reach the
-failing lanes; those lanes alone are dispatched on each tree landed
-since the last complete pass to name the commit, and its item fixes
-forward at the head of the line.
-Mechanics' completion rule, "the complete gate passed on the completing
-commit", becomes the selected gate on the landed tree and the first
-complete gate that covers it; R16's and R22's standing baselines hold on
-every push that changes the emitted code and on every complete gate.
-Before the selection is applied, SR-2032's emission keys, which select
-nothing today because the determinism manifests digest only the
-positive fixtures, are covered by a manifest of the corpora the lanes
-run, with those lanes declaring their targets, or recorded as not worth
-their time. Since a push's gate changes, SR-2236 is taken too (the
-register sweep of 2026-11-28b): a new measured workload's figures,
-unrecorded off `main` and refused by `main`'s gate, cost a second push
-and complete gate; the item records them from the run it promotes on,
-or `docs/measurement.md` states the cost and its route. Recording from
-a run takes SR-2361 too (the register sweep of 2026-11-29b, batch 6
-having recorded its gate's figures): the comparison and the record step
-name each moved key's direction, percent and the member whose change
-moved it, and a rise past a stated bound is recorded only with its key
-and reason in the commit.
+R22.36's shadow period measured the selection at the values the
+maintainer accepted on 2026-11-26: over 83 complete gates it missed no
+defect, but it skipped lanes on 3 and would have saved 921 of 115,446
+job-minutes, 3.4% with every lane past four weeks old. A batch's change,
+the union of its members', reaches nearly every lane's inputs, and the
+standing rules keep most of the rest. Answering `Q-370` on 2026-12-03,
+the maintainer had this item rewritten rather than applying the
+selection as it stood: it decides whether a selected gate is worth its
+machinery, and what would make it select more.
+
+First the causes it reads are made right: `SR-2033`'s runs keep their
+branch after the branch is deleted, and `table --write` runs on a cache
+fetched after that. Then `select` is replayed on the shadow period's
+complete gates and every complete gate since, for each variant: lanes'
+inputs narrower than `@test-program`, `@build` and `@library`, the sets
+most changes reach; the age, alone and cost rules at other values;
+`SR-2032`'s emission keys, from a manifest of the corpora the lanes run
+with those lanes declaring their targets; and a selection per batch
+member rather than per batch. For each it gives the job-minutes saved
+and the defects only skipped lanes showed. The variants, with a
+recommendation, go to the maintainer as a question, and the item then
+does one of two things.
+
+If a variant is accepted, it runs in shadow for 20 new complete gates,
+as `Q-364` and `Q-514` set for the first rule, and is applied once the
+maintainer has seen its miss rate. A batch's gate then runs the
+selection unless it asks for the complete gate. The complete gate,
+every lane and the boards with no reuse, runs at every phase's gate
+claim, and on main once a day when no phase gate ran that day and main
+moved (`Q-363`); a phase gate is claimed on a commit a complete gate
+passed. A scheduled complete gate that fails holds only the landings
+whose changes reach the failing lanes; those lanes alone are dispatched
+on each tree landed since the last complete pass to name the commit,
+and its item fixes forward at the head of the line. Mechanics'
+completion rule becomes the selected gate on the landed tree and the
+first complete gate that covers it; R16's and R22's standing baselines
+hold on every push that changes the emitted code and on every complete
+gate. Since a push's gate changes, `SR-2236` and `SR-2361` are taken
+too: a new measured workload's figures are recorded from the run the
+batch promotes on, or `docs/measurement.md` states the cost and its
+route, and the comparison and the record step name each moved key's
+direction, percent and the member whose change moved it.
+
+If none is, the selection is retired: the `inputs` job's selection, the
+aggregate's record of it and the lane fields only it reads go, with
+`shadow` and `select`; the causes, the outside signatures,
+`gate-rerun.yml` and the lane table R22.48 reads stay, and every batch
+keeps running the complete gate. `SR-2236`'s and `SR-2361`'s activations
+are restated without a selected gate.
 Placed here so that no phase gate waits for it; it depends on R22.36
 alone.
 
-Exit evidence: SR-2032 settled either way; SR-2236's and SR-2361's completions; controls that a selected
-pass is enough for a branch and for main's push, and that a phase-gate claim refuses a commit no
-complete gate covered; the search command's tests; the first
-scheduled complete gate; a week of landings on the selected gate with
-the complete gates that covered them named; AGENTS.md's "The mechanical
-gate", process.md's gate reference and the landin-change skill saying
-the rule.
+Exit evidence: `SR-2033` and `SR-2032` settled; the replay of every
+variant, its saving and misses, in `roadmap/inputs/`; the maintainer's
+answer. Applied: the variant's shadow period and miss rate;
+`SR-2236`'s and `SR-2361`'s completions; controls that a selected pass
+is enough for a batch and for main's push, and that a phase-gate claim
+refuses a commit no complete gate covered; the first scheduled complete
+gate; a week of landings on the selected gate with the complete gates
+that covered them named. Retired: `gate_history.py`'s tests without the
+selection and a gate run without its step. Either way, AGENTS.md's "The
+mechanical gate", process.md's gate reference and the landin-change
+skill say the rule.
 
 ### R22.38 — Releases on a gate that runs anyway
 
@@ -5072,7 +5108,9 @@ is gated and promoted again, two complete gates for one release. The
 recipe in process.md's "Releasing a version" changes so that the
 declaration lands on, or provably beside, a tree a complete gate passes
 anyway: made before a phase-gate claim, so that the claim's complete
-gate is also the release's, or onto the day's complete gate. It can
+gate is also the release's, or onto the day's complete gate, the daily one R22.37
+schedules if it applies a selection, or a batch's while every batch runs
+the complete gate. It can
 then reuse that pass only if it changes nothing a lane reads, which it
 does not today: besides the explanatory README, `handoff.md`,
 `docs/capabilities.md` and the site's `VERSION_LINE`, it edits the
@@ -5582,7 +5620,7 @@ Landed in batch-2b, with R22.39, on gate 46095134976 and boards
 
 ### R22.47 — The determinism manifests' cost per push
 
-Status: planned
+Status: active
 Depends on: none
 Promotion: maintainer
 
@@ -6491,7 +6529,7 @@ exactly, fitted values within bounds of 2^-40 to 2^-50 relative at f64,
 and every k-d tree query against brute force exactly. They execute at
 every profile on the Cortex-M7 and both Xtensa lanes and are image
 limits on the 32 KiB maps; `library-shared-learn` executes on Cortex-M0.
-Rows SR-2644 and SR-2645 record what outlives the item, and SR-1979,
+Rows SR-2644 and `SR-2645` record what outlives the item, and SR-1979,
 SR-2173 and SR-2503 were met again.
 Landed in batch-12 on gate 46647192282 and boards 46647204630, its first
 push, beside the register sweep of 2026-12-01 and R16.51's planning; the
@@ -6665,9 +6703,13 @@ Depends on: R22.80
 Split off by R22.90: `big-decimal`, the decimal text of a 65,536-bit
 integer, is 35 times GMP's `mpz_get_str` on x86-64 and 69 on arm64, being
 quadratic, a pass dividing by 10^9 for every nine digits, where a
-divide-and-conquer conversion is subquadratic.
+divide-and-conquer conversion is subquadratic. It takes SR-1928 (the
+register sweep of 2026-12-03): the conversion stands on a subquadratic division,
+Burnikel and Ziegler's or Newton's reciprocal, each above a threshold
+timed as the multiplication's were, with the `big-limbs-products`
+fixture's shapes extended past the new thresholds.
 
-Exit evidence: `big-decimal` measured lower than its R22.80 baseline,
+Exit evidence: SR-1928's completion; `big-decimal` measured lower than its R22.80 baseline,
 its text unchanged against `scripts/big_oracle.py`, the `core/big`
 fixtures still fitting Cortex-M0 where R22.90 left them, and no other
 workload over its own.
@@ -6965,6 +7007,232 @@ each Linux architecture and both images before its approval, shown by
 rehearsal 44944776550. Homebrew, which only a release can exercise, is
 checked by hand in step 8 of the release recipe, which `docs/process.md`
 writes down with each route's step.
+
+## R24 — The library by subject
+
+The maintainer added this phase on 2026-12-03. `core/*` holds 52 modules
+and about 86,000 lines, and more than half of it is mathematics: R22 put
+every numerical module there because the namespace says where a module is
+available, and all of them are freestanding. The name no longer says what
+a reader finds. This phase moves whole subjects out of `core/*` into
+namespaces of their own, one subject an item, each as available as
+`core/*` is.
+
+One thing stands in the way and comes first. An atom has no text of its
+own, so `core/failure` holds a phrase for every failure atom of the
+library in one closed `match`, and imports each module that declares one;
+`hosted/system/failures.ldn` repeats every arm to add an errno. The
+bottom of the library imports upwards, a program's own atoms do not fit
+the list, and a third-party library's never could. The rule the
+maintainer set is that everything may import a `core` module and no
+`core` module imports everything else, so the words must come from the
+declaration.
+
+The moves are breaking: an import path changes. There is no window. Each
+item lands on main with the rows that let `refine fix` rewrite a
+program's imports, as R19.40's aid did for R20's renames, and the old
+path is refused with the new one named.
+
+### R24.10 — A declaration's name and summary
+
+Status: complete
+Depends on: none
+
+Two members of the `compiler` namespace, as the maintainer chose on
+2026-12-03. `compiler.name(x)` is the spelled name of a declaration and
+`compiler.summary(x)` the first paragraph of its doc comment (D254), its
+lines joined by single spaces so that `refine fmt` rewrapping it changes
+nothing; a declaration with no doc comment gives its name. The operand's
+type decides the case. An operand of an atom type answers for the atom it
+holds, at run time through a table of the atoms its type admits, and
+folded where the atom is written by name. Any other operand must name a
+declaration, a routine, type, field, binding or module, and the answer is
+a constant. Only the texts a program asks for are emitted (D296).
+
+It is the name and summary of one declaration the program points at. A
+type's fields or a set's atoms listed is another feature, which
+serialization may want and this item does not open: there is no
+compile-time execution and no reflection here.
+
+The item decides and records what the choice left open: how an atom is
+represented at run time and what the table costs, measured on Cortex-M0;
+the form of a name from another module, `dense.singular` being the
+expectation; what a local, a parameter and a field give; and that a doc
+comment's summary is now program data, which the tour says where it
+teaches doc comments.
+
+Exit evidence: the two members specified in `spec.md` with their
+decisions and taught in `tour.md`; positive and negative fixtures for
+each operand kind, and a runtime fixture on every target that words a set
+mixing a library atom with the program's own; the grammar, the
+formatter, the language server's hover and the highlighters agreeing; the
+Cortex-M0 cost of the table stated.
+
+Done: `compiler.name(x)` and `compiler.summary(x)` (D4218-D4221), checked
+and lowered through `Landin.Stages.Naming`, which now holds the doc-comment
+reader the hover used alone, so a summary is the first paragraph of what a
+hover shows. An operand that names nothing is the new L0699, a wrong count
+L0327, an `else` or a `try` L0329. An atom held at run time is compared
+with each atom its type admits but the last: on Cortex-M0 at the size
+objective about 22 bytes of code an atom of the set, 44 for two atoms, 88
+for four, 176 for eight and 364 for sixteen, plus each text and a NUL, and
+nothing for a program that never asks, as the maintainer chose answering
+`Q-709`. Another module's declaration is spelled as the asking module
+writes it, `mem.not_found`, as the maintainer chose answering `Q-710`; a
+module is its path and a predeclared scalar its spelling. Pinned by `runtime/declaration-name-and-summary` on every
+target, Cortex-M0's corpus included, `positive/declaration-text-operands`,
+`negative/declaration-text-names-nothing` and
+`negative/declaration-text-call-contract`; the grammar needs nothing new,
+the editor grammar parses the fixtures, and the tour teaches both members
+at [0030] and [1560]. Filed: `SR-2796`, a `compiler` call in a module
+value refused first as a field selection, and `SR-2797`,
+`add_fixture.py` taking a positive fixture that imports the library.
+
+### R24.20 — Failure words from their atoms
+
+Status: planned
+Depends on: R24.10
+
+Every failure atom of the library takes its phrase as the summary of its
+doc comment, the sentence it carries today following as the comment's
+second paragraph. The words then need no module: a program writes
+`compiler.summary(problem)` for any atom set, its own atoms and a third
+party's among it, `refine fix` rewrites `failure.words` to it, and the
+arm an atom `hosted/system/failures.ldn` repeats goes; an errno keeps the
+words `platform/posix` gives it. The phrases a program prints today are
+the phrases it prints after.
+
+`core/failure`'s list has a second use the words do not explain:
+`failure.reason` is the set a fibre's or a thread's work may fail with,
+in `core/fibre` and `hosted/thread`, so today that work may fail with an
+atom of `core/*` and no other. The item replaces it, a group generic over
+its work's failure set being the expectation and an atom type that admits
+every atom the alternative, which would be a language rule and so a
+question for the maintainer. `core/failure` leaves when both uses have:
+the maintainer's expectation on 2026-12-03, unless the shared atoms below
+take its name.
+
+The library also lends atoms across modules: `mem.out_of_memory` is
+written 501 times in `core/*` and `mem.not_found` 231, by modules that
+have nothing to do with memory, `learn` fails with `dense.not_converged`,
+and `geometry.singular` stands beside `dense.singular`. Whether the
+shared ones take one home at the bottom of the library, and which, is a
+question for the maintainer when this item starts; the default is that
+they stay where they are.
+
+Exit evidence: no list of the library's atoms anywhere, `core/failure`
+gone or holding only atoms, and no module of `core/*` importing a module
+that imports it; every phrase of today's `failure.words` printed
+unchanged, pinned by the fixtures that print them; a fixture wording a
+mixed set without a `match`, and one joining a group whose work fails
+with the program's own atom; the library's guide and reference saying
+where an atom's words come from; the size baselines moved and explained.
+
+### R24.30 — Library roots in one table, and a module that moves
+
+Status: complete
+Depends on: none
+
+The compiler names `core`, `hosted` and `platform` in five packages, and
+`add_fixture.py` and `emit_manifest.py` name them again. This item makes
+them one table, each root with its availability, so that a fourth is one
+row; and gives the removed-name table a row for a whole module that
+moved, which `refine fix` applies to an import and to nothing else, the
+refusal of the old path naming the new one.
+
+The roots themselves are the maintainer's, asked when this item starts:
+the name of the numerical namespace, `numeric/*` being the default, since
+`math/*` beside a `core/math` that stays reads as one thing and a project
+is likelier to hold a `math/` directory of its own; which modules stay in
+`core/*` beside `math`, `bits`, `big` and `random`, `complex` and
+`fractional` being the two in doubt; and the name of the namespace
+R24.50 fills, which cannot be `text/*` beside `core/text` for the same
+reason.
+
+Exit evidence: one table of roots that the loader, the availability
+check, the import suggestions, the debug adapter and the two scripts
+read; `spec.md`'s rule for a subject namespace, as available as `core/*`;
+a module move applied by `refine fix` in a fixture, with the refusal that
+names the new path; the questions answered and recorded.
+
+Done: `Landin.Library_Roots` holds the roots, each with its availability,
+Everywhere, Hosted or Scoped, and the loader, the availability check, the
+import suggestions, the debug adapter's source map, the checker's library
+test and every message that lists the roots read it;
+`scripts/library_roots.py` reads the same table for `add_fixture.py` and
+`emit_manifest.py` (D4238, with the rule for a subject namespace).
+`Landin.Modules.Removed` gained a table of whole modules moved, which the
+loader consults for an import the library no longer holds: L0696 names
+the new path and its exact fix rewrites the import alone (D4239). Its
+first rows are the two moves releases 0.2.0 to 0.2.7 shipped, `core/c` to
+`platform/c` and `core/heap` to `hosted/heap`, pinned by
+`negative/library-module-moved`. The maintainer answered
+the questions on 2026-12-03: [Q-714](roadmap/questions/Q-714.md), the
+numerical namespace is `numeric/*`; [Q-715](roadmap/questions/Q-715.md),
+`core/complex` and `core/fractional` move with the numerical libraries;
+and [Q-716](roadmap/questions/Q-716.md), the namespace of R24.50 is
+`strings/*`, chosen over the recommended `writing/*`. R24.40 and R24.50
+add each as one row of the table.
+
+### R24.40 — The numerical libraries leave `core/*`
+
+Status: planned
+Depends on: R24.20, R24.30
+
+The numerical methods move to `numeric/*` (Q-714): `dense`, `sparse`,
+`calculus`, `ode`, `pde`, `optimize`, `interpolation`, `polynomial`,
+`fourier`, `filter`, `statistics`, `distribution`, `learn`, `special` and
+`geometry`, and `complex` and `fractional` with them (Q-715). What a
+number is stays: `core/math`, which `core/random` needs, `core/big`, which
+`core/text` needs, and `core/bits`. Nothing left in `core/*` imports the new
+namespace. The fixtures, examples, oracles, measured workloads, the
+reference and the guide follow, and R22's sentence that every
+mathematical module is in `core/*` is rewritten.
+
+Exit evidence: the modules under the new root on every target `core/*`
+serves, each with the oracle and the accuracy it had; no import from
+`core/*` into it, held by a check; every moved path a row `refine fix`
+applies, exercised on the repository's own examples; the library's
+measured costs and size baselines unchanged but for their names.
+
+### R24.50 — Unicode, encodings, locales and patterns leave `core/*`
+
+Status: planned
+Depends on: R24.40
+
+`unicode`, `encoding`, `locale` and `regex` move to `strings/*` (Q-716).
+They hold about 1.5 MB of generated tables and import only each other and `mem`, `text`, `iter`, `sort` and `vec`; `core/text` stays,
+since `io`, `net`, `args` and `big` are written over it. The generators
+of the tables, their licence notices (D2814) and the conformance data
+follow the modules.
+
+Exit evidence: as R24.40's, for these four; the generators writing to the
+new paths and reproducing the tables byte for byte.
+
+### R24.60 — What is left in `core/*`
+
+Status: planned
+Depends on: R24.50
+
+A read of what remains against the phase's rule: each module of `core/*`
+either something another library module is written over, or what a
+program of any kind reaches for first. `args`, `line`, `diag` and `net`
+are the ones to look at, `net` and `io` importing each other. The item
+writes what it found under `roadmap/inputs/`, asks the maintainer each
+further split as a question, and adds an item for each one accepted,
+before the gate.
+
+Exit evidence: the finding under `roadmap/inputs/` with the module graph
+after R24.50; a question for each proposed split, answered; the items
+added, or the sentence that none is.
+
+### R24 gate
+
+Each subject under its own root on every target `core/*` serves; no
+module of `core/*` importing a subject namespace, and none importing
+every other, each held by a check; every moved path rewritten by
+`refine fix`; and a failure worded from its atom's own declaration,
+whoever declared it.
 
 ## Successor families
 

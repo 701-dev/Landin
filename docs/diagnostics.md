@@ -3379,6 +3379,14 @@ library atom becomes `system.words` (D2008), and the fix imports
 application of a parameterized alias (D1659) names the template's union
 beside the application (D2181).
 
+An import of a library module that moved whole is refused at the import
+(D4239): `import core/c` names `platform/c`, and `import core/heap`
+names `hosted/heap`, where releases 0.2.0 to 0.2.7 had them. The note
+names the decision and why the module moved, and the fix writes the new
+path in place of the old. The import binds the name it bound before, so
+no use of the module changes; a move that renamed the module adds `as`
+and the old name when the import has no alias of its own.
+
 ```landin
 public main: () -> (code: i32) =
     code = 0
@@ -3423,4 +3431,20 @@ a target whose float unit has the instruction.
 root: (x: f32) -> (result: f32) =
     result = compiler.square_root(x)
 end root
+```
+
+### L0699
+
+`compiler.name(x)` is the name of the declaration `x` names, and
+`compiler.summary(x)` the first paragraph of its doc comment (D4218). The
+operand names a routine, a type, a concept, a binding, a parameter, a field
+selected through a value or an imported module, or holds an atom, and then
+the answer is that atom's. A literal, arithmetic, or a call whose result is
+no atom names nothing. Write the name of what you mean, or bind the value
+and ask about the binding.
+
+```landin
+seven: () -> (said: utf8) =
+    said = compiler.name(3 + 4)
+end seven
 ```
