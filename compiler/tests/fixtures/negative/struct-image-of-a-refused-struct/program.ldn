@@ -1,0 +1,10 @@
+--  A struct refused for a field of an undeclared type has no layout, so a
+--  module array whose elements are struct values of it is refused for what
+--  its values say, and the checker follows no field of the struct.  The
+--  server fuzz's seed 502785 reached a precondition failure here.
+point: type = struct
+    x: measured
+end point
+
+origin: point = (x: 1, y: 2)
+corners := [origin, (x: 3, y: 4)]

@@ -121794,6 +121794,45 @@ file negative/struct-field-not-declared/program.ldn tokens 30
   108 114 misses
   115 118 end
   119 120 f
+file negative/struct-image-of-a-refused-struct/program.ldn tokens 38
+  291 296 point
+  296 297 :
+  298 302 type
+  303 304 =
+  305 311 struct
+  316 317 x
+  317 318 :
+  319 327 measured
+  328 331 end
+  332 337 point
+  339 345 origin
+  345 346 :
+  347 352 point
+  353 354 =
+  355 356 (
+  356 357 x
+  357 358 :
+  359 360 1
+  360 361 ,
+  362 363 y
+  363 364 :
+  365 366 2
+  366 367 )
+  368 375 corners
+  376 378 :=
+  379 380 [
+  380 386 origin
+  386 387 ,
+  388 389 (
+  389 390 x
+  390 391 :
+  392 393 3
+  393 394 ,
+  395 396 y
+  396 397 :
+  398 399 4
+  399 400 )
+  400 401 ]
 file negative/struct-literal-argument-array-shape-mismatch/program.ldn tokens 51
   0 6 packet
   6 7 :

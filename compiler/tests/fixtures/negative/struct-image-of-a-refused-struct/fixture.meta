@@ -1,0 +1,8 @@
+class: negative
+summary: a module array of struct values whose struct was refused for a field of an undeclared type is refused once, for that field, and the checker follows no field of the struct that has no layout; the server fuzz's seed 502785 reached a precondition failure here
+constructs: 0670, 1940
+program: program.ldn
+codes: L0201
+expect: expected.txt
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+args: ../tests/fixtures/negative/struct-image-of-a-refused-struct/program.ldn

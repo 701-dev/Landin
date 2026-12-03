@@ -39964,6 +39964,15 @@ package body Landin.Stages.Checking is
 
          Reaches : Boolean := True;
       begin
+         --  A struct whose body was refused, as one naming a field type
+         --  nobody declared, has no layout, so its fields have no shape to
+         --  follow.  Its refusal already stands; the image is invalid, as
+         --  Validate_Module_Image says of a module value of that type.
+         if Wrote = Landin.Checking.No_Nominal_Type
+           or else not Landin.Checking.Has_Layout (Types.all, Wrote)
+         then
+            return False;
+         end if;
          for Position in
            1 .. Construction_Field_Count (Of_Tree, Literal)
          loop
