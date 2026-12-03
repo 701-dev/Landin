@@ -1162,7 +1162,7 @@ program corpus; it is not a FreeBSD-hosted Ada compiler claim.
 | `board-bundles` | `ubuntu-24.04` | on a board-scope event only, whatever the software lanes reuse: the release compiler built from the commit, every board's boot and RAM bundles by `environments/boards/build.py --mode=both --records=strict`, so drift from a hardware record fails before a board runs, on an event that times the boards also the timing runs' images, every firmware workload at every profile on each port by `environments/boards/timing.py build`, in `timing/`, bound to the same compiler and source, and one 14-day artifact with `provenance.json` and `files.sha256`; then the board identity as its annotation and `gate_inputs.py legs`, which takes the legs of a passed run of the same identity (D2774); skipped on a push to `main` that takes its boards from a passed run (D1647) |
 | `linux-release-main-cache` | `ubuntu-24.04` | on a push to `main` only, unless `main`'s entry for the tree's gate key already exists: build the release executables from clean and save the tree as `main`'s cache entry, which `linux-release-build` restores on a branch's first run; `gate` does not need it |
 | `board` matrix | `[landin-rig]`, the rig's self-hosted runner | `board-rp2040`, `board-pico2`, `board-stm32h753`, `board-esp32c3`, `board-esp32c5`, `board-esp32` and `board-esp32s3`, one at a time on the rig's one runner: a sparse checkout of the exact commit, the bundles downloaded by artifact id against their digest, their file list and provenance checked, then `environments/boards/gate.py --lock-wait=1200`, each port's RAM run and then its boot check, and on an event that times the boards, with `--timing`, rig.json's time steps before the boot check, each image three times through the SRAM helper's timing plan: measured at 20 s to 6 minutes a leg, about 13 minutes over the seven; 50 minutes a leg, 70 for the Pico 2's six steps; each leg's evidence, `board-evidence-PORT-ATTEMPT`, one per run attempt, kept 90 days, also after a failure or a cancellation, and the aggregate judges each port by its latest attempt and, when the event times the boards and every leg passed, holds the legs' timing runs to the base commit's baselines, `compiler/tests/measure/baselines/BOARD.cycles.json`, within each port's tolerance from `compiler/tests/measure/noise/cycles.json`, by `timing.py figures --evidence` and `timing.py compare`, from a full-history checkout, and keeps the figures as `measure-cycles`; skipped when `board-bundles` takes a passed run's legs, whose evidence and cycles the aggregate then judges (D2774) |
-| `determinism` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26` | the called workflow emits the fixture manifest for all ten targets on each host, including both Xtensa levels, in `emit --shard` shards that deal its requests by their keys' digests, four on Linux x86-64 and on Darwin and three on Linux arm64, joins each host's shards and compares the three, starting once the three debug builds succeed rather than after their suites |
+| `determinism` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26` | the called workflow emits the fixture manifest for all ten targets, including both Xtensa levels, in `emit --shard` shards that deal its requests by their keys' digests: on every run of the software lanes Linux x86-64's four, starting once the debug builds succeed rather than after their suites; on an event that runs the boards also Darwin's four and Linux arm64's three, each leg building its own compiler where no software lane ran, and `agree`, which joins each host's shards and compares the three ([cross-host determinism](#cross-host-determinism)) |
 
 Linux and Darwin lanes run on GitHub-hosted images for every event, as do
 the called determinism workflow and the links, Pages and release workflows;
@@ -1267,9 +1267,10 @@ one archive as `darwin-lldb-evidence`, for 14 days, the determinism
 workflow's assembly manifests, and each board leg's evidence for 90 days.
 Same-run build archives are only inputs to later jobs.
 
-The gate calls `determinism.yml`, which requires every host in its matrix
-to emit the same bytes; it emits and hashes but never assembles, links or
-runs. It also supports manual dispatch. `pages.yml` publishes
+The gate calls `determinism.yml`, which emits Linux x86-64's manifest on a
+push and, where the boards run, requires every host in its matrix to emit
+the same bytes; it emits and hashes but never assembles, links or runs.
+It also supports manual dispatch, which runs every host. `pages.yml` publishes
 <https://www.701.dev> when a site input changes on `main`, or when
 dispatched manually; it fetches the licensed code face from object storage
 because it is not in this repository, renders and verifies, and runs no
@@ -1282,6 +1283,54 @@ submits no build manifests, and Nix CI is the gate's `flake` job alone,
 which builds the flake on every run that does not reuse a pass (D585): no
 derivation is cached, and `rv64-qemu` takes only its emulator from the
 flake.
+
+### Cross-host determinism
+
+Emission must not depend on the host the compiler runs on (D4178). Each
+of the eleven `determinism / manifest` jobs emits, with its host's debug
+compiler, an Nth of the requests of every positive fixture on every target
+at every profile in both modes and digests the assembly; `determinism /
+agree` joins each host's shards and compares the three hosts.
+
+| jobs | what they protect | read by |
+|---|---|---|
+| `manifest (x86_64-linux 1)` to `4` | every positive fixture emits, or refuses as its metadata says, on every target at every profile: the only check that emits every target at every profile, so the one that shows a refusal on a target and profile no other lane runs | `agree`, and the selection in shadow, which compares this run's x86-64 manifests with the base run's to settle its emission lanes (D2796) |
+| `manifest (aarch64-linux 1)` to `3`, `manifest (aarch64-darwin 1)` to `4` | the same requests from the Linux arm64 and Darwin compilers: on their own nothing the x86-64 shards do not show unless the compiler behaves differently on that host | `agree` alone |
+| `agree` | that the three hosts emitted the same bytes for every request: the only check that the compiler reads nothing off its machine | nothing; its verdict is the evidence |
+
+The study of 2026-12-03 read `.github/gate-causes.jsonl`. Its 59 failed
+manifest jobs from 2026-10-07 to 11-24 were 55 caused by the change, in
+eight runs, and four outside ones, runners, in three. In every one of the
+eight runs the x86-64 shards failed too, and in seven the three hosts
+failed together. In two, 38142227615 and 39238673429, the manifests were
+the only jobs that failed: a fixture refused on `cortex-m0` at one
+profile, on all three hosts alike. So the manifests found defects no other
+lane showed, and the x86-64 shards found every one of them; `agree` has
+failed on none since 2026-09-21. The arm64 and Darwin shards took about
+119 and 173 of a complete gate's 448 manifest job minutes over 2026-11-27
+and 11-28 and showed nothing the x86-64 shards did not.
+
+A host difference found later costs little to bisect. The boards dispatch
+that every promotion needs runs beside the candidate's push gate on the
+same tree, so it shows the difference within the hour, before promotion,
+among one batch's members. `emit_manifest.py emit` on the differing host,
+an arm64 runner, the arm64 host or a Mac, reproduces it, and `compare`
+names the requests. One that reaches `main` without a dispatch, by an
+explanatory promotion or a direct push, shows at `main`'s push when it
+runs its own boards, or at the next daily schedule.
+
+So, as the maintainer chose for the case where no host's miss costs more
+than its minutes: a push or a pull request emits Linux x86-64's manifest
+alone. Every event that runs the boards emits the three hosts' and runs
+`agree`: a batch's boards dispatch on the identical tree, so each phase
+gate's dispatch too; `main`'s push when it runs its own boards; and the
+daily schedule. Where no software lane runs, each leg builds its own debug
+compiler. The aggregate fails such an event whose `determinism` did not
+run every host (its output `hosts` is `all`), and a run's summary says
+which hosts emitted. `main`'s push and the schedule take a passed run's
+boards only when its manifests and `agree` ran and passed. `item.py
+promote` refuses a candidate whose boards run did not, naming the jobs;
+`item.py boards ITEM --again` dispatches another.
 
 ### Reusing a pass
 
@@ -1413,11 +1462,11 @@ environments/cortex-m/test.py`, which `check.py` runs.
 
 | file | what it holds of `gate.yml` |
 |---|---|
-| `scripts/tests/test_gate_inputs.py` | `Workflow`: the reuse list is exactly the jobs the aggregate needs, every matrix leg by its rendered name. `Physical`: every job's condition follows the event's scope, a software lane skipping for a reused pass and a boards-only event and a board job running by the boards scope alone, the boards' timing images built, run and compared by the timing scope alone and compared only once every leg passed, the board matrix is every port once, and the aggregate keeps documents and scripts always. `BoardsReuse` and `TimingReuse`: main's push takes boards, and a dispatch its timing, only from a run D1647 and D1649 allow; `Unmoved`: the schedule leaves out only a commit a passed schedule run ran (D2775); `Identity` and `LegsReuse`: an image, the harness, a record or the board jobs' text each breaks the board identity and what names another commit does not, and only a passed run that ran its legs is taken (D2774); `BoardVerdict` and `LegsVerdict` accept those skips only on those events, with the taken run's evidence. `DocumentReaders`: every tracked file naming a guide, the site or the cycles baselines that the key leaves out says why no lane reads it, the scripts tests a lane runs included. `Inventory`: this list names every test file that names the workflow. Its matrix reader takes axis lines or one `include:` list, never both. |
+| `scripts/tests/test_gate_inputs.py` | `Workflow`: the reuse list is exactly the jobs the aggregate needs, every matrix leg by its rendered name. `Physical`: every job's condition follows the event's scope, a software lane skipping for a reused pass and a boards-only event and a board job running by the boards scope alone, the boards' timing images built, run and compared by the timing scope alone and compared only once every leg passed, the board matrix is every port once, and the aggregate keeps documents and scripts always. `BoardsReuse` and `TimingReuse`: main's push takes boards, and a dispatch its timing, only from a run D1647 and D1649 allow, and boards only from one whose three hosts agreed (D4178); `Unmoved`: the schedule leaves out only a commit a passed schedule run ran, its hosts compared (D2775, D4178); `Identity` and `LegsReuse`: an image, the harness, a record or the board jobs' text each breaks the board identity and what names another commit does not, and only a passed run that ran its legs is taken (D2774); `BoardVerdict` and `LegsVerdict` accept those skips only on those events, with the taken run's evidence, and `BoardVerdict` the hosts compared on every event that runs the boards and x86-64's manifest alone on another run of the software lanes. `Physical` holds `determinism`'s condition and `hosts` to the two scopes, and `Workflow` leaves the hosts compared out of the reuse list. `DocumentReaders`: every tracked file naming a guide, the site or the cycles baselines that the key leaves out says why no lane reads it, the scripts tests a lane runs included. `Inventory`: this list names every test file that names the workflow. Its matrix reader takes axis lines or one `include:` list, never both. |
 | `scripts/tests/test_rv64_lanes.py` | the RV64 jobs: the two hardware jobs are suspended, by a `false` conjunct in their condition, and absent from the aggregate and the reuse list; the emulated job is not suspended, has both shards and its packages, and its evidence is packaged. It compares conditions by that conjunct alone, so a scope change does not concern it. |
 | `scripts/tests/test_build_inventory.py` | `BuildArchives`: the archives the build jobs hand to their consumers hold the executables and both stamps. |
 | `scripts/tests/test_compare_builds.py` | the comparison over ELF and Mach-O files written by the test, a Mach-O debug map alone still failing, every file under `libexec/` compared unnamed. `Workflow`: only `linux-release-compare` takes Linux x86-64's clean release build, `release` and `outside-user-stock` the cached one, the clean build never touches the cache, `linux-release-compare` compares both builds' `refine` and `landin_tests` and is among the jobs `gate` needs, and only `linux-release-cache`, after the comparison, and `board-bundles` save a release object tree; the key names the C headers and compiler, not the image, and every saved tree carries the sources' times, which the cached build gives back before it builds. `DarwinWorkflow`: only `darwin-release-compare` takes Darwin's clean build, both Darwin builds set `ZERO_AR_DATE=1`, only the cached one restores the cache and only `darwin-release-cache`, after the comparison, which `gate` needs, and `darwin-release-main-cache`, a clean build on a push to `main`, save it, with the same key and times, and `darwin-host-release` starts at the cached build's end. |
-| `scripts/tests/test_host_determinism.py` | `Workflows`: the `build-modes` matrix's jobs are every shard of every mode target, numbered from one and dividing by their own count, and `determinism.yml`'s legs are shards 1 to N of N on each host, its step naming no target list, and `emit --shard` deals every request to one shard; `BuildModes`: the shards together are every request once. |
+| `scripts/tests/test_host_determinism.py` | `Workflows`: the `build-modes` matrix's jobs are every shard of every mode target, numbered from one and dividing by their own count, and `determinism.yml`'s legs are shards 1 to N of N on each host, x86-64's in `manifest` and the others in `hosts`, whose steps are `manifest`'s and which runs, with `agree`, only for every host, its step naming no target list, and `emit --shard` deals every request to one shard; `BuildModes`: the shards together are every request once. |
 | `environments/cortex-m/test.py` | the `cortex-m` job's `part` matrix is the runner's parts, and it passes `--part`. |
 | `scripts/tests/test_rig_runner_hook.py` | nothing of the jobs: it passes the workflow's path to the rig runner's hook. |
 | `scripts/tests/test_release.py` | nothing of the jobs: it names the workflow in the API path the release check asks for main's run. |
@@ -1519,7 +1568,9 @@ reaches `main` in three steps:
    ancestor separated from it only by commits declared
    `Gate: explanatory`, `gh workflow run gate.yml --ref BRANCH -f
    scope=boards`, which may be dispatched as soon as that tree is
-   pushed, beside its gate. An edit declared `Gate: explanatory` skips
+   pushed, beside its gate. Its run compares the three hosts' determinism
+   manifests, which a push no longer does, and a promotion takes no boards
+   run in which they did not agree. An edit declared `Gate: explanatory` skips
    this step: its main push takes the boards of a passed run before it, or
    runs them when there is none.
 3. `main`'s own push gate, which takes the boards of that dispatch, is

@@ -588,7 +588,7 @@ class BoardsReuse(unittest.TestCase):
         Decide.setUp(self)
         self.run.update(event="workflow_dispatch", head_branch="topic")
         self.jobs = [{"name": name, "conclusion": "success"}
-                     for name in self.BOARDS]
+                     for name in self.BOARDS + gate_inputs.AGREEMENT]
         self.event_name = "push"
         self.event = {"ref": "refs/heads/main", "after": HEAD}
         self.checked_out = (HEAD, [BASE])
@@ -633,6 +633,19 @@ class BoardsReuse(unittest.TestCase):
                 del self.jobs[index]
                 self.assertFalse(self.decide())
                 self.jobs = saved
+
+    def test_a_run_whose_hosts_did_not_agree_is_no_record(self):
+        """D4178: main takes boards only with the three hosts' agreement."""
+        for name in gate_inputs.AGREEMENT:
+            with self.subTest(job=name):
+                saved = list(self.jobs)
+                self.jobs = [dict(found, conclusion="skipped") if found["name"] == name
+                             else found for found in self.jobs]
+                self.assertFalse(self.decide())
+                self.jobs = [found for found in saved if found["name"] != name]
+                self.assertFalse(self.decide())
+                self.jobs = saved
+        self.assertTrue(self.decide())
 
     def test_an_old_or_failed_run_is_no_record(self):
         self.run["run_started_at"] = (NOW - timedelta(days=8)).isoformat()
@@ -1007,6 +1020,10 @@ def workflow_reuse_gaps(workflow, called,
         raise ValueError("reuse names must be unique literals")
     expected, never = required_workflow_names(workflow, called, physical or ("",))
     expected -= never
+    #  The other hosts' manifests and `agree` run only where the boards do
+    #  (D4178), so a push's pass never holds them.
+    if called:
+        expected -= set(gate_inputs.HOSTS_COMPARED)
     return expected - set(required), set(required) - expected
 
 
@@ -1218,7 +1235,7 @@ class FiguresReuse(unittest.TestCase):
     def test_boards_with_cycles_no_baseline_records_are_main_s_refusal(self):
         self.run.update(event="workflow_dispatch")
         self.jobs = [{"name": name, "conclusion": "success"}
-                     for name in gate_inputs.board_jobs()]
+                     for name in gate_inputs.board_jobs() + gate_inputs.AGREEMENT]
         self.main()
         whole = {BASE: "w0", "HEAD": "w1"}
 
@@ -1409,6 +1426,10 @@ SOFTWARE_IF = ("needs.inputs.outputs.software == 'true'",
                "needs.inputs.outputs.reuse != 'true'")
 BOARDS_IF = "needs.inputs.outputs.boards == 'true'"
 ALWAYS_RUN = ("documents", "scripts")
+DETERMINISM_IF = ("!cancelled() && needs.inputs.result == 'success'",
+                  "&& !contains(needs.*.result, 'failure')",
+                  "&& (%s" % BOARDS_IF,
+                  "|| %s && %s)" % SOFTWARE_IF)
 
 
 def gate_closure(workflow):
@@ -1451,6 +1472,16 @@ def scope_gaps(workflow):
                 gaps.append("%s: a physical job runs by the boards scope alone" % identity)
             if "secrets." in text:
                 gaps.append("%s: a physical job reads a secret" % identity)
+        elif identity == gate_inputs.DETERMINISM:
+            #  Every host's where the boards run, x86-64's on any other run
+            #  of the software lanes (D4178): it runs on either scope,
+            #  past build jobs a boards-only event skips.
+            if condition != ">-" or not all(
+                    "      %s" % part in text for part in DETERMINISM_IF) \
+                    or "      hosts: ${{ %s && 'all' || 'x86_64-linux' }}" % BOARDS_IF \
+                    not in text:
+                gaps.append("%s: the hosts' manifests run by the boards scope, "
+                            "x86-64's by the software scope" % identity)
         elif not all(part in condition for part in SOFTWARE_IF):
             gaps.append("%s: a software lane must skip for a reused pass and a "
                         "boards-only event" % identity)
@@ -1706,6 +1737,38 @@ class BoardVerdict(unittest.TestCase):
     def verdict(self, scope, lanes, boards, reuse="false", evidence=PASSED, timing=None):
         return gate_inputs.verdict(self.needs(scope, lanes, boards, reuse, timing),
                                    self.ALWAYS, scope, evidence)
+
+    def test_the_hosts_are_compared_where_the_boards_run(self):
+        """D4178: every host's manifests and `agree` on an event that runs
+        its boards, x86-64's alone on another that runs the software lanes,
+        none where a passed run stands in for both."""
+        def verdict(scope, lanes, boards, determinism, hosts, reuse="false",
+                    taken=None):
+            needs = self.needs(scope, lanes, boards, reuse)
+            if taken:
+                needs = self.reused(scope, "boards", "true", lanes=lanes,
+                                    timing="skipped" if scope["timing"] else None)
+            needs["determinism"] = job(determinism, hosts=hosts)
+            return gate_inputs.verdict(needs, self.ALWAYS, scope,
+                                       {} if taken else PASSED)
+        self.assertEqual(verdict(self.BRANCH, "success", "skipped", "success",
+                                 "x86_64-linux"), [])
+        self.assertEqual(verdict(self.BOARDS, "skipped", "success", "success", "all"), [])
+        self.assertEqual(verdict(self.SCHEDULE, "skipped", "success", "success", "all"), [])
+        #  Main's push that runs its own boards compares the hosts even
+        #  when it takes the software pass.
+        self.assertEqual(verdict(self.MAIN, "skipped", "success", "success", "all",
+                                 reuse="true"), [])
+        self.assertEqual(verdict(self.MAIN, "skipped", "skipped", "skipped", "",
+                                 reuse="true", taken=True), [])
+        for scope in (self.BOARDS, self.SCHEDULE, self.MAIN):
+            with self.subTest(scope=scope):
+                lanes = "success" if scope["software"] else "skipped"
+                problems = verdict(scope, lanes, "success", "success", "x86_64-linux")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("not every host's", problems[0])
+                self.assertTrue(verdict(scope, lanes, "success", "skipped", ""))
+        self.assertTrue(verdict(self.BRANCH, "success", "skipped", "skipped", ""))
 
     def test_timing_runs_on_the_schedule_and_a_dispatch_alone(self):
         self.assertTrue(self.SCHEDULE["timing"] and self.BOARDS["timing"])
@@ -2223,7 +2286,8 @@ class Unmoved(unittest.TestCase):
                     "html_url": "https://example/run/5",
                     "run_started_at": (NOW - timedelta(days=1)).isoformat()}
         self.jobs = [{"name": name, "conclusion": "success"}
-                     for name in gate_inputs.board_jobs() + gate_inputs.TIMING_LEGS]
+                     for name in gate_inputs.board_jobs() + gate_inputs.TIMING_LEGS
+                     + gate_inputs.AGREEMENT]
 
     def api(self, path):
         if path.startswith("actions/workflows/"):
@@ -2249,6 +2313,10 @@ class Unmoved(unittest.TestCase):
 
     def test_a_week_old_run_runs_it_again(self):
         self.run["run_started_at"] = (NOW - timedelta(days=8)).isoformat()
+        self.assertFalse(self.decide())
+
+    def test_a_run_whose_hosts_did_not_agree_runs_it_again(self):
+        self.jobs = [found for found in self.jobs if found["name"] != "determinism / agree"]
         self.assertFalse(self.decide())
 
 

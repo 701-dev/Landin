@@ -27,7 +27,8 @@
 #  Cortex-M job fails and produced output, the workflow attempts to upload
 #  its diagnostics for 14-day retention.  The gate is a safety net over
 #  every target.
-#  Cross-host determinism also contributes to the aggregate gate status.
+#  Cross-host determinism also contributes to the aggregate gate status:
+#  every host's manifests where the boards run, x86-64's alone otherwise.
 #
 #  docs/process.md's gate reference describes every job.  Shared build
 #  artifacts are not acceptance records.
@@ -140,14 +141,7 @@ jobs:
             'determinism / manifest (x86_64-linux 1)' \
             'determinism / manifest (x86_64-linux 2)' \
             'determinism / manifest (x86_64-linux 3)' \
-            'determinism / manifest (x86_64-linux 4)' \
-            'determinism / manifest (aarch64-linux 1)' \
-            'determinism / manifest (aarch64-linux 2)' \
-            'determinism / manifest (aarch64-linux 3)' \
-            'determinism / manifest (aarch64-darwin 1)' \
-            'determinism / manifest (aarch64-darwin 2)' \
-            'determinism / manifest (aarch64-darwin 3)' \
-            'determinism / manifest (aarch64-darwin 4)' 'determinism / agree' gate \
+            'determinism / manifest (x86_64-linux 4)' gate \
             >> "$GITHUB_OUTPUT"
       - name: Whether main's boards, a dispatch's timing or the schedule's were already passed
         id: physical
@@ -3466,12 +3460,24 @@ jobs:
   #  workflow run, so a host disagreement also fails the aggregate status.
   #  The manifests start once each host's debug build is checked, beside
   #  that host's suite rather than after it.
+  #
+  #  Every host's, compared, on an event that runs the boards: a batch's
+  #  boards dispatch, main's push that runs its own and the schedule;
+  #  Linux x86-64's alone on any other run of the software lanes (D4178).
+  #  An event that runs no software lane has no debug builds to
+  #  take, so each leg builds its own.  A boards pass main's push or the
+  #  schedule takes is one whose three hosts agreed (gate_inputs.py).
   determinism:
     needs: [inputs, linux-debug-build, arm64-debug-build, darwin-debug-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: >-
+      !cancelled() && needs.inputs.result == 'success'
+      && !contains(needs.*.result, 'failure')
+      && (needs.inputs.outputs.boards == 'true'
+      || needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true')
     uses: ./.github/workflows/determinism.yml
     with:
-      debug-artifacts: true
+      debug-artifacts: ${{ needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' }}
+      hosts: ${{ needs.inputs.outputs.boards == 'true' && 'all' || 'x86_64-linux' }}
 
   #  The physical boards.  Never for a pull request, a branch push or a
   #  fork: only a push to main, the schedule and a manual dispatch in

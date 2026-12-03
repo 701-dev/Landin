@@ -138,15 +138,37 @@ class Workflows(unittest.TestCase):
     def test_each_host_emits_every_request_once(self):
         #  Each host's legs are shards 1 to N of N, dealt round by
         #  `emit --shard` over every target (the step names no target
-        #  list), so together they are every request once.
-        hosts, body = self.shards("determinism.yml", "manifest")
-        self.assertEqual(sorted(hosts), ["aarch64-darwin", "aarch64-linux", "x86_64-linux"])
-        for host, legs in hosts.items():
+        #  list), so together they are every request once.  x86-64's are
+        #  `manifest`'s, which every call runs; the other hosts' `hosts`',
+        #  which a call for every host runs (D4178).
+        pushed, body = self.shards("determinism.yml", "manifest")
+        compared, other = self.shards("determinism.yml", "hosts")
+        self.assertEqual(sorted(pushed), ["x86_64-linux"])
+        self.assertEqual(sorted(compared), ["aarch64-darwin", "aarch64-linux"])
+        for host, legs in dict(pushed, **compared).items():
             with self.subTest(host=host):
                 count = legs[0][1]
                 self.assertEqual(sorted(legs), [(n, count) for n in range(1, count + 1)])
-        self.assertIn("--shard=${{ matrix.shard }}/${{ matrix.shards }}", body)
-        self.assertNotIn("matrix.targets", body)
+        for text in (body, other):
+            self.assertIn("--shard=${{ matrix.shard }}/${{ matrix.shards }}", text)
+            self.assertNotIn("matrix.targets", text)
+
+    def test_every_host_s_legs_take_the_same_steps(self):
+        #  The two jobs differ in their legs and their condition alone, and
+        #  `agree` compares only when every host emitted.
+        steps = {}
+        for job in ("manifest", "hosts"):
+            _, body = self.shards("determinism.yml", job)
+            #  Up to the next job's own comment.
+            steps[job] = re.sub(r"(\n  #[^\n]*)+\s*$", "",
+                                body[body.index("    runs-on:"):]).rstrip()
+        self.assertEqual(steps["manifest"], steps["hosts"])
+        text = (ROOT / ".github/workflows/determinism.yml").read_text()
+        agree = re.search(r"\n  agree:\n(.*)", text, re.S).group(1)
+        self.assertIn("needs: [manifest, hosts]", agree)
+        self.assertIn("if: inputs.hosts != 'x86_64-linux'", agree)
+        _, other = self.shards("determinism.yml", "hosts")
+        self.assertIn("if: inputs.hosts != 'x86_64-linux'", other)
 
     def test_emit_shards_are_every_request_once(self):
         calls = []

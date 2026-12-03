@@ -5644,7 +5644,7 @@ Landed in batch-2b, with R22.39, on gate 46095134976 and boards
 
 ### R22.47 — The determinism manifests' cost per push
 
-Status: planned
+Status: active
 Depends on: none
 Promotion: maintainer
 

@@ -357,14 +357,42 @@ class Promote(Clone):
                 "tree": git(self.worktree, "rev-parse", commit + "^{tree}"),
                 "kind": kind, "status": "completed", "conclusion": "success"}
 
-    def problems(self, commit, moved=None):
-        saved = item.complete_listing, item.unrecorded_figures
+    def problems(self, commit, moved=None, unagreed=None):
+        saved = item.complete_listing, item.unrecorded_figures, item.unagreed
         item.complete_listing = lambda run: None
         item.unrecorded_figures = lambda run: (moved or {}).get(run, {})
+        item.unagreed = lambda run: (unagreed or {}).get(run)
         try:
             return item.evidence(self.state, commit)
         finally:
-            item.complete_listing, item.unrecorded_figures = saved
+            item.complete_listing, item.unrecorded_figures, item.unagreed = saved
+
+    def test_boards_whose_hosts_did_not_agree_are_no_promotion(self):
+        #  D4178: a push compares no hosts, so the boards run a promotion
+        #  takes must have run the three hosts' manifests and `agree`.
+        head = self.commit("work")
+        self.state["gates"].append(self.gate(head, "software"))
+        self.state["gates"].append(self.gate(head, "boards"))
+        problems = self.problems(head, unagreed={2: "determinism / agree"})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("boards run 2 did not run and pass the three hosts'", problems[0])
+        self.assertIn("determinism / agree", problems[0])
+        self.assertIn("boards %s --again" % FIRST, problems[0])
+        self.assertEqual(self.problems(head, unagreed={1: "everything"}), [])
+
+    def test_unagreed_names_every_host_job_not_passed(self):
+        watch = item.gate_module("gate_watch")
+        names = item.gate_module("gate_inputs").AGREEMENT
+        listing = [{"name": name, "conclusion": "success"} for name in names]
+        saved = watch.jobs_of
+        try:
+            watch.jobs_of = lambda run: (listing, [])
+            self.assertIsNone(item.unagreed(7))
+            listing[-1] = dict(listing[-1], conclusion="skipped")
+            del listing[0]
+            self.assertEqual(item.unagreed(7), "%s, %s" % (names[0], names[-1]))
+        finally:
+            watch.jobs_of = saved
 
     def test_a_gate_that_reported_unrecorded_figures_is_no_promotion(self):
         #  D2854: a branch's gate reports a figure no baseline records and
@@ -1069,7 +1097,7 @@ class Window(Clone):
         """GitHub as a listing would give it: the head's push gate passed
         or not, and nothing else running."""
         saved = (item.record_gates, item.complete_listing, item.gh,
-                 item.unrecorded_figures)
+                 item.unrecorded_figures, item.unagreed)
         def record(state, commit):
             if passed and not any(entry["commit"] == commit
                                   for entry in state["gates"]):
@@ -1083,11 +1111,13 @@ class Window(Clone):
         item.complete_listing = lambda run: None
         item.gh = lambda *arguments: []
         item.unrecorded_figures = lambda run: {}
+        item.unagreed = lambda run: None
         self.addCleanup(lambda: (
             setattr(item, "record_gates", saved[0]),
             setattr(item, "complete_listing", saved[1]),
             setattr(item, "gh", saved[2]),
-            setattr(item, "unrecorded_figures", saved[3])))
+            setattr(item, "unrecorded_figures", saved[3]),
+            setattr(item, "unagreed", saved[4])))
 
     def test_start_branches_from_the_window_and_says_so(self):
         state, worktree, out = self.started()
@@ -1579,7 +1609,7 @@ class Batch(Clone):
         self.item("start", SECOND)
         item.REPOSITORY[0] = self.clone
         saved = (item.record_gates, item.complete_listing, item.gh,
-                 item.unrecorded_figures)
+                 item.unrecorded_figures, item.unagreed)
 
         def record(state, commit):
             if state.get("passes") and not any(
@@ -1594,11 +1624,13 @@ class Batch(Clone):
         item.complete_listing = lambda run: None
         item.gh = lambda *arguments: []
         item.unrecorded_figures = lambda run: {}
+        item.unagreed = lambda run: None
         self.addCleanup(lambda: (
             setattr(item, "record_gates", saved[0]),
             setattr(item, "complete_listing", saved[1]),
             setattr(item, "gh", saved[2]),
-            setattr(item, "unrecorded_figures", saved[3])))
+            setattr(item, "unrecorded_figures", saved[3]),
+            setattr(item, "unagreed", saved[4])))
 
     def complete(self, name, path):
         """NAME's candidate: complete and committed on its local branch,
