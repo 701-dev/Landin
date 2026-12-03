@@ -4954,7 +4954,7 @@ and boards 46067909961, whose figures 1a4d01a49 records.
 
 ### R22.36 — Failure causes recorded, and the selection in shadow
 
-Status: active
+Status: complete
 Depends on: none
 
 Why a gate job failed is recorded nowhere: the gate-time study of
@@ -4991,25 +4991,32 @@ control; every gate's summary naming the lanes it would have skipped;
 and the measured miss rate, the defects that only skipped lanes showed,
 set against the study's replay of November, 1.7 a week.
 
-Landed, the shadow period to run: `scripts/gate_history.py`, the lane
-table `.github/gate-lanes.json` with its control, the causes of the
-1,025 failed jobs from 2026-09-21 in `.github/gate-causes.jsonl`, the
-`inputs` job's selection and the aggregate's record of it and of the
-outside signatures, and `gate-rerun.yml` (D2794-D2798). Against the
-study's readers the rule with its signatures agreed on 96.5% of its
-defects and found 97.3% of theirs, on the logs the signatures came from.
-On the history to that day it samples `arm64-compiler`,
-`arm64-compiler-checks`, `build-modes`, `darwin-host`,
-`darwin-debug-build`, `rv64-qemu`, the three determinism hosts and
-`freebsd-arm64-runtime`; the study's replay sampled the same but
-`rv64-qemu` and `darwin-debug-build`. No lane is keyed by its emission
-yet (SR-2032). The miss rate is read with `gate_history.py shadow` and in
-the table's `shadow` entry, which the weekly `table --write` keeps.
-Its own gate run 45902780283 and boards run 45902794687 passed; it landed
-with R22.15 as one train on gate run 45920421418, passed on its second
-attempt after two known flakes (`SR-1882`, `SR-1940`), and boards run
-45920432106. The shadow period, the causes it records and the measured
-miss rate remain for the item to close.
+Done: `scripts/gate_history.py`, the lane table `.github/gate-lanes.json`
+with its control, the causes of the 1,025 failed jobs from 2026-09-21 in
+`.github/gate-causes.jsonl`, the `inputs` job's selection and the
+aggregate's record of it and of the outside signatures, and
+`gate-rerun.yml` (D2794-D2798). Against the study's readers the rule with
+its signatures agreed on 96.5% of its defects and found 97.3% of theirs,
+on the logs the signatures came from. It landed with R22.15 as one train
+on gate run 45920421418, passed on its second attempt after two known
+flakes (`SR-1882`, `SR-1940`), and boards run 45920432106. The shadow
+period, read with `gate_history.py shadow` from a cache fetched on
+2026-12-02 (newest run 46946674458), ran 83 complete gates from
+45893601406 to 46926133985: 45 passed, 24 failed, 14 cancelled after their
+software lanes ran, and 4 with no base after the history was rewritten on
+2026-11-29. Every one of them recorded its selection; 13 earlier complete
+gates, from branches cut before R22.36 landed, recorded none. Their 156
+failed jobs have causes: 141 the change's, 14 outside (9 passed on a
+re-run, 3 on the same tree, 2 by signature), 1 unresolved; `SR-2033` moves
+7 of the 141 to pending. No gate missed a defect, 0 a week against the
+study's 1.7, whichever of the four classes are counted, but the selection
+skipped lanes on 3 gates only (45955221957, 45982797898, 46461288835) and
+would have saved 921 of the 115,446 job-minutes the 83 ran: under four
+weeks old, under five job-minutes, alone showing a defect and a batch's
+change reaching the inputs kept nearly every lane, and with every lane
+aged the replay saves 3.4%. Whether R22.37 applies a selection that skips
+so little is `Q-370`. Filed: `SR-2033`, a deleted branch's runs pooled as
+one branch by `causes`.
 
 ### R22.37 — The selected gate applied
 
