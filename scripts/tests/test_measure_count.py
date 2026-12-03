@@ -205,8 +205,15 @@ class RefusalTest(unittest.TestCase):
 
     def test_a_built_count_is_refused_what_it_cannot_take(self):
         import argparse
+        from unittest import mock
         top = argparse.ArgumentParser()
-        measure_count.add_commands(top.add_subparsers(dest="command"))
+        #  --refine defaults to $LANDIN_REFINE, which the gate's native
+        #  jobs and a local run of test_records_native set; the refusal
+        #  of a hosted count without one is asked of no refine at all.
+        environment = {key: value for key, value in os.environ.items()
+                       if key != "LANDIN_REFINE"}
+        with mock.patch.dict(os.environ, environment, clear=True):
+            measure_count.add_commands(top.add_subparsers(dest="command"))
 
         def refused(argv, message):
             args = measure_count.parse(top, argv)

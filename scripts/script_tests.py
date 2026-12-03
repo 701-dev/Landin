@@ -206,7 +206,15 @@ def run(command, cwd, env=None):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n", 1)[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="test_cli_native and test_records_native skip their cases"
+               " unless\nLANDIN_REFINE names a built refine, as the gate's own"
+               " jobs for them set it;\na run that should hold them sets it"
+               " too:\n\n  LANDIN_REFINE=\"$PWD/compiler/ada/build/"
+               "$LANDIN_BUILD_TAG/debug/bin/refine\" \\\n"
+               "      python3 scripts/script_tests.py")
     parser.add_argument("--jobs", type=int,
                         default=min(16, os.cpu_count() or 1))
     parser.add_argument("--gate-environment", action="store_true",
