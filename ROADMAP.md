@@ -5120,6 +5120,11 @@ their activations restated. Fixed on the way, `SR-2204`'s third part:
 `gate_history.py fetch --help` ran a fetch; every command now answers
 `--help` and runs nothing.
 
+Gated alone, as a change to `.github/`, after R22.47 landed: gate run
+47145216875 passed on 102 jobs, its `inputs` job with no selection step
+and its aggregate recording only the outside signatures, and boards run
+47145237409 passed on the same head ff5a5f731.
+
 ### R22.38 — Releases on a gate that runs anyway
 
 Status: planned
