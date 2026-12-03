@@ -1,15 +1,15 @@
 {
  "schema": 1,
  "title": "Every f32 input of core/math's one-argument routines, against MPFR and between targets",
- "check": "For each one-argument routine of core/math at f32, every one of the 2^32 inputs was evaluated by compiler/tests/math/evaluate.ldn on Linux x86-64 and checked against MPFR's correctly rounded result, in units in the last place: `exhaustive` gives the inputs counted, those not correctly rounded, those past the routine's fixture bound in representable floats, the largest error and an input giving it.  log_gamma is checked from +0 up and from -0 to just above -2 (parts 0:768), where its stated error holds; below -2 it loses its relative accuracy near its zeros, as its doc comment says.  Then the 2^32 results were hashed in order, every NaN as one, on Linux x86-64 natively and on Linux arm64 and RV64 under QEMU's user mode: `outputs` gives each target's SHA-256, and `outputs_agree` that all three are the same bits, so the x86-64 verdict holds for the other two.  `earlier` is the first runs of 2026-11-25 and 26, over the candidates before this tree, which recorded no code digest: their verdicts and their x86-64 output digest, and whether today's outputs are the same bits.",
+ "check": "For each one-argument routine of core/math at f32, every one of the 2^32 inputs was evaluated by compiler/tests/math/evaluate.ldn on Linux x86-64 and checked against MPFR's correctly rounded result, in units in the last place: `exhaustive` gives the inputs counted, those not correctly rounded, those past the routine's fixture bound in representable floats, the largest error and an input giving it.  log_gamma is the f64 routine rounded once (D3302), so it is checked on every input, negative ones below -2 included.  Then the 2^32 results were hashed in order, every NaN as one, on Linux x86-64 natively and on Linux arm64 and RV64 under QEMU's user mode: `outputs` gives each target's SHA-256, and `outputs_agree` that all three are the same bits, so the x86-64 verdict holds for the other two.  `earlier` is the previous record's runs, of 2026-11-27 on commit 780a1bd73: their verdict and x86-64 output digest, and whether today's outputs are the same bits.  sin, cos and tan differ, being one routine since D4155, and so does log_gamma, rewritten by D3302, whose earlier verdict covered only its inputs above -2; every other routine's code changed since and its 2^32 results did not.",
  "commands": [
-  "python3 scripts/math_oracle.py exhaustive FUNCTION --jobs 14 --record FILE, for each routine; log_gamma with --parts 0:768",
-  "python3 scripts/math_oracle.py digest FUNCTION --jobs 10",
-  "python3 scripts/math_oracle.py digest FUNCTION --target linux-arm64 --runner qemu-aarch64 --jobs 10",
-  "python3 scripts/math_oracle.py digest FUNCTION --target linux-rv64 --runner qemu-riscv64 --jobs 10"
+  "python3 scripts/math_oracle.py exhaustive FUNCTION --jobs 48 --record FILE, for each routine",
+  "python3 scripts/math_oracle.py digest FUNCTION --jobs 48",
+  "python3 scripts/math_oracle.py digest FUNCTION --target linux-arm64 --runner qemu-aarch64 --jobs 48",
+  "python3 scripts/math_oracle.py digest FUNCTION --target linux-rv64 --runner qemu-riscv64 --jobs 48"
  ],
- "host": "NixOS, Linux 6.18, AMD EPYC 7302, 32 threads, in nix develop; QEMU 11.1's user mode for arm64 and RV64",
- "date": "2026-11-27",
+ "host": "Ubuntu 24.04 container, Linux 7.0, Intel Xeon 6710E, 96 threads, in nix develop; QEMU 11.1's user mode for arm64 and RV64",
+ "date": "2026-12-03",
  "commit": "780a1bd7388abca48be23b2e82b330b7d5ddaf6a",
  "program": "compiler/tests/math/evaluate.ldn",
  "options": [
@@ -43,7 +43,8 @@
      "records": 4294967296,
      "not_correctly_rounded": 0,
      "past_bound": 0,
-     "max_ulp": 0.0
+     "max_ulp": 0.0,
+     "parts": "0:1024"
     },
     "outputs": "6b65def92f9727cff9d17b00e76890aa627c13ecaaf089e1c0be4f3b1dbd95bd",
     "outputs_same": true
@@ -75,7 +76,8 @@
      "records": 4294967296,
      "not_correctly_rounded": 0,
      "past_bound": 0,
-     "max_ulp": 0.0
+     "max_ulp": 0.0,
+     "parts": "0:1024"
     },
     "outputs": "e7092744ee23aa0ca4fa918068675bb3032ed04bab2b8d46ce6bc00dcf0bf073",
     "outputs_same": true
@@ -107,7 +109,8 @@
      "records": 4294967296,
      "not_correctly_rounded": 0,
      "past_bound": 0,
-     "max_ulp": 0.0
+     "max_ulp": 0.0,
+     "parts": "0:1024"
     },
     "outputs": "dd626a9b59600446934c808384c8b6198341483aaad1f1375ed774e856ecfcf2",
     "outputs_same": true
@@ -139,7 +142,8 @@
      "records": 4294967296,
      "not_correctly_rounded": 0,
      "past_bound": 0,
-     "max_ulp": 0.0
+     "max_ulp": 0.0,
+     "parts": "0:1024"
     },
     "outputs": "1f410bba9ea73f4747c76586cd5ca9f919cac9b6218e5257ef996d1f55f5efcc",
     "outputs_same": true
@@ -171,7 +175,8 @@
      "records": 4294967296,
      "not_correctly_rounded": 0,
      "past_bound": 0,
-     "max_ulp": 0.0
+     "max_ulp": 0.0,
+     "parts": "0:1024"
     },
     "outputs": "c7eb2c25f7396aaa6a975a50c930e935eeb247b47ef21606e64789e13a12ed6c",
     "outputs_same": true
@@ -203,7 +208,8 @@
      "records": 4294967296,
      "not_correctly_rounded": 0,
      "past_bound": 0,
-     "max_ulp": 0.0
+     "max_ulp": 0.0,
+     "parts": "0:1024"
     },
     "outputs": "c1f4ea0636751d3e3352583e87560c979eb08308167be52abbc6f33bd0be8ba8",
     "outputs_same": true
@@ -235,7 +241,8 @@
      "records": 4294967296,
      "not_correctly_rounded": 0,
      "past_bound": 0,
-     "max_ulp": 0.0
+     "max_ulp": 0.0,
+     "parts": "0:1024"
     },
     "outputs": "a9b462882265b2aa12bfd6fcd99d233e2304d4e043072b0b589dfeabc2d74390",
     "outputs_same": true
@@ -275,7 +282,8 @@
      "at": [
       "-0x1.2e35b6p+5"
      ],
-     "gives": "0x1.6a2544p-55"
+     "gives": "0x1.6a2544p-55",
+     "parts": "0:1024"
     },
     "outputs": "bc4e383822cfefa1d246bbd8407e3f822164427d56f731ef86fbe88f8e3b1ce4",
     "outputs_same": true
@@ -315,7 +323,8 @@
      "at": [
       "0x1.00b4a2p-1"
      ],
-     "gives": "0x1.6a6278p+0"
+     "gives": "0x1.6a6278p+0",
+     "parts": "0:1024"
     },
     "outputs": "c15e2e5867ddd3cc804859f21be74a46ab4a29251d0cf548685d039420181f33",
     "outputs_same": true
@@ -355,7 +364,8 @@
      "at": [
       "0x1.738e06p-2"
      ],
-     "gives": "0x1.bfe9cp-2"
+     "gives": "0x1.bfe9cp-2",
+     "parts": "0:1024"
     },
     "outputs": "71c0de53400c726671f416112958942785937a377669f931b1467002d36595c5",
     "outputs_same": true
@@ -395,7 +405,8 @@
      "at": [
       "0x1.472fdep+0"
      ],
-     "gives": "0x1.f67c5cp-3"
+     "gives": "0x1.f67c5cp-3",
+     "parts": "0:1024"
     },
     "outputs": "fc501c3ef6be99d99538bfe8925734d533726d5ba5d0accbb5f3504ea18ff33b",
     "outputs_same": true
@@ -435,7 +446,8 @@
      "at": [
       "0x1.665628p-1"
      ],
-     "gives": "-0x1.07979cp-1"
+     "gives": "-0x1.07979cp-1",
+     "parts": "0:1024"
     },
     "outputs": "963e950b524dd94144c26d2997fcd2562fd63046fc9f4a0347668c4c9f7b96d4",
     "outputs_same": true
@@ -475,7 +487,8 @@
      "at": [
       "0x1.503d56p-1"
      ],
-     "gives": "-0x1.76021p-3"
+     "gives": "-0x1.76021p-3",
+     "parts": "0:1024"
     },
     "outputs": "d318393971737cd120a678c87a60521cb83d37656fd3086213644fdaf1eeab56",
     "outputs_same": true
@@ -515,7 +528,8 @@
      "at": [
       "0x1.9f44c4p-2"
      ],
-     "gives": "0x1.5c96bp-2"
+     "gives": "0x1.5c96bp-2",
+     "parts": "0:1024"
     },
     "outputs": "c43907d182deca769db64bf79854c20136c0b6356c7f0e9639917082a5f458dd",
     "outputs_same": true
@@ -531,19 +545,19 @@
    "bound": 1,
    "exhaustive": {
     "records": 4294967296,
-    "not_correctly_rounded": 625106,
+    "not_correctly_rounded": 47352,
     "past_bound": 0,
-    "max_ulp": 0.5009,
+    "max_ulp": 0.5003,
     "at": [
-     "0x1.e1abe6p-1"
+     "0x1.45cee4p+61"
     ],
-    "gives": "0x1.9db356p-1",
+    "gives": "-0x1.6c526ep-1",
     "parts": "0:1024"
    },
    "outputs": {
-    "linux-x86-64": "60f6fa4eb2b03f8d5fb2d23b41545b1a36f757521516b29f09e320d942797123",
-    "linux-arm64": "60f6fa4eb2b03f8d5fb2d23b41545b1a36f757521516b29f09e320d942797123",
-    "linux-rv64": "60f6fa4eb2b03f8d5fb2d23b41545b1a36f757521516b29f09e320d942797123"
+    "linux-x86-64": "7d3ac440e18604ba6abbee143812f7bd35d42c9270ae38ee91bf93b45aa8d975",
+    "linux-arm64": "7d3ac440e18604ba6abbee143812f7bd35d42c9270ae38ee91bf93b45aa8d975",
+    "linux-rv64": "7d3ac440e18604ba6abbee143812f7bd35d42c9270ae38ee91bf93b45aa8d975"
    },
    "outputs_agree": true,
    "earlier": {
@@ -555,10 +569,11 @@
      "at": [
       "0x1.e1abe6p-1"
      ],
-     "gives": "0x1.9db356p-1"
+     "gives": "0x1.9db356p-1",
+     "parts": "0:1024"
     },
     "outputs": "60f6fa4eb2b03f8d5fb2d23b41545b1a36f757521516b29f09e320d942797123",
-    "outputs_same": true
+    "outputs_same": false
    },
    "digests": {
     "linux-x86-64": "7c80dd7166dcf36bc4d6e140ece5782c382f691d087eadffd5ba2e1a47e7f92e",
@@ -571,19 +586,19 @@
    "bound": 1,
    "exhaustive": {
     "records": 4294967296,
-    "not_correctly_rounded": 647594,
+    "not_correctly_rounded": 47324,
     "past_bound": 0,
-    "max_ulp": 0.5009,
+    "max_ulp": 0.5003,
     "at": [
-     "0x1.7c5892p-3"
+     "0x1.a668c2p+14"
     ],
-    "gives": "0x1.f73222p-1",
+    "gives": "-0x1.6a4d74p-1",
     "parts": "0:1024"
    },
    "outputs": {
-    "linux-x86-64": "02e45dea35c5835663a548814819a78535dfdded9b939c9cc6a9e61256f3cf53",
-    "linux-arm64": "02e45dea35c5835663a548814819a78535dfdded9b939c9cc6a9e61256f3cf53",
-    "linux-rv64": "02e45dea35c5835663a548814819a78535dfdded9b939c9cc6a9e61256f3cf53"
+    "linux-x86-64": "c089e2c36bf6f703bdbf082071b8c0f33e5a087abf5f223693991892936afea3",
+    "linux-arm64": "c089e2c36bf6f703bdbf082071b8c0f33e5a087abf5f223693991892936afea3",
+    "linux-rv64": "c089e2c36bf6f703bdbf082071b8c0f33e5a087abf5f223693991892936afea3"
    },
    "outputs_agree": true,
    "earlier": {
@@ -593,12 +608,13 @@
      "past_bound": 0,
      "max_ulp": 0.5009,
      "at": [
-      "0x1.ba24bcp-3"
+      "0x1.7c5892p-3"
      ],
-     "gives": "0x1.f41d4ep-1"
+     "gives": "0x1.f73222p-1",
+     "parts": "0:1024"
     },
     "outputs": "02e45dea35c5835663a548814819a78535dfdded9b939c9cc6a9e61256f3cf53",
-    "outputs_same": true
+    "outputs_same": false
    },
    "digests": {
     "linux-x86-64": "0dedf9069a4c6cd1d60ebfe0049bfce363178726e6976fd09d6410f2c6de3a5c",
@@ -611,19 +627,19 @@
    "bound": 1,
    "exhaustive": {
     "records": 4294967296,
-    "not_correctly_rounded": 303818252,
+    "not_correctly_rounded": 68620,
     "past_bound": 0,
-    "max_ulp": 0.7999,
+    "max_ulp": 0.5003,
     "at": [
-     "0x1.e1d864p+35"
+     "0x1.bae48cp+6"
     ],
-    "gives": "0x1.ffaa78p+2",
+    "gives": "0x1.edf0d2p-1",
     "parts": "0:1024"
    },
    "outputs": {
-    "linux-x86-64": "c1cc8a8193d13a04e7218e8ec8337c27cddf2d43a80036b15d93eec2f6b3637f",
-    "linux-arm64": "c1cc8a8193d13a04e7218e8ec8337c27cddf2d43a80036b15d93eec2f6b3637f",
-    "linux-rv64": "c1cc8a8193d13a04e7218e8ec8337c27cddf2d43a80036b15d93eec2f6b3637f"
+    "linux-x86-64": "16af51dc2f6b69c9c207633731c241bb11cf0550800bdaa7ea265f0310723ed0",
+    "linux-arm64": "16af51dc2f6b69c9c207633731c241bb11cf0550800bdaa7ea265f0310723ed0",
+    "linux-rv64": "16af51dc2f6b69c9c207633731c241bb11cf0550800bdaa7ea265f0310723ed0"
    },
    "outputs_agree": true,
    "earlier": {
@@ -635,10 +651,11 @@
      "at": [
       "0x1.e1d864p+35"
      ],
-     "gives": "0x1.ffaa78p+2"
+     "gives": "0x1.ffaa78p+2",
+     "parts": "0:1024"
     },
     "outputs": "c1cc8a8193d13a04e7218e8ec8337c27cddf2d43a80036b15d93eec2f6b3637f",
-    "outputs_same": true
+    "outputs_same": false
    },
    "digests": {
     "linux-x86-64": "84de63c778d2bebd8d5573b914e64be5961b720511a4b9f7e9fe4200c3f890bb",
@@ -675,7 +692,8 @@
      "at": [
       "0x1.e4c5f4p-2"
      ],
-     "gives": "0x1.f8fed8p-2"
+     "gives": "0x1.f8fed8p-2",
+     "parts": "0:1024"
     },
     "outputs": "2335f80e5d0c797eac4760ef97d5eb20594e209ac19772dcdcb7d3cede7e090f",
     "outputs_same": true
@@ -715,7 +733,8 @@
      "at": [
       "-0x1.039622p-1"
      ],
-     "gives": "0x1.0d1edp+1"
+     "gives": "0x1.0d1edp+1",
+     "parts": "0:1024"
     },
     "outputs": "fc53a0d8519d02b05d5a857334903684149266ebe1e0e17e2ad94346ceaf4a96",
     "outputs_same": true
@@ -755,7 +774,8 @@
      "at": [
       "0x1.626772p-1"
      ],
-     "gives": "0x1.36p-1"
+     "gives": "0x1.36p-1",
+     "parts": "0:1024"
     },
     "outputs": "de3512c5022cc8947224b332785540cd6d15ea2e953f80b077814f3516561d64",
     "outputs_same": true
@@ -795,7 +815,8 @@
      "at": [
       "0x1.ac4ec6p-1"
      ],
-     "gives": "0x1.86c33cp-1"
+     "gives": "0x1.86c33cp-1",
+     "parts": "0:1024"
     },
     "outputs": "63b12d99c1f91ba485e970449c86582adfea64d923d5b0da81740dfdc0d7c6dd",
     "outputs_same": true
@@ -830,12 +851,13 @@
     "exhaustive": {
      "records": 4294967296,
      "not_correctly_rounded": 24404149,
-     "past_bound": 5,
+     "past_bound": 0,
      "max_ulp": 3.1748,
      "at": [
       "0x1.520e9cp+0"
      ],
-     "gives": "0x1.fa811p-5"
+     "gives": "0x1.fa811p-5",
+     "parts": "0:1024"
     },
     "outputs": "15292b83e992a5efbc7e1be35e4c7e092b0851bc913e6bdd72e5363015c697eb",
     "outputs_same": true
@@ -875,7 +897,8 @@
      "at": [
       "0x1.659b42p+6"
      ],
-     "gives": "0x1.f8b24ap+127"
+     "gives": "0x1.f8b24ap+127",
+     "parts": "0:1024"
     },
     "outputs": "ba30c98abadbffbb7f9f83600cefe2ad65cac8501fe3b503a1ca81202c69fcce",
     "outputs_same": true
@@ -915,7 +938,8 @@
      "at": [
       "0x1.659b42p+6"
      ],
-     "gives": "0x1.f8b24ap+127"
+     "gives": "0x1.f8b24ap+127",
+     "parts": "0:1024"
     },
     "outputs": "1810b07c87a7c36d86b7ce362a76d9815deb3281f623d1f44bbe0ceccb9a1883",
     "outputs_same": true
@@ -950,12 +974,13 @@
     "exhaustive": {
      "records": 4294967296,
      "not_correctly_rounded": 70733480,
-     "past_bound": 5726,
+     "past_bound": 0,
      "max_ulp": 2.1886,
      "at": [
       "0x1.ddca18p-3"
      ],
-     "gives": "0x1.d54e4ap-3"
+     "gives": "0x1.d54e4ap-3",
+     "parts": "0:1024"
     },
     "outputs": "de27bfd4e0c6433ab462a3db6a0685e7684d13bf39c7c0b53b5463aedf6d09ea",
     "outputs_same": true
@@ -995,7 +1020,8 @@
      "at": [
       "0x1.0949p-1"
      ],
-     "gives": "0x1.fd4f64p-2"
+     "gives": "0x1.fd4f64p-2",
+     "parts": "0:1024"
     },
     "outputs": "65a7b518e63111a987c9308fad928b7ea151855ac1facd2a814dd742c1b8dd0b",
     "outputs_same": true
@@ -1030,12 +1056,13 @@
     "exhaustive": {
      "records": 4294967296,
      "not_correctly_rounded": 244658828,
-     "past_bound": 1,
+     "past_bound": 0,
      "max_ulp": 2.0002,
      "at": [
       "0x1.01cb98p+0"
      ],
-     "gives": "0x1.e4ce84p-4"
+     "gives": "0x1.e4ce84p-4",
+     "parts": "0:1024"
     },
     "outputs": "0792c96bc3c0b8e077bac9f03bf99d4d032bdf67a33ae436881b7406fd7ccccf",
     "outputs_same": true
@@ -1075,7 +1102,8 @@
      "at": [
       "0x1.ec2dd8p-4"
      ],
-     "gives": "0x1.ee9194p-4"
+     "gives": "0x1.ee9194p-4",
+     "parts": "0:1024"
     },
     "outputs": "bbaa39be42f951fb4a24dbdebb391b7435aac70d21ade199c88fd16068f40c3f",
     "outputs_same": true
@@ -1088,29 +1116,29 @@
   },
   "log_gamma_f32": {
    "function": "log_gamma",
-   "bound": 5,
+   "bound": 1,
    "exhaustive": {
-    "records": 3221225472,
-    "not_correctly_rounded": 430311533,
+    "records": 4294967296,
+    "not_correctly_rounded": 2,
     "past_bound": 0,
-    "max_ulp": 4.1872,
+    "max_ulp": 0.5,
     "at": [
-     "-0x1.bb3778p+0"
+     "0x1.f8a754p-9"
     ],
-    "gives": "0x1.f3ad5p-1",
-    "parts": "0:768"
+    "gives": "0x1.63acc4p+2",
+    "parts": "0:1024"
    },
    "outputs": {
-    "linux-x86-64": "5e95d6584704fb3e85592ec0d33e0c608d43666f0276aeedd23ad2badd927866",
-    "linux-arm64": "5e95d6584704fb3e85592ec0d33e0c608d43666f0276aeedd23ad2badd927866",
-    "linux-rv64": "5e95d6584704fb3e85592ec0d33e0c608d43666f0276aeedd23ad2badd927866"
+    "linux-x86-64": "973dec2422703ae6cfaf511b48ab21ab2a6944bc218f7c219ba847e95f48e597",
+    "linux-arm64": "973dec2422703ae6cfaf511b48ab21ab2a6944bc218f7c219ba847e95f48e597",
+    "linux-rv64": "973dec2422703ae6cfaf511b48ab21ab2a6944bc218f7c219ba847e95f48e597"
    },
    "outputs_agree": true,
    "earlier": {
     "exhaustive": {
      "records": 3221225472,
      "not_correctly_rounded": 430311533,
-     "past_bound": 6,
+     "past_bound": 0,
      "max_ulp": 4.1872,
      "at": [
       "-0x1.bb3778p+0"
@@ -1119,7 +1147,7 @@
      "parts": "0:768"
     },
     "outputs": "5e95d6584704fb3e85592ec0d33e0c608d43666f0276aeedd23ad2badd927866",
-    "outputs_same": true
+    "outputs_same": false
    },
    "digests": {
     "linux-x86-64": "f885111eca01e6c3a1a99a7d0f54f69d61e1489624dd37b8b88030b701e693a7",
