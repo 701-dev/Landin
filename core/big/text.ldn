@@ -6,29 +6,17 @@ import core/big/limbs
 import core/mem
 import core/text
 
---  Append `value`'s digits in base `base`, 10 or 16, to `into`.
-append_digits: (provider: type is mem.allocator, inout into: text.builder,
-                memory: provider, value: integer, base: u32)
-               -> none ! mem.out_of_memory =
-    count: usize = if base == 10 then limbs.decimal_length(value.length)
-                   else limbs.hex_length(value.length) end if
-    mut bytes := try mem.allocate_bytes(memory, count + 1)
-    defer mem.release_bytes(memory, bytes)
-    mut room := try scratch(memory, value.length)
-    defer release(room, memory)
-    digits: []mut u8 = mem.bytes(bytes)
-    mut start: usize = 0
+--  Write the `-` of a negative value at the start of `digits` and say
+--  where its digits begin.  Each base's routine writes its digits itself,
+--  so that a program that writes in one base links nothing of the
+--  other's.
+sign_into: (digits: []mut u8, value: integer) -> (start: usize) =
+    start = 0
     if value.negative then
         digits[0] = u8('-')
         start = 1
     end if
-    written: usize = if base == 10 then
-                         limbs.write_decimal(digits[start..<lenof digits],
-                                             magnitude(value), room.limbs)
-                     else limbs.write_hex(digits[start..<lenof digits],
-                                          magnitude(value)) end if
-    try text.append(into, digits[0..<start + written])
-end append_digits
+end sign_into
 
 --- Append `value`'s decimal digits to `into`, with a `-` before a
 --- negative value's and no leading zero, `0` for zero.  The digits are
@@ -37,7 +25,16 @@ end append_digits
 public append_decimal: (provider: type is mem.allocator,
                         inout into: text.builder, memory: provider,
                         value: integer) -> none ! mem.out_of_memory =
-    try append_digits(into, memory, value, 10)
+    mut bytes := try mem.allocate_bytes(memory,
+                                        limbs.decimal_length(value.length) + 1)
+    defer mem.release_bytes(memory, bytes)
+    mut room := try scratch(memory, value.length)
+    defer release(room, memory)
+    digits: []mut u8 = mem.bytes(bytes)
+    start: usize = sign_into(digits, value)
+    written: usize = limbs.write_decimal(digits[start..<lenof digits],
+                                         magnitude(value), room.limbs)
+    try text.append(into, digits[0..<start + written])
 end append_decimal
 
 --- Append `value`'s hexadecimal digits to `into`, in lower case with no
@@ -45,25 +42,21 @@ end append_decimal
 public append_hex: (provider: type is mem.allocator,
                     inout into: text.builder, memory: provider,
                     value: integer) -> none ! mem.out_of_memory =
-    try append_digits(into, memory, value, 16)
+    mut bytes := try mem.allocate_bytes(memory,
+                                        limbs.hex_length(value.length) + 1)
+    defer mem.release_bytes(memory, bytes)
+    digits: []mut u8 = mem.bytes(bytes)
+    start: usize = sign_into(digits, value)
+    written: usize = limbs.write_hex(digits[start..<lenof digits],
+                                     magnitude(value))
+    try text.append(into, digits[0..<start + written])
 end append_hex
 
---  Read an optional `-` and digits in base `base` into `into`.
-parse_digits: (provider: type is mem.allocator, inout into: integer,
-               memory: provider, source: []u8, base: u32)
-              -> none ! text.invalid_number | mem.out_of_memory =
-    negative: bool = lenof source > 0 and source[0] == u8('-')
-    digits: []u8 = if negative then source[1..<lenof source] else source end if
-    want: usize = if base == 10 then limbs.decimal_limbs(lenof digits)
-                  else limbs.hex_limbs(lenof digits) end if
-    mut fresh := new()
-    undo release(fresh, memory)
-    try reserve(fresh, memory, want)
-    count: usize = if base == 10 then try limbs.read_decimal(fresh.limbs, digits)
-                   else try limbs.read_hex(fresh.limbs, digits) end if
-    settle(fresh, count, negative)
-    replace(into, memory, fresh)
-end parse_digits
+--  The digits of `source` after an optional `-`, and whether it had one.
+signed_digits: (source: []u8) -> (digits: []u8 from source, negative: bool) =
+    negative = lenof source > 0 and source[0] == u8('-')
+    digits = if negative then source[1..<lenof source] else source end if
+end signed_digits
 
 --- Make `into` the integer an optional `-` and nonempty ASCII decimal
 --- digits spell, of any length, leading zeros allowed: what
@@ -72,7 +65,13 @@ end parse_digits
 public parse_decimal: (provider: type is mem.allocator, inout into: integer,
                        memory: provider, source: []u8)
                       -> none ! text.invalid_number | mem.out_of_memory =
-    try parse_digits(into, memory, source, 10)
+    (digits: digits, negative: negative) := signed_digits(source)
+    mut fresh := new()
+    undo release(fresh, memory)
+    try reserve(fresh, memory, limbs.decimal_limbs(lenof digits))
+    count: usize = try limbs.read_decimal(fresh.limbs, digits)
+    settle(fresh, count, negative)
+    replace(into, memory, fresh)
 end parse_decimal
 
 --- Make `into` the integer an optional `-` and nonempty hexadecimal
@@ -81,5 +80,11 @@ end parse_decimal
 public parse_hex: (provider: type is mem.allocator, inout into: integer,
                    memory: provider, source: []u8)
                   -> none ! text.invalid_number | mem.out_of_memory =
-    try parse_digits(into, memory, source, 16)
+    (digits: digits, negative: negative) := signed_digits(source)
+    mut fresh := new()
+    undo release(fresh, memory)
+    try reserve(fresh, memory, limbs.hex_limbs(lenof digits))
+    count: usize = try limbs.read_hex(fresh.limbs, digits)
+    settle(fresh, count, negative)
+    replace(into, memory, fresh)
 end parse_hex

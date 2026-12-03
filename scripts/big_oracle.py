@@ -50,10 +50,10 @@ TARGETS = ('linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, '
 #  cortex-m0 out of their targets: the lane still runs every profile that
 #  fits, and mps2-an500 every profile.
 FIRMWARE_LIMITED = {
-    'big-limbs', 'big-limbs-products', 'big-integer-products', 'big-integer-quotients',
-    'big-integer-powers', 'big-integer-roots', 'big-integer-modular', 'big-integer-bits',
-    'big-integer-conversion', 'big-integer-text', 'big-rational', 'big-rational-products',
-    'big-rational-floats', 'big-rational-text',
+    'big-limbs', 'big-integer-quotients', 'big-integer-roots', 'big-integer-modular',
+    'big-integer-bits', 'big-integer-conversion', 'big-integer-text', 'big-rational',
+    'big-rational-products', 'big-rational-powers', 'big-rational-rounding',
+    'big-rational-floats', 'big-rational-from-floats', 'big-rational-text',
 }
 
 MASK = (1 << 64) - 1
@@ -567,6 +567,24 @@ def integer_cases(draw):
             record(28, p=bits, w=1)
         else:
             record(28, p=bits, r=int(value))
+    # Greatest common divisors long enough for Lehmer's steps, from their
+    # own draw so that the records above keep theirs: common factors of
+    # one to three limbs, consecutive Fibonacci numbers, whose quotients
+    # are all one, and a value and its multiple.  One is written over its
+    # first operand.
+    lehmer = random.Random(0x1e4e)
+    for la, lb, lc in [(3, 3, 1), (4, 2, 2), (6, 5, 3), (8, 3, 1)]:
+        common = lehmer.getrandbits(32 * lc) | 1
+        a = (lehmer.getrandbits(32 * la) | 1) * common
+        b = -(lehmer.getrandbits(32 * lb) | 1) * common
+        record(8, a, b, r=math.gcd(a, b))
+    record(0x108, a, b, r=math.gcd(a, b))
+    fibonacci = [1, 1]
+    while fibonacci[-1].bit_length() < 32 * 6:
+        fibonacci.append(fibonacci[-1] + fibonacci[-2])
+    record(8, fibonacci[-1], fibonacci[-2], r=1)
+    a = lehmer.getrandbits(32 * 4)
+    record(8, a * 0x123456789, a, r=a)
     return records
 
 
@@ -1381,7 +1399,7 @@ agrees: (provider: type is mem.allocator, inout at: usize, memory: provider)
     mut x := big.rational_new()
     mut y := big.rational_new()
     mut want := big.rational_new()
-    mut r := big.rational_new()
+    {r_mut}r := big.rational_new()
 {whole}    if op == 1 then
         --  The parts as written, not yet in lowest terms.
         mut top := big.new()
@@ -1430,6 +1448,7 @@ end main
            chain=chain(RATIONAL_ARMS, ops, 4),
            whole='    mut whole := big.new()\n' if ops & {8, 9} else '',
            w_mut='mut ' if ops & {7, 12, 13, 15} else '',
+           r_mut='mut ' if ops - {10, 11} else '',
            refusal_note=' and 2 when text that is no rational is not refused' if refusals else '',
            refusal_code=RATIONAL_REFUSALS if refusals else '',
            steps='\n    '.join(steps))
@@ -1474,12 +1493,20 @@ RATIONAL_GROUPS = {
     'big-rational': ({1, 2, 3, 7, 15, 16, 0x102}, False,
                      "core/big's rationals against Python's fractions: lowest terms, "
                      "sums, differences, comparison, sign and negation"),
-    'big-rational-products': ({4, 5, 6, 8, 9, 0x104, 0x105}, False,
-                              "core/big's rationals against Python's fractions: products, "
-                              "quotients, powers, floor and truncation"),
-    'big-rational-floats': ({10, 11, 12, 13}, False,
+    'big-rational-products': ({4, 5, 0x104, 0x105}, False,
+                              "core/big's rationals against Python's fractions: products "
+                              "and quotients"),
+    'big-rational-powers': ({6}, False,
+                            "core/big's rationals against Python's fractions: powers"),
+    'big-rational-rounding': ({8, 9}, False,
+                              "core/big's rationals against Python's fractions: floor and "
+                              "truncation"),
+    'big-rational-floats': ({10, 11}, False,
                             "core/big's rationals against Python's fractions: the nearest "
-                            "f64 and f32, rounded once, and the exact values of floats"),
+                            "f64 and f32, rounded once"),
+    'big-rational-from-floats': ({12, 13}, False,
+                                 "core/big's rationals against Python's fractions: the "
+                                 "exact values of floats"),
     'big-rational-text': ({14}, True,
                           "core/big's rationals against Python's fractions: text written, "
                           "read back and refused"),

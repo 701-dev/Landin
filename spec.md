@@ -28356,6 +28356,40 @@ and a taken branch for each kept comparison.
 **Pinned by** the Cortex-M corpus at `armv7-m`, `armv7e-m` and
 `armv8-m.main`.
 
+### D4154 — On ARMv6-M nothing writes a register after a truth value's own
+
+**The tour said** nothing. D1567 lets a value's own operation write any
+register at the position the value is made, since selection writes the
+result after it has read every operand. ARMv6-M made a kept comparison's
+value with a branch to its true arm, the false arm's `movs`, and a jump
+over the true arm's `movs` to the join. That jump was a long one,
+`ldr r7` of the join's address and `bx r7`, shortened to a B afterwards
+unless a literal pool was flushed inside it. Where one was, and the value
+was held in r7, the false arm's value became the join's address: on
+Cortex-M0 `core/big`'s nearest `f64` to 2^-1075 came out as the least
+subnormal rather than zero, at `size/off`, `size/auto` and `speed/auto`.
+
+**Chosen:** the pool the jump would flush is flushed before the false
+arm's `movs`, under the same bound, so the jump is always a branch site
+and becomes a B, and the value's register is the last one the comparison
+writes. Pools otherwise fall where they did, and the writes D1567 records
+are those of before, so only an image where a pool fell inside that jump
+changes: of 1,493 compilations of the Cortex-M corpus's programs at its
+profiles, 161 changed, every one at such a jump, and nine of them held
+the value in r7.
+
+**The alternatives:** emitting the B directly, which counts fewer bytes
+towards the next pool than the long form and so moved the pools of most
+ARMv6-M images; refusing r7 to a truth value, or recording the value's
+own position against its register, which would take a register from
+values that never meet the fault; and a long jump through another
+register, when every low one may hold a result at that point, r0 and r1
+a wide one's at its join.
+
+**Pinned by** `runtime/truth-values-survive-a-literal-pool`, which held a
+false value in r7 across such a pool and returned 1 at those three
+profiles, and by `runtime/big-rational-floats` on Cortex-M0.
+
 ### D1569 — Cortex-M's code labels are assembler-local
 
 **The tour said** nothing. A block's label and the emitter's own labels
@@ -29186,6 +29220,38 @@ backend would then have to take apart again where its forms differ.
 **Pinned by** `cortex ABI/Thumb-2 selection forms`, the Cortex-M corpus
 at every level and `compiler/tests/measure/baselines/`.
 
+### D4149 — Cortex-M shifts an eight-byte value by a constant without a test
+
+**The tour said** that an amount at or past the width gives zero [0290].
+D1767 shifted a word by a constant with one instruction; an eight-byte
+value, `x >> 32` among them, still took the variable count's sequence at
+every level: tests of the count's high word and of 64, a branch on 32,
+register shifts by the count and by 32 less it, and the long jumps
+between, about 22 instructions where it is emitted. `core/math`'s `f32`
+sine, cosine and tangent reduce in integers (D4155) with two dozen of
+them, which took `runtime/math-tangent` 288 bytes past Cortex-M0's 32 KiB
+at `size/auto`.
+
+**Chosen:** at `size` and `speed` a shift of an eight-byte integer by a
+constant below 64 is made from its words, the low in r0 and the high in
+r1. By 32 or more one word moves into the other, shifted by the rest with
+an immediate, and the word it leaves is zero, or for a signed `>>` the
+sign. Below 32 each word shifts by an immediate and takes the bits that
+cross from the other, shifted the other way into r3, with an `orrs`: four
+instructions. Zero moves nothing. A count of 64 or more, and a negative
+one, keep the variable count's sequence, which gives zero or traps. The
+same sixteen-bit forms serve every Cortex-M level.
+
+**The alternatives:** Thumb-2's shifted-operand `orr.w`, one instruction
+fewer below 32 at those levels, which the M0 reference does not have and
+which no measured program has yet needed; and helper calls such as
+libgcc's `__aeabi_llsl`, which are a call where four instructions do.
+
+**Pinned by** `runtime/wide-shifts-by-constants`, which shifts a `u64`
+and an `i64` left and right by 0, 1, 31, 32, 33 and 63 on every target
+and Cortex-M level, and `runtime/math-tangent`, which fits Cortex-M0's
+32 KiB again at `size/off`, `size/auto` and `speed/auto`.
+
 ### D1768 — At the Thumb-2 levels a test against zero is CBZ or CBNZ
 
 **The tour said** nothing. A branch on a truth value, and a comparison of
@@ -29982,6 +30048,30 @@ operand dies, which the x86-64 allocator has for a left operand and which
 arm64's selection does not uniformly allow.
 
 **Pinned by** the measured hosted programs on arm64 at size and speed.
+
+### D4156 — arm64 narrows a shifted value where the shift left it
+
+**The tour said** nothing. `u32(x >> 38)` of a `u64` `x`, which core/math's
+f32 sine, cosine and tangent take four times in their inner steps, was a
+`lsr` followed by a `mov` into x9 and a `ubfx` keeping the low 32 bits,
+though no bit above them could be set: two instructions on the dependency
+chain of each step, 6% of the cycles of an f32 cosine loop on a
+Cortex-X925.
+
+**Chosen:** at size and speed an unsigned integer narrowed from an unsigned
+value shifted right by a constant at least the difference of the two
+widths, and less than the wider one, is read where the shift left it,
+which holds it zero-extended as every value is held; with D2253 it takes
+that register, and the narrowing emits nothing. A shift any shorter keeps
+the conversion's test and its `ubfx`, and so do a signed result, a slot's
+load and a shift by a variable count.
+
+**The alternatives:** a range of every value in the IR, from which any
+narrowing whose operand fits would follow, which no backend has; and
+leaving it, as x86-64 does, where the narrowing is one 32-bit `movl`.
+
+**Pinned by** the arm64 selection suite's `a narrowed shift moves
+nothing` and `runtime/narrowed-shift-values`.
 
 ### D2254 — x86-64 reads a field behind an address slot in its home at its displacement
 
@@ -48325,6 +48415,16 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** admitting BSD and MIT sources with a notice every linking program reproduces, which would add an obligation for the project's users, and which the maintainer refused; and porting nothing, which replaces measured code with new code for no licensing gain.
 
 **Pinned by** `LICENSE`'s list of third-party material, the notice in `core/math/math.ldn` and each `core/math` file's opening comment naming the msun files it ports, and `core/unicode/LICENSE.unicode` named in `tables.ldn`'s header.
+### D4155 — `core/math`'s `f32` sine, cosine and tangent reduce and evaluate in integers, and round once
+
+**The tour said** nothing. D2554 ported msun's `f32` sine, cosine and tangent, which reduce their argument and evaluate their kernels in `f64`, so an `f32` program on a target without a double float unit linked libgcc's soft double, some 6.7 KB of it on Cortex-M0, for them alone, and a large argument took the Payne-Hanek routine `f64` shares.
+
+**Chosen:** one routine for the three, written here from the mathematics, in integer arithmetic. |x| from 2^-12 up, times 128 bits of 2/pi that its exponent picks from a table of 30 words, is taken modulo four quadrants, as Arm's optimized-routines reduce a large `f32` argument; the table holds zeros before the binary point, so a small argument takes the same path. The rest y, |y| at most 1/2 in units of pi/2, keeps 33 significant bits or more beside x = 0x1.47d0fep+34, where any `f32` cancels most, and 32 more below them. sin(y·pi/2) = y·S(y²) and cos(y·pi/2) = C(y²), S and C of degree 5 within 2^-47 and 2^-44 on [0, 1/4], are evaluated in fixed point with 32-bit products; the integer result is converted to `f32` once and scaled by a power of two, which is exact, and tan divides the two through a reciprocal by Newton's method. A 64-bit host converts with its float unit; elsewhere the routine rounds by hand, since libgcc's 64-bit integer conversion goes through `f64`. Every target gives the same bits. Over every `f32` input each is within 0.5003 ulp, and 47,352, 47,324 and 68,620 inputs are not correctly rounded, where msun's routines measured 0.5009, 0.5009 and 0.7999 ulp with 625,106, 647,594 and 303,818,252. On Cortex-M0 a program calling `math.sin` at `f32` alone needs 11,816 bytes of flash at `none/off` and 6,968 at `size/auto`, where it needed 26,012 and 18,996; `runtime/geometry-angles-f32` and `runtime/complex-exp-f32` now execute at `size/off`, `size/auto` and `speed/auto`, where at `size/auto` they needed 44,372 and 32,844. A fixture holding both widths takes the integer routine beside msun's `f64` ones, and `runtime/math-tangent` grows past 32 KiB to 33,056 bytes at `size/auto`, its `f32` routine's two dozen 64-bit shifts by a constant emitted by the Cortex-M0 backend as shifts by a variable amount. On x86-64 the library measurement's `math-sin-f32` takes about three quarters of the time it took, and `complex-exp-f32`, a sine and a cosine each, the same.
+
+**The alternatives:** the kernels in `f32` with a double-`f32` reduction, which keeps the soft double out but loses accuracy at every step that needs a pair; the `f64` routines on a target with a double float unit and the integer ones elsewhere, which would give different bits on different targets; and the 64-bit high product from one instruction in an assembly block on the hosts, which measured slower, since a routine holding a block is never copied into its caller.
+
+**Pinned by** `runtime/math-sine`, `runtime/math-cosine` and `runtime/math-tangent`, whose `f32` tables hold MPFR's results on every target, the firmware lanes' soft float among them, and the exhaustive and bit-for-bit runs compiler/tests/math/README.md describes.
+
 ### D3295 — The special functions compute at `f64` for both widths, and their domains are the oracle's
 
 **The tour said** nothing; the roadmap asks for the incomplete gamma and beta functions and their inverses, the logarithm of the beta function, digamma, the inverse error function, the exponential integral and the Bessel functions of real order.
@@ -48546,6 +48646,36 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** a public room parameter, `divide_with`'s, on every division, which would put the layer's bookkeeping into every caller's signature as D2596 declined; and leaving it to the caller to multiply into a value of its own and exchange the handles, which `core/big` gives no public routine for.
 
 **Pinned by** `runtime/big-integer-in-place`, which multiplies a hundred-limb value by one limb in place and divides it by that limb a thousand times in an 8 KiB arena, and which runs out of the arena without either change; and `runtime/benchmark-game-pidigits`.
+
+### D4151 — `core/big`'s greatest common divisor takes Lehmer's steps, and no half-GCD
+
+**The tour said** nothing; D2601 chose the multiplication and the division, and `gcd` was Euclid's algorithm by full division, 110 times GMP's `mpz_gcd` on x86-64 in compiler/tests/measure/library-costs.md's measurement of two 8,192-bit integers.
+
+**Chosen:** `big.gcd` takes Lehmer's steps (Knuth, volume 2, section 4.5.2, Algorithm L): from the same 62-bit window of both numbers, the larger's top bit in it, it runs Euclid's algorithm on the windows while the quotient at both ends of the interval the windows leave the numbers in agrees, and stops before a cofactor outgrows a limb; the steps are then applied to the whole numbers at once as two combinations of a limb times each, `multiply_limb` and `subtract_multiply_limb`. A window that decides no step is one division, whose quotient is large; two numbers of two limbs or fewer finish in a machine word. On the measurement's host `big-gcd` went from 5,359 to 393 µs, 105.7 to 8.2 times GMP, which is below the multiplication's, the division's and the power modulo's multiples of 10, 24 and 17, so the half-GCD, which pays only far above those lengths, is left out.
+
+**The alternatives:** Jebelean's or Möller's condition on a double-limb window, which decides as many steps with one quotient a step but whose bounds are harder to state and check; a 32-bit window with i64 cofactors, which decides half as many bits a round; and the half-GCD now. All were declined.
+
+**Pinned by** `runtime/big-integer-gcd`, whose records of three to eight limbs with common factors of one to three, consecutive Fibonacci numbers and a value and its multiple each take several rounds, and which fails when the quotient test or the cofactors' signs are broken; and `runtime/big-rational`, whose lowest terms are the gcd's.
+
+### D4152 — On firmware `core/big` multiplies by schoolbook alone and finds a gcd by division
+
+**The tour said** at [1500] that `fixed if` chooses declarations by target, as `core/mem`'s byte blocks do on firmware; D2601 kept the multiplication's thresholds on every target.
+
+**Chosen:** under `fixed if compiler.os == freestanding`, `limbs.multiply` is the schoolbook method at every length and `limbs.multiply_scratch` is 0, and `big.gcd` is Euclid's algorithm by division. On Cortex-M0's 32 KiB reference at `size/auto`, Karatsuba's and Toom-3's methods and their helpers took about 9.1 KiB of every image that multiplied, and Lehmer's steps about 3.8 KiB of one that keeps rationals; a program that both multiplies and divides did not fit with them. They gain only above 48 limbs, 1,536 bits, which such a part seldom holds, and a schoolbook product there still takes milliseconds. Every result is the same limbs on every target.
+
+**The alternatives:** a build option that keeps the faster methods on firmware, which a program would have to know to ask for and which no fixture could pin, since fixtures take no build options; choosing by `compiler.word_size`, which the 64-bit targets and the 32-bit firmware split the same way here but which says nothing of a part's flash; and a smaller Toom-3, which would still not let roots, the modular inverse and rationals fit. All were declined.
+
+**Pinned by** the Cortex-M0 and RV32 corpus lanes, which run every `big-*` fixture's products and gcds through the schoolbook method and Euclid's algorithm and hold their limbs to Python's; and `runtime/big-integer-roots`, `runtime/big-integer-modular`, `runtime/big-rational`, `runtime/big-rational-products`, `runtime/big-rational-powers`, `runtime/big-rational-rounding` and `runtime/big-rational-text`, which now execute on the reference at `size/off`, `size/auto` and `speed/auto`.
+
+### D4153 — A `core/big` routine calls what its results need, so a program links only that
+
+**The tour said** nothing; D2617 and D2676 had a module hold the routines a program uses so that an image links only those.
+
+**Chosen:** a routine whose results are fresh values divides through the internal division that may not write over its operands, rather than the public `divide_truncating`, which works results that are operands out on the stack: rationals' lowest terms and their conversion to a float do. `append_decimal` and `append_hex`, and `parse_decimal` and `parse_hex`, each write or read their own base rather than passing it to one routine, and `rational_floor` and `rational_truncate` share one body over the division that takes the rounding. A program of rationals' text on Cortex-M0's reference went from 45,640 bytes at `size/auto` to 31,448: these took about 5.1 KiB of it and D4152 8.8 KiB. The rational fixtures are split by what they call, products and quotients, powers, and floor and truncation each a fixture, so that each image holds one area, as compiler/tests/big/README.md has them.
+
+**The alternatives:** leaving the routines as they were and recording the rationals as larger than the reference; and a base passed as a function value, as D2676 does with tables, for routines this short. Both were declined.
+
+**Pinned by** `runtime/big-rational-text`, `runtime/big-rational-products`, `runtime/big-rational-powers` and `runtime/big-rational-rounding`, which fit the reference at `size/auto` with these and not without them, and `runtime/big-integer-text`, which reads and writes both bases.
 
 ### D2614 — `core/unicode`'s tables are generated from a pinned database into multi-stage tables a program links only in part
 
@@ -49026,6 +49156,26 @@ forgets a join, or a second library value is as unsafe to forget.
 
 **Pinned by** `runtime/benchmark-game-regex-redux`, whose output the watch leaves the same, and `runtime/regex-engines-agree` and `runtime/regex-linear-time`, which hold every engine to the Pike VM and each search to linear work.
 
+### D4147 — The engines beside the Pike VM are function values the options hold, so `smallest()` links none of them
+
+**The tour said** at [1000] that a function is a value; D2676 has the options hold the Unicode tables as function values so that `lean()` links none, and a program that compiled one pattern with `lean()` still linked the lazy DFA and the one-pass DFA, though a firmware search could do with the Pike VM.
+
+**Chosen:** the options hold the lazy DFA, the one-pass DFA and the literal prefilter as a table of function values: the routines that build each one at compile, and those a search runs. `defaults()` and `lean()` hold the engines, and `regex.smallest()`, `lean()`'s options with the engine `pike_vm`, holds stand-ins that build nothing and give every search to the Pike VM, so a program that compiles only with `smallest()` links neither the tables nor those engines. `with_engine` still asks for an engine, and over `smallest()` the Pike VM answers, as it does for any engine that cannot. A function value cannot be generic, so `compile_with` and `release` erase the allocator once, `any(addr memory)`, and every routine below them takes it erased: the module's routines and the containers' are instantiated once whatever allocators a program uses, and the builders in the table can take it. `runtime/library-shared-regex`, which compiles one pattern with `smallest()` and searches it, links 113,424 bytes of flash at `size/auto` on ARMv6-M where it linked 139,624 with `lean()`, and 216,796 at `none/off` where it linked 265,972: 36 KB of the 110,564 bytes of text are `core/mem` and `core/vec` routines instantiated once per item type, 21 KB the parser, 15 KB the compiler, 12 KB the interface and 7 KB the Pike VM. A program compiling with `lean()`, `runtime/regex-linear-time`, links 137,640 bytes at `size/auto` where it linked 136,052, the table and the cache's first use. It still overflows the 32 KiB profile, which keeps recording it as a size limit (D2680); sharing the containers' routines between item types of one size is the compiler's.
+
+**The alternatives:** a `match` on `with_engine`'s atom, which links every engine into every image, as a flag would have linked every table (D2676); a separate module for the Pike VM alone, which would duplicate the interface; and a generic table over the allocator, which a function value cannot be. All were declined. A search calls through the table as directly as before: the DFA's loop keeps the cache's fields it reads in locals, and a search takes 2 to 15 per cent fewer cycles than it did on x86-64.
+
+**Pinned by** `runtime/library-shared-regex`, which runs with `smallest()` on the hosted targets and the M7 corpus lane and whose corpus row records its size, and `runtime/regex-api`'s `smallest_holds`, which holds `smallest()` to building no engine, to `lean()`'s refusals and to the defaults' matches and groups, with every engine asked for.
+
+### D4148 — A lazy DFA's cache is reserved when the pattern is compiled and laid out by the first search that uses it
+
+**The tour said** nothing; D2677 has `compile` allocate everything a search uses, the DFA caches within the options' `with_cache_size` among it, so that a search allocates nothing.
+
+**Chosen:** `compile` reserves each DFA cache's storage, its table, states, list pool, hash and working sets, at the sizes D2677 bounds, and writes none of it; the first search that runs the DFA fills the hash and the working sets and makes the dead state, and the table, the states and the pool grow a state at a time as the search builds them, so clearing a full cache is resetting their lengths and the hash. A search still allocates nothing, and the memory a pattern holds is what it was. Measured apart on x86-64 with `perf` over the library measurement's `regex-compile`, compiling the four log patterns spent 87 per cent in sizing the two DFA caches, each slot written by a push, against 5 per cent in the compiler, 2 in the literals, 1.4 in the Pike VM's lists, 1.2 in the one-pass table and 1.2 in the parser; compiling now takes 13 times fewer instructions and 8.5 times fewer cycles, the program the largest part of what is left. The one-pass table is still built at compile: its size is known only by building it, so building it at a search's first use would need the allocator there or a reservation the size of its whole budget, and it was 1.2 per cent.
+
+**The alternatives:** clearing the caches at compile but faster, which still costs a compile the whole cache whatever the searches use; growing the caches during a search, which needs the allocator at every call (D2677); and sizing them to the pattern alone, which they already are, at most 16n + 64 states. All were declined.
+
+**Pinned by** `runtime/regex-engines-agree`, whose small caches are cleared mid-search, and `runtime/regex-linear-time`, which holds each search's work linear, and both firmware fixtures, which search from an arena with no allocator.
+
 ### D2694 — `core/dense` is a vector and a matrix view over the caller's storage, generic over `math.floating`
 
 **The tour said** nothing about linear algebra; the roadmap asks for a vector or matrix as a view over caller storage, with rows, columns and strides in either order and transposed and sub-matrix views without copying, its elements real, with room left for complex ones.
@@ -49498,6 +49648,8 @@ forgets a join, or a second library value is as unsafe to forget.
 
 ### D3482 — `core/geometry`'s fixtures run on Cortex-M0 one width each, and the trigonometric ones are image limits there
 
+**Amended by D4155.** `core/math`'s `f32` trigonometric routines no longer reduce in `f64`: the angles' `f32` image needs 28,724 bytes at `size/auto` and executes there, at `size/off` and at `speed/auto`, and only its `none/off` image, 43,572 bytes, remains a limit.
+
 **The tour said** nothing; the roadmap asks for the image size on Cortex-M0 measured, and a fixture whose image passes the constrained reference's 32 KiB of flash is a profile limit there, not an execution.
 
 **Chosen:** each `geometry-*` fixture checks one width, its residuals computed in that width, so an `f32` fixture links no double soft float. Measured on Cortex-M0's constrained reference, the flash each image needs is, at `size/auto` and at `none/off`: `library-shared-geometry` 13,128 and 17,520 bytes; the vectors' identities 16,052 and 21,340 at `f32`, 23,884 and 30,500 at `f64`; the matrices' 20,676 and 28,348 at `f32`, 31,172 and 42,020 at `f64`; the quaternions' 19,252 and 26,444 at `f32`, 29,220 and 38,612 at `f64`; the transforms' 21,564 and 29,196 at `f32`, 32,252 and 43,180 at `f64`; and the angles', which call `core/math`'s sine, cosine, tangent and arctangent, 44,372 and 62,652 at `f32`, 53,164 and 77,508 at `f64`. Every `f32` fixture but the angles' executes on Cortex-M0 at every profile, and the `f64` vectors' too; the `f64` matrices', quaternions' and transforms' exceed 32 KiB at `none/off` only, and the angles' at every profile, which `compiler/tests/cortex-m/corpus.json` records as profile limits, and the Cortex-M7 lane executes them. `core/math`'s `f32` trigonometric routines reduce their argument in `f64`, linking the double soft float. RV32's images are larger, and its lanes record their own limits (D698). A firmware run takes a shorter prefix of the hosted inputs, fewer at `f64`, whose soft float is slower.
@@ -49645,6 +49797,26 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** `core/math`'s own `pow` on |z|^a with a correction, which still needs the argument to twice the precision; and tables of constants for the logarithm and the arctangent, which would need generating and checking for little speed in a routine that is not a kernel.
 
 **Pinned by** `runtime/complex-pow`, whose bound is 4 units of the larger part at f64 and 1 at f32.
+
+### D4138 — `core/complex`'s `multiply` tests its operands' range once and forms each part in Kahan's form from exact product errors, without an fma call
+
+**The tour said** nothing; D2636 stated `multiply` within 1.0 unit in each part, and the library's measurement (D4057) put it at 723 times C's `double complex *` on x86-64 and 102 on arm64, from four `math.fma` calls a product, software on x86-64's default level, and a range check of each operand through `math.scale` and `greatest_exponent`.
+
+**Chosen:** one test of the four parts, each zero or with its square within [2^-496, 2^496] at f64 and [2^-62, 2^62] at f32, bounds formed from constants an f32 holds, chooses the common case; Annex G's recovery and the scaled path of D2636 lie beyond it. Each part `a·b - c·d` is Kahan's, `(a·b - k) - m` with the first difference fused, for the rounded products h and k and their exact errors l and m, but the fused difference is formed without an fma: h - k is rounded to s and its own error found exactly by Knuth's sum, and that error and l are added to s. Where the part may cancel, h and k have one sign within a factor of 2, h - k is exact and the value is Kahan's own; elsewhere the added terms lie far below s's last place. An exact error is Dekker's product of Veltkamp's halves on x86-64, arm64 and RV64, where `math.fma` is software or an out-of-line call and the dozen operations of the float unit inline are cheaper, and `math.fma` on firmware; both give the same value, so a result has the same bits on every target, as D2634 promises, and a build at x86-64-v3 prints the same as one at the default level. The scaled path sums its significands the same way, the smaller term's scaling stopped at 2^-(2p + 2) for precision p, below which only its sign moves the sum's rounding, so that its products' errors are exact too. A million random inputs per width give 0.9995 units at f64 and at f32.
+
+**The alternatives:** C's form, four products and a recovery on NaN only, which `math_oracle.py measure` put at 1.22 units where products of one sign cancel even mildly, past D2636's bound; Kahan's form with two `math.fma` calls a part, which keeps the software fma on x86-64's default level and an out-of-line call elsewhere; choosing the fused form only where the products have one sign, whose branch the processor mispredicts on half of random operands and whose two forms did not fit `runtime/complex-divide-f32` in Cortex-M0's 32 KiB at none/off; and Cornea, Harrison and Tang's sum of the rounded products and their errors, which loses all accuracy where the rounded products differ by one unit and their errors nearly cancel it.
+
+**Pinned by** `runtime/complex-multiply-f64` and `runtime/complex-multiply-f32`, whose bound stays 1 unit, `runtime/measure-library-numbers`, whose results are unchanged, and compiler/tests/math/README.md's measurements.
+
+### D4139 — `core/complex`'s `divide` keeps `z·conj(w)/|w|²`, its numerator as `multiply`'s parts, and scales only beyond `multiply`'s range
+
+**The tour said** nothing; D2636 stated `divide` within 3.21 units at f64 and 3.32 at f32, and the library's measurement put it at 86 times C's `double complex /` on x86-64 and 21 on arm64, from the same range checks and fused multiply-adds as `multiply`.
+
+**Chosen:** where `multiply`'s one test accepts the four parts and `c² + d²` is not zero, which no square of such a part underflows to, the quotient's parts are D4138's `a·c + b·d` and `b·c - a·d`, each divided by `c² + d²`; beyond it the scaled path and Annex G's recovery of D2636 are unchanged. A million random inputs give 3.20 units at f64 and 3.31 at f32, within the stated error.
+
+**The alternatives:** Smith's quotient, `(a + b·r)/(c + d·r)` with `r = d/c`, and Baudin and Smith's scaled form of it, which round `r` before a sum that can cancel and so have no bound in units of a part that cancels; C's `__divdc3` is a form of Smith's. Each would save two multiplications, which are cheap beside the exact errors that keep each part's bound.
+
+**Pinned by** `runtime/complex-divide-f64` and `runtime/complex-divide-f32`, whose bound stays 4 units, `runtime/measure-library-numbers`, and compiler/tests/math/README.md's measurements.
 
 ### D3818 — `core/fourier` makes a plan once in the caller's storage and transforms in place with the caller's work space
 
@@ -50057,6 +50229,8 @@ forgets a join, or a second library value is as unsafe to forget.
 
 ### D3841 — Quantiles find both tails directly, Student's t and F through the beta inverse
 
+**Partly superseded.** F's quantile and Student's t below 1 degree, beyond 2^40 and for a tail probability under 2^-1000 stand; Student's t from 1 to 2^40 degrees starts from a closed form instead (D4141); what follows is history.
+
 **The tour said** nothing; the roadmap asks for the quantiles of each family from below and from above.
 
 **Chosen:** Student's t quantile is t = +-sqrt(n y/z) with I_z(n/2, 1/2) = 2p, z from `special.beta_lower_inverse` and, where z > 1/2, y = 1 - z from `special.beta_upper_inverse(1/2, n/2, 2p)` rather than by subtraction; F's quantile is (n/m) z/(1 - z) found the same way; infinite degrees give the normal for t, and F requires finite degrees (NaN otherwise). The normal quantile is sqrt 2 erfc^-1(2p) with one Newton step on the tail, carried as a pair into mean + deviation z and into the log-normal's exp; Weibull's quantile carries the logarithm of -log(1 - p) as a pair and divides it by the shape. The log-normal quantile's largest error is 37 ulp with the step, 122 without, at p = 1e-264, where mean and deviation z nearly cancel.
@@ -50074,6 +50248,26 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** passing the rounded argument and stating the error as its rounding times the slope; and leaving the beta inverse as Boost.Math has it, which fails the same way for such p. The fix is in the module that owns the defect, and inputs where Halley converged are unchanged.
 
 **Pinned by** `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-beta` and `runtime/special-beta`.
+
+### D4141 — Student's t quantile starts from a closed form and finishes with Halley's steps
+
+**The tour said** nothing; the library's measured costs (D4059) put the quantile at 151 times GSL's `gsl_cdf_tdist_Pinv` on x86-64 (100 on arm64), about 120 µs against 1 µs, the cost of the incomplete beta function's inverse (D3841).
+
+**Chosen:** from 1 to 2^40 degrees, for a tail probability q = min(p, 1 - p) of at least 2^-1000, |t| is cot(pi q) at 1 degree, as tan(pi (1/2 - q)) from q = 1/4, and (1 - 2q)/sqrt(2q(1 - q)) at 2. Otherwise Hill's algorithm 396 (1970), as GSL and R's `qt` take it, gives a start, its expansion about the normal quantile or its tail series, and the series' leading term sqrt(n/y) in logarithms where y = (2dq)^(2/n) is below e^-600; Halley's steps then finish it, on the tail below q = 1/4 and from 1/4 on the central probability P(0 < T <= s) = 1/2 I_x(1/2, n/2) against 1/2 - q, which is exact there, so that |t| keeps its relative accuracy as it goes to 0. A step is the residual relative to the target times target/density from their logarithms, so neither underflows in the tail, and the steps stop once one is below 2^-26 of |t|; a start that does not settle in eight takes D3841's way. Below 1 degree, beyond 2^40 and under 2^-1000, D3841's beta inverse stands: there the result's sensitivity to p grows as 1/n, which no start removes, and the tail underflows. Against mpmath on 2,200 inputs: within 3.98 ulp from below and 5.35 from above from 1 degree up (D3841's figures were 18.3 and 13.4, its largest near p = 1/2, where this measures 19.0), 15.7 and 31.9 below it. The measured operation took 11.9 times GSL's time on an x86-64 development host after, against 99 before, nearly all of it the one or two evaluations of the incomplete beta function that the steps need.
+
+**The alternatives:** the Cornish-Fisher expansion, which is as close as Hill's for large n and worse near 1 degree; Newton's steps, which need one more evaluation from Hill's start; steps on the tail alone, which lose |t|'s relative accuracy near p = 1/2 as 1/|t|; the same start for n below 1, which Hill's form does not cover and where the conditioning gives the steps no advantage; and keeping the beta inverse for all n.
+
+**Pinned by** `runtime/distribution-continuous-student-t`, its quantile bounds 4 and 6 ulp from 1 degree up and 16 and 32 below, its quantile at 1/2 + 2.7e-6 and 101,507 degrees, which D3841's way missed by 19 ulp, and `runtime/measure-library-methods`.
+
+### D4142 — Student's t tail takes its leading term in logarithms where y is below 2^-900
+
+**The tour said** nothing; D3841's quantile measured the tail only at its own roots, and D4141's steps take the tail at every start.
+
+**Chosen:** P(T > |t|) takes the leading term of I_y(n/2, 1/2), y^(n/2)/((n/2) B(n/2, 1/2)) with log y = log n - 2 log |t| as pairs, wherever y = n/(n + t^2) is below 2^-900, that is from t^2 = 2^900 n, not only where t^2 overflows, and -log(n/2) - log B(n/2, 1/2) is added as an exact pair. The incomplete beta function's scaled powers lost up to 697 ulp there near 2 degrees (|t| about 10^148, the tail about 10^-300); the term's next is y times at most 1/2, below the rounding. Elsewhere the tail is unchanged, and a far-tail sweep at 1/16 to 40 degrees measures 3.4 ulp.
+
+**The alternatives:** the leading term from y = 2^-55, where its next term is below the rounding too, which is 4.8 ulp against the beta function's 3.0 in between; and correcting `core/special`'s powers, which owns the defect but whose scaling serves every incomplete beta caller, and which a later item may take.
+
+**Pinned by** `runtime/distribution-continuous-student-t`: both tails at |t| = 3.7e148 and 2.06 degrees, which D3841's tail missed by 697 ulp, and the quantile of 2.1e-270 at 1.83 degrees, whose steps take the tail there.
 
 ### D3843 — The discrete families' masses are Loader's, their tails are the special functions', their quantiles are searched, and `no_count` stands for a count that does not exist
 
@@ -50544,6 +50738,16 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** refusing a non-minimal encoding, which would refuse what linkers write; and Go's `Uvarint`, which reports an overflow as a negative count rather than a failure.
 
 **Pinned by** `runtime/bits-varints`: known encodings at both signs and both ends of the range, every length from one byte to ten in both encodings, padding accepted, and truncated, eleven-byte and overflowing ones refused with their atoms.
+
+### D4144 — A fixed-width read or write checks once and moves its bytes by constant shifts, one sequence for both orders
+
+**The tour said** nothing; D3035 fixes what the routines take and how they fail, not how they move the bytes. The library's measured costs (`compiler/tests/measure/library-costs.md`) put `bits.read_u32` with `bits.big` at 128 times C's load and byte swap on x86-64 and 28 on arm64: every width went through one routine that looped over the bytes and, for each, checked the offset's sum, the index, the order's atom and a product and a shift for overflow, which was 41 instructions a byte on x86-64 and 244 a 32-bit word with the call.
+
+**Chosen:** `bits.read_u16`, `bits.read_u32` and their `write_*` counterparts each check the bytes or room left once, take a view of the value's bytes, and combine or store them with shifts by constants and no loop. The index of the most significant byte, `top`, is the first byte in big-endian and the last in little-endian; flipping its bits gives each byte below it, so one sequence of loads or stores serves both orders and the order is read once. A `u64` is two `u32` halves after one check of eight, the first the high half in big-endian, which keeps the code a 32-bit target links small. `read_u8` and `write_u8` index the byte, and each signed width calls its unsigned one and converts. A read is 102 instructions a word on x86-64 where it was 244, and a program calling all sixteen routines grows by 1,924 bytes of Cortex-M0 text unoptimized and 684 at `--optimize=size`.
+
+**The alternatives:** the loop kept with its checks hoisted out of it, which grew the same program by 1,064 bytes rather than 1,924 but read a word in about three times as long; separate sequences for each order, which made `read_u32` slower and larger; eight-byte reads and writes as one sequence of eight, which took a program using them past 32 KiB of RV32 text unoptimized; and one load of the word with the bytes swapped, which needs a load at any alignment from a `[]u8` that the language has only for a packed record's field, and a backend that recognises the swap, which R16 owns.
+
+**Pinned by** `runtime/bits-byte-order`, which round-trips every width in both orders, checks the bytes each order lays down and refuses each short read and full buffer without moving `at`, and `runtime/example-wasm-sections`, which reads a module's fixed-width fields.
 
 ### D3037 — A set's union, intersection, difference and emptiness are library routines, not a language rule
 

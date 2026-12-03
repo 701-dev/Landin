@@ -5980,7 +5980,7 @@ seeded generated patterns, and `runtime/regex-linear-time` pins linear
 work on ten adversarial patterns on every hosted target and on the
 Cortex-M7 corpus lane (D2680): the engines are 140 KB of Thumb code, so
 the 32 KiB ARMv6-M profile records a size limit, which Q-336 asks about
-and SR-1968 records. `SR-100` is taken.
+and `SR-1968` records. `SR-100` is taken.
 
 ### R22.61 — A finished `for` no longer holds its source
 
@@ -6568,23 +6568,99 @@ runs.
 
 ### R22.90 — The library's first costs
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 The costs at the head of R22.80's ranked list, and, wherever they rank,
 the two that keep library programs off Cortex-M0's 32 KiB reference:
-SR-1929's `core/big` programs that both multiply and divide,
-SR-1968's lean `core/regex` program of one pattern and one search, and
-SR-1950's `f32` trigonometry, which reduces in `f64` and so links about
+`SR-1929`'s `core/big` programs that both multiply and divide,
+`SR-1968`'s lean `core/regex` program of one pattern and one search, and
+`SR-1950`'s `f32` trigonometry, which reduces in `f64` and so links about
 8 KiB of double soft float on Cortex-M0 (the register sweep of
 2026-11-28b).
 
 Exit evidence: each cost taken measured lower than its R22.80 baseline,
-and no other workload over its own; SR-1929's fixtures fitting the
+and no other workload over its own; `SR-1929`'s fixtures fitting the
 reference at `size/auto` with their profile limits removed, and
-SR-1968's program measured again with its sizes recorded; SR-1950's
+`SR-1968`'s program measured again with its sizes recorded; `SR-1950`'s
 routines reducing in `f32` or integers with their error unchanged and
 their Cortex-M0 size measured before and after.
+
+Done: five costs at the head of R22.80's list, each measured lower on a
+rented CCX33 and on the arm64 workstation's Cortex-X925, as multiples of
+the reference before and after (x86-64; arm64). `complex.multiply` (723
+to 53; 102 to 39) and `divide` (86 to 10; 21 to 9.1) test the operands'
+range once and form each part from exact product errors (D4138, D4139),
+their error unchanged. Student's t quantile (151 to 19; 100 to 13) starts
+from a closed form (D4141) and keeps the far tail's leading term in
+logarithms (D4142), 4 and 5.4 units from one degree of freedom up; below
+one degree the stated bound was 18.3 units where the routines reached 16
+and 32, and the doc comments now state 16 and 32. `bits.read_u32` (128 to
+56; 28 to 9.6) checks once and combines bytes by constant shifts (D4144).
+Regular expression compilation (120 to 24; 149 to 21 against RE2) lays a
+DFA cache out on first use (D4148). `big.gcd` (110 to 7.5; 84 to 13) is
+Lehmer's (D4151). Of the three Cortex-M0 rows: `SR-1929`'s fixtures fit
+the 32 KiB reference at `size/auto` with schoolbook multiplication and
+Euclid's gcd on firmware (D4152) and routines that call only what their
+results need (D4153), the rationals split by area; `SR-1968`'s program,
+with the engines now chosen through the options and `regex.smallest()`
+the Pike VM alone (D4147), is 113,424 bytes at `size/auto`, 139,624
+`lean` before, a third of it container routines instantiated once per
+item type; `SR-1950`'s `f32` sine, cosine and tangent reduce in integers
+and evaluate in `f32` (D4155), measured on every input against MPFR,
+tangent 0.80 units to 0.51, and `math.sin` at `f32` is 6,968 bytes on
+Cortex-M0 at `size/auto`, 18,996 before. Three compiler defects met on the
+way are fixed: Thumb-1's boolean selection let a literal pool turn a false
+into the join's address (D4154, `runtime/truth-values-survive-a-literal-pool`),
+which had miscompiled nine corpus programs; Cortex-M shifted 64-bit
+values by a constant through the variable sequence (D4149,
+`runtime/wide-shifts-by-constants`), which had put `math-tangent` past
+32 KiB; and arm64 moved a narrowed constant shift for nothing (D4156,
+`runtime/narrowed-shift-values`). On arm64 the `f32` trigonometry's
+integer chain still takes 30% more cycles in a loop of cosines and
+`complex-exp-f32` 4%, while `math-sin-f32` is 16% faster and every x86-64
+figure faster; what remains is `SR-2756`'s high product and bit cast.
+`text-parse-f64` on arm64 moves 11% with placement alone, `SR-2543`'s
+address slot; R22.90's CCX33 run timed the map operations at about twice
+R22.80's with khash unchanged, which no A/B here reproduces (`SR-2760`).
+`pidigits` executes up to 0.84% more instructions on RV64, the cost of
+`core/big`'s shared loops, declared with the baselines. The STM32H753's
+boot and RAM records were taken again on the rig, every other board
+matching. The CCX33 lived from 21:05:41Z to 21:18:39Z on 2026-12-02 and
+the project held no server or key after it. Fixed on the way: `paseo
+run` from inside an agent takes the caller's directory while
+`PASEO_AGENT_ID` is set, which the launch form now unsets; the background
+hook's refusal names the part it refuses; `library_costs.py --reps` fixes
+R. Unicode normalization and `big`'s decimal text are R22.91 and R22.92.
+
+### R22.91 — Unicode normalization's cost
+
+Status: planned
+Depends on: R22.80
+
+Split off by R22.90, which took the head of R22.80's ranked list but for
+this and R22.92: `unicode-nfc` is 66 times ICU's `normalizeUTF8` on
+x86-64 and 54 on arm64, and `unicode-nfd` 22 and 17, about 0.36 s and
+0.16 s a MiB, not yet measured apart.
+
+Exit evidence: the two operations measured apart and then lower than
+their R22.80 baselines, their results unchanged against the normalization
+fixtures, and no other workload over its own.
+
+### R22.92 — `big`'s decimal text
+
+Status: planned
+Depends on: R22.80
+
+Split off by R22.90: `big-decimal`, the decimal text of a 65,536-bit
+integer, is 35 times GMP's `mpz_get_str` on x86-64 and 69 on arm64, being
+quadratic, a pass dividing by 10^9 for every nine digits, where a
+divide-and-conquer conversion is subquadratic.
+
+Exit evidence: `big-decimal` measured lower than its R22.80 baseline,
+its text unchanged against `scripts/big_oracle.py`, the `core/big`
+fixtures still fitting Cortex-M0 where R22.90 left them, and no other
+workload over its own.
 
 ### The library's continuous items
 

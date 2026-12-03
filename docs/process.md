@@ -508,12 +508,12 @@ a branch other than the recorded one (`git switch BRANCH`, then
 `item.py resume ITEM`) or hooks main changed after the branch left it
 (merge main, then a fresh session); at the first prompt, a brief naming
 `landin-items/ITEM` whose worktree is not the session's checkout. That
-last is how `paseo run --cwd` has failed: run from inside a Paseo agent it
-takes the caller's `PASEO_AGENT_CWD` and `PASEO_WORKSPACE_ID` over
-`--cwd`, so `env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID paseo run --cwd
-WORKTREE` starts the agent where it was meant to be, as `item.py start`
-says. An agent without the hook checks the same at its start: `pwd` and
-`git branch --show-current` against its brief, and `item.py resume ITEM`.
+last is how `paseo run --cwd` has failed: inside a Paseo agent it takes
+the caller's `PASEO_AGENT_CWD`, `PASEO_WORKSPACE_ID` and
+`PASEO_AGENT_ID` over `--cwd`, so `env -u PASEO_AGENT_CWD -u
+PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --cwd WORKTREE` starts
+the agent where meant, as `item.py start` says. An agent without the hook
+checks the same at its start: `pwd` and `git branch --show-current` against its brief, and `item.py resume ITEM`.
 Claude Code's WorktreeCreate hook is no place for this: it replaces the
 creation of `claude --worktree`'s worktrees, gets only a name, and never
 sees those `item.py start` cuts from a freshly fetched main.

@@ -46,14 +46,21 @@ BOUNDS = {
     'chi_squared': {'density': 130, 'below': 8, 'above': 9, 'quantile': 5, 'quantile_above': 6},
     'beta': {'density': 343, 'log_density': 3, 'below': 11, 'above': 13, 'quantile': 22,
              'quantile_above': 17},
-    'student_t': {'density': 96, 'below': 5, 'above': 4, 'quantile': 19, 'quantile_above': 14},
+    'student_t': {'density': 96, 'below': 5, 'above': 4, 'quantile': 4, 'quantile_above': 6},
     'f': {'density': 145, 'log_density': 7, 'below': 16, 'above': 19, 'quantile': 18,
           'quantile_above': 13},
     'weibull': {'density': 447, 'above': 367, 'quantile': 9, 'quantile_above': 4},
 }
 
 
-def bound(family, routine):
+#  Student's t quantiles below 1 degree, which the incomplete beta
+#  function's inverse finds, their sensitivity to p growing as 1/n.
+BELOW_ONE_DEGREE = {'quantile': 16, 'quantile_above': 32}
+
+
+def bound(family, routine, a=None):
+    if family == 'student_t' and a is not None and a < 1 and routine in BELOW_ONE_DEGREE:
+        return BELOW_ONE_DEGREE[routine]
     return BOUNDS.get(family, {}).get(routine, DEFAULT_BOUND[routine])
 
 
@@ -339,9 +346,9 @@ def row(fam, routine, x, a, b):
         quant = 'quantile_above' if upper else 'quantile'
         tail = 'above' if upper else 'below'
         slope = 0 if q is None else density(fam, q, a, b) * ulp64(to64(q)) / ulp64(x)
-        wide_bound = bound(fam, tail) + 1 + int(mp.ceil(bound(fam, quant) * slope))
+        wide_bound = bound(fam, tail) + 1 + int(mp.ceil(bound(fam, quant, a) * slope))
     else:
-        wide_bound = bound(fam, routine)
+        wide_bound = bound(fam, routine, a)
     narrow = narrow_bound = None
     if all(f32_exact(v) for v in (x, a, b)):
         want32 = reference(fam, routine, x, a, b)
@@ -423,6 +430,16 @@ def points_student_t():
         deepest = [1e-300] if n <= 30 or math.isinf(n) else []
         rows += quantile_rows('student_t', deepest + [1e-10, f32(0.4), f32(0.975)], n, 0.0)
         rows += trip_rows('student_t', f32(0.01), f32(0.001), n, 0.0)
+    #  Where y = n / (n + t^2) is below 2^-900 (D4142): the incomplete beta
+    #  function's powers lost 697 ulp at the first, and a quantile whose
+    #  steps take the tail there.
+    n = 2.056218881876613
+    rows += [row('student_t', 'above', 3.7071304042978194e148, n, 0.0),
+             row('student_t', 'below', -3.7071304042978194e148, n, 0.0),
+             row('student_t', 'quantile_above', 2.1263004006485234e-270, 1.829364062724736, 0.0)]
+    #  Near 1/2, where the steps take the central probability (D4141):
+    #  the beta inverse's result was 19 ulp out at this one.
+    rows.append(row('student_t', 'quantile', 0.5000026556601652, 101506.99492297915, 0.0))
     return rows
 
 

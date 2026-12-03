@@ -1023,7 +1023,10 @@ injector as arguments, as providers.
   included; the square root and `fma` are the float unit's instructions
   where there is one (D2551, D2552), the square root as
   `compiler.square_root`, which a backend selects as one instruction and
-  which `speed` copies into a loop that calls `math.sqrt` (D3195-D3197). Each routine's error is stated and
+  which `speed` copies into a loop that calls `math.sqrt` (D3195-D3197).
+  The `f32` sine, cosine and tangent reduce their argument in integers
+  and evaluate in `f32`, so an `f32` program links no double soft float
+  through them (D4155). Each routine's error is stated and
   checked against MPFR on every target, and measured on every input of
   each one-argument `f32` routine, on a host and recorded against the
   code it checked, whose freshness the gate reports (D2553, D2874).
@@ -1098,9 +1101,12 @@ injector as arguments, as providers.
   `regex` crate, without backreferences and look-around, with groups,
   walks over every match and replacement from a template. A Pike VM, a
   lazy DFA, a one-pass DFA and a literal prefilter are chosen per
-  pattern. `lean` options link none of Unicode's tables; the engines are
-  still about 140 KB of Thumb code, past the 32 KiB Cortex-M0 profile,
-  so firmware runs it on the Cortex-M7 corpus lane. It passes the 897
+  pattern, among the engines the options allow: `lean` options link none
+  of Unicode's tables, and `smallest` options the Pike VM alone. A
+  program of one pattern and one search is still about 113 KB of Thumb
+  code at `size/auto` with `smallest`, past the 32 KiB Cortex-M0
+  profile, a third of it the container routines instantiated once per
+  item type, so firmware runs it on the Cortex-M7 corpus lane. It passes the 897
   cases of the `regex` crate's test suite that it can state; scripts and
   the other properties `core/unicode` lacks are not covered.
 - **Command-line arguments.** `core/args` reads a command line against
@@ -1452,8 +1458,10 @@ injector as arguments, as providers.
   limbs everywhere, Cortex-M0 included (D2594). A destination may be one
   of the operands, and the routines that loop keep their temporaries, so
   an arena holds them (D2595, D2596). Multiplication is schoolbook,
-  Karatsuba and Toom-3 by size, and division Knuth's Algorithm D (D2601);
-  the integers add powers, roots, the greatest common divisor, modular
+  Karatsuba and Toom-3 by size on hosted targets and schoolbook alone on
+  firmware, and division Knuth's Algorithm D (D2601, D4152); the greatest
+  common divisor is Lehmer's (D4151); the integers add powers, roots, the
+  greatest common divisor, modular
   inverse and power, two's complement bit operations (D2599) and decimal
   and hex text. A mistake in the program, as a zero divisor is, stops it,
   and what a caller can foresee fails (D2597). A conversion to a float

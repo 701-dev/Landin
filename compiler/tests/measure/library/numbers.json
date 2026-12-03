@@ -36,9 +36,9 @@
    "stated": "sin of 100,000 f32 in [-1e3, 1e3]",
    "small": "1,000",
    "reference": "openlibm sinf",
-   "compare": "relative 1e-12",
+   "compare": "relative 1e-10",
    "inputs": "u = (splitmix64() >> 11) * 2^-53 from seed 2; x = (f32)(u * 2000.0 - 1000.0)",
-   "note": "result: the sum of the results' magnitudes over every rep, each widened to f64"
+   "note": "result: the sum of the results' magnitudes over every rep, each widened to f64; core/math rounds its f32 sine once from integers, and openlibm's sinf from f64, so a result where one of the two is not correctly rounded differs by one ulp and the sums by some 1e-11"
   },
   {
    "name": "math-exp-f64",

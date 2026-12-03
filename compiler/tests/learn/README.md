@@ -228,14 +228,14 @@ flash and 12 KiB of RAM, each is an image limit, its sizes in its row of
 
 | fixture | flash at size/auto | RAM |
 |---|---:|---:|
-| learn-kmeans | 80,976 | 33,056 |
-| learn-logistic | 124,816 | 53,892 |
-| learn-bayes | 125,272 | 71,332 |
-| learn-prepare | 161,884 | 129,504 |
-| learn-neighbours | 163,872 | 187,684 |
-| learn-trees | 177,048 | 183,592 |
-| learn-components | 212,328 | 70,928 |
-| learn-linear | 214,104 | 252,432 |
+| learn-kmeans | 79,688 | 33,056 |
+| learn-logistic | 123,712 | 53,892 |
+| learn-bayes | 124,888 | 71,332 |
+| learn-prepare | 160,308 | 129,504 |
+| learn-neighbours | 163,048 | 187,684 |
+| learn-trees | 176,880 | 183,592 |
+| learn-components | 211,224 | 70,928 |
+| learn-linear | 213,000 | 252,432 |
 
 `library-shared-learn`, the module's small consumer at f32, executes at
 every profile on Cortex-M0 (31,960 bytes of flash at none/off, 19,160 at

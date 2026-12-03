@@ -277,19 +277,14 @@ multiply_by_limb: (provider: type is mem.allocator, inout into: integer,
     negative: bool = left.negative <> right.negative
     in_place: bool = if long_is_left then shares(into, left)
                      else shares(into, right) end if
-    if in_place then
-        --  A resize keeps the limbs, so the long operand is `into`'s own
-        --  wherever its block now is.
-        try reserve(into, memory, count + 1)
-        into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count],
-                                                into.limbs[0..<count], factor)
-    else
-        try reserve(into, memory, count + 1)
-        long: []u32 = if long_is_left then magnitude(left)
-                      else magnitude(right) end if
-        into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count], long,
-                                                factor)
-    end if
+    try reserve(into, memory, count + 1)
+    --  A resize keeps the limbs, so in place the long operand is `into`'s
+    --  own wherever its block now is.
+    long: []u32 = if in_place then into.limbs[0..<count]
+                  elsif long_is_left then magnitude(left)
+                  else magnitude(right) end if
+    into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count], long,
+                                            factor)
     settle(into, count + 1, negative)
 end multiply_by_limb
 
