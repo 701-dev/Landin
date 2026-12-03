@@ -19404,6 +19404,20 @@ corpora, whose targets have no memory protection to refuse it, read the
 oracle as one firmware cannot give.
 
 
+### D4238 — A root of the library is one row, and a subject namespace is available wherever `core` is
+
+**From** D267, D275 and D1022, and the library's division by subject.
+
+**The tour said** at [1480] that `core`, `hosted` and `platform` come from the library alone and gave each its availability. It did not say whether the library could have another root, and the compiler named the three in five packages, the debug adapter's source map among them, and two scripts named them again, so a fourth was a hunt through the tree.
+
+**Chosen:** the roots are one table, `Landin.Library_Roots`: a root's name and its availability, one of three. *Everywhere*, `core`'s, admits every module under the root on every target, freestanding ones included. *Hosted*, `hosted`'s, admits them on a target with a hosted system. *Scoped*, `platform`'s, admits each module only where `Landin.Modules.Availability` gives it a scope, and nowhere otherwise (D1022). The loader lists the modules of each root in the table's order, an import whose first segment is a root is read from the library alone (D275), a misspelt first segment is offered the roots the library holds, the import suggestions and the debug adapter recognise the same names, and `scripts/library_roots.py` reads the table for the scripts. A message that names the roots names them from the table.
+
+A subject namespace, a root that holds one subject of the library moved out of `core`, as the numerical methods are to move, is a row whose availability is Everywhere: each of its modules is available on every target `core` serves, and the rule for what it may import is the library's, that every module may import a `core` module and no `core` module imports it. Like every root, it is read from the library alone, so a project's own directory of that name is passed over with L0016's warning; which names the subject namespaces take is the maintainer's choice, recorded in the roadmap.
+
+**The alternatives:** a subject namespace under `core`, `core/numeric/dense`, which keeps one root but leaves `core` naming everything; and a root of its own availability, scoped per module as `platform`'s are, which a library of freestanding methods does not need.
+
+**Pinned by** `scripts/tests/test_library_roots.py`, which reads the compiler's table and a fourth row as one row, the driver case `source namespaces enforce target availability`, and `negative/library-module-moved`, whose refusals the loader makes for the library's roots.
+
 ## DECISIONS: THE TOOLCHAIN, C AND THE MACHINE
 
 The C boundary, the machine directives, the entry point, and the
@@ -48289,6 +48303,18 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** a refusal after the call's own matching, which reports the first argument out of place and would need to undo it; reading the kinds by checking each argument, which would check it twice and report its own errors before the order's; and a fix for the conformance that also swaps every direct call, which reaches past the refused declaration.
 
 **Pinned by** `negative/library-order-removed-calls`, whose fix writes each of the five calls in its new order, `negative/library-order-removed-conformance`, `negative/library-label-removed-fibres`, `negative/library-type-removed-io-variable`, whose fix imports `core/text` once for three uses, and `negative/library-words-narrowed`, where `posix.words` of an errno stays.
+
+### D4239 — A library module that moved whole is refused at its import, naming where it is
+
+**From** D2129 and the moves of whole subjects out of `core`.
+
+**The discrepancy:** D2129's table names a removed declaration by its module and name, so it is read only once a qualified name fails to resolve. A module that moved to another path fails earlier: the import names a directory the library no longer holds, and the loader refused it as "module not found", with near spellings of what the library's first segment holds and nothing about where the module went. `core/c` and `core/heap` were shipped by releases 0.2.0 to 0.2.7 and moved unchanged to `platform/c` and `hosted/heap` when D267 split the hosted and platform layers, and a program written then meets exactly that.
+
+**Chosen:** `Landin.Modules.Removed` keeps a second table, of whole modules moved: an old logical path, the path it is at now, the decision and why it moved. A row covers the module and every submodule under it, a submodule's new path its parent's with the rest kept. An import of the library that names no directory there, and whose path a row covers, is refused by the loader with L0696, "module `core/c` moved to `platform/c`", its note naming the decision and the reason, and its one exact fix writes the new path in place of the old. That is all `refine fix` rewrites: the module keeps its declarations, and the import binds the name it bound before, the last segment or the written alias, so no use of it changes. A move that renames the last segment writes `as` and the old name after the new path when the import names no alias. An old path that a directory of the library holds again is that directory's module, and the row is not consulted. The two rows of 0.2.7's moves are the table's first; each later move adds its own.
+
+**The alternatives:** keeping a module at its old path that imports the new one, which a module cannot do, since an import binds a name in its own file and re-exports nothing; a rewrite of every use, which a module that keeps its declarations does not need; and leaving 0.2.7's moves out, since few programs were written against them, which would leave the table with no row a fixture could hold to until the library's next move.
+
+**Pinned by** `negative/library-module-moved`, where `import core/c` and `import core/heap as memory` are refused naming `platform/c` and `hosted/heap` and the fix writes each new path and keeps the alias.
 
 ### D1954 — A library routine's parameters come subject first, then capabilities, then inputs
 

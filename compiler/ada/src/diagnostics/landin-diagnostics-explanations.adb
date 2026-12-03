@@ -2438,7 +2438,18 @@ package body Landin.Diagnostics.Explanations is
                & "nd the fix imports `hosted/system` the same way. Separat"
                & "ely, a pointer union refused at the application of a par"
                & "ameterized alias (D1659) names the template's union besi"
-               & "de the application (D2181).",
+               & "de the application (D2181)."
+               & LF
+               & LF
+               & "An import of a library module that moved whole is refuse"
+               & "d at the import (D4239): `import core/c` names `platform"
+               & "/c`, and `import core/heap` names `hosted/heap`, where r"
+               & "eleases 0.2.0 to 0.2.7 had them. The note names the deci"
+               & "sion and why the module moved, and the fix writes the ne"
+               & "w path in place of the old. The import binds the name it"
+               & " bound before, so no use of the module changes; a move t"
+               & "hat renamed the module adds `as` and the old name when t"
+               & "he import has no alias of its own.",
             when Catalogue.Atom_Named_Twice =>
                "An atom set names one member twice, as the failure set `"
                & "! mem.not_found | mem.not_found` or the type `north | so"

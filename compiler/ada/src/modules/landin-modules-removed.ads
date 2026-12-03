@@ -61,6 +61,18 @@ package Landin.Modules.Removed is
    function Note (Item : Row) return String
      with Pre => Found (Item);
 
+   --  D4239: a whole library module that moved to another path, and
+   --  every submodule under it.  The new path of the module whose logical
+   --  path is Module, a submodule's under its parent's new path, or ""
+   --  when no move took it.  Only an import is rewritten: the module keeps
+   --  its declarations, and an import binds the name it bound before.
+   function Moved_To (Module : String) return String;
+
+   --  The decision that moved Module and where it is, as a note's text:
+   --  "D4239: `core/c` is `platform/c`, ...".
+   function Moved_Note (Module : String) return String
+     with Pre => Moved_To (Module) /= "";
+
    --  D2180: a routine or concept entry the list reordered under its own
    --  name (D1954).  A call in the old order is told apart by the kind of
    --  value at each position, which is all a refusal before the call's

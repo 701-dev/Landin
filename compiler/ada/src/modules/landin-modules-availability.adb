@@ -1,3 +1,4 @@
+with Landin.Library_Roots;
 with Landin.Targets.Capabilities;
 
 package body Landin.Modules.Availability is
@@ -19,14 +20,38 @@ package body Landin.Modules.Availability is
       or else Under (Logical, "platform/libc")
       or else Under (Logical, "platform/kqueue"));
 
+   function Has_Hosted_System
+     (Facts : Landin.Targets.Target_Facts) return Boolean
+   is (Landin.Targets.Capabilities.Hosted_System_Of (Facts) /=
+         Landin.Targets.Capabilities.No_Hosted_System);
+
+   --  A module of a Scoped root: each scope is a branch here (D1022).
+   function Scoped_Permitted
+     (Logical : String; Facts : Landin.Targets.Target_Facts) return Boolean;
+
    function Permitted
      (Logical : String; Facts : Landin.Targets.Target_Facts) return Boolean
    is
+      Root : constant Natural := Landin.Library_Roots.Root_Of (Logical);
    begin
-      if Under (Logical, "hosted") then
-         return Landin.Targets.Capabilities.Hosted_System_Of (Facts) /=
-           Landin.Targets.Capabilities.No_Hosted_System;
-      elsif POSIX_Module (Logical) then
+      if Root = 0 then
+         return True;
+      end if;
+      case Landin.Library_Roots.Available (Root) is
+         when Landin.Library_Roots.Everywhere =>
+            return True;
+         when Landin.Library_Roots.Hosted =>
+            return Has_Hosted_System (Facts);
+         when Landin.Library_Roots.Scoped =>
+            return Scoped_Permitted (Logical, Facts);
+      end case;
+   end Permitted;
+
+   function Scoped_Permitted
+     (Logical : String; Facts : Landin.Targets.Target_Facts) return Boolean
+   is
+   begin
+      if POSIX_Module (Logical) then
          --  The system's own interfaces and the POSIX layer over them serve
          --  the hosted POSIX systems.  On Windows each is imported, so that
          --  a provider written for every hosted system imports it beside
@@ -84,19 +109,28 @@ package body Landin.Modules.Availability is
                | Landin.Targets.RiscV_ILP32
                | Landin.Targets.Xtensa_Windowed_ILP32 => return False;
          end case;
-      elsif Under (Logical, "platform") then
-         --  D1022: a platform module is available only where a branch
-         --  above scopes it, so one the library ships without a scope is
-         --  available nowhere rather than everywhere.
-         return False;
       end if;
-      return True;
-   end Permitted;
+      --  D1022: a module of a scoped root is available only where a
+      --  branch above scopes it, so one the library ships without a scope
+      --  is available nowhere rather than everywhere.
+      return False;
+   end Scoped_Permitted;
 
    function Requirement (Logical : String) return String is
+      Root : constant Natural := Landin.Library_Roots.Root_Of (Logical);
+      use type Landin.Library_Roots.Availability;
    begin
-      if Under (Logical, "hosted") then
-         return "D267: hosted modules require a hosted target";
+      if Root /= 0
+        and then Landin.Library_Roots.Available (Root) =
+          Landin.Library_Roots.Hosted
+      then
+         return "D267: " & Landin.Library_Roots.Name (Root)
+           & " modules require a hosted target";
+      elsif Root /= 0
+        and then Landin.Library_Roots.Available (Root) =
+          Landin.Library_Roots.Everywhere
+      then
+         return "D4238: " & Logical & " is available on every target";
       elsif POSIX_Module (Logical) then
          return "D267: " & Logical & " requires a hosted system:"
            & " Linux, Darwin, FreeBSD or Windows";

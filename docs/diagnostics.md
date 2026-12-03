@@ -3379,6 +3379,14 @@ library atom becomes `system.words` (D2008), and the fix imports
 application of a parameterized alias (D1659) names the template's union
 beside the application (D2181).
 
+An import of a library module that moved whole is refused at the import
+(D4239): `import core/c` names `platform/c`, and `import core/heap`
+names `hosted/heap`, where releases 0.2.0 to 0.2.7 had them. The note
+names the decision and why the module moved, and the fix writes the new
+path in place of the old. The import binds the name it bound before, so
+no use of the module changes; a move that renamed the module adds `as`
+and the old name when the import has no alias of its own.
+
 ```landin
 public main: () -> (code: i32) =
     code = 0

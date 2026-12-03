@@ -1,4 +1,5 @@
 with Landin.Diagnostics.Fixes;
+with Landin.Library_Roots;
 with Landin.Modules;
 with Landin.Resolution;
 
@@ -26,18 +27,6 @@ package body Landin.Stages.Wanted_Imports is
       end loop;
       return Path;
    end Last_Segment;
-
-   function First_Segment (Path : String) return String;
-
-   function First_Segment (Path : String) return String is
-   begin
-      for Index in Path'Range loop
-         if Path (Index) = '/' then
-            return Path (Path'First .. Index - 1);
-         end if;
-      end loop;
-      return Path;
-   end First_Segment;
 
    function Is_Prefix
      (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Boolean;
@@ -133,7 +122,7 @@ package body Landin.Stages.Wanted_Imports is
                Path : constant String :=
                  Landin.Modules.Logical_Path (Graph.all, Id);
             begin
-               if First_Segment (Path) in "core" | "hosted" | "platform"
+               if Landin.Library_Roots.Is_Library_Path (Path)
                  and then Last_Segment (Path) = Spelling
                then
                   Chosen := Id;

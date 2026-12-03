@@ -25,6 +25,7 @@ with Landin.Diagnostics.Checking;
 with Landin.Diagnostics.Fixes;
 with Landin.Diagnostics.Resolution;
 with Landin.Diagnostics.Suggestions;
+with Landin.Library_Roots;
 with Landin.Modules;
 with Landin.Modules.Removed;
 with Landin.Provenance;
@@ -31116,12 +31117,7 @@ package body Landin.Stages.Checking is
             At_Word : constant Natural := Written'First + Skip;
             Last : Natural := At_Word + 5;
          begin
-            if (Path'Length >= 5
-                and then Path (Path'First .. Path'First + 4) = "core/")
-              or else (Path'Length >= 7
-                and then Path (Path'First .. Path'First + 6) = "hosted/")
-              or else (Path'Length >= 9
-                and then Path (Path'First .. Path'First + 8) = "platform/")
+            if Landin.Library_Roots.Is_Library_Path (Path)
               or else Written'Last < Last
               or else Written (At_Word .. At_Word + 4) /= "inout"
               or else Written (Last) not in ' ' | ASCII.HT

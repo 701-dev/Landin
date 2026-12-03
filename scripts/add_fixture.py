@@ -82,8 +82,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "compiler/tests"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 import fixture_meta  # noqa: E402
+import library_roots  # noqa: E402
 
 CORPUS = ROOT / "compiler/tests/cortex-m/corpus.json"
 ARM64_PARITY = ROOT / "compiler/tests/linux-arm64/parity.json"
@@ -265,7 +267,7 @@ def single_program_args(fixture, text):
             % (fixture, program.group(1) if program else "main.ldn"))
 
 
-LIBRARY_ROOTS = ("core", "hosted", "platform")
+LIBRARY_ROOTS = library_roots.ROOTS
 LIBRARY_FORMATTED = "--case='formatting/core and the examples are formatted'"
 
 

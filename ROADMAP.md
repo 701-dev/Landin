@@ -7110,7 +7110,7 @@ where an atom's words come from; the size baselines moved and explained.
 
 ### R24.30 — Library roots in one table, and a module that moves
 
-Status: active
+Status: complete
 Depends on: none
 
 The compiler names `core`, `hosted` and `platform` in five packages, and
@@ -7134,6 +7134,25 @@ check, the import suggestions, the debug adapter and the two scripts
 read; `spec.md`'s rule for a subject namespace, as available as `core/*`;
 a module move applied by `refine fix` in a fixture, with the refusal that
 names the new path; the questions answered and recorded.
+
+Done: `Landin.Library_Roots` holds the roots, each with its availability,
+Everywhere, Hosted or Scoped, and the loader, the availability check, the
+import suggestions, the debug adapter's source map, the checker's library
+test and every message that lists the roots read it;
+`scripts/library_roots.py` reads the same table for `add_fixture.py` and
+`emit_manifest.py` (D4238, with the rule for a subject namespace).
+`Landin.Modules.Removed` gained a table of whole modules moved, which the
+loader consults for an import the library no longer holds: L0696 names
+the new path and its exact fix rewrites the import alone (D4239). Its
+first rows are the two moves releases 0.2.0 to 0.2.7 shipped, `core/c` to
+`platform/c` and `core/heap` to `hosted/heap`, pinned by
+`negative/library-module-moved`. The questions are
+[Q-714](roadmap/questions/Q-714.md), the numerical namespace, `numeric/*`
+by default; [Q-715](roadmap/questions/Q-715.md), `core/complex` and
+`core/fractional`, moving with the numerical libraries by default; and
+[Q-716](roadmap/questions/Q-716.md), the namespace of R24.50, `writing/*`
+by default. R24.40 and R24.50 take the answers; this item's table takes
+each root as one row whatever they are.
 
 ### R24.40 — The numerical libraries leave `core/*`
 
