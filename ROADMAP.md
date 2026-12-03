@@ -6662,9 +6662,13 @@ Depends on: R22.80
 Split off by R22.90: `big-decimal`, the decimal text of a 65,536-bit
 integer, is 35 times GMP's `mpz_get_str` on x86-64 and 69 on arm64, being
 quadratic, a pass dividing by 10^9 for every nine digits, where a
-divide-and-conquer conversion is subquadratic.
+divide-and-conquer conversion is subquadratic. It takes SR-1928 (the
+register sweep of 2026-12-03): the conversion stands on a subquadratic division,
+Burnikel and Ziegler's or Newton's reciprocal, each above a threshold
+timed as the multiplication's were, with the `big-limbs-products`
+fixture's shapes extended past the new thresholds.
 
-Exit evidence: `big-decimal` measured lower than its R22.80 baseline,
+Exit evidence: SR-1928's completion; `big-decimal` measured lower than its R22.80 baseline,
 its text unchanged against `scripts/big_oracle.py`, the `core/big`
 fixtures still fitting Cortex-M0 where R22.90 left them, and no other
 workload over its own.
