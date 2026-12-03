@@ -175,9 +175,9 @@ Before an item closes:
    the passes only the gate runs that those paths reach: the editor
    grammar's corpus, `./highlight/test.sh --integration`, when the grammar,
    a positive, runtime or ABI fixture or `core/` changed; the flake's
-   build when `flake.nix`, `flake.lock` or `environments/pins.sh` did; and
+   build when `flake.nix`, `flake.lock` or `environments/pins.sh` did;
    `python3 scripts/actionlint.py` when anything under `.github/`, that
-   script or the pins did. Take
+   script or the pins did; and step 2's checks when its paths did. Take
    each listed row into the item, or restate its activation; run each listed
    pass inside `nix develop`, or add `--run` to have it run them. A row
    counts only the changes made after the commit that added it or last
@@ -187,9 +187,9 @@ Before an item closes:
    named, and `--whole-window` counts every change since REV for every row.
    A commit marked `[beside the row's statement]` was made on a parallel
    branch and merged, by the merge it names: it counts, but it may be the
-   very change the row records, so read it before taking the row.
+   very change the row records, so read it first.
 
-   It is a heuristic and says so: it matches paths an activation writes,
+   It is a heuristic: it matches paths an activation writes,
    in backticks or bare, base names of tracked files, Ada unit names and a
    few names of an area that always mean one file. A row that names an area
    in words is counted and not matched; `--unmatched` lists those rows, to

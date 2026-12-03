@@ -191,6 +191,18 @@ class RefusalTest(unittest.TestCase):
         with self.assertRaisesRegex(measure_count.Failure, "under compiler/tests/fixtures"):
             measure_count.fixture_program("runtime/no-such-fixture")
 
+    def test_a_fixture_given_no_arguments_takes_its_own(self):
+        fasta = ROOT / "compiler/tests/fixtures/runtime/benchmark-game-fasta"
+        self.assertEqual(measure_count.fixture_inputs("runtime/benchmark-game-fasta", [], None),
+                         (["1000"], None))
+        self.assertEqual(measure_count.fixture_inputs(str(fasta), ["25"], None), (["25"], None))
+        knucleotide = ROOT / "compiler/tests/fixtures/runtime/benchmark-game-k-nucleotide"
+        self.assertEqual(measure_count.fixture_inputs(str(knucleotide), [], None),
+                         ([], knucleotide / "input.txt"))
+        given = Path("/dev/null")
+        self.assertEqual(measure_count.fixture_inputs("runtime/benchmark-game-fasta", [], given),
+                         ([], given))
+
     def test_a_built_count_is_refused_what_it_cannot_take(self):
         import argparse
         top = argparse.ArgumentParser()
