@@ -49,8 +49,8 @@ output is shown under its listing. A program that reads its standard input
 or takes an argument says so in its section.
 
 Every program here is compiled and run, and what it prints is checked, on
-Linux, macOS and FreeBSD. The `Fixture source:` line above each listing
-says where the program lives in the repository.
+Linux, macOS and FreeBSD, and all but seven of them on Windows. The
+`Fixture source:` line above each listing says where the program lives in the repository.
 [The firmware example](#firmware-for-a-microcontroller) is the exception
 to both paragraphs: it is built for a microcontroller, runs in an emulator
 and has its own commands.
@@ -592,10 +592,10 @@ the Sydney Opera House to the Statue of Liberty: 15988.8 km
 
 Numbers past any machine integer, with `core/big`: two to the 200th and
 50 factorial as integers of any size, and the 30th harmonic number, a sum
-of thirty fractions kept exact and in lowest terms after every step. Floats
-are not yet formattable, so its forty decimal places come from integer
-arithmetic: the whole part of the sum times ten to the 40th, printed with
-a point before its last forty digits.
+of thirty fractions kept exact and in lowest terms after every step. An
+`f64` holds only about sixteen significant digits, so its forty decimal
+places come from integer arithmetic: the whole part of the sum times ten
+to the 40th, printed with a point before its last forty digits.
 
 Fixture source: `compiler/tests/fixtures/runtime/example-exact-numbers/main.ldn`.
 

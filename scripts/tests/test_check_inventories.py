@@ -98,6 +98,46 @@ class SpecificationVersion(unittest.TestCase):
         self.assertTrue(any("needed by a check" in why for why in said))
 
 
+class StatusPlaces(unittest.TestCase):
+    """The README's status names every target the compiler describes."""
+
+    INPUTS = ["README.md", "docs/capabilities.md", checker.TARGET_SELECTION]
+
+    def test_the_real_documents_agree(self):
+        self.assertEqual(checked(checker.check_status_places,
+                                 copied=self.INPUTS), [])
+
+    def test_a_family_left_out_of_the_status_line(self):
+        said = checked(checker.check_status_places,
+                       edit("README.md", r"(\*\*Status:[^*]*?)\bFreeBSD\b",
+                            r"\1BSD"),
+                       copied=self.INPUTS)
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("does not name FreeBSD", said[0])
+
+    def test_an_architecture_left_out_of_the_paragraph(self):
+        said = checked(checker.check_status_places,
+                       edit("README.md", r"Windows \([^)]*\)",
+                            "Windows (x86-64)"),
+                       copied=self.INPUTS)
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("arm64 among Windows's architectures", said[0])
+
+    def test_a_new_target_needs_a_row_and_a_family(self):
+        said = checked(checker.check_status_places,
+                       edit(checker.TARGET_SELECTION,
+                            r'(when 12 => "windows-arm64")',
+                            r'\1, when 13 => "plan9-amd64"'),
+                       copied=self.INPUTS)
+        self.assertEqual(len(said), 2, said)
+        self.assertIn("no row for `plan9-amd64`", said[0])
+        self.assertIn("no family for the described target", said[1])
+
+    def test_a_missing_input_is_reported_rather_than_skipped(self):
+        said = checked(checker.check_status_places, copied=self.INPUTS[:2])
+        self.assertTrue(any("needed by a check" in why for why in said))
+
+
 class FindingLetters(unittest.TestCase):
     """The site renderer links the findings of check.py's prototypes."""
 
