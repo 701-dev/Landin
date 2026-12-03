@@ -4639,7 +4639,7 @@ Status: complete
 Depends on: none
 
 What a user installing a release meets, scheduled by the register sweep
-of 2026-11-26, before the next release: SR-1850's macOS archive, which
+of 2026-11-26, before the next release: `SR-1850`'s macOS archive, which
 needs macOS 26 and says so nowhere, which Q-347's answer makes the
 minimum it states;
 `SR-1820`'s `install.sh`, which refuses the FreeBSD archive the release
@@ -4663,7 +4663,7 @@ workflow install the real archive with the script. The gate's flake
 matrix builds `.#refine` and the development shell on an arm64 runner
 (D2976). The scheduled package fetch was not built: the Cortex-M lock has
 held no Debian package since D2572, so `SR-1894` is retired by D2977 in
-its place. `SR-1820` and `SR-1516` are taken; SR-1850 keeps the
+its place. `SR-1820` and `SR-1516` are taken; `SR-1850` keeps the
 formula's `depends_on macos: :tahoe`, which is the tap's.
 Landed in batch-1, with every other item of it, on gate 46067889013
 and boards 46067909961, whose figures 1a4d01a49 records.
@@ -6498,7 +6498,7 @@ exactly, fitted values within bounds of 2^-40 to 2^-50 relative at f64,
 and every k-d tree query against brute force exactly. They execute at
 every profile on the Cortex-M7 and both Xtensa lanes and are image
 limits on the 32 KiB maps; `library-shared-learn` executes on Cortex-M0.
-Rows SR-2644 and SR-2645 record what outlives the item, and SR-1979,
+Rows SR-2644 and `SR-2645` record what outlives the item, and SR-1979,
 SR-2173 and SR-2503 were met again.
 Landed in batch-12 on gate 46647192282 and boards 46647204630, its first
 push, beside the register sweep of 2026-12-01 and R16.51's planning; the
