@@ -7,12 +7,15 @@
 --  SIGTERM, each with the number the fake gives it.  Last, a fibre
 --  waiting for a signal is woken by `stop_watching`, its wait failing
 --  `io_failed`.
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/io
 import core/io/fake
 import core/io/signal
+import core/mem
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed
 
 --  What the waiter heard: each signal's number, in order, and `s` when a
 --  wait failed because watching stopped.
@@ -33,7 +36,7 @@ waiting: type = struct
 end waiting
 
 --  Hear signals until SIGTERM.  Nothing in it knows the source is a fake.
-until_terminate: (inout state: waiting) -> none ! failure.reason =
+until_terminate: (inout state: waiting) -> none ! failures =
     try state.signals.watch(signal.user1)
     try state.signals.watch(signal.terminate)
     loop do
@@ -44,7 +47,7 @@ until_terminate: (inout state: waiting) -> none ! failure.reason =
 end until_terminate
 
 --  Take a turn, so the waiter waits first, and raise four signals.
-raise_four: (inout state: waiting) -> none ! failure.reason =
+raise_four: (inout state: waiting) -> none ! failures =
     fibre.yield(state.source)
     fake.raise(state.source, signal.user1)
     fake.raise(state.source, signal.hangup)
@@ -53,7 +56,7 @@ raise_four: (inout state: waiting) -> none ! failure.reason =
 end raise_four
 
 --  Wait for a signal that never comes.
-wait_in_vain: (inout state: waiting) -> none ! failure.reason =
+wait_in_vain: (inout state: waiting) -> none ! failures =
     try state.signals.watch(signal.hangup)
     received: signal.event = state.signals.next_signal() else (problem)
         if problem == io.io_failed then note(0) end if
@@ -68,9 +71,10 @@ end wait_in_vain
 mut backing: [2 * 128 * compiler.word_size]u8 = zeroed
 
 run: (signals: fake.signals, counts: ptr fake.signals_space)
-     -> none ! failure.reason =
+     -> none ! failures =
     runs: any fibre.turns = any(addr signals)
-    mut tasks := try fibre.turns_over(runs, backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: backing, count: 2)
     defer fibre.join(tasks) else none
     parts: waiting = (signals: any(addr signals), source: signals)
     try fibre.admit(tasks, until_terminate, parts)

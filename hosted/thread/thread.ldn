@@ -27,7 +27,6 @@
 --  systems.
 
 import core/atomic
-import core/failure
 import core/fibre
 import core/mem
 import hosted/system
@@ -50,12 +49,11 @@ end slot
 
 --  The group's state shared with its threads, at the front of its backing
 --  so a task finds it wherever the group's handle has been copied to: the
---  claim the first failure takes, that failure, and how many tasks the
---  group has admitted, which orders its stacks by when each was started.
+--  claim the first failure takes, and how many tasks the group has
+--  admitted, which orders its stacks by when each was started.  The first
+--  failure, an atom of the group's set, follows it at `problem_offset`.
 ledger: type = struct
     claimed: atomic.cell(u32)
-    failed: bool
-    problem: failure.reason
     admitted: usize
 end ledger
 
@@ -63,7 +61,8 @@ end ledger
 --  the backing's front for the ledger and at each stack's base for its
 --  record.
 alignment: usize = 16
-ledger_room: usize = (sizeof ledger + 15) / 16 * 16
+problem_offset: usize = (sizeof ledger + 15) / 16 * 16
+ledger_room: usize = problem_offset + 16
 record_room: usize = (sizeof slot + 15) / 16 * 16
 
 --  The least a task's stack keeps below its state: room for the first
@@ -72,7 +71,15 @@ record_room: usize = (sizeof slot + 15) / 16 * 16
 --  small is a test's; a real one is as deep as the task's calls.
 least_task: usize = 4096
 
-group_value: type = struct
+--- A group of threads that a routine starts and waits for. It is `count`
+--- equal stacks cut from a backing the caller lends, each with its record at
+--- its base and the area its thread starts on at its top. `group_over` makes
+--- one, `admit` gives it tasks and `join` waits for them. The routine making
+--- the group defers `join` as it would a region's release: a group must be
+--- joined before its backing goes, and nothing else makes sure it is.
+--- `failure_type` is the set its tasks fail with, which `join` fails with
+--- (D4279).
+public group: type (failure_type: type) = struct
     host: system.host
     backing: []mut u8
     front: usize
@@ -80,15 +87,7 @@ group_value: type = struct
     size: usize
     count: usize
     area: usize
-end group_value
-
---- A group of threads that a routine starts and waits for. It is `count`
---- equal stacks cut from a backing the caller lends, each with its record at
---- its base and the area its thread starts on at its top. `group_over` makes
---- one, `admit` gives it tasks and `join` waits for them. The routine making
---- the group defers `join` as it would a region's release: a group must be
---- joined before its backing goes, and nothing else makes sure it is.
-public group: type = group_value
+end group
 
 --  A value rounded down to `unit`.
 round_down: (value: usize, unit: usize) -> (result: usize) =
@@ -100,7 +99,8 @@ skip_to: (value: usize, unit: usize) -> (result: usize) =
     result = (unit - value % unit) % unit
 end skip_to
 
-record_of: (g: group, index: usize) -> (record: ptr mut slot) =
+record_of: (failure_type: type, g: group(failure_type), index: usize)
+           -> (record: ptr mut slot) =
     --  [0810]: a record is the base of its stack, in the group's backing.
     record = ptr(g.first + index * g.size)
 end record_of
@@ -119,12 +119,17 @@ public least_stack: () -> (bytes: usize) =
 end least_stack
 
 --- Make a group of threads over `host`, whose last-error cell keeps the errno
---- of a start the system refused. It cuts `backing` into `count` equal stacks
---- and fails `mem.out_of_memory` when `count` is zero or the stacks would be
---- smaller than `least_stack()`, before any thread starts. The group borrows
---- the handle and the backing for as long as it is used [0790].
-public group_over: (host: system.host, backing: []mut u8, count: usize)
-                   -> (g: group from host, backing) ! mem.out_of_memory =
+--- of a start the system refused, and whose tasks fail with `failure_type`.
+--- Nothing else names the set, so a call names every argument:
+--- `group_over(failure_type: problem, host: host, backing: stacks, count:
+--- 2)`. It cuts `backing` into `count` equal stacks and fails
+--- `mem.out_of_memory` when `count` is zero or the stacks would be smaller
+--- than `least_stack()`, before any thread starts. The group borrows the
+--- handle and the backing for as long as it is used [0790].
+public group_over: (failure_type: type, host: system.host,
+                    backing: []mut u8, count: usize)
+                   -> (g: group(failure_type) from host, backing)
+                   ! mem.out_of_memory =
     fail mem.out_of_memory when count == 0 or lenof backing == 0
     unit: usize = start_alignment()
     lowest: usize = usize(addr backing[0])
@@ -135,8 +140,7 @@ public group_over: (host: system.host, backing: []mut u8, count: usize)
     fail mem.out_of_memory when size < least_stack()
     --  [0810]: the ledger and the records are the backing's bytes.
     kept: ptr mut ledger = ptr(front)
-    kept.val = (claimed: atomic.new(u32(0)), failed: false,
-                problem: mem.out_of_memory, admitted: 0)
+    kept.val = (claimed: atomic.new(u32(0)), admitted: 0)
     g = (host: host, backing: backing, front: front, first: first,
          size: size, count: count, area: start_bytes())
     mut index: usize = 0
@@ -149,22 +153,18 @@ public group_over: (host: system.host, backing: []mut u8, count: usize)
     end while
 end group_over
 
---  A thread group's keeper for `core/fibre`'s bridge, which a task's stack
+--  A thread group's claim for `core/fibre`'s bridge, which a task's stack
 --  holds at its top, below the area its thread starts on: the first
 --  failure of the group's tasks takes the claim, and only it writes the
---  failure, beside the count `admit` writes, whose bytes it never touches.
---  The failure is read only after `join` has waited for every thread,
---  whose end orders the write.
-keep_first: (kept: usize, problem: failure.reason) -> none =
+--  failure, after the ledger, beside the count `admit` writes, whose bytes
+--  it never touches.  The failure is read only after `join` has waited for
+--  every thread, whose end orders the write.
+claim_first: (kept: usize) -> (first: bool) =
     --  [0810]: `kept` is the address of the group's ledger.
     ledger_cell: ptr mut ledger = ptr(kept)
-    if atomic.compare_exchange(addr ledger_cell.val.claimed, u32(0), u32(1))
-      == 0
-    then
-        ledger_cell.val.problem = problem
-        ledger_cell.val.failed = true
-    end if
-end keep_first
+    first = atomic.compare_exchange(addr ledger_cell.val.claimed, u32(0),
+                                    u32(1)) == 0
+end claim_first
 
 --  The prepared stack's first frame: run the task, then go back to the
 --  area the thread started on, which ends the thread.  Nothing resumes
@@ -201,7 +201,7 @@ end begin_thread
 --  Wait for the thread on stack `index` to end, and mark the stack free.
 --  A join the system refuses is a defect of this module, since only a
 --  thread it started is joined, and once.
-finish: (g: group, index: usize) -> none =
+finish: (failure_type: type, g: group(failure_type), index: usize) -> none =
     record: ptr mut slot = record_of(g, index)
     join_system_thread(addr record.val.thread)
     record.val.running = 0
@@ -210,7 +210,7 @@ end finish
 --  The index of a stack no thread runs on: a free one, or else one whose
 --  task has ended, or else the one whose thread started first, waited
 --  for until it ends.
-free_stack: (g: group) -> (index: usize) =
+free_stack: (failure_type: type, g: group(failure_type)) -> (index: usize) =
     index = 0
     while index < g.count do
         free: ptr mut slot = record_of(g, index)
@@ -247,31 +247,33 @@ end free_stack
 --- nothing after it does unless the two synchronize themselves (D227).
 ---
 --- The group keeps `work`'s failure, the first one only, and `join` fails
---- with it. A task with atoms of its own maps them to `failure.reason`
---- before returning. The group keeps `state` until the task ends, so what
---- it refers to must outlive the group (D445). `admit` fails
+--- with it; `work` fails with the group's set. The group keeps `state`
+--- until the task ends, so what it refers to must outlive the group
+--- (D445). `admit` fails
 --- `mem.out_of_memory` when the state leaves the stack less than 4 KiB for
 --- the task's own calls, and when the system refuses the thread, whose
 --- errno the group's handle then keeps for `system.last_errno`; a failed
 --- start starts nothing and leaves the stack free.
-public admit: (state_type: type, inout g: group,
-               work: (inout state: state_type) -> none ! failure.reason,
+public admit: (state_type: type, failure_type: type,
+               inout g: group(failure_type),
+               work: (inout state: state_type) -> none ! failure_type,
                escaping into g state: state_type)
               -> none ! mem.out_of_memory =
     index: usize = free_stack(g)
     record: ptr mut slot = record_of(g, index)
     low: usize = usize(record) + record_room
     area: usize = usize(record) + g.size - g.area
-    extent: usize = sizeof fibre.bridge(state_type)
+    extent: usize = sizeof fibre.bridge(state_type, failure_type)
     fail mem.out_of_memory when extent > area - low - least_task
     mut place: usize = round_down(area - extent, alignment)
-    place -= place % alignof fibre.bridge(state_type)
+    place -= place % alignof fibre.bridge(state_type, failure_type)
     fail mem.out_of_memory when place < low + least_task
     --  [0810]: the bridge is the top bytes of the stack's own part, kept
     --  until the task ends; the task's stack is the bytes below it, and
     --  the thread's start area the bytes above.
-    copy: ptr mut fibre.bridge(state_type) = ptr(place)
-    copy.val = (work: work, keep: keep_first, kept: g.front, state: state)
+    copy: ptr mut fibre.bridge(state_type, failure_type) = ptr(place)
+    copy.val = (work: work, claim: claim_first, kept: g.front,
+                into: g.front + problem_offset, state: state)
     bottom: ptr mut [1]u8 = ptr(low)
     mut stack: []mut u8 = bottom.val[0..<1]
     mut start: []mut u8 = bottom.val[0..<0]
@@ -307,7 +309,8 @@ end admit
 --- (D227). The first failure any task had is `join`'s, handed on once;
 --- the rest ran to their own ends regardless, since nothing cancels a
 --- thread. A group may be joined again, and given more tasks after it is.
-public join: (inout g: group) -> none ! failure.reason =
+public join: (failure_type: type, inout g: group(failure_type))
+             -> none ! failure_type =
     mut index: usize = 0
     while index < g.count do
         record: ptr mut slot = record_of(g, index)
@@ -317,9 +320,10 @@ public join: (inout g: group) -> none ! failure.reason =
         inc index
     end while
     kept: ptr mut ledger = ptr(g.front)
-    if kept.val.failed then
-        kept.val.failed = false
+    if atomic.load(addr kept.val.claimed) <> 0 then
         atomic.store_relaxed(addr kept.val.claimed, u32(0))
-        fail kept.val.problem
+        --  [0810]: the first failure's cell follows the ledger.
+        problem: ptr mut failure_type = ptr(g.front + problem_offset)
+        fail problem.val
     end if
 end join

@@ -6,10 +6,12 @@
 --  late entry gets a turn for every turn of the home stack, though a short
 --  task ends in the entry before it each time.  Last, a start the round
 --  refuses leaves a table that was never zeroed unread.
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/mem
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 mut order: [8]u8 = zeroed
 mut steps: usize = 0
@@ -32,7 +34,7 @@ end note_of
 
 --  Mark the lower-case letter; a task that yields then takes one turn and
 --  marks the upper-case letter.
-lettered: (inout state: note) -> none ! failure.reason =
+lettered: (inout state: note) -> none ! failures =
     mark(state.letter)
     if state.yields then
         state.runs.yield()
@@ -42,8 +44,9 @@ end lettered
 
 mut stacks_of_three: [3 * 16384]u8 = zeroed
 
-three: (runs: any fibre.turns) -> none ! failure.reason =
-    mut tasks := try fibre.turns_over(runs, stacks_of_three, 3)
+three: (runs: any fibre.turns) -> none ! failures =
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: stacks_of_three, count: 3)
     defer fibre.join(tasks) else none
     a := note_of(runs, u8('a'), true)
     try fibre.admit(tasks, lettered, a)
@@ -69,7 +72,7 @@ job_of: (runs: any fibre.turns, long: bool, yields: bool)
     made = (runs: runs, long: long, yields: yields)
 end job_of
 
-worked: (inout state: job) -> none ! failure.reason =
+worked: (inout state: job) -> none ! failures =
     if state.long then
         --  One unit of work a turn until told to stop.
         while not stop do
@@ -88,8 +91,9 @@ mut stacks_of_two: [2 * 16384]u8 = zeroed
 
 --  The home stack hands out a short task and takes a turn, a hundred
 --  times, beside a fibre that lasts.
-shared: (runs: any fibre.turns) -> none ! failure.reason =
-    mut tasks := try fibre.turns_over(runs, stacks_of_two, 2)
+shared: (runs: any fibre.turns) -> none ! failures =
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: stacks_of_two, count: 2)
     defer fibre.join(tasks) else none
     first := job_of(runs, false, true)
     try fibre.admit(tasks, worked, first)

@@ -5,9 +5,8 @@
 --  Landin code: the provider reads it, through signalfd on Linux and an
 --  EVFILT_SIGNAL filter of kqueue on Darwin and FreeBSD, as it reads any
 --  other event, and wakes the fibre that waits.  It is a module beneath
---  core/io, as core/io/fake is, because the concept refines
---  `fibre.turns` and core/fibre already reaches core/io through
---  core/failure (D482).
+--  core/io, as core/io/fake is, and its concept refines `fibre.turns`
+--  (D482).
 
 import core/fibre
 import core/io

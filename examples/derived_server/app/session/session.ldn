@@ -1,12 +1,14 @@
 --  Prototype 5's app/session: one connection, served by an ordinary
 --  routine that does not know it runs on a fibre.
 
-import core/failure
 import core/io
 import core/mem
 import core/net
 import core/time
 import examples/derived_server/app/protocol
+
+--- What the work here fails with.
+public failures: type = mem.out_of_memory | io.io_failed
 
 --- What serving a connection needs, and so the state a group copies onto
 --- the fibre's stack: a fibre captures nothing [1010]. Both capabilities
@@ -82,7 +84,7 @@ end shut_all
 --- returning [0910]. Both buffers live on the fibre's stack. Reading a
 --- line waits; under a provider that takes turns, the wait is where the
 --- other connection gets the core (D446).
-public serve: (inout self: session) -> none ! failure.reason =
+public serve: (inout self: session) -> none ! failures =
     connection := self.connection
     defer net.close(self.network, connection) else none
     slot: usize = entered(connection)

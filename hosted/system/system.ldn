@@ -11,8 +11,8 @@
 --  library, and once more for Windows over platform/windows, in the files
 --  named windows*.ldn (D2270).  It adapts each layer to the protocol
 --  concepts, which the layer does not import: `internet_address` and
---  `address_of` turn a `net.address` into the system's record and back,
---  and `words` words an errno or a library failure (D1951).  Import this
+--  `address_of` turn a `net.address` into the system's record and back
+--  (D1951).  Import this
 --  module, or a provider built over it, only at a hosted authority root.
 
 import core/cmp

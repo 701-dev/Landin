@@ -1,4 +1,3 @@
-import core/failure
 import core/io
 import core/mem
 import hosted/blocking
@@ -24,7 +23,7 @@ end count_file_lines
 public main: () -> (code: i32) =
     host := blocking.new()
     lines := count_file_lines(host) else (problem)
-        words: []u8 = failure.words(problem)
+        words := compiler.summary(problem)
         io.write_format(host, io.err(host), "error: {}\n", [any(addr words)])
             else none
         code = 1

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D4279 a fibre group generic over a set mixing the program's own atom with a library atom keeps a task's own atom as its first failure, join fails with it, and compiler.summary words it without a match
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0940, 1290, 1380, 1675, 1910

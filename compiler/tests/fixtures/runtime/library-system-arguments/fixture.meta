@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: hosted/system's reference program prints its argument count and each argument after its index from system.new's provider, then fails to open a settings file that is not there and prints failure.words' phrase and system.last_errno's ENOENT beside it before going on and exiting 0
+summary: hosted/system's reference program prints its argument count and each argument after its index from system.new's provider, then fails to open a settings file that is not there and prints the atom's phrase and system.last_errno's ENOENT beside it before going on and exiting 0
 program: main.ldn
 root: ../../../../..
 run_args: hello world

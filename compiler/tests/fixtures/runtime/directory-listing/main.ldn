@@ -6,7 +6,6 @@
 --  directory to list and checks the result.
 import core/args
 import core/cmp
-import core/failure
 import core/io
 import core/mem
 import core/sort
@@ -68,8 +67,9 @@ kept: type = struct
     size: u64
 end kept
 
---- More entries than the listing keeps, or a name longer than it keeps.
+--- more entries than the listing keeps
 too_many: atom
+--- a name longer than the listing keeps
 too_long: atom
 
 --- Byte order, the order `ls` gives in the C locale.
@@ -145,16 +145,10 @@ list_named: (host: blocking.host, inout out: io.buffered_writer(blocking.host),
 end list_named
 
 --- Say on standard error why the listing stopped.
-complain: (host: blocking.host,
-           problem: too_many | too_long | differs | failure.reason) -> none =
-    reason: []u8 = match problem
-        too_many: "more entries than the listing keeps"
-        too_long: "a name longer than the listing keeps"
-        differs: "the listing does not hold what was built"
-        _ (rest): failure.words(rest)
-    end match
+complain: (failure_type: type, host: blocking.host, problem: failure_type)
+          -> none =
     io.write(host, io.err(host), "listing: ") else none
-    io.write(host, io.err(host), reason) else none
+    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -166,6 +160,8 @@ end complain
 --- it runs in.
 top: []u8 = "listing-scratch"
 
+--- the listing does not hold what was built
+---
 --- The listing does not hold what the program built.
 differs: atom
 

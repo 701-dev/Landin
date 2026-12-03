@@ -22,6 +22,8 @@ public big: atom
 --- Which byte of an integer comes first.
 public byte_order: type = little | big
 
+--- invalid variable-length integer
+---
 --- A LEB128 integer that has more bytes than its 64 bits need, or bits
 --- past them: a corrupt or hostile input.
 public invalid_varint: atom

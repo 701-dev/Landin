@@ -29,6 +29,8 @@ fixed if compiler.os <> windows then
     --- What `change_owner_at` takes to keep a file's group: `(gid_t)-1`.
     public unchanged_group: group_id = group_value(0xFFFFFFFF)
 
+    --- malformed entry in account database
+    ---
     --- A line of a database file that is not an entry: a field missing or
     --- too many, an empty name, or an ID that is not a decimal `u32` below
     --- `0xFFFFFFFF`.

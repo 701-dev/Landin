@@ -8,13 +8,17 @@
 --  waiting for SIGHUP is woken by `stop_watching`, its wait failing
 --  `io_failed`, and SIGTERM is back to its default.
 import core/cmp
-import core/failure
 import core/fibre
 import core/io
 import core/io/signal
+import core/mem
 import core/net
 import hosted/events
 import platform/posix
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | io.no_access
+    | net.address_in_use | net.address_unavailable
 
 --  `t` SIGTERM arrived, `x` the server's accept failed, `s` a wait for a
 --  signal failed when watching stopped.
@@ -33,7 +37,7 @@ stopping: type = struct
 end stopping
 
 --  Wait for SIGTERM and stop the server by closing its listener.
-stop_on_terminate: (inout state: stopping) -> none ! failure.reason =
+stop_on_terminate: (inout state: stopping) -> none ! failures =
     try state.signals.watch(signal.terminate)
     received: signal.event = try state.signals.next_signal()
     fail io.io_failed when received.which <> signal.terminate
@@ -49,7 +53,7 @@ serving: type = struct
 end serving
 
 --  Wait for a connection that never comes, until accepting fails.
-serve: (inout state: serving) -> none ! failure.reason =
+serve: (inout state: serving) -> none ! failures =
     connection: io.file = net.accept(state.network, state.listener)
         else (problem)
         if problem == io.io_failed then mark(u8('x')) end if
@@ -63,7 +67,7 @@ waiting: type = struct
 end waiting
 
 --  Wait for a signal that never comes.
-wait_in_vain: (inout state: waiting) -> none ! failure.reason =
+wait_in_vain: (inout state: waiting) -> none ! failures =
     try state.signals.watch(signal.hangup)
     received: signal.event = state.signals.next_signal() else (problem)
         if problem == io.io_failed then mark(u8('s')) end if
@@ -83,9 +87,11 @@ end terminate_self
 
 mut backing: [2 * 32768]u8 = zeroed
 
-run: (host: events.host) -> none ! failure.reason =
+run: (host: events.host) -> none ! failures =
     listener: io.file = try net.listen(host, net.loopback(net.ipv4, 0))
-    mut tasks := try fibre.turns_over(any(addr host), backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures,
+                                      runs: any(addr host), backing: backing,
+                                      count: 2)
     defer fibre.join(tasks) else none
     stopper: stopping = (signals: any(addr host), network: host,
                          listener: listener)

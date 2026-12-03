@@ -12,37 +12,55 @@ import core/mem
 import core/text
 import core/time
 
+--- invalid address
+---
 --- The text of an address could not be read as one.  It is neither four
 --- decimal parts from 0 to 255 nor an IPv6 address's groups; its zone is
 --- empty, longer than `zone_room`, holds a NUL or follows an IPv4 address;
 --- or its port is missing, above 65535 or not decimal.
 public invalid_address: atom
+--- connection refused
+---
 --- Nothing listens at the address a connection was asked for: the system
 --- answered it at once, as a closed port is answered.
 public refused: atom
+--- address unreachable
+---
 --- No route leads to the address: its network or its host cannot be
 --- reached from here.
 public unreachable: atom
+--- address in use
+---
 --- Another socket already holds the address and port: a listener or a
 --- datagram socket bound there.
 public address_in_use: atom
+--- address not available
+---
 --- The address cannot be used here: no interface of this system holds it,
 --- its zone names no interface of this system, or the system does not
 --- have its family at all, as one without IPv6 does not.
 public address_unavailable: atom
+--- timed out
+---
 --- The time limit `set_timeouts` gave passed before anything arrived or
 --- could be sent, the limit `connect_within` was given passed before the
 --- connection was made, or a connection's handshake took longer than the
 --- system waits.  A socket `set_timeouts` limited is still usable.
 public timed_out: atom
+--- peer disconnected
+---
 --- The connection's peer has gone: it closed or reset the connection, so
 --- what is sent cannot be delivered.  A write to such a connection is this
 --- atom on a hosted system, never the end of the process.
 public disconnected: atom
+--- unknown host name
+---
 --- No address answers to the name: neither the hosts file nor a name
 --- server knows it, or it cannot be a host's name at all, being empty,
 --- longer than 253 bytes or holding an empty label or one longer than 63.
 public unknown_name: atom
+--- not supported by this system
+---
 --- The system does not have what was asked: an option it does not set, as
 --- Windows sets no `reuse_port`, or a Unix-domain socket of a kind it does
 --- not make, as Windows makes no datagram one.

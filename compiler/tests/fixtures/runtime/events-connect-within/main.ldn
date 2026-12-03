@@ -9,13 +9,18 @@
 --  listener, of backlog 0 on Linux and 1 on Darwin, and `fe80::2%lo0` on
 --  FreeBSD, as there.
 import core/io
+import core/mem
 import core/net
 import core/time
-import core/failure
 import core/fibre
 import hosted/events
 import hosted/system
 import platform/posix
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | io.no_access
+    | net.address_in_use | net.address_unavailable | net.disconnected
+    | net.refused | net.timed_out | net.unreachable
 
 --  The limit each bounded attempt is given.
 limit: u64 = 200
@@ -143,7 +148,7 @@ connecting: type = struct
 end connecting
 
 --  Every case in turn, each an outcome when it fails.
-connect_all: (inout state: connecting) -> none ! failure.reason =
+connect_all: (inout state: connecting) -> none ! failures =
     defer finish()
     outcome = 1
     return when not try connects(state.host)
@@ -180,7 +185,7 @@ ticking: type = struct
 end ticking
 
 --  Count a tick every twenty milliseconds until the other fibre ends.
-tick: (inout state: ticking) -> none ! failure.reason =
+tick: (inout state: ticking) -> none ! failures =
     while not finished do
         time.sleep(state.host, time.milliseconds(20))
         inc ticks
@@ -189,8 +194,10 @@ end tick
 
 mut backing: [2 * 32768]u8 = zeroed
 
-run: (host: events.host) -> none ! failure.reason =
-    mut tasks := try fibre.turns_over(any(addr host), backing, 2)
+run: (host: events.host) -> none ! failures =
+    mut tasks := try fibre.turns_over(failure_type: failures,
+                                      runs: any(addr host), backing: backing,
+                                      count: 2)
     defer fibre.join(tasks) else none
     try fibre.admit(tasks, connect_all, connecting(host: host))
     try fibre.admit(tasks, tick, ticking(host: host))

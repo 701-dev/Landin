@@ -7,13 +7,15 @@
 --  small for one stack, a byte short of `thread.least_stack()`, and one
 --  too small for the count asked for, are refused when the group is
 --  made.
-import core/failure
 import core/io
 import core/mem
 import hosted/system
 import hosted/thread
 import platform/linux
 import platform/linux/numbers
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed
 
 --  RLIMIT_NPROC, the same on every Linux architecture.
 nproc: i64 = 6
@@ -43,7 +45,7 @@ step: type = struct
     digit: u32
 end step
 
-note: (inout state: step) -> none ! failure.reason =
+note: (inout state: step) -> none ! failures =
     ran = ran * 10 + state.digit
 end note
 
@@ -54,7 +56,9 @@ mut backing: [32768]u8 = zeroed
 --  refused as out of memory.
 refused: (host: system.host, bytes: usize, count: usize) -> (yes: bool) =
     yes = false
-    made := thread.group_over(host, backing[0..<bytes], count) else (problem)
+    made := thread.group_over(failure_type: failures, host: host,
+                              backing: backing[0..<bytes],
+                              count: count) else (problem)
         yes = problem == mem.out_of_memory
         return
     end
@@ -64,7 +68,7 @@ end refused
 --  The step the run reached, for the exit code.
 mut reached: i32 = 0
 
-run: (host: system.host) -> none ! failure.reason =
+run: (host: system.host) -> none ! failures =
     reached = 1
     least: usize = thread.least_stack()
     fail io.io_failed when least > lenof backing
@@ -72,7 +76,8 @@ run: (host: system.host) -> none ! failure.reason =
     reached = 2
     fail io.io_failed when not refused(host, lenof backing, 16)
     reached = 3
-    mut workers := try thread.group_over(host, backing, 1)
+    mut workers := try thread.group_over(failure_type: failures, host: host,
+                                         backing: backing, count: 1)
     defer thread.join(workers) else none
     (had, done: lowered) := set_soft(0)
     fail io.io_failed when not lowered

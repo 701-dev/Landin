@@ -1,0 +1,81 @@
+--  D4280: every phrase `failure.words`, `args.words` and `regex.words`
+--  gave before they were removed, each now the summary of its atom's doc
+--  comment, printed with the atom's name: the phrases a program printed
+--  before are the phrases it prints after.  An errno's phrases are pinned
+--  by runtime/posix-errno-words.
+import core/args
+import core/big
+import core/bits
+import core/cache
+import core/calculus
+import core/dense
+import core/encoding
+import core/geometry
+import core/io
+import core/line
+import core/mem
+import core/net
+import core/pde
+import core/regex
+import core/text
+import core/tree
+import hosted/blocking
+
+--- Every atom whose phrase is pinned here.
+phrased: type = mem.out_of_bounds | mem.empty | mem.not_empty
+    | mem.out_of_memory | mem.not_found | tree.invalid_children
+    | tree.too_many_nodes | tree.too_many_leaves | io.no_access | io.io_failed
+    | io.is_a_directory | io.already_exists | io.not_a_terminal
+    | net.invalid_address | net.refused | net.unreachable | net.address_in_use
+    | net.address_unavailable | net.timed_out | net.disconnected
+    | net.unknown_name | net.unsupported | text.invalid_text
+    | text.invalid_number | text.number_overflow | text.invalid_format
+    | text.invalid_scalar | text.invalid_bool | cache.misaligned
+    | cache.bad_line | geometry.zero_length | geometry.singular
+    | line.unsupported_rate | line.unsupported_format | big.not_invertible
+    | big.not_finite | bits.invalid_varint | calculus.not_bracketed
+    | dense.singular | dense.not_positive_definite | dense.not_converged
+    | dense.no_square_root | encoding.malformed | encoding.unmappable
+    | pde.degenerate | args.unknown_option | args.missing_value
+    | args.unexpected_value | args.invalid_value | args.missing_argument
+    | args.extra_argument | args.unknown_command | args.missing_command
+    | args.repeated_option | args.help_asked | args.invalid_table
+    | regex.invalid_pattern | regex.unsupported_pattern
+    | regex.pattern_too_large | regex.unicode_unavailable
+
+atoms: [60]phrased = [mem.out_of_bounds, mem.empty, mem.not_empty,
+                      mem.out_of_memory, mem.not_found, tree.invalid_children,
+                      tree.too_many_nodes, tree.too_many_leaves, io.no_access,
+                      io.io_failed, io.is_a_directory, io.already_exists,
+                      io.not_a_terminal, net.invalid_address, net.refused,
+                      net.unreachable, net.address_in_use,
+                      net.address_unavailable, net.timed_out, net.disconnected,
+                      net.unknown_name, net.unsupported, text.invalid_text,
+                      text.invalid_number, text.number_overflow,
+                      text.invalid_format, text.invalid_scalar,
+                      text.invalid_bool, cache.misaligned, cache.bad_line,
+                      geometry.zero_length, geometry.singular,
+                      line.unsupported_rate, line.unsupported_format,
+                      big.not_invertible, big.not_finite, bits.invalid_varint,
+                      calculus.not_bracketed, dense.singular,
+                      dense.not_positive_definite, dense.not_converged,
+                      dense.no_square_root, encoding.malformed,
+                      encoding.unmappable, pde.degenerate, args.unknown_option,
+                      args.missing_value, args.unexpected_value,
+                      args.invalid_value, args.missing_argument,
+                      args.extra_argument, args.unknown_command,
+                      args.missing_command, args.repeated_option,
+                      args.help_asked, args.invalid_table,
+                      regex.invalid_pattern, regex.unsupported_pattern,
+                      regex.pattern_too_large, regex.unicode_unavailable]
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    for each in atoms do
+        io.write(host, io.out(host), []u8(compiler.name(each))) else none
+        io.write(host, io.out(host), ": ") else none
+        io.write(host, io.out(host), []u8(compiler.summary(each))) else none
+        io.write(host, io.out(host), "\n") else none
+    end for
+    code = 0
+end main

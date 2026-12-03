@@ -15,7 +15,6 @@
 --  signal waiter stops it cleanly, status 0 with `stopped after 2
 --  requests` as its last line.  The server is the same source over both.
 import core/cmp
-import core/failure
 import core/io
 import core/net
 import core/text
@@ -41,7 +40,7 @@ end terminate
 --  Start this program again as the server, over the provider IO_WORD
 --  names, its output piped to the harness.
 start_server: (host: blocking.host, io_word: []u8)
-              -> (started: io.child) ! failure.reason =
+              -> (started: io.child) ! ... =
     arguments: [3]text.os_string = [text.os_string_over("serve"),
                                     text.os_string_over(io_word),
                                     text.os_string_over("--port=0")]
@@ -56,7 +55,7 @@ end start_server
 --  Read the child's output into INTO until a line has ended, or until the
 --  child's output has, with UNTIL_END; the count read.
 output_of: (host: blocking.host, inout started: io.child, into: []mut u8,
-            until_end: bool) -> (count: usize) ! failure.reason =
+            until_end: bool) -> (count: usize) ! ... =
     count = 0
     loop do
         fail io.io_failed when count == lenof into
@@ -71,7 +70,7 @@ output_of: (host: blocking.host, inout started: io.child, into: []mut u8,
 end output_of
 
 --  Where the server says it listens, from its first line.
-listening_at: (line: []u8) -> (at: net.address) ! failure.reason =
+listening_at: (line: []u8) -> (at: net.address) ! ... =
     prefix: []u8 = "listening on "
     fail io.io_failed when lenof line < lenof prefix + 1
       or cmp.compare(line[0..<lenof prefix], prefix) <> cmp.equal
@@ -81,7 +80,7 @@ end listening_at
 
 --  Read one answer from CONNECTION, and fail unless it is `<tag> done`.
 answer: (host: blocking.host, connection: io.file, tag: u8)
-        -> none ! failure.reason =
+        -> none ! ... =
     mut reply: [16]u8 = zeroed
     mut got: usize = 0
     loop do
@@ -102,7 +101,7 @@ end answer
 --  1000 milliseconds after it was asked; `b` not heard by then comes
 --  after it.
 asked_both: (host: blocking.host, to: net.address)
-            -> (order: [2]u8) ! failure.reason =
+            -> (order: [2]u8) ! ... =
     first: io.file = try net.connect(host, to)
     try net.send(host, first, "WAIT 1000 a\n")
     second: io.file = try net.connect(host, to)
@@ -137,7 +136,7 @@ end asked_both
 --  with status 0 and the line saying it served two requests, when CLEAN,
 --  and by SIGTERM's default disposition otherwise.
 exchange: (host: blocking.host, io_word: []u8, expected: []u8, clean: bool)
-          -> none ! failure.reason =
+          -> none ! ... =
     step = 2
     mut started: io.child = try start_server(host, io_word)
     step = 3

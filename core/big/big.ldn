@@ -27,9 +27,13 @@ end integer_value
 --- under the other: make a copy with `set`.
 public integer: type = integer_value
 
+--- no inverse for this modulus
+---
 --- An inverse modulo a modulus does not exist: the value and the modulus
 --- have a common divisor other than one.
 public not_invertible: atom
+--- not a finite number
+---
 --- A float that is an infinity or not a number has no integer or
 --- rational value.
 public not_finite: atom

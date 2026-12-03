@@ -5,12 +5,15 @@
 --  SIGTERM it watched would still end the process there.  `signal.watch`
 --  on such a thread is refused instead, `io_failed` with `EPERM`, and
 --  SIGTERM keeps its default; the same watch on the first thread is taken.
-import core/failure
 import core/io
 import core/io/signal
+import core/mem
 import hosted/events
 import hosted/system
 import hosted/thread
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed
 
 --  What the watch in the thread did: 1 for a refusal with EPERM, 2 for
 --  any other failure, 3 when it was taken.
@@ -20,7 +23,7 @@ job: type = struct
     reserved: u32
 end job
 
-watch_here: (inout state: job) -> none ! failure.reason =
+watch_here: (inout state: job) -> none ! failures =
     _ = state.reserved
     mut space: events.space = zeroed
     mut entries: [2]usize = zeroed
@@ -38,8 +41,9 @@ end watch_here
 
 mut backing: [131072]u8 = zeroed
 
-threaded: (host: system.host) -> none ! failure.reason =
-    mut workers := try thread.group_over(host, backing, 1)
+threaded: (host: system.host) -> none ! failures =
+    mut workers := try thread.group_over(failure_type: failures, host: host,
+                                         backing: backing, count: 1)
     defer thread.join(workers) else none
     one: job = (reserved: 0)
     try thread.admit(workers, watch_here, one)

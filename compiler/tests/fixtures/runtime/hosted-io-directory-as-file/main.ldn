@@ -8,8 +8,6 @@
 --  that opens.  Each open that answers otherwise ends with its own status:
 --  10 and up for the failure, 20 and up for the errno, by how it opened,
 --  and 30 and 40 likewise through the event provider.
-import core/cmp
-import core/failure
 import core/io
 import core/io/fake
 import core/mem
@@ -33,7 +31,7 @@ reading: io.open_options = (read: true, write: false, append: false,
                             truncate: false)
 
 opened_by: (provider: type is io.file_system, host: provider, path: []u8,
-            how: u8) -> (opened: io.file) ! failure.reason =
+            how: u8) -> (opened: io.file) ! ... =
     named: text.os_string = text.os_string_over(path)
     if how == by_read then
         opened = try io.open_read(host, named)
@@ -47,12 +45,13 @@ opened_by: (provider: type is io.file_system, host: provider, path: []u8,
 end opened_by
 
 --  Whether the open fails `wanted`, with the words `phrase`.
-refused: (provider: type is io.file_system, host: provider, path: []u8,
-          how: u8, wanted: failure.reason, phrase: []u8) -> (yes: bool) =
+refused: (provider: type is io.file_system, failure_type: type,
+          host: provider, path: []u8, how: u8, wanted: failure_type,
+          phrase: utf8) -> (yes: bool) =
     yes = false
     opened: io.file = opened_by(host, path, how) else (problem)
         yes = problem == wanted
-              and cmp.compare(failure.words(problem), phrase) == cmp.equal
+              and text.equal(compiler.summary(problem), phrase)
         return
     end
     io.close(host, opened) else none

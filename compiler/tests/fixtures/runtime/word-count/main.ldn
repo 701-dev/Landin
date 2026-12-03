@@ -2,7 +2,6 @@
 --  is named no file.  The counting asks only for a reader, the narrowest
 --  capability it uses, so the same routine counts a pipe, a file or bytes in
 --  memory.
-import core/failure
 import core/io
 import hosted/blocking
 
@@ -44,9 +43,10 @@ count: (provider: type is io.reader, source: provider,
 end count
 
 --- Say on standard error why the totals could not be written.
-complain: (host: blocking.host, problem: failure.reason) -> none =
+complain: (failure_type: type, host: blocking.host, problem: failure_type)
+          -> none =
     io.write(host, io.err(host), "wc: ") else none
-    io.write(host, io.err(host), failure.words(problem)) else none
+    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 

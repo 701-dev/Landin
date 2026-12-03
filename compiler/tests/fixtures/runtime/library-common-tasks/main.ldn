@@ -1,6 +1,5 @@
 --  Number the lines of the file named on the command line, as `cat -n`
 --  does, and say in words why when it cannot be read.
-import core/failure
 import core/io
 import core/text
 import hosted/blocking
@@ -34,13 +33,13 @@ public main: () -> (code: i32) =
     numbered(out, host, path) else (problem)
         io.write(host, io.err(host), text.os_string_bytes(path)) else none
         io.write(host, io.err(host), ": ") else none
-        io.write(host, io.err(host), failure.words(problem)) else none
+        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
         io.write(host, io.err(host), "\n") else none
         return
     end
     io.flush(out) else (problem)
         io.write(host, io.err(host), "standard output: ") else none
-        io.write(host, io.err(host), failure.words(problem)) else none
+        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
         io.write(host, io.err(host), "\n") else none
         return
     end

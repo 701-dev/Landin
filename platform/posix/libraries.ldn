@@ -43,6 +43,8 @@ fixed if compiler.os <> windows then
     --- Whose references a loaded object's symbols resolve.
     public symbol_scope: type = local_symbols | global_symbols
 
+    --- shared library could not be loaded
+    ---
     --- The loader loaded nothing: the file is missing or is not a shared
     --- object for this system, or a symbol it needs is defined nowhere.
     --- `library_failure` gives the loader's own words.

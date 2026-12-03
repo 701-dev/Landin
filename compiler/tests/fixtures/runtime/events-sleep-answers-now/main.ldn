@@ -4,11 +4,14 @@
 --  `any fibre.scheduler`.  The sleeping fibre waits in the loop with a
 --  deadline, so `b` is answered while `a` waits, and the sleep lasted no
 --  less than it asked.
-import core/failure
 import core/fibre
 import core/io
+import core/mem
 import core/time
 import hosted/events
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed
 
 answers: type = struct
     order: [2]u8
@@ -23,7 +26,7 @@ asking: type = struct
 end asking
 
 --  Nothing in it knows it runs on a fibre.
-ask: (inout self: asking) -> none ! failure.reason =
+ask: (inout self: asking) -> none ! failures =
     if self.wait > 0 then
         self.clock.sleep(time.milliseconds(self.wait))
     end if
@@ -32,9 +35,10 @@ ask: (inout self: asking) -> none ! failure.reason =
 end ask
 
 ask_both: (runs: any fibre.scheduler, clock: any time.clock,
-           inout heard: answers) -> none ! failure.reason =
+           inout heard: answers) -> none ! failures =
     mut stacks: [2 * 16384]u8 = zeroed
-    mut asks := try fibre.group_over(runs, stacks, 2)
+    mut asks := try fibre.group_over(failure_type: failures, runs: runs,
+                                     backing: stacks, count: 2)
     defer fibre.join(asks) else none
     a: asking = (clock: clock, wait: 20, tag: u8('a'), heard: addr heard)
     try fibre.admit(asks, ask, a)
@@ -43,7 +47,7 @@ ask_both: (runs: any fibre.scheduler, clock: any time.clock,
     try fibre.join(asks)
 end ask_both
 
-run: (host: events.host) -> none ! failure.reason =
+run: (host: events.host) -> none ! failures =
     before: time.instant = time.now(host)
     mut heard: answers = zeroed
     try ask_both(any(addr host), any(addr host), heard)

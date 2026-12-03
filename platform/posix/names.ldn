@@ -8,9 +8,13 @@
 import platform/libc
 
 fixed if compiler.os <> windows then
+    --- no address for the host name
+    ---
     --- No address answers to the name: `getaddrinfo`'s EAI_NONAME, or
     --- EAI_NODATA for a name that has none.
     public no_such_name: atom
+    --- name servers did not answer
+    ---
     --- The name servers could not be reached or did not answer in time:
     --- `getaddrinfo`'s EAI_AGAIN.
     public no_answer: atom

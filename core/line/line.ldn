@@ -25,9 +25,13 @@ public two_stop_bits: atom
 --- A frame's stop bits: `one_stop_bit` or `two_stop_bits`.
 public stop_bits: type = one_stop_bit | two_stop_bits
 
+--- unsupported line rate
+---
 --- A rate the peripheral cannot be set to: zero, one whose divisor its
 --- register cannot hold, or one it would miss by more than `tolerance`.
 public unsupported_rate: atom
+--- unsupported frame format
+---
 --- A frame the peripheral cannot send and receive: data bits outside 5 to
 --- 9, or a combination its driver refuses, which the driver's own
 --- documentation names.

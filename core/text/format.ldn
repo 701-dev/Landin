@@ -4,6 +4,8 @@
 
 import core/mem
 
+--- template does not fit its values
+---
 --- The template does not fit its values: its placeholders and the values
 --- differ in number, a placeholder's specification does not parse, or a
 --- brace is neither part of a placeholder nor doubled.

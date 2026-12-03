@@ -9,13 +9,16 @@
 --  its end let the other fibre run.  A missing program is `not_found`,
 --  with `ERROR_FILE_NOT_FOUND`, 2, for `events.last_errno`.
 import core/cmp
-import core/failure
 import core/fibre
 import core/io
 import core/mem
 import core/text
 import core/time
 import hosted/events
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | io.no_access
+    | mem.not_found
 
 shared: type = struct
     child: io.child
@@ -34,7 +37,7 @@ reading: type = struct
 end reading
 
 --  Read everything the child writes, then wait for its end.
-read_all: (inout state: reading) -> none ! failure.reason =
+read_all: (inout state: reading) -> none ! failures =
     seen: ptr mut shared = state.shared
     mut buffer: [16]u8 = zeroed
     loop do
@@ -68,7 +71,7 @@ ticking: type = struct
 end ticking
 
 --  Tick three times, then give the child its line and close its input.
-tick: (inout state: ticking) -> none ! failure.reason =
+tick: (inout state: ticking) -> none ! failures =
     seen: ptr mut shared = state.shared
     for round in usize(0)..<3 do
         time.sleep(state.host, time.milliseconds(10))
@@ -83,7 +86,7 @@ mut backing: [2 * 32768]u8 = zeroed
 
 script: []u8 = "echo out& set /p line=& call echo got %line% 1>&2& exit 3"
 
-run: (host: events.host, inout seen: shared) -> none ! failure.reason =
+run: (host: events.host, inout seen: shared) -> none ! failures =
     shell: text.os_string =
         try io.variable_named(host, text.os_string_over("ComSpec"))
     arguments: [2]text.os_string = [text.os_string_over("/c"),
@@ -93,7 +96,9 @@ run: (host: events.host, inout seen: shared) -> none ! failure.reason =
                               nothing,
                               (input: io.piped, output: io.piped,
                                errors: io.piped))
-    mut tasks := try fibre.turns_over(any(addr host), backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures,
+                                      runs: any(addr host), backing: backing,
+                                      count: 2)
     defer fibre.join(tasks) else none
     reader: reading = (host: host, shared: addr seen)
     try fibre.admit(tasks, read_all, reader)

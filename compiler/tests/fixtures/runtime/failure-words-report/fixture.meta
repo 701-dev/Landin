@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: a hosted program reports each failure as path or value, a colon and failure.words' phrase for the library atom, on standard error, for a file that is not there, a count that is not a number and one too large for u8, and ends with status 1
+summary: a hosted program reports each failure as path or value, a colon and the library atom's phrase from compiler.summary, on standard error, for a file that is not there, a count that is not a number and one too large for u8, and ends with status 1
 program: main.ldn
 root: ../../../../..
 run_expect: output.txt

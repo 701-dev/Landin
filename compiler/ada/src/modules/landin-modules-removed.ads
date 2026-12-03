@@ -17,6 +17,7 @@ package Landin.Modules.Removed is
      (Rename,        --  the name is replaced, its module's import added
       Swap_First,    --  renamed, and the call's first two arguments swap
       Leaves_Of,     --  `count_leaves(v, id)`: `leaves(get(v, id))`
+      Compiler_Member,  --  `failure.words` is `compiler.summary` (D4280)
       By_Hand);      --  the use changes shape; the note says how
 
    type Row is private;
@@ -39,15 +40,11 @@ package Landin.Modules.Removed is
    --  (`io.variable`, now a routine), or No_Row.
    function Type_Member (Module, Name : String) return Row;
 
-   --  The row for the routine Name of Module given an argument wider than
-   --  it now takes, where the list moved the wider form to another
-   --  routine (`posix.words` of a library atom), or No_Row.
-   function Narrowed (Module, Name : String) return Row;
-
    function Found (Item : Row) return Boolean;
 
    --  Where the replacement is declared: a logical module path, and the
-   --  name.  Empty for By_Hand.
+   --  name.  Empty for By_Hand; for Compiler_Member the module is empty
+   --  and the name is the member of `compiler` that replaces it.
    function New_Module (Item : Row) return String
      with Pre => Found (Item);
    function New_Name (Item : Row) return String
@@ -72,6 +69,22 @@ package Landin.Modules.Removed is
    --  "D4239: `core/c` is `platform/c`, ...".
    function Moved_Note (Module : String) return String
      with Pre => Moved_To (Module) /= "";
+
+   --  D4280: a whole library module removed, its declarations with it:
+   --  `core/failure`.  Whether an import of Module is refused so, and the
+   --  note that says what replaces it.  An import of it is rewritten only
+   --  with every use of its declarations, and only where each is one whose
+   --  replacement is mechanical, a member Words_Of names.
+   function Removed_Module (Module : String) return Boolean;
+
+   function Removed_Note (Module : String) return String
+     with Pre => Removed_Module (Module);
+
+   --  The member of `compiler` a use of Module's declaration Name becomes,
+   --  "summary" for `failure.words`, or "" where the use is rewritten by
+   --  hand.
+   function Words_Of (Module, Name : String) return String
+     with Pre => Removed_Module (Module);
 
    --  D2180: a routine or concept entry the list reordered under its own
    --  name (D1954).  A call in the old order is told apart by the kind of
@@ -118,7 +131,7 @@ package Landin.Modules.Removed is
 private
 
    type Table_Kind is (Members_Table, Fields_Table, Labels_Table,
-                       Types_Table, Narrowed_Table);
+                       Types_Table);
 
    type Row is record
       Index : Natural := 0;

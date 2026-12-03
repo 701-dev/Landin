@@ -3,7 +3,6 @@
 --  own, then ask for one it does not define.  When the loader refuses,
 --  say why in its own words.
 import core/args
-import core/failure
 import core/io
 import core/text
 import hosted/blocking
@@ -101,7 +100,7 @@ public main: () -> (code: i32) =
     end
     report(host, adder(added), applier(applied), subtracts) else (problem)
         io.write(host, io.err(host), "standard output: ") else none
-        io.write(host, io.err(host), failure.words(problem)) else none
+        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
         io.write(host, io.err(host), "\n") else none
         return
     end
