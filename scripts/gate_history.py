@@ -21,7 +21,7 @@ The cause of a failed job, the study's mechanical rule:
 
 A run's branch is GraphQL's while the branch exists; a batch's branch is
 deleted when it lands, so `fetch` takes REST's `head_branch` for a run
-GraphQL names none of, cached runs included (SR-2033).
+GraphQL names none of, cached runs included.
 
 The rule agreed with the study's readers on 90% of the jobs it called
 defects and found 97% of theirs.
