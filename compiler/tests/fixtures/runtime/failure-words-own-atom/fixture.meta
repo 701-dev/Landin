@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: a match's `_ (rest)` arm binds the atoms no other arm named, so a failure set mixing the program's own atom with library atoms passes the rest to failure.words, which takes only the library's
+summary: compiler.summary words a failure set mixing the program's own atoms with library atoms without a match, each atom by its doc comment's summary or its name, and a `_ (rest)` arm still binds the atoms no other arm named
 program: main.ldn
 root: ../../../../..
 status: 42

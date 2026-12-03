@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: a program asking for one library atom's words prints the phrase core/failure gives it, and is one of D3555's measured small programs, which import every module that declares a library atom
+summary: a program asking for one library atom's words prints the summary of the atom's doc comment, importing only the module that declares it, and is one of D3555's measured small programs
 program: main.ldn
 root: ../../../../..
 run_expect: output.txt

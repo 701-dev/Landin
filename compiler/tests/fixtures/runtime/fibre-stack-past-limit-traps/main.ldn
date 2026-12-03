@@ -3,9 +3,12 @@
 --  whose frame would go below the stack's limit, at that routine's site,
 --  before it has written below its stack.  Before D471 the check was made
 --  only at a switch, and this task overwrote its own record first.
-import core/failure
 import core/fibre
 import core/fibre/stacks
+import core/mem
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 deep: type = struct
     runs: any fibre.turns
@@ -18,14 +21,15 @@ end descend
 
 --  One turn first, so the task runs on as a fibre that has been switched
 --  away from and back to.
-dive: (inout state: deep) -> none ! failure.reason =
+dive: (inout state: deep) -> none ! failures =
     state.runs.yield()
     _ = descend(0)
 end dive
 
-run_all: (runs: any fibre.turns) -> none ! failure.reason =
+run_all: (runs: any fibre.turns) -> none ! failures =
     mut backing: [2 * 8192]u8 = zeroed
-    mut tasks := try fibre.turns_over(runs, backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: backing, count: 2)
     defer fibre.join(tasks) else none
     task: deep = (runs: runs)
     try fibre.admit(tasks, dive, task)

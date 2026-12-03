@@ -66,6 +66,8 @@ fixed if compiler.os == windows then
         sockets.free_address_list(list)
     end resolve_named
 
+    --- path not usable for a local socket
+    ---
     --- The path cannot be a Unix-domain socket's: it is empty, holds a NUL,
     --- or is longer than `sun_path` holds with its NUL.
     public invalid_local_path: atom

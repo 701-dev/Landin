@@ -50,8 +50,7 @@ several of the tasks together.
 | Read a file line by line | `io.open_read(host, path)`, `io.lines_over(host, file, buffer)`, then `io.read_line(lines)` until `item.at_end`, and `io.close(host, file)` | [core/io](../core/io) |
 | Read a whole file into memory | `io.open_read(host, path)`, then `io.read(host, file, chunk)` until it gives 0, adding each piece to a builder with `text.append(whole, chunk[0..<got])`, and `io.close(host, file)`. The two kinds of builder are compared after this table | [core/io](../core/io), [core/text](../core/text) |
 | Write straight to standard error | `io.write(host, io.err(host), bytes)` | [core/io](../core/io) |
-| Turn a failure into words for a person | `failure.words(problem)` | [core/failure](../core/failure) |
-| Turn an errno from `platform/posix` into words | `posix.words(problem)` for an errno alone; `system.words(problem)` for a `system.reason`, an errno or one of the library's failures | [platform/posix](../platform/posix), [hosted/system](../hosted/system) |
+| Turn a failure into words for a person | `compiler.summary(problem)`, for the library's atoms, an errno from `platform/posix` and a program's own; `compiler` needs no import | [A failure in words](#a-failure-in-words) |
 | Right-align a number in a column | `io.format(out, "{:8}\n", [any(addr value)])`: a number goes to the right of its width, text to the left, and `{:<8}`, `{:>8}` and `{:^8}` say otherwise | [core/text](../core/text) |
 | Print a float with two decimals | `io.format(out, "{:.2}\n", [any(addr value)])`, or `text.append_f64_fixed(line, value, 2)`: the exact value rounded once, as C's `printf("%.2f")` writes it | [core/text](../core/text) |
 | Read a float from text | `text.parse_f64(bytes)`, rounded once to the nearest `f64`; it reads back everything the library writes | [core/text](../core/text) |
@@ -88,7 +87,6 @@ does. When it cannot read the file, it says why on standard error:
 ```landin
 --  Number the lines of the file named on the command line, as `cat -n`
 --  does, and say in words why when it cannot be read.
-import core/failure
 import core/io
 import core/text
 import hosted/blocking
@@ -122,13 +120,13 @@ public main: () -> (code: i32) =
     numbered(out, host, path) else (problem)
         io.write(host, io.err(host), text.os_string_bytes(path)) else none
         io.write(host, io.err(host), ": ") else none
-        io.write(host, io.err(host), failure.words(problem)) else none
+        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
         io.write(host, io.err(host), "\n") else none
         return
     end
     io.flush(out) else (problem)
         io.write(host, io.err(host), "standard output: ") else none
-        io.write(host, io.err(host), failure.words(problem)) else none
+        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
         io.write(host, io.err(host), "\n") else none
         return
     end
@@ -142,8 +140,8 @@ Three points about it:
   the compiler to work out the set from the `try`s in the body. A function
   that is not `public` may do that [0960].
 - `main` cannot fail, so it handles each failure with `else` [1030].
-  `else (problem)` names the atom, and `failure.words(problem)` turns the
-  atom into words for a person, such as `not found`.
+  `else (problem)` names the atom, and `compiler.summary(problem)` turns
+  the atom into words for a person, such as `not found`.
 - The output goes through a buffered writer over a buffer that `main`
   declares. The last of the output therefore reaches standard output only
   when the writer is flushed. `main` flushes the writer before it reports
@@ -179,6 +177,45 @@ missing.conf: not found
 Both runs are the compiler's own tests:
 [the program](../compiler/tests/fixtures/runtime/library-common-tasks/main.ldn)
 and [its failing run](../compiler/tests/fixtures/runtime/library-common-tasks-missing/fixture.meta).
+
+### A failure in words
+
+An atom's words are the first paragraph of its doc comment, and
+`compiler.summary(problem)` gives them as `utf8` text [1560]. Every
+failure atom of the library begins its doc comment with its phrase, and
+an errno's phrase is C's `strerror` wording. A phrase is lower case but
+for a name's own capitals, has no final stop, and reads after a subject
+and a colon: `settings: not found`.
+
+`compiler.summary` takes any set of atoms: the library's, a program's
+own, another package's, or a mix, with no `match`. A program gives its
+own atom a phrase the same way, in a paragraph of its own:
+
+```landin
+--- not configured
+---
+--- The program was started without its settings.
+unconfigured: atom
+```
+
+An atom with no doc comment gives its name. A routine that words any
+failure is generic over the set, which each call deduces from `problem`:
+
+```landin
+report: (failure_type: type, inout out: io.buffered_writer(blocking.host),
+         subject: []u8, problem: failure_type) -> none =
+    reason: utf8 = compiler.summary(problem)
+    io.format(out, "{}: {}\n", [any(addr subject), any(addr reason)])
+        else none
+end report
+```
+
+The two blocks are from
+[a test of a program's own atoms](../compiler/tests/fixtures/runtime/failure-words-own-atom/main.ldn)
+and from
+[Reporting a failure in words](../compiler/tests/fixtures/runtime/example-failure-words/main.ldn),
+which [the examples](../examples.md#reporting-a-failure-in-words) walk
+through.
 
 ## Reading a signature
 
@@ -1438,7 +1475,7 @@ each, and the firmware corpus records which images fit the 32 KiB
 profile.
 
 The failure atoms `encoding.malformed` and `encoding.unmappable` have
-phrases in `failure.words`.
+their phrases from `compiler.summary`.
 
 An encoding is not found by a label such as "latin1": a program names its
 scheme.
@@ -1508,7 +1545,6 @@ left out.
 | `regex.captures`, `regex.captures_at`, `regex.group`, `regex.group_count`, `regex.group_named` | Find a match with what each group matched. |
 | `regex.walk_start`, `regex.next_match`, `regex.matches` | Walk every match of a text. |
 | `regex.replace_all` | Append a text with every match replaced from a template. |
-| `regex.words` | A short phrase for a failure of `compile`. |
 | `regex.work`, `regex.fallbacks`, `regex.prepared`, `regex.program_size` | Measure a compiled pattern and its searches. |
 
 A match is a `regex.span` holding two `text.position`s, `begins` and
@@ -1586,9 +1622,8 @@ A pattern means what it means to Rust's `regex` crate:
 - The word looks are `\b`, `\B`, `\b{start}` or `\<`, `\b{end}` or
   `\>`, `\b{start-half}` and `\b{end-half}`.
 
-A failure has its words from `regex.words(problem)`, a short phrase as
-`failure.words` gives for the rest of the library, whose `failure.reason`
-does not hold these atoms.
+A failure of `compile` has its words from `compiler.summary(problem)`,
+as every failure of the library has.
 
 ### Searching and groups
 
@@ -1818,7 +1853,7 @@ it was and what was expected.
 | `args.new`, `args.parse`, `args.parse_process`, `args.release` | Parse a list of words, or the process's arguments, into a record `new` makes, and give its storage back. |
 | `args.count`, `args.get`, `args.get_at`, `args.value_of`, `args.text_of`, `args.chosen` | Read what was found: how many times an argument was given, its value, its value each time, the command chosen at each depth. |
 | `args.reply` | Answer a refusal as a hosted program does: help on standard output, or the refusal and the usage line on standard error, and the status to exit with. |
-| `args.explain`, `args.usage`, `args.usage_for`, `args.help`, `args.help_for`, `args.words`, `args.problem` | Write a refusal, the usage line or the help into a builder, and put a failure in a phrase. |
+| `args.explain`, `args.usage`, `args.usage_for`, `args.help`, `args.help_for`, `args.problem` | Write a refusal, the usage line or the help into a builder, and give the failure a parse ended with. |
 
 There is no compile-time execution, so a table is an array of rows the
 program makes when it runs, and the program names each argument by its
@@ -1873,9 +1908,9 @@ refused as `option --lines expects an unsigned number, given "x"`.
 On Cortex-M0, parsing a counted flag, an option and a positional argument
 into an arena is a 21.9 KB image at `size/auto`. Putting a refusal in
 words with `explain` and writing the usage line take it to 36.4 KB, past
-the 32 KiB profile, so a firmware program says a refusal with
-`args.words(problem)`, which costs 328 bytes. At `none/off` the parser
-alone is 35.7 KB, so the freestanding lane runs the module's probe on the
+the 32 KiB profile, so a firmware program says a refusal with the words
+`compiler.summary(problem)` gives. At `none/off` the parser alone is
+35.7 KB, so the freestanding lane runs the module's probe on the
 Cortex-M7's map (D3097).
 
 Values from environment variables or configuration files, and shell
@@ -2302,8 +2337,8 @@ What counts as a line:
 
 The program numbers the lines of the file named on the command line,
 reading it through a line reader and printing through a buffered writer.
-When the file cannot be read it says why on standard error, in
-`failure.words`' phrase, and exits with 1.
+When the file cannot be read it says why on standard error, in the
+phrase `compiler.summary` gives, and exits with 1.
 
 ## core/io/fake
 
@@ -2816,35 +2851,6 @@ checked for both.
 | streaming | `diag.stream` | Holds a copy of an erased writer and a file. Writes each note as `W:` or `E:`, the decimal byte offset, `:` and the message, and propagates I/O failure. |
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-diag/main.ldn)
-
-## core/failure
-
-Words for a person for every failure atom a `core` module raises: a short English phrase each.
-
-`failure.words(problem)` gives the phrase for any of the 41 atoms in
-`failure.reason`, every atom a `core` module fails with. So a call's
-`else (problem)` passes its failure straight on, whatever subset it
-declares.
-
-A phrase is lower case with no final stop, and reads after a subject and
-a colon: `settings: not found`. It is static text, borrows nothing and
-never changes with a locale.
-
-A set that also holds an atom of the program's own does not widen to
-`failure.reason`, and a `match` arm of `_` does not narrow it. So such a
-program names each library atom it passes on.
-
-`platform/posix`'s errnos have words of their own in `posix.words`, which
-takes an errno and nothing else. `hosted/system` has `system.reason`, an
-errno or one of the library's failures, and `system.words`, which passes
-each to its own `words`, so a program over both layers words either with
-one call.
-
-Nothing is linked into a program that never calls `words`. One that does
-carries every phrase, about 2 KB of code and text on Cortex-M0: 1,852
-bytes at the default `size` objective (D1950).
-
-[Executable example](../compiler/tests/fixtures/runtime/failure-words-report/main.ldn)
 
 ## core/tree
 
@@ -4913,7 +4919,7 @@ size/auto.
 `line.unsupported_format` is a frame the peripheral cannot carry. `check`
 gives it for data bits outside 5 to 9, and each driver gives it for what
 its own peripheral lacks, nine data bits on every port in this
-repository. Both atoms have words in `failure.words`.
+repository. Both atoms have their words from `compiler.summary`.
 
 A UART may leave other bits above the data bits it receives: an STM32
 USART keeps the parity bit at the word's top, bit 7 of seven data bits.
@@ -5027,14 +5033,27 @@ Fibres: tasks a function starts as a group and waits for before it goes on.
 
 | Call | What it does |
 |---|---|
-| `fibre.group_over` | Cut a backing the caller lends into equal stacks, run by any `fibre.scheduler`, and return the group `from` both. |
+| `fibre.group(failure_type)` | The group's type, for tasks that fail with `failure_type`. |
+| `fibre.group_over(failure_type: ..., runs: ..., backing: ..., count: ...)` | Cut a backing the caller lends into `count` equal stacks, run by any `fibre.scheduler`, and return the group `from` both. Its tasks fail with `failure_type`. |
 | `fibre.turns_over` | The same over a `fibre.turns`, for tasks that must take turns. |
 | `fibre.admit` | Wait for a free stack, copy a state onto it and start a task that calls a function with the copy. |
-| `fibre.join` | Wait until every task has ended, and fail with the first failure any had. |
+| `fibre.join` | Wait until every task has ended, and fail with the first failure any had, an atom of the group's `failure_type`. |
 | `fibre.yield` | Let the provider's other fibres run, through `turns` evidence. |
 
 A task is an ordinary function, `(inout state: T) -> none !
-failure.reason`. Its state is a value copied onto its own stack, so one
+failure_type`. A group is generic over that set, the one its tasks fail
+with (D4279):
+
+- `failure_type` is the first argument of `group_over` and `turns_over`.
+  Nothing else at the call names it, so a call names every argument:
+  `fibre.group_over(failure_type: failures, runs: runs, backing: stacks,
+  count: 2)`.
+- `admit` and `join` deduce it from the group. A task's function fails
+  with exactly that set, and `join` fails with it.
+- The set may hold the program's own atoms. Nothing is mapped onto the
+  library's.
+
+A task's state is a value copied onto its own stack, so one
 group holds tasks of different state types. `admit` wraps the function
 and the state in a `fibre.bridge`. That bridge is a `fibre.task`, which
 is what a provider starts; `hosted/thread`'s groups run the same task.
@@ -5392,8 +5411,9 @@ library and shows a sleep that ended with EINTR going on.
 
 The program prints the arguments `blocking.new()`'s provider lends, one to
 a line after its index. It then looks for a settings file that is not
-there and prints why it could not be opened, in `failure.words`' phrase
-and by `blocking.last_errno`'s number, before going on with its defaults.
+there and prints why it could not be opened, in the phrase
+`compiler.summary` gives and by `blocking.last_errno`'s number, before
+going on with its defaults.
 
 ## hosted/events
 
@@ -5554,8 +5574,7 @@ the process. Where it keeps its last errno depends on how it was made:
 `last_errno` captures the terminal failing call as provider-specific
 detail: the number of the errno `platform/posix` failed with, or on
 Windows the Win32 or Windows Sockets error code. It is not a portable
-error type. Windows' codes have no atoms, so `system.reason` there is
-`failure.reason` alone.
+error type.
 
 - A call that succeeds clears it.
 - A failure the provider reports itself, without asking the system, sets
@@ -5613,7 +5632,7 @@ on standard error, naming this call.
   `is_a_directory`, keeping EISDIR, from `open_read`, `open_write` and
   `open_file` alike. The system opens a directory to read and fails each
   read of it, so an open to read alone asks what it opened and closes a
-  directory again (D1276). `failure.words` says "is a directory".
+  directory again (D1276). The atom's phrase is "is a directory".
 - A path that holds a NUL fails with `io_failed` and EINVAL, and one
   longer than the system's PATH_MAX fails with `io_failed` and
   ENAMETOOLONG, as `platform/posix` refuses them.
@@ -5717,7 +5736,8 @@ Windows, over `platform/windows`.
 
 | Call | What it does |
 |---|---|
-| `thread.group_over(host, backing, count)` | Cut a backing the caller lends into `count` equal stacks, over a `hosted/system` handle, and return the group `from` both. |
+| `thread.group(failure_type)` | The group's type, for tasks that fail with `failure_type`. |
+| `thread.group_over(failure_type: ..., host: ..., backing: ..., count: ...)` | Cut a backing the caller lends into `count` equal stacks, over a `hosted/system` handle, and return the group `from` both. Its tasks fail with `failure_type`. |
 | `thread.admit` | Wait for a free stack, copy a state onto it and start a thread that calls a function with the copy. |
 | `thread.join` | Wait until every thread has ended, and fail with the first failure any task had. |
 | `thread.least_stack()` | The least bytes one stack takes on this system. |
@@ -5725,7 +5745,12 @@ Windows, over `platform/windows`.
 The module is `core/fibre`'s group over threads:
 
 - A task is an ordinary function,
-  `(inout state: T) -> none ! failure.reason`.
+  `(inout state: T) -> none ! failure_type`, where `failure_type` is the
+  set the group was made for. It is `group_over`'s first argument, and
+  since nothing else at the call names it, a call names every argument:
+  `thread.group_over(failure_type: problem, host: host, backing: stacks,
+  count: 2)`. `admit` and `join` deduce it from the group, and `join`
+  fails with it. The set may hold the program's own atoms.
 - Its state is copied onto its own stack and kept `escaping into` the
   group.
 - A function making a group defers `thread.join(group) else none`, as it
@@ -5822,14 +5847,13 @@ errno the three systems define, named after its C macro in lower case,
 | `number` | The number this system uses for an atom. |
 | `errno_of` | The atom for a number. |
 | `unlisted` | A failure with no errno this module names. |
-| `words` | A phrase for a person for every errno, as `failure.words` does for the library's atoms. |
 
-`words`' phrases are C's `strerror` text as glibc gives it, and the BSDs'
-own for errnos only they define. They are in lower case with no final
-stop, and the same on every system. `words` takes `reason`: an errno, or
-one of `failure.reason`'s atoms, which it words as `failure.words` does.
-So it words `settings: no such file or directory` and
-`settings: not found` alike.
+Every errno begins its doc comment with a phrase for a person, which
+`compiler.summary(problem)` gives as it gives a library failure's. The
+phrases are C's `strerror` text as glibc gives it, and the BSDs' own for
+errnos only they define. They are in lower case with no final stop, and
+the same on every system. So one call words
+`settings: no such file or directory` and `settings: not found` alike.
 
 Two things the module leaves as the system reports them:
 

@@ -12368,165 +12368,128 @@ def check_macos_environment(full_run):
     return out
 
 
-FAILURE_WORDS = "core/failure/failure.ldn"
+LIBRARY_TOPS = ("core", "hosted", "platform")
+
+
+def _atom_summary(lines, index):
+    """The summary of the doc comment above LINES[INDEX], or None."""
+    start = index
+    while start > 0 and lines[start - 1].strip().startswith("---"):
+        start -= 1
+    if start == index:
+        return None
+    first = []
+    for line in lines[start:index]:
+        text = line.strip()[3:].strip()
+        if not text:
+            break
+        first.append(text)
+    return " ".join(first)
 
 
 def check_failure_words(full_run):
-    """Every atom a core module fails with has words in core/failure.
+    """Every atom a library module fails with has a phrase (D4280).
 
-    D388 gave each library failure atom a phrase, and the set `words` takes
-    is written out by hand, so a new atom in a `!` set or a `fail` would
-    otherwise reach a program with no words, and a program passing it on
-    would be refused.  This holds the set to the atoms core's signatures
-    and `fail` statements name, in both directions.  A module that keeps
-    its atoms' words in a `public words` of its own, whose arms name them,
-    is excused them (D2683).
+    An atom's words are the summary of its doc comment, which
+    `compiler.summary` gives, so that no module lists the library's atoms
+    to word them.  A failure atom with no doc comment would be worded by
+    its name, and one whose summary is a sentence would read wrongly after
+    a subject and a colon.  This holds every atom a library routine fails
+    with, named in a `!` set, through a public alias of one, or by `fail`,
+    to a summary in D388's form: lower case but for a name's own capitals,
+    with no final stop.
     """
     if not full_run:
         return []
-    core = os.path.join(ROOT, "core")
-    words = os.path.join(ROOT, FAILURE_WORDS)
-    if not os.path.isdir(core) or not os.path.exists(words):
-        return [(FAILURE_WORDS, 1, "core/failure is missing")]
-    atoms, aliases, failures = set(), {}, {}
-    declared = re.compile(r"^public ([a-z_][a-z0-9_]*): atom\s*$")
-    alias = re.compile(r"^public ([a-z_][a-z0-9_]*): type = ([a-z_.| ]+)$")
+    atoms, aliases, failures = {}, {}, {}
+    declared = re.compile(r"^\s*public ([a-z_][a-z0-9_]*): atom\s*$")
+    alias = re.compile(r"^\s*public ([a-z_][a-z0-9_]*): type = ([a-z_.| ]+)$")
     name = r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?"
     raised = re.compile(r"\bfail (" + name + r")\b")
-    for here, directories, files in os.walk(core):
-        directories.sort()
-        module = os.path.relpath(here, core).split(os.sep)[-1]
-        for file in sorted(files):
-            if not file.endswith(".ldn"):
-                continue
-            path = os.path.join(here, file)
-            relative = os.path.relpath(path, ROOT)
-            with io.open(path, encoding="utf-8") as source:
-                lines = source.read().splitlines()
-            in_set = False
-            for n, line in enumerate(lines, 1):
-                code = line.split("--", 1)[0]
-                found = declared.match(code)
-                if found:
-                    atoms.add(module + "." + found.group(1))
-                found = alias.match(code.rstrip())
-                if found and "|" in found.group(2):
-                    aliases[module + "." + found.group(1)] = [
-                        part.strip() for part in found.group(2).split("|")]
-                names = []
-                if "!" in code:
-                    names += re.findall(name, code.split("!", 1)[1])
-                    in_set = True
-                elif in_set and code.strip().startswith("|"):
-                    names += re.findall(name, code)
-                else:
-                    in_set = False
-                names += raised.findall(code)
-                for spelled in names:
-                    if spelled.split(".")[-1] in ("when", "else", "fail"):
-                        continue
-                    if "." not in spelled:
-                        spelled = module + "." + spelled
-                    failures.setdefault(spelled, (relative, n))
+    for top in LIBRARY_TOPS:
+        for here, directories, files in os.walk(os.path.join(ROOT, top)):
+            directories.sort()
+            module = os.path.relpath(here, os.path.join(ROOT, top)) \
+                .split(os.sep)[-1]
+            for file in sorted(files):
+                if not file.endswith(".ldn"):
+                    continue
+                path = os.path.join(here, file)
+                relative = os.path.relpath(path, ROOT)
+                with io.open(path, encoding="utf-8") as source:
+                    lines = source.read().splitlines()
+                in_set, in_alias = False, None
+                for n, line in enumerate(lines, 1):
+                    code = line.split("--", 1)[0]
+                    found = declared.match(code)
+                    if found:
+                        atoms[module + "." + found.group(1)] = (
+                            relative, n, _atom_summary(lines, n - 1))
+                    found = alias.match(code.rstrip())
+                    if found:
+                        in_alias = module + "." + found.group(1)
+                        aliases[in_alias] = [
+                            part.strip() for part in found.group(2).split("|")
+                            if part.strip()]
+                    elif in_alias and code.strip().startswith("|"):
+                        aliases[in_alias] += [
+                            part.strip() for part in code.split("|")
+                            if part.strip()]
+                    else:
+                        in_alias = None
+                    names = []
+                    if "!" in code:
+                        names += re.findall(name, code.split("!", 1)[1])
+                        in_set = True
+                    elif in_set and code.strip().startswith("|"):
+                        names += re.findall(name, code)
+                    else:
+                        in_set = False
+                    names += raised.findall(code)
+                    for spelled in names:
+                        if spelled.split(".")[-1] in ("when", "else", "fail"):
+                            continue
+                        if "." not in spelled:
+                            spelled = module + "." + spelled
+                        failures.setdefault(spelled, (relative, n))
     for spelled, members in list(aliases.items()):
         aliases[spelled] = [m if "." in m else spelled.split(".")[0] + "." + m
                             for m in members]
+
+    def expand(spelled, seen):
+        if spelled in seen:
+            return []
+        seen.add(spelled)
+        if spelled in aliases:
+            out = []
+            for member in aliases[spelled]:
+                out += expand(member, seen)
+            return out
+        return [spelled]
+
     raised_atoms = {}
     for spelled, where in failures.items():
-        for member in aliases.get(spelled, [spelled]):
+        for member in expand(spelled, set()):
             if member in atoms:
                 raised_atoms.setdefault(member, where)
-    #  D2683: a module may keep its atoms' words itself, in a `public words`
-    #  of its own whose arms name them, so that core/failure need not import
-    #  it; each atom its arms name is held there instead.
-    kept = set()
-    arm = re.compile(r"^\s+(" + name + r")\s*:\s*\"")
-    for here, directories, files in os.walk(core):
-        module = os.path.relpath(here, core).split(os.sep)[-1]
-        if module == "failure":
-            continue
-        for file in sorted(files):
-            if not file.endswith(".ldn"):
-                continue
-            with io.open(os.path.join(here, file), encoding="utf-8") as source:
-                inside = False
-                for line in source.read().splitlines():
-                    if line.startswith("public words: "):
-                        inside = True
-                    elif inside and line.startswith("end words"):
-                        inside = False
-                    elif inside:
-                        found = arm.match(line)
-                        if found:
-                            spelled = found.group(1)
-                            if "." not in spelled:
-                                spelled = module + "." + spelled
-                            if spelled.startswith(module + "."):
-                                kept.add(spelled)
-    with io.open(words, encoding="utf-8") as source:
-        text = source.read()
-    found = re.search(r"^public reason: type = (.*?)\n\n", text,
-                      re.M | re.S)
-    if not found:
-        return [(FAILURE_WORDS, 1, "no `public reason: type =` union")]
-    line = text[:found.start()].count("\n") + 1
-    listed = {part.strip() for part in found.group(1).split("|")
-              if part.strip()}
     out = []
-    for member in sorted(set(raised_atoms) - listed - kept):
-        relative, n = raised_atoms[member]
-        out.append((FAILURE_WORDS, line,
-                    "%s fails with %s (%s:%d), which failure.reason does not "
-                    "hold, so it has no words (D388)"
-                    % (member.split(".")[0], member, relative, n)))
-    for member in sorted(listed - set(raised_atoms)):
-        out.append((FAILURE_WORDS, line,
-                    "failure.reason holds %s, which no core routine fails "
-                    "with" % member))
-    out += _hosted_failure_words(listed)
-    return out
-
-
-HOSTED_FAILURE_WORDS = "hosted/system/failures.ldn"
-
-
-def _hosted_failure_words(listed):
-    """`system.words` has an arm for each atom `failure.reason` holds.
-
-    Its arms name each library atom so that the rest of the union is an
-    errno for `posix.words`; an atom with no arm is refused only in a
-    compilation that checks that body, which since D3555 a program does
-    only when it reaches it.  So the arms are held to LISTED here, in
-    both directions, each arm passing its own atom to `failure.words`.
-    """
-    path = os.path.join(ROOT, HOSTED_FAILURE_WORDS)
-    if not os.path.exists(path):
-        return []
-    with io.open(path, encoding="utf-8") as source:
-        lines = source.read().splitlines()
-    arm = re.compile(r"^\s+([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*):"
-                     r"\s*(.*)$")
-    arms, out, first = set(), [], 0
-    for n, line in enumerate(lines, 1):
-        found = arm.match(line.split("--", 1)[0].rstrip())
-        if not found:
-            continue
-        first = first or n
-        atom, value = found.groups()
-        arms.add(atom)
-        if value != "failure.words(%s)" % atom:
-            out.append((HOSTED_FAILURE_WORDS, n,
-                        "the arm for %s gives %s, not failure.words(%s)"
-                        % (atom, value, atom)))
-    for member in sorted(listed - arms):
-        out.append((HOSTED_FAILURE_WORDS, first or 1,
-                    "system.words has no arm for %s, which failure.reason "
-                    "holds, so a program passing it on is refused where the "
-                    "rest goes to posix.words" % member))
-    for member in sorted(arms - listed):
-        out.append((HOSTED_FAILURE_WORDS, first or 1,
-                    "system.words has an arm for %s, which failure.reason "
-                    "does not hold" % member))
+    for member in sorted(raised_atoms):
+        relative, n, summary = atoms[member]
+        why = None
+        if not summary:
+            why = "has no doc comment, so it is worded by its name"
+        elif summary.endswith("."):
+            why = "has a summary that ends with a stop"
+        elif summary[0].isupper() and not (len(summary) > 1
+                                           and summary[1].isupper()):
+            why = "has a summary that begins with a capital"
+        if why:
+            used, line = raised_atoms[member]
+            out.append((relative, n,
+                        "%s, which %s fails with (%s:%d), %s; its words are its"
+                        " doc comment's summary, a phrase in lower case with no"
+                        " final stop (D4280)" % (member, member.split(".")[0],
+                                                 used, line, why)))
     return out
 
 
@@ -12718,8 +12681,8 @@ def check_library_conventions(full_run):
 
 
 #  The protocol layer the system layer sits below (D1951): the I/O and
-#  network concepts.  A module that imports one, as `core/failure` does,
-#  is above the system layer too.
+#  network concepts.  A module that imports one is above the system layer
+#  too.
 PROTOCOL_MODULES = ("core/io", "core/net")
 
 
@@ -12753,7 +12716,7 @@ def check_platform_below_protocols(full_run):
     The system layer speaks descriptors, byte slices, host strings and
     errno numbers, and `hosted/system` adapts it to `core/io` and
     `core/net`; an import that reaches either from `platform/`, directly
-    or through another module, as `core/failure` would, runs against the
+    or through another module, runs against the
     layers.  The import is named where it is written, with the chain it
     reaches the protocol layer by.
     """

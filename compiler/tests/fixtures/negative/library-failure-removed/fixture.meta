@@ -1,0 +1,10 @@
+class: negative
+summary: an import of the removed `core/failure` is refused with what replaces it, and where the file uses only `failure.words` the fix drops the import and writes each call as `compiler.summary`
+program: main.ldn
+root: ../../../../..
+args: --target=linux-x86-64
+codes: L0696
+fixed: main.fixed
+constructs: 1420
+targets: linux-x86-64
+expect: expected.txt

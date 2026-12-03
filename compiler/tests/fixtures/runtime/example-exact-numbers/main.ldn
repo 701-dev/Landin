@@ -2,7 +2,6 @@
 --  200th, 50 factorial, and the 30th harmonic number, 1 + 1/2 + ... + 1/30,
 --  as a fraction and to forty decimal places.
 import core/big
-import core/failure
 import core/io
 import core/mem
 import core/text
@@ -78,7 +77,7 @@ public main: () -> (code: i32) =
     mut line := text.growing(any(addr memory))
     defer text.release(line)
     lines(line) else (problem)
-        words: []u8 = failure.words(problem)
+        words: []u8 = []u8(compiler.summary(problem))
         io.write_format(host, io.err(host), "exact: {}\n", [any(addr words)]) else none
         return
     end

@@ -33,6 +33,8 @@ public point: type (item: type is math.floating) = struct
     evaluations: usize
 end point
 
+--- root not bracketed
+---
 --- The function has the same sign at both ends of the interval given a
 --- root finder, so the interval is not known to hold a root.
 public not_bracketed: atom

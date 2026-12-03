@@ -3781,6 +3781,12 @@
     "runtime/failure-words": {
       "mode": "execute"
     },
+    "runtime/failure-words-every-phrase": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/failure-words-of-one-atom": {
       "codes": [
         "L0015"
@@ -3798,6 +3804,9 @@
       "reason": "runtime/failure-words gives every phrase on Cortex-M0."
     },
     "runtime/fallible-traversal-by-while": {
+      "mode": "execute"
+    },
+    "runtime/fibre-group-own-failure": {
       "mode": "execute"
     },
     "runtime/fibre-join-first-failure": {
@@ -4250,6 +4259,9 @@
       "mode": "execute"
     },
     "runtime/generic-erased-aggregate-try": {
+      "mode": "execute"
+    },
+    "runtime/generic-error-set-formal": {
       "mode": "execute"
     },
     "runtime/generic-evidence-in-recovery": {

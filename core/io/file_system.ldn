@@ -429,6 +429,8 @@ public temporary_path: (directory: text.os_string, bytes: [8]u8,
     path = text.os_string_over(into[0..<length])
 end temporary_path
 
+--- not a terminal
+---
 --- The file is not a terminal.
 public not_a_terminal: atom
 

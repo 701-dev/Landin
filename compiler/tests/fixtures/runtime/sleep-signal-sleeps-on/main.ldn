@@ -10,14 +10,17 @@
 --  oracle: the handler ran once, the signal was sent after the sleep
 --  began and before it ended, and the sleep lasted at least what it was
 --  asked.
-import core/failure
 import core/io
+import core/mem
 import core/time
 import hosted/blocking
 import hosted/system
 import hosted/thread
 import platform/libc
 import platform/posix
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed
 
 --  Set when the first thread is about to sleep; the second waits for it.
 mut asleep: u32 = 0
@@ -59,7 +62,7 @@ end sender
 --  Wait until the first thread is about to sleep, let it fall asleep,
 --  and send the signal.  A program that never slept gives up after ten
 --  seconds rather than hold its join.
-send: (inout state: sender) -> none ! failure.reason =
+send: (inout state: sender) -> none ! failures =
     _ = state
     deadline: u64 = reading() + 10000000000
     while compiler.atomic_load(addr asleep, compiler.acquire) == 0 do
@@ -86,7 +89,9 @@ public main: () -> (code: i32) =
     return when not caught_by_handler()
     code = 2
     host := blocking.new()
-    mut workers := thread.group_over(system.new(), backing, 1) else (problem)
+    mut workers := thread.group_over(failure_type: failures,
+                                     host: system.new(), backing: backing,
+                                     count: 1) else (problem)
         _ = problem
         return
     end

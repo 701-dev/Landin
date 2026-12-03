@@ -79,6 +79,8 @@ public upwind: atom
 --- Linear in the nodes or cells on both sides.
 public central: atom
 
+--- degenerate mesh geometry
+---
 --- A mesh's geometry has a face of no area, a cell of no volume, or a
 --- face whose two cells' centres are not on its two sides.
 public degenerate: atom

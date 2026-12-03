@@ -1,0 +1,29 @@
+--  D4280: an atom's words are the summary of its doc comment, so the
+--  routines that worded a module's atoms were removed: `posix.words`,
+--  `system.words`, `args.words` and `regex.words`.  Each call is refused
+--  naming `compiler.summary`, and the fix writes it, as the bytes the
+--  routine gave.
+import core/args
+import core/regex
+import hosted/system
+import platform/posix
+
+errno_only: (problem: posix.errno) -> (phrase: []u8) =
+    phrase = posix.words(problem)
+end errno_only
+
+either: (problem: posix.errno) -> (phrase: []u8) =
+    phrase = system.words(problem)
+end either
+
+refused: (problem: args.failure) -> (phrase: []u8) =
+    phrase = args.words(problem)
+end refused
+
+compiled: (problem: regex.compile_failure) -> (phrase: []u8) =
+    phrase = regex.words(problem)
+end compiled
+
+public main: () -> (code: i32) =
+    code = 0
+end main

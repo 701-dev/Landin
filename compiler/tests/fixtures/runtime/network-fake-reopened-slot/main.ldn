@@ -4,7 +4,6 @@
 --  the end that was left does nothing to it.  And the network reads no
 --  zone, so a listener at `::1` takes a connection to `::1%lo` and two
 --  listeners there collide.
-import core/failure
 import core/io
 import core/io/fake
 import core/net
@@ -12,7 +11,7 @@ import core/net
 --  The server closes the first connection, a second is made in its slot,
 --  and then the client ends the first, shutting it first or not: the
 --  second still carries bytes both ways.
-survives: (shuts: bool) -> (ok: bool) ! failure.reason =
+survives: (shuts: bool) -> (ok: bool) ! ... =
     ok = false
     mut space: fake.network_space = zeroed
     mut b0: [32]u8 = zeroed
@@ -44,7 +43,7 @@ survives: (shuts: bool) -> (ok: bool) ! failure.reason =
     ok = back == 4 and into[1] == u8('o')
 end survives
 
-zoned: () -> (ok: bool) ! failure.reason =
+zoned: () -> (ok: bool) ! ... =
     ok = false
     mut space: fake.network_space = zeroed
     mut b0: [32]u8 = zeroed

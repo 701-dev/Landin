@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the published failure example parses three percentages through a helper that passes failures on with try and fails with a library atom, opens a file that is not there, and prints each failure through failure.words
+summary: the published failure example parses three percentages through a helper that passes failures on with try and fails with a library atom, opens a file that is not there, and prints each failure in the words compiler.summary gives, through a report generic over the failure set
 program: main.ldn
 root: ../../../../..
 run_expect: output.txt

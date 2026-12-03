@@ -1,7 +1,6 @@
 --  Read the file named on the command line whole, once into 64 bytes of
 --  the program's own storage and once into storage that grows from the
 --  heap, and say what each held or, in words, why it could not.
-import core/failure
 import core/io
 import core/mem
 import core/text
@@ -37,7 +36,7 @@ report: (host: blocking.host, path: text.os_string) -> none ! ... =
         try io.write_format(host, io.out(host), "64 bytes of storage: {} bytes\n",
                             [any(addr held)])
     else
-        said: []u8 = failure.words(mem.out_of_memory)
+        said: []u8 = []u8(compiler.summary(mem.out_of_memory))
         try io.write_format(host, io.out(host), "64 bytes of storage: {}\n",
                             [any(addr said)])
     end if
@@ -62,7 +61,7 @@ public main: () -> (code: i32) =
     report(host, path) else (problem)
         io.write(host, io.err(host), text.os_string_bytes(path)) else none
         io.write(host, io.err(host), ": ") else none
-        io.write(host, io.err(host), failure.words(problem)) else none
+        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
         io.write(host, io.err(host), "\n") else none
         return
     end

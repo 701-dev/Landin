@@ -6,12 +6,17 @@
 --  first, its accept and the client's receive each wait one turn; with the
 --  client first, only the client's receive does.
 import core/cmp
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/io
 import core/io/fake
+import core/mem
 import core/net
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | net.disconnected
+    | net.timed_out | io.no_access | net.address_in_use
+    | net.address_unavailable | net.refused | net.unreachable
 
 --  The order things happened in: `a` the server accepted, `r` it received
 --  the request, `c` the client connected and `d` the client read the
@@ -30,7 +35,7 @@ party: type = struct
     to: net.address
 end party
 
-serve: (inout state: party) -> none ! failure.reason =
+serve: (inout state: party) -> none ! failures =
     connection: io.file = try net.accept(state.network, state.listener)
     defer net.close(state.network, connection) else none
     mark(u8('a'))
@@ -41,7 +46,7 @@ serve: (inout state: party) -> none ! failure.reason =
     try net.send(state.network, connection, "pong")
 end serve
 
-call: (inout state: party) -> none ! failure.reason =
+call: (inout state: party) -> none ! failures =
     connection: io.file = try net.connect(state.network, state.to)
     defer net.close(state.network, connection) else none
     mark(u8('c'))
@@ -65,7 +70,7 @@ end if
 --  One exchange over a fresh network, the server's fibre started first
 --  or the client's; how many turns its calls took.
 exchange: (runs: any fibre.turns, server_first: bool)
-          -> (turns: usize) ! failure.reason =
+          -> (turns: usize) ! failures =
     mut space: fake.network_space = zeroed
     mut b0: [16]u8 = zeroed
     mut b1: [16]u8 = zeroed
@@ -77,7 +82,8 @@ exchange: (runs: any fibre.turns, server_first: bool)
     defer net.close(network, listener) else none
     at: net.address = try net.local_address(network, listener)
     shared: party = (network: network, listener: listener, to: at)
-    mut tasks := try fibre.turns_over(runs, backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: backing, count: 2)
     defer fibre.join(tasks) else none
     if server_first then
         try fibre.admit(tasks, serve, shared)

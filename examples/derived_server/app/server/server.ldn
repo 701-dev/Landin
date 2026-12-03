@@ -3,7 +3,6 @@
 --  and the client the prototype's test makes, which needs turns.
 
 import core/cmp
-import core/failure
 import core/fibre
 import core/io
 import core/io/signal
@@ -13,10 +12,15 @@ import core/text
 import core/time
 import examples/derived_server/app/session
 
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | net.timed_out
+    | net.address_unavailable | net.disconnected | net.refused
+    | net.unreachable
+
 --  Write where the server listens, `listening on 127.0.0.1:7070`, as the
 --  first line of the world's output: a test reads it to learn the port.
 announce: (world: any io.world, network: any net.network, listener: io.file)
-          -> none ! failure.reason =
+          -> none ! failures =
     at: net.address = try net.local_address(network, listener)
     mut room: [64]u8 = zeroed
     mut line := text.over(room)
@@ -43,9 +47,12 @@ end announce
 --- one for `join`, and the loop does not stop for it.
 public serve_forever: (runs: any fibre.scheduler, network: any net.network,
                        clock: any time.clock, listener: io.file)
-                      -> none ! failure.reason =
+                      -> none ! failures =
     mut stacks: [2 * 16 * 1024]u8 = zeroed
-    mut sessions := try fibre.group_over(runs, stacks, session.at_once)
+    mut sessions := try fibre.group_over(failure_type: session.failures,
+                                         runs: runs,
+                                         backing: stacks,
+                                         count: session.at_once)
     defer fibre.join(sessions) else none
     loop do
         connection: io.file = try net.accept(network, listener)
@@ -61,7 +68,7 @@ end serve_forever
 --- SIGTERM keeps the system's default disposition and ends the process.
 public serve: (runs: any fibre.scheduler, network: any net.network,
                clock: any time.clock, world: any io.world, listener: io.file)
-              -> none ! failure.reason =
+              -> none ! failures =
     closing: io.file = listener
     defer net.close(network, closing) else none
     try announce(world, network, listener)
@@ -82,7 +89,7 @@ end stopping
 --  the listener, so that each session waiting in a receive and the
 --  accept fail and end (D449). Nothing cancels a fibre: what stops it is
 --  its I/O failing.
-stop_on_terminate: (inout self: stopping) -> none ! failure.reason =
+stop_on_terminate: (inout self: stopping) -> none ! failures =
     loop do
         received: signal.event = try self.signals.next_signal()
         break when received.which == signal.terminate
@@ -116,13 +123,14 @@ public serve_until_terminated: (turning: any fibre.turns,
                                 network: any net.network,
                                 clock: any time.clock, world: any io.world,
                                 listener: io.file)
-                               -> none ! failure.reason =
+                               -> none ! failures =
     mut stopped: bool = false
     defer released(network, listener, addr stopped)
     try signals.watch(signal.terminate)
     try announce(world, network, listener)
     mut stacks: [16 * 1024]u8 = zeroed
-    mut waiter := try fibre.turns_over(turning, stacks, 1)
+    mut waiter := try fibre.turns_over(failure_type: failures, runs: turning,
+                                       backing: stacks, count: 1)
     defer fibre.join(waiter) else none
     stopper: stopping = (signals: signals, network: network,
                          listener: listener, stopped: addr stopped)
@@ -161,7 +169,7 @@ end asking
 
 --  Connect, send the line, read the answer's line and note its tag; an
 --  answer other than `<tag> done` is `io_failed`.
-ask: (inout self: asking) -> none ! failure.reason =
+ask: (inout self: asking) -> none ! failures =
     connection: io.file = try net.connect(self.network, self.to)
     defer net.close(self.network, connection) else none
     try net.send(self.network, connection, self.line)
@@ -191,9 +199,10 @@ end ask
 --- group is made (D444).
 public ask_both: (runs: any fibre.turns, network: any net.network,
                   to: net.address, inout heard: answers)
-                 -> none ! failure.reason =
+                 -> none ! failures =
     mut stacks: [2 * 16 * 1024]u8 = zeroed
-    mut asks := try fibre.turns_over(runs, stacks, 2)
+    mut asks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                     backing: stacks, count: 2)
     defer fibre.join(asks) else none
     first: asking = (network: network, to: to, line: "WAIT 200 a\n",
                      tag: u8('a'), heard: addr heard)

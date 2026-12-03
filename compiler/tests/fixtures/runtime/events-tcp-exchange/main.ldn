@@ -3,11 +3,16 @@
 --  message is answered before the next is sent, so their lines can only
 --  interleave as the provider lets one fibre run while the other waits in
 --  `receive`.  The home stack joins the group, waiting in the loop.
-import core/failure
 import core/fibre
 import core/io
+import core/mem
 import core/net
 import hosted/events
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | net.disconnected
+    | net.timed_out | io.no_access | net.address_in_use
+    | net.address_unavailable | net.refused | net.unreachable
 
 mut trace: [64]u8 = zeroed
 mut marks: usize = 0
@@ -30,7 +35,7 @@ end serving
 
 --  Accept one connection and answer three messages, each with its
 --  number doubled.
-serve: (inout state: serving) -> none ! failure.reason =
+serve: (inout state: serving) -> none ! failures =
     connection: io.file = try net.accept(state.host, state.listener)
     mut buffer: [1]u8 = zeroed
     for round in usize(0)..<3 do
@@ -50,7 +55,7 @@ asking: type = struct
 end asking
 
 --  Connect and send three messages, waiting for each answer.
-ask: (inout state: asking) -> none ! failure.reason =
+ask: (inout state: asking) -> none ! failures =
     connection: io.file = try net.connect(state.host, state.peer)
     mut buffer: [1]u8 = zeroed
     for round in usize(1)..<4 do
@@ -68,10 +73,12 @@ end ask
 
 mut backing: [2 * 32768]u8 = zeroed
 
-run: (host: events.host) -> none ! failure.reason =
+run: (host: events.host) -> none ! failures =
     listener: io.file = try net.listen(host, net.loopback(net.ipv4, 0))
     peer: net.address = try net.local_address(host, listener)
-    mut tasks := try fibre.turns_over(any(addr host), backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures,
+                                      runs: any(addr host), backing: backing,
+                                      count: 2)
     defer fibre.join(tasks) else none
     server: serving = (host: host, listener: listener)
     try fibre.admit(tasks, serve, server)

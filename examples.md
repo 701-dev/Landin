@@ -152,20 +152,24 @@ They lived 67.3 years on average.
 ## Reporting a failure in words
 
 A failure is an atom [0630] [0940]. To tell a person what went wrong,
-`failure.words` from `core/failure` gives a short phrase for every atom
-the library fails with. In this program:
+`compiler.summary(problem)` gives the atom's phrase as `utf8` text. The
+phrase is the first paragraph of the atom's doc comment, and every atom
+the library fails with begins its doc comment with one. `compiler` needs
+no import. In this program:
 
 - `percent` passes a parse failure on with `try` [0960], and reports a
   value over 100 as the library's `text.number_overflow` with `fail`
   [0970].
 - `main` handles each failure with `else (problem)` [1030] and hands
-  `problem` to `report`, whose parameter `failure.reason` takes any of the
-  library's atoms.
+  `problem` to `report`.
+- `report` is generic over the set of atoms it is given: `failure_type`
+  is a type formal, which each call deduces from `problem`. So one
+  routine takes a parse failure and a failure to open a file.
 
-A program's own atoms have no phrase in `core/failure`. To word one,
-`match` the failure: an arm for each of your own atoms gives its phrase,
-and a last arm `_ (rest)` hands the library's atoms that remain to
-`failure.words(rest)` [1210].
+A program's own atoms are worded the same way. Begin an atom's doc
+comment with its phrase, in a paragraph of its own, and
+`compiler.summary` gives it, with no `match` and whatever the set mixes.
+An atom with no doc comment gives its name.
 
 A real tool writes these lines to standard error, `io.err(host)`, and
 returns 1, as the next program does.
@@ -173,9 +177,9 @@ returns 1, as the next program does.
 Fixture source: `compiler/tests/fixtures/runtime/example-failure-words/main.ldn`.
 
 ```landin
---  Turn a failure into words for a person: core/failure has a short phrase
---  for every atom the library fails with.
-import core/failure
+--  Turn a failure into words for a person: every atom the library fails
+--  with begins its doc comment with a short phrase, which
+--  `compiler.summary` gives, for the library's atoms and a program's own.
 import core/io
 import core/text
 import hosted/blocking
@@ -188,9 +192,9 @@ percent: (given: utf8) -> (value: u8)
 end percent
 
 --- One line for a person: what was being done, a colon, and why it failed.
-report: (inout out: io.buffered_writer(blocking.host), subject: []u8,
-         problem: failure.reason) -> none =
-    reason: []u8 = failure.words(problem)
+report: (failure_type: type, inout out: io.buffered_writer(blocking.host),
+         subject: []u8, problem: failure_type) -> none =
+    reason: utf8 = compiler.summary(problem)
     io.format(out, "{}: {}\n", [any(addr subject), any(addr reason)])
         else none
 end report
@@ -257,9 +261,11 @@ what in words on standard error and returns 1.
   more line.
 - A `defer` closes the file on every way out of `count_lines` [1100].
 - `complain` writes the program's name, what it was working on and the
-  failure's words, `failure.words`, to `io.err(host)`. `main` writes the
-  count to `io.out(host)`. Each is one `io.write_format` call, whose `{}`
-  take the values in order [1370] [1380].
+  failure's words, from `compiler.summary`, to `io.err(host)`. It is
+  generic over the failure set, so `main` hands it whatever `count_lines`
+  failed with. `main` writes the count to `io.out(host)`. Each is one
+  `io.write_format` call, whose `{}` take the values in order [1370]
+  [1380].
 
 Fixture source: `compiler/tests/fixtures/runtime/line-count/main.ldn`.
 
@@ -268,7 +274,6 @@ Fixture source: `compiler/tests/fixtures/runtime/line-count/main.ldn`.
 --  does, and a last line without a newline too.  A failure is said in words on standard error, and the program
 --  then returns 1.
 import core/args
-import core/failure
 import core/io
 import core/mem
 import core/text
@@ -297,9 +302,9 @@ end count_lines
 
 --- Say on standard error what failed and why: `count: notes.log: not
 --- found`.
-complain: (host: blocking.host, subject: []u8, problem: failure.reason)
-          -> none =
-    words: []u8 = failure.words(problem)
+complain: (failure_type: type, host: blocking.host, subject: []u8,
+           problem: failure_type) -> none =
+    words: utf8 = compiler.summary(problem)
     io.write_format(host, io.err(host), "count: {}: {}\n",
                     [any(addr subject), any(addr words)]) else none
 end complain
@@ -604,7 +609,6 @@ Fixture source: `compiler/tests/fixtures/runtime/example-exact-numbers/main.ldn`
 --  200th, 50 factorial, and the 30th harmonic number, 1 + 1/2 + ... + 1/30,
 --  as a fraction and to forty decimal places.
 import core/big
-import core/failure
 import core/io
 import core/mem
 import core/text
@@ -680,7 +684,7 @@ public main: () -> (code: i32) =
     mut line := text.growing(any(addr memory))
     defer text.release(line)
     lines(line) else (problem)
-        words: []u8 = failure.words(problem)
+        words: []u8 = []u8(compiler.summary(problem))
         io.write_format(host, io.err(host), "exact: {}\n", [any(addr words)]) else none
         return
     end
@@ -1236,8 +1240,10 @@ the program says what in words on standard error and returns 1.
 - The file is read into a module-level buffer of 65536 bytes, and a
   `defer` closes it on every way out of `read_file` [1100]. A larger file
   is the failure `mem.out_of_memory`.
-- `complain` takes the library's failures and `not_a_module` in one
-  parameter, and `failure.words` gives the words for the library's.
+- `not_a_module` begins its doc comment with its phrase. `complain` is
+  generic over the failure set, so it takes the library's failures and
+  `not_a_module` in one parameter, and `compiler.summary` gives the words
+  for each.
 
 Fixture source: `compiler/tests/fixtures/runtime/example-wasm-sections/main.ldn`.
 
@@ -1249,7 +1255,6 @@ Fixture source: `compiler/tests/fixtures/runtime/example-wasm-sections/main.ldn`
 --  failure is said in words on standard error, and the program then
 --  returns 1.
 import core/bits
-import core/failure
 import core/io
 import core/mem
 import core/text
@@ -1258,6 +1263,8 @@ import hosted/blocking
 --- The most of a module the program reads.
 capacity: usize = 65536
 
+--- not a WebAssembly module
+---
 --- A file that does not begin as a WebAssembly module does.
 not_a_module: atom
 
@@ -1350,12 +1357,9 @@ read_file: (host: blocking.host, path: text.os_string, storage: []mut u8)
 end read_file
 
 --- Say on standard error what failed and why.
-complain: (host: blocking.host, subject: []u8,
-           problem: failure.reason | not_a_module) -> none =
-    words: []u8 = match problem
-        not_a_module: "not a WebAssembly module"
-        _ (library): failure.words(library)
-    end match
+complain: (failure_type: type, host: blocking.host, subject: []u8,
+           problem: failure_type) -> none =
+    words: utf8 = compiler.summary(problem)
     io.write_format(host, io.err(host), "sections: {}: {}\n",
                     [any(addr subject), any(addr words)]) else none
 end complain
@@ -1524,7 +1528,6 @@ Fixture source: `compiler/tests/fixtures/runtime/example-dice-and-cards/main.ldn
 --  report on every target; with no argument the seed comes from the
 --  system's entropy, and every run differs.
 import core/args
-import core/failure
 import core/io
 import core/random
 import hosted/blocking
@@ -1640,7 +1643,7 @@ public main: () -> (code: i32) =
     end
     code = 1
     report(host, parsed) else (problem)
-        words: []u8 = failure.words(problem)
+        words: []u8 = []u8(compiler.summary(problem))
         io.write_format(host, io.err(host), "dice: {}\n",
                         [any(addr words)]) else none
         return
@@ -2092,7 +2095,6 @@ Fixture source: `compiler/tests/fixtures/runtime/word-count/main.ldn`.
 --  is named no file.  The counting asks only for a reader, the narrowest
 --  capability it uses, so the same routine counts a pipe, a file or bytes in
 --  memory.
-import core/failure
 import core/io
 import hosted/blocking
 
@@ -2134,9 +2136,10 @@ count: (provider: type is io.reader, source: provider,
 end count
 
 --- Say on standard error why the totals could not be written.
-complain: (host: blocking.host, problem: failure.reason) -> none =
+complain: (failure_type: type, host: blocking.host, problem: failure_type)
+          -> none =
     io.write(host, io.err(host), "wc: ") else none
-    io.write(host, io.err(host), failure.words(problem)) else none
+    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -2202,7 +2205,6 @@ Fixture source: `compiler/tests/fixtures/runtime/line-numbers/main.ldn`.
 --  through a buffer of 32 bytes; one too long for it is numbered with a
 --  note in its place, and the lines after it are numbered as usual.  The
 --  output goes through a buffered writer, flushed on every way out.
-import core/failure
 import core/io
 import core/mem
 import core/text
@@ -2237,9 +2239,10 @@ numbered: (provider: type is io.world, host: provider,
 end numbered
 
 --- Say on standard error why the lines could not be numbered.
-complain: (host: blocking.host, problem: failure.reason) -> none =
+complain: (failure_type: type, host: blocking.host, problem: failure_type)
+          -> none =
     io.write(host, io.err(host), "numbers: ") else none
-    io.write(host, io.err(host), failure.words(problem)) else none
+    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -2284,9 +2287,11 @@ parallel, each counting its own quarter of the numbers, and prints what
 each found and the total. Read `count_all`, which starts the threads and
 waits for them, and then `count`, which each thread runs.
 
-- `thread.group_over(host, backing, workers)` makes a group of up to four
-  threads over a backing the program lends, and each thread's stack is cut
-  from it. The host is a capability, here `system.new()` [1660].
+- `thread.group_over` makes a group of up to four threads over a backing
+  the program lends, and each thread's stack is cut from it. Its first
+  argument, `failure_type`, is the set the threads' work fails with, here
+  the program's `failures`, and the call names every argument. The host
+  is a capability, here `system.new()` [1660].
 - `thread.admit(group, count, work)` starts a thread running `count`. The
   threads are started only as a group that the caller joins, as fibres
   are [1675].
@@ -2312,11 +2317,14 @@ Fixture source: `compiler/tests/fixtures/runtime/example-primes-on-threads/main.
 --  the total.  Each thread writes only its own part, and the program reads
 --  the parts only after `join` has waited for every thread, so nothing
 --  they share needs a lock.
-import core/failure
 import core/io
+import core/mem
 import hosted/blocking
 import hosted/system
 import hosted/thread
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 --- The numbers counted run from zero up to this, which is left out.
 limit: u32 = 1000000
@@ -2345,7 +2353,7 @@ prime: (number: u32) -> (yes: bool) =
 end prime
 
 --- Count the primes of the part `state` names, on a thread of its own.
-count: (inout state: task) -> none ! failure.reason =
+count: (inout state: task) -> none ! failures =
     first: u32 = u32(state.index) * (limit / u32(workers))
     last: u32 = first + limit / u32(workers)
     mut primes: u32 = 0
@@ -2363,8 +2371,9 @@ mut backing: [workers * 192 * 1024]u8 = zeroed
 --- Start one thread for each part and wait for all of them.  `join` is
 --- deferred, so the threads are waited for on every way out, a failed
 --- admission among them.
-count_all: (host: system.host) -> none ! failure.reason =
-    mut group := try thread.group_over(host, backing, workers)
+count_all: (host: system.host) -> none ! failures =
+    mut group := try thread.group_over(failure_type: failures, host: host,
+                                       backing: backing, count: workers)
     defer thread.join(group) else none
     for index in usize(0)..<workers do
         work: task = (index: index)
@@ -2377,7 +2386,7 @@ public main: () -> (code: i32) =
     host := blocking.new()
     code = 1
     count_all(system.new()) else (problem)
-        words: []u8 = failure.words(problem)
+        words: []u8 = []u8(compiler.summary(problem))
         io.write_format(host, io.err(host), "primes: {}\n",
                         [any(addr words)]) else none
         return
@@ -2440,7 +2449,6 @@ Fixture source: `compiler/tests/fixtures/runtime/plugin-loading/main.ldn`.
 --  own, then ask for one it does not define.  When the loader refuses,
 --  say why in its own words.
 import core/args
-import core/failure
 import core/io
 import core/text
 import hosted/blocking
@@ -2538,7 +2546,7 @@ public main: () -> (code: i32) =
     end
     report(host, adder(added), applier(applied), subtracts) else (problem)
         io.write(host, io.err(host), "standard output: ") else none
-        io.write(host, io.err(host), failure.words(problem)) else none
+        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
         io.write(host, io.err(host), "\n") else none
         return
     end
@@ -2610,7 +2618,6 @@ Fixture source: `compiler/tests/fixtures/runtime/run-shell/main.ldn`.
 --  its output and its errors while it runs, time it, and report what it
 --  said, what it complained of, how it ended and how long it took.  The
 --  report goes through a buffered writer, flushed on every way out.
-import core/failure
 import core/io
 import core/text
 import core/time
@@ -2721,9 +2728,10 @@ search_path: (host: blocking.host) -> (path: text.os_string from host) =
 end search_path
 
 --- Say on standard error why the shell could not be run or reported.
-complain: (host: blocking.host, problem: failure.reason) -> none =
+complain: (failure_type: type, host: blocking.host, problem: failure_type)
+          -> none =
     io.write(host, io.err(host), "run-shell: ") else none
-    io.write(host, io.err(host), failure.words(problem)) else none
+    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -2814,7 +2822,6 @@ Fixture source: `compiler/tests/fixtures/runtime/network-echo/main.ldn`.
 --  through a buffered writer, the client reads them back through a line
 --  reader of its own, and the report goes to standard output through a
 --  buffered writer, flushed on every way out.
-import core/failure
 import core/io
 import core/net
 import core/text
@@ -2827,6 +2834,8 @@ request: []u8 = "one\ntwo\nhello, world\n"
 --- What the client sends over UDP: two datagrams.
 messages: [2][]u8 = ["ping", "hello, datagram"]
 
+--- a datagram came from the wrong sender
+---
 --- A reply came from somewhere other than the server it was sent to.
 wrong_sender: atom
 
@@ -2953,14 +2962,10 @@ exchange: (host: blocking.host,
 end exchange
 
 --- Say on standard error why the echo could not be run or reported.
-complain: (host: blocking.host, problem: wrong_sender | failure.reason)
+complain: (failure_type: type, host: blocking.host, problem: failure_type)
           -> none =
-    reason: []u8 = match problem
-        wrong_sender: "a datagram came from the wrong sender"
-        _ (rest): failure.words(rest)
-    end match
     io.write(host, io.err(host), "echo: ") else none
-    io.write(host, io.err(host), reason) else none
+    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -3038,12 +3043,13 @@ Fixture source: `compiler/tests/fixtures/runtime/example-connect-by-name/main.ld
 --  by the name `localhost`, which the system resolves.  The client tries
 --  each address the name has in turn, so it connects even where the
 --  resolver gives ::1 first, which nothing here listens at.
-import core/failure
 import core/io
 import core/net
 import core/time
 import hosted/blocking
 
+--- the answer differed
+---
 --- The server's answer was not what it sent.
 wrong_answer: atom
 
@@ -3079,11 +3085,8 @@ public main: () -> (code: i32) =
     host := blocking.new()
     code = 0
     exchange(host, io.out(host)) else (problem)
-        message: []u8 = match problem
-            wrong_answer: "the answer differed"
-            _ (rest): failure.words(rest)
-        end match
-        io.write(host, io.err(host), message) else none
+        io.write(host, io.err(host), []u8(compiler.summary(problem)))
+            else none
         io.write(host, io.err(host), "\n") else none
         code = 1
     end
@@ -3130,8 +3133,9 @@ In the code:
 - `core/sort` sorts the copies by the `cmp.ordered` conformance the
   program declares for them [1280].
 - A `defer` closes the directory on every way out of `list` [1100].
-- `complain` words the program's own atoms with a `match` and hands the
-  library's to `failure.words` with `_ (rest)` [1210], as
+- The program's own atoms begin their doc comments with their phrases.
+  `complain` is generic over the failure set and words every failure,
+  the program's and the library's, with `compiler.summary`, as
   [Reporting a failure in words](#reporting-a-failure-in-words) describes.
 
 Fixture source: `compiler/tests/fixtures/runtime/directory-listing/main.ldn`.
@@ -3145,7 +3149,6 @@ Fixture source: `compiler/tests/fixtures/runtime/directory-listing/main.ldn`.
 --  directory to list and checks the result.
 import core/args
 import core/cmp
-import core/failure
 import core/io
 import core/mem
 import core/sort
@@ -3207,8 +3210,9 @@ kept: type = struct
     size: u64
 end kept
 
---- More entries than the listing keeps, or a name longer than it keeps.
+--- more entries than the listing keeps
 too_many: atom
+--- a name longer than the listing keeps
 too_long: atom
 
 --- Byte order, the order `ls` gives in the C locale.
@@ -3284,16 +3288,10 @@ list_named: (host: blocking.host, inout out: io.buffered_writer(blocking.host),
 end list_named
 
 --- Say on standard error why the listing stopped.
-complain: (host: blocking.host,
-           problem: too_many | too_long | differs | failure.reason) -> none =
-    reason: []u8 = match problem
-        too_many: "more entries than the listing keeps"
-        too_long: "a name longer than the listing keeps"
-        differs: "the listing does not hold what was built"
-        _ (rest): failure.words(rest)
-    end match
+complain: (failure_type: type, host: blocking.host, problem: failure_type)
+          -> none =
     io.write(host, io.err(host), "listing: ") else none
-    io.write(host, io.err(host), reason) else none
+    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -3305,6 +3303,8 @@ end complain
 --- it runs in.
 top: []u8 = "listing-scratch"
 
+--- the listing does not hold what was built
+---
 --- The listing does not hold what the program built.
 differs: atom
 
@@ -3515,10 +3515,10 @@ How the copy works:
   in it stays a hole.
 - `platform/posix` gives what the portable concepts do not: permission
   bits, owners, times and symbolic links.
-- `complain` words a failure with `system.words`, from `hosted/system`,
-  which takes an errno or one of the library's own failures: it has a
-  phrase for every errno through `posix.words` and passes the library's
-  failures to `failure.words`.
+- `complain` words a failure with `compiler.summary`, which gives the
+  phrase its atom's doc comment begins with. That covers the copy's own
+  atoms, the library's failures and every errno, whose phrase is C's
+  `strerror` wording.
 
 What the copy leaves out:
 
@@ -3724,14 +3724,18 @@ tally: type = struct
     replaced: usize
 end tally
 
---- A directory holding more entries than the copy keeps, or a name longer
---- than it keeps.
+--- a directory holds more entries than the copy keeps
 too_many: atom
+--- a name is longer than the copy keeps
 too_long: atom
 
+--- the destination is the source directory or lies inside it
+---
 --- A destination is the source directory or is below it.
 inside_source: atom
 
+--- something that is not a directory is where the copy needs one
+---
 --- Something that is not a directory is where the copy needs one.
 in_the_way: atom
 
@@ -3897,21 +3901,12 @@ copy_named: (host: blocking.host, inout out: io.buffered_writer(blocking.host),
                   [any(addr done.skipped)])
 end copy_named
 
---- Say on standard error why the copy stopped.  `posix.words` words an
---- errno and, through `core/failure`, the library's own failures.
-complain: (host: blocking.host, problem: too_many | too_long | inside_source
-           | in_the_way | differs
-           | system.reason) -> none =
-    reason: []u8 = match problem
-        too_many: "a directory holds more entries than the copy keeps"
-        too_long: "a name is longer than the copy keeps"
-        inside_source: "the destination is the source directory or lies inside it"
-        in_the_way: "something that is not a directory is where the copy needs one"
-        differs: "the copy differs from what was copied"
-        _ (rest): system.words(rest)
-    end match
+--- Say on standard error why the copy stopped, in the words each atom's
+--- doc comment begins with: the copy's own, an errno's or the library's.
+complain: (failure_type: type, host: blocking.host, problem: failure_type)
+          -> none =
     io.write(host, io.err(host), "tree-copy: ") else none
-    io.write(host, io.err(host), reason) else none
+    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -3928,6 +3923,8 @@ copy: []u8 = "tree-copy-scratch/copy"
 --- each entry after the first.
 epoch: i64 = 946684800
 
+--- the copy differs from what was copied
+---
 --- A copy that differs from what it was copied from.
 differs: atom
 

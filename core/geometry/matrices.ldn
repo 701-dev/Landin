@@ -28,6 +28,8 @@ public matrix4: type (item: type is math.floating) = struct
     w_axis: vector4(item)
 end matrix4
 
+--- matrix has no inverse
+---
 --- A matrix has no inverse when its determinant is zero: `inverse2`,
 --- `inverse3`, `inverse4` and `invert_affine` fail with this.
 public singular: atom

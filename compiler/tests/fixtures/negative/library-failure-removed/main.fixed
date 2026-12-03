@@ -1,0 +1,15 @@
+--  D4280: `core/failure` was removed.  An import of it is refused with
+--  what replaces it, and where the file uses only `failure.words`, the
+--  fix drops the import and writes each call as `compiler.summary`, the
+--  bytes the routine gave.
+import core/mem
+import core/text
+
+say: (problem: mem.not_found | text.invalid_number) -> (phrase: []u8) =
+    phrase = []u8(compiler.summary(problem))
+end say
+
+public main: () -> (code: i32) =
+    code = i32(lenof []u8(compiler.summary(mem.out_of_memory)))
+    _ = say(mem.not_found)
+end main

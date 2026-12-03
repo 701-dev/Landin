@@ -567,6 +567,26 @@ package body Landin.Stages.Resolution is
       begin
          if Gone.How (Row) = Gone.By_Hand then
             return Landin.Diagnostics.No_Fixes;
+         elsif Gone.How (Row) = Gone.Compiler_Member then
+            --  D4280: a call of the removed routine becomes a call of the
+            --  member of `compiler`, which needs no import, and its text
+            --  the bytes the routine gave, `[]u8(compiler.summary(x))`.  A
+            --  routine passed by name has no such rewrite.
+            if Call = Syn.No_Node
+              or else Syn.Kind (Of_Tree, Call) /= Syn.Call
+            then
+               return Landin.Diagnostics.No_Fixes;
+            end if;
+            return [1 => Landin.Diagnostics.Fixes.Library_Name
+                      ("[]u8(compiler." & Gone.New_Name (Row) & "(...))",
+                       [Landin.Diagnostics.Make_Edit
+                          (Source_Id, Syn.Where (Of_Tree, Node),
+                           "[]u8(compiler." & Gone.New_Name (Row)),
+                        Landin.Diagnostics.Make_Edit
+                          (Source_Id,
+                           (First => Syn.Where (Of_Tree, Call).Last,
+                            Last  => Syn.Where (Of_Tree, Call).Last),
+                           ")")])];
          end if;
          --  An atom set that names the successor itself, or an earlier old
          --  name of it, loses this member rather than naming it twice.
@@ -717,7 +737,7 @@ package body Landin.Stages.Resolution is
          end if;
 
          case Gone.How (Row) is
-            when Gone.Rename | Gone.By_Hand =>
+            when Gone.Rename | Gone.By_Hand | Gone.Compiler_Member =>
                Edits.Append
                  (Landin.Diagnostics.Make_Edit
                     (Source_Id, Syn.Anchor (Of_Tree, Node),
@@ -2755,10 +2775,45 @@ package body Landin.Stages.Resolution is
                      end;
                   end loop;
 
-                  Resolve
-                    (Of_Tree,
-                     Syn.Error_Set_Of (Of_Tree, Node),
-                     File_Base (Of_Tree));
+                  --  An error set names atoms, so it resolves outside the
+                  --  signature, where no parameter shadows an atom; a set
+                  --  that is one type formal of the routine alone is that
+                  --  formal (D4278), which the instance substitutes.
+                  declare
+                     Written : constant Syn.Node_Id :=
+                       Syn.Error_Set_Of (Of_Tree, Node);
+                     Member : Syn.Node_Id := Syn.No_Node;
+                     Formal : Landin.Resolution.Declaration_Id :=
+                       Landin.Resolution.No_Declaration;
+                  begin
+                     if Written /= Syn.No_Node
+                       and then Syn.Kind (Of_Tree, Written)
+                         = Syn.Atom_Union_Type
+                       and then Syn.Atom_Member_Count (Of_Tree, Written) = 1
+                     then
+                        Member := Syn.Nth_Atom_Member (Of_Tree, Written, 1);
+                     end if;
+                     if Member /= Syn.No_Node
+                       and then Syn.Kind (Of_Tree, Member)
+                         = Syn.Type_Reference
+                     then
+                        Formal := Landin.Resolution.Visible
+                          (Meanings.all, Signature,
+                           Syn.Name (Of_Tree, Member));
+                        if Formal /= Landin.Resolution.No_Declaration
+                          and then Res.Sort_Of (Meanings.all, Formal)
+                            /= Res.Type_Parameter
+                        then
+                           Formal := Landin.Resolution.No_Declaration;
+                        end if;
+                     end if;
+                     if Formal /= Landin.Resolution.No_Declaration then
+                        Landin.Resolution.Bind
+                          (Meanings.all, Of_Tree, Member, Formal);
+                     else
+                        Resolve (Of_Tree, Written, File_Base (Of_Tree));
+                     end if;
+                  end;
 
                   --  [1800]'s expression body opens no scope,
                   --  because an expression declares nothing.

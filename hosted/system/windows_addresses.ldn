@@ -38,6 +38,8 @@ fixed if compiler.os == windows then
         end for
     end get_u32
 
+    --- no such network interface
+    ---
     --- The zone of `at` names no interface here, or is a number past 32
     --- bits.
     public no_interface: atom

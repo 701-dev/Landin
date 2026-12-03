@@ -1,20 +1,20 @@
 error[L0318]: `fibre.whole` has no conformance to `fibre.turns`
-  --> ../tests/fixtures/negative/fibre-turns-over-scheduler-only/main.ldn:11:44
+  --> ../tests/fixtures/negative/fibre-turns-over-scheduler-only/main.ldn:15:50
    |
-11 |     mut over_whole := try fibre.turns_over(any(addr runner), backing, 2)
-   |                                            ^^^^^^^^^^^^^^^^
-  --> ../tests/fixtures/negative/fibre-turns-over-scheduler-only/../../../../../core/fibre/fibre.ldn:*:21
+15 |                                            runs: any(addr runner),
+   |                                                  ^^^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/fibre-turns-over-scheduler-only/../../../../../core/fibre/fibre.ldn:*:41
   |
-* | public turns_over: (runs: any turns, backing: []mut u8, count: usize)
-  |                     ^^^^^^^^^^^^^^^ the required type
+* | public turns_over: (failure_type: type, runs: any turns,
+  |                                         ^^^^^^^^^^^^^^^ the required type
   = note: [1290]: every constrained type actual must have one whole-program conformance; `fibre.whole` conforms to `fibre.scheduler`, which `fibre.turns` refines, and not to `fibre.turns` itself
 error[L0318]: `blocking.host` has no conformance to `fibre.turns`
-  --> ../tests/fixtures/negative/fibre-turns-over-scheduler-only/main.ldn:13:43
+  --> ../tests/fixtures/negative/fibre-turns-over-scheduler-only/main.ldn:19:49
    |
-13 |     mut over_host := try fibre.turns_over(any(addr host), backing, 2)
-   |                                           ^^^^^^^^^^^^^^
-  --> ../tests/fixtures/negative/fibre-turns-over-scheduler-only/../../../../../core/fibre/fibre.ldn:*:21
+19 |                                           runs: any(addr host),
+   |                                                 ^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/fibre-turns-over-scheduler-only/../../../../../core/fibre/fibre.ldn:*:41
   |
-* | public turns_over: (runs: any turns, backing: []mut u8, count: usize)
-  |                     ^^^^^^^^^^^^^^^ the required type
+* | public turns_over: (failure_type: type, runs: any turns,
+  |                                         ^^^^^^^^^^^^^^^ the required type
   = note: [1290]: every constrained type actual must have one whole-program conformance; `blocking.host` conforms to `fibre.scheduler`, which `fibre.turns` refines, and not to `fibre.turns` itself

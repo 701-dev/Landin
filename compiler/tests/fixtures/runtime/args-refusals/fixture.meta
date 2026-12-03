@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/args refuses each argument it cannot take, naming it and what was expected, with args.words' phrase and the usage line: unknown long and short options, a missing value, a flag given one, a value each type does not read, a missing option and argument, an extra argument, an option given twice, help asked, an allocator that runs out, unknown and missing commands at two depths, and each table it cannot follow
+summary: core/args refuses each argument it cannot take, naming it and what was expected, with the phrase its atom's doc comment begins with and the usage line: unknown long and short options, a missing value, a flag given one, a value each type does not read, a missing option and argument, an extra argument, an option given twice, help asked, an allocator that runs out, unknown and missing commands at two depths, and each table it cannot follow
 program: main.ldn
 root: ../../../../..
 run_expect: output.txt

@@ -6,10 +6,10 @@
 --  and 0 for one the system picks.
 
 import core/cmp
-import core/failure
 import core/fibre
 import core/io
 import core/io/signal
+import core/mem
 import core/net
 import core/text
 import core/time
@@ -17,6 +17,10 @@ import hosted/blocking
 import hosted/events
 import hosted/system
 import examples/derived_server/app/server
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | io.no_access
+    | net.address_in_use | net.address_unavailable
 
 --  The command line did not say what to run.
 bad_option: atom
@@ -82,9 +86,9 @@ end complain
 
 --  Listen on the loopback address at PORT, saying so on failure.
 listening: (world: any io.world, network: any net.network, port: u16)
-           -> (listener: io.file) ! failure.reason =
+           -> (listener: io.file) ! failures =
     listener = net.listen(network, net.loopback(net.ipv4, port)) else (problem)
-        complain(world, failure.words(problem))
+        complain(world, []u8(compiler.summary(problem)))
         fail problem
     end
 end listening
@@ -104,7 +108,7 @@ over_blocking: (port: u16) -> (code: i32) =
         return
     end
     server.serve(runs, network, clock, world, listener) else (problem)
-        complain(world, failure.words(problem))
+        complain(world, []u8(compiler.summary(problem)))
         return
     end
     code = 0
@@ -122,7 +126,7 @@ over_events: (port: u16) -> (code: i32) =
     mut entries: [4]usize = zeroed
     host := events.over(state, entries) else (problem)
         fallback := blocking.new()
-        complain(any(addr fallback), failure.words(problem))
+        complain(any(addr fallback), []u8(compiler.summary(problem)))
         return
     end
     turning: any fibre.turns = any(addr host)
@@ -136,7 +140,7 @@ over_events: (port: u16) -> (code: i32) =
     end
     server.serve_until_terminated(turning, signals, network, clock, world,
                                   listener) else (problem)
-        complain(world, failure.words(problem))
+        complain(world, []u8(compiler.summary(problem)))
         return
     end
     code = 0

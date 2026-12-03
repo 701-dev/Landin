@@ -8,10 +8,13 @@
 --  16 KiB RAM profile: flash, static RAM with this buffer identified, each
 --  fibre's backing and its painted peak.
 import core/atomic
-import core/failure
 import core/fibre
 import core/fibre/stacks
+import core/mem
 import platform/cortex_m
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 --  The requests the taker receives, one a tick, and what the answerer
 --  makes of them.
@@ -63,7 +66,7 @@ end turn_of
 
 --  Take one request a tick into the ring, yielding while no tick has come
 --  or the ring is full.
-take_requests: (inout state: turn) -> none ! failure.reason =
+take_requests: (inout state: turn) -> none ! failures =
     mut taken: u32 = 0
     mut seen: u32 = now_ticks()
     while taken < requests do
@@ -81,7 +84,7 @@ end take_requests
 
 --  Answer each request in the order it was taken, yielding while none
 --  waits.
-answer_requests: (inout state: turn) -> none ! failure.reason =
+answer_requests: (inout state: turn) -> none ! failures =
     while answered < requests do
         if ring_count == 0 then
             state.runs.yield()
@@ -105,8 +108,9 @@ mut round_entries: [3]usize = zeroed
 mut round_state: stacks.round_space = zeroed
 mut observed: u32 = 0
 
-serve: (runs: any fibre.turns) -> none ! failure.reason =
-    mut tasks := try fibre.turns_over(runs, fibre_backing, 2)
+serve: (runs: any fibre.turns) -> none ! failures =
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: fibre_backing, count: 2)
     taker := turn_of(runs)
     try fibre.admit(tasks, take_requests, taker)
     answerer := turn_of(runs)

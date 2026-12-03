@@ -1,0 +1,61 @@
+--  D4278: a routine's error set may be one of its type formals, which a
+--  call deduces from a function argument's set, or from an argument of
+--  that type, and the instance fails with exactly that set.  A struct
+--  generic over a set holds a function that fails with it.
+bad: atom
+worse: atom
+failures: type = bad | worse
+
+--  Run `work` and pass on whatever it fails with.
+run: (failure_type: type, work: () -> none ! failure_type)
+     -> none ! failure_type =
+    try work()
+end run
+
+--  Fail with `problem`, whatever set it belongs to.
+pass: (failure_type: type, problem: failure_type) -> none ! failure_type =
+    fail problem
+end pass
+
+holder: type (failure_type: type) = struct
+    work: () -> none ! failure_type
+    last: failure_type
+end holder
+
+--  Run the held work and keep what it failed with.
+keep: (failure_type: type, inout h: holder(failure_type))
+      -> none ! failure_type =
+    h.work() else (problem)
+        h.last = problem
+        fail problem
+    end
+end keep
+
+job: () -> none ! failures =
+    fail worse
+end job
+
+only_bad: () -> none ! bad =
+    fail bad
+end only_bad
+
+public main: () -> (code: i32) =
+    code = 1
+    run(job) else (problem)
+        code = if problem == worse then 2 else 1 end if
+    end
+    return when code <> 2
+    run(only_bad) else (problem)
+        code = if problem == bad then 3 else 1 end if
+    end
+    return when code <> 3
+    given: failures = bad
+    pass(given) else (problem)
+        code = if problem == bad then 4 else 1 end if
+    end
+    return when code <> 4
+    mut h: holder(failures) = (work: job, last: bad)
+    keep(h) else (problem)
+        code = if problem == worse and h.last == worse then 42 else 1 end if
+    end
+end main

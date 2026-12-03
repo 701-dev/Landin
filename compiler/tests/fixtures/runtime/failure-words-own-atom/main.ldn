@@ -1,34 +1,38 @@
---  D434: failure.words takes the library's atoms and no others, so a
---  failure that may be the program's own atom does not widen to its set;
---  but a `_ (rest)` arm binds the atoms no other arm named, and those are
---  all the library's, so the rest is passed on without naming each one.
-import core/failure
+--  D4280: an atom's words are the summary of its doc comment, so one call
+--  words a failure set that mixes the program's own atoms with the
+--  library's, with no `match`: `unconfigured` and `refused_here` carry
+--  their own phrases, and the library's atoms the phrases they always had.
+--  An atom with no doc comment is worded by its name.  D434's `_ (rest)`
+--  arm still binds the atoms no other arm named.
 import core/io
 import core/mem
 
+--- not configured
+---
+--- The program was started without its settings.
 unconfigured: atom
 
-load: (configured: bool, refused: bool) -> none
-      ! unconfigured | mem.not_found | io.no_access =
+missing_here: atom
+
+load: (configured: bool, refused: bool, missing: bool) -> none
+      ! unconfigured | mem.not_found | io.no_access | missing_here =
     fail unconfigured when not configured
     fail io.no_access when refused
+    fail missing_here when missing
     fail mem.not_found
 end load
 
-phrase_for: (configured: bool, refused: bool) -> (length: i32) =
+phrase_for: (configured: bool, refused: bool, missing: bool)
+            -> (length: i32) =
     length = 0
-    load(configured, refused) else (problem)
-        phrase: []u8 = match problem
-            unconfigured: "not configured"
-            _ (rest): failure.words(rest)
-        end match
-        length = i32(lenof phrase)
+    load(configured, refused, missing) else (problem)
+        length = i32(lenof compiler.summary(problem))
     end
 end phrase_for
 
 refused_twice: () -> (answer: i32) =
     answer = 0
-    load(true, true) else (problem)
+    load(true, true, false) else (problem)
         match problem
             unconfigured: answer = 1
             _ (rest): if rest == io.no_access and rest <> mem.not_found then
@@ -40,12 +44,14 @@ end refused_twice
 
 public main: () -> (code: i32) =
     code = 1
-    return when phrase_for(false, false) <> 14
+    return when phrase_for(false, false, false) <> 14
     code = 2
-    return when phrase_for(true, false) <> 9
+    return when phrase_for(true, false, false) <> 9
     code = 3
-    return when phrase_for(true, true) <> 17
+    return when phrase_for(true, true, false) <> 17
     code = 4
+    return when phrase_for(true, false, true) <> 12
+    code = 5
     return when refused_twice() <> 2
     code = 42
 end main

@@ -24,31 +24,53 @@ import core/vec
 --- commands nested below it.
 public deepest: usize = 8
 
+--- unknown option
+---
 --- An argument that names no option the command declares: `--frob`, or
 --- `x` in `-vx`.
 public unknown_option: atom
+--- option needs a value
+---
 --- An option that takes a value was the last argument, so nothing gave it
 --- one.
 public missing_value: atom
+--- option takes no value
+---
 --- A flag was given a value, as `--verbose=yes` gives one.
 public unexpected_value: atom
+--- invalid value
+---
 --- A value is not what its argument reads: not a number of its kind, or
 --- not UTF-8 where the argument is text.
 public invalid_value: atom
+--- missing argument
+---
 --- A required option or positional argument was not given.
 public missing_argument: atom
+--- unexpected argument
+---
 --- A positional argument is one more than the command declares.
 public extra_argument: atom
+--- unknown command
+---
 --- A command that has commands of its own was given a word that names
 --- none of them.
 public unknown_command: atom
+--- missing command
+---
 --- A command that has commands of its own was given none.
 public missing_command: atom
+--- option given more than once
+---
 --- An option that is not `repeated` or `counted` was given twice.
 public repeated_option: atom
+--- help asked
+---
 --- `-h` or `--help` was given.  It is no mistake: the program writes the
 --- help `help_for` gives and succeeds, as Go's `flag.ErrHelp` asks.
 public help_asked: atom
+--- invalid argument table
+---
 --- The table itself is one `parse` cannot follow, which is the program's
 --- defect rather than its user's: an option without a long name, two
 --- arguments with one name, a required positional after one that is not,
@@ -62,26 +84,6 @@ public failure: type = unknown_option | missing_value | unexpected_value
     | invalid_value | missing_argument | extra_argument | unknown_command
     | missing_command | repeated_option | help_asked | invalid_table
     | mem.out_of_memory
-
---- A short English phrase for a failure of `parse`, in lower case with no
---- final stop, as `failure.words` gives one for the rest of the library.
---- `explain` says more: which argument it was and what was expected.
-public words: (problem: failure) -> (phrase: []u8) =
-    phrase = match problem
-        unknown_option: "unknown option"
-        missing_value: "option needs a value"
-        unexpected_value: "option takes no value"
-        invalid_value: "invalid value"
-        missing_argument: "missing argument"
-        extra_argument: "unexpected argument"
-        unknown_command: "unknown command"
-        missing_command: "missing command"
-        repeated_option: "option given more than once"
-        help_asked: "help asked"
-        invalid_table: "invalid argument table"
-        mem.out_of_memory: "out of memory"
-    end match
-end words
 
 --  How a value type reads a value's bytes into the number fields of
 --  `read`, whose `bytes` are already set.
@@ -980,7 +982,7 @@ public explain: (inout into: text.builder, parsed: found)
         try text.append(into, " expected one of: ")
         try append_commands(into, parsed.chain[parsed.refused.level])
     elsif problem == help_asked or problem == mem.out_of_memory then
-        try text.append(into, words(problem))
+        try text.append(into, []u8(compiler.summary(problem)))
     elsif problem == invalid_table then
         try explain_table(into, parsed)
     else

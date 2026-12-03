@@ -46,6 +46,13 @@ package body Landin.Modules.Removed is
        New_Module => +Module, New_Name => +New_Name, How => Rename,
        Decision => +Decision, Advice => Null_Unbounded_String);
 
+   --  A member of `compiler` in place of a module's routine (D4280).
+   function C (Module, Name, Member, Decision : String) return Entry_Row
+   is (Module => +Module, Owner => Null_Unbounded_String, Name => +Name,
+       New_Module => Null_Unbounded_String, New_Name => +Member,
+       How => Compiler_Member, Decision => +Decision,
+       Advice => Null_Unbounded_String);
+
    --  R20's breaking list, by its sections, a module's members first.
    --  The first is how a capability is received (D1954): D2128 renamed
    --  the one reorder that left old calls well typed.
@@ -120,7 +127,18 @@ package body Landin.Modules.Removed is
          & " itself where a writer is wanted"),
       H ("core/io", "lent_writer", "D2050",
          "an `any io.world` converts to `any io.writer`; pass the world"
-         & " itself where a writer is wanted")];
+         & " itself where a writer is wanted"),
+      --  Words from their atoms (D4280): an atom's phrase is the summary
+      --  of its doc comment, so no module words a failure.
+      C ("core/args", "words", "summary", "D4280"),
+      C ("core/regex", "words", "summary", "D4280"),
+      C ("platform/posix", "words", "summary", "D4280"),
+      C ("hosted/system", "words", "summary", "D4280"),
+      H ("hosted/system", "reason", "D4280",
+         "name the set a value may hold, `problem: type = posix.errno |"
+         & " mem.not_found`, or make the routine generic over it,"
+         & " `(failure_type: type, problem: failure_type)`; an errno and a"
+         & " library failure are worded alike by `compiler.summary`")];
 
    --  Fields of a library type, and entries of a library concept.
    Fields : constant array (Positive range <>) of Entry_Row :=
@@ -147,14 +165,6 @@ package body Landin.Modules.Removed is
      [1 => A ("core/io", "variable", "core/text", "os_variable", "D2033",
               "the record of an environment variable is `text.os_variable`;"
               & " `io.variable` lends the variable at an index")];
-
-   --  A routine that now takes a narrower argument, whose wider form the
-   --  list moved to another (D2008): `posix.words` words an errno alone,
-   --  and `system.words` a library atom as well.
-   Narrowings : constant array (Positive range <>) of Entry_Row :=
-     [1 => A ("platform/posix", "words", "hosted/system", "words", "D2008",
-              "`system.words` of `hosted/system` words an errno or a library"
-              & " atom")];
 
    --  D2180: the routines and the entry D1954 reordered under their own
    --  names, as R20's breaking list gives them.  Each letter is the kind
@@ -255,6 +265,24 @@ package body Landin.Modules.Removed is
         & To_String (This.Why);
    end Moved_Note;
 
+   --  D4280: modules removed whole.  `core/failure` listed every failure
+   --  atom of the library to word it; each atom's doc comment words it
+   --  now, and a group of fibres or threads names its own failure set.
+   function Removed_Module (Module : String) return Boolean is
+     (Module = "core/failure");
+
+   function Removed_Note (Module : String) return String is
+     ("D4280: `" & Module & "` was removed; an atom's words are the"
+      & " summary of its doc comment, `compiler.summary(problem)`, text for"
+      & " any set of atoms, the program's own and a library's alike, whose"
+      & " bytes `failure.words` gave as `[]u8(...)`; and where"
+      & " `failure.reason` stood, name the set a value may hold, or make"
+      & " the routine generic over it, as a fibre or thread group is");
+
+   function Words_Of (Module, Name : String) return String is
+     (if Module = "core/failure" and then Name = "words" then "summary"
+      else "");
+
    function Member (Module, Name : String) return Row is
    begin
       for Index in Members'Range loop
@@ -305,18 +333,6 @@ package body Landin.Modules.Removed is
       return No_Row;
    end Type_Member;
 
-   function Narrowed (Module, Name : String) return Row is
-   begin
-      for Index in Narrowings'Range loop
-         if To_String (Narrowings (Index).Module) = Module
-           and then To_String (Narrowings (Index).Name) = Name
-         then
-            return (Index => Index, Table => Narrowed_Table);
-         end if;
-      end loop;
-      return No_Row;
-   end Narrowed;
-
    function Found (Item : Row) return Boolean is (Item.Index /= 0);
 
    function Get (Item : Row) return Entry_Row
@@ -324,8 +340,7 @@ package body Landin.Modules.Removed is
           when Members_Table  => Members (Item.Index),
           when Fields_Table   => Fields (Item.Index),
           when Labels_Table   => Labels (Item.Index),
-          when Types_Table    => Types (Item.Index),
-          when Narrowed_Table => Narrowings (Item.Index));
+          when Types_Table    => Types (Item.Index));
 
    function New_Module (Item : Row) return String
    is (To_String (Get (Item).New_Module));
@@ -359,7 +374,7 @@ package body Landin.Modules.Removed is
               & " was removed; " & To_String (This.Advice);
          when Rename =>
             case Item.Table is
-               when Types_Table | Narrowed_Table =>
+               when Types_Table =>
                   return To_String (This.Decision) & ": "
                     & To_String (This.Advice);
                when Members_Table | Fields_Table | Labels_Table =>
@@ -380,6 +395,13 @@ package body Landin.Modules.Removed is
               & " was removed; a node's leaves are `"
               & Short (To_String (This.New_Module)) & ".leaves("
               & Short (To_String (This.New_Module)) & ".get(value, id))`";
+         when Compiler_Member =>
+            return To_String (This.Decision) & ": " & Old
+              & " was removed; an atom's words are the summary of its doc"
+              & " comment, `compiler." & To_String (This.New_Name)
+              & "(problem)`, text for any set of atoms, and"
+              & " `[]u8(compiler." & To_String (This.New_Name)
+              & "(problem))` the bytes " & Old & " gave";
       end case;
    end Note;
 

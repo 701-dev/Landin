@@ -4,7 +4,6 @@
 --  through a buffered writer, the client reads them back through a line
 --  reader of its own, and the report goes to standard output through a
 --  buffered writer, flushed on every way out.
-import core/failure
 import core/io
 import core/net
 import core/text
@@ -17,6 +16,8 @@ request: []u8 = "one\ntwo\nhello, world\n"
 --- What the client sends over UDP: two datagrams.
 messages: [2][]u8 = ["ping", "hello, datagram"]
 
+--- a datagram came from the wrong sender
+---
 --- A reply came from somewhere other than the server it was sent to.
 wrong_sender: atom
 
@@ -143,14 +144,10 @@ exchange: (host: blocking.host,
 end exchange
 
 --- Say on standard error why the echo could not be run or reported.
-complain: (host: blocking.host, problem: wrong_sender | failure.reason)
+complain: (failure_type: type, host: blocking.host, problem: failure_type)
           -> none =
-    reason: []u8 = match problem
-        wrong_sender: "a datagram came from the wrong sender"
-        _ (rest): failure.words(rest)
-    end match
     io.write(host, io.err(host), "echo: ") else none
-    io.write(host, io.err(host), reason) else none
+    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 

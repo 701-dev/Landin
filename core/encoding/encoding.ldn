@@ -26,9 +26,13 @@
 import core/mem
 import core/text
 
+--- not valid in its encoding
+---
 --- The bytes are not in the encoding: its decoder refuses them, or the
 --- units are not well-formed UTF-16.
 public malformed: atom
+--- character not in the encoding
+---
 --- The text holds a scalar the encoding has no bytes for.
 public unmappable: atom
 

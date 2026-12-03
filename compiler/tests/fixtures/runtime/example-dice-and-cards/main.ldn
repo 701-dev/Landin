@@ -5,7 +5,6 @@
 --  report on every target; with no argument the seed comes from the
 --  system's entropy, and every run differs.
 import core/args
-import core/failure
 import core/io
 import core/random
 import hosted/blocking
@@ -121,7 +120,7 @@ public main: () -> (code: i32) =
     end
     code = 1
     report(host, parsed) else (problem)
-        words: []u8 = failure.words(problem)
+        words: []u8 = []u8(compiler.summary(problem))
         io.write_format(host, io.err(host), "dice: {}\n",
                         [any(addr words)]) else none
         return

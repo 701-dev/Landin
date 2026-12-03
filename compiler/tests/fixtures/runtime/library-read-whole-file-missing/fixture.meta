@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the library reference's whole-file recipe named a file that is not there reports why on standard error in failure.words' phrase after the path, prints nothing on standard output and exits 1
+summary: the library reference's whole-file recipe named a file that is not there reports why on standard error in the atom's phrase after the path, prints nothing on standard output and exits 1
 program: ../library-read-whole-file/main.ldn
 run_args: missing.txt
 run_expect: output.txt

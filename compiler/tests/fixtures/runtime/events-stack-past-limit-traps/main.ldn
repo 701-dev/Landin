@@ -7,10 +7,13 @@
 --  stack, the loader's lazy binding ran far below the backing, and on
 --  FreeBSD arm64 this ended in SIGSEGV until the report had a stack of
 --  its own (D491).
-import core/failure
 import core/fibre
+import core/mem
 import core/time
 import hosted/events
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 deep: type = struct
     host: events.host
@@ -25,13 +28,15 @@ descend: (depth: u32) -> (reached: u32) =
 end descend
 
 --  One wait in the loop first.
-dive: (inout state: deep) -> none ! failure.reason =
+dive: (inout state: deep) -> none ! failures =
     time.sleep(state.host, time.milliseconds(1))
     _ = descend(0)
 end dive
 
-run: (host: events.host) -> none ! failure.reason =
-    mut tasks := try fibre.turns_over(any(addr host), backing, 2)
+run: (host: events.host) -> none ! failures =
+    mut tasks := try fibre.turns_over(failure_type: failures,
+                                      runs: any(addr host), backing: backing,
+                                      count: 2)
     defer fibre.join(tasks) else none
     task: deep = (host: host)
     try fibre.admit(tasks, dive, task)
