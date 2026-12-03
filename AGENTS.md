@@ -296,8 +296,8 @@ capabilities, see [what refine does today](docs/capabilities.md).
 
 The current roadmap covers the project's own process, `refine` split into
 commands, a breaking simplification of the language, a review of the
-standard library, Windows and the library additions a newcomer expects, with
-measured optimization beside them. A build tool, package acquisition,
+standard library, Windows, the library additions a newcomer expects and
+that library divided by subject, with measured optimization beside them. A build tool, package acquisition,
 self-hosting and separate compilation, a browser target and dates and times
 stay outside it, with the successor families in `ROADMAP.md` owning each. Do
 not change any version or release designation without explicit user
