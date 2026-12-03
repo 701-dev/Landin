@@ -194,7 +194,8 @@ edges are Darwin's instructions; `hosted/system`, `hosted/blocking` and
 ## C aliases and generated bindings
 
 `platform/c` asserts `compiler.c_sysv_lp64 or compiler.c_darwin_lp64 or
-compiler.c_aapcs64_lp64 or compiler.c_riscv_lp64d or compiler.c_aapcs32`,
+compiler.c_aapcs64_lp64 or compiler.c_riscv_lp64d or compiler.c_aapcs32 or
+compiler.c_win64_llp64 or compiler.c_windows_arm64_llp64`,
 and its `c_char` is `u8` under standard AAPCS64, RISC-V LP64D and AAPCS32
 and `i8` otherwise; under `compiler.c_aapcs32` its `long` aliases are 32
 bits (D921). Each fact identifies its own implemented ABI, not a data model

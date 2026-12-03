@@ -28,7 +28,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/fibre/stacks`, `core/filter`, `core/fourier`, `core/fractional`, `core/geometry`, `core/interpolation`, `core/io` with its submodules `core/io/fake` and
 `core/io/signal`, `core/iter`, `core/learn`, `core/line`, `core/locale`,
 `core/map`, `core/math`, `core/mem`,
-`core/net`, `core/ode`, `core/optimize`, `core/panic`, `core/pde`, `core/polynomial`, `core/pool`, `core/random`, `core/region`,
+`core/net`, `core/ode`, `core/optimize`, `core/panic`, `core/pde`, `core/polynomial`, `core/pool`, `core/random`, `core/regex`, `core/region`,
 `core/sort`, `core/sparse`, `core/special`, `core/spill`, `core/statistics`, `core/text`, `core/time`, `core/tree`,
 `core/unicode`, `core/vec` and `core/zone`. Every public interface is available on every target, with
 these exceptions. `core/fibre/stacks` switches stacks through the
@@ -47,9 +47,10 @@ system. Import the I/O provider, `blocking`, or `events`
 for one whose fibres take turns over the system's event mechanism,
 beside the shared `core/io` protocol it implements, with no alias; each
 is built over `system`, which keeps what does not wait (D476, D485). They are
-written once, over `platform/posix`, which gives POSIX's facilities in
-Landin types on Linux, Darwin and FreeBSD and would not exist on a system
-that is not POSIX. Beneath it each system's own interface stays raw:
+written over `platform/posix`, which gives POSIX's facilities in
+Landin types, on Linux, Darwin and FreeBSD, and over `platform/windows`,
+kernel32 in Landin types, on Windows. Beneath `platform/posix` each
+system's own interface stays raw:
 `platform/linux` declares Linux's system calls, which `platform/posix`
 makes on Linux, and the raw `system_call` that makes any of them, and
 `platform/linux/numbers` names every call's number, generated from a pinned
@@ -64,9 +65,10 @@ system's own in a file of its own (D346). `platform/kqueue` declares
 kqueue, the event interface Darwin and FreeBSD share, and nothing on Linux
 (D481), as `platform/linux` declares epoll and signalfd and nothing on
 Darwin and FreeBSD. The compiler names none of it. These `platform`
-modules' scope is the hosted POSIX systems, and firmware refuses each by
-name. `platform/c` holds the
-currently enabled C ABI aliases: the four LP64 ABIs' and Cortex-M's ILP32
+modules are importable on every hosted system, Windows included, where
+the POSIX ones declare nothing, and firmware refuses each by name.
+`platform/c` holds the currently enabled C ABI aliases: the four LP64
+ABIs', the two Windows LLP64 ABIs' (x64 and arm64) and Cortex-M's ILP32
 AAPCS32 (D920, D921); it does not admit RV32's ilp32, Xtensa's windowed
 ABI or synthetic-32. `platform/cortex_m` holds M-profile CPU operations for the
 armv6-m, armv7-m, armv7e-m and armv8-m.main feature levels; it is importable on every target
