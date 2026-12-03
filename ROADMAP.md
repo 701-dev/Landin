@@ -6586,6 +6586,35 @@ reference at `size/auto` with their profile limits removed, and
 routines reducing in `f32` or integers with their error unchanged and
 their Cortex-M0 size measured before and after.
 
+### R22.91 — Unicode normalization's cost
+
+Status: planned
+Depends on: R22.80
+
+Split off by R22.90, which took the head of R22.80's ranked list but for
+this and R22.92: `unicode-nfc` is 66 times ICU's `normalizeUTF8` on
+x86-64 and 54 on arm64, and `unicode-nfd` 22 and 17, about 0.36 s and
+0.16 s a MiB, not yet measured apart.
+
+Exit evidence: the two operations measured apart and then lower than
+their R22.80 baselines, their results unchanged against the normalization
+fixtures, and no other workload over its own.
+
+### R22.92 — `big`'s decimal text
+
+Status: planned
+Depends on: R22.80
+
+Split off by R22.90: `big-decimal`, the decimal text of a 65,536-bit
+integer, is 35 times GMP's `mpz_get_str` on x86-64 and 69 on arm64, being
+quadratic, a pass dividing by 10^9 for every nine digits, where a
+divide-and-conquer conversion is subquadratic.
+
+Exit evidence: `big-decimal` measured lower than its R22.80 baseline,
+its text unchanged against `scripts/big_oracle.py`, the `core/big`
+fixtures still fitting Cortex-M0 where R22.90 left them, and no other
+workload over its own.
+
 ### The library's continuous items
 
 Numbered on from R22.90, each is added when it is taken up, or planned
