@@ -16,8 +16,12 @@ The cause of a failed job, the study's mechanical rule:
   - `outside`, by `rerun`, when a later attempt of the same run, or a run
     of the identical tree, passed the same job;
   - `defect` when the branch's next push changed the tree;
-  - `pending` while the branch has no next push, and `unresolved` when it
-    pushed the same tree again.
+  - `pending` while the branch has no next push, or its branch is not
+    known, and `unresolved` when it pushed the same tree again.
+
+A run's branch is GraphQL's while the branch exists; a batch's branch is
+deleted when it lands, so `fetch` takes REST's `head_branch` for a run
+GraphQL names none of, cached runs included (SR-2033).
 
 The rule agreed with the study's readers on 90% of the jobs it called
 defects and found 97% of theirs.
@@ -199,6 +203,15 @@ def gh_graphql(query):
     raise RuntimeError("GraphQL did not answer: %s" % (done.stderr or done.stdout)[:300])
 
 
+def gh_rest(path):
+    """Locally: `gh`'s REST, for the one field GraphQL loses."""
+    done = subprocess.run(["gh", "api", "repos/{owner}/{repo}/" + path],
+                          capture_output=True, text=True, timeout=60, cwd=ROOT)
+    if done.returncode:
+        raise RuntimeError("REST did not answer %s: %s" % (path, done.stderr[:300]))
+    return json.loads(done.stdout)
+
+
 def token_request(url, data=None, accept="application/vnd.github+json"):
     """In a workflow: the job's own token, never the shared one."""
     request = urllib.request.Request(url, data=data, headers={
@@ -282,9 +295,38 @@ def normal(node, checks):
                          sorted(checks, key=lambda c: c["databaseId"]) if c["name"] == "gate"]}
 
 
-def fetch(graphql, directory, since):
+def head_branches(rest, ids):
+    """Run id -> REST's `head_branch`, which outlives the branch: GraphQL's
+    `checkSuite.branch` is null once it is deleted, and no other GraphQL
+    field names it."""
+    return {number: rest("actions/runs/%d" % number).get("head_branch") for number in ids}
+
+
+def fill_branches(rest, directory):
+    """Name the branch of every cached run that has none, from REST."""
+    runs = directory / "runs"
+    missing = [path for path in sorted(runs.glob("*.json"))
+               if json.loads(path.read_text()).get("branch") is None]
+    found = head_branches(rest, [int(path.stem) for path in missing])
+    for path in missing:
+        run = json.loads(path.read_text())
+        if found.get(run["run"]):
+            run["branch"], run["branch_from"] = found[run["run"]], "rest"
+            path.write_text(json.dumps(run))
+    return sum(1 for value in found.values() if value)
+
+
+def fetch(graphql, directory, since, rest=None):
     """Cache every gate run created since SINCE, newest first, until a page
-    holds only runs already cached complete."""
+    holds only runs already cached complete; then, with REST, name the
+    branch of each cached run GraphQL gave none."""
+    fetched = fetch_runs(graphql, directory, since)
+    if rest is not None:
+        fill_branches(rest, directory)
+    return fetched
+
+
+def fetch_runs(graphql, directory, since):
     runs = directory / "runs"
     runs.mkdir(parents=True, exist_ok=True)
     cursor, fetched = None, 0
@@ -374,9 +416,11 @@ def causes(runs, seeded=None):
                 passed_on.setdefault((run["tree"], name), []).append(run["run"])
     rows = []
     for run in runs:
+        #  A run whose branch is not known has no next push: pooled with the
+        #  other unknown ones, it would be judged by an unrelated branch.
         later = [other for other in by_branch[run["branch"]]
                  if other["created"] > run["created"] and other["sha"] != run["sha"]
-                 and other["event"] == "push"]
+                 and other["event"] == "push"] if run["branch"] is not None else []
         for name, tries in attempts(run).items():
             if name == "gate":
                 continue
@@ -391,6 +435,8 @@ def causes(runs, seeded=None):
                 elif [other for other in passed_on.get((run["tree"], name), [])
                       if other != run["run"]]:
                     cause, by = "outside", "same-tree"
+                elif run["branch"] is None:
+                    cause, by = "pending", "no-branch"
                 elif not later:
                     cause, by = "pending", "no-next-push"
                 elif later[0]["tree"] != run["tree"]:
@@ -879,10 +925,10 @@ def command_rerun(run_id):
 
 
 def main(argv):
-    if argv[:1] == ["fetch"]:
-        since = argv[argv.index("--since") + 1] if "--since" in argv else \
+    if argv[:1] == ["fetch"] and (len(argv) == 1 or len(argv) == 3 and argv[1] == "--since"):
+        since = argv[2] if len(argv) == 3 else \
             (today_utc() - timedelta(weeks=10)).date().isoformat()
-        print("%d runs fetched" % fetch(gh_graphql, cache_dir(), since))
+        print("%d runs fetched" % fetch(gh_graphql, cache_dir(), since, gh_rest))
         return 0
     if argv == ["causes"]:
         for row in causes(cached_runs(cache_dir()), seeded_signatures()):

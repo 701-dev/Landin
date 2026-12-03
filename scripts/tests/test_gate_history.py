@@ -148,6 +148,36 @@ class Causes(unittest.TestCase):
         self.assertEqual(self.rows([first, again])[(1, "compiler-1", 1)],
                          ("unresolved", "same-tree-pushed"))
 
+    def test_runs_whose_branch_is_unknown_are_never_pooled(self):
+        runs = [run(1, None, "s1", "t1", "2026-11-20T10:00:00Z", [job(10, "compiler-1", "FAILURE")]),
+                run(2, None, "s2", "t2", "2026-11-20T11:00:00Z", [job(20, "scripts", "FAILURE")]),
+                run(3, None, "s3", "t3", "2026-11-20T12:00:00Z", [])]
+        self.assertEqual(self.rows(runs), {(1, "compiler-1", 1): ("pending", "no-branch"),
+                                           (2, "scripts", 1): ("pending", "no-branch")})
+
+    def test_a_deleted_branchs_runs_take_rests_head_branch(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            (directory / "runs").mkdir()
+            for number, branch in ((1, None), (2, "kept"), (3, None)):
+                (directory / "runs" / ("%d.json" % number)).write_text(json.dumps(
+                    run(number, branch, "s", "t", "2026-11-20T10:00:00Z", [])))
+            asked = []
+
+            def rest(path):
+                asked.append(path)
+                return {"head_branch": {"actions/runs/1": "batch-9"}.get(path)}
+
+            self.assertEqual(history.fill_branches(rest, directory), 1)
+            self.assertEqual(asked, ["actions/runs/1", "actions/runs/3"])
+            branches = {run["run"]: (run["branch"], run.get("branch_from"))
+                        for run in history.cached_runs(directory)}
+            self.assertEqual(branches, {1: ("batch-9", "rest"), 2: ("kept", None), 3: (None, None)})
+
+    def test_fetch_takes_only_its_own_arguments(self):
+        self.assertEqual(history.main(["fetch", "--help"]), 2)
+
     def test_the_aggregate_and_skipped_jobs_are_no_cause(self):
         runs = [run(1, "b", "s1", "t1", "2026-11-20T10:00:00Z",
                     [job(10, "gate", "FAILURE"), job(11, "compiler-1", "SKIPPED"),
