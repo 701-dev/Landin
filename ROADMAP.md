@@ -19,8 +19,10 @@ rewritten as R21 for today's library, second Io and threads.
 This roadmap makes the language smaller and the tools around it ordinary:
 the project's own process first, then `refine` split into commands, a
 breaking simplification of the language, a review of the standard library,
-Windows, the library a newcomer expects to find, and the install routes
-that make a release quick to reach. Optimization runs beside all of it.
+Windows, the library a newcomer expects to find, the install routes
+that make a release quick to reach, and a library divided by subject
+once `core/*` had grown past what its name says. Optimization runs beside
+all of it.
 
 Outside it, and staying outside: a build tool and package manager, the
 Companion tool and ecosystem family's; self-hosting and separate
@@ -95,7 +97,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23, R24
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -7000,6 +7002,194 @@ each Linux architecture and both images before its approval, shown by
 rehearsal 44944776550. Homebrew, which only a release can exercise, is
 checked by hand in step 8 of the release recipe, which `docs/process.md`
 writes down with each route's step.
+
+## R24 — The library by subject
+
+The maintainer added this phase on 2026-12-03. `core/*` holds 52 modules
+and about 86,000 lines, and more than half of it is mathematics: R22 put
+every numerical module there because the namespace says where a module is
+available, and all of them are freestanding. The name no longer says what
+a reader finds. This phase moves whole subjects out of `core/*` into
+namespaces of their own, one subject an item, each as available as
+`core/*` is.
+
+One thing stands in the way and comes first. An atom has no text of its
+own, so `core/failure` holds a phrase for every failure atom of the
+library in one closed `match`, and imports each module that declares one;
+`hosted/system/failures.ldn` repeats every arm to add an errno. The
+bottom of the library imports upwards, a program's own atoms do not fit
+the list, and a third-party library's never could. The rule the
+maintainer set is that everything may import a `core` module and no
+`core` module imports everything else, so the words must come from the
+declaration.
+
+The moves are breaking: an import path changes. There is no window. Each
+item lands on main with the rows that let `refine fix` rewrite a
+program's imports, as R19.40's aid did for R20's renames, and the old
+path is refused with the new one named.
+
+### R24.10 — A declaration's name and summary
+
+Status: planned
+Depends on: none
+
+Two members of the `compiler` namespace, as the maintainer chose on
+2026-12-03. `compiler.name(x)` is the spelled name of a declaration and
+`compiler.summary(x)` the first paragraph of its doc comment (D254), its
+lines joined by single spaces so that `refine fmt` rewrapping it changes
+nothing; a declaration with no doc comment gives its name. The operand's
+type decides the case. An operand of an atom type answers for the atom it
+holds, at run time through a table of the atoms its type admits, and
+folded where the atom is written by name. Any other operand must name a
+declaration, a routine, type, field, binding or module, and the answer is
+a constant. Only the texts a program asks for are emitted (D296).
+
+It is the name and summary of one declaration the program points at. A
+type's fields or a set's atoms listed is another feature, which
+serialization may want and this item does not open: there is no
+compile-time execution and no reflection here.
+
+The item decides and records what the choice left open: how an atom is
+represented at run time and what the table costs, measured on Cortex-M0;
+the form of a name from another module, `dense.singular` being the
+expectation; what a local, a parameter and a field give; and that a doc
+comment's summary is now program data, which the tour says where it
+teaches doc comments.
+
+Exit evidence: the two members specified in `spec.md` with their
+decisions and taught in `tour.md`; positive and negative fixtures for
+each operand kind, and a runtime fixture on every target that words a set
+mixing a library atom with the program's own; the grammar, the
+formatter, the language server's hover and the highlighters agreeing; the
+Cortex-M0 cost of the table stated.
+
+### R24.20 — Failure words from their atoms
+
+Status: planned
+Depends on: R24.10
+
+Every failure atom of the library takes its phrase as the summary of its
+doc comment, the sentence it carries today following as the comment's
+second paragraph. The words then need no module: a program writes
+`compiler.summary(problem)` for any atom set, its own atoms and a third
+party's among it, `refine fix` rewrites `failure.words` to it, and the
+arm an atom `hosted/system/failures.ldn` repeats goes; an errno keeps the
+words `platform/posix` gives it. The phrases a program prints today are
+the phrases it prints after.
+
+`core/failure`'s list has a second use the words do not explain:
+`failure.reason` is the set a fibre's or a thread's work may fail with,
+in `core/fibre` and `hosted/thread`, so today that work may fail with an
+atom of `core/*` and no other. The item replaces it, a group generic over
+its work's failure set being the expectation and an atom type that admits
+every atom the alternative, which would be a language rule and so a
+question for the maintainer. `core/failure` leaves when both uses have:
+the maintainer's expectation on 2026-12-03, unless the shared atoms below
+take its name.
+
+The library also lends atoms across modules: `mem.out_of_memory` is
+written 501 times in `core/*` and `mem.not_found` 231, by modules that
+have nothing to do with memory, `learn` fails with `dense.not_converged`,
+and `geometry.singular` stands beside `dense.singular`. Whether the
+shared ones take one home at the bottom of the library, and which, is a
+question for the maintainer when this item starts; the default is that
+they stay where they are.
+
+Exit evidence: no list of the library's atoms anywhere, `core/failure`
+gone or holding only atoms, and no module of `core/*` importing a module
+that imports it; every phrase of today's `failure.words` printed
+unchanged, pinned by the fixtures that print them; a fixture wording a
+mixed set without a `match`, and one joining a group whose work fails
+with the program's own atom; the library's guide and reference saying
+where an atom's words come from; the size baselines moved and explained.
+
+### R24.30 — Library roots in one table, and a module that moves
+
+Status: planned
+Depends on: none
+
+The compiler names `core`, `hosted` and `platform` in five packages, and
+`add_fixture.py` and `emit_manifest.py` name them again. This item makes
+them one table, each root with its availability, so that a fourth is one
+row; and gives the removed-name table a row for a whole module that
+moved, which `refine fix` applies to an import and to nothing else, the
+refusal of the old path naming the new one.
+
+The roots themselves are the maintainer's, asked when this item starts:
+the name of the numerical namespace, `numeric/*` being the default, since
+`math/*` beside a `core/math` that stays reads as one thing and a project
+is likelier to hold a `math/` directory of its own; which modules stay in
+`core/*` beside `math`, `bits`, `big` and `random`, `complex` and
+`fractional` being the two in doubt; and the name of the namespace
+R24.50 fills, which cannot be `text/*` beside `core/text` for the same
+reason.
+
+Exit evidence: one table of roots that the loader, the availability
+check, the import suggestions, the debug adapter and the two scripts
+read; `spec.md`'s rule for a subject namespace, as available as `core/*`;
+a module move applied by `refine fix` in a fixture, with the refusal that
+names the new path; the questions answered and recorded.
+
+### R24.40 — The numerical libraries leave `core/*`
+
+Status: planned
+Depends on: R24.20, R24.30
+
+The numerical methods move to their namespace: `dense`, `sparse`,
+`calculus`, `ode`, `pde`, `optimize`, `interpolation`, `polynomial`,
+`fourier`, `filter`, `statistics`, `distribution`, `learn`, `special` and
+`geometry`, as R24.30's answer amends the list. What a number is stays:
+`core/math`, which `core/random` needs, `core/big`, which `core/text`
+needs, and `core/bits`. Nothing left in `core/*` imports the new
+namespace. The fixtures, examples, oracles, measured workloads, the
+reference and the guide follow, and R22's sentence that every
+mathematical module is in `core/*` is rewritten.
+
+Exit evidence: the modules under the new root on every target `core/*`
+serves, each with the oracle and the accuracy it had; no import from
+`core/*` into it, held by a check; every moved path a row `refine fix`
+applies, exercised on the repository's own examples; the library's
+measured costs and size baselines unchanged but for their names.
+
+### R24.50 — Unicode, encodings, locales and patterns leave `core/*`
+
+Status: planned
+Depends on: R24.40
+
+`unicode`, `encoding`, `locale` and `regex` move to the namespace R24.30
+named. They hold about 1.5 MB of generated tables and import only each
+other and `mem`, `text`, `iter`, `sort` and `vec`; `core/text` stays,
+since `io`, `net`, `args` and `big` are written over it. The generators
+of the tables, their licence notices (D2814) and the conformance data
+follow the modules.
+
+Exit evidence: as R24.40's, for these four; the generators writing to the
+new paths and reproducing the tables byte for byte.
+
+### R24.60 — What is left in `core/*`
+
+Status: planned
+Depends on: R24.50
+
+A read of what remains against the phase's rule: each module of `core/*`
+either something another library module is written over, or what a
+program of any kind reaches for first. `args`, `line`, `diag` and `net`
+are the ones to look at, `net` and `io` importing each other. The item
+writes what it found under `roadmap/inputs/`, asks the maintainer each
+further split as a question, and adds an item for each one accepted,
+before the gate.
+
+Exit evidence: the finding under `roadmap/inputs/` with the module graph
+after R24.50; a question for each proposed split, answered; the items
+added, or the sentence that none is.
+
+### R24 gate
+
+Each subject under its own root on every target `core/*` serves; no
+module of `core/*` importing a subject namespace, and none importing
+every other, each held by a check; every moved path rewritten by
+`refine fix`; and a failure worded from its atom's own declaration,
+whoever declared it.
 
 ## Successor families
 
