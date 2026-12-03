@@ -543,7 +543,12 @@ def measure_time(args) -> int:
     added = sorted({w["name"] for _, _, w in work
                     if not (base_root / "compiler/tests/fixtures"
                             / w["fixture"]).is_dir()})
-    figures, outputs = {}, {}
+    #  Each side's runs must print one result, every configuration of the
+    #  workload alike, which shows that each did its whole work.  The two
+    #  sides may differ: a library change that rounds one figure otherwise
+    #  changes what the workload prints without changing its work, and the
+    #  pair is timed all the same, its two results named in time.json.
+    figures, outputs = {}, {"candidate": {}, "base": {}}
     for level, profile, workload in work:
         if workload["name"] in added:
             figures[key(level, profile, workload["name"])] = {"new": True}
@@ -596,9 +601,9 @@ def measure_time(args) -> int:
             for side, at in order:
                 seconds, digest = timed_run(pair[at][0], workload, stdin, scratch)
                 samples[side].append(seconds)
-                first = outputs.setdefault(workload["name"], digest)
+                first = outputs[side].setdefault(workload["name"], digest)
                 require(digest == first, f"{pair[at][0].name}'s timing output"
-                        " differs from the other configurations'")
+                        f" differs from the other {side} configurations'")
         candidate, base = median(samples["candidate"]), median(samples["base"])
         return {"candidate": round(candidate, 6), "base": round(base, 6),
                 "ratio": round(candidate / base, 4), "samples": len(samples["base"]),
@@ -639,8 +644,15 @@ def measure_time(args) -> int:
         for (other_level, other_profile, _), _ in members[1:]:
             figures[key(other_level, other_profile, workload["name"])] = {
                 "same_as": first_key}
+    changed = {name: {"base": outputs["base"][name], "candidate": digest}
+               for name, digest in sorted(outputs["candidate"].items())
+               if outputs["base"].get(name, digest) != digest}
+    for name in changed:
+        print(f"  {name}: prints another result than the base's, timed all the"
+              " same; each side's runs agreed among themselves", flush=True)
     result = {"schema": 1, "class": "wall", "runner": runner_class(),
-              "outputs": outputs, "targets": {target: dict(sorted(figures.items()))}}
+              "outputs": outputs["candidate"], "changed_outputs": changed,
+              "targets": {target: dict(sorted(figures.items()))}}
     (out / "time.json").write_text(json.dumps(result, indent=1) + "\n")
     print(f"wrote {out / 'time.json'}")
     return judge_time(result)

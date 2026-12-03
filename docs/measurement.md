@@ -131,7 +131,11 @@ image weekly, so a committed figure would rarely meet a run on its own
 processor. The ratio of candidate to base in one job, on one processor,
 is what the tolerance judges. A workload the candidate adds has no
 fixture in the base's tree and so no pair: the commit that adds it names
-it new and times it from the next. The committed `wall` figures record the
+it new and times it from the next. Each side's runs of a workload must
+print one result, which shows each did its whole work; the two sides may
+differ, as when a library routine rounds a printed figure otherwise, and
+the pair is timed all the same, `time.json` naming the workload and both
+results under `changed_outputs`. The committed `wall` figures record the
 processor model and image beside the median, a trend and not a threshold.
 
 The `cycles` counters, each enabled by the probe before the run:
