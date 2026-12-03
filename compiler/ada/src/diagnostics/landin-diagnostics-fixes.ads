@@ -286,6 +286,19 @@ package Landin.Diagnostics.Fixes is
       Module : String) return Fix
      with Pre => Landin.Source.Length (Where) = 0;
 
+   --  D4239: the path of an import of a library module that moved, at
+   --  Where, becomes Text, the path it is at now, with `as` and the old
+   --  last segment when the move renamed it and the import names none.
+   --  Module is the new path the fix's sentence names.  Exact: the table
+   --  of moves says where the module is, and the import binds the name it
+   --  bound before, so every use means what it meant.
+   function Moved_Import
+     (Source : Landin.Source.Source_Id;
+      Where  : Landin.Source.Span;
+      Text   : String;
+      Module : String) return Fix
+     with Pre => Landin.Source.Length (Where) > 0;
+
    function Respellings
      (Source  : Landin.Source.Source_Id;
       Where   : Landin.Source.Span;

@@ -1,0 +1,40 @@
+error[L0327]: this call gives 0 arguments and compiler.name takes one operand
+  --> ../tests/fixtures/negative/declaration-text-call-contract/program.ldn:6:12
+  |
+6 |     said = compiler.name()
+  |            ^^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/declaration-text-call-contract/program.ldn:6:12
+  |
+6 |     said = compiler.name()
+  |            ^^^^^^^^^^^^^ this builtin
+  = note: D4218: compiler.name(x) answers for the declaration x names, or the atom x holds
+error[L0327]: this call gives 2 arguments and compiler.summary takes one operand
+  --> ../tests/fixtures/negative/declaration-text-call-contract/program.ldn:7:12
+  |
+7 |     said = compiler.summary(ready, ready)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/declaration-text-call-contract/program.ldn:7:12
+  |
+7 |     said = compiler.summary(ready, ready)
+  |            ^^^^^^^^^^^^^^^^ this builtin
+  = note: D4218: compiler.summary(x) answers for the declaration x names, or the atom x holds
+error[L0329]: this call cannot fail, so it has no error for `else` to handle
+  --> ../tests/fixtures/negative/declaration-text-call-contract/program.ldn:8:33
+  |
+8 |     said = compiler.name(ready) else "none"
+  |                                 ^^^^^^^^^^^
+  --> ../tests/fixtures/negative/declaration-text-call-contract/program.ldn:8:12
+  |
+8 |     said = compiler.name(ready) else "none"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this call reads nothing it could refuse
+  = note: [1030]: call-site `else` handles only the declared error channel
+error[L0329]: this call cannot fail, so `try` has no error to propagate
+  --> ../tests/fixtures/negative/declaration-text-call-contract/program.ldn:9:12
+  |
+9 |     said = try compiler.summary(ready)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/declaration-text-call-contract/program.ldn:9:16
+  |
+9 |     said = try compiler.summary(ready)
+  |                ^^^^^^^^^^^^^^^^^^^^^^^ this call reads nothing it could refuse
+  = note: [0960]: `try` is for the declared error outcome of a call

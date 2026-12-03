@@ -1,32 +1,28 @@
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
+with Landin.Library_Roots;
 with Landin.Paths;
 
 package body Landin.Library is
 
    package Unbounded renames Ada.Strings.Unbounded;
 
-   function Is_Library_Import (Logical : String) return Boolean is
-      Slash : constant Natural := Ada.Strings.Fixed.Index (Logical, "/");
-      First : constant String :=
-        (if Slash = 0 then Logical
-         else Logical (Logical'First .. Slash - 1));
-   begin
-      return First in "core" | "hosted" | "platform";
-   end Is_Library_Import;
+   function Is_Library_Import (Logical : String) return Boolean
+   is (Landin.Library_Roots.Is_Library_Path (Logical));
 
    function Holds_Library
      (Host : Landin.Platform.Filesystem'Class; Directory : String)
       return Boolean
    is
-      function Holds (Namespace : String) return Boolean
+      function Holds (Root : Landin.Library_Roots.Root_Index) return Boolean
         is (Host.Is_Directory
-              (Landin.Paths.Joined_Path (Directory, Namespace)));
+              (Landin.Paths.Joined_Path
+                 (Directory, Landin.Library_Roots.Name (Root))));
    begin
       return Directory /= ""
-        and then (Holds ("core") or else Holds ("hosted")
-                  or else Holds ("platform"));
+        and then (for some Root in Landin.Library_Roots.Root_Index =>
+                    Holds (Root));
    end Holds_Library;
 
    --  The directory Path is in, or "" when Path is the top of the

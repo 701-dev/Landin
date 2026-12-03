@@ -172,8 +172,9 @@ package Landin.Stages is
      return not null access Landin.Syntax.Forest.Table;
 
    --  The space and comments of every source, which the trees do not
-   --  hold: what a formatter puts back and an editor asks about.  Nothing
-   --  that decides what a program means reads it.
+   --  hold: what a formatter puts back and an editor asks about, and the
+   --  doc comment summary `compiler.summary` gives (D4221), which is all
+   --  that decides what a program means reads of it.
    function Spacing (Context : aliased in out Compilation)
      return not null access Landin.Tokens.Spacing.Table;
 

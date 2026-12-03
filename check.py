@@ -8105,7 +8105,7 @@ def check_coverage_registers(full_run):
             "concepts.conformance", "any.construction", "any.dispatch",
             "modules.availability", "modules.visibility",
             "entry.point", "module.images", "configuration.fixed",
-            "unchecked.region", "pointer.optional"}
+            "declarations.text", "unchecked.region", "pointer.optional"}
         classes = {"static", "trap", "beyond-lifetime", "outside"}
         for line, row in guarantees:
             key = row["Operation"].strip("`")
@@ -11296,8 +11296,9 @@ PROCESS_SECTION_BUDGETS = {
     #  and what gates alone replaced the train; and by a hundred bytes
     #  when the documents job took the check of commit identities, and
     #  again when the compiler shards' row named D3555's library-wide
-    #  check.
-    "The mechanical gate": 61700,
+    #  check; and again when cross-host determinism moved to the events
+    #  that run the boards, with the study that says why (D4178).
+    "The mechanical gate": 66300,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and

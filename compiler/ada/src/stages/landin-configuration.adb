@@ -216,6 +216,23 @@ package body Landin.Configuration is
          (Names, Of_Tree, Landin.Syntax.Callee_Of (Of_Tree, Node))
            = "square_root");
 
+   function Declaration_Text_Call
+     (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
+      Node : Landin.Syntax.Node_Id) return Boolean
+   is (Node /= Landin.Syntax.No_Node
+       and then Landin.Syntax.Kind (Of_Tree, Node) = Landin.Syntax.Call
+       and then Compiler_Member
+         (Names, Of_Tree, Landin.Syntax.Callee_Of (Of_Tree, Node))
+           in "name" | "summary");
+
+   function Summary_Call
+     (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
+      Node : Landin.Syntax.Node_Id) return Boolean
+   is (Declaration_Text_Call (Names, Of_Tree, Node)
+       and then Compiler_Member
+         (Names, Of_Tree, Landin.Syntax.Callee_Of (Of_Tree, Node))
+           = "summary");
+
    function Is_Builtin_Import
      (Names : Landin.Source.Names.Table;
       Of_Tree : Landin.Syntax.Tree; Node : Landin.Syntax.Node_Id)
@@ -257,6 +274,10 @@ package body Landin.Configuration is
       elsif Namespace = "compiler" and then Member = "unreachable" then
          return "[1560]: compiler.unreachable is a call that never returns;"
            & " write compiler.unreachable()";
+      elsif Namespace = "compiler" and then Member in "name" | "summary"
+      then
+         return "D4218: compiler." & Member & " is a call of one operand;"
+           & " write compiler." & Member & "(x)";
       elsif Namespace = "linker" and then Member in "section" | "entry" then
          return "[1640]/D229: use link(section: ...) or "
            & "--firmware-entry; linker." & Member

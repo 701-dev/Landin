@@ -488,7 +488,9 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   this command applies. Anonymous functions, a written `in` on a parameter,
   several names in one binding, field or atom declaration, the inline
   struct declaration and selected imports are refused so, each with its
-  rewrite (D1654-D1658, D1888).
+  rewrite (D1654-D1658, D1888). An import of a library module that moved
+  whole, `core/c` or `core/heap`, is refused naming the path it is at now,
+  and the fix rewrites the import and nothing else (D4239).
 - `refine svd --policy=POLICY.json --out-dir=DIR DEVICE.svd` reads a
   vendor's CMSIS-SVD file and a reviewed selection policy, requires the SVD
   to be the file the policy names by SHA-256, and writes a register module
@@ -757,6 +759,14 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   given its routine's `caller` parameter traps at the call that filled it,
   through any forwarding wrappers, in the hosted report, a selected
   handler and firmware alike (D1262).
+- **Names and summaries.** `compiler.name(x)` gives the spelled name of
+  the declaration `x` names and `compiler.summary(x)` the first paragraph
+  of its doc comment, lines joined by single spaces, or the name when it
+  has none: a routine, type, concept, binding, parameter, field or
+  imported module, as constant text. An atom-typed operand answers for
+  the atom it holds, at run time for a failure's `problem` whatever set
+  it comes from, the library's atoms and the program's own alike, at
+  about 22 bytes of Cortex-M0 code an atom of the set (D4218-D4221).
 - **Matching and places.** A match's `_ (rest):` arm binds the atoms no
   other arm named, and `ptr (sink p):` consumes the matched place.
   Destructured results are local places, and an assignment on every edge

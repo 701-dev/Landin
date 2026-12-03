@@ -431,6 +431,8 @@ negative/cortex-lenof-slice-range-frame-escape | cortex-m0
 negative/cortex-refused-type-named | cortex-m0
 negative/cstring-literal-write | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/cstring-range-slicing-has-no-length | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+negative/declaration-text-call-contract | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+negative/declaration-text-names-nothing | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/deep-nested-child-copy-unassigned | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/deep-nested-leaf-unassigned | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/defer-cannot-see-later-local | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
@@ -756,6 +758,7 @@ negative/library-evidence-collision-time-net | linux-x86-64, linux-arm64, darwin
 negative/library-hosted-system-rv32 | rv32
 negative/library-label-removed-fibres | linux-x86-64
 negative/library-module-concept-prefix-names-its-import | linux-x86-64
+negative/library-module-moved | linux-x86-64
 negative/library-module-prefix-names-its-import | linux-x86-64
 negative/library-name-removed-by-hand | linux-x86-64
 negative/library-name-removed-field | linux-x86-64
@@ -1740,6 +1743,7 @@ positive/concepts-and-conformances | linux-x86-64, linux-arm64, darwin-arm64, sy
 positive/condition-declarations | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 positive/control-expression-values | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 positive/declaration-public | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+positive/declaration-text-operands | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 positive/deep-nested-struct-children | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 positive/deep-nested-struct-leaves | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 positive/defer-evaluates-at-exit | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
@@ -2266,6 +2270,7 @@ runtime/core-zone-blocks | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, 
 runtime/cstring-conversion-truncated-traps | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 runtime/cstring-first-nul-validation | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 runtime/cstring-traversal-invalid-traps | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+runtime/declaration-name-and-summary | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64
 runtime/declared-errors-direct-and-inferred | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/declared-errors-indirect-abi | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/deep-nested-struct-children | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

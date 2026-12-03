@@ -1,0 +1,10 @@
+class: negative
+summary: an import of a library module that moved whole is refused naming the path it is at now, and the fix writes that path
+program: main.ldn
+root: ../../../../..
+args: --target=linux-x86-64
+codes: L0696, L0696
+fixed: main.fixed
+constructs: 1420, 1480
+targets: linux-x86-64
+expect: expected.txt

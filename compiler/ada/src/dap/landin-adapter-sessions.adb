@@ -11,6 +11,7 @@ with Ada.Exceptions;
 with Interfaces;
 with Landin.Adapter.MI;
 with Landin.Json;
+with Landin.Library_Roots;
 with Landin.Server.Transport;
 with Landin.Site_Tables;
 
@@ -27,10 +28,12 @@ package body Landin.Adapter.Sessions is
    use type Landin.Site_Tables.Answer_Kind;
    use type Transport.Status;
 
-   --  The namespaces a library file is recorded under (D422).
-   type Namespace_Index is range 1 .. 3;
-   Namespaces : constant array (Namespace_Index) of access constant String :=
-     [new String'("core"), new String'("hosted"), new String'("platform")];
+   --  The namespaces a library file is recorded under (D422): the
+   --  library's roots.
+   Namespaces : constant array (Landin.Library_Roots.Root_Index)
+     of not null access constant String :=
+       [for Root in Landin.Library_Roots.Root_Index =>
+          Landin.Library_Roots.Rows (Root).Name];
    Recorded_Prefix : constant String := "/landin-library/";
 
    --  How long one answer of a debugger may take.  A run or a step is

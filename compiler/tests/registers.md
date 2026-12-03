@@ -265,7 +265,7 @@ with every named refusal and the wording of its [1830] note.
 | `[1990]` | executed | cortex-m | none | none | D229 and D230 firmware and machine directives execute through compiler-owned firmware and the derived driver; hosted targets select them away. |
 | `[1995]` | executed | all | none | none | The stack builtins' round trip, a frame past its limit and a selected handler entered from a prologue execute on every target, Cortex-M0 included; a prepare too small is hosted; their refusals are `negative/stack-builtins-argument-contract` and `negative/stack-builtins-target-synthetic-32`. |
 | `[1996]` | executed | all | none | none | `link(thread)` instances execute on every target, ordinary module storage on Cortex-M0, laid by platform/linux's start in a static Linux program and by the C library otherwise; four C threads each reach their own on every hosted target, and a `system.new()` handle shared by two records into each one's cell; its refusals are the `negative/thread-storage-*` fixtures. |
-| `[2000]` | advisory | none | none | none | A doc comment gives a program no meaning, so no fixture can discriminate it; D254 records the attachment a tool shows, and the `server` suite's doc-comment case and `hover` session pin it. |
+| `[2000]` | executed | all | none | none | A doc comment's summary is program data through `compiler.summary` (D4221), which `runtime/declaration-name-and-summary` prints on every target; D254 records the attachment a tool shows, and the `server` suite's doc-comment case and `hover` session pin it. |
 
 ## Hosted compile-time evidence
 

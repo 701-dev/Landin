@@ -357,6 +357,18 @@ package body Landin.Diagnostics.Fixes is
       return Result;
    end Add_Import;
 
+   function Moved_Import
+     (Source : Landin.Source.Source_Id;
+      Where  : Landin.Source.Span;
+      Text   : String;
+      Module : String) return Fix
+   is
+      Result : Fix := Make_Fix (Moved_Import, Exact, "write `" & Module & "`");
+   begin
+      Add_Edit (Result, Make_Edit (Source, Where, Text));
+      return Result;
+   end Moved_Import;
+
    function Respellings
      (Source  : Landin.Source.Source_Id;
       Where   : Landin.Source.Span;

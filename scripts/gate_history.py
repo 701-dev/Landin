@@ -83,8 +83,12 @@ CAUSES = ROOT / ".github/gate-causes.jsonl"
 #  gate.yml's node, from `gh api repos/OWNER/REPO/actions/workflows/gate.yml`.
 WORKFLOW_NODE = "W_kwDOUHUaks4Vq8xu"
 FAILED = ("FAILURE", "TIMED_OUT", "STARTUP_FAILURE")
-#  Run once a complete gate ran its software lanes.
-MARKER = "determinism / agree"
+#  Run once a complete gate ran its software lanes, and never otherwise.
+#  It was `determinism / agree` until D4179: since then `agree`
+#  runs where the boards run, a boards dispatch among them, and a push
+#  compares no hosts.  Both ran on every complete gate before, so the
+#  history reads the same.
+MARKER = "linux-debug-build"
 #  Annotation titles the `gate` job writes.
 SHADOW_NOTE = "gate-shadow"
 CAUSE_NOTE = "gate-causes"

@@ -1022,9 +1022,10 @@ runtime or type value and is likewise refused.
 
 ### [2000] What a doc comment is about
 
-A doc comment [0030] is about the declaration that follows it, and the
-language gives it no other meaning: a program means the same with every doc
-comment removed. The doc comment of a declaration is the run of doc comment
+A doc comment [0030] is about the declaration that follows it. Its one
+meaning to a program is its summary, which `compiler.summary` gives below: a
+program that never asks for one means the same with every doc comment
+removed. The doc comment of a declaration is the run of doc comment
 lines directly above the line it begins on, read top to bottom. Each line of
 the run holds nothing but blanks and one doc comment, and the run ends at the
 first line above it that holds anything else, a blank line among them, so a
@@ -1044,6 +1045,51 @@ end larger
 
 total: u32 = 0
 ```
+
+`compiler.name(x)` and `compiler.summary(x)` give text about one declaration
+as a `utf8` view of read-only data with no origin, so it may be returned and
+kept anywhere (D4218). `compiler.name` gives the declaration's spelled name.
+A declaration of a module is spelled as the module asking writes it: the
+name its import binds, an `as` alias included, a dot and the name, as
+`mem.not_found`, or the bare name where the asking module reaches it
+unqualified; a local, a parameter, a named return and a field are their own
+names, and an imported module is the path its import writes, as
+`core/text` (D4220). `compiler.summary` gives the first paragraph of the
+declaration's doc comment, its lines before the first empty one with each run
+of blanks and line breaks made one space and none at either end, so
+rewrapping the comment does not change it; with no doc comment, or none
+before an empty line, it gives the name. A module has no doc comment, so its
+summary is its name (D4221).
+
+The operand's type decides what it answers for. An operand of an atom type
+answers for the atom it holds, whatever expression it is: written by name
+the answer is a constant, and otherwise the operand is evaluated once and
+its atom found among the atoms its type admits (D4219). Any other operand
+names a declaration, a routine, a type, a concept, a type parameter, a
+binding, a parameter, a named return, a field selected through a value or
+an imported module, or is a predeclared scalar type, which gives its own
+spelling; it is not evaluated, and the answer is a constant. A
+whole struct or array is named, not copied. An operand that names nothing,
+a literal, arithmetic, an element or a call whose result is no atom, is
+L0699. Each call takes one operand, L0327 otherwise, and cannot fail, so an
+`else` or a `try` on it is L0329. Only the texts some reached call can give
+are emitted (D296); a module value cannot hold one, since it is a call
+[1940].
+
+```landin
+--- Nothing is left to read.
+---
+--- A second paragraph is not the summary.
+exhausted: atom
+stopped: atom
+
+reason: (problem: exhausted | stopped) -> (words: utf8) =
+    words = compiler.summary(problem)
+end reason
+```
+
+`reason(exhausted)` is `Nothing is left to read.` and `reason(stopped)` is
+`stopped`.
 
 ### [1870] The kernel's types, and what each of them holds
 
@@ -3020,6 +3066,9 @@ program warns.
 
 ### D254 — A doc comment is the run of lines directly above a declaration
 
+**Amended by D4221:** a doc comment's first paragraph is now program data,
+which `compiler.summary` gives; the attachment below is unchanged.
+
 **From** [0030] and [1780].
 
 **The tour said** that a doc comment attaches to the declaration that
@@ -3043,6 +3092,125 @@ trailing remark documentation.
 
 **Pinned by** `server/doc comments are the run above` and the `hover`
 session under `compiler/tests/server/`.
+
+### D4218 — A declaration's name and summary are two calls of `compiler`
+
+**From** [1560] and [2000].
+
+**The tour said** nothing a program could learn about a declaration but its
+value, and an atom no text of its own: `core/failure` held a phrase for
+every failure atom of the library in one closed `match`, importing each
+module that declares one.
+
+**Chosen:** `compiler.name(x)` is the spelled name of the declaration `x`
+names and `compiler.summary(x)` the first paragraph of its doc comment,
+both `utf8` views of read-only data with no origin. The operand's type
+decides the case: an atom type answers for the atom it holds, any other
+operand must name a declaration, a routine, type, concept, type parameter,
+binding, parameter, named return, field selected through a value, or an
+imported module, and is not evaluated. A whole struct or array operand is
+typed where it stands, as a discarded place is [1930], so it is named and
+not copied. An operand that names nothing is the new L0699; one operand,
+L0327 otherwise; neither call fails, so `else` and `try` are L0329. A
+predeclared scalar type such as `u32` has no declaration and no doc comment,
+so both give its spelling. A module value cannot hold either, as it holds
+no call [1940].
+
+**The alternatives:** one member giving both, as a record, which every
+reader of one would pay the other's text for; a listing of a type's fields
+or a set's atoms, which is reflection and which serialization may want
+another day, not this; an attribute syntax such as `x'name`, a new form for
+what a call of the existing namespace says; and refusing a predeclared
+type, which resolution did at first with "a type is not a value" and a note
+on conversions, a refusal that misleads where a name is what is asked for.
+
+**Pinned by** `runtime/declaration-name-and-summary`,
+`positive/declaration-text-operands`,
+`negative/declaration-text-names-nothing` and
+`negative/declaration-text-call-contract`.
+
+### D4219 — An atom held at run time finds its text among its type's atoms
+
+**From** [0630] and [2000].
+
+**The tour said** that an atom has no number behind it the program can see
+[0630], and nothing about how a text could be found from one.
+
+**Chosen:** an atom keeps its code. A call whose operand holds an atom at
+run time stores the operand once in a sealed temporary, as an atom `match`
+does, and compares it with each atom its type admits but the last, the
+last taken without a comparison; each atom's text is one read-only datum,
+pooled with the program's text literals, and only the texts of a reached
+call are emitted (D296). In a generic, the instance's set is the one
+compared. On Cortex-M0 at the default size objective the comparisons and
+stores cost about 22 bytes of code an atom of the set, 44 for two atoms,
+88 for four, 176 for eight and 364 for sixteen, plus each text and a NUL;
+a program that never asks pays nothing. The maintainer chose it on
+2026-12-03.
+
+**The alternatives:** an atom as the address of a record holding its texts,
+one load and no comparisons, but a word for every atom and every atom's
+texts emitted whether asked for or not; and one program-wide table indexed
+by a dense code, which renumbers every atom of every program to serve the
+programs that ask.
+
+**Pinned by** `runtime/declaration-name-and-summary`, whose atoms, from a
+set mixing `mem.not_found` with the program's own, are found at run time on
+every target, Cortex-M0 included.
+
+### D4220 — A name is spelled as the asking module writes it
+
+**From** [1420] and [2000].
+
+**The tour said** nothing about the text of a name from another module.
+
+**Chosen:** a declaration of a module is spelled with the qualifier the
+asking module's source writes before it, D201's: the name its import of
+the declaring module binds, an `as` alias included, so `mem.not_found` and
+`words.equal` under `import core/text as words`; the bare name where that
+source reaches it unqualified, its own module's, a selected import's, the
+entry module's. A local, a parameter, a named return and a field are their
+own bare names, and a type parameter its formal's name, not the type an
+instance gives it. An imported module is the path its import writes,
+`core/text`, which no alias changes. The maintainer chose it on
+2026-12-03.
+
+**The alternatives:** the declaring module's full path, `core/mem.not_found`,
+the same wherever asked but never what the program wrote; and the bare name
+always, which cannot tell `dense.singular` from `geometry.singular`.
+
+**Pinned by** `runtime/declaration-name-and-summary`, which spells
+`mem.not_found`, `words.equal` and `core/text`.
+
+### D4221 — A doc comment's summary is program data
+
+**From** [0030] and [2000].
+
+**The tour said** at [0030] that a doc comment changes nothing about what a
+program means, and D254 that the language gives it no other meaning.
+
+**Chosen:** a doc comment's first paragraph is what `compiler.summary`
+gives, so a program that asks prints it, and editing the comment changes
+that program's output. The attachment is D254's and the text is what an
+editor's hover shows, read by one reader the checker, lowering and the
+language server share; the summary is that text's lines before the first
+empty one, each run of blanks and line breaks made one space and none at
+either end, so `refine fmt` rewrapping the comment, or a person, changes
+nothing a program prints. A declaration with no doc comment, or one that
+does not begin its line, as a parameter on its routine's line, gives its
+name; a module, which has no doc comment, gives its name too. A program
+that asks for no summary still means the same with every doc comment
+removed.
+
+**The alternatives:** the whole comment, which makes every later paragraph,
+an example or a citation, part of what a program prints; the first sentence,
+which a period inside a name or a number breaks; and leaving doc comments
+meaningless, with an atom's words in a list of their own, which needs
+every module that declares an atom to be imported by the list's.
+
+**Pinned by** `runtime/declaration-name-and-summary`, whose summaries
+rewrap a comment of two lines and stop at its empty line, and the `server`
+suite's doc-comment case, which holds the shared reader to what hover shows.
 
 ### D381 — A refusal that reached a hiding local names the local and what it hides
 
@@ -15775,6 +15943,7 @@ classified failure boundary before the repository gate can pass.
 | `unchecked.region` | outside | 0290, 0300, 0310, 0320, 0430, 0470, 0570, 0580, 0700, 1100, 1110, 1120, 1950, 1960 | non-guarantee: inside [1120]'s region the compiler emits no integer overflow edge for `+`, `-`, `*` and unary `-`, no element-index or slice-range edge, and no destination-range edge for an integer-to-integer or pointer-to-integer conversion; the results are [0320]'s wrapping value, [0430]'s pointer non-guarantee at the computed address, and the low-order bits of the source; every static refusal, every division, shift, bool and float conversion edge and every text boundary edge stays, and a [1100] `defer` or [1110] `undo` call keeps the edges of the place its registration is written rather than those of the exit that runs it | `positive/unchecked-regions`, `positive/unchecked-marks-only-the-edges-it-removes`, `runtime/unchecked-arithmetic-wraps`, `runtime/unchecked-integer-conversion-truncates`, `runtime/unchecked-slice-index-passes-the-length`, `runtime/checks-return-after-the-region`, `runtime/unchecked-does-not-cross-a-call`, `runtime/unchecked-does-not-reach-an-anonymous-body`, `runtime/unchecked-keeps-the-divisor-check`, `runtime/unchecked-keeps-the-shift-check`, `runtime/unchecked-keeps-text-boundary-traps`, `runtime/unchecked-keeps-bool-conversion-traps`, `runtime/unchecked-keeps-float-conversion-traps`, `runtime/unchecked-pointer-conversion-truncates`, `runtime/unchecked-does-not-reach-an-outer-cleanup`, `runtime/unchecked-reaches-a-cleanup-written-inside`, `negative/unchecked-keeps-a-known-index`, `negative/unchecked-keeps-permissions`, `negative/unchecked-keeps-definite-assignment`, `negative/unchecked-region-end-name-mismatch` |
 | `pointer.optional` | static | 0430, 0440, 0470, 0480, 0630, 0640, 1210, 1870 | L0335 for every use that would read an atom case as an address — `.val` in a read, in an assignment target and under `addr`, an integer conversion, `any` construction, a comparison with another union or a pointer (D429 admits one with the union's own atom), a `ptr T` position, and `ptr(n)` into one — L0333 for an `inout` arm binding, L0338 for a union of two pointer types and L0696 for one of two or more atoms and a pointer (D1659); the `zeroed` context is L0301; L0333 for an arm outside the union, L0301 for a widening atom outside it, for a narrowing to its atom and for a permission the member does not relax to; L0311 for a case named twice and L0312 for a case no arm and no `_` names; the bound pointer carries the subject's origin and an atom case carries none | `positive/pointer-unions`, `runtime/pointer-unions`, `runtime/pointer-union-atom-comparison`, `negative/pointer-union-dereference`, `negative/pointer-union-assignment-target`, `negative/pointer-union-address-of-referent`, `negative/pointer-union-any-construction`, `negative/pointer-union-case-named-twice`, `negative/pointer-union-present-arm-named-twice`, `negative/pointer-union-is-not-a-pointer`, `negative/pointer-union-match-not-exhaustive`, `negative/pointer-union-frame-escape`, `negative/r440-parser-frame-arena`, `negative/pointer-union-comparison`, `negative/pointer-union-integer-conversion`, `negative/pointer-union-from-an-integer`, `negative/pointer-union-inout-binding`, `negative/pointer-union-zeroed`, `negative/pointer-union-two-pointers`, `negative/pointer-case-arm-is-not-an-atom`, `negative/pointer-union-holds-one-atom`, `negative/pointer-union-atom-outside-the-set`, `negative/pointer-union-foreign-atom-arm`, `negative/pointer-union-does-not-narrow`, `negative/pointer-union-permission-does-not-widen` |
 | `configuration.fixed` | static | 1480, 1500, 1510, 1530, 1540, 1560, 1590, 1980 | L0200 for duplicate option names; L0203 for reserved tool names; L0300, L0301, L0305 or L0306 for invalid fixed evaluation; L0324 for a false compiler assertion; L0390 for invalid option declarations; L0391 for invalid tool directives | `negative/fixed-conditional-evaluator`, `negative/r430-assertion-false`, `negative/r430-option-cycle`, `negative/r430-option-duplicate`, `negative/r430-option-reserved`, `negative/r430-library-injection`, `positive/r430-fixed-options`, `runtime/r430-fixed-tools`, `runtime/r430-static-library` |
+| `declarations.text` | static | 0030, 0630, 1560, 2000 | D4218: `compiler.name` and `compiler.summary` take one operand that holds an atom or names a declaration, else L0699, L0327 for any other count and L0329 for an `else` or `try`; an atom held at run time is found among its type's atoms (D4219) | `negative/declaration-text-call-contract`, `negative/declaration-text-names-nothing`, `positive/declaration-text-operands`, `runtime/declaration-name-and-summary` |
 
 This is a coverage register, not an optimizer contract. D187 adds
 `unchecked.region` for [1120], which weakens the four trapping rows it names
@@ -19403,6 +19572,20 @@ trap's signal expect the refused write's instead, and the firmware
 corpora, whose targets have no memory protection to refuse it, read the
 oracle as one firmware cannot give.
 
+
+### D4238 — A root of the library is one row, and a subject namespace is available wherever `core` is
+
+**From** D267, D275 and D1022, and the library's division by subject.
+
+**The tour said** at [1480] that `core`, `hosted` and `platform` come from the library alone and gave each its availability. It did not say whether the library could have another root, and the compiler named the three in five packages, the debug adapter's source map among them, and two scripts named them again, so a fourth was a hunt through the tree.
+
+**Chosen:** the roots are one table, `Landin.Library_Roots`: a root's name and its availability, one of three. *Everywhere*, `core`'s, admits every module under the root on every target, freestanding ones included. *Hosted*, `hosted`'s, admits them on a target with a hosted system. *Scoped*, `platform`'s, admits each module only where `Landin.Modules.Availability` gives it a scope, and nowhere otherwise (D1022). The loader lists the modules of each root in the table's order, an import whose first segment is a root is read from the library alone (D275), a misspelt first segment is offered the roots the library holds, the import suggestions and the debug adapter recognise the same names, and `scripts/library_roots.py` reads the table for the scripts. A message that names the roots names them from the table.
+
+A subject namespace, a root that holds one subject of the library moved out of `core`, as the numerical methods are to move, is a row whose availability is Everywhere: each of its modules is available on every target `core` serves, and the rule for what it may import is the library's, that every module may import a `core` module and no `core` module imports it. Like every root, it is read from the library alone, so a project's own directory of that name is passed over with L0016's warning; which names the subject namespaces take is the maintainer's choice, recorded in the roadmap.
+
+**The alternatives:** a subject namespace under `core`, `core/numeric/dense`, which keeps one root but leaves `core` naming everything; and a root of its own availability, scoped per module as `platform`'s are, which a library of freestanding methods does not need.
+
+**Pinned by** `scripts/tests/test_library_roots.py`, which reads the compiler's table and a fourth row as one row, the driver case `source namespaces enforce target availability`, and `negative/library-module-moved`, whose refusals the loader makes for the library's roots.
 
 ## DECISIONS: THE TOOLCHAIN, C AND THE MACHINE
 
@@ -27527,6 +27710,9 @@ run.
 
 ### D2796 — The selected gate is computed beside every complete gate and skips nothing
 
+**Superseded in part by D4179:** a complete gate is known by
+`linux-debug-build`, since a push no longer runs `determinism / agree`.
+
 **The tour said** nothing. The maintainer accepted the selection's values
 on 2026-11-26, and that it runs in shadow before it is applied.
 
@@ -31816,6 +32002,71 @@ leaves a degraded board unseen for days now that dispatches take legs.
 
 **Pinned by** `scripts/tests/test_gate_inputs.py`'s `Unmoved` cases and
 `BoardVerdict`'s `test_an_unmoved_schedule_takes_its_boards_and_timing_together`.
+
+### D4178 — A push emits one host's manifest, and the hosts are compared where the boards run
+
+**The tour said** nothing. The eleven `determinism / manifest` jobs took
+31% of the gate's job minutes over 2026-11-27 and 11-28, about 448 a
+complete gate, and the maintainer chose on 2026-11-28 that a push emit
+Linux x86-64's manifest alone and the hosts be compared on the tree a
+promotion takes, unless a study shows a host whose miss costs more than
+its minutes.
+
+**Chosen:** the study found none: in each of the eight runs from 2026-10-07
+to 11-24 in which a change failed a manifest job, x86-64's failed too, and
+`agree` failed in none (docs/process.md, "Cross-host determinism"). So
+`determinism.yml` takes `hosts`, and the gate asks for `all` on an event
+that runs its boards: a dispatch, `main`'s push when it runs its own and
+the schedule, each leg building its own debug compiler where no software
+lane ran. Every other run of the software lanes emits x86-64's manifest,
+which the selection in shadow reads. The aggregate fails a board event
+whose `determinism` did not emit every host's; `main`'s push and the
+schedule take a passed run's boards only when its eleven manifest jobs and
+`agree` passed in it; `item.py promote` refuses a candidate whose boards
+run did not run them, and the reuse list names x86-64's shards alone.
+
+**The reason:** every defect the manifests found was host-neutral and
+x86-64 showed it; a host difference shows at the boards dispatch that runs
+beside the candidate's gate on the same tree, among one batch's members,
+before promotion, and costs one emission on that host to bisect.
+Promotions are far fewer than pushes.
+
+**The alternatives:** every host at fewer shards over a sample drawn from
+the tree's hash, which checks every host on every push but covers no tree
+whole; keeping the matrix on every push and only making each shard
+cheaper, which spends the minutes on what the study found redundant; and
+running the other hosts' manifests in a job of their own name, which every
+reader of the job names would have had to learn.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s
+`test_the_hosts_are_compared_where_the_boards_run`,
+`test_a_run_whose_hosts_did_not_agree_is_no_record` in `BoardsReuse`,
+`test_a_run_whose_hosts_did_not_agree_runs_it_again` in `Unmoved` and
+`Physical`'s condition; `scripts/tests/test_item.py`'s
+`test_boards_whose_hosts_did_not_agree_are_no_promotion`; and
+`scripts/tests/test_host_determinism.py`'s
+`test_every_host_s_legs_take_the_same_steps`.
+
+### D4179 — A complete gate is known by its Linux debug build
+
+**The tour said** nothing. D2796 recognised a run that ran its software
+lanes by `determinism / agree`, which since D4178 runs on a boards
+dispatch, which runs none, and on no push.
+
+**Chosen:** `gate_history.py`'s marker is `linux-debug-build`, which runs
+exactly when the software lanes run and no pass is reused. Both jobs ran
+in every complete gate before, so the cached history reads the same.
+
+**The reason:** the selection's base must still be the newest passed
+complete push gate, and the table's figures still count complete gates
+alone.
+
+**The alternatives:** an x86-64 manifest shard, which also runs on a
+boards dispatch; and the aggregate's own outputs, which the history's
+GraphQL query does not read.
+
+**Pinned by** `scripts/tests/test_gate_history.py`, whose cases build
+runs with the marker by name.
 
 ### D2874 — A check too long for any gate runs on a host and is recorded against the code it checked
 
@@ -48289,6 +48540,18 @@ forgets a join, or a second library value is as unsafe to forget.
 **The alternatives:** a refusal after the call's own matching, which reports the first argument out of place and would need to undo it; reading the kinds by checking each argument, which would check it twice and report its own errors before the order's; and a fix for the conformance that also swaps every direct call, which reaches past the refused declaration.
 
 **Pinned by** `negative/library-order-removed-calls`, whose fix writes each of the five calls in its new order, `negative/library-order-removed-conformance`, `negative/library-label-removed-fibres`, `negative/library-type-removed-io-variable`, whose fix imports `core/text` once for three uses, and `negative/library-words-narrowed`, where `posix.words` of an errno stays.
+
+### D4239 — A library module that moved whole is refused at its import, naming where it is
+
+**From** D2129 and the moves of whole subjects out of `core`.
+
+**The discrepancy:** D2129's table names a removed declaration by its module and name, so it is read only once a qualified name fails to resolve. A module that moved to another path fails earlier: the import names a directory the library no longer holds, and the loader refused it as "module not found", with near spellings of what the library's first segment holds and nothing about where the module went. `core/c` and `core/heap` were shipped by releases 0.2.0 to 0.2.7 and moved unchanged to `platform/c` and `hosted/heap` when D267 split the hosted and platform layers, and a program written then meets exactly that.
+
+**Chosen:** `Landin.Modules.Removed` keeps a second table, of whole modules moved: an old logical path, the path it is at now, the decision and why it moved. A row covers the module and every submodule under it, a submodule's new path its parent's with the rest kept. An import of the library that names no directory there, and whose path a row covers, is refused by the loader with L0696, "module `core/c` moved to `platform/c`", its note naming the decision and the reason, and its one exact fix writes the new path in place of the old. That is all `refine fix` rewrites: the module keeps its declarations, and the import binds the name it bound before, the last segment or the written alias, so no use of it changes. A move that renames the last segment writes `as` and the old name after the new path when the import names no alias. An old path that a directory of the library holds again is that directory's module, and the row is not consulted. The two rows of 0.2.7's moves are the table's first; each later move adds its own.
+
+**The alternatives:** keeping a module at its old path that imports the new one, which a module cannot do, since an import binds a name in its own file and re-exports nothing; a rewrite of every use, which a module that keeps its declarations does not need; and leaving 0.2.7's moves out, since few programs were written against them, which would leave the table with no row a fixture could hold to until the library's next move.
+
+**Pinned by** `negative/library-module-moved`, where `import core/c` and `import core/heap as memory` are refused naming `platform/c` and `hosted/heap` and the fix writes each new path and keeps the alias.
 
 ### D1954 — A library routine's parameters come subject first, then capabilities, then inputs
 
