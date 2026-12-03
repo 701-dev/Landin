@@ -1,0 +1,24 @@
+error[L0699]: this operand holds no atom and names no declaration, so compiler.name has nothing to answer for
+  --> ../tests/fixtures/negative/declaration-text-names-nothing/program.ldn:8:26
+  |
+8 |     said = compiler.name(3 + 4)
+  |                          ^^^^^
+  = note: D4218: the operand names a routine, type, concept, binding, parameter, field or module, or holds an atom
+error[L0699]: this operand holds no atom and names no declaration, so compiler.summary has nothing to answer for
+  --> ../tests/fixtures/negative/declaration-text-names-nothing/program.ldn:9:29
+  |
+9 |     said = compiler.summary(count())
+  |                             ^^^^^^^
+  = note: D4218: the operand names a routine, type, concept, binding, parameter, field or module, or holds an atom
+error[L0699]: this operand holds no atom and names no declaration, so compiler.name has nothing to answer for
+  --> ../tests/fixtures/negative/declaration-text-names-nothing/program.ldn:10:26
+   |
+10 |     said = compiler.name(values[1])
+   |                          ^^^^^^^^^
+  = note: D4218: the operand names a routine, type, concept, binding, parameter, field or module, or holds an atom
+error[L0699]: this operand holds no atom and names no declaration, so compiler.summary has nothing to answer for
+  --> ../tests/fixtures/negative/declaration-text-names-nothing/program.ldn:11:29
+   |
+11 |     said = compiler.summary("text")
+   |                             ^^^^^^
+  = note: D4218: the operand names a routine, type, concept, binding, parameter, field or module, or holds an atom

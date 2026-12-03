@@ -7035,7 +7035,7 @@ path is refused with the new one named.
 
 ### R24.10 — A declaration's name and summary
 
-Status: planned
+Status: complete
 Depends on: none
 
 Two members of the `compiler` namespace, as the maintainer chose on
@@ -7067,6 +7067,26 @@ each operand kind, and a runtime fixture on every target that words a set
 mixing a library atom with the program's own; the grammar, the
 formatter, the language server's hover and the highlighters agreeing; the
 Cortex-M0 cost of the table stated.
+
+Done: `compiler.name(x)` and `compiler.summary(x)` (D4218-D4221), checked
+and lowered through `Landin.Stages.Naming`, which now holds the doc-comment
+reader the hover used alone, so a summary is the first paragraph of what a
+hover shows. An operand that names nothing is the new L0699, a wrong count
+L0327, an `else` or a `try` L0329. An atom held at run time is compared
+with each atom its type admits but the last: on Cortex-M0 at the size
+objective about 22 bytes of code an atom of the set, 44 for two atoms, 88
+for four, 176 for eight and 364 for sixteen, plus each text and a NUL, and
+nothing for a program that never asks, as the maintainer chose answering
+`Q-709`. Another module's declaration is spelled as the asking module
+writes it, `mem.not_found`, as the maintainer chose answering `Q-710`; a
+module is its path and a predeclared scalar its spelling. Pinned by `runtime/declaration-name-and-summary` on every
+target, Cortex-M0's corpus included, `positive/declaration-text-operands`,
+`negative/declaration-text-names-nothing` and
+`negative/declaration-text-call-contract`; the grammar needs nothing new,
+the editor grammar parses the fixtures, and the tour teaches both members
+at [0030] and [1560]. Filed: `SR-2796`, a `compiler` call in a module
+value refused first as a field selection, and `SR-2797`,
+`add_fixture.py` taking a positive fixture that imports the library.
 
 ### R24.20 — Failure words from their atoms
 

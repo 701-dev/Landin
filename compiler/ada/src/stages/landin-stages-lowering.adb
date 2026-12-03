@@ -11,6 +11,7 @@ with Ada.Unchecked_Deallocation;
 
 with Landin.Checking;
 with Landin.Configuration;
+with Landin.Stages.Naming;
 with Landin.Cleanup;
 with Landin.IR;
 with Landin.IR.Verifier;
@@ -1006,6 +1007,17 @@ package body Landin.Stages.Lowering is
       procedure Register_Text_Datum
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id);
 
+      --  D4218: the UTF-8 texts `compiler.name` and `compiler.summary`
+      --  answer with, pooled with the text literals and keyed as one, so
+      --  a literal and an answer of the same bytes share one datum.
+      function Named_Text_Key (Text : String) return String
+        is (Character'Val (8) & Text);
+      procedure Register_Named_Text
+        (Text : String; Site : Landin.Provenance.Origin);
+      function Named_Text_Datum (Text : String) return IR.Item_Id;
+      procedure Register_Declaration_Texts
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id);
+
       function Text_Units
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id)
          return Landin.Tokens.Text.Code_Unit_Array
@@ -1149,6 +1161,80 @@ package body Landin.Stages.Lowering is
          IR.Mark_Read_Only (Unit.all, Made);
          Text_Data.Insert (Key, Made);
       end Register_Text_Datum;
+
+      procedure Register_Named_Text
+        (Text : String; Site : Landin.Provenance.Origin)
+      is
+         Key : constant String := Named_Text_Key (Text);
+         Held : Ty.Folded_Array (1 .. Text'Length + 1);
+         Made : IR.Item_Id;
+      begin
+         if Text_Data.Contains (Key) then
+            return;
+         end if;
+         for Index in Text'Range loop
+            Held (Index - Text'First + 1) :=
+              Ty.Folded (Character'Pos (Text (Index)));
+         end loop;
+         Held (Held'Last) := 0;
+         Made := IR.Add_Item
+           (Unit.all, IR.Datum, Res.No_Declaration, Ty.Fixed_Array, Site);
+         IR.Set_Array
+           (Unit.all, Made, Ty.U8, IR.Element_Total (Held'Length));
+         IR.Set_Array_Image (Unit.all, Made, Held);
+         IR.Mark_Read_Only (Unit.all, Made);
+         Text_Data.Insert (Key, Made);
+      end Register_Named_Text;
+
+      function Named_Text_Datum (Text : String) return IR.Item_Id is
+         Found : constant Text_Datum_Maps.Cursor :=
+           Text_Data.Find (Named_Text_Key (Text));
+      begin
+         if Text_Datum_Maps.Has_Element (Found) then
+            return Text_Datum_Maps.Element (Found);
+         end if;
+         raise Landin.Compiler_Defect with
+           "a checked declaration text has no registered datum";
+      end Named_Text_Datum;
+
+      procedure Register_Declaration_Texts
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id)
+      is
+         use type Landin.Stages.Naming.Named_Kind;
+         What : constant Landin.Stages.Naming.Named :=
+           Landin.Stages.Naming.Operand_Of
+             (Context, Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 1),
+              Typed => True);
+         Summary : constant Boolean :=
+           Landin.Configuration.Summary_Call (Spellings.all, Of_Tree, Node);
+         Asking : constant Landin.Source.Source_Id := Syn.Source_Of (Of_Tree);
+         Site : constant Landin.Provenance.Origin :=
+           Syn.Origin (Of_Tree, Node);
+      begin
+         case What.Kind is
+            when Landin.Stages.Naming.Nothing_Named =>
+               --  A template's own view, whose operand's set is its
+               --  instance's to give; the checker refused any other.
+               null;
+            when Landin.Stages.Naming.Atom_Held =>
+               for Index in 1 .. Landin.Checking.Atom_Count
+                 (Types.all, What.Atoms)
+               loop
+                  Register_Named_Text
+                    (Landin.Stages.Naming.Atom_Text
+                       (Context, Asking,
+                        Landin.Checking.Nth_Atom
+                          (Types.all, What.Atoms, Index),
+                        Summary),
+                     Site);
+               end loop;
+            when others =>
+               Register_Named_Text
+                 (Landin.Stages.Naming.Text_Of
+                    (Context, Asking, What, Summary),
+                  Site);
+         end case;
+      end Register_Declaration_Texts;
 
       --  The item being filled, and the block instructions go into.
       --  Current is No_Block when the flow has been terminated and
@@ -1777,6 +1863,16 @@ package body Landin.Stages.Lowering is
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;
          Scope   : Res.Scope_Id) return Slice_Values;
+
+      --  D4218/D4219: `compiler.name(x)` or `compiler.summary(x)` into
+      --  Destination's base and length.  A declaration's text is one
+      --  pooled datum; an atom's is found by comparing it with each atom
+      --  of its set but the last.
+      procedure Lower_Declaration_Text
+        (Of_Tree     : Syn.Tree;
+         Node        : Syn.Node_Id;
+         Scope       : Res.Scope_Id;
+         Destination : IR.Slot_Id);
 
       procedure Lower_Slice_Into
         (Of_Tree : Syn.Tree;
@@ -6314,6 +6410,19 @@ package body Landin.Stages.Lowering is
             Current := IR.No_Block;
             return IR.No_Value;
          end if;
+         --  D4218: a text stored whole into the place it is wanted in.
+         if Landin.Configuration.Declaration_Text_Call
+           (Spellings.all, Of_Tree, Node)
+         then
+            if Destination = IR.No_Slot or else Destination_Field /= 0
+              or else Destination_Steps'Length /= 0
+            then
+               raise Landin.Compiler_Defect with
+                 "a declaration text reached lowering outside a whole slot";
+            end if;
+            Lower_Declaration_Text (Of_Tree, Node, Scope, Destination);
+            return IR.No_Value;
+         end if;
          --  D3195: one float operation, which a backend selects as its
          --  unit's square root instruction.
          if Landin.Configuration.Square_Root_Call
@@ -7989,6 +8098,121 @@ package body Landin.Stages.Lowering is
          end;
       end Lower_Any_Conversion;
 
+      procedure Lower_Declaration_Text
+        (Of_Tree     : Syn.Tree;
+         Node        : Syn.Node_Id;
+         Scope       : Res.Scope_Id;
+         Destination : IR.Slot_Id)
+      is
+         use type Landin.Stages.Naming.Named_Kind;
+         Site : constant Landin.Provenance.Origin := Site_Of (Of_Tree, Node);
+         Operand : constant Syn.Node_Id := Syn.Nth_Argument (Of_Tree, Node, 1);
+         What : constant Landin.Stages.Naming.Named :=
+           Landin.Stages.Naming.Operand_Of
+             (Context, Of_Tree, Operand, Typed => True);
+         Summary : constant Boolean :=
+           Landin.Configuration.Summary_Call (Spellings.all, Of_Tree, Node);
+         Asking : constant Landin.Source.Source_Id := Syn.Source_Of (Of_Tree);
+
+         procedure Store_Text (Text : String);
+
+         procedure Store_Text (Text : String) is
+            Datum : constant IR.Item_Id := Named_Text_Datum (Text);
+            Base : constant IR.Value_Id := IR.Emit_Storage_Address
+              (Unit.all, Filling,
+               (Kind => IR.Module_Datum, Datum => Datum), Site);
+            Length : constant IR.Value_Id := IR.Emit_Number
+              (Unit.all, Filling, Ty.Usize, Ty.Magnitude (Text'Length),
+               False, Site);
+         begin
+            IR.Emit_Store_Slot_Field
+              (Unit.all, Filling, Destination, 1, Base, Site);
+            IR.Emit_Store_Slot_Field
+              (Unit.all, Filling, Destination, 2, Length, Site);
+         end Store_Text;
+
+         function Atom_Said (Atom : Res.Declaration_Id) return String
+           is (Landin.Stages.Naming.Atom_Text
+                 (Context, Asking, Atom, Summary));
+      begin
+         if What.Kind = Landin.Stages.Naming.Nothing_Named then
+            raise Landin.Compiler_Defect with
+              "a declaration text call reached lowering naming nothing";
+         elsif What.Kind /= Landin.Stages.Naming.Atom_Held then
+            Store_Text
+              (Landin.Stages.Naming.Text_Of (Context, Asking, What, Summary));
+            return;
+         end if;
+         declare
+            Set_Id : constant IR.Atom_Set_Id := Atom_Set_For (What.Atoms);
+            Count : constant Natural :=
+              Landin.Checking.Atom_Count (Types.all, What.Atoms);
+            Held : constant IR.Value_Id :=
+              Lower_Expression (Of_Tree, Operand, Scope);
+         begin
+            if Current = IR.No_Block then
+               return;
+            end if;
+            --  The operand is evaluated, as any other, even when its
+            --  set has one atom to answer for.
+            if Count = 1 then
+               Store_Text
+                 (Atom_Said (Landin.Checking.Nth_Atom
+                               (Types.all, What.Atoms, 1)));
+               return;
+            end if;
+            declare
+               --  Sealed: tested against its set where it was read, so
+               --  each comparison only compares, as a `match` does.
+               Saved : constant IR.Slot_Id :=
+                 IR.Add_Slot
+                   (Unit.all, Filling, Ty.U32, Res.No_Declaration, Site,
+                    Atoms => Set_Id, Sealed => True);
+               Join : constant IR.Block_Id := Fresh (Of_Tree, Node, Scope);
+            begin
+               IR.Emit_Store (Unit.all, Filling, Saved, Held, Site);
+               for Index in 1 .. Count loop
+                  declare
+                     Atom : constant Res.Declaration_Id :=
+                       Landin.Checking.Nth_Atom
+                         (Types.all, What.Atoms, Index);
+                  begin
+                     if Index = Count then
+                        Store_Text (Atom_Said (Atom));
+                        Close_With_Jump (Join, Site);
+                     else
+                        declare
+                           Matched : constant IR.Block_Id :=
+                             Fresh (Of_Tree, Node, Scope);
+                           Other : constant IR.Block_Id :=
+                             Fresh (Of_Tree, Node, Scope);
+                           Got : constant IR.Value_Id :=
+                             IR.Emit_Load (Unit.all, Filling, Saved, Site);
+                           Wanted : constant IR.Value_Id :=
+                             IR.Emit_Atom
+                               (Unit.all, Filling, Atom, Set_Id, Site);
+                           Test : constant IR.Value_Id :=
+                             IR.Emit_Binary
+                               (Unit.all, Filling, IR.Equal_To,
+                                Got, Wanted, Ty.Bool, Site);
+                        begin
+                           IR.Emit_Branch
+                             (Unit.all, Filling, Test, Matched, Other, Site);
+                           IR.Leave_Block (Unit.all, Filling);
+                           Current := IR.No_Block;
+                           Open (Matched);
+                           Store_Text (Atom_Said (Atom));
+                           Close_With_Jump (Join, Site);
+                           Open (Other);
+                        end;
+                     end if;
+                  end;
+               end loop;
+               Open (Join);
+            end;
+         end;
+      end Lower_Declaration_Text;
+
       procedure Lower_Slice_Into
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;
@@ -8967,6 +9191,13 @@ package body Landin.Stages.Lowering is
                return;
             end if;
          end;
+
+         if Landin.Configuration.Declaration_Text_Call
+           (Spellings.all, Of_Tree, Node)
+         then
+            Lower_Declaration_Text (Of_Tree, Node, Scope, Destination);
+            return;
+         end if;
 
          if Syn.Kind (Of_Tree, Node)
            in Syn.Call | Syn.Labeled_Application | Syn.Try_Expression
@@ -19281,6 +19512,12 @@ package body Landin.Stages.Lowering is
                   in Ty.Pointer_Value | Ty.Slice_Value
             then
                Register_Text_Datum (Of_Tree, Node);
+            elsif Landin.Configuration.Declaration_Text_Call
+                (Spellings.all, Of_Tree, Node)
+              and then Landin.Checking.Type_Of
+                (Types.all, Of_Tree, Node) = Ty.Slice_Value
+            then
+               Register_Declaration_Texts (Of_Tree, Node);
             end if;
          end Register_Text;
 

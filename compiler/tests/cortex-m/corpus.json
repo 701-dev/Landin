@@ -2841,6 +2841,9 @@
         }
       }
     },
+    "runtime/declaration-name-and-summary": {
+      "mode": "execute"
+    },
     "runtime/declared-errors-direct-and-inferred": {
       "mode": "execute"
     },

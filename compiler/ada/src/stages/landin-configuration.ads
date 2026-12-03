@@ -64,6 +64,18 @@ package Landin.Configuration is
      (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
       Node : Landin.Syntax.Node_Id) return Boolean;
 
+   --  D4218's `compiler.name(x)` and `compiler.summary(x)`: the spelled
+   --  name of a declaration and the first paragraph of its doc comment.
+   --  What the operand may be is the checker's to judge.
+   function Declaration_Text_Call
+     (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
+      Node : Landin.Syntax.Node_Id) return Boolean;
+
+   --  The second of the two, `compiler.summary(x)`.
+   function Summary_Call
+     (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
+      Node : Landin.Syntax.Node_Id) return Boolean;
+
    type Table is private;
 
    type Build_Mode is (Debug, Release);

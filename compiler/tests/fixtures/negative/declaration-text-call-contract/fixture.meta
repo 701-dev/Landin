@@ -1,0 +1,8 @@
+class: negative
+summary: D4218 compiler.name with no operand and compiler.summary with two are refused as L0327, and an else or a try on either as L0329, since neither call can fail
+constructs: 1030, 1560
+program: program.ldn
+codes: L0327, L0327, L0329, L0329
+expect: expected.txt
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+args: ../tests/fixtures/negative/declaration-text-call-contract/program.ldn

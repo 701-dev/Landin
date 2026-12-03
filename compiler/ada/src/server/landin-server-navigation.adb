@@ -1,4 +1,3 @@
-with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
 with Landin.Checking;
@@ -6,20 +5,18 @@ with Landin.Checking.Spelling;
 with Landin.Provenance;
 with Landin.Resolution;
 with Landin.Source.Names;
+with Landin.Stages.Naming;
 with Landin.Syntax.Forest;
-with Landin.Tokens;
 with Landin.Types;
 
 package body Landin.Server.Navigation is
 
    package Res renames Landin.Resolution;
    package Syn renames Landin.Syntax;
-   package Tok renames Landin.Tokens;
    package Ty renames Landin.Types;
    package Unbounded renames Ada.Strings.Unbounded;
 
    use type Landin.Checking.Atom_Set_Id;
-   use type Landin.Checking.Field_Kind;
    use type Landin.Checking.Nominal_Type_Id;
    use type Landin.Checking.Reference_Id;
    use type Landin.Checking.Signature_Id;
@@ -29,125 +26,7 @@ package body Landin.Server.Navigation is
    use type Res.Verdict;
    use type Syn.Node_Id;
    use type Syn.Node_Kind;
-   use type Tok.Space_Kind;
    use type Ty.Type_Kind;
-
-   function Doc_Comment
-     (Text   : String;
-      Offset : Landin.Source.Byte_Offset;
-      Spaces : Tok.Spacing.Table;
-      Source : Landin.Source.Source_Id) return String
-   is
-      type Line_Range is record
-         From : Positive;
-         Stop : Natural;
-      end record;
-      package Line_Ranges is new Ada.Containers.Vectors
-        (Index_Type => Positive, Element_Type => Line_Range);
-
-      --  Text is read as one-based for these indices.
-      Bytes : constant String := Landin.Source.One_Based (Text);
-      Lines : Line_Ranges.Vector;
-      Length : Natural := 0;
-      --  The first byte of the line being looked above.
-      Start : Natural := Natural'Min (Natural (Offset), Bytes'Length) + 1;
-   begin
-      --  The start of the declaration's own line.
-      while Start > 1 and then Bytes (Start - 1) not in ASCII.LF | ASCII.CR
-      loop
-         Start := Start - 1;
-      end loop;
-
-      while Start > 1 loop
-         declare
-            --  The line above ends before its terminator, LF, CR or CR LF.
-            Stop  : Natural := Start - 1;
-            First : Positive;
-            Lead  : Positive;
-         begin
-            if Bytes (Stop) = ASCII.LF and then Stop > 1
-              and then Bytes (Stop - 1) = ASCII.CR
-            then
-               Stop := Stop - 1;
-            end if;
-            Stop := Stop - 1;
-            First := Stop + 1;
-            while First > 1 and then Bytes (First - 1) not in ASCII.LF
-                                                            | ASCII.CR
-            loop
-               First := First - 1;
-            end loop;
-            Lead := First;
-            while Lead <= Stop and then Bytes (Lead) in ' ' | ASCII.HT loop
-               Lead := Lead + 1;
-            end loop;
-            exit when Lead + 2 > Stop
-              or else Bytes (Lead .. Lead + 2) /= "---";
-            --  A block comment or literal may contain a line that looks
-            --  like a doc comment.  Only a lexical Doc_Comment attaches.
-            declare
-               On_Line : constant Tok.Space_Range := Tok.Spacing.Within
-                 (Spaces, Source,
-                  (Landin.Source.Byte_Offset (Lead - 1),
-                   Landin.Source.Byte_Offset (Stop)));
-               Is_Doc : Boolean := False;
-            begin
-               for Index in On_Line.First .. On_Line.Last loop
-                  declare
-                     Piece : constant Tok.Space := Tok.Spacing.Nth_Space
-                       (Spaces, Source, Index);
-                  begin
-                     if Tok.Where (Piece).First
-                       = Landin.Source.Byte_Offset (Lead - 1)
-                       and then Tok.Kind (Piece) = Tok.Doc_Comment
-                     then
-                        Is_Doc := True;
-                        exit;
-                     end if;
-                  end;
-               end loop;
-               exit when not Is_Doc;
-            end;
-            declare
-               From : constant Positive :=
-                 (if Lead + 3 <= Stop and then Bytes (Lead + 3) = ' '
-                  then Lead + 4 else Lead + 3);
-               Line_Length : constant Natural :=
-                 (if From <= Stop then Stop - From + 1 else 0);
-            begin
-               --  Preserve the old treatment of empty lines nearest the
-               --  declaration: they add no separator until text is found.
-               if Line_Length > 0 or else Length > 0 then
-                  Lines.Append (Line_Range'(From => From, Stop => Stop));
-                  Length := Length + Line_Length
-                    + (if Natural (Lines.Length) > 1 then 1 else 0);
-               end if;
-            end;
-            Start := First;
-         end;
-      end loop;
-      declare
-         Next : Positive := 1;
-      begin
-         return Result : String (1 .. Length) do
-            for Index in reverse 1 .. Natural (Lines.Length) loop
-               if Index < Natural (Lines.Length) then
-                  Result (Next) := ASCII.LF;
-                  Next := Next + 1;
-               end if;
-               declare
-                  Line : constant Line_Range := Lines.Element (Index);
-               begin
-                  if Line.From <= Line.Stop then
-                     Result (Next .. Next + Line.Stop - Line.From) :=
-                       Bytes (Line.From .. Line.Stop);
-                     Next := Next + Line.Stop - Line.From + 1;
-                  end if;
-               end;
-            end loop;
-         end return;
-      end;
-   end Doc_Comment;
 
    function Node_At
      (Of_Tree : Syn.Tree; Offset : Landin.Source.Byte_Offset)
@@ -260,50 +139,10 @@ package body Landin.Server.Navigation is
       Of_Tree : Syn.Tree;
       Node    : Syn.Node_Id) return Field_Site
    is
-      Types    : constant not null access Landin.Checking.Table :=
-        Landin.Stages.Types (Context);
       Meanings : constant not null access Res.Table :=
         Landin.Stages.Meanings (Context);
       None     : constant Field_Site :=
         (Source => Syn.Source_Of (Of_Tree), Field => Syn.No_Node);
-
-      --  The struct a selection's target is: its recorded nominal type,
-      --  or, for a field selection of no recorded type, as in a nested
-      --  `offsetof`, the nested struct its own field holds.
-      function Struct_Of (Target : Syn.Node_Id)
-        return Landin.Checking.Nominal_Type_Id;
-
-      function Struct_Of (Target : Syn.Node_Id)
-        return Landin.Checking.Nominal_Type_Id
-      is
-         Recorded : constant Landin.Checking.Nominal_Type_Id :=
-           Landin.Checking.Nominal_Of (Types.all, Of_Tree, Target);
-      begin
-         if Recorded /= Landin.Checking.No_Nominal_Type
-           or else Syn.Kind (Of_Tree, Target) /= Syn.Member_Selection
-         then
-            return Recorded;
-         end if;
-         declare
-            Which : constant Natural :=
-              Landin.Checking.Field_Index (Types.all, Of_Tree, Target);
-            Outer : constant Landin.Checking.Nominal_Type_Id :=
-              (if Which = 0 then Landin.Checking.No_Nominal_Type
-               else Struct_Of (Syn.Target_Of (Of_Tree, Target)));
-         begin
-            if Outer = Landin.Checking.No_Nominal_Type
-              or else not Landin.Checking.Has_Layout (Types.all, Outer)
-              or else Which
-                > Landin.Checking.Layout_Field_Count (Types.all, Outer)
-              or else Landin.Checking.Field_Kind_Of (Types.all, Outer, Which)
-                /= Landin.Checking.Aggregate_Field
-            then
-               return Landin.Checking.No_Nominal_Type;
-            end if;
-            return Landin.Checking.Field_Shape_Of
-              (Types.all, Outer, Which).Nominal;
-         end;
-      end Struct_Of;
    begin
       --  D1363: a conformance's `through` names a field of its target,
       --  found by name in the body of the struct the target names.
@@ -367,45 +206,14 @@ package body Landin.Server.Navigation is
          end loop;
          return None;
       end if;
-      if Syn.Kind (Of_Tree, Node) /= Syn.Member_Selection
-        or else not Landin.Checking.Is_Prepared (Types.all)
-        or else not Landin.Checking.Covers (Types.all, Of_Tree)
-        or else Landin.Checking.Field_Index (Types.all, Of_Tree, Node) = 0
-      then
-         return None;
-      end if;
       declare
-         Which : constant Positive :=
-           Landin.Checking.Field_Index (Types.all, Of_Tree, Node);
-         Wrote : constant Landin.Checking.Nominal_Type_Id :=
-           Struct_Of (Syn.Target_Of (Of_Tree, Node));
-         Template : constant Res.Declaration_Id :=
-           (if Wrote = Landin.Checking.No_Nominal_Type
-              or else not Landin.Checking.Holds (Types.all, Wrote)
-            then Res.No_Declaration
-            else Landin.Checking.Template_Of (Types.all, Wrote));
+         Site : constant Landin.Stages.Naming.Field_Site :=
+           Landin.Stages.Naming.Selected_Field (Context, Of_Tree, Node);
       begin
-         if Template = Res.No_Declaration then
+         if Site.Field = Syn.No_Node then
             return None;
          end if;
-         declare
-            Home : constant Landin.Source.Source_Id :=
-              Res.Source_Of (Meanings.all, Template);
-            Home_Tree : constant not null access constant Syn.Tree :=
-              Landin.Syntax.Forest.Tree_Of
-                (Landin.Stages.Trees (Context).all, Home);
-            Written : constant Syn.Node_Id := Syn.Declared_Type
-              (Home_Tree.all, Res.Node_Of (Meanings.all, Template));
-         begin
-            if Written = Syn.No_Node
-              or else Syn.Kind (Home_Tree.all, Written) /= Syn.Struct_Body
-              or else Which > Syn.Field_Count (Home_Tree.all, Written)
-            then
-               return None;
-            end if;
-            return (Source => Home,
-                    Field  => Syn.Nth_Field (Home_Tree.all, Written, Which));
-         end;
+         return (Source => Site.Source, Field => Site.Field);
       end;
    end Selected_Field;
 
@@ -651,7 +459,7 @@ package body Landin.Server.Navigation is
          end if;
       end;
       declare
-         Doc : constant String := Doc_Comment
+         Doc : constant String := Landin.Stages.Naming.Doc_Comment
            (Text, Extent.First, Landin.Stages.Spacing (Context).all, Home);
          Markdown : constant String :=
            "```landin" & ASCII.LF & Unbounded.To_String (Shown) & ASCII.LF

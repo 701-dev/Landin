@@ -758,6 +758,14 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   given its routine's `caller` parameter traps at the call that filled it,
   through any forwarding wrappers, in the hosted report, a selected
   handler and firmware alike (D1262).
+- **Names and summaries.** `compiler.name(x)` gives the spelled name of
+  the declaration `x` names and `compiler.summary(x)` the first paragraph
+  of its doc comment, lines joined by single spaces, or the name when it
+  has none: a routine, type, concept, binding, parameter, field or
+  imported module, as constant text. An atom-typed operand answers for
+  the atom it holds, at run time for a failure's `problem` whatever set
+  it comes from, the library's atoms and the program's own alike, at
+  about 22 bytes of Cortex-M0 code an atom of the set (D4218-D4221).
 - **Matching and places.** A match's `_ (rest):` arm binds the atoms no
   other arm named, and `ptr (sink p):` consumes the matched place.
   Destructured results are local places, and an assignment on every edge

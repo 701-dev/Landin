@@ -8028,7 +8028,7 @@ def check_coverage_registers(full_run):
             "concepts.conformance", "any.construction", "any.dispatch",
             "modules.availability", "modules.visibility",
             "entry.point", "module.images", "configuration.fixed",
-            "unchecked.region", "pointer.optional"}
+            "declarations.text", "unchecked.region", "pointer.optional"}
         classes = {"static", "trap", "beyond-lifetime", "outside"}
         for line, row in guarantees:
             key = row["Operation"].strip("`")
