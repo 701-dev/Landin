@@ -174,6 +174,21 @@ TIMING = ("measure-time",)
 #  measure-time's legs by name, which a timed run must have passed.
 TIMING_LEGS = ("measure-time-linux-x86-64", "measure-time-linux-arm64",
                "measure-time-darwin-arm64")
+#  Cross-host determinism (D4178): a push emits the Linux x86-64
+#  manifest alone, in these shards, and the event that runs the boards
+#  emits every host's and compares them in `agree`.  A boards pass is
+#  taken only from a run in which the three hosts agreed, and a promotion
+#  is refused without one (scripts/item.py).
+DETERMINISM = "determinism"
+PUSH_MANIFESTS = tuple("determinism / manifest (x86_64-linux %d)" % shard
+                       for shard in range(1, 5))
+AGREEMENT = PUSH_MANIFESTS + tuple(
+    "determinism / manifest (aarch64-linux %d)" % shard for shard in range(1, 4)) + tuple(
+    "determinism / manifest (aarch64-darwin %d)" % shard for shard in range(1, 5)) + (
+    "determinism / agree",)
+#  The legs only an event that runs the boards has, which a push's pass
+#  therefore never holds and its reuse never asks for.
+HOSTS_COMPARED = tuple(name for name in AGREEMENT if name not in PUSH_MANIFESTS)
 BOARD_PORTS = ("rp2040", "pico2", "stm32h753", "esp32c3", "esp32c5", "esp32",
                "esp32s3")
 #  Only this repository's rig runs boards; a fork's runs never reach it.
@@ -663,6 +678,7 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
     is never one.  Its commit is the identical tree (every file, mode and
     path), or the software-reuse rule's explanatory base: the same key, an
     ancestor of the tip, every commit since it saying `Gate: explanatory`.
+    In it the three hosts' determinism manifests ran and agreed (D4178).
     """
     if event_name != "push" or event.get("ref") != "refs/heads/main":
         return False, "only main's push takes a boards pass", ""
@@ -690,6 +706,14 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
         listing = run_jobs(api, run["id"])
         if not passed_jobs(listing, board_jobs()):
             reasons.append("%s: run %s did not run and pass every board job"
+                           % (base[:12], run["id"]))
+            continue
+        #  The run that stands in for main's boards stands in for the
+        #  three hosts' agreement too (D4178), so one that did not compare
+        #  them is no such run.
+        if not passed_jobs(listing, AGREEMENT):
+            reasons.append("%s: run %s did not run and pass the three hosts'"
+                           " determinism manifests and agree"
                            % (base[:12], run["id"]))
             continue
         #  A branch's dispatch reports cycles no baseline records and
@@ -720,7 +744,8 @@ def decide_unmoved(event_name, sha, api, workflow, now):
     The run is this repository's schedule run of SHA itself under a week
     old, successful, whose board jobs and timing legs ran and passed; one
     that itself left them out never counts, so an unmoved main still runs
-    once a week.
+    once a week.  It also emitted the three hosts' manifests and they
+    agreed (D4178), which the schedule's own run would otherwise do.
     """
     if event_name != "schedule":
         return False, "only the schedule leaves out an unmoved main", ""
@@ -730,7 +755,8 @@ def decide_unmoved(event_name, sha, api, workflow, now):
         if run.get("event") != "schedule" or run.get("head_sha") != sha \
                 or not recent_run(run, now) or run.get("conclusion") != "success":
             continue
-        if passed_jobs(run_jobs(api, run["id"]), board_jobs() + TIMING_LEGS):
+        if passed_jobs(run_jobs(api, run["id"]),
+                       board_jobs() + TIMING_LEGS + AGREEMENT):
             return True, "main has not moved since %s ran its boards on %s" % (
                 run["html_url"], sha[:12]), run["html_url"]
     return False, "no passed schedule run under a week old ran %s" % sha[:12], ""
@@ -1213,9 +1239,19 @@ def verdict(needs, always, expected=None, evidence=None):
             wanted = "success" if boards else "skipped"
         elif name in TIMING:
             wanted = "success" if expected.get("timing") else "skipped"
+        elif name == DETERMINISM:
+            #  Every host on an event that runs its boards, x86-64 alone
+            #  on one that runs the software lanes (D4178).
+            wanted = "success" if boards or (software and not reuse) else "skipped"
         else:
             wanted = "success" if software and not reuse else "skipped"
         result = job.get("result")
+        if result == wanted == "success" and name == DETERMINISM and boards \
+                and (job.get("outputs") or {}).get("hosts") != "all":
+            problems.append("determinism emitted %s's manifests, not every host's,"
+                            " on an event that runs the boards"
+                            % ((job.get("outputs") or {}).get("hosts") or "no host"))
+            continue
         if result == wanted:
             continue
         problem = "%s is %s, not %s" % (name, result, wanted)
@@ -1248,6 +1284,12 @@ def report(needs, problems, expected, evidence):
         lines.append("- software lanes: skipped for a verified reused pass")
     else:
         lines.append("- software lanes: every lane ran")
+    hosts = ((needs.get(DETERMINISM) or {}).get("outputs") or {}).get("hosts")
+    if hosts == "all":
+        lines.append("- determinism: every host's manifests, compared")
+    elif hosts:
+        lines.append("- determinism: %s's manifests alone; the hosts are"
+                     " compared where the boards run" % hosts)
     legs = (needs.get("board-bundles") or {}).get("outputs") or {}
     if (inputs.get("outputs") or {}).get("boards-reuse") == "true":
         lines.append("- physical boards: taken from %s, a passed boards run"

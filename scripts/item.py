@@ -902,6 +902,17 @@ def complete_listing(run_number):
     return ", ".join(bad) or None
 
 
+def unagreed(run_number):
+    """None when RUN's three hosts emitted their determinism manifests and
+    `agree` passed, else the jobs that did not (D4178): a boards run that
+    stands in for main's boards stands in for their agreement."""
+    jobs, _ = gate_module("gate_watch").jobs_of(run_number)
+    passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
+    missing = [name for name in gate_module("gate_inputs").AGREEMENT
+               if name not in passed]
+    return ", ".join(missing) or None
+
+
 def gate(arguments):
     item = arguments.item
     state = load(item)
@@ -2731,6 +2742,14 @@ def evidence(state, commit):
         and explanatory_since(worktree, entry["commit"], commit))]
     problems += figures_problems(state, commit, software[-1]["run"] if software
                                  else None, taken[-1] if taken else None)
+    if taken:
+        missing = unagreed(taken[-1]["run"])
+        if missing:
+            problems.append("boards run %s did not run and pass the three hosts'"
+                            " determinism manifests and `agree` (%s), which a"
+                            " promotion takes from its boards run: `item.py"
+                            " boards %s --again`" % (taken[-1]["run"], missing,
+                                                     state["item"]))
     if not taken:
         if going:
             problems.append("boards run %s on this tree has not finished:"

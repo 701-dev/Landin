@@ -27527,6 +27527,9 @@ run.
 
 ### D2796 — The selected gate is computed beside every complete gate and skips nothing
 
+**Superseded in part by D4179:** a complete gate is known by
+`linux-debug-build`, since a push no longer runs `determinism / agree`.
+
 **The tour said** nothing. The maintainer accepted the selection's values
 on 2026-11-26, and that it runs in shadow before it is applied.
 
@@ -31726,6 +31729,71 @@ leaves a degraded board unseen for days now that dispatches take legs.
 
 **Pinned by** `scripts/tests/test_gate_inputs.py`'s `Unmoved` cases and
 `BoardVerdict`'s `test_an_unmoved_schedule_takes_its_boards_and_timing_together`.
+
+### D4178 — A push emits one host's manifest, and the hosts are compared where the boards run
+
+**The tour said** nothing. The eleven `determinism / manifest` jobs took
+31% of the gate's job minutes over 2026-11-27 and 11-28, about 448 a
+complete gate, and the maintainer chose on 2026-11-28 that a push emit
+Linux x86-64's manifest alone and the hosts be compared on the tree a
+promotion takes, unless a study shows a host whose miss costs more than
+its minutes.
+
+**Chosen:** the study found none: in each of the eight runs from 2026-10-07
+to 11-24 in which a change failed a manifest job, x86-64's failed too, and
+`agree` failed in none (docs/process.md, "Cross-host determinism"). So
+`determinism.yml` takes `hosts`, and the gate asks for `all` on an event
+that runs its boards: a dispatch, `main`'s push when it runs its own and
+the schedule, each leg building its own debug compiler where no software
+lane ran. Every other run of the software lanes emits x86-64's manifest,
+which the selection in shadow reads. The aggregate fails a board event
+whose `determinism` did not emit every host's; `main`'s push and the
+schedule take a passed run's boards only when its eleven manifest jobs and
+`agree` passed in it; `item.py promote` refuses a candidate whose boards
+run did not run them, and the reuse list names x86-64's shards alone.
+
+**The reason:** every defect the manifests found was host-neutral and
+x86-64 showed it; a host difference shows at the boards dispatch that runs
+beside the candidate's gate on the same tree, among one batch's members,
+before promotion, and costs one emission on that host to bisect.
+Promotions are far fewer than pushes.
+
+**The alternatives:** every host at fewer shards over a sample drawn from
+the tree's hash, which checks every host on every push but covers no tree
+whole; keeping the matrix on every push and only making each shard
+cheaper, which spends the minutes on what the study found redundant; and
+running the other hosts' manifests in a job of their own name, which every
+reader of the job names would have had to learn.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s
+`test_the_hosts_are_compared_where_the_boards_run`,
+`test_a_run_whose_hosts_did_not_agree_is_no_record` in `BoardsReuse`,
+`test_a_run_whose_hosts_did_not_agree_runs_it_again` in `Unmoved` and
+`Physical`'s condition; `scripts/tests/test_item.py`'s
+`test_boards_whose_hosts_did_not_agree_are_no_promotion`; and
+`scripts/tests/test_host_determinism.py`'s
+`test_every_host_s_legs_take_the_same_steps`.
+
+### D4179 — A complete gate is known by its Linux debug build
+
+**The tour said** nothing. D2796 recognised a run that ran its software
+lanes by `determinism / agree`, which since D4178 runs on a boards
+dispatch, which runs none, and on no push.
+
+**Chosen:** `gate_history.py`'s marker is `linux-debug-build`, which runs
+exactly when the software lanes run and no pass is reused. Both jobs ran
+in every complete gate before, so the cached history reads the same.
+
+**The reason:** the selection's base must still be the newest passed
+complete push gate, and the table's figures still count complete gates
+alone.
+
+**The alternatives:** an x86-64 manifest shard, which also runs on a
+boards dispatch; and the aggregate's own outputs, which the history's
+GraphQL query does not read.
+
+**Pinned by** `scripts/tests/test_gate_history.py`, whose cases build
+runs with the marker by name.
 
 ### D2874 — A check too long for any gate runs on a host and is recorded against the code it checked
 
