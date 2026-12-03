@@ -5014,57 +5014,79 @@ skipped lanes on 3 gates only (45955221957, 45982797898, 46461288835) and
 would have saved 921 of the 115,446 job-minutes the 83 ran: under four
 weeks old, under five job-minutes, alone showing a defect and a batch's
 change reaching the inputs kept nearly every lane, and with every lane
-aged the replay saves 3.4%. Whether R22.37 applies a selection that skips
-so little is `Q-370`. Filed: `SR-2033`, a deleted branch's runs pooled as
+aged the replay saves 3.4%. Answering `Q-370`, the maintainer had R22.37
+rewritten to decide whether a selected gate pays before applying one. Filed: `SR-2033`, a deleted branch's runs pooled as
 one branch by `causes`.
 
-### R22.37 — The selected gate applied
+### R22.37 — Whether a selected gate pays, and what it selects
 
 Status: planned
 Depends on: R22.36
 Promotion: maintainer
 
-The selected gate R22.36 measured, applied once the maintainer accepts
-its miss rate. A development push runs it unless it asks for the
-complete gate, and an item lands on main on the selected gate and main's
-own gate: an item's landing is no longer tied to a complete gate
-(the maintainer, 2026-11-26). The complete gate, every lane and the
-boards with no reuse, runs at every phase's gate claim, and on main once
-a day when no phase gate ran that day and main moved (the maintainer's
-answer to Q-363); a phase gate is claimed on a commit a complete gate
-passed, and R22.38 puts each release on such a tree. A scheduled
-complete gate that fails holds only the landings whose changes reach the
-failing lanes; those lanes alone are dispatched on each tree landed
-since the last complete pass to name the commit, and its item fixes
-forward at the head of the line.
-Mechanics' completion rule, "the complete gate passed on the completing
-commit", becomes the selected gate on the landed tree and the first
-complete gate that covers it; R16's and R22's standing baselines hold on
-every push that changes the emitted code and on every complete gate.
-Before the selection is applied, SR-2032's emission keys, which select
-nothing today because the determinism manifests digest only the
-positive fixtures, are covered by a manifest of the corpora the lanes
-run, with those lanes declaring their targets, or recorded as not worth
-their time. Since a push's gate changes, SR-2236 is taken too (the
-register sweep of 2026-11-28b): a new measured workload's figures,
-unrecorded off `main` and refused by `main`'s gate, cost a second push
-and complete gate; the item records them from the run it promotes on,
-or `docs/measurement.md` states the cost and its route. Recording from
-a run takes SR-2361 too (the register sweep of 2026-11-29b, batch 6
-having recorded its gate's figures): the comparison and the record step
-name each moved key's direction, percent and the member whose change
-moved it, and a rise past a stated bound is recorded only with its key
-and reason in the commit.
+R22.36's shadow period measured the selection at the values the
+maintainer accepted on 2026-11-26: over 83 complete gates it missed no
+defect, but it skipped lanes on 3 and would have saved 921 of 115,446
+job-minutes, 3.4% with every lane past four weeks old. A batch's change,
+the union of its members', reaches nearly every lane's inputs, and the
+standing rules keep most of the rest. Answering `Q-370` on 2026-12-03,
+the maintainer had this item rewritten rather than applying the
+selection as it stood: it decides whether a selected gate is worth its
+machinery, and what would make it select more.
+
+First the causes it reads are made right: `SR-2033`'s runs keep their
+branch after the branch is deleted, and `table --write` runs on a cache
+fetched after that. Then `select` is replayed on the shadow period's
+complete gates and every complete gate since, for each variant: lanes'
+inputs narrower than `@test-program`, `@build` and `@library`, the sets
+most changes reach; the age, alone and cost rules at other values;
+`SR-2032`'s emission keys, from a manifest of the corpora the lanes run
+with those lanes declaring their targets; and a selection per batch
+member rather than per batch. For each it gives the job-minutes saved
+and the defects only skipped lanes showed. The variants, with a
+recommendation, go to the maintainer as a question, and the item then
+does one of two things.
+
+If a variant is accepted, it runs in shadow for 20 new complete gates,
+as `Q-364` and `Q-514` set for the first rule, and is applied once the
+maintainer has seen its miss rate. A batch's gate then runs the
+selection unless it asks for the complete gate. The complete gate,
+every lane and the boards with no reuse, runs at every phase's gate
+claim, and on main once a day when no phase gate ran that day and main
+moved (`Q-363`); a phase gate is claimed on a commit a complete gate
+passed. A scheduled complete gate that fails holds only the landings
+whose changes reach the failing lanes; those lanes alone are dispatched
+on each tree landed since the last complete pass to name the commit,
+and its item fixes forward at the head of the line. Mechanics'
+completion rule becomes the selected gate on the landed tree and the
+first complete gate that covers it; R16's and R22's standing baselines
+hold on every push that changes the emitted code and on every complete
+gate. Since a push's gate changes, `SR-2236` and `SR-2361` are taken
+too: a new measured workload's figures are recorded from the run the
+batch promotes on, or `docs/measurement.md` states the cost and its
+route, and the comparison and the record step name each moved key's
+direction, percent and the member whose change moved it.
+
+If none is, the selection is retired: the `inputs` job's selection, the
+aggregate's record of it and the lane fields only it reads go, with
+`shadow` and `select`; the causes, the outside signatures,
+`gate-rerun.yml` and the lane table R22.48 reads stay, and every batch
+keeps running the complete gate. `SR-2236`'s and `SR-2361`'s activations
+are restated without a selected gate.
 Placed here so that no phase gate waits for it; it depends on R22.36
 alone.
 
-Exit evidence: SR-2032 settled either way; SR-2236's and SR-2361's completions; controls that a selected
-pass is enough for a branch and for main's push, and that a phase-gate claim refuses a commit no
-complete gate covered; the search command's tests; the first
-scheduled complete gate; a week of landings on the selected gate with
-the complete gates that covered them named; AGENTS.md's "The mechanical
-gate", process.md's gate reference and the landin-change skill saying
-the rule.
+Exit evidence: `SR-2033` and `SR-2032` settled; the replay of every
+variant, its saving and misses, in `roadmap/inputs/`; the maintainer's
+answer. Applied: the variant's shadow period and miss rate;
+`SR-2236`'s and `SR-2361`'s completions; controls that a selected pass
+is enough for a batch and for main's push, and that a phase-gate claim
+refuses a commit no complete gate covered; the first scheduled complete
+gate; a week of landings on the selected gate with the complete gates
+that covered them named. Retired: `gate_history.py`'s tests without the
+selection and a gate run without its step. Either way, AGENTS.md's "The
+mechanical gate", process.md's gate reference and the landin-change
+skill say the rule.
 
 ### R22.38 — Releases on a gate that runs anyway
 
@@ -5079,7 +5101,9 @@ is gated and promoted again, two complete gates for one release. The
 recipe in process.md's "Releasing a version" changes so that the
 declaration lands on, or provably beside, a tree a complete gate passes
 anyway: made before a phase-gate claim, so that the claim's complete
-gate is also the release's, or onto the day's complete gate. It can
+gate is also the release's, or onto the day's complete gate, the daily one R22.37
+schedules if it applies a selection, or a batch's while every batch runs
+the complete gate. It can
 then reuse that pass only if it changes nothing a lane reads, which it
 does not today: besides the explanatory README, `handoff.md`,
 `docs/capabilities.md` and the site's `VERSION_LINE`, it edits the
