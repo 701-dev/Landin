@@ -306,6 +306,65 @@ class BaseCheckout(unittest.TestCase):
             self.assertTrue(figures)
             self.assertTrue(all(f == {"new": True} for f in figures.values()))
 
+    def timed_pair(self, directory, digests):
+        """measure_time over one workload of one configuration, both sides
+        built as distinct images, each run printing digests[side]."""
+        base = Path(directory) / "base"
+        (base / "compiler/tests/fixtures/runtime/w").mkdir(parents=True)
+        args = mock.Mock(refine="refine", base_refine="base-refine",
+                         base_checkout=base, target="linux-x86-64",
+                         output=directory, skip=[], samples=2, jobs=1)
+        given = {"linux-x86-64": {"x86-64-v1": []}}
+        rows = {("linux-x86-64", "x86-64-v1"): {"classes": ["wall"]}}
+
+        def build(refine, target, level, profile, workload, out, toolchain,
+                  **given_options):
+            return Path(out) / ("base" if refine == "base-refine" else "candidate"), {}, None
+
+        def run(image, workload, stdin, scratch):
+            side = image.parent.name
+            return 0.1, next(digests[side])
+        with mock.patch.object(measure, "targets", lambda refine: given), \
+                mock.patch.object(measure, "runner_rows", lambda given: rows), \
+                mock.patch.object(measure, "host_lacks", lambda features: []), \
+                mock.patch.object(measure, "runner_class",
+                                  lambda: {"label": "nowhere"}), \
+                mock.patch.object(measure, "PROFILES", [("speed", "auto")]), \
+                mock.patch.object(measure, "build", build), \
+                mock.patch.object(measure, "image_sections",
+                                  lambda image: ({}, image.parent.name)), \
+                mock.patch.object(measure, "timing_input", lambda w, out: None), \
+                mock.patch.object(measure, "timed_run", run), \
+                mock.patch.object(measure, "workloads", lambda: {"hosted": [
+                    {"name": "w", "fixture": "runtime/w"}]}):
+            status = measure.measure_time(args)
+        return status, json.loads((Path(directory) / "time.json").read_text())
+
+    def test_a_result_the_change_rounds_otherwise_is_timed_and_named(self):
+        #  D4155 rounded library-numbers' complex-exp-f32 line otherwise:
+        #  each side agreeing with itself, the pair is timed, the two
+        #  results named, where one result for both once failed the run.
+        import itertools
+        with tempfile.TemporaryDirectory() as directory:
+            status, written = self.timed_pair(directory, {
+                "candidate": itertools.repeat("new"),
+                "base": itertools.repeat("old")})
+            self.assertEqual(status, 0)
+            self.assertEqual(written["changed_outputs"],
+                             {"w": {"base": "old", "candidate": "new"}})
+            self.assertEqual(written["outputs"], {"w": "new"})
+            figure = written["targets"]["linux-x86-64"]
+            self.assertTrue(all("ratio" in f for f in figure.values()))
+
+    def test_a_side_that_disagrees_with_itself_fails(self):
+        import itertools
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(measure.Failure,
+                                        "differs from the other candidate"):
+                self.timed_pair(directory, {
+                    "candidate": itertools.cycle(["new", "other"]),
+                    "base": itertools.repeat("old")})
+
     def test_a_copied_base_refine_is_told_its_tree(self):
         #  A refine copied out of its build directory lies in no checkout:
         #  the run refuses, naming the option that gives the base's tree.

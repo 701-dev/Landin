@@ -6640,6 +6640,16 @@ run` from inside an agent takes the caller's directory while
 hook's refusal names the part it refuses; `library_costs.py --reps` fixes
 R. Unicode normalization and `big`'s decimal text are R22.91 and R22.92.
 
+Landed in batch-16, alone since its hardware records gate alone, on gate
+47035278069 and boards 47035286937, its second push. The first push's
+gate and boards failed on two of R22.90's own: `measure.py time` refused
+`library-numbers`, whose `complex-exp-f32` D4155 rounds otherwise than
+the base, and now times such a pair and names both results
+(269c03974); `test_records_native` quoted the `f32` tangent line D4155
+removed, and now edits `sin_f32` against `atan_f32` (af84203a5). The
+batch recorded Darwin's and FreeBSD's sizes from the gate and 168 Cortex-M
+boards' cycle figures from the boards, all fewer (8e39f3c01).
+
 ### R22.91 — Unicode normalization's cost
 
 Status: planned
