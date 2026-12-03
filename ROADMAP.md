@@ -7098,7 +7098,7 @@ for the server fuzz's seed 502785 in gate 47165190065, pinned by
 
 ### R24.20 — Failure words from their atoms
 
-Status: planned
+Status: active
 Depends on: R24.10
 
 Every failure atom of the library takes its phrase as the summary of its
