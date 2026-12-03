@@ -5027,7 +5027,7 @@ the sweep's fix efc6f0692, which `test_gate_inputs` asked for.
 
 ### R22.37 — Whether a selected gate pays, and what it selects
 
-Status: planned
+Status: active
 Depends on: R22.36
 Promotion: maintainer
 
