@@ -618,6 +618,12 @@ class NativeCLI(unittest.TestCase):
     def test_bash_completion_scope(self):
         if not shutil.which('bash'):
             self.skipTest('bash is unavailable')
+        #  The development shell's bash is a static build without
+        #  programmable completion; the gate's runners have a full one.
+        if subprocess.run(['bash', '-c', 'type complete compgen'],
+                          capture_output=True).returncode != 0:
+            self.skipTest('this bash has no programmable completion'
+                          ' (complete, compgen); run it with a full bash on PATH')
         completion = self.root / 'completion.bash'
         completion.write_text(self.run_cli('completion', 'bash').stdout)
         subprocess.run(['bash', '-n', str(completion)], check=True)
