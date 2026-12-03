@@ -27558,7 +27558,11 @@ computing everything at the end, which the applied selection could
 not use before its lanes start.
 
 **Pinned by** `scripts/tests/test_gate_history.py`'s `Selection` and
-`Wiring.test_the_selection_never_fails_or_skips_a_job`.
+`Wiring.test_the_selection_never_fails_or_skips_a_job`, until D4258
+retired the selection.
+
+**Retired by D4258:** the selection ran in shadow from 2026-11-26 to
+2026-12-03 and was never applied; the `inputs` job no longer computes it.
 
 ### D2797 — A branch run that failed only outside the change is re-run once
 
@@ -27612,7 +27616,48 @@ counting every missed run, which counts one defect again on every push
 until it is fixed.
 
 **Pinned by** `scripts/tests/test_gate_history.py`'s
-`Shadow.test_a_defect_only_skipped_lanes_showed_is_a_miss`.
+`Shadow.test_a_defect_only_skipped_lanes_showed_is_a_miss`, until D4258
+retired the selection; the shadow period's 86 complete gates had no miss.
+
+### D4258 — The selected gate is retired; every batch runs the complete gate
+
+**The tour said** nothing. The selection D2796 computed ran in shadow on
+86 complete gates without a miss, but skipped lanes on 4 of them, and
+the maintainer had its variants replayed before deciding whether to
+apply one.
+
+**Chosen:** no gate is selected. The `inputs` job's selection, the
+aggregate's `gate-shadow` record and its emission settling,
+`gate_history.py select` and `shadow`, and the lane fields and rules only
+they read (first seen, job-minutes, alone, the defect and outside counts,
+emission targets, evidence, physical, the four standing rules) are gone.
+The causes, the outside signatures and their re-run (D2794, D2797), and
+each lane's jobs, needs and declared inputs, which `item.py batch route`
+and the local selection read (D3135), stay. Every batch's gate is the
+complete gate, so the daily complete gate the maintainer set for an
+applied selection on 2026-11-26 is not scheduled.
+
+**The reason:** the replay of the 86 gates
+(`roadmap/inputs/selected-gate-replay-2026-12-03.md`) saved 0.7% at the
+accepted values and at most 6.9% with narrower inputs, `gate.yml` read by
+job, emission keys and no standing rule, while the daily complete gate an
+applied selection needs costs about as much as one batch's gate, more
+than any variant saved. A batch carries at least one member that changes
+the compiler, the library or the corpus, and such a member alone reaches
+90% to 100% of the lanes, so selecting per member saves nothing either.
+The corpora's emission, built at eight gates, moved on every target in
+every batch that carried code, so emission keys would keep those lanes
+as well.
+
+**The alternatives:** applying the narrowest variant after its own shadow
+period, which costs more in its daily gate than it saves; letting the
+positive fixtures' emission alone decide the emission lanes, which saved
+21% but missed the defects of 3 gates; and keeping the shadow running
+until the gate's job set settles, which measures the same rule again.
+
+**Pinned by** `scripts/tests/test_gate_history.py`'s
+`Lanes.test_no_lane_keeps_a_field_of_the_retired_selection` and
+`Wiring.test_the_signatures_are_recorded_and_no_gate_is_selected`.
 
 ### D3135 — Local selection reads the gate's lane table, each lane naming what stands for it
 

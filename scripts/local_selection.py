@@ -6,10 +6,11 @@ local selectors.
     python3 scripts/local_selection.py --base=REV [--run]
     python3 scripts/local_selection.py --check
 
-"Test what changed" is one rule locally and in the gate.  The gate's
-selection (`scripts/gate_history.py`) reads `.github/gate-lanes.json`: a
-lane runs when a path its `inputs` name changed.  Each lane there also
-says what stands for it on a developer's host, its `local` entry:
+"Test what changed" reads the gate's lanes, `.github/gate-lanes.json`:
+a lane is reached when a path its `inputs` name changed, the rule
+`item.py batch route` names a failed lane's member by (the gate itself
+runs every lane).  Each lane there also says what stands for it on a
+developer's host, its `local` entry:
 
   - a list of rules, each `when` (globs) paired with what a path they
     match calls for: `test`, `dev-test.sh` selectors, all joined into one
