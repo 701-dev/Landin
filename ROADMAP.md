@@ -7035,7 +7035,7 @@ path is refused with the new one named.
 
 ### R24.10 — A declaration's name and summary
 
-Status: planned
+Status: active
 Depends on: none
 
 Two members of the `compiler` namespace, as the maintainer chose on
