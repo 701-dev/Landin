@@ -22,14 +22,20 @@ class LibraryClosure(unittest.TestCase):
         return {units[key].name
                 for key in unit_closure.closure(units, roots)}
 
-    def test_finding_the_library_links_four_units(self):
+    def test_finding_the_library_links_five_units(self):
         # A with added to Landin.Library or Landin.Paths lands here: a
         # unit of the front end, or Landin.Driver, whose body withs all
         # of it, would be linked into every command that finds the
-        # library, a split one included.
+        # library, a split one included.  Landin.Library_Roots, the table
+        # of the library's roots (D4238), withs nothing but its parent.
         self.assertEqual(
             self.members("Landin.Library"),
-            {"Landin", "Landin.Library", "Landin.Paths", "Landin.Platform"})
+            {"Landin", "Landin.Library", "Landin.Library_Roots",
+             "Landin.Paths", "Landin.Platform"})
+
+    def test_the_roots_table_stands_alone(self):
+        self.assertEqual(self.members("Landin.Library_Roots"),
+                         {"Landin", "Landin.Library_Roots"})
 
     def test_path_text_stands_alone(self):
         self.assertEqual(self.members("Landin.Paths"),
@@ -117,8 +123,10 @@ class DapClosure(unittest.TestCase):
 
     It reads source tables through Landin.Site_Tables, never
     Landin.Source_Maps, which writes them from a compilation; finds the
-    library through Landin.Library; and frames its messages with the
-    language server's transport, whose parent is a pure specification.
+    library through Landin.Library, with the table of its roots
+    (D4238), which the source map reads too; and frames its messages
+    with the language server's transport, whose parent is a pure
+    specification.
     A unit added here is a choice to make in review: one of the front
     end, the driver or `Landin.Commands`, whose body withs the whole
     compiler, would link all of it.  The generated Landin.Build_Identity,
@@ -127,7 +135,7 @@ class DapClosure(unittest.TestCase):
     host's target facts; a build tree's objects show it.
     """
 
-    def test_the_adapter_links_eighteen_units(self):
+    def test_the_adapter_links_nineteen_units(self):
         units = unit_closure.read_units()
         members = {units[key].name
                    for key in unit_closure.closure(units, ["Refine_Dap"])}
@@ -135,7 +143,7 @@ class DapClosure(unittest.TestCase):
             "Refine_Dap", "Landin", "Landin.Adapter", "Landin.Adapter.MI",
             "Landin.Adapter.Sessions", "Landin.Diagnostics",
             "Landin.Diagnostics.Catalogue", "Landin.Json", "Landin.Library",
-            "Landin.Paths", "Landin.Platform", "Landin.Platform.Native",
+            "Landin.Library_Roots", "Landin.Paths", "Landin.Platform", "Landin.Platform.Native",
             "Landin.Platform.Native.Byte_Strings",
             "Landin.Platform.Native.Tools", "Landin.Server",
             "Landin.Server.Transport", "Landin.Site_Tables",
