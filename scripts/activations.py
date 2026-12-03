@@ -112,6 +112,26 @@ PASSES = (
      (("sh", "-c", 'python3 environments/cortex-m/firmware.py --all-profiles'
        ' --refine "$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"'
        ' --output "$(mktemp -d)/firmware"'),)),
+    #  docs/process.md's closing checklist, step 2: what the gate's
+    #  build-modes, determinism and scaling jobs alone check otherwise.  A
+    #  library item that comes to change a backend owes them as a backend
+    #  item does, and its brief does not say so.
+    ("the closing checklist's build-modes comparison, this host's manifest"
+     " and the scaling check (docs/process.md, \"Closing an item\", step 2;"
+     " the scaling check alone on its host)",
+     ("compiler/ada/src/backend/", "compiler/ada/src/stages/landin-stages-lowering.",
+      "compiler/ada/src/stages/landin-targets.", "compiler/ada/src/stages/landin-targets-",
+      "compiler/ada/src/checking/landin-ir.", "compiler/ada/src/checking/landin-ir-",
+      "compiler/tests/fixtures/positive/"),
+     (("./scripts/dev-build.sh",),
+      ("sh", "-c", "LANDIN_BUILD_MODE=release ./scripts/dev-build.sh"),
+      ("sh", "-c", 'python3 scripts/emit_manifest.py modes'
+       ' "compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"'
+       ' "compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine" .'),
+      ("sh", "-c", 'python3 scripts/emit_manifest.py emit'
+       ' "compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine" .'
+       ' "$(mktemp -d)/manifest.json"'),
+      ("./scripts/scaling.sh",))),
 )
 
 
@@ -339,7 +359,9 @@ def passes(changed):
     """(description, commands) of each gate-only pass the changes call for."""
     called = []
     for description, prefixes, commands in PASSES:
-        if any(path == prefix or (prefix.endswith("/") and path.startswith(prefix))
+        #  A prefix ending in "/" names a directory, and one ending in "-"
+        #  or "." the stem of a family of Ada units; any other, one file.
+        if any(path == prefix or (prefix.endswith(("/", "-", ".")) and path.startswith(prefix))
                for path in changed for prefix in prefixes):
             called.append((description, commands))
     return called

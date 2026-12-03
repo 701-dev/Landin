@@ -12,7 +12,9 @@ instruction whose address lies in the image's executable range.
     measure_count.py count --target linux-x86-64 --level L --fixture F
             [--optimize O] [--specialize S] [--stdin FILE] [-- ARG ...]
         build a hosted fixture or --source with refine and count it, the
-        same way for each of the three hosted targets
+        same way for each of the three hosted targets; a fixture given no
+        ARG and no --stdin runs with its own `args` and `stdin`, as the
+        test program runs it
     measure_count.py count --target cortex-m0 --level L IMAGE [--tools DIR]
         run IMAGE on the level's machine, as environments/cortex-m/
         backend.py's LEVELS gives it, under -icount, until it reaches
@@ -466,6 +468,22 @@ def fixture_program(fixture: str) -> Path:
     return sources[0] if [p.name for p in sources] == ["main.ldn"] else path
 
 
+def fixture_inputs(fixture: str, arguments: list, stdin: Path | None):
+    """(arguments, stdin) a hosted FIXTURE is counted with: those the
+    command line gives, or, when it gives neither, the fixture's own
+    `args` and `stdin`, so that a fixture is counted as the test program
+    runs it rather than with no arguments at all."""
+    if arguments or stdin:
+        return list(arguments), stdin
+    sys.path.insert(0, str(ROOT / "compiler/tests"))
+    import fixture_meta  # noqa: E402  -- what a fixture's meta says
+    directory = fixture_program(fixture)
+    directory = directory if directory.is_dir() else directory.parent
+    meta = fixture_meta.read(directory)
+    given = directory / meta["stdin"] if "stdin" in meta else None
+    return list(meta.program_arguments(directory)), given
+
+
 def run_built(args, tools: Path) -> int:
     """`count` with --fixture or --source: build each program at --level,
     --optimize and --specialize through the Cortex-M corpus's own
@@ -512,16 +530,17 @@ def run_built_hosted(args) -> int:
     """`count` with --fixture or --source for a hosted Linux target: build
     each program with refine at --level, --optimize and --specialize, and
     count its whole run under user emulation with the given arguments and
-    --stdin.  A fixture's own arguments and input are not read: a
-    benchmark is counted at the size the command line asks for."""
+    --stdin.  A benchmark is counted at the size the command line asks for;
+    a fixture given neither takes its own (fixture_inputs)."""
     require(not args.word, "--word reads a firmware image's datum")
     output = Path(args.output) if args.output else Path(
         tempfile.mkdtemp(prefix="landin-count-build-"))
     output.mkdir(parents=True, exist_ok=True)
-    programs = ([(one, fixture_program(one)) for one in args.fixture]
-                + [(one, Path(one)) for one in args.source])
+    programs = ([(one, fixture_program(one), fixture_inputs(one, args.arguments, args.stdin))
+                 for one in args.fixture]
+                + [(one, Path(one), (args.arguments, args.stdin)) for one in args.source])
     results = []
-    for name, program in programs:
+    for name, program, (arguments, stdin) in programs:
         stem = Path(name).name.removesuffix(".ldn")
         image = output / f"{stem}.{args.level}.{args.optimize}-{args.specialize}"
         command = [str(args.refine), "compile", "-q", f"--target={args.target}",
@@ -540,7 +559,7 @@ def run_built_hosted(args) -> int:
         for index in range(args.repeat):
             work = output / f"{stem}.run-{index + 1}"
             work.mkdir(exist_ok=True)
-            one = count(args.target, args.level, image, args.arguments, args.stdin,
+            one = count(args.target, args.level, image, arguments, stdin,
                         getattr(args, "from"), args.to, work=work)
             one["program"] = name
             results.append(one)

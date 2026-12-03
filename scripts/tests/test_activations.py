@@ -274,10 +274,19 @@ class Activations(unittest.TestCase):
                              ("scripts/actionlint.py", "actionlint"),
                              ("compiler/ada/src/stages/landin-targets-firmware.adb",
                               "firmware lane"),
-                             ("environments/cortex-m/firmware.py", "firmware lane")):
+                             ("environments/cortex-m/firmware.py", "firmware lane"),
+                             ("compiler/ada/src/backend/landin-backend-cortex_m.adb",
+                              "build-modes comparison"),
+                             ("compiler/ada/src/stages/landin-stages-lowering.adb",
+                              "build-modes comparison"),
+                             ("compiler/ada/src/checking/landin-ir-dominance.adb",
+                              "build-modes comparison"),
+                             ("compiler/tests/fixtures/positive/x/program.ldn",
+                              "build-modes comparison")):
             with self.subTest(path=path):
                 self.assertIn(wanted, self.listed(path)[1])
         self.assertNotIn("The changes reach", self.listed("scripts/debug.sh")[1])
+        self.assertNotIn("build-modes", self.listed("compiler/ada/src/stages/landin-stages-checking.adb")[1])
 
     def test_run_reports_a_failed_pass(self):
         out = io.StringIO()
