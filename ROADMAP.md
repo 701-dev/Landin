@@ -4483,7 +4483,7 @@ and name a missing library as one; `measure.py time` takes
 `--base-checkout` (`SR-1660`). `timing.py run` and `remote` take the
 gate's three runs from the constant the gate reads, and refuse to time
 the Pico 2's Arm port before its boot check (`SR-1827`, `SR-1828`; the
-switch itself is SR-1871). `add_fixture.py` names `refine fmt` of a
+switch itself is `SR-1871`). `add_fixture.py` names `refine fmt` of a
 changed library module and the library's formatting case, as core's
 "Adding a module" does (`SR-1829`). The library page's reader names
 every declaration it refuses at once (`SR-1738`), and `item.py queue`
@@ -4555,7 +4555,7 @@ refusing a continuous item whose text the branch adds without naming
 `--base`. In the other tools: `SR-1906`'s `register_next.py --decision` that answers
 from a branch behind main's reservations; `SR-1917`'s age rule that differs
 during an uncommitted merge; `SR-1859`'s full `check.py` reading untracked
-notes; SR-1871's `timing.py`, which leaves the Pico 2's switch to Arm and
+notes; `SR-1871`'s `timing.py`, which leaves the Pico 2's switch to Arm and
 back to its user; and `SR-1991`'s item identity that no rule retires.
 Placed here so that no phase gate waits for it; it depends on no other
 item.
