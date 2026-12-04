@@ -5123,7 +5123,9 @@ their activations restated. Fixed on the way, `SR-2204`'s third part:
 Gated alone, as a change to `.github/`, after R22.47 landed: gate run
 47145216875 passed on 102 jobs, its `inputs` job with no selection step
 and its aggregate recording only the outside signatures, and boards run
-47145237409 passed on the same head ff5a5f731.
+47145237409 passed on the same head ff5a5f731. After batch 18 landed it merged
+`main` b76eff45d and passed again: gate run 47223030525 on 102 jobs and
+boards run 47223041508, both on 615e34e2b.
 
 ### R22.38 — Releases on a gate that runs anyway
 
