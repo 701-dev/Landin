@@ -27857,9 +27857,10 @@ pass and ran a complete gate of its own.
 **Chosen:** the tour and the prototypes name no version. The tour says
 what each version changed is in the handoff and that the README's status
 line names the current one; each prototype says `Current with the
-specification.` The version is written in `README.md`, `handoff.md`,
-`docs/capabilities.md` and `docs/site/render_html.py`'s `VERSION_LINE`,
-each a file the gate's key leaves out, and `check.py` refuses a version
+specification.` The version is written in the README's status line, the
+handoff's "Kept current" line and version table, `docs/capabilities.md`
+and `docs/site/render_html.py`'s `VERSION_LINE`, each a file the gate's
+key leaves out, and `check.py` refuses a version
 written back into the tour's or a prototype's line.
 
 **The reason:** the number in those lines carried nothing the README's
