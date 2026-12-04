@@ -89,6 +89,9 @@ jobs:
       contents: read
     outputs:
       reuse: ${{ steps.reuse.outputs.reuse }}
+      #  A release's flake-hash commit reused the pass and its flake jobs
+      #  run alone (D4339).
+      release-hashes: ${{ steps.reuse.outputs.release-hashes }}
       #  What an identical tree's pass taken here reported and no baseline
       #  records, which the aggregate reports again (D2854).
       moves: ${{ steps.reuse.outputs.moves }}
@@ -940,14 +943,16 @@ jobs:
   #  on every run that does not reuse a pass, so a change anywhere in the
   #  source that breaks `nix build .#refine` fails the commit that makes it,
   #  and the board RAM helpers built, the native one with its tests.
-  #  Skipped under a reused pass like every lane.  The parts run on
+  #  Skipped under a reused pass like every lane, except a release's
+  #  flake-hash commit's (D4339), which moves only releaseVersion and
+  #  releaseHashes, read by these jobs alone, so they run on it.  The parts run on
   #  runners of their own: in one job the two helpers' Rust builds shared its
   #  four cores for twelve minutes after the compiler's six, and the job,
   #  20 to 28 minutes, was among the gate's last.
   flake:
     name: flake-${{ matrix.part }}
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && (needs.inputs.outputs.reuse != 'true' || needs.inputs.outputs.release-hashes == 'true')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:

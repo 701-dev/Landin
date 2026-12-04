@@ -1107,7 +1107,7 @@ program corpus; it is not a FreeBSD-hosted Ada compiler claim.
 
 | job | runner | runs |
 |---|---|---|
-| `inputs` | `ubuntu-24.04-arm` | verify a recent full pass for an identical candidate, or a full push pass of main or a branch for a declared explanatory edit; on a push to `main`, a passed board run of the same tree or an explanatory base whose boards the push takes (D1647); on a dispatch, a timed dispatch of the same key on the branch whose timing it takes (D1649); on the schedule, a passed schedule run of the same commit whose boards and timing it takes (D2775) |
+| `inputs` | `ubuntu-24.04-arm` | verify a recent full pass for an identical candidate, or a full push pass of main or a branch for a declared explanatory edit or a release's flake-hash commit, whose flake jobs then run (D4339); on a push to `main`, a passed board run of the same tree or an explanatory base whose boards the push takes (D1647); on a dispatch, a timed dispatch of the same key on the branch whose timing it takes (D1649); on the schedule, a passed schedule run of the same commit whose boards and timing it takes (D2775) |
 | `documents` | `ubuntu-24.04` | under the image's own Python 3.12, `check.py` over a checkout with the whole history, which the register's age rule reads, about 88 seconds, needing neither the toolchain nor a built compiler; then `scripts/commit_identity.py`: every commit and tag is the maintainer's |
 | `scripts` | `ubuntu-24.04` | under the image's own Python 3.12, every `scripts/tests` module at once through `scripts/script_tests.py`, `check.py`'s controls among them in shards, every workflow through the pinned actionlint and its `run:` scripts through the pinned shellcheck, which `scripts/actionlint.py --install` fetches and verifies, and the determinism, quality and debugging controls |
 | `linux-debug-build` | `ubuntu-24.04` | build the debug executables once for the `compiler` shards, `compiler-checks`, `build-modes` and the Linux x86-64 determinism manifest |
@@ -1378,6 +1378,16 @@ tree key preserves all other bytes, paths and modes. Missing, partial,
 expired or mismatching evidence runs everything. Documents and script
 checks always run, and a reused run can never itself supply the full pass.
 The aggregate gate covers each build, test and determinism host separately.
+
+A release's flake-hash commit (D4339): declared `Gate: release hashes`,
+a commit that moves only `flake.nix`'s `releaseVersion` and
+`releaseHashes`, besides what an explanatory edit may, reuses a complete
+pass as an explanatory edit does, its intervening commits declared one
+way or the other; the flake jobs, which alone read those values, run on
+it, `inputs` saying `release-hashes=true`, and the aggregate requires
+them to pass. `main`'s push of it takes the boards of that pass's tree.
+Every reuse writes a `reused pass` notice naming the run whose lanes it
+took, which `scripts/release.py gated` follows.
 
 Figures recorded from the run that measured them (D2854): on every event
 but `main`'s, the size comparisons, the instruction counts and the boards'
@@ -1802,17 +1812,28 @@ comments of `.github/workflows/release.yml` and of `flake.nix` beside
    else: the README's status line, `**Status: version X.Y.Z.`, which the
    release workflow reads; the version `refine version` prints in
    `docs/capabilities.md`; `VERSION_LINE` in `docs/site/render_html.py`;
-   `handoff.md`'s "Kept current" line and a new row of its version table
-   naming what the release brings and its decisions; the version line of
-   `tour.md`; and the "Current with" line of each of the five prototypes.
+   and `handoff.md`'s "Kept current" line and a new row of its version
+   table naming what the release brings and its decisions. Each is a file
+   an [explanatory edit](#reusing-a-pass) may change, so the commit says
+   `Gate: explanatory`. The tour and the prototypes, which lanes read,
+   name no version, and `check.py` refuses one written back (D4338).
    The flake's `releaseVersion` does not move: a tagged tree cannot hold
    the hashes of archives built from itself. The release workflow refuses
    a tag the README's version does not match.
-2. **Gate it.** The declaration is a candidate like any other: its push
-   gate, a `scope=boards` dispatch on the same tree, promotion to `main`
-   and `main`'s own push gate followed to its end. `scripts/release.py
-   gated` refuses a tag on a commit that is not on `main` or whose own
-   push gate there did not pass. Every record under
+2. **Gate it on a gate that runs anyway** (D4339). The declaration runs
+   no complete gate of its own: it lands on a tree whose complete gate
+   passes for other reasons, and reuses that pass. Either it is a commit
+   of a [batch](#a-batch) after the batch's gate and boards passed, beside
+   the `Done:` commit, so the promotion and `main`'s push take both; or it
+   is committed on a window's branch before its phase-gate claim, whose
+   complete gate is then the release's too; or it is pushed to `main`
+   alone within a week of a promotion whose gate passed, and `main`'s
+   push gate reuses that pass and its boards. Either way `main`'s own
+   push gate is followed to its verdict. `scripts/release.py gated`
+   refuses a tag on a commit that is not on `main` or whose own push gate
+   there did not pass, and, when that gate reused a pass, unless the run
+   its `inputs` job names in a `reused pass` notice ran and passed every
+   lane. Every record under
    `compiler/tests/records/` backs a claim the release ships, as
    `math-f32-exhaustive.json` backs the accuracy `core/math` states, so a stale one blocks it: `python3
    scripts/records.py check --fail-stale` must pass on the commit, or the
@@ -1914,9 +1935,12 @@ comments of `.github/workflows/release.yml` and of `flake.nix` beside
    from `result/bin/refine version`, and `python3 scripts/nix_route.py
    --work /tmp/nix-route` must pass on the branch: the default
    `nix profile install` and `nix run` then fetch the newly published
-   archive, report X.Y.Z and run the first program (D1707). The commit is
-   gated, its flake job running the same check, and promoted like any
-   other; after it is on `main`,
+   archive, report X.Y.Z and run the first program (D1707). The commit
+   says `Gate: release hashes` and changes nothing else, so its branch's
+   push reuses the complete pass the declaration took, when that is under
+   a week old, and runs the flake jobs alone, which make the same check
+   (D4339); `main`'s push does the same and takes that pass's boards.
+   It is promoted on that gate; after it is on `main`,
    `nix run github:701-dev/Landin -- version` prints `refine X.Y.Z`.
 8. **Move Homebrew**, as [the installers](#the-installers) say: run the
    tap's `bump-landin` workflow and check the formula.
@@ -1935,8 +1959,9 @@ compiler, is built only by the release workflow and a rehearsal.
 assets that `nix build .#refine-bin` consumes, and the two container
 images. Its first job,
 `scripts/release.py gated`, refuses a tag whose commit is not on `main` or
-whose own push gate on `main` did not succeed, so a tag on an unmerged or
-ungated commit publishes nothing. Its last, `scripts/release.py publish`,
+whose own push gate on `main` did not succeed, or reused a pass from a run
+that did not run every lane, so a tag on an unmerged or ungated commit
+publishes nothing; a rehearsal runs the same check and only reports it. Its last, `scripts/release.py publish`,
 makes the release a draft, uploads every asset, reads the list back and
 only then publishes it; a run that stops part-way leaves a draft that the
 next run empties and fills, and an asset of a published release is never

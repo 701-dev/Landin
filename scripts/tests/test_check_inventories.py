@@ -59,10 +59,7 @@ class SpecificationVersion(unittest.TestCase):
         for path, pattern in (
                 ("docs/site/render_html.py",
                  r'^VERSION_LINE = "version [0-9.]+"$'),
-                ("handoff.md", r"Kept current at version \*\*[0-9.]+"),
-                ("tour.md", r"^Version [0-9.]+(?= —)"),
-                (checker.PROTOTYPE_FILES[0],
-                 r"^Current with specification [0-9.]+(?=\.)")):
+                ("handoff.md", r"Kept current at version \*\*[0-9.]+")):
             with self.subTest(path=path):
                 def older(root, path=path, pattern=pattern):
                     target = root / path
@@ -78,6 +75,29 @@ class SpecificationVersion(unittest.TestCase):
                 self.assertEqual(len(said), 1, said)
                 self.assertIn("says 0.0.1 where README.md's version is",
                               said[0])
+
+    def test_a_version_written_back_where_lanes_read_is_refused(self):
+        #  D4338: a declaration stays explanatory only while the tour and
+        #  the prototypes, which lanes read, name no version.
+        for path, pattern, numbered in (
+                ("tour.md", r"^What each version changed is in",
+                 "Version 0.0.1 \u2014 what each version changed is in"),
+                (checker.PROTOTYPE_FILES[0], r"^Current with the specification\.",
+                 "Current with specification 0.0.1.")):
+            with self.subTest(path=path):
+                said = checked(checker.check_specification_version,
+                               edit(path, pattern, numbered), copied=self.INPUTS)
+                self.assertEqual(len(said), 1, said)
+                self.assertIn("states a version", said[0])
+                self.assertIn("D4338", said[0])
+
+    def test_a_tour_or_prototype_without_its_current_line_is_reported(self):
+        said = checked(checker.check_specification_version,
+                       edit(checker.PROTOTYPE_FILES[0],
+                            r"^Current with the specification\.", "Current."),
+                       copied=self.INPUTS)
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("lacks the line", said[0])
 
     def test_a_place_that_states_none_and_a_readme_without_one(self):
         said = checked(checker.check_specification_version,
