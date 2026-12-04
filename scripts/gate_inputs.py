@@ -46,6 +46,16 @@ A run that itself reused a pass skipped its lanes, so neither rule ever
 takes it as a full pass.  Manual dispatch always runs the lanes.  Anything
 uncertain runs every lane.
 
+A release's flake-hash commit moves flake.nix's `releaseVersion` and
+`releaseHashes` to the archives the release published, values no lane but
+the flake jobs reads (D4339).  Declared `Gate: release hashes`, its tree
+differing from a complete pass's only there and where an explanatory edit
+may, it reuses that pass, and the flake jobs run on it alone:
+`release-hashes=true`, which the aggregate holds them to.  Main's push of
+it takes the boards the same way.  Every reuse names the run whose lanes
+it takes in a `reused pass` notice, which scripts/release.py's `gated`
+follows to hold a release to a pass that ran every lane.
+
 A branch's measurement comparisons report a figure no baseline records
 and pass; the aggregate counts them in one `unrecorded figures`
 annotation, `moves` (D2854).  Such a pass is reused by the commit that
@@ -126,6 +136,22 @@ import urllib.error
 import urllib.request
 
 DECLARATION = re.compile(r"^Gate: explanatory$", re.M)
+#  A release's flake-hash commit (D4339): it moves flake.nix's
+#  releaseVersion and releaseHashes, which only the flake jobs read, so it
+#  reuses a complete pass and runs those jobs alone.
+RELEASE_DECLARATION = re.compile(r"^Gate: release hashes$", re.M)
+FLAKE = "flake.nix"
+FLAKE_JOB = "flake"
+#  The two values a flake-hash commit moves, each blanked in the key it
+#  is compared by.  A flake.nix with either written other than once is
+#  keyed by its whole blob, so any doubt runs every lane.
+RELEASE_PINS = (
+    re.compile(r'(?m)^(\s*releaseVersion = )"[^"\n]*";'),
+    re.compile(r"(?m)^(\s*releaseHashes = )\{[^{}]*\};"),
+)
+#  The annotation the inputs job writes when it reuses a pass, naming the
+#  run that ran the lanes, which scripts/release.py's `gated` follows.
+REUSED_TITLE = "reused pass"
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
 MAX_AGE = timedelta(days=7)
 #  Jobs to a page of a run's listing.  GitHub answered 502 for hundred-job
@@ -232,9 +258,21 @@ def entries(rev, cwd=None):
     return rows
 
 
-def key(rev="HEAD", cwd=None, content_free=CONTENT_FREE, measured=False):
+def release_free(text):
+    """TEXT, flake.nix, with releaseVersion's and releaseHashes' values
+    blanked, or None unless each is written exactly once."""
+    for pattern in RELEASE_PINS:
+        text, made = pattern.subn(lambda found: found.group(1) + "-", text)
+        if made != 1:
+            return None
+    return text
+
+
+def key(rev="HEAD", cwd=None, content_free=CONTENT_FREE, measured=False,
+        release=False):
     """REV's key.  MEASURED leaves out the size and instruction baselines
-    too, the files a recording commit changes (D2854)."""
+    too, the files a recording commit changes (D2854); RELEASE leaves out
+    the values a flake-hash commit moves in flake.nix (D4339)."""
     digest = hashlib.sha256()
     for mode, kind, name, path in entries(rev, cwd):
         decoded = path.decode("utf-8", "surrogateescape")
@@ -246,6 +284,14 @@ def key(rev="HEAD", cwd=None, content_free=CONTENT_FREE, measured=False):
             continue
         if decoded in content_free:
             name = b"-"
+        elif release and decoded == FLAKE and kind == b"blob":
+            text = subprocess.run(["git", "cat-file", "blob", name.decode()],
+                                  cwd=cwd, check=True,
+                                  stdout=subprocess.PIPE).stdout
+            blank = release_free(text.decode("utf-8", "surrogateescape"))
+            if blank is not None:
+                name = b"release:" + hashlib.sha256(
+                    blank.encode("utf-8", "surrogateescape")).hexdigest().encode()
         digest.update(b"%s %s %s\t%s\0" % (mode, kind, name, path))
     return digest.hexdigest()
 
@@ -412,11 +458,12 @@ def decide_candidate(event_name, event, api, key_of, checked_out,
     return False, "no recent full push run has the identical candidate tree", {}
 
 
-def undeclared(compared):
+def undeclared(compared, declarations=(DECLARATION,)):
     """The commits in a comparison that do not declare, or why it is unusable.
 
     The base must be an ancestor of the tip: a base off the tip's history
     would carry changes the tip does not, which no listing here shows.
+    A commit declares when one of DECLARATIONS is a line of its message.
     """
     if compared.get("status") not in ("ahead", "identical"):
         return ["the base is not an ancestor (%s)" % compared.get("status")]
@@ -424,7 +471,8 @@ def undeclared(compared):
     if compared.get("total_commits") != len(commits):
         return ["the comparison has more commits than it lists"]
     return [commit["sha"][:12] for commit in commits
-            if not DECLARATION.search(commit["commit"]["message"])]
+            if not any(declared.search(commit["commit"]["message"])
+                       for declared in declarations)]
 
 
 def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
@@ -489,6 +537,68 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
         return True, "reusing %s, which ran every lane on %s of %s%s" % (
             run["html_url"], base[:12], run["head_branch"], records)
     return False, "; ".join(reasons) or "no recent push run ran every lane"
+
+
+def decide_release(event_name, event, api, release_key_of, checked_out,
+                   workflow, required, now, moves_of=no_moves):
+    """(reuse, reason): whether a release's flake-hash commit reuses a
+    complete pass, its flake jobs running alone (D4339).
+
+    The base is a run `decide` would take, every required job run and
+    passed, that reported no figure a baseline does not record.  The tree
+    differs from the base only where an explanatory edit may and in the
+    two values RELEASE_PINS blank, which no lane but the flake jobs reads,
+    and every commit since the base says `Gate: release hashes` or
+    `Gate: explanatory`.  The flake jobs then run on this tree, so the
+    hashes are held to the published archives here and not by the reuse.
+    """
+    tips, why = tips_of(event_name, event, checked_out)
+    if tips is None:
+        return False, why
+    here = release_key_of("HEAD")
+    runs = api("actions/workflows/%s/runs?event=push&status=success&per_page=30"
+               % workflow)
+    reasons = []
+    for run in runs.get("workflow_runs", []):
+        base = run["head_sha"]
+        if release_key_of(base) != here:
+            continue
+        listing = run_jobs(api, run["id"])
+        if not full_run(run, listing, required, now):
+            continue
+        if moves_of(run, listing):
+            reasons.append("%s: it reported figures no baseline records" % base[:12])
+            continue
+        missing = [problem for tip in tips
+                   for problem in undeclared(api("compare/%s...%s" % (base, tip)),
+                                             (DECLARATION, RELEASE_DECLARATION))]
+        if missing:
+            reasons.append("%s: %s" % (base[:12], ", ".join(missing)))
+            continue
+        return True, ("release hashes: reusing %s, which ran every lane on %s"
+                      " of %s; the flake jobs run" % (
+                          run["html_url"], base[:12], run["head_branch"]))
+    return False, "; ".join(reasons) or "no recent push run ran every lane on" \
+        " a tree that differs from this one only in flake.nix's release pins"
+
+
+def reuse_jobs(workflow):
+    """The job names the gate WORKFLOW's text passes to `reuse`, in order."""
+    import shlex
+    commands = re.findall(r"gate_inputs\.py reuse gate\.yml(.*?)>>", workflow, re.S)
+    if len(commands) != 1:
+        raise ValueError("expected one literal gate reuse command, found %d"
+                         % len(commands))
+    names = shlex.split(commands[0].replace("\\\n", " "))
+    if not names or len(set(names)) != len(names):
+        raise ValueError("the reuse command names no jobs, or one twice")
+    return names
+
+
+def reused_run(why):
+    """The id of the run a reuse reason names, or None."""
+    found = re.search(r"reusing \S*/actions/runs/(\d+)", why)
+    return int(found.group(1)) if found else None
 
 
 def describe_moves(moves):
@@ -668,7 +778,8 @@ def boards_recording(run):
 
 
 def decide_boards(event_name, event, api, key_of, candidate_key_of,
-                  checked_out, workflow, now, moves_of=no_moves, recording=None):
+                  checked_out, workflow, now, moves_of=no_moves, recording=None,
+                  release_key_of=None):
     """(reuse, reason, url): whether main's push may take its boards from
     a passed board run (D1647).
 
@@ -677,8 +788,12 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
     in a complete listing; a run that itself reused boards skipped them and
     is never one.  Its commit is the identical tree (every file, mode and
     path), or the software-reuse rule's explanatory base: the same key, an
-    ancestor of the tip, every commit since it saying `Gate: explanatory`.
-    In it the three hosts' determinism manifests ran and agreed (D4178).
+    ancestor of the tip, every commit since it saying `Gate: explanatory`,
+    or a release's flake-hash base (D4339): the same key less flake.nix's
+    release pins (RELEASE_KEY_OF), every commit since it saying
+    `Gate: release hashes` or `Gate: explanatory`; no board reads those
+    pins.  In it the three hosts' determinism manifests ran and agreed
+    (D4178).
     """
     if event_name != "push" or event.get("ref") != "refs/heads/main":
         return False, "only main's push takes a boards pass", ""
@@ -695,11 +810,17 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
             continue
         base = run["head_sha"]
         if candidate_key_of(base) != whole:
-            if key_of(base) != here:
+            if key_of(base) == here:
+                declarations = (DECLARATION,)
+            elif release_key_of is not None \
+                    and release_key_of(base) == release_key_of("HEAD"):
+                declarations = (DECLARATION, RELEASE_DECLARATION)
+            else:
                 reasons.append("%s: the tree differs" % base[:12])
                 continue
             missing = [problem for tip in tips
-                       for problem in undeclared(api("compare/%s...%s" % (base, tip)))]
+                       for problem in undeclared(api("compare/%s...%s" % (base, tip)),
+                                                 declarations)]
             if missing:
                 reasons.append("%s: %s" % (base[:12], ", ".join(missing)))
                 continue
@@ -1031,12 +1152,12 @@ def prefetch(revs):
         FETCHED.update(wanted)
 
 
-def fetched_key(rev, content_free=CONTENT_FREE, measured=False):
+def fetched_key(rev, content_free=CONTENT_FREE, measured=False, release=False):
     if rev not in FETCHED:
         subprocess.run(["git", "fetch", "-q", "--no-tags", "--depth=1",
                         "origin", rev], check=True)
         FETCHED.add(rev)
-    return key(rev, content_free=content_free, measured=measured)
+    return key(rev, content_free=content_free, measured=measured, release=release)
 
 
 def git_read(rev, path):
@@ -1078,6 +1199,10 @@ def recording(run, base):
     recorded, why = figures_record(git_read, base, figures, moved,
                                    [path for path in changed.split("\0") if path])
     return True, recorded, why
+
+
+def fetched_release_key(rev):
+    return fetched_key(rev, release=True)
 
 
 def fetched_candidate_key(rev):
@@ -1191,7 +1316,9 @@ def verdict(needs, always, expected=None, evidence=None):
     not explained by the reuse.  EXPECTED is `scope` of this run's own
     event, which `inputs` must agree with; without it, `inputs`' outputs
     decide.  EVIDENCE is `outcomes`, each of which must be `passed` on a
-    board-scope event.
+    board-scope event.  When `inputs` reused a pass for a release's
+    flake-hash commit, its `release-hashes` output, the flake jobs must
+    succeed beside the skipped lanes (D4339).
     """
     problems = []
     inputs = needs.get("inputs")
@@ -1221,6 +1348,10 @@ def verdict(needs, always, expected=None, evidence=None):
                         "and no software lane, so there is nothing to pass"
                         % BOARD_REPOSITORY_ID)
     reuse = inputs.get("result") == "success" and outputs.get("reuse") == "true"
+    release = outputs.get("release-hashes") == "true"
+    if release and not reuse:
+        problems.append("inputs says release-hashes=true without a reused pass")
+        release = False
     #  board-bundles' word that a passed run of this board identity stands
     #  in for the legs (D2774), on an event that takes one.
     bundles = needs.get("board-bundles") or {}
@@ -1243,6 +1374,8 @@ def verdict(needs, always, expected=None, evidence=None):
             #  Every host on an event that runs its boards, x86-64 alone
             #  on one that runs the software lanes (D4178).
             wanted = "success" if boards or (software and not reuse) else "skipped"
+        elif name == FLAKE_JOB:
+            wanted = "success" if software and (not reuse or release) else "skipped"
         else:
             wanted = "success" if software and not reuse else "skipped"
         result = job.get("result")
@@ -1280,6 +1413,9 @@ def report(needs, problems, expected, evidence):
     lines = ["## gate: %s" % ("passed" if not problems else "failed"), ""]
     if not expected["software"]:
         lines.append("- boards only: no software lanes")
+    elif reuse and (inputs.get("outputs") or {}).get("release-hashes") == "true":
+        lines.append("- software lanes: skipped for a verified reused pass,"
+                     " the flake jobs run for a release's hashes")
     elif reuse:
         lines.append("- software lanes: skipped for a verified reused pass")
     else:
@@ -1429,7 +1565,7 @@ def main(argv):
         #  equal the way two empty strings would in a shell.
         return 0 if key(argv[1]) == key(argv[2]) else 1
     if len(argv) >= 3 and argv[0] == "reuse":
-        moves = {}
+        moves, release = {}, False
         try:
             with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
                 event = json.load(stream)
@@ -1449,6 +1585,13 @@ def main(argv):
                     fetched_key, checked_out, argv[1], argv[2:], now,
                     moves_of, recording)
                 why += "; " + explanatory_why
+            if not reuse:
+                reuse, release_why = decide_release(
+                    os.environ["GITHUB_EVENT_NAME"], event, github,
+                    fetched_release_key, checked_out, argv[1], argv[2:], now,
+                    moves_of)
+                release = reuse
+                why += "; " + release_why
         except Unrecorded as error:
             print("::error title=Unrecorded figures::%s" % error, file=sys.stderr)
             print("gate_inputs: %s" % error, file=sys.stderr)
@@ -1463,7 +1606,15 @@ def main(argv):
         except Exception as error:  # noqa: BLE001 -- any doubt runs everything
             reuse, why = False, "%s: %s" % (type(error).__name__, error)
         print("gate_inputs: " + why, file=sys.stderr)
+        source = reused_run(why) if reuse else None
+        if source is not None:
+            #  The run whose lanes this one takes, which release.py's
+            #  `gated` follows to hold a release to a complete pass.
+            print("::notice title=%s::%s" % (REUSED_TITLE, json.dumps(
+                {"run": source, "release-hashes": release}, sort_keys=True,
+                separators=(",", ":"))), file=sys.stderr)
         print("reuse=" + ("true" if reuse else "false"))
+        print("release-hashes=" + flag(reuse and release))
         #  An identical tree's pass taken with what it reported, which the
         #  aggregate reports again on this run.
         print("moves=" + (json.dumps(moves, sort_keys=True, separators=(",", ":"))
@@ -1492,7 +1643,7 @@ def main(argv):
                     name, event, github, fetched_key, fetched_candidate_key,
                     checkout(), argv[1], now,
                     lambda run, listing: reported_moves(github, listing),
-                    boards_recording)),
+                    boards_recording, fetched_release_key)),
                 ("timing", found["timing_reusable"], schedule_unmoved
                  if name == "schedule" else lambda: decide_timing(
                     name, os.environ.get("GITHUB_REF_NAME", ""), checkout()[0],

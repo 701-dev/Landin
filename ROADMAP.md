@@ -5129,7 +5129,7 @@ boards run 47223041508, both on 615e34e2b.
 
 ### R22.38 — Releases on a gate that runs anyway
 
-Status: planned
+Status: complete
 Depends on: R22.37
 
 A release runs no complete gate of its own: the maintainer asked on
@@ -5160,6 +5160,31 @@ and a change to anything a lane reads does not, that `release.py gated`
 takes a declaration on a reused complete pass, and that a flake-hash
 commit reuses and runs the flake jobs; a rehearsal of the release
 workflow on such a tree; process.md's recipe saying the steps.
+
+Done: the version left the tour and the prototypes (D4338): the tour
+points to the handoff's versions and the README's status line, each
+prototype says `Current with the specification.`, and `check.py` refuses
+a version written back into either line, so a declaration edits only
+files the key leaves out and says `Gate: explanatory`. The recipe's step 2
+lands it on a batch's passed tree, a window's branch before its claim, or
+`main` within a week of a passed promotion (D4339). A flake-hash commit
+declared `Gate: release hashes`, its tree differing from a complete pass's
+only in `flake.nix`'s `releaseVersion` and `releaseHashes` and where an
+explanatory edit may, reuses the pass with `release-hashes=true`; the flake
+jobs run on it alone, the aggregate holds them to success, and `main`'s
+push takes that pass's boards. Every reuse writes a `reused pass` notice,
+and `release.py gated` follows it, refusing a reused pass whose run did not
+run and pass every job `gate.yml` names for reuse, where before it took any
+passed `main` run without asking what was behind it. A rehearsal reports
+`gated`'s answer. Controls: `test_gate_inputs.py`'s `ReleaseKey`,
+`ReleaseDecide` and `ReleaseVerdict` and the flake job's condition in
+`Physical`; `test_release.py`'s `Gated` and the rehearsal step;
+`test_check_inventories.py`'s written-back version.
+
+Gated alone, as a change to `.github/`: gate run 47325915534 passed on 102
+jobs at 84d539d97 in its second attempt, which re-ran only `cortex-m-rv32`
+after its first met `SR-2233`'s disassembly time limit, and boards run
+47325935682 passed on the same head.
 
 ### R22.39 — Tools that share a host's memory
 

@@ -6106,8 +6106,8 @@ README](README.md#current-compiler-capabilities) says what it does today.
 Production status, release versioning, package acquisition and
 self-hosting are not part of the current plan.
 
-Version 0.2.11 — what each version changed is in
-[the handoff](handoff.md#versions).
+What each version changed is in [the handoff](handoff.md#versions),
+and the README's status line names the current one.
 
 Warnings are the compiler's observations about legal source, never extra
 language rules. You can select, suppress or deny them by code. A denied

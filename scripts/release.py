@@ -15,7 +15,13 @@ rather than by the environment after them.
 `gated` answers whether the commit checked out in CHECKOUT, by default the
 current directory, may be released: it must be
 an ancestor of `origin/main`, and the gate must have passed on main's own
-push of exactly that commit.  A tag is a name anyone with write access can
+push of exactly that commit.  That run either ran every job its `inputs`
+job names for reuse, or reused a pass (D4339): a declaration is an
+explanatory commit, so main's push of it takes the pass of the tree it
+was made on, and its `inputs` job names that run in a `reused pass`
+notice.  The named run must then be a push whose every such job ran and
+passed, in a complete listing; a reused pass with no such run, or one
+that did not run every lane, is refused.  A tag is a name anyone with write access can
 put on any commit, and the build's own checks tie the binary to the tag,
 not the tag to a tree that was tested: without this a tag on an unmerged
 or ungated commit published a compiler without complaint.  It reads
@@ -40,6 +46,9 @@ from pathlib import Path
 import subprocess
 import sys
 import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gate_inputs  # noqa: E402
 
 WORKFLOW = "gate.yml"
 MAIN = "main"
@@ -104,7 +113,64 @@ def git(*arguments, cwd=None):
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
-def gated(api=github, cwd=None):
+def required_jobs(cwd=None):
+    """The jobs the checkout's gate.yml names for reuse, every lane by its
+    own name: what a pass must have run and passed to be complete."""
+    path = Path(cwd or ".") / ".github/workflows" / WORKFLOW
+    return gate_inputs.reuse_jobs(path.read_text(encoding="utf-8"))
+
+
+def lanes_of(api, run, required):
+    """Why RUN did not run and pass every REQUIRED job itself, or None."""
+    jobs = gate_inputs.complete(gate_inputs.run_jobs(api, run["id"]))
+    if jobs is None:
+        return "the job listing of run %s is incomplete" % run["id"]
+    for name in required:
+        found = [job for job in jobs if job.get("name") == name]
+        if len(found) != 1 or found[0].get("conclusion") != "success":
+            return "run %s did not run and pass %s" % (
+                run["id"], name if len(found) == 1 else "%s once" % name)
+    return None
+
+
+def reused_from(api, run):
+    """The run id RUN's inputs job names as the pass it reused, or None."""
+    jobs = gate_inputs.complete(gate_inputs.run_jobs(api, run["id"])) or []
+    for job in jobs:
+        if job.get("name") != "inputs" or "id" not in job:
+            continue
+        for note in api("check-runs/%d/annotations?per_page=50" % job["id"]):
+            if note.get("title") == gate_inputs.REUSED_TITLE:
+                try:
+                    return int(json.loads(note.get("message", ""))["run"])
+                except (ValueError, KeyError, TypeError):
+                    return None
+    return None
+
+
+def complete_pass(api, run, required):
+    """Why RUN, main's passed push of the commit, is not complete evidence."""
+    itself = lanes_of(api, run, required)
+    if itself is None:
+        return None, "its gate ran every lane, run %s" % run["id"]
+    source = reused_from(api, run)
+    if source is None:
+        return ("run %s, main's passed gate of the commit, neither ran every lane"
+                " (%s) nor names a pass it reused" % (run["id"], itself)), None
+    found = api("actions/runs/%d" % source)
+    if not isinstance(found, dict) or found.get("event") != "push" \
+            or found.get("conclusion") != "success":
+        return ("run %s reused run %s, which is not a passed push"
+                % (run["id"], source)), None
+    partial = lanes_of(api, found, required)
+    if partial:
+        return ("run %s reused run %s, which is no complete pass: %s"
+                % (run["id"], source, partial)), None
+    return None, ("its gate reused run %s, which ran every lane on %s"
+                  % (source, str(found.get("head_sha"))[:12]))
+
+
+def gated(api=github, cwd=None, required=None):
     """Why the checked-out commit may not be released, or None."""
     head = git("rev-parse", "HEAD", cwd=cwd)
     if head.returncode:
@@ -139,8 +205,16 @@ def gated(api=github, cwd=None):
         return ("no %s run of %s's push of %s succeeded: a release is cut "
                 "from a commit whose own gate passed"
                 % (WORKFLOW, MAIN, commit))
-    print("release: %s is on %s and its gate passed, run %s"
-          % (commit, MAIN, passed[0].get("id")))
+    if required is None:
+        try:
+            required = required_jobs(cwd)
+        except (OSError, ValueError) as error:
+            return "the gate's jobs cannot be read from the checkout: %s" % error
+    refused, how = complete_pass(api, passed[0], required)
+    if refused:
+        return refused + ": a release is cut from a commit whose gate is complete"
+    print("release: %s is on %s and its gate passed, run %s; %s"
+          % (commit, MAIN, passed[0].get("id"), how))
     return None
 
 

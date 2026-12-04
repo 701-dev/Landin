@@ -27882,6 +27882,77 @@ until the gate's job set settles, which measures the same rule again.
 `Lanes.test_no_lane_keeps_a_field_of_the_retired_selection` and
 `Wiring.test_the_signatures_are_recorded_and_no_gate_is_selected`.
 
+### D4338 — The version is written only where a declaration stays explanatory
+
+**The tour said** `Version X.Y.Z` above its pointer to the handoff's
+versions, and each prototype said `Current with specification X.Y.Z.`,
+which `check.py` held to the README's status line. A release's
+declaration therefore edited `tour.md` and the five prototypes, files the
+Ada test program and `check.py` read, so it could not reuse a complete
+pass and ran a complete gate of its own.
+
+**Chosen:** the tour and the prototypes name no version. The tour says
+what each version changed is in the handoff and that the README's status
+line names the current one; each prototype says `Current with the
+specification.` The version is written in the README's status line, the
+handoff's "Kept current" line and version table, `docs/capabilities.md`
+and `docs/site/render_html.py`'s `VERSION_LINE`, each a file the gate's
+key leaves out, and `check.py` refuses a version
+written back into the tour's or a prototype's line.
+
+**The reason:** the number in those lines carried nothing the README's
+did not, since `check.py` already forced it to be the same, and it was the
+only reason a declaration reached files lanes read.
+
+**The alternatives:** leaving those lines out of the gate's key, which
+would make the key read two files' text for one line each and leave the
+rest of each file in it, a rule harder to check than a line without a
+number.
+
+**Pinned by** `scripts/tests/test_check_inventories.py`'s
+`SpecificationVersion.test_a_version_written_back_where_lanes_read_is_refused`
+and `scripts/tests/test_gate_inputs.py`'s
+`ReleaseKey.test_a_declaration_reuses_a_complete_pass`.
+
+### D4339 — A release reuses a gate that runs anyway
+
+**The tour said** nothing. A release ran two complete gates of its own:
+its declaration was a candidate like any other, and the commit that moves
+the flake to the published archives' hashes after the tag was gated and
+promoted again. The maintainer asked on 2026-11-26 that a release reuse or
+share a gate that runs anyway.
+
+**Chosen:** the declaration, explanatory since D4338, lands on a tree
+whose complete gate passes for other reasons: a batch's branch after its
+gate and boards passed, a window's branch before its phase-gate claim, or
+`main` within a week of a promotion whose gate passed; `main`'s push
+reuses that pass and its boards. Every reuse writes a `reused pass`
+notice naming the run whose lanes it took, and `scripts/release.py gated`
+accepts a tag on a commit whose `main` push gate reused a pass only when
+that run was a passed push that ran and passed every job `gate.yml` names
+for reuse. The flake-hash commit says `Gate: release hashes`; when its
+tree differs from a complete pass's only in `flake.nix`'s
+`releaseVersion` and `releaseHashes` and where an explanatory edit may,
+its push reuses the pass, runs the flake jobs alone (`release-hashes=true`,
+which the aggregate holds them to), and `main`'s push takes the boards of
+that pass's tree. A rehearsal runs `gated` and reports its answer.
+
+**The reason:** neither commit changes anything a lane but the flake jobs
+reads, and the flake jobs are what checks the hashes against the published
+archives, so the passes they took were spent on unchanged inputs.
+
+**The alternatives:** a release declared inside a batch as a member,
+which would make a version a batch's content and its timing a batch's;
+keeping the flake-hash commit a full candidate, two complete gates for two
+values; and a `release.py gated` that trusted any passed `main` run, which
+already accepted a reused one without asking whether the pass behind it
+was complete.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s `ReleaseKey`,
+`ReleaseDecide` and `ReleaseVerdict`, and `scripts/tests/test_release.py`'s
+`Gated.test_a_declaration_on_a_reused_complete_pass_may_be_released` and
+`Gated.test_a_reused_pass_that_was_not_complete_is_refused`.
+
 ### D3135 — Local selection reads the gate's lane table, each lane naming what stands for it
 
 **The discrepancy:** the gate selects lanes by `.github/gate-lanes.json`
