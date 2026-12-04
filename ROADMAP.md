@@ -5129,7 +5129,7 @@ boards run 47223041508, both on 615e34e2b.
 
 ### R22.38 — Releases on a gate that runs anyway
 
-Status: planned
+Status: active
 Depends on: R22.37
 
 A release runs no complete gate of its own: the maintainer asked on
