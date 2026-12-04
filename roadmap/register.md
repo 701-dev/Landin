@@ -81,7 +81,6 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-729 — Which of four register rows may retire as not worth doing?](questions/Q-729.md) | every row stays open, as each is now, and the register stays at 57 open rows on batch 18's tree. | nothing; only the register's room under its cap. |
-| [Q-730 — Do the atoms the library shares across modules take one home?](questions/Q-730.md) | the shared atoms stay in the modules that declare them, and `core/failure` is removed. | whether `core/failure` is removed or kept holding atoms, and with option 2 or 3 a later item that moves the atoms; nothing else in R24.20. |
 
 Answered:
 
@@ -185,3 +184,4 @@ Answered:
 - [Q-714 — What is the numerical libraries' namespace called?](questions/Q-714.md)
 - [Q-715 — Do `core/complex` and `core/fractional` stay in `core/*`?](questions/Q-715.md)
 - [Q-716 — What is the namespace of Unicode, encodings, locales and patterns called?](questions/Q-716.md)
+- [Q-730 — Do the atoms the library shares across modules take one home?](questions/Q-730.md)

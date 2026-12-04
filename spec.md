@@ -45152,13 +45152,13 @@ holds every atom a library routine fails with to a doc comment whose
 summary is such a phrase.
 
 The atoms the library lends across modules, `mem.out_of_memory` and
-`mem.not_found` above all, stay where they are until the maintainer
-decides whether they take one home, a question the roadmap holds.
+`mem.not_found` above all, stay where they are, as the maintainer chose
+on 2026-12-04.
 
 **The alternatives:** keeping `core/failure` as the shared atoms' home
-under its own name, which that question asks; `words` routines kept beside the
-summaries, two names for one text; and a fix for `failure.reason`, which
-would have to guess the set a program means. All were declined.
+under its own name; `words` routines kept beside the summaries, two names
+for one text; and a fix for `failure.reason`, which would have to guess
+the set a program means. All were declined.
 
 **Pinned by** `runtime/failure-words-every-phrase`, every phrase
 `failure.words`, `args.words` and `regex.words` gave, printed unchanged

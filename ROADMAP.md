@@ -7168,9 +7168,9 @@ fewer atoms and their codes are smaller, which moves immediates and
 tables by tens of bytes, and the fibre and thread workloads name their
 own sets and execute 100 to 350 more of their millions of instructions
 on RV64, the bridge's larger record; firmware images are unchanged, and
-Darwin's and FreeBSD's figures are the batch gate's to record. [Q-730](roadmap/questions/Q-730.md)
-asks whether the atoms modules share take one home; they stay where they
-are meanwhile. Filed: `SR-2838`, a failure's words written as bytes, and
+Darwin's and FreeBSD's figures are the batch gate's to record. The
+maintainer answered [Q-730](roadmap/questions/Q-730.md) on 2026-12-04:
+the atoms modules share stay where they are, and `core/failure` is gone. Filed: `SR-2838`, a failure's words written as bytes, and
 `SR-2839`, a group's call naming every argument.
 
 ### R24.30 — Library roots in one table, and a module that moves
