@@ -5687,7 +5687,7 @@ batch's boards dispatch, a phase gate and a daily gate, named runs.
 
 ### R22.48 — Passed jobs kept across a fix push
 
-Status: planned
+Status: active
 Depends on: none
 Promotion: maintainer
 
