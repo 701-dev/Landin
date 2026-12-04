@@ -9,13 +9,16 @@
 --  ended by SIGTERM, leaves its number for `events.last_signal`, and a
 --  missing file ENOENT for `events.last_errno`.
 import core/cmp
-import core/failure
 import core/fibre
 import core/io
 import core/mem
 import core/text
 import core/time
 import hosted/events
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | io.no_access
+    | mem.not_found
 
 script: []u8 = "echo out; read line; echo \"got $line\" >&2; exit 3"
 
@@ -36,7 +39,7 @@ reading: type = struct
 end reading
 
 --  Read everything the child writes, then wait for its end.
-read_all: (inout state: reading) -> none ! failure.reason =
+read_all: (inout state: reading) -> none ! failures =
     seen: ptr mut shared = state.shared
     mut buffer: [16]u8 = zeroed
     loop do
@@ -70,7 +73,7 @@ ticking: type = struct
 end ticking
 
 --  Tick three times, then give the child its line and close its input.
-tick: (inout state: ticking) -> none ! failure.reason =
+tick: (inout state: ticking) -> none ! failures =
     seen: ptr mut shared = state.shared
     for round in usize(0)..<3 do
         time.sleep(state.host, time.milliseconds(10))
@@ -83,7 +86,7 @@ end tick
 
 mut backing: [2 * 32768]u8 = zeroed
 
-run: (host: events.host, inout seen: shared) -> none ! failure.reason =
+run: (host: events.host, inout seen: shared) -> none ! failures =
     arguments: [2]text.os_string = [text.os_string_over("-c"),
                                     text.os_string_over(script)]
     nothing: []text.os_variable = []
@@ -91,7 +94,9 @@ run: (host: events.host, inout seen: shared) -> none ! failure.reason =
                               nothing,
                               (input: io.piped, output: io.piped,
                                errors: io.piped))
-    mut tasks := try fibre.turns_over(any(addr host), backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures,
+                                      runs: any(addr host), backing: backing,
+                                      count: 2)
     defer fibre.join(tasks) else none
     reader: reading = (host: host, shared: addr seen)
     try fibre.admit(tasks, read_all, reader)
@@ -103,7 +108,7 @@ end run
 --  A child that ends by SIGTERM leaves its number for `last_signal`, and
 --  a file that is not there leaves ENOENT, 2 on every hosted system, for
 --  `last_errno`.
-ended_by_signal: (host: events.host) -> (yes: bool) ! failure.reason =
+ended_by_signal: (host: events.host) -> (yes: bool) ! failures =
     arguments: [2]text.os_string = [text.os_string_over("-c"),
                                     text.os_string_over("kill -TERM $$")]
     nothing: []text.os_variable = []

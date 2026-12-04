@@ -17,10 +17,16 @@ end id
 public ordinal: (value: node_id) -> (number: usize) =
     number = usize(value)
 end ordinal
+--- children outside the tree
+---
 --- The requested child interval is not wholly within already published nodes.
 public invalid_children: atom
+--- too many nodes
+---
 --- Another node identifier cannot be represented in target `usize`.
 public too_many_nodes: atom
+--- too many leaves
+---
 --- The branch's leaf total cannot be represented in target `usize`.
 public too_many_leaves: atom
 

@@ -239,7 +239,7 @@ public after: atom
             self.read('--- Nothing.\npublic empty: i64 =\n--- After.\npublic after: atom\n')
 
     def test_alias_continued_on_indented_lines_is_whole(self):
-        """core/failure's `reason` lost all but its first line of atoms."""
+        """A failure set's alias once lost all but its first line of atoms."""
         text = '''--- Every reason.
 public reason: type = mem.empty | mem.out_of_memory
     | mem.not_found
@@ -279,25 +279,25 @@ public after: atom
         self.assertTrue(result[0].signature.endswith('end record'))
         self.assertTrue(result[1].signature.endswith('end packed'))
 
-    def test_live_failure_reason_lists_every_atom(self):
-        source = ROOT / 'core/failure/failure.ldn'
+    def test_live_failure_alias_lists_every_atom(self):
+        source = ROOT / 'core/args/args.ldn'
         text = source.read_text()
-        item = next(i for i in library.read_items(text,
-                                                  'core/failure/failure.ldn')
-                    if i.name == 'reason')
+        item = next(i for i in library.read_items(text, 'core/args/args.ldn')
+                    if i.name == 'failure')
         #  The atoms as the library writes them: the declaration's line
         #  and each `|` line under it.  Read here rather than counted by
         #  hand, so a new failure atom needs no edit to this test.
         lines = text.splitlines()
         first = next(n for n, line in enumerate(lines)
-                     if line.startswith('public reason: type ='))
+                     if line.startswith('public failure: type ='))
         written = lines[first:first + 1] + list(itertools.takewhile(
             lambda line: line.lstrip().startswith('|'), lines[first + 1:]))
-        atom = r'\b[a-z_]+\.[a-z_]+\b'
-        atoms = re.findall(atom, '\n'.join(written))
+        atom = r'\b[a-z_]+(?:\.[a-z_]+)?\b'
+        atoms = re.findall(atom, '\n'.join(written).split('=', 1)[1])
         self.assertGreater(len(atoms), 1)
-        self.assertIn('line.unsupported_format', atoms)
-        self.assertEqual(re.findall(atom, item.signature), atoms)
+        self.assertIn('mem.out_of_memory', atoms)
+        self.assertEqual(re.findall(atom, item.signature.split('=', 1)[1]),
+                         atoms)
         self.assertEqual(item.signature.count('|') + 1, len(atoms))
 
     def test_unknown_public_form_and_unclosed_type_fail(self):
@@ -687,8 +687,8 @@ class GeneratedReference(unittest.TestCase):
         self.assertIn('<code>core/time</code>', index)
         self.assertNotIn('`', index)
         # A link to a module's directory is its page.
-        self.assertIn('href="library-core-failure.html" '
-                      'data-source-href="../core/failure"', page)
+        self.assertIn('href="library-core-args.html" '
+                      'data-source-href="../core/args"', page)
         self.assertNotIn('blob/main/core/', page)
 
     def test_tour_library_links_reach_module_and_subsection(self):

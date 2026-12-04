@@ -1,0 +1,14 @@
+--  D4280: `core/failure` was removed, and `failure.reason` with it, the
+--  list of every library failure atom.  A file that names it is refused
+--  with no fix: what stands in its place is the set the program means, or
+--  a routine generic over it, which only the program can say.
+import core/failure
+import core/mem
+
+say: (problem: failure.reason) -> (phrase: []u8) =
+    phrase = failure.words(problem)
+end say
+
+public main: () -> (code: i32) =
+    code = i32(lenof say(mem.not_found))
+end main

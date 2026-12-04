@@ -7,7 +7,6 @@
 --  inherited stream would be an end of its own pipe.  The shell says
 --  whether the stream is open, on a stream that is piped.
 import core/cmp
-import core/failure
 import core/io
 import core/text
 import hosted/blocking
@@ -16,7 +15,7 @@ import platform/posix
 --  Run `script` with `streams` and give back what the shell wrote to its
 --  piped streams, which is one short line.
 said: (host: blocking.host, script: []u8, streams: io.child_streams,
-       into: []mut u8) -> (count: usize) ! failure.reason =
+       into: []mut u8) -> (count: usize) ! ... =
     arguments: [2]text.os_string = [text.os_string_over("-c"),
                                     text.os_string_over(script)]
     variables: [1]text.os_variable =

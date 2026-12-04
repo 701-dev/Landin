@@ -9,15 +9,18 @@
 --  (D488), answers the watcher and waits again for what is left.  The
 --  oracle: the signal arrived after the sleep began and before it ended,
 --  and the sleep lasted at least what it was asked.
-import core/failure
 import core/fibre
 import core/io
 import core/io/signal
+import core/mem
 import core/time
 import hosted/events
 import hosted/system
 import hosted/thread
 import platform/posix
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed
 
 --  Set when the watcher watches and when the sleeper is about to sleep;
 --  the thread waits for both.
@@ -56,7 +59,7 @@ end reading
 --  Wait until the watcher watches and the sleeper sleeps, let the sleep
 --  begin, and send the signal.  A program whose fibres never began gives
 --  up after ten seconds rather than hold its join.
-send: (inout state: sender) -> none ! failure.reason =
+send: (inout state: sender) -> none ! failures =
     _ = state
     deadline: u64 = reading() + 10000000000
     while compiler.atomic_load(addr watching, compiler.acquire) == 0
@@ -76,7 +79,7 @@ watcher: type = struct
 end watcher
 
 --  Watch SIGUSR1, say so, and wait for it.
-wait_for_signal: (inout state: watcher) -> none ! failure.reason =
+wait_for_signal: (inout state: watcher) -> none ! failures =
     try signal.watch(state.host, signal.user1)
     compiler.atomic_store(addr watching, u32(1), compiler.release)
     arrival: signal.event = try signal.next_signal(state.host)
@@ -90,7 +93,7 @@ sleeper: type = struct
 end sleeper
 
 --  Sleep for half a second.
-sleep_through: (inout state: sleeper) -> none ! failure.reason =
+sleep_through: (inout state: sleeper) -> none ! failures =
     began = u64(time.now(state.host))
     compiler.atomic_store(addr asleep, u32(1), compiler.release)
     time.sleep(state.host, time.milliseconds(500))
@@ -102,12 +105,16 @@ end sleep_through
 mut thread_backing: [2 * 32768]u8 = zeroed
 mut fibre_backing: [2 * 32768]u8 = zeroed
 
-run: (host: events.host) -> none ! failure.reason =
-    mut workers := try thread.group_over(system.new(), thread_backing, 1)
+run: (host: events.host) -> none ! failures =
+    mut workers := try thread.group_over(failure_type: failures,
+                                         host: system.new(),
+                                         backing: thread_backing, count: 1)
     defer thread.join(workers) else none
     task: sender = (reserved: 0)
     try thread.admit(workers, send, task)
-    mut tasks := try fibre.turns_over(any(addr host), fibre_backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures,
+                                      runs: any(addr host),
+                                      backing: fibre_backing, count: 2)
     defer fibre.join(tasks) else none
     try fibre.admit(tasks, wait_for_signal, watcher(host: host))
     try fibre.admit(tasks, sleep_through, sleeper(host: host))

@@ -17222,6 +17222,43 @@ facts`, the lowering case `generic routines lower once per key`,
 verifier case uses a generic-instance item to pin that only the finalized
 concrete signature and ordinary failure opcode reach neutral IR.
 
+### D4278 — A routine's error set may be one of its type formals
+
+**From** [0940], [1290] and D138.
+
+**The tour said** at [0940] that `!` lists the atoms a function can fail
+with, and D138 that a generic routine may write a concrete declared set,
+which substitution carries to each instance, and that a type formal binds
+from a function argument's concrete error set. A routine's own `!` was
+resolved where no type formal is visible, so `! failure_type` named
+nothing, and a function-typed parameter or field written with one was
+deduced and then lost its instance, a defect at lowering. D444 and D494
+declined error sets as generic parameters, so a group of fibres or
+threads carried `core/failure`'s list of the library's atoms.
+
+**Chosen:** an error set written as one type formal of the routine alone,
+`! failure_type`, is that formal, and so is a function type's or a field's
+written with a formal of its routine or struct. An instance substitutes
+the set its call gives the formal; one that gives it no set of atoms is
+L0340 at the signature, beside [0640]'s L0338 at the call. The formal
+binds as D138 binds any: from an argument of its type, from a function
+argument's concrete set, or from a nominal actual, `group(failure_type)`,
+and a call that gives it nothing names every argument. Deduction is
+exact, so a function whose set is smaller than the formal's binding does
+not widen into it. A set that joins a formal to atoms, `! failure_type |
+mem.out_of_memory`, is not enabled: the formal names nothing there.
+
+**The alternatives:** a set joining a formal to atoms, which no program
+here has asked for and whose instances would each need a union; a
+constraint that the formal be an atom set, a concept for what the
+instance's check already refuses; and one atom type admitting every atom,
+the roadmap's named alternative, which would be a language rule of its
+own. All were declined.
+
+**Pinned by** `runtime/generic-error-set-formal`, a formal bound from a
+function's set, from a value and through a struct holding a function,
+`negative/generic-error-set-not-atoms`, and D4279's groups.
+
 ### D1100 — A type parameter applied to a value converts to the instance's type
 
 **Amended by D1661.** There is no range subtype among the actual types, so no conversion through a type parameter carries a range check of its own; the rest stands.
@@ -45042,6 +45079,11 @@ them, and `negative/core-sort-context-mismatch`.
 
 ### D388 — A library failure atom has words for a person
 
+**Superseded by D4280.** An atom's words are the summary of its doc
+comment, which `compiler.summary` gives for any set of atoms; `core/failure`,
+`failure.reason` and `failure.words` were removed, and each phrase below is
+the summary of its atom's comment. What follows is history.
+
 **The tour said** at [0940] that a failure is an atom with no payload, and
 D269 and D350 named the library's atoms for what they mean. Nothing turned
 one into words: an outside program that reported `path: reason` wrote its
@@ -45077,6 +45119,56 @@ after a colon; and a locale, which the library consults nowhere.
 on every target, Cortex-M0 among them, `runtime/failure-words-report` on
 every hosted target and `runtime/failure-words-own-atom`, a negative
 fixture until D434 gave the `_` arm its binding.
+
+### D4280 — An atom's words are its doc comment's summary, and no module lists the library's atoms
+
+**From** [0030], [0940], D388 and D4218.
+
+**The tour said** at [0940] that a failure is an atom with no payload.
+D388 gave each library failure atom a phrase in `core/failure`, whose
+`failure.reason` listed every one and whose `failure.words` held the
+phrases in one `match`, importing every module that declares an atom;
+D582 and D2008 repeated each arm in `hosted/system` to add the errnos, and
+`core/args` and `core/regex` kept words of their own. A program's own
+atoms did not fit the list, a third party's never could, and the bottom
+of the library imported upwards.
+
+**Chosen:** every failure atom of the library, the errnos of
+`platform/posix` among them, begins its doc comment with its phrase as a
+paragraph of its own, the sentence it carried before following as the
+second, so `compiler.summary(problem)` words any set of atoms, a
+program's own and a third party's beside the library's, with no `match`
+(D4218). The phrases are D388's form, lower case but for a name's own
+capitals, with no final stop, and each is the text the removed routine
+gave. `core/failure` is removed, and `failure.words`, `system.words`,
+`system.reason`, `posix.words`, `args.words` and `regex.words` with it.
+An import of `core/failure` is L0696 naming what replaces it; where the
+file uses only `failure.words`, its exact fix drops the import and writes
+each call `[]u8(compiler.summary(...))`, the bytes the routine gave, and
+where it names `failure.reason` there is none, since the set it meant is
+the program's to name. A call of a removed `words` is L0696 with the same
+rewrite, and `system.reason` L0696 with what to write by hand. `check.py`
+holds every atom a library routine fails with to a doc comment whose
+summary is such a phrase.
+
+The atoms the library lends across modules, `mem.out_of_memory` and
+`mem.not_found` above all, stay where they are until the maintainer
+decides whether they take one home, a question the roadmap holds.
+
+**The alternatives:** keeping `core/failure` as the shared atoms' home
+under its own name, which that question asks; `words` routines kept beside the
+summaries, two names for one text; and a fix for `failure.reason`, which
+would have to guess the set a program means. All were declined.
+
+**Pinned by** `runtime/failure-words-every-phrase`, every phrase
+`failure.words`, `args.words` and `regex.words` gave, printed unchanged
+with its atom's name; `runtime/failure-words` on every target, Cortex-M0
+among them; `runtime/posix-errno-words`, every errno's phrase on each
+hosted system; `runtime/failure-words-own-atom`, a set mixing the
+program's atoms with the library's worded without a `match`;
+`negative/library-failure-removed`, `negative/library-failure-reason-removed`
+and `negative/library-words-removed`; and `check.py`'s
+`check_failure_words` with its controls.
 
 ### D1276 — A directory named where a file is opened is `is_a_directory`
 
@@ -45124,6 +45216,10 @@ file and a missing path as before. Darwin's and FreeBSD's arm was written
 by reading and is run by their lanes.
 
 ### D582 — An errno has words in `platform/posix`, which passes the library's on
+
+**Superseded by D4280.** Each errno atom's doc comment begins with the
+phrase below, and `compiler.summary` gives it; `posix.words` was removed.
+What follows is history.
 
 **The tour said** nothing, and D388 left `platform/posix`'s errnos without
 words: `core/failure` is freestanding and cannot name a hosted layer's
@@ -45428,6 +45524,10 @@ literal paths to the raw wrappers.
 route, and `runtime/linux-system-calls`.
 
 ### D444 — A program starts fibres as a group it joins
+
+**Amended by D4279:** a group is generic over the set its tasks fail
+with, `fibre.group(failure_type)`, in place of `failure.reason`; a task
+fails with the program's own atoms as readily as the library's.
 
 **The tour said** nothing about fibres. The roadmap's execution model makes
 concurrency a capability handed down like an allocator, with no keyword,
@@ -46777,6 +46877,10 @@ one's child, given the environment the fixture builds, has no
 
 ### D494 — A program starts threads as a group it joins
 
+**Amended by D4279:** a group is generic over the set its tasks fail
+with, `thread.group(failure_type)`, as a fibre group is; the mapping into
+`failure.reason` below is gone.
+
 **The tour said** nothing of threads. D227 makes a thread a CPU execution
 context and creation and join its happens-before edges; D444 found that a
 fibre outliving the routine that starts it is a thread and needs a thread's
@@ -46819,6 +46923,39 @@ declined.
 under `--link=libc` on Linux; `runtime/thread-join-first-failure`;
 `runtime/thread-runs-fibres`, a round of fibres in a thread;
 `runtime/thread-start-refused`; and `runtime/thread-signal-reaches-events`.
+
+### D4279 — A group of fibres or threads is generic over its tasks' failure set
+
+**From** [0940], [1290], D444, D494 and D4278.
+
+**The tour said** nothing; D444 and D494 made a task's error set
+`failure.reason`, the union of every atom `core` fails with, so a task
+with atoms of its own mapped them onto the library's before returning,
+and `core/fibre` imported `core/failure` and through it eight modules.
+
+**Chosen:** `fibre.group(failure_type)` and `thread.group(failure_type)`
+are generic over the set their tasks fail with, which `join` fails with
+(D4278). `group_over` and `turns_over` take it as their first formal, and
+nothing else at the call names it, so the call names every argument:
+`fibre.group_over(failure_type: problem, runs: runs, backing: stacks,
+count: 2)`. `admit` and `join` deduce it from the group, and a task's
+routine fails with exactly that set. The bridge both groups share,
+`fibre.bridge(state_type, failure_type)`, asks the group whether a failure
+is its first, a plain write for fibres and an atomic claim for threads,
+and writes the atom into a cell after the ledger, which `join` reads once
+every task has ended. `core/fibre` imports `core/mem` alone.
+
+**The alternatives:** an atom type admitting every atom, the roadmap's
+named alternative, a language rule for one library's need; a set
+deduced at `admit`, which `join` could not name, since it holds only the
+group; and the keeper as a generic routine's function value, which D138
+gives no template. All were declined.
+
+**Pinned by** `runtime/fibre-group-own-failure`, whose group's set mixes
+the program's atom with a library one and whose first failure is the
+program's, on every target and Cortex-M0; `runtime/thread-join-first-failure`,
+whose third task fails with the program's own atom; and every fixture that
+makes a group, each naming its own set.
 
 ### D495 — A thread runs on a stack its caller lends, and checks it
 
@@ -48389,6 +48526,10 @@ forgets a join, or a second library value is as unsafe to forget.
 
 ### D1950 — `core/failure` keeps one registry until a firmware image shows its cost
 
+**Superseded by D4280.** The registry was removed: an atom's words are
+its doc comment's summary, and a program that asks for one carries the
+texts of its own set's atoms only (D4219). What follows is history.
+
 **The tour said** nothing; D388 gives each library failure atom its words in `failure.reason`, so `core/failure` imports eight modules to name their atoms, and `core/fibre`, `hosted/thread` and `platform/posix` import it, which makes importing `core/fibre` pull in nearly the whole of `core`. D296 drops what a program cannot reach.
 
 **Chosen:** the one registry stays. The review measures what importing `core/fibre` costs a Cortex-M image, and splits the registry only where the measurement shows a cost. The maintainer chose this on 2026-11-22, answering the library review's questions.
@@ -48533,13 +48674,19 @@ forgets a join, or a second library value is as unsafe to forget.
 
 ### D2180 — A breaking-list form that still resolves is refused naming its replacement
 
+**Amended by D4280:** `posix.words` was removed, so its row for an
+argument wider than an errno went with it, and `negative/library-words-narrowed`
+became `negative/library-words-removed`. The rest stands.
+
 **The discrepancy:** D2129 consults the table of removed names only when a name fails to resolve, and four of the breaking list's forms resolve: a routine that kept its name in D1954's new order, `mem.transfer`, `random.shuffle`, `stacks.round_over`, `fake.network_over_turns` and the `io.file_system` entry `make_temporary`; a call's label `entries:` on `stacks.round_over` or `events.over`, which D2034 renamed; `io.variable` written as a type, which D2008 and D2033 moved to `text.os_variable` and which now names a routine; and `posix.words` given a library atom, which D2008 moved to `system.words`. Each was refused by a type mismatch, an unknown label or "not a type", none of which said the list had changed it.
 
 **Chosen:** `Landin.Modules.Removed` keeps each of these beside D2129's rows, and each is refused with L0696, the note naming the decision and what to write. A reordered call is told apart before its arguments are matched, by the kind of value each moved argument is, read only where it is already known without checking: a literal, an `any(...)` or a name whose type is settled, as a struct, a slice or an array, an `any` value or an integer. Every argument whose kind is known must fit the old order, and at least one must not fit the new; the fix then writes the arguments in the new order. A call whose kinds do not show it is refused as before, by the argument out of place. A conformance whose function takes `make_temporary`'s parameters in the old order is refused the same way, with no fix: swapping the function's own parameters would put every direct call of it out of order. The `entries:` label's fix writes `fibres:`. `io.variable` in a type position becomes `text.os_variable`, and the file's first such use adds `import core/text` when nothing binds it. `posix.words` given an atom set wider than `posix.errno` becomes `system.words`; where `hosted/system` is not imported, only the file's first call of `posix.words` carries the import, and a later one has no fix until it is there.
 
 **The alternatives:** a refusal after the call's own matching, which reports the first argument out of place and would need to undo it; reading the kinds by checking each argument, which would check it twice and report its own errors before the order's; and a fix for the conformance that also swaps every direct call, which reaches past the refused declaration.
 
-**Pinned by** `negative/library-order-removed-calls`, whose fix writes each of the five calls in its new order, `negative/library-order-removed-conformance`, `negative/library-label-removed-fibres`, `negative/library-type-removed-io-variable`, whose fix imports `core/text` once for three uses, and `negative/library-words-narrowed`, where `posix.words` of an errno stays.
+**Pinned by** `negative/library-order-removed-calls`, whose fix writes each of the five calls in its new order, `negative/library-order-removed-conformance`, `negative/library-label-removed-fibres`, `negative/library-type-removed-io-variable`, whose fix imports `core/text` once for three uses, and `negative/library-words-removed`, where every removed `words` becomes `compiler.summary` (D4280).
+
+`negative/library-words-narrowed` pinned the row for `posix.words` given a wider set until D4280 removed `posix.words`.
 
 ### D4239 — A library module that moved whole is refused at its import, naming where it is
 
@@ -48594,6 +48741,10 @@ forgets a join, or a second library value is as unsafe to forget.
 **Pinned by** the examples page's two programs, `runtime/example-dice-and-cards`, a seeded `core/random` generator rolling dice and shuffling a deck, and `runtime/example-primes-on-threads`, primes counted on four `hosted/thread` threads, each run and compared on every hosted target; `core/io/fake` keeps the fixtures that already use it as a program's test provider.
 
 ### D2008 — `platform/posix` keeps host strings, and `hosted/system` adapts it to addresses and words
+
+**Amended by D4280:** `system.reason` and `system.words` were removed;
+`compiler.summary` words an errno and a library failure alike. The rest
+stands.
 
 **The tour said** nothing; D1951 put `platform/posix` below the protocol concepts as far as its types allow, and left which types those are.
 
@@ -49400,6 +49551,9 @@ forgets a join, or a second library value is as unsafe to forget.
 **Pinned by** `runtime/regex-rust-suite`'s `flags` and `unicode` cases and `runtime/regex-api`'s `(?i)straße`.
 
 ### D2683 — `core/regex` keeps its failures' words, so that `core/failure` does not import it
+
+**Superseded by D4280.** `regex.words` was removed with `core/failure`;
+each atom's doc comment begins with its phrase. What follows is history.
 
 **The tour said** nothing; D388 gives every library failure atom its words in `failure.reason`, and D1950 keeps that one registry until a measurement shows its cost, naming the alternative of a module keeping its atoms' words itself.
 

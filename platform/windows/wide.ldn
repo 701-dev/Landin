@@ -11,10 +11,14 @@
 import core/text
 
 fixed if compiler.os == windows then
+    --- name not valid for the system
+    ---
     --- A host string this module cannot give the system: one holding a NUL
     --- or bytes WTF-8 does not encode, `ERROR_INVALID_NAME` to the system.
     public bad_name: atom
 
+    --- name too long
+    ---
     --- A host string whose units and NUL do not fit the buffer given,
     --- `ERROR_FILENAME_EXCED_RANGE` to the system.
     public name_too_long: atom

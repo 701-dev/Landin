@@ -1,0 +1,53 @@
+--  D4279: a group is generic over the set its tasks fail with, so a task
+--  fails with the program's own atom as readily as with the library's.
+--  The group's set mixes both; the second task's own `out_of_tea` is the
+--  first failure, `join` fails with it, and `compiler.summary` words it
+--  without a `match`, as it would a library atom (D4280).
+import core/fibre
+import core/mem
+
+--- out of tea
+---
+--- The pot was empty when a task wanted a cup.
+out_of_tea: atom
+
+--- What a task here fails with: the program's atom and the library's.
+brewing: type = out_of_tea | mem.out_of_memory
+
+mut order: u32 = 0
+
+step: type = struct
+    digit: u32
+end step
+
+pour: (inout state: step) -> none ! brewing =
+    order = order * 10 + state.digit
+    fail out_of_tea when state.digit == 2
+    fail mem.out_of_memory when state.digit == 3
+end pour
+
+three: (runs: any fibre.scheduler) -> none ! brewing =
+    mut backing: [2 * 1024]u8 = zeroed
+    mut steps := try fibre.group_over(failure_type: brewing, runs: runs,
+                                      backing: backing, count: 1)
+    defer fibre.join(steps) else none
+    first: step = (digit: 1)
+    try fibre.admit(steps, pour, first)
+    second: step = (digit: 2)
+    try fibre.admit(steps, pour, second)
+    third: step = (digit: 3)
+    try fibre.admit(steps, pour, third)
+    try fibre.join(steps)
+end three
+
+public main: () -> (code: i32) =
+    code = 1
+    runner: fibre.whole = zeroed
+    three(any(addr runner)) else (problem)
+        code = 2
+        return when problem <> out_of_tea or order <> 123
+        code = 3
+        return when lenof compiler.summary(problem) <> 10
+        code = 42
+    end
+end main

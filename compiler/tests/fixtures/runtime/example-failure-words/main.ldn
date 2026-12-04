@@ -1,6 +1,6 @@
---  Turn a failure into words for a person: core/failure has a short phrase
---  for every atom the library fails with.
-import core/failure
+--  Turn a failure into words for a person: every atom the library fails
+--  with begins its doc comment with a short phrase, which
+--  `compiler.summary` gives, for the library's atoms and a program's own.
 import core/io
 import core/text
 import hosted/blocking
@@ -13,9 +13,9 @@ percent: (given: utf8) -> (value: u8)
 end percent
 
 --- One line for a person: what was being done, a colon, and why it failed.
-report: (inout out: io.buffered_writer(blocking.host), subject: []u8,
-         problem: failure.reason) -> none =
-    reason: []u8 = failure.words(problem)
+report: (failure_type: type, inout out: io.buffered_writer(blocking.host),
+         subject: []u8, problem: failure_type) -> none =
+    reason: utf8 = compiler.summary(problem)
     io.format(out, "{}: {}\n", [any(addr subject), any(addr reason)])
         else none
 end report

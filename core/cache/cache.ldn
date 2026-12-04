@@ -16,9 +16,13 @@
 --  one.  `platform/cortex_m/l1` provides the Cortex-M7's level 1 caches on
 --  a cached profile (D972).
 
+--- not whole cache lines
+---
 --- A range that does not begin on a cache line or is not a whole number
 --- of lines: nothing was maintained.
 public misaligned: atom
+--- cache line not a power of two
+---
 --- A line size that is not a nonzero power of two.
 public bad_line: atom
 

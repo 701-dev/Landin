@@ -6781,6 +6781,11 @@ package body Landin.Stages.Checking is
                   begin
                      if Error_Type.Kind = Ty.Atom_Value then
                         Errors := Error_Type.Atoms;
+                     elsif Error_Type.Kind = Ty.Undecided then
+                        --  D4278: a set that is a type formal still
+                        --  symbolic, in a template validated before any
+                        --  instance gives it atoms.
+                        Concrete := False;
                      else
                         Valid := False;
                      end if;
@@ -13026,6 +13031,30 @@ package body Landin.Stages.Checking is
                return False;
             end if;
 
+            --  D4278: an error set written as one type formal, `!
+            --  failure_type`, is a set of one member, and that member is
+            --  the pattern the argument's set binds.
+            if Kind = Syn.Atom_Union_Type
+              and then Syn.Atom_Member_Count (Pattern_Tree, Pattern) = 1
+              and then Syn.Kind
+                (Pattern_Tree, Syn.Nth_Atom_Member (Pattern_Tree, Pattern, 1))
+                  = Syn.Type_Reference
+              and then Res.Verdict_Of
+                (Meanings.all, Pattern_Tree,
+                 Syn.Nth_Atom_Member (Pattern_Tree, Pattern, 1)) = Res.Bound
+              and then Res.Sort_Of
+                (Meanings.all,
+                 Res.Bound_To
+                   (Meanings.all, Pattern_Tree,
+                    Syn.Nth_Atom_Member (Pattern_Tree, Pattern, 1)))
+                  = Res.Type_Parameter
+            then
+               return Match_Type_Pattern
+                 (Pattern_Tree,
+                  Syn.Nth_Atom_Member (Pattern_Tree, Pattern, 1),
+                  Actual, Argument, Position, Map_Limit, Outer_Reference);
+            end if;
+
             if Kind in Syn.Type_Reference | Syn.Name_Reference
               and then Res.Verdict_Of
                 (Meanings.all, Pattern_Tree, Pattern) = Res.Bound
@@ -15541,64 +15570,6 @@ package body Landin.Stages.Checking is
               Wanted)
          then
             Landin.Checking.Refuse (Types.all, Of_Tree, Node);
-            --  D2180: a routine whose wider form the breaking list moved
-            --  to another, given an argument only that one takes.
-            declare
-               Around : constant Syn.Node_Id :=
-                 (if Syn.Enclosing (Of_Tree, Node) /= Syn.No_Node
-                    and then Syn.Kind
-                      (Of_Tree, Syn.Enclosing (Of_Tree, Node))
-                        = Syn.Call_Argument
-                  then Syn.Enclosing
-                    (Of_Tree, Syn.Enclosing (Of_Tree, Node))
-                  else Syn.Enclosing (Of_Tree, Node));
-               Called : constant Syn.Node_Id :=
-                 (if Around /= Syn.No_Node
-                    and then Syn.Kind (Of_Tree, Around) = Syn.Call
-                  then Syn.Callee_Of (Of_Tree, Around)
-                  else Syn.No_Node);
-               Row : constant Landin.Modules.Removed.Row :=
-                 (if Called /= Syn.No_Node
-                    and then Got = Ty.Atom_Value
-                    and then Syn.Kind (Of_Tree, Called)
-                      = Syn.Member_Selection
-                    and then Res.Verdict_Of (Meanings.all, Of_Tree, Called)
-                      = Res.Bound
-                    and then Res.Sort_Of
-                      (Meanings.all,
-                       Res.Bound_To (Meanings.all, Of_Tree, Called))
-                        = Res.Module_Function
-                  then Landin.Modules.Removed.Narrowed
-                    (Module_Path
-                       (Res.Source_Of
-                          (Meanings.all,
-                           Res.Bound_To (Meanings.all, Of_Tree, Called))),
-                     Spelled
-                       (Res.Name_Of
-                          (Meanings.all,
-                           Res.Bound_To (Meanings.all, Of_Tree, Called))))
-                  else Landin.Modules.Removed.No_Row);
-            begin
-               if Landin.Modules.Removed.Found (Row) then
-                  Bad.Report
-                    (Item    => Bad.Removed_Form,
-                     Source  => Syn.Source_Of (Of_Tree),
-                     Where   => Syn.Where (Of_Tree, Node),
-                     Message => "`"
-                                & Landin.Source.Slice
-                                    (Source (Context,
-                                             Syn.Source_Of (Of_Tree)),
-                                     Syn.Where (Of_Tree, Called))
-                                & "` words an errno alone",
-                     Note    => Landin.Modules.Removed.Note (Row),
-                     Related => Beside (Of_Tree, Node, Site),
-                     Because => Beside_Label (Of_Tree, Node, Site, Because),
-                     Fixes   => Moved_Name_Fixes
-                       (Of_Tree, Called, Row, Callee => True),
-                     Into    => Found);
-                  return;
-               end if;
-            end;
             Bad.Report
               (Item    => Bad.Type_Mismatch,
                Source  => Syn.Source_Of (Of_Tree),

@@ -1,10 +1,8 @@
 --  The provider on Windows, continued: `io.directories`,
---  `io.file_system`, `io.terminals`, `io.entropy`, the wall clock and the
---  words for a failure, over platform/windows, as directories.ldn,
---  file_system.ldn, entropy.ldn, time.ldn and failures.ldn give them over
---  platform/posix.
+--  `io.file_system`, `io.terminals`, `io.entropy` and the wall clock,
+--  over platform/windows, as directories.ldn, file_system.ldn, entropy.ldn
+--  and time.ldn give them over platform/posix.
 
-import core/failure
 import core/io
 import core/mem
 import core/text
@@ -12,20 +10,6 @@ import core/time
 import platform/windows
 
 fixed if compiler.os == windows then
-    --- A failure of a program over the hosted services: on Windows one of
-    --- the core library's failures, which every provider reports, the
-    --- system's own code being `last_errno`'s.
-    public reason: type = failure.reason
-
-    --  Every failure is a library one here, which `failure.words` words.
-    --- A short English phrase for a failure (D582), in lower case but for a
-    --- name's own capitals and with no final stop, so that it reads after a
-    --- subject and a colon.  The phrase is static text: it borrows nothing and
-    --- is never freed.
-    public words: (problem: reason) -> (phrase: []u8) =
-        phrase = failure.words(problem)
-    end words
-
     --  A Windows time, hundreds of nanoseconds since 1601, as core/time's
     --  wall time since 1970.
     wall_of: (at: windows.file_time) -> (result: time.wall_time) =

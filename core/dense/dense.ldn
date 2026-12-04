@@ -97,18 +97,26 @@ public left: atom
 --- The square matrix is on the right: `B·A`.
 public right: atom
 
+--- singular matrix
+---
 --- A factorization or solve met an exactly zero pivot: the matrix is
 --- singular, to the precision of the arithmetic or exactly.
 public singular: atom
 
+--- matrix not positive definite
+---
 --- A Cholesky factorization met a leading minor that is not positive:
 --- the matrix is not positive definite.
 public not_positive_definite: atom
 
+--- iteration did not converge
+---
 --- An iteration that finds eigenvalues or singular values did not
 --- converge within its bound on the number of steps it takes.
 public not_converged: atom
 
+--- matrix has no real square root
+---
 --- A real matrix has no real principal square root: it has an eigenvalue
 --- on the closed negative real axis, or is singular in a way no square
 --- root meets.

@@ -4,11 +4,14 @@
 --  interleave; the fibres switch between stacks of the round's own
 --  backing and never leave the thread.  The routine that started the
 --  thread reads the letters after `join`, whose edge orders them.
-import core/failure
 import core/fibre
 import core/fibre/stacks
+import core/mem
 import hosted/system
 import hosted/thread
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 mut order: [16]u8 = zeroed
 mut steps: usize = 0
@@ -28,7 +31,7 @@ mark: (letter: u8) -> none =
 end mark
 
 --  Three letters, with a turn after each of the first two.
-thrice: (inout state: note) -> none ! failure.reason =
+thrice: (inout state: note) -> none ! failures =
     mark(state.letter)
     state.runs.yield()
     mark(state.letter)
@@ -39,8 +42,9 @@ end thrice
 --  The fibres' stacks, which only the thread's round switches to.
 mut fibre_backing: [2 * 8192]u8 = zeroed
 
-both: (runs: any fibre.turns) -> none ! failure.reason =
-    mut tasks := try fibre.turns_over(runs, fibre_backing, 2)
+both: (runs: any fibre.turns) -> none ! failures =
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: fibre_backing, count: 2)
     defer fibre.join(tasks) else none
     a := note_of(runs, u8('a'))
     try fibre.admit(tasks, thrice, a)
@@ -56,7 +60,7 @@ round_trip: type = struct
 end round_trip
 
 --  The thread's task: a round of its own, on its own stack.
-in_thread: (inout state: round_trip) -> none ! failure.reason =
+in_thread: (inout state: round_trip) -> none ! failures =
     _ = state
     mut space: stacks.round_space = zeroed
     mut entries: [3]usize = zeroed
@@ -68,8 +72,9 @@ end in_thread
 --  One stack, with room for Darwin's whole 16 KiB pages.
 mut backing: [2 * 65536]u8 = zeroed
 
-run: (host: system.host) -> none ! failure.reason =
-    mut workers := try thread.group_over(host, backing, 1)
+run: (host: system.host) -> none ! failures =
+    mut workers := try thread.group_over(failure_type: failures, host: host,
+                                         backing: backing, count: 1)
     defer thread.join(workers) else none
     task: round_trip = (reserved: 0)
     try thread.admit(workers, in_thread, task)

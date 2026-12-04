@@ -1,27 +1,26 @@
---  D582: words for every errno.  `posix.words` gives each errno atom a
---  phrase, as `failure.words` gives the core library's failures, and
---  `system.words` words either, so one call words whatever a program over
---  the hosted services fails with (D1951).  Every errno this system numbers has a phrase
---  of its own, in lower case but for a name's capitals and with no final
---  stop; a status asked of a path that is not there fails `enoent`, worded
---  as C's `strerror` words it; and a library failure is worded as
---  `failure.words` words it.
-import core/cmp
+--  D582, D4280: words for every errno.  Each errno atom's doc comment
+--  begins with its phrase, as each core library failure's does, so
+--  `compiler.summary` words either, and one call words whatever a program
+--  over the hosted services fails with.  Every errno this system numbers
+--  has a phrase of its own, in lower case but for a name's capitals and
+--  with no final stop; a status asked of a path that is not there fails
+--  `enoent`, worded as C's `strerror` words it; and a library failure is
+--  worded as it always was.
 import core/io
 import core/mem
 import core/net
 import core/text
-import hosted/system
 import platform/posix
 
 --  Whether `phrase` is what `wanted` says.
-says: (phrase: []u8, wanted: []u8) -> (yes: bool) =
-    yes = cmp.compare(phrase, wanted) == cmp.equal
+says: (phrase: utf8, wanted: utf8) -> (yes: bool) =
+    yes = text.equal(phrase, wanted)
 end says
 
 --  Whether a phrase reads after a colon: nonempty, its first letter lower
 --  case unless the first word is a name in capitals, and no final stop.
-well_formed: (phrase: []u8) -> (yes: bool) =
+well_formed: (words: utf8) -> (yes: bool) =
+    phrase: []u8 = []u8(words)
     yes = lenof phrase > 1 and phrase[lenof phrase - 1] <> u8('.')
     return when not yes
     capital: bool = phrase[0] >= u8('A') and phrase[0] <= u8('Z')
@@ -36,7 +35,7 @@ every_errno: () -> (yes: bool) =
     for value in i32(1)..<256 do
         problem: posix.errno = posix.errno_of(value)
         if problem <> posix.unlisted then
-            phrase: []u8 = posix.words(problem)
+            phrase: utf8 = compiler.summary(problem)
             if not well_formed(phrase) then
                 yes = false
                 return
@@ -44,7 +43,7 @@ every_errno: () -> (yes: bool) =
             for other in i32(1)..<value do
                 earlier: posix.errno = posix.errno_of(other)
                 if earlier <> posix.unlisted and earlier <> problem
-                  and says(posix.words(earlier), phrase) then
+                  and says(compiler.summary(earlier), phrase) then
                     yes = false
                     return
                 end if
@@ -60,7 +59,7 @@ missing: () -> (yes: bool) =
                                           text.os_string_over("no-such-entry/here"),
                                           true) else (problem)
         yes = problem == posix.enoent
-              and says(posix.words(problem), "no such file or directory")
+              and says(compiler.summary(problem), "no such file or directory")
         return
     end
     _ = found
@@ -72,13 +71,13 @@ public main: () -> (code: i32) =
     code = 2
     return when not missing()
     code = 3
-    return when not says(posix.words(posix.eacces), "permission denied")
-      or not says(posix.words(posix.econnrefused), "connection refused")
-      or not says(posix.words(posix.unlisted), "unknown error")
-      or not says(posix.words(posix.enotsup), "operation not supported")
+    return when not says(compiler.summary(posix.eacces), "permission denied")
+      or not says(compiler.summary(posix.econnrefused), "connection refused")
+      or not says(compiler.summary(posix.unlisted), "unknown error")
+      or not says(compiler.summary(posix.enotsup), "operation not supported")
     code = 4
-    return when not says(system.words(mem.not_found), "not found")
-      or not says(system.words(net.refused), "connection refused")
-      or not says(system.words(posix.enoent), "no such file or directory")
+    return when not says(compiler.summary(mem.not_found), "not found")
+      or not says(compiler.summary(net.refused), "connection refused")
+      or not says(compiler.summary(posix.enoent), "no such file or directory")
     code = 42
 end main

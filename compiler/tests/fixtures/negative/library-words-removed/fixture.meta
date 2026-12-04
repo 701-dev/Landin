@@ -1,0 +1,10 @@
+class: negative
+summary: a call of a removed words routine, `posix.words`, `system.words`, `args.words` or `regex.words`, is refused naming `compiler.summary`, and the fix writes it as the bytes the routine gave
+program: main.ldn
+root: ../../../../..
+args: --target=linux-x86-64
+codes: L0696, L0696, L0696, L0696
+fixed: main.fixed
+constructs: 1420, 0640
+targets: linux-x86-64
+expect: expected.txt

@@ -3,13 +3,15 @@
 --  walks a chain of calls whose every prologue checks the stack, so the
 --  time it takes is the switch's and the stack check's.  It prints the
 --  checksum the walks leave, which every configuration must agree on.
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/io
 import core/mem
 import core/text
 import hosted/blocking
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 mut checksum: u64 = 0
 
@@ -34,7 +36,7 @@ chain: (value: u64, depth: u32) -> (mixed: u64) =
                   depth - 1) ^ value
 end chain
 
-walk: (inout state: walker) -> none ! failure.reason =
+walk: (inout state: walker) -> none ! failures =
     for turn in usize(0)..<state.turns do
         state.seed = chain(state.seed +% u64(turn), 8)
         checksum = checksum +% state.seed
@@ -42,9 +44,10 @@ walk: (inout state: walker) -> none ! failure.reason =
     end for
 end walk
 
-both: (runs: any fibre.turns, turns: usize) -> none ! failure.reason =
+both: (runs: any fibre.turns, turns: usize) -> none ! failures =
     mut stacks: [2 * 8192]u8 = zeroed
-    mut tasks := try fibre.turns_over(runs, stacks, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: stacks, count: 2)
     defer fibre.join(tasks) else none
     a := walker_of(runs, 1, turns)
     try fibre.admit(tasks, walk, a)

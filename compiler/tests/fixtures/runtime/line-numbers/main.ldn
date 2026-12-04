@@ -3,7 +3,6 @@
 --  through a buffer of 32 bytes; one too long for it is numbered with a
 --  note in its place, and the lines after it are numbered as usual.  The
 --  output goes through a buffered writer, flushed on every way out.
-import core/failure
 import core/io
 import core/mem
 import core/text
@@ -38,9 +37,10 @@ numbered: (provider: type is io.world, host: provider,
 end numbered
 
 --- Say on standard error why the lines could not be numbered.
-complain: (host: blocking.host, problem: failure.reason) -> none =
+complain: (failure_type: type, host: blocking.host, problem: failure_type)
+          -> none =
     io.write(host, io.err(host), "numbers: ") else none
-    io.write(host, io.err(host), failure.words(problem)) else none
+    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 

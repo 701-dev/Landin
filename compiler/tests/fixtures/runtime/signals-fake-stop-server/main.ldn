@@ -11,13 +11,18 @@
 --  Last, a fibre waiting for a signal is woken by `stop_watching`, its
 --  wait failing `io_failed`.
 import core/cmp
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/io
 import core/io/fake
 import core/io/signal
+import core/mem
 import core/net
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | net.disconnected
+    | net.timed_out | io.no_access | net.address_in_use
+    | net.address_unavailable | net.refused | net.unreachable
 
 --  `p` the server answered, `t` SIGTERM arrived and `x` the server ended
 --  because its accept failed; `s` a wait for a signal failed when
@@ -38,7 +43,7 @@ end stopping
 
 --  Wait for SIGTERM and stop the server by closing its listener.  Nothing
 --  in it knows the source is a fake.
-stop_on_terminate: (inout state: stopping) -> none ! failure.reason =
+stop_on_terminate: (inout state: stopping) -> none ! failures =
     try state.signals.watch(signal.terminate)
     received: signal.event = try state.signals.next_signal()
     fail io.io_failed when received.which <> signal.terminate
@@ -54,7 +59,7 @@ serving: type = struct
 end serving
 
 --  Answer each connection's request until accepting fails.
-serve: (inout state: serving) -> none ! failure.reason =
+serve: (inout state: serving) -> none ! failures =
     loop do
         connection: io.file = net.accept(state.network, state.listener)
             else (problem)
@@ -74,7 +79,7 @@ waiting: type = struct
 end waiting
 
 --  Wait for a signal that never comes.
-wait_in_vain: (inout state: waiting) -> none ! failure.reason =
+wait_in_vain: (inout state: waiting) -> none ! failures =
     try state.signals.watch(signal.hangup)
     received: signal.event = state.signals.next_signal() else (problem)
         if problem == io.io_failed then mark(u8('s')) end if
@@ -94,7 +99,7 @@ else
 end if
 
 run: (signals: fake.signals, counts: ptr fake.signals_space)
-     -> none ! failure.reason =
+     -> none ! failures =
     runs: any fibre.turns = any(addr signals)
     mut net_space: fake.network_space = zeroed
     mut b0: [16]u8 = zeroed
@@ -105,7 +110,8 @@ run: (signals: fake.signals, counts: ptr fake.signals_space)
     network := fake.network_over_turns(net_space, runs, sockets)
     listener: io.file = try net.listen(network, net.loopback(net.ipv4, 0))
     at: net.address = try net.local_address(network, listener)
-    mut tasks := try fibre.turns_over(runs, backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: backing, count: 2)
     defer fibre.join(tasks) else none
     stopper: stopping = (signals: any(addr signals), network: network,
                          listener: listener)

@@ -3374,9 +3374,13 @@ would put every direct call of it out of order. Three more forms are
 refused with a fix. A call's `entries:` label on `stacks.round_over` or
 `events.over` becomes `fibres:` (D2034). `io.variable` written as a type
 becomes `text.os_variable` (D2033), and the fix imports `core/text` if the
-file does not. `posix.words` given an argument whose atom set holds a
-library atom becomes `system.words` (D2008), and the fix imports
-`hosted/system` the same way. Separately, a pointer union refused at the
+file does not. A call of a removed `words` routine, `failure.words`,
+`system.words`, `posix.words`, `args.words` or `regex.words`, becomes
+`[]u8(compiler.summary(...))` over the same argument (D4280). An import
+of the removed `core/failure` is refused too: the fix drops it when the
+file uses only `failure.words`, and a file that names `failure.reason`
+gets no fix, since the program must name the set it means. Separately, a
+pointer union refused at the
 application of a parameterized alias (D1659) names the template's union
 beside the application (D2181).
 

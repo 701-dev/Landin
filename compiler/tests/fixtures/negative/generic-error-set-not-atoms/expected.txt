@@ -1,0 +1,22 @@
+error[L0340]: this generic error set does not substitute to an enabled atom set
+  --> ../tests/fixtures/negative/generic-error-set-not-atoms/main.ldn:4:57
+  |
+4 | pass: (failure_type: type, value: failure_type) -> none ! failure_type =
+  |                                                         ^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/generic-error-set-not-atoms/main.ldn:4:1
+  |
+4 | pass: (failure_type: type, value: failure_type) -> none ! failure_type =
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the generic routine signature
+  = note: D138 carries a concrete declared set through the instance signature
+  = note: in the instance `pass(failure_type: i32)` the call at ../tests/fixtures/negative/generic-error-set-not-atoms/main.ldn:9:5 made
+error[L0338]: this union member is not an atom type
+  --> ../tests/fixtures/negative/generic-error-set-not-atoms/main.ldn:9:5
+  |
+9 |     pass(i32(1)) else none
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/generic-error-set-not-atoms/main.ldn:4:59
+  |
+4 | pass: (failure_type: type, value: failure_type) -> none ! failure_type =
+  |                                                           ^^^^^^^^^^^^ the template union member
+  = note: [0640]: an atom union contains only atom identities, and D189 admits one pointer type beside them
+  = note: in the instance `pass(failure_type: i32)` the call at ../tests/fixtures/negative/generic-error-set-not-atoms/main.ldn:9:5 made

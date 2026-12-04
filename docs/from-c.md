@@ -511,8 +511,9 @@ The errno is still there when a log wants it. `blocking.last_errno(host)`
 gives the number that the failed call set, and `platform/posix` names every
 errno as an atom.
 
-For a person, `failure.words(problem)` from `core/failure` turns a library
-failure into a short phrase: it is Landin's `strerror`.
+For a person, `compiler.summary(problem)` turns a failure into a short
+phrase, the one its atom's doc comment begins with: it is Landin's
+`strerror`. It needs no import, and it words a program's own atoms too.
 
 ### `char *` strings
 

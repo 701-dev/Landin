@@ -6,12 +6,14 @@
 --  and `stacks.switch`, as a provider of its own would run it: it marks,
 --  switches home, home marks, and it marks again and ends, its first frame
 --  making its record's status zero and resuming home.
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/io
 import core/mem
 import hosted/blocking
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 mut order: [16]u8 = zeroed
 mut steps: usize = 0
@@ -31,7 +33,7 @@ mark: (letter: u8) -> none =
 end mark
 
 --  Three letters, with a turn after each of the first two.
-thrice: (inout state: note) -> none ! failure.reason =
+thrice: (inout state: note) -> none ! failures =
     mark(state.letter)
     state.runs.yield()
     mark(state.letter)
@@ -39,9 +41,10 @@ thrice: (inout state: note) -> none ! failure.reason =
     mark(state.letter)
 end thrice
 
-both: (runs: any fibre.turns) -> none ! failure.reason =
+both: (runs: any fibre.turns) -> none ! failures =
     mut stacks: [2 * 8192]u8 = zeroed
-    mut tasks := try fibre.turns_over(runs, stacks, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: stacks, count: 2)
     defer fibre.join(tasks) else none
     a := note_of(runs, u8('a'))
     try fibre.admit(tasks, thrice, a)

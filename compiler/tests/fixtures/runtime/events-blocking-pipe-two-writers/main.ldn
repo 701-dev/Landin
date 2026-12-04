@@ -6,12 +6,15 @@
 --  while a third fibre reads a little at a time.  The program ends only
 --  if no write is handed room the pipe no longer has, and the reader
 --  must see every byte of each writer.
-import core/failure
 import core/fibre
 import core/io
+import core/mem
 import hosted/events
 import hosted/system
 import platform/posix
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed
 
 half: usize = 131072
 
@@ -33,7 +36,7 @@ writing: type = struct
 end writing
 
 --  Write everything in one call; the last writer closes the pipe's end.
-write_all: (inout state: writing) -> none ! failure.reason =
+write_all: (inout state: writing) -> none ! failures =
     try io.write(state.host, state.into, state.bytes)
     writers_left -= 1
     if writers_left == 0 then
@@ -49,7 +52,7 @@ end reading
 
 --  Read until the pipe ends, at most 1000 bytes at a time, counting each
 --  writer's bytes.
-read_all: (inout state: reading) -> none ! failure.reason =
+read_all: (inout state: reading) -> none ! failures =
     loop do
         got: usize = try io.read(state.host, state.source, taken)
         break when got == 0
@@ -73,7 +76,9 @@ run: (host: events.host) -> none ! ... =
     ends: posix.pipe_ends = try posix.pipe()
     fail wrong when try posix.non_blocking(ends.writing)
       or try posix.non_blocking(ends.reading)
-    mut tasks := try fibre.turns_over(any(addr host), backing, 3)
+    mut tasks := try fibre.turns_over(failure_type: failures,
+                                      runs: any(addr host), backing: backing,
+                                      count: 3)
     defer fibre.join(tasks) else none
     into: io.file = system.file_of(ends.writing)
     first: writing = (host: host, into: into, bytes: ones[0..<half])

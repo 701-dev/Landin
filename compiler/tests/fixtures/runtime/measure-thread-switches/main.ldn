@@ -3,7 +3,6 @@
 --  prologues, run by a task of a hosted/thread group on the thread's own
 --  stack, so the thread's stack check is what is paid.  It prints the
 --  checksum the walks leave, the same as the fibre workload's for one N.
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/io
@@ -12,6 +11,9 @@ import core/text
 import hosted/blocking
 import hosted/system
 import hosted/thread
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 mut checksum: u64 = 0
 
@@ -36,7 +38,7 @@ chain: (value: u64, depth: u32) -> (mixed: u64) =
                   depth - 1) ^ value
 end chain
 
-walk: (inout state: walker) -> none ! failure.reason =
+walk: (inout state: walker) -> none ! failures =
     for turn in usize(0)..<state.turns do
         state.seed = chain(state.seed +% u64(turn), 8)
         checksum = checksum +% state.seed
@@ -44,9 +46,10 @@ walk: (inout state: walker) -> none ! failure.reason =
     end for
 end walk
 
-both: (runs: any fibre.turns, turns: usize) -> none ! failure.reason =
+both: (runs: any fibre.turns, turns: usize) -> none ! failures =
     mut stacks: [2 * 8192]u8 = zeroed
-    mut tasks := try fibre.turns_over(runs, stacks, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: stacks, count: 2)
     defer fibre.join(tasks) else none
     a := walker_of(runs, 1, turns)
     try fibre.admit(tasks, walk, a)
@@ -60,7 +63,7 @@ job: type = struct
 end job
 
 --  The thread's task: a round of its own, on its own stack.
-in_thread: (inout state: job) -> none ! failure.reason =
+in_thread: (inout state: job) -> none ! failures =
     mut space: stacks.round_space = zeroed
     mut entries: [3]usize = zeroed
     idler: stacks.spin = zeroed
@@ -71,8 +74,9 @@ end in_thread
 --  One stack, with room for Darwin's whole 16 KiB pages.
 mut backing: [2 * 65536]u8 = zeroed
 
-run: (host: system.host, turns: usize) -> none ! failure.reason =
-    mut workers := try thread.group_over(host, backing, 1)
+run: (host: system.host, turns: usize) -> none ! failures =
+    mut workers := try thread.group_over(failure_type: failures, host: host,
+                                         backing: backing, count: 1)
     defer thread.join(workers) else none
     task: job = (turns: turns)
     try thread.admit(workers, in_thread, task)

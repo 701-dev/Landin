@@ -53,6 +53,8 @@ public vector4: type (item: type is math.floating) = struct
     w: item
 end vector4
 
+--- zero length has no direction
+---
 --- A vector of length zero has no direction: `normalize2`, `normalize3`,
 --- `normalize4`, `normalize_quaternion` and `rotation_between` fail with
 --- this rather than divide by zero.

@@ -5,12 +5,14 @@
 --  the third fails another way; `join` fails with the first failure only
 --  once all three have run, and hands it on once, so the join after it
 --  succeeds.
-import core/failure
 import core/io
 import core/mem
 import core/net
 import hosted/system
 import hosted/thread
+
+--  What a task fails with, and so what the group's `join` does.
+problem: type = net.refused | io.io_failed | mem.out_of_memory
 
 --  The digit of each task that ran, in the order they ran.
 mut ended: u32 = 0
@@ -20,7 +22,7 @@ step: type = struct
 end step
 
 --  Note that it ran, and fail as its digit says.
-take: (inout state: step) -> none ! failure.reason =
+take: (inout state: step) -> none ! problem =
     ended = ended * 10 + state.digit
     fail net.refused when state.digit == 1
     fail io.io_failed when state.digit == 3
@@ -29,8 +31,9 @@ end take
 --  One stack, with room for Darwin's whole 16 KiB pages.
 mut backing: [2 * 32768]u8 = zeroed
 
-run: (host: system.host) -> none ! failure.reason =
-    mut workers := try thread.group_over(host, backing, 1)
+run: (host: system.host) -> none ! problem =
+    mut workers := try thread.group_over(failure_type: problem, host: host,
+                                         backing: backing, count: 1)
     defer thread.join(workers) else none
     first: step = (digit: 1)
     try thread.admit(workers, take, first)

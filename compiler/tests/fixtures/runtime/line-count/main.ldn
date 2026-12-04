@@ -2,7 +2,6 @@
 --  does, and a last line without a newline too.  A failure is said in words on standard error, and the program
 --  then returns 1.
 import core/args
-import core/failure
 import core/io
 import core/mem
 import core/text
@@ -31,9 +30,9 @@ end count_lines
 
 --- Say on standard error what failed and why: `count: notes.log: not
 --- found`.
-complain: (host: blocking.host, subject: []u8, problem: failure.reason)
-          -> none =
-    words: []u8 = failure.words(problem)
+complain: (failure_type: type, host: blocking.host, subject: []u8,
+           problem: failure_type) -> none =
+    words: utf8 = compiler.summary(problem)
     io.write_format(host, io.err(host), "count: {}: {}\n",
                     [any(addr subject), any(addr words)]) else none
 end complain

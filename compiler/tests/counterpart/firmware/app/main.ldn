@@ -5,17 +5,20 @@
 --  taken while `WAIT 200 a` sleeps rather than overrunning the receive
 --  buffer; receiving is not an operation in flight, answering is.
 import app/protocol
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/io
 import core/line
+import core/mem
 import drivers/uart
 import firmware/board
 import firmware/serial
 import firmware/tick
 import firmware/trace
 import platform/cortex_m
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 --  Static storage, as prototype 1's receive buffer was.  The receive
 --  ring is the DMA's and must be aligned to its size.
@@ -89,7 +92,7 @@ end taker
 --  `busy` when the queue is full.  Neither fibre ends and neither fails:
 --  there is nobody on the device to tell.  A receive error discards what
 --  was unread and starts the receiver again.
-take_lines: (inout self: taker) -> none ! failure.reason =
+take_lines: (inout self: taker) -> none ! failures =
     mut scratch: [16]u8 = zeroed
     mut line: [64]u8 = zeroed
     mut used: usize = 0
@@ -140,7 +143,7 @@ end answerer
 --  Answer the oldest waiting line, one at a time: its answering starts
 --  when it leaves the queue and ends when its answer is flushed, and the
 --  next does not leave the queue before then.
-answer_lines: (inout self: answerer) -> none ! failure.reason =
+answer_lines: (inout self: answerer) -> none ! failures =
     mut room: [64]u8 = zeroed
     mut out := io.buffered_over(self.send, serial.line(), room)
     mut line: [64]u8 = zeroed
@@ -215,7 +218,9 @@ start: () -> noreturn =
     end
     device: board.board = (runs: any(addr round), clock: addr clock_state)
     runs: any fibre.turns = any(addr device)
-    mut both := fibre.turns_over(runs, fibre_backing, 2) else (problem)
+    mut both := fibre.turns_over(failure_type: failures, runs: runs,
+                                 backing: fibre_backing,
+                                 count: 2) else (problem)
         _ = problem
         halt(2)
     end

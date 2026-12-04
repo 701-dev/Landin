@@ -5,9 +5,12 @@
 --  program's own orders any of it, so a value read wrong on either side
 --  is an edge the thread facility did not supply.  The threads run at
 --  once, each on a stack of the group's backing.
-import core/failure
+import core/mem
 import hosted/system
 import hosted/thread
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 --  How many words each thread reads and writes.
 half: usize = 512
@@ -21,7 +24,7 @@ part: type = struct
 end part
 
 --  Read the published words of its part and write their results.
-work: (inout state: part) -> none ! failure.reason =
+work: (inout state: part) -> none ! failures =
     for index in state.first..<state.first + state.count do
         results[index] = published[index] * 3 + 1
     end for
@@ -30,8 +33,9 @@ end work
 --  Two stacks, with room for Darwin's whole 16 KiB pages.
 mut backing: [3 * 32768]u8 = zeroed
 
-run: (host: system.host) -> none ! failure.reason =
-    mut workers := try thread.group_over(host, backing, 2)
+run: (host: system.host) -> none ! failures =
+    mut workers := try thread.group_over(failure_type: failures, host: host,
+                                         backing: backing, count: 2)
     defer thread.join(workers) else none
     low: part = (first: 0, count: half)
     try thread.admit(workers, work, low)

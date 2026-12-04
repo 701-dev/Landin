@@ -10,13 +10,16 @@
 --  Ctrl+C until the worker watches, and the worker goes on watching to the
 --  end, so that an event another program sends cannot end it, as one
 --  under Wine's consoles may.
-import core/failure
 import core/io
 import core/io/signal
+import core/mem
 import hosted/events
 import hosted/system
 import hosted/thread
 import platform/windows
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 --  Set when the worker watches; what it heard: 1 for `interrupt` with
 --  Ctrl+C's code, 2 for anything else.
@@ -27,7 +30,7 @@ job: type = struct
     reserved: u32
 end job
 
-listen_here: (inout state: job) -> none ! failure.reason =
+listen_here: (inout state: job) -> none ! failures =
     _ = state.reserved
     mut space: events.space = zeroed
     mut entries: [2]usize = zeroed
@@ -44,8 +47,9 @@ end listen_here
 
 mut backing: [131072]u8 = zeroed
 
-threaded: (host: system.host) -> none ! failure.reason =
-    mut workers := try thread.group_over(host, backing, 1)
+threaded: (host: system.host) -> none ! failures =
+    mut workers := try thread.group_over(failure_type: failures, host: host,
+                                         backing: backing, count: 1)
     defer thread.join(workers) else none
     one: job = (reserved: 0)
     try thread.admit(workers, listen_here, one)

@@ -10,14 +10,18 @@
 --  answers one name, says another does not exist and cuts a third's
 --  answer short, which the client in the other fibre asks again over TCP.
 import core/cmp
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/io
 import core/io/fake
+import core/mem
 import core/net
 import core/text
 import core/time
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | net.disconnected
+    | net.timed_out | net.unreachable
 
 --- Something came back other than it should.
 wrong: atom
@@ -207,7 +211,7 @@ answer_over_tcp: (state: party) -> none ! ... =
 end answer_over_tcp
 
 --  Serve questions until a round passes with none.
-serve: (inout state: party) -> none ! failure.reason =
+serve: (inout state: party) -> none ! failures =
     host: fake.network = state.network
     loop do
         mut query: [300]u8 = zeroed
@@ -256,7 +260,7 @@ asked: (state: party, index: usize, name: []u8) -> none =
     end if
 end asked
 
-call: (inout state: party) -> none ! failure.reason =
+call: (inout state: party) -> none ! failures =
     asked(state, 0, "one.test")
     asked(state, 1, "gone.test")
     asked(state, 2, "big.test")
@@ -282,7 +286,8 @@ dialogue: (runs: any fibre.turns) -> none ! ... =
     defer net.close(host, listener) else none
     shared: party = (network: host, datagrams: datagrams, listener: listener,
                      server: server)
-    mut tasks := try fibre.turns_over(runs, backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: backing, count: 2)
     defer fibre.join(tasks) else none
     try fibre.admit(tasks, serve, shared)
     try fibre.admit(tasks, call, shared)

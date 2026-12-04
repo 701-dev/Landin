@@ -7,13 +7,21 @@
 import core/mem
 import core/text
 
+--- permission denied
+---
 --- The provider refused access to the requested file.
 public no_access: atom
+--- input or output failed
+---
 --- An I/O operation failed. Provider-specific diagnostic detail, if offered,
 --- must be read from that provider.
 public io_failed: atom
+--- is a directory
+---
 --- The path names a directory where a file was to be opened.
 public is_a_directory: atom
+--- already exists
+---
 --- The name a file or directory was to be made at is already taken.
 public already_exists: atom
 
