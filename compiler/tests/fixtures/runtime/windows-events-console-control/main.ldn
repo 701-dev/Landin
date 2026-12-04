@@ -19,7 +19,7 @@ import hosted/events
 import platform/windows
 
 --- What the work here fails with.
-failures: type = mem.out_of_memory
+failures: type = mem.out_of_memory | io.io_failed
 
 --  Whether the watcher read `interrupt`, and the number it read.
 mut interrupted: bool = false

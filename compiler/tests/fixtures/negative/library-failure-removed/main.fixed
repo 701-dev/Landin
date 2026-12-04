@@ -10,6 +10,6 @@ say: (problem: mem.not_found | text.invalid_number) -> (phrase: []u8) =
 end say
 
 public main: () -> (code: i32) =
-    code = i32(lenof []u8(compiler.summary(mem.out_of_memory)))
+    code = i32(lenof compiler.summary(mem.out_of_memory))
     _ = say(mem.not_found)
 end main

@@ -18,7 +18,7 @@ import firmware/trace
 import platform/cortex_m
 
 --- What the work here fails with.
-failures: type = mem.out_of_memory
+failures: type = mem.out_of_memory | io.io_failed
 
 --  Static storage, as prototype 1's receive buffer was.  The receive
 --  ring is the DMA's and must be aligned to its size.

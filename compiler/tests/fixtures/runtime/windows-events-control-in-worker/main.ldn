@@ -19,7 +19,7 @@ import hosted/thread
 import platform/windows
 
 --- What the work here fails with.
-failures: type = mem.out_of_memory
+failures: type = mem.out_of_memory | io.io_failed
 
 --  Set when the worker watches; what it heard: 1 for `interrupt` with
 --  Ctrl+C's code, 2 for anything else.

@@ -576,6 +576,17 @@ package body Landin.Stages.Resolution is
               or else Syn.Kind (Of_Tree, Call) /= Syn.Call
             then
                return Landin.Diagnostics.No_Fixes;
+            elsif Syn.Enclosing (Of_Tree, Call) /= Syn.No_Node
+              and then Syn.Kind (Of_Tree, Syn.Enclosing (Of_Tree, Call))
+                = Syn.Len_Of
+            then
+               --  `lenof` measures what a name begins [0370], so the
+               --  call stays bare there; the text's length is the bytes'.
+               return [1 => Landin.Diagnostics.Fixes.Library_Name
+                         ("compiler." & Gone.New_Name (Row),
+                          [1 => Landin.Diagnostics.Make_Edit
+                             (Source_Id, Syn.Where (Of_Tree, Node),
+                              "compiler." & Gone.New_Name (Row))])];
             end if;
             return [1 => Landin.Diagnostics.Fixes.Library_Name
                       ("[]u8(compiler." & Gone.New_Name (Row) & "(...))",

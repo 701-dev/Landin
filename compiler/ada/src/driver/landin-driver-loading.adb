@@ -954,6 +954,18 @@ package body Landin.Driver.Loading is
                        or else Syn.Callee_Of (Of_Tree, Call) /= Each
                      then
                         Exact := False;
+                     elsif Syn.Enclosing (Of_Tree, Call) /= Syn.No_Node
+                       and then Syn.Kind
+                         (Of_Tree, Syn.Enclosing (Of_Tree, Call))
+                           = Syn.Len_Of
+                     then
+                        --  `lenof` measures what a name begins [0370], so
+                        --  the call stays bare there; the text's length is
+                        --  the bytes'.
+                        Edits.Append
+                          (Landin.Diagnostics.Make_Edit
+                             (Source_Id, Syn.Where (Of_Tree, Each),
+                              "compiler." & Member));
                      else
                         Edits.Append
                           (Landin.Diagnostics.Make_Edit
