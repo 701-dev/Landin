@@ -5,7 +5,7 @@
 #  re-run's aggregate names the attempt.  Main's gate is investigated, never
 #  re-run blindly; a run already re-run, one whose branch has moved on, a
 #  dispatch and the schedule are left alone (docs/process.md,
-#  "Failure causes and the selection in shadow").  GitHub runs the default
+#  "Failure causes and the lane table").  GitHub runs the default
 #  branch's copy of this workflow, so a change to it takes effect on main.
 
 name: gate-rerun

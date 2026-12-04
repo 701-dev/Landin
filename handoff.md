@@ -264,7 +264,7 @@ names. The register is one file a row under `roadmap/register/`, and roadmap
 identities are cited in `ROADMAP.md` and the files under `roadmap/` and
 nowhere else.
 
-**Next roadmap item: R22.37 — Whether a selected gate pays, and what it selects (planned).**
+**Next roadmap item: R22.38 — Releases on a gate that runs anyway (planned).**
 
 ## Versions
 

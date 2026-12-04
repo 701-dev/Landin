@@ -56,7 +56,7 @@ what a successor needs is never only in the conversation.
    paragraph naming the findings fixed, rows deleted or filed, the
    register's cap and age rule, the pointer, the full `python3 check.py`.
 4. **Commit it complete and report.** The complete gate belongs to a
-   batch, not to an item: an item does not push or gate alone, and
+   batch, not to an item, and runs every lane: an item does not push or gate alone, and
    `item.py push` and `promote` refuse it. Commit it complete on its
    branch, its closing commit included, and report the branch and head.
    The session that runs the roadmap adds it to

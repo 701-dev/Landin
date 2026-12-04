@@ -542,10 +542,10 @@ A host shared by many agents ran out of memory when each of them built and
 ran complete suites at once, and the kill took the agents' service with
 every run under it. The tools now hold three rules themselves.
 
-**Selection follows the gate's.** `./scripts/dev-test.sh --base=REV` reads
+**Local checks follow the gate's lanes.** `./scripts/dev-test.sh --base=REV` reads
 the change since the merge base of REV, the working tree's edits and
 untracked files included, finds the lanes of `.github/gate-lanes.json` it
-reaches by the rule the gate's selection uses, and prints the checks each
+reaches by their declared inputs, and prints the checks each
 lane's `local` entry names for the changed paths: one `dev-test.sh`
 invocation with every `--suite`, `--case` and `--fixture`, one
 `script_tests.py` invocation, and the other commands, such as `check.py`
@@ -1330,10 +1330,7 @@ run every host (its output `hosts` is `all`), and a run's summary says
 which hosts emitted. `main`'s push and the schedule take a passed run's
 boards only when its manifests and `agree` ran and passed. `item.py
 promote` refuses a candidate whose boards run did not, naming the jobs;
-`item.py boards ITEM --again` dispatches another. `gate_history.py`
-recognises a complete gate by `linux-debug-build` rather than `agree`
-(D4179), so the selection's base is still the newest passed complete
-gate.
+`item.py boards ITEM --again` dispatches another.
 
 ### Reusing a pass
 
@@ -1404,39 +1401,36 @@ the full run being reused. Target and build jobs, including `determinism`,
 appear as skipped; `inputs`, `documents`, `scripts` and the final `gate`
 still succeed. The linked full run contains the target-test results.
 
-### Failure causes and the selection in shadow
+### Failure causes and the lane table
 
-Every failed gate job gets a cause, and every complete gate computes the
-selected gate that would be applied, skipping nothing (D2794-D2798).
-`scripts/gate_history.py` does both, and `.github/gate-lanes.json`, the
-lane table, is what it reads. The table groups every job the aggregate
-needs into lanes. Each lane declares the paths whose change reaches it,
-the lanes it needs and whether it checks the evidence. Its first day,
-job-minutes and last day as the only lane with a defect are kept from
-the history. A job added to the gate goes into a lane in the same
-change, or `test_gate_history`'s `Lanes` fails.
+Every failed gate job gets a cause (D2794), and every batch runs the
+complete gate: no selection skips a lane. A selected gate ran in shadow
+from 2026-11-26 to 2026-12-03 (D2796); replayed for every variant, it
+saved at most 6.9% of a complete gate's job-minutes, less than the daily
+complete gate it would have needed, and the maintainer retired it (D4258,
+`roadmap/inputs/selected-gate-replay-2026-12-03.md`).
+`scripts/gate_history.py` records the causes, and `.github/gate-lanes.json`,
+the lane table, groups every job the aggregate needs into lanes. Each
+lane declares its jobs, the lanes it needs and the paths whose change
+reaches it; `item.py batch route` names a failed lane's member by those
+paths, and `dev-test.sh --base` the local checks. A job added to the
+gate goes into a lane in the same change, or `test_gate_history`'s
+`Lanes` fails.
 
-- The `inputs` job's last step finds the base, the newest passed complete
-  gate on the commit's history. It writes the selection into the run's
-  summary. The aggregate finishes it, records it on the run as a
-  `gate-shadow` annotation, and records each failed job's outside
-  signature, matched in its log, as `gate-causes`. Neither step can fail
-  or skip a job.
+- The aggregate's last step records each failed job's outside signature,
+  matched in its log, as a `gate-causes` annotation. It cannot fail or
+  skip a job.
 - `.github/workflows/gate-rerun.yml` re-runs a branch push's failed jobs
   once when every one of them matched a signature a second attempt can
   pass, and its run's summary names them. `main`'s gate is never re-run
   by it.
 - `python3 scripts/gate_history.py fetch` caches the gate's runs by
-  GraphQL, never REST, in `~/.cache/landin/gate-history`. `causes`
-  prints each failed job's cause. `table --write`, run weekly by the
-  roadmap manager and committed, updates the table's figures and writes
-  `.github/gate-causes.jsonl`.
-- **The miss rate** is read with `python3 scripts/gate_history.py
-  shadow` after `fetch`, to the newest run cached, and in the table's
-  `shadow` entry as last updated: the complete gates since shadow mode
-  began against the maintainer's 20, and the defects only lanes the
-  selection would have skipped showed, a week, against the study's 1.7.
-  The maintainer reads it before the selected gate is applied.
+  GraphQL in `~/.cache/landin/gate-history`, and takes REST's
+  `head_branch` for a run whose branch was deleted, a batch's once it
+  lands. `causes` prints each failed job's cause; a run whose branch is
+  still unknown is `pending`. `table --write`, run weekly by the roadmap
+  manager and committed, writes `.github/gate-causes.jsonl` and records
+  the cache it read in the table's `history`.
 - A new outside cause is a signature in the table: a pattern, its
   example, which `Lanes` matches against it, and whether a re-run can
   pass it.
@@ -1477,7 +1471,7 @@ environments/cortex-m/test.py`, which `check.py` runs.
 | `scripts/tests/test_rig_runner_hook.py` | nothing of the jobs: it passes the workflow's path to the rig runner's hook. |
 | `scripts/tests/test_release.py` | nothing of the jobs: it names the workflow in the API path the release check asks for main's run. |
 | `scripts/tests/test_nix_route.py` | `Gate`: the `flake-compiler` leg runs `scripts/nix_route.py` (D1707); it holds the matrix's `compiler` part by that step's condition. |
-| `scripts/tests/test_gate_history.py` | `Lanes`: every job the aggregate needs is in exactly one lane of `.github/gate-lanes.json`. `Wiring`: the selection's steps `continue-on-error`, no job's condition reads them, and `gate-rerun.yml` re-runs only a branch push's first attempt. |
+| `scripts/tests/test_gate_history.py` | `Lanes`: every job the aggregate needs is in exactly one lane of `.github/gate-lanes.json`, and no lane keeps a field of the retired selection. `Wiring`: the signatures' step `continue-on-error`, no step selects a gate, and `gate-rerun.yml` re-runs only a branch push's first attempt. |
 | `scripts/tests/test_check_controls.py` | nothing of the jobs: `PinnedToolchain` copies the workflow, so that `check.py` can hold the scripts, editor-grammar and links jobs to taking their tools from the flake through `.github/actions/nix-tools`. |
 
 ### Physical boards and promotion
@@ -1666,9 +1660,8 @@ A change to the toolchain (`environments/pins.sh`, `flake.nix`,
 and the board harness, `compiler/tests/board/`) still gates alone, as a
 batch of one: `batch add` refuses it beside other members, and such an
 item may push and promote on its own gate, as may a change every commit of
-which says `Gate: explanatory`. Until the selection the lane table
-computes in shadow is applied, a batch's gate is the complete gate; the
-selection changes which gate a batch runs, not that a batch runs it.
+which says `Gate: explanatory`. A batch's gate is the complete gate,
+every lane with no selection (D4258).
 
 #### A timing failure is not a boards failure
 

@@ -1,17 +1,5 @@
 {
- "about": "The gate's lanes, read by scripts/gate_history.py's selection (docs/process.md, \"Failure causes and the selection in shadow\"). Declared by hand: jobs, needs, inputs, emission, evidence, always, physical, note, local (what stands for the lane on a developer's host, scripts/local_selection.py); kept by `gate_history.py table --write`: first_seen, minutes, alone, defect_jobs, outside_jobs, history, shadow.",
- "rules": {
-  "alone_weeks": 8,
-  "new_weeks": 4,
-  "cheap_minutes": 5,
-  "one_in": 4,
-  "shadow_gates": 20,
-  "study_misses_per_week": 1.7,
-  "ignored_branches": [
-   "r16-10-demo-slower",
-   "r16-10-demo-larger"
-  ]
- },
+ "about": "The gate's lanes (docs/process.md, \"Failure causes and the lane table\"), declared by hand: jobs, needs, inputs (the paths whose change reaches the lane, which `item.py batch route` and scripts/local_selection.py read), always, note, local (what stands for the lane on a developer's host, scripts/local_selection.py); and the outside signatures scripts/gate_history.py matches. `gate_history.py table --write` keeps history, the cache the causes file was written from.",
  "signatures": [
   {
    "name": "http-error-from-curl",
@@ -319,12 +307,7 @@
       ]
      ]
     }
-   ],
-   "first_seen": "2026-09-22",
-   "minutes": 1.3,
-   "alone": "2026-11-25",
-   "defect_jobs": 17,
-   "outside_jobs": 0
+   ]
   },
   "scripts": {
    "jobs": [
@@ -383,12 +366,7 @@
       "test_library_docs"
      ]
     }
-   ],
-   "first_seen": "2026-09-26",
-   "minutes": 4.3,
-   "alone": "2026-11-22",
-   "defect_jobs": 46,
-   "outside_jobs": 2
+   ]
   },
   "linux-debug-build": {
    "jobs": [
@@ -415,12 +393,7 @@
       ]
      ]
     }
-   ],
-   "first_seen": "2026-10-16",
-   "minutes": 4.0,
-   "alone": null,
-   "defect_jobs": 1,
-   "outside_jobs": 1
+   ]
   },
   "compiler": {
    "jobs": [
@@ -792,12 +765,7 @@
       ]
      ]
     }
-   ],
-   "first_seen": "2026-09-22",
-   "minutes": 29.4,
-   "alone": "2026-11-19",
-   "defect_jobs": 39,
-   "outside_jobs": 6
+   ]
   },
   "compiler-checks": {
    "jobs": [
@@ -867,12 +835,7 @@
       ]
      ]
     }
-   ],
-   "first_seen": "2026-10-16",
-   "minutes": 7.7,
-   "alone": "2026-11-23",
-   "defect_jobs": 14,
-   "outside_jobs": 2
+   ]
   },
   "linux-release-build": {
    "jobs": [
@@ -888,12 +851,7 @@
    "note": "Release refine over the cached object tree; the compiler every later Linux lane takes.",
    "local": {
     "none": "the release build; the debug build dev-test.sh makes stands for it locally, and LANDIN_BUILD_MODE=release ./scripts/dev-build.sh builds it when the release mode itself changed"
-   },
-   "first_seen": "2026-10-04",
-   "minutes": 5.7,
-   "alone": "2026-11-16",
-   "defect_jobs": 2,
-   "outside_jobs": 3
+   }
   },
   "linux-release-clean": {
    "jobs": [
@@ -907,15 +865,9 @@
     "@workflow"
    ],
    "note": "Release refine from clean; consumed only by linux-release-compare.",
-   "evidence": true,
    "local": {
     "none": "a release build from clean, compared with the cached one; minutes of a whole host for evidence the gate keeps"
-   },
-   "first_seen": "2026-11-16",
-   "minutes": 9.0,
-   "alone": null,
-   "defect_jobs": 1,
-   "outside_jobs": 2
+   }
   },
   "linux-release-compare": {
    "jobs": [
@@ -932,15 +884,9 @@
     "@workflow"
    ],
    "note": "Cached and clean release builds must be byte-identical (compare_builds.py).",
-   "evidence": true,
    "local": {
     "none": "compares the gate's two release builds"
-   },
-   "first_seen": "2026-11-16",
-   "minutes": 0.3,
-   "alone": "2026-11-18",
-   "defect_jobs": 1,
-   "outside_jobs": 0
+   }
   },
   "release": {
    "jobs": [
@@ -963,12 +909,7 @@
    "note": "Release compiler: full corpus, verifier resources, closures/server, installed toolchain outside the checkout, install script, static archive on Alpine, object quality, GDB and DAP sessions.",
    "local": {
     "none": "the complete corpus with the release compiler and the installed toolchain; the debug run's selectors stand for it"
-   },
-   "first_seen": "2026-09-26",
-   "minutes": 10.2,
-   "alone": "2026-10-16",
-   "defect_jobs": 30,
-   "outside_jobs": 1
+   }
   },
   "outside-user-stock": {
    "jobs": [
@@ -989,12 +930,7 @@
    "note": "Packaged release compiler used from outside the checkout on stock Ubuntu, plus the user container image.",
    "local": {
     "none": "a packaged compiler on stock Ubuntu and the user container image"
-   },
-   "first_seen": "2026-10-18",
-   "minutes": 1.6,
-   "alone": null,
-   "defect_jobs": 0,
-   "outside_jobs": 5
+   }
   },
   "build-modes": {
    "jobs": [
@@ -1025,12 +961,7 @@
    "note": "emit_manifest.py modes --shard=I/11: debug and release compilers must emit identical bytes for positive+runtime+Cortex-M corpora at the standard profiles.",
    "local": {
     "none": "emit_manifest.py modes over the whole corpus with both compilers; docs/process.md's closing checklist runs it when emission changed"
-   },
-   "first_seen": "2026-10-17",
-   "minutes": 37.8,
-   "alone": null,
-   "defect_jobs": 3,
-   "outside_jobs": 2
+   }
   },
   "bindings": {
    "jobs": [
@@ -1072,12 +1003,7 @@
       ]
      ]
     }
-   ],
-   "first_seen": "2026-09-26",
-   "minutes": 1.6,
-   "alone": null,
-   "defect_jobs": 2,
-   "outside_jobs": 2
+   ]
   },
   "editor-grammar": {
    "jobs": [
@@ -1111,12 +1037,7 @@
       ]
      ]
     }
-   ],
-   "first_seen": "2026-09-26",
-   "minutes": 1.2,
-   "alone": "2026-10-30",
-   "defect_jobs": 7,
-   "outside_jobs": 2
+   ]
   },
   "flake-compiler": {
    "jobs": [
@@ -1140,12 +1061,7 @@
    "note": "nix build .#refine and .#refine-bin, flake check over all systems, dev shell, README nix route. The flake source is the whole tree (version read from README.md); listed paths are what its build and checks read.",
    "local": {
     "none": "nix build of the compiler from source; `nix build .#refine` when the flake itself changed"
-   },
-   "first_seen": "2026-11-17",
-   "minutes": 8.8,
-   "alone": null,
-   "defect_jobs": 0,
-   "outside_jobs": 0
+   }
   },
   "flake-compiler-arm64": {
    "jobs": [
@@ -1166,12 +1082,7 @@
    "note": "nix build .#refine and .#refine-bin and the dev shell on an arm64 runner, for aarch64-linux (D2976). Listed paths are what its build reads.",
    "local": {
     "none": "the flake's build on an arm64 runner"
-   },
-   "first_seen": "2026-11-27",
-   "minutes": null,
-   "alone": null,
-   "defect_jobs": 0,
-   "outside_jobs": 0
+   }
   },
   "flake-ram-run": {
    "jobs": [
@@ -1187,12 +1098,7 @@
    "note": "nix build .#board-ram-run (native board RAM helper).",
    "local": {
     "none": "nix build of the board RAM helper; `nix build .#board-ram-run` when it changed"
-   },
-   "first_seen": "2026-11-17",
-   "minutes": 7.2,
-   "alone": null,
-   "defect_jobs": 0,
-   "outside_jobs": 0
+   }
   },
   "flake-ram-run-rigpi": {
    "jobs": [
@@ -1208,12 +1114,7 @@
    "note": "nix build .#board-ram-run-rigpi (the rig Pi's helper).",
    "local": {
     "none": "the rig Pi's helper, cross-built by nix"
-   },
-   "first_seen": "2026-11-17",
-   "minutes": 5.2,
-   "alone": null,
-   "defect_jobs": 0,
-   "outside_jobs": 0
+   }
   },
   "measure-size": {
    "jobs": [
@@ -1236,12 +1137,7 @@
    "note": "Code size of every measured workload at every level/profile for Linux, RV64, Windows and firmware targets, linked by nix-pinned linkers, held to the base commit's baselines; plus RV64 instruction counts.",
    "local": {
     "none": "measure.py size over every workload, about seven minutes; docs/measurement.md says when to run it before a push"
-   },
-   "first_seen": "2026-11-17",
-   "minutes": 4.9,
-   "alone": "2026-11-24",
-   "defect_jobs": 29,
-   "outside_jobs": 0
+   }
   },
   "cortex-m-programs": {
    "jobs": [
@@ -1264,12 +1160,7 @@
    "note": "Cortex-M part 'programs' on locked QEMU/GDB: probe controls, M0 instruction counts vs baselines, devices from SVD, every board port built offline, lanes abi/memory/packed/etc.",
    "local": {
     "none": "the firmware lanes under QEMU; docs/process.md's command reference shows a cross lane run from this host"
-   },
-   "first_seen": "2026-11-02",
-   "minutes": 9.2,
-   "alone": "2026-11-21",
-   "defect_jobs": 13,
-   "outside_jobs": 2
+   }
   },
   "cortex-m-corpus": {
    "jobs": [
@@ -1290,12 +1181,7 @@
    "note": "Cortex-M part 'corpus': the freestanding runtime/abi corpus on the Arm lanes under QEMU.",
    "local": {
     "none": "the freestanding corpus under QEMU"
-   },
-   "first_seen": "2026-11-02",
-   "minutes": 11.6,
-   "alone": "2026-11-24",
-   "defect_jobs": 13,
-   "outside_jobs": 1
+   }
   },
   "cortex-m-rv32": {
    "jobs": [
@@ -1316,12 +1202,7 @@
    "note": "Cortex-M harness part 'rv32': RV32 controls and corpora on Espressif's QEMU.",
    "local": {
     "none": "RV32 under Espressif's QEMU"
-   },
-   "first_seen": "2026-11-02",
-   "minutes": 7.3,
-   "alone": "2026-11-26",
-   "defect_jobs": 11,
-   "outside_jobs": 3
+   }
   },
   "xtensa-esp32": {
    "jobs": [
@@ -1344,12 +1225,7 @@
    "note": "Xtensa esp32: native controls (shard 1) and one third of the complete freestanding corpus under Espressif's QEMU. Compiles runtime/abi fixtures and hand-written control programs.",
    "local": {
     "none": "Xtensa under Espressif's QEMU"
-   },
-   "first_seen": "2026-11-04",
-   "minutes": 25.0,
-   "alone": "2026-11-12",
-   "defect_jobs": 11,
-   "outside_jobs": 5
+   }
   },
   "xtensa-esp32s3": {
    "jobs": [
@@ -1372,12 +1248,7 @@
    "note": "Xtensa esp32s3: native controls (shard 1) and one third of the complete freestanding corpus under Espressif's QEMU. Compiles runtime/abi fixtures and hand-written control programs.",
    "local": {
     "none": "Xtensa under Espressif's QEMU"
-   },
-   "first_seen": "2026-11-04",
-   "minutes": 24.8,
-   "alone": null,
-   "defect_jobs": 11,
-   "outside_jobs": 5
+   }
   },
   "scaling": {
    "jobs": [
@@ -1402,12 +1273,7 @@
    "note": "Generated 1k-16k declaration programs checked and emitted with the release compiler; doubling time ratio bound.",
    "local": {
     "none": "scripts/scaling.sh with the release compiler; the closing checklist runs it when lowering, emission or a backend changed"
-   },
-   "first_seen": "2026-09-25",
-   "minutes": 3.6,
-   "alone": "2026-11-08",
-   "defect_jobs": 6,
-   "outside_jobs": 6
+   }
   },
   "darwin-release-build": {
    "jobs": [
@@ -1424,12 +1290,7 @@
    "note": "Release refine on macOS over the cached object tree (ZERO_AR_DATE).",
    "local": {
     "none": "runs on a Mac"
-   },
-   "first_seen": "2026-10-04",
-   "minutes": 4.5,
-   "alone": null,
-   "defect_jobs": 5,
-   "outside_jobs": 3
+   }
   },
   "darwin-release-clean": {
    "jobs": [
@@ -1444,15 +1305,9 @@
     "@workflow"
    ],
    "note": "Release refine on macOS from clean; consumed only by darwin-release-compare.",
-   "evidence": true,
    "local": {
     "none": "runs on a Mac"
-   },
-   "first_seen": "2026-11-17",
-   "minutes": 13.1,
-   "alone": null,
-   "defect_jobs": 2,
-   "outside_jobs": 0
+   }
   },
   "darwin-release-compare": {
    "jobs": [
@@ -1469,15 +1324,9 @@
     "@workflow"
    ],
    "note": "Cached and clean macOS release builds must be byte-identical.",
-   "evidence": true,
    "local": {
     "none": "runs on a Mac"
-   },
-   "first_seen": "2026-11-17",
-   "minutes": 0.2,
-   "alone": null,
-   "defect_jobs": 0,
-   "outside_jobs": 0
+   }
   },
   "darwin-debug-build": {
    "jobs": [
@@ -1494,12 +1343,7 @@
    "note": "Debug refine and test program on macOS.",
    "local": {
     "none": "runs on a Mac"
-   },
-   "first_seen": "2026-10-16",
-   "minutes": 6.3,
-   "alone": null,
-   "defect_jobs": 5,
-   "outside_jobs": 0
+   }
   },
   "darwin-host": {
    "jobs": [
@@ -1521,12 +1365,7 @@
    "note": "test.sh --host --target=linux-x86-64 --shard=I/4 on a Mac with the debug compiler, plus closures, publication/cancellation and server sessions.",
    "local": {
     "none": "runs on a Mac"
-   },
-   "first_seen": "2026-10-04",
-   "minutes": 27.5,
-   "alone": null,
-   "defect_jobs": 28,
-   "outside_jobs": 7
+   }
   },
   "darwin-host-release": {
    "jobs": [
@@ -1549,12 +1388,7 @@
    "note": "Release-compiler host suite on a Mac (2 shards), Darwin sizes vs baselines, installed toolchain, install script, LLDB sessions and DAP over lldb-dap.",
    "local": {
     "none": "runs on a Mac"
-   },
-   "first_seen": "2026-10-04",
-   "minutes": 13.7,
-   "alone": "2026-11-25",
-   "defect_jobs": 55,
-   "outside_jobs": 4
+   }
   },
   "darwin-parity": {
    "jobs": [
@@ -1577,12 +1411,7 @@
    "note": "Native execution of the shared runtime/abi corpus (check.py --parity), source verdicts for positives and negatives (diagnostics.py) and bindings archives. Runs runtime, negative and abi fixtures.",
    "local": {
     "none": "runs on a Mac"
-   },
-   "first_seen": "2026-09-26",
-   "minutes": 14.3,
-   "alone": "2026-10-19",
-   "defect_jobs": 24,
-   "outside_jobs": 4
+   }
   },
   "arm64-debug-build": {
    "jobs": [
@@ -1598,12 +1427,7 @@
    "note": "Debug refine on Linux arm64.",
    "local": {
     "none": "runs on Linux arm64"
-   },
-   "first_seen": "2026-10-16",
-   "minutes": 3.5,
-   "alone": null,
-   "defect_jobs": 1,
-   "outside_jobs": 1
+   }
   },
   "arm64-compiler": {
    "jobs": [
@@ -1622,12 +1446,7 @@
    "note": "scripts/test.sh --shard=I/3 on arm64 with the debug compiler.",
    "local": {
     "none": "the test program on Linux arm64; the compiler lane's selectors stand for it here"
-   },
-   "first_seen": "2026-10-03",
-   "minutes": 30.9,
-   "alone": null,
-   "defect_jobs": 32,
-   "outside_jobs": 1
+   }
   },
   "arm64-compiler-checks": {
    "jobs": [
@@ -1644,12 +1463,7 @@
    "note": "arm64 debug compiler: verifier observations, default target, determinism closures, publication/cancellation, server sessions.",
    "local": {
     "none": "runs on Linux arm64"
-   },
-   "first_seen": "2026-10-16",
-   "minutes": 6.5,
-   "alone": null,
-   "defect_jobs": 8,
-   "outside_jobs": 1
+   }
   },
   "arm64-release-build": {
    "jobs": [
@@ -1665,12 +1479,7 @@
    "note": "Release refine on Linux arm64.",
    "local": {
     "none": "runs on Linux arm64"
-   },
-   "first_seen": "2026-11-21",
-   "minutes": 8.3,
-   "alone": null,
-   "defect_jobs": 0,
-   "outside_jobs": 0
+   }
   },
   "arm64-release": {
    "jobs": [
@@ -1687,12 +1496,7 @@
    "note": "Full test.sh corpus on arm64 with the release compiler.",
    "local": {
     "none": "runs on Linux arm64"
-   },
-   "first_seen": "2026-10-03",
-   "minutes": 10.3,
-   "alone": "2026-10-30",
-   "defect_jobs": 37,
-   "outside_jobs": 3
+   }
   },
   "arm64-release-checks": {
    "jobs": [
@@ -1713,12 +1517,7 @@
    "note": "arm64 release: default target/server, installed toolchain, install script, static archive on Alpine, user image, GDB and DAP sessions, AAPCS64 bindings against pinned Clang.",
    "local": {
     "none": "runs on Linux arm64"
-   },
-   "first_seen": "2026-11-21",
-   "minutes": 4.4,
-   "alone": null,
-   "defect_jobs": 4,
-   "outside_jobs": 0
+   }
   },
   "freebsd-amd64-runtime": {
    "jobs": [
@@ -1739,12 +1538,7 @@
    "note": "Linux-built FreeBSD x86-64 runtime corpus emitted, booted and executed in a QEMU guest.",
    "local": {
     "none": "a FreeBSD guest"
-   },
-   "first_seen": "2026-10-07",
-   "minutes": 6.4,
-   "alone": "2026-11-26",
-   "defect_jobs": 12,
-   "outside_jobs": 2
+   }
   },
   "freebsd-amd64-debugger": {
    "jobs": [
@@ -1766,12 +1560,7 @@
    "note": "FreeBSD x86-64 LLDB debugger sessions in the guest.",
    "local": {
     "none": "a FreeBSD guest"
-   },
-   "first_seen": "2026-10-07",
-   "minutes": 2.8,
-   "alone": null,
-   "defect_jobs": 4,
-   "outside_jobs": 2
+   }
   },
   "freebsd-amd64-abi": {
    "jobs": [
@@ -1792,12 +1581,7 @@
    "note": "FreeBSD x86-64 ABI fixtures with their C peers in the guest.",
    "local": {
     "none": "a FreeBSD guest"
-   },
-   "first_seen": "2026-10-07",
-   "minutes": 3.3,
-   "alone": null,
-   "defect_jobs": 3,
-   "outside_jobs": 2
+   }
   },
   "freebsd-arm64-runtime": {
    "jobs": [
@@ -1819,12 +1603,7 @@
    "note": "FreeBSD arm64 runtime corpus in two shards (--shard=I/2) in a QEMU guest.",
    "local": {
     "none": "a FreeBSD guest"
-   },
-   "first_seen": "2026-10-07",
-   "minutes": 17.4,
-   "alone": null,
-   "defect_jobs": 11,
-   "outside_jobs": 4
+   }
   },
   "freebsd-arm64-debugger": {
    "jobs": [
@@ -1846,12 +1625,7 @@
    "note": "FreeBSD arm64 LLDB debugger sessions in the guest.",
    "local": {
     "none": "a FreeBSD guest"
-   },
-   "first_seen": "2026-10-07",
-   "minutes": 4.1,
-   "alone": "2026-10-28",
-   "defect_jobs": 5,
-   "outside_jobs": 5
+   }
   },
   "freebsd-arm64-abi": {
    "jobs": [
@@ -1872,12 +1646,7 @@
    "note": "FreeBSD arm64 ABI fixtures with their C peers in the guest.",
    "local": {
     "none": "a FreeBSD guest"
-   },
-   "first_seen": "2026-10-07",
-   "minutes": 4.7,
-   "alone": null,
-   "defect_jobs": 4,
-   "outside_jobs": 3
+   }
   },
   "freebsd-amd64-size": {
    "jobs": [
@@ -1899,12 +1668,7 @@
    "note": "FreeBSD x86-64 section sizes of the measured workloads vs baselines.",
    "local": {
     "none": "a FreeBSD guest"
-   },
-   "first_seen": "2026-11-17",
-   "minutes": 2.0,
-   "alone": null,
-   "defect_jobs": 24,
-   "outside_jobs": 1
+   }
   },
   "freebsd-arm64-size": {
    "jobs": [
@@ -1926,12 +1690,7 @@
    "note": "FreeBSD arm64 section sizes of the measured workloads vs baselines.",
    "local": {
     "none": "a FreeBSD guest"
-   },
-   "first_seen": "2026-11-17",
-   "minutes": 1.9,
-   "alone": null,
-   "defect_jobs": 23,
-   "outside_jobs": 1
+   }
   },
   "freebsd-toolchain": {
    "jobs": [
@@ -1949,12 +1708,7 @@
    "note": "Restore or build the pinned GNAT/GPRbuild for FreeBSD x86-64 (cache or a guest build).",
    "local": {
     "none": "the FreeBSD toolchain, built in a guest"
-   },
-   "first_seen": "2026-11-24",
-   "minutes": 0.2,
-   "alone": null,
-   "defect_jobs": 0,
-   "outside_jobs": 0
+   }
   },
   "freebsd-host": {
    "jobs": [
@@ -1974,12 +1728,7 @@
    "note": "refine built in a FreeBSD x86-64 guest and the Ada test program run there in two shards (git bundle of the whole tree).",
    "local": {
     "none": "a FreeBSD guest"
-   },
-   "first_seen": "2026-11-24",
-   "minutes": 39.3,
-   "alone": null,
-   "defect_jobs": 4,
-   "outside_jobs": 1
+   }
   },
   "freebsd-host-release": {
    "jobs": [
@@ -1998,12 +1747,7 @@
    "note": "Release build and package archive made and smoke-tested in the FreeBSD guest.",
    "local": {
     "none": "a FreeBSD guest"
-   },
-   "first_seen": "2026-11-24",
-   "minutes": 12.6,
-   "alone": null,
-   "defect_jobs": 0,
-   "outside_jobs": 1
+   }
   },
   "windows-emit": {
    "jobs": [
@@ -2025,12 +1769,7 @@
    "note": "Linux release compiler emits the Windows x86-64 runtime/abi/Microsoft-link/debugger bundles; NativeWindowsLink unit tests.",
    "local": {
     "none": "emits the Windows bundles for the Windows runners"
-   },
-   "first_seen": "2026-11-23",
-   "minutes": 9.5,
-   "alone": null,
-   "defect_jobs": 1,
-   "outside_jobs": 0
+   }
   },
   "windows-runtime": {
    "jobs": [
@@ -2051,12 +1790,7 @@
    "note": "Windows runner executes the x86-64 corpus bundle and the ABI fixtures with C peers. Verdict is a function of windows-emit's bundle plus the harness, but the bundle comes from runtime/abi fixtures, so compiler inputs are listed.",
    "local": {
     "none": "runs on Windows"
-   },
-   "first_seen": "2026-11-23",
-   "minutes": 1.4,
-   "alone": "2026-11-23",
-   "defect_jobs": 5,
-   "outside_jobs": 0
+   }
   },
   "windows-microsoft": {
    "jobs": [
@@ -2077,12 +1811,7 @@
    "note": "Windows runner links the x86-64 bundle with Microsoft's link.exe and executes it.",
    "local": {
     "none": "runs on Windows"
-   },
-   "first_seen": "2026-11-24",
-   "minutes": 3.5,
-   "alone": "2026-11-24",
-   "defect_jobs": 3,
-   "outside_jobs": 0
+   }
   },
   "windows-debugger": {
    "jobs": [
@@ -2105,12 +1834,7 @@
    "note": "Windows LLDB sessions over images and PDBs, and a refine dap session from WSL.",
    "local": {
     "none": "runs on Windows"
-   },
-   "first_seen": "2026-11-23",
-   "minutes": 2.2,
-   "alone": "2026-11-24",
-   "defect_jobs": 9,
-   "outside_jobs": 1
+   }
   },
   "windows-arm64-emit": {
    "jobs": [
@@ -2132,12 +1856,7 @@
    "note": "As windows-emit for windows-arm64 (llvm-mingw arm64 import libraries).",
    "local": {
     "none": "emits the Windows arm64 bundles for the Windows runners"
-   },
-   "first_seen": "2026-11-24",
-   "minutes": 10.4,
-   "alone": "2026-11-24",
-   "defect_jobs": 2,
-   "outside_jobs": 1
+   }
   },
   "windows-arm64-runtime": {
    "jobs": [
@@ -2158,12 +1877,7 @@
    "note": "Windows 11 arm64 runner executes the arm64 corpus and ABI fixtures.",
    "local": {
     "none": "runs on Windows arm64"
-   },
-   "first_seen": "2026-11-24",
-   "minutes": 2.3,
-   "alone": null,
-   "defect_jobs": 1,
-   "outside_jobs": 0
+   }
   },
   "windows-arm64-microsoft": {
    "jobs": [
@@ -2184,12 +1898,7 @@
    "note": "Windows 11 arm64 runner links with Microsoft's arm64 linker and executes.",
    "local": {
     "none": "runs on Windows arm64"
-   },
-   "first_seen": "2026-11-24",
-   "minutes": 6.8,
-   "alone": null,
-   "defect_jobs": 1,
-   "outside_jobs": 0
+   }
   },
   "windows-arm64-debugger": {
    "jobs": [
@@ -2212,12 +1921,7 @@
    "note": "Windows arm64 LLDB sessions and a refine dap session from WSL 1 over the arm64 release compiler.",
    "local": {
     "none": "runs on Windows arm64"
-   },
-   "first_seen": "2026-11-24",
-   "minutes": 4.2,
-   "alone": null,
-   "defect_jobs": 2,
-   "outside_jobs": 1
+   }
   },
   "rv64-qemu": {
    "jobs": [
@@ -2238,12 +1942,7 @@
    "note": "test.sh --target=linux-rv64 --runner=qemu-riscv64 --shard=I/2 under the pinned QEMU user emulation; shard 1 also RV64 GDB and DAP sessions.",
    "local": {
     "none": "a cross lane under QEMU user emulation: ./scripts/dev-test.sh --target=linux-rv64 --runner=qemu-riscv64, a run of its own"
-   },
-   "first_seen": "2026-10-18",
-   "minutes": 10.8,
-   "alone": null,
-   "defect_jobs": 26,
-   "outside_jobs": 2
+   }
   },
   "determinism / manifest (x86_64-linux)": {
    "jobs": [
@@ -2267,12 +1966,7 @@
    "note": "emit_manifest.py emit --shard=I/4: this host's debug compiler emits assembly digests of every positive fixture on all 11 targets, 9 profiles, both modes. Every run of the software lanes and every event that runs the boards (D4178); read by agree and by the selection's emission lanes. On a boards-only event each leg builds its own compiler.",
    "local": {
     "none": "emit_manifest.py emit over the whole corpus, compared with the other hosts'"
-   },
-   "first_seen": "2026-10-04",
-   "minutes": 25.4,
-   "alone": null,
-   "defect_jobs": 20,
-   "outside_jobs": 1
+   }
   },
   "determinism / manifest (aarch64-linux)": {
    "jobs": [
@@ -2295,12 +1989,7 @@
    "note": "emit_manifest.py emit --shard=I/3: this host's debug compiler emits assembly digests of every positive fixture on all 11 targets, 9 profiles, both modes. Only on an event that runs the boards (D4178), compared by agree; on a boards-only event each leg builds its own compiler.",
    "local": {
     "none": "runs on Linux arm64"
-   },
-   "first_seen": "2026-10-04",
-   "minutes": 19.6,
-   "alone": null,
-   "defect_jobs": 16,
-   "outside_jobs": 0
+   }
   },
   "determinism / manifest (aarch64-darwin)": {
    "jobs": [
@@ -2326,12 +2015,7 @@
    "note": "emit_manifest.py emit --shard=I/4: this host's debug compiler emits assembly digests of every positive fixture on all 11 targets, 9 profiles, both modes. Only on an event that runs the boards (D4178), compared by agree; on a boards-only event each leg builds its own compiler.",
    "local": {
     "none": "runs on a Mac"
-   },
-   "first_seen": "2026-10-04",
-   "minutes": 30.3,
-   "alone": null,
-   "defect_jobs": 19,
-   "outside_jobs": 3
+   }
   },
   "determinism / agree": {
    "jobs": [
@@ -2350,12 +2034,7 @@
    "note": "Merges each host's shards and requires every host's manifest to agree (emit_manifest.py compare).",
    "local": {
     "none": "compares the hosts' manifests"
-   },
-   "first_seen": "2026-10-04",
-   "minutes": 0.2,
-   "alone": null,
-   "defect_jobs": 0,
-   "outside_jobs": 0
+   }
   },
   "board-bundles": {
    "jobs": [
@@ -2374,15 +2053,9 @@
     "@workflow"
    ],
    "note": "Release compiler builds every board's boot and RAM bundles strict against the hardware records (and timing images on a timed event); one artifact with provenance.",
-   "physical": true,
    "local": {
     "none": "every board's bundles, strict against the hardware records"
-   },
-   "first_seen": "2026-11-05",
-   "minutes": null,
-   "alone": "2026-11-26",
-   "defect_jobs": 7,
-   "outside_jobs": 3
+   }
   },
   "board": {
    "jobs": [
@@ -2408,15 +2081,9 @@
     "@workflow"
    ],
    "note": "One leg per port on the rig runner: RAM and boot runs on hardware (and timing runs on a timed event). Checkout is sparse to these roots.",
-   "physical": true,
    "local": {
     "none": "runs on the rig's boards"
-   },
-   "first_seen": "2026-11-05",
-   "minutes": null,
-   "alone": "2026-11-12",
-   "defect_jobs": 11,
-   "outside_jobs": 28
+   }
   },
   "measure-time": {
    "jobs": [
@@ -2435,33 +2102,16 @@
     "@workflow"
    ],
    "note": "Paired wall-time of candidate vs base compiler's images on each native runner; schedule and dispatch only.",
-   "physical": true,
    "local": {
     "none": "paired wall time on each native runner"
-   },
-   "first_seen": "2026-11-18",
-   "minutes": null,
-   "alone": "2026-11-23",
-   "defect_jobs": 14,
-   "outside_jobs": 1
+   }
   }
  },
  "history": {
   "from": "2026-09-21",
-  "to": "2026-11-26",
-  "runs": 1267,
-  "failed_jobs": 1025,
-  "updated": "2026-11-26"
- },
- "shadow": {
-  "since": null,
-  "complete_gates": 0,
-  "target_gates": 20,
-  "weeks": 0,
-  "missed_runs": 0,
-  "missed_defects": 0,
-  "per_week": null,
-  "study_per_week": 1.7,
-  "misses": []
+  "to": "2026-12-03",
+  "runs": 1519,
+  "failed_jobs": 1223,
+  "updated": "2026-12-03"
  }
 }

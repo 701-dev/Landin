@@ -158,7 +158,7 @@ and log paths instead of repeatedly pasting complete transcripts.
 
 The complete gate belongs to a batch, not to an item: `item.py batch`
 merges locally checked item branches onto `main` or a window's branch, and
-its integrator pushes the merged tree once. A change to the toolchain, CI
+its integrator pushes the merged tree once, every lane run (D4258). A change to the toolchain, CI
 or the rig gates alone, as a batch of one. An authorized promotion to main
 needs the batch's complete multi-host software gate passed, a
 `scope=boards` dispatch passed on the identical tree, or before only commits declared `Gate: explanatory`, unless the edit

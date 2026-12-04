@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Why gate jobs failed, the lane table, and the selected gate in shadow.
+"""Why gate jobs failed, the lane table, and the re-run of an outside failure.
 
 The gate's history says why a job failed only to someone who reads its
 log: the gate-time study of 2026-11-26 rebuilt the causes from 1,024 job
-logs.  This script records them by rule, keeps the lane table the selected
-gate reads, and computes that selection beside every complete gate without
-skipping anything, in shadow mode (docs/process.md, "Failure causes
-and the selection in shadow").
+logs.  This script records them by rule and keeps the lane table that
+groups the gate's jobs (docs/process.md, "Failure causes and the lane
+table").  It computed a selected gate in shadow from 2026-11-26 to
+2026-12-03; replayed then, no variant of it saved what the daily
+complete gate it needs would cost, and the maintainer retired it, so
+every batch runs the complete gate.
 
 The cause of a failed job, the study's mechanical rule:
 
@@ -16,43 +18,29 @@ The cause of a failed job, the study's mechanical rule:
   - `outside`, by `rerun`, when a later attempt of the same run, or a run
     of the identical tree, passed the same job;
   - `defect` when the branch's next push changed the tree;
-  - `pending` while the branch has no next push, and `unresolved` when it
-    pushed the same tree again.
+  - `pending` while the branch has no next push, or its branch is not
+    known, and `unresolved` when it pushed the same tree again.
+
+A run's branch is GraphQL's while the branch exists; a batch's branch is
+deleted when it lands, so `fetch` takes REST's `head_branch` for a run
+GraphQL names none of, cached runs included.
 
 The rule agreed with the study's readers on 90% of the jobs it called
 defects and found 97% of theirs.
 
 The lane table, `.github/gate-lanes.json`, groups the gate's jobs into
-lanes.  Each lane declares the paths whose change reaches it, the targets
-whose emitted code it runs, if it runs nothing else, and whether it checks
-the evidence itself; `table --write` keeps the rest from the history: when
-the lane was first seen, what it costs in job-minutes, and when it was last
-the only lane to show a defect.  The table is in the tree, so the same tree
-always selects the same lanes.
-
-The selection keeps a lane when
-  - its declared inputs changed since the base, the newest passed complete
-    gate on this commit's history;
-  - it runs emitted code and its targets' emission, read from the
-    x86-64 determinism manifests, differs from the base's;
-  - in the last eight weeks it was the only lane to show a defect, it is
-    under four weeks old, it costs under five job-minutes, or it checks
-    the evidence;
-  - or the tree's hash draws it, one gate in four for each lane alone;
-and every lane a kept lane needs.  The rest it would have skipped.  In
-shadow mode the `inputs` job computes it, the `gate` job completes the
-emission part from the manifests and records it on the run, and nothing
-is skipped.
+lanes.  Each lane declares the paths whose change reaches it and the lanes
+it needs; `item.py batch route` names a failed lane's member by them, the
+local selection (`scripts/local_selection.py`) its local checks, and it
+holds the outside signatures.  `table --write` records in it the cached
+history the causes file was written from.
 
     fetch [--since DATE]       cache the gate's runs and jobs by GraphQL
     causes                     print each failed job's cause
-    table [--write]            the lane table's kept figures and the
-                               causes file, from the cached history
-    shadow                     the shadow period: complete gates, the
-                               lanes they would have skipped, the misses,
-                               as of the cache's newest run; `fetch` first
-    select                     (inputs job) the selection, as `shadow=`
-    finish                     (gate job) the emission part, the record
+    table [--write]            the causes by kind, from the cached
+                               history; with --write the causes file
+    finish                     (gate job) each failed job's outside
+                               signature, recorded on the run
     rerun RUN                  (gate-rerun.yml) re-run a branch run's
                                failed jobs once when every one of them
                                failed by an outside signature
@@ -64,12 +52,10 @@ serves, are read in the workflows with their own token.  The cache is
 """
 from datetime import datetime, timedelta, timezone
 import fnmatch
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import statistics
 import subprocess
 import sys
 import time
@@ -83,14 +69,7 @@ CAUSES = ROOT / ".github/gate-causes.jsonl"
 #  gate.yml's node, from `gh api repos/OWNER/REPO/actions/workflows/gate.yml`.
 WORKFLOW_NODE = "W_kwDOUHUaks4Vq8xu"
 FAILED = ("FAILURE", "TIMED_OUT", "STARTUP_FAILURE")
-#  Run once a complete gate ran its software lanes, and never otherwise.
-#  It was `determinism / agree` until D4179: since then `agree`
-#  runs where the boards run, a boards dispatch among them, and a push
-#  compares no hosts.  Both ran on every complete gate before, so the
-#  history reads the same.
-MARKER = "linux-debug-build"
-#  Annotation titles the `gate` job writes.
-SHADOW_NOTE = "gate-shadow"
+#  The annotation title the `gate` job writes.
 CAUSE_NOTE = "gate-causes"
 #  Logs read in one run: a run with more failed jobs is past one cause.
 MAX_LOGS = 12
@@ -203,6 +182,15 @@ def gh_graphql(query):
     raise RuntimeError("GraphQL did not answer: %s" % (done.stderr or done.stdout)[:300])
 
 
+def gh_rest(path):
+    """Locally: `gh`'s REST, for the one field GraphQL loses."""
+    done = subprocess.run(["gh", "api", "repos/{owner}/{repo}/" + path],
+                          capture_output=True, text=True, timeout=60, cwd=ROOT)
+    if done.returncode:
+        raise RuntimeError("REST did not answer %s: %s" % (path, done.stderr[:300]))
+    return json.loads(done.stdout)
+
+
 def token_request(url, data=None, accept="application/vnd.github+json"):
     """In a workflow: the job's own token, never the shared one."""
     request = urllib.request.Request(url, data=data, headers={
@@ -270,7 +258,7 @@ def notes(graphql, ids):
             if node:
                 found[node["id"]] = {row["title"]: row["message"]
                                      for row in node["annotations"]["nodes"]
-                                     if row["title"] in (SHADOW_NOTE, CAUSE_NOTE)}
+                                     if row["title"] == CAUSE_NOTE}
     return found
 
 
@@ -286,9 +274,38 @@ def normal(node, checks):
                          sorted(checks, key=lambda c: c["databaseId"]) if c["name"] == "gate"]}
 
 
-def fetch(graphql, directory, since):
+def head_branches(rest, ids):
+    """Run id -> REST's `head_branch`, which outlives the branch: GraphQL's
+    `checkSuite.branch` is null once it is deleted, and no other GraphQL
+    field names it."""
+    return {number: rest("actions/runs/%d" % number).get("head_branch") for number in ids}
+
+
+def fill_branches(rest, directory):
+    """Name the branch of every cached run that has none, from REST."""
+    runs = directory / "runs"
+    missing = [path for path in sorted(runs.glob("*.json"))
+               if json.loads(path.read_text()).get("branch") is None]
+    found = head_branches(rest, [int(path.stem) for path in missing])
+    for path in missing:
+        run = json.loads(path.read_text())
+        if found.get(run["run"]):
+            run["branch"], run["branch_from"] = found[run["run"]], "rest"
+            path.write_text(json.dumps(run))
+    return sum(1 for value in found.values() if value)
+
+
+def fetch(graphql, directory, since, rest=None):
     """Cache every gate run created since SINCE, newest first, until a page
-    holds only runs already cached complete."""
+    holds only runs already cached complete; then, with REST, name the
+    branch of each cached run GraphQL gave none."""
+    fetched = fetch_runs(graphql, directory, since)
+    if rest is not None:
+        fill_branches(rest, directory)
+    return fetched
+
+
+def fetch_runs(graphql, directory, since):
     runs = directory / "runs"
     runs.mkdir(parents=True, exist_ok=True)
     cursor, fetched = None, 0
@@ -341,11 +358,6 @@ def attempts(run):
     return by
 
 
-def complete(run):
-    """Whether RUN ran the software lanes, read from its marker job."""
-    return any(job[1] == MARKER and job[2] not in (None, "SKIPPED") for job in run["jobs"])
-
-
 def recorded_signature(run, job):
     """JOB's signature as the aggregate that ran after it recorded it."""
     for started, notes in run.get("gates", []):
@@ -355,14 +367,6 @@ def recorded_signature(run, job):
                 if name == job[1] and signature != "-":
                     return signature
             return None
-    return None
-
-
-def shadow_note(run):
-    """The selection the run's first aggregate recorded, or None."""
-    for _, notes in run.get("gates", []):
-        if SHADOW_NOTE in notes:
-            return notes[SHADOW_NOTE]
     return None
 
 
@@ -378,9 +382,11 @@ def causes(runs, seeded=None):
                 passed_on.setdefault((run["tree"], name), []).append(run["run"])
     rows = []
     for run in runs:
+        #  A run whose branch is not known has no next push: pooled with the
+        #  other unknown ones, it would be judged by an unrelated branch.
         later = [other for other in by_branch[run["branch"]]
                  if other["created"] > run["created"] and other["sha"] != run["sha"]
-                 and other["event"] == "push"]
+                 and other["event"] == "push"] if run["branch"] is not None else []
         for name, tries in attempts(run).items():
             if name == "gate":
                 continue
@@ -395,6 +401,8 @@ def causes(runs, seeded=None):
                 elif [other for other in passed_on.get((run["tree"], name), [])
                       if other != run["run"]]:
                     cause, by = "outside", "same-tree"
+                elif run["branch"] is None:
+                    cause, by = "pending", "no-branch"
                 elif not later:
                     cause, by = "pending", "no-next-push"
                 elif later[0]["tree"] != run["tree"]:
@@ -407,297 +415,13 @@ def causes(runs, seeded=None):
     return rows
 
 
-# ------------------------------------------------------------ table figures
-
-def minutes(job):
-    start, end = when(job[3]), when(job[4])
-    if not start or not end or job[2] in (None, "SKIPPED"):
-        return None
-    return max(0.0, (end - start).total_seconds() / 60)
-
-
-def figures(table, runs, rows, today):
-    """Each lane's kept figures from the history, as of TODAY."""
-    index = lane_index(table)
-    ignored = set(table["rules"].get("ignored_branches", []))
-    runs = [run for run in runs if run["branch"] not in ignored]
-    rows = [row for row in rows if row["branch"] not in ignored]
-    window = today - timedelta(weeks=table["rules"]["alone_weeks"])
-    first, cost, shown, alone, outside = {}, {}, {}, {}, {}
-    for run in runs:
-        day = run["created"][:10]
-        totals = {}
-        for name, tries in attempts(run).items():
-            lane = lane_of(name, index)
-            first.setdefault(lane, day)
-            spent = minutes(tries[-1])
-            if spent is not None:
-                totals[lane] = totals.get(lane, 0.0) + spent
-        if complete(run) and when(run["created"]) >= window:
-            for lane, spent in totals.items():
-                cost.setdefault(lane, []).append(spent)
-    by_run = {}
-    for row in rows:
-        lane = lane_of(row["job"], index)
-        if row["cause"] == "defect":
-            by_run.setdefault(row["run"], set()).add(lane)
-            if when(row["date"] + "T00:00:00Z") >= window:
-                shown[lane] = shown.get(lane, 0) + 1
-        elif row["cause"] == "outside" and when(row["date"] + "T00:00:00Z") >= window:
-            outside[lane] = outside.get(lane, 0) + 1
-    dates = {row["run"]: row["date"] for row in rows}
-    for run, lanes in by_run.items():
-        if len(lanes) == 1:
-            lane = next(iter(lanes))
-            alone[lane] = max(alone.get(lane, ""), dates[run])
-    out = {}
-    for lane in table["lanes"]:
-        out[lane] = {"first_seen": first.get(lane, today.date().isoformat()),
-                     "minutes": round(statistics.median(cost[lane]), 1) if cost.get(lane) else None,
-                     "alone": alone.get(lane), "defect_jobs": shown.get(lane, 0),
-                     "outside_jobs": outside.get(lane, 0)}
-    return out
-
-
-KEPT = ("first_seen", "minutes", "alone", "defect_jobs", "outside_jobs")
-
-
 def update_table(table, runs, rows, today):
-    figured = figures(table, runs, rows, today)
-    for lane, row in table["lanes"].items():
-        found = figured[lane]
-        #  A cache that starts later never makes a lane younger, nor
-        #  forgets a day it was alone.
-        if row.get("first_seen"):
-            found["first_seen"] = min(row["first_seen"], found["first_seen"])
-        if row.get("alone") and (found["alone"] or "") < row["alone"]:
-            found["alone"] = row["alone"]
-        row.update(found)
+    """Record in TABLE the cached history the causes were read from."""
     table["history"] = {"from": runs[0]["created"][:10] if runs else None,
                         "to": runs[-1]["created"][:10] if runs else None,
                         "runs": len(runs), "failed_jobs": len(rows),
                         "updated": today.date().isoformat()}
-    table["shadow"] = shadow_summary(table, runs, rows)
     return table
-
-
-# ---------------------------------------------------------------- selection
-
-def drawn(tree, lane, one_in):
-    """Whether TREE's hash draws LANE, one tree in ONE_IN for each lane."""
-    return int(hashlib.sha256(("%s:%s" % (tree, lane)).encode()).hexdigest()[:8], 16) % one_in == 0
-
-
-def standing(row, rules, today):
-    """Why LANE runs whatever changed, or None."""
-    if row.get("always"):
-        return "always"
-    if row.get("physical"):
-        return "physical: its own rule"
-    if row.get("evidence"):
-        return "checks the evidence"
-    if not row.get("first_seen") or when(row["first_seen"] + "T00:00:00Z") > \
-            today - timedelta(weeks=rules["new_weeks"]):
-        return "under %d weeks old" % rules["new_weeks"]
-    if row.get("minutes") is None:
-        return "no cost measured yet"
-    if row["minutes"] < rules["cheap_minutes"]:
-        return "under %d job-minutes" % rules["cheap_minutes"]
-    if row.get("alone") and when(row["alone"] + "T00:00:00Z") >= \
-            today - timedelta(weeks=rules["alone_weeks"]):
-        return "alone showed a defect on %s" % row["alone"]
-    return None
-
-
-def select(table, changed, tree, today, base):
-    """Lane -> [verdict, why] before the emission is known: `keep`, `skip`,
-    or `emission` for a lane the emission part decides."""
-    rules, sets = table["rules"], table.get("sets", {})
-    chosen = {}
-    for lane, row in table["lanes"].items():
-        why = standing(row, rules, today)
-        if why:
-            chosen[lane] = ["keep", why]
-            continue
-        if base is None:
-            chosen[lane] = ["keep", "no passed complete gate on this history"]
-            continue
-        path = reaches(changed, expand(row.get("inputs", []), sets))
-        if path:
-            chosen[lane] = ["keep", "inputs: " + path]
-        elif row.get("emission"):
-            chosen[lane] = ["emission", ",".join(row["emission"])]
-        elif drawn(tree, lane, rules["one_in"]):
-            chosen[lane] = ["keep", "drawn"]
-        else:
-            chosen[lane] = ["skip", "sampled, not drawn"]
-    return chosen
-
-
-def close(table, chosen):
-    """Keep every lane a kept lane needs."""
-    queue = [lane for lane, (verdict, _) in chosen.items() if verdict == "keep"]
-    while queue:
-        lane = queue.pop()
-        for need in table["lanes"][lane].get("needs", []):
-            if chosen.get(need, ["keep"])[0] != "keep":
-                chosen[need] = ["keep", "needed by " + lane]
-                queue.append(need)
-    return chosen
-
-
-def emission_digests(manifest, target):
-    return {key: value for key, value in manifest.items() if key.split("|")[1:2] == [target]}
-
-
-def decide_emission(table, chosen, tree, ours, theirs):
-    """Settle each `emission` lane by its targets' digests in OURS against
-    THEIRS (merged manifests, or None when absent)."""
-    for lane, (verdict, targets) in list(chosen.items()):
-        if verdict != "emission":
-            continue
-        if not ours or not theirs:
-            chosen[lane] = ["keep", "emission unknown"]
-            continue
-        moved = [target for target in targets.split(",")
-                 if emission_digests(ours, target) != emission_digests(theirs, target)]
-        if moved:
-            chosen[lane] = ["keep", "emission changed: " + ",".join(moved)]
-        elif drawn(tree, lane, table["rules"]["one_in"]):
-            chosen[lane] = ["keep", "emission unchanged; drawn"]
-        else:
-            chosen[lane] = ["skip", "emission unchanged"]
-    return close(table, chosen)
-
-
-def git(*arguments):
-    return subprocess.run(["git", *arguments], cwd=ROOT, check=True,
-                          capture_output=True, text=True).stdout.strip()
-
-
-BASE_FIELDS = """databaseId event createdAt
-checkSuite { conclusion commit { oid }
-  checkRuns(first: 5, filterBy: {checkType: ALL, checkName: "%s"}) { nodes { conclusion } } }""" % MARKER
-
-
-def find_base(graphql, is_ancestor, pages=3):
-    """The newest passed complete push run whose commit is an ancestor of
-    HEAD, as (run, sha), or None."""
-    cursor = None
-    for _ in range(pages):
-        page = runs_page(graphql, cursor, first=40, fields=BASE_FIELDS)
-        for node in page["nodes"]:
-            suite = node["checkSuite"]
-            marks = [row["conclusion"] for row in suite["checkRuns"]["nodes"]]
-            if node["event"] != "push" or suite["conclusion"] != "SUCCESS" \
-                    or not marks or marks[-1] != "SUCCESS":
-                continue
-            sha = suite["commit"]["oid"]
-            if is_ancestor(sha):
-                return node["databaseId"], sha
-        if not page["pageInfo"]["hasNextPage"]:
-            return None
-        cursor = page["pageInfo"]["endCursor"]
-    return None
-
-
-def ancestor(sha):
-    return subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], cwd=ROOT,
-                          capture_output=True).returncode == 0
-
-
-def compact(chosen):
-    return ";".join("%s=%s:%s" % (lane, verdict, why.replace(";", ","))
-                    for lane, (verdict, why) in sorted(chosen.items()))
-
-
-def expanded(text):
-    chosen = {}
-    for part in text.split(";"):
-        lane, _, rest = part.partition("=")
-        verdict, _, why = rest.partition(":")
-        if lane:
-            chosen[lane] = [verdict, why]
-    return chosen
-
-
-def summary(table, chosen, base, final):
-    """The step summary's Markdown."""
-    skipped = sorted(lane for lane, (verdict, _) in chosen.items() if verdict == "skip")
-    pending = sorted(lane for lane, (verdict, _) in chosen.items() if verdict == "emission")
-    saved = sum(table["lanes"][lane].get("minutes") or 0 for lane in skipped)
-    lines = ["## The selected gate, in shadow", "",
-             "Nothing is skipped: this is what the selected gate would have done.", "",
-             "Base: %s." % ("run %s, commit %s" % (base[0], base[1][:12]) if base
-                            else "no passed complete gate on this history, so every lane")]
-    lines.append("")
-    lines.append("Would skip %d lanes, about %.0f job-minutes: %s." % (
-        len(skipped), saved, ", ".join("`%s`" % lane for lane in skipped) or "none"))
-    if pending and not final:
-        lines.append("")
-        lines.append("Decided by their emission at the end: %s."
-                     % ", ".join("`%s`" % lane for lane in pending))
-    lines += ["", "| lane | would | why |", "|---|---|---|"]
-    for lane, (verdict, why) in sorted(chosen.items()):
-        lines.append("| `%s` | %s | %s |" % (lane, {"keep": "run", "skip": "skip",
-                                                  "emission": "emission"}[verdict], why))
-    return "\n".join(lines) + "\n"
-
-
-def read_manifests(directory):
-    """The merged manifest of every JSON file under DIRECTORY, or None."""
-    merged = {}
-    if not directory or not Path(directory).is_dir():
-        return None
-    for path in sorted(Path(directory).rglob("*.json")):
-        with open(path, encoding="utf-8") as stream:
-            merged.update(json.load(stream))
-    return merged or None
-
-
-# ------------------------------------------------------------ shadow figures
-
-def shadow_runs(runs):
-    """The complete gates that recorded a selection: a run cancelled before
-    its software lanes recorded one too, and selected nothing it ran."""
-    return [run for run in runs
-            if complete(run) and (shadow_note(run) or "").startswith("base=")]
-
-
-def shadow_summary(table, runs, rows):
-    """The shadow period's figures: complete gates, misses and the rate,
-    and the newest cached run's date, since they are only as new as the
-    last `fetch`."""
-    index = lane_index(table)
-    ignored = set(table["rules"].get("ignored_branches", []))
-    gates = [run for run in shadow_runs(runs) if run["branch"] not in ignored]
-    defects = {}
-    for row in rows:
-        if row["cause"] == "defect":
-            defects.setdefault(row["run"], set()).add(lane_of(row["job"], index))
-    misses, episodes, seen = [], 0, set()
-    for run in gates:
-        note = shadow_note(run)
-        skipped = set(filter(None, note.partition(" skip=")[2].split(",")))
-        shown = defects.get(run["run"], set())
-        if shown and shown <= skipped:
-            misses.append({"run": run["run"], "date": run["created"][:10],
-                           "branch": run["branch"], "lanes": sorted(shown)})
-            episode = (run["branch"], tuple(sorted(shown)))
-            if episode not in seen:
-                seen.add(episode)
-                episodes += 1
-    if gates:
-        span = (when(gates[-1]["created"]) - when(gates[0]["created"])).days / 7 or 1 / 7
-    else:
-        span = 0
-    return {"since": gates[0]["created"][:10] if gates else None,
-            "cached_through": runs[-1]["created"][:16] if runs else None,
-            "complete_gates": len(gates), "target_gates": table["rules"]["shadow_gates"],
-            "weeks": round(span, 1), "missed_runs": len(misses), "missed_defects": episodes,
-            "per_week": round(episodes / span, 2) if span else None,
-            "study_per_week": table["rules"]["study_misses_per_week"],
-            "misses": misses[-20:]}
 
 
 # ------------------------------------------------------------- the re-run
@@ -774,16 +498,6 @@ def job_log(job_id):
 
 # -------------------------------------------------------------------- main
 
-def write_output(name, value):
-    path = os.environ.get("GITHUB_OUTPUT")
-    line = "%s=%s\n" % (name, value)
-    if path:
-        with open(path, "a", encoding="utf-8") as stream:
-            stream.write(line)
-    else:
-        sys.stdout.write(line)
-
-
 def write_summary(text):
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if path:
@@ -797,51 +511,10 @@ def today_utc():
     return datetime.now(timezone.utc)
 
 
-def command_select():
-    """The inputs job's half.  Any failure says so and selects every lane:
-    shadow mode never changes what runs."""
+def command_finish():
+    """The gate job's half: record each failed job's outside signature on
+    the run."""
     table = load_table()
-    tree = git("rev-parse", "HEAD^{tree}")
-    try:
-        base = find_base(token_graphql, ancestor)
-        #  Without renames, a moved file names its old path too.
-        changed = git("diff", "--name-only", "--no-renames", base[1], "HEAD").splitlines() \
-            if base else []
-        chosen = close(table, select(table, changed, tree, today_utc(), base))
-    except Exception as error:  # noqa: BLE001 -- shadow mode must not fail the run
-        write_summary("## The selected gate, in shadow\n\nNot computed: %s: %s\n"
-                      % (type(error).__name__, error))
-        write_output("shadow", "")
-        write_output("shadow-base", "")
-        return 0
-    write_summary(summary(table, chosen, base, final=False))
-    write_output("shadow", compact(chosen))
-    write_output("shadow-base", base[0] if base else "")
-    write_output("shadow-sha", base[1] if base else "")
-    return 0
-
-
-def command_finish(ours, theirs):
-    """The gate job's half: settle the emission lanes, record the selection
-    and each failed job's outside signature on the run."""
-    table = load_table()
-    tree = git("rev-parse", "HEAD^{tree}")
-    text = os.environ.get("SHADOW", "")
-    base_run, base_sha = os.environ.get("SHADOW_BASE", ""), os.environ.get("SHADOW_SHA", "")
-    if os.environ.get("REUSED") == "true":
-        write_summary("## The selected gate, in shadow\n\nThis run reused a pass;"
-                      " nothing was selected.\n")
-        print("::notice title=%s::reused" % SHADOW_NOTE, flush=True)
-    elif text:
-        chosen = decide_emission(table, expanded(text), tree,
-                                 read_manifests(ours), read_manifests(theirs))
-        base = (base_run, base_sha) if base_run else None
-        write_summary(summary(table, chosen, base, final=True))
-        skipped = sorted(lane for lane, (verdict, _) in chosen.items() if verdict == "skip")
-        print("::notice title=%s::base=%s skip=%s" % (SHADOW_NOTE, base_run or "-",
-                                                      ",".join(skipped)), flush=True)
-    else:
-        write_summary("## The selected gate, in shadow\n\nNot computed on this run.\n")
     try:
         jobs = attempt_jobs(os.environ["GITHUB_RUN_ID"], os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
         found = classify_logs(jobs, job_log, signatures(table))
@@ -883,16 +556,19 @@ def command_rerun(run_id):
 
 
 def main(argv):
-    if argv[:1] == ["fetch"]:
-        since = argv[argv.index("--since") + 1] if "--since" in argv else \
+    if "--help" in argv or "-h" in argv:
+        print(__doc__)
+        return 0
+    if argv[:1] == ["fetch"] and (len(argv) == 1 or len(argv) == 3 and argv[1] == "--since"):
+        since = argv[2] if len(argv) == 3 else \
             (today_utc() - timedelta(weeks=10)).date().isoformat()
-        print("%d runs fetched" % fetch(gh_graphql, cache_dir(), since))
+        print("%d runs fetched" % fetch(gh_graphql, cache_dir(), since, gh_rest))
         return 0
     if argv == ["causes"]:
         for row in causes(cached_runs(cache_dir()), seeded_signatures()):
             print("%(date)s %(run)s/%(attempt)s %(job)s: %(cause)s (%(by)s)" % row)
         return 0
-    if argv[:1] == ["table"]:
+    if argv in (["table"], ["table", "--write"]):
         table = load_table()
         runs = cached_runs(cache_dir())
         rows = causes(runs, seeded_signatures())
@@ -903,25 +579,18 @@ def main(argv):
                 for row in rows:
                     stream.write(json.dumps(row, sort_keys=True) + "\n")
         else:
-            json.dump({lane: {key: row.get(key) for key in KEPT}
-                       for lane, row in table["lanes"].items()}, sys.stdout, indent=1)
+            kinds = {}
+            for row in rows:
+                kinds[row["cause"]] = kinds.get(row["cause"], 0) + 1
+            json.dump({"history": table["history"], "causes": kinds}, sys.stdout, indent=1)
             print()
         return 0
-    if argv == ["shadow"]:
-        table = load_table()
-        runs = cached_runs(cache_dir())
-        json.dump(shadow_summary(table, runs, causes(runs, seeded_signatures())),
-                  sys.stdout, indent=1)
-        print()
-        return 0
-    if argv == ["select"]:
-        return command_select()
-    if argv[:1] == ["finish"] and len(argv) == 3:
-        return command_finish(argv[1], argv[2])
+    if argv == ["finish"]:
+        return command_finish()
     if argv[:1] == ["rerun"] and len(argv) == 2:
         return command_rerun(argv[1])
     print(__doc__.split("\n\n    fetch")[0][:0] + "usage: gate_history.py fetch [--since DATE]"
-          " | causes | table [--write] | shadow | select | finish OURS THEIRS | rerun RUN",
+          " | causes | table [--write] | finish | rerun RUN",
           file=sys.stderr)
     return 2
 

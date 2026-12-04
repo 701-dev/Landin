@@ -626,7 +626,7 @@ run records and what the gate checks for each target.
   manager, self-hosting, a browser target, dates and times in the library
   and every release decision stay outside it.
 
-**Next roadmap item: R22.37 — Whether a selected gate pays, and what it selects (planned).**
+**Next roadmap item: R22.38 — Releases on a gate that runs anyway (planned).**
 
 ## Questions, bugs and ideas
 

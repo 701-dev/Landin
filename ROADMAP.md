@@ -5027,7 +5027,7 @@ the sweep's fix efc6f0692, which `test_gate_inputs` asked for.
 
 ### R22.37 — Whether a selected gate pays, and what it selects
 
-Status: planned
+Status: complete
 Depends on: R22.36
 Promotion: maintainer
 
@@ -5095,6 +5095,38 @@ selection and a gate run without its step. Either way, AGENTS.md's "The
 mechanical gate", process.md's gate reference and the landin-change
 skill say the rule.
 
+Done: `SR-2033` fixed, `gate_history.py fetch` taking REST's
+`head_branch` for every run whose branch was deleted, 197 of 1,519, and
+`causes` calling an unknown branch's run pending; the table and
+`.github/gate-causes.jsonl` written from that cache. The replay of every
+variant on the 86 complete gates since 2026-11-26 is
+`roadmap/inputs/selected-gate-replay-2026-12-03.md`: 0.7% of 108,380
+job-minutes at the accepted values, at most 6.9% with narrower inputs,
+`gate.yml` by job, emission keys and no standing rule, no miss; nothing
+more per batch member, since any member that changes the compiler, the
+library or the corpus reaches 90% to 100% of the lanes; the emission alone
+deciding saved 21% and missed 3 gates' defects. R22.47's push without the
+arm64 and Darwin manifests takes 20% of those minutes and moves the
+shares by a tenth of a point. `SR-2032` settled by the corpora's emission,
+built at eight gates on `main`'s history, moving every target in every
+batch with code, so emission keys are not worth their manifest. Answering
+`Q-719` on 2026-12-03 the maintainer retired the selection (D4258): the
+`inputs` job's step, the aggregate's record and emission settling,
+`select`, `shadow` and the lane fields and rules only they read are gone;
+the causes, the outside signatures, `gate-rerun.yml` and each lane's jobs,
+needs and inputs stay, and every batch runs the complete gate. R22.48
+inherits the narrower inputs. `SR-2236` and `SR-2361` are open again with
+their activations restated. Fixed on the way, `SR-2204`'s third part:
+`gate_history.py fetch --help` ran a fetch; every command now answers
+`--help` and runs nothing.
+
+Gated alone, as a change to `.github/`, after R22.47 landed: gate run
+47145216875 passed on 102 jobs, its `inputs` job with no selection step
+and its aggregate recording only the outside signatures, and boards run
+47145237409 passed on the same head ff5a5f731. After batch 18 landed it merged
+`main` b76eff45d and passed again: gate run 47223030525 on 102 jobs and
+boards run 47223041508, both on 615e34e2b.
+
 ### R22.38 — Releases on a gate that runs anyway
 
 Status: planned
@@ -5108,9 +5140,8 @@ is gated and promoted again, two complete gates for one release. The
 recipe in process.md's "Releasing a version" changes so that the
 declaration lands on, or provably beside, a tree a complete gate passes
 anyway: made before a phase-gate claim, so that the claim's complete
-gate is also the release's, or onto the day's complete gate, the daily one R22.37
-schedules if it applies a selection, or a batch's while every batch runs
-the complete gate. It can
+gate is also the release's, or onto a batch's, since every batch runs the
+complete gate (D4258). It can
 then reuse that pass only if it changes nothing a lane reads, which it
 does not today: besides the explanatory README, `handoff.md`,
 `docs/capabilities.md` and the site's `VERSION_LINE`, it edits the
@@ -5663,10 +5694,8 @@ Promotion: maintainer
 When one job of a gate fails, the fix push runs every job again: in the
 11 failed runs of 2026-11-27 and 11-28 the failed jobs took 521 job
 minutes and the jobs that passed beside them 9,067, all discarded
-(`roadmap/inputs/gate-cost-2026-11-28.md`). R22.37 does not keep them:
-its selection compares the change with the base, the newest passed
-complete gate on the commit's history, and a failed run is never a
-base, so a fix push keeps every lane the whole candidate reaches. This
+(`roadmap/inputs/gate-cost-2026-11-28.md`). Every batch runs the
+complete gate: R22.37 retired the selected gate (D4258). This
 item keeps a job that passed on an ancestor tree of the same branch when
 no input its lane declares in `.github/gate-lanes.json` changed between
 the two heads, and records in the run's summary which jobs it took and
@@ -5677,9 +5706,16 @@ a phase gate's complete gate keep nothing. A batch's gate with kept jobs
 is then its members' exit evidence, which a pass not run on the tree it
 covers never was: Mechanics' completion rule and process.md's "Reusing
 a pass" change with it, and that is why the promotion is the
-maintainer's. With R22.37 applied the
-two compose: a lane the selection would run takes the fix run's pass
-where its inputs allow. Its shadow is a replay of the history
+maintainer's. The lanes' inputs decide how much it keeps, and R22.37's
+replay (`roadmap/inputs/selected-gate-replay-2026-12-03.md`) measured
+two narrowings it takes first: `citations.txt`, the generated text
+`refine explain` reads, which no program or corpus reads and 77 of 82
+changes touched, out of `@library` and into the lanes that run the test
+program or package the library; and `@corpus` split by target, each of
+`compiler/tests/`'s target directories (`cortex-m`, `xtensa`, `board`,
+`counterpart`, `freebsd`, `darwin`, `windows`, `rv64`, `linux-arm64`,
+`debugging`, `dap`, `measure`) an input of its own target's lanes alone,
+the lanes that run the test program keeping all of it. Its shadow is a replay of the history
 `scripts/gate_history.py` caches, not a wait: for every failed run whose
 branch pushed again and ran everything, whether any job the rule would
 have kept failed on the next tree. Over the 13 such pairs of the
