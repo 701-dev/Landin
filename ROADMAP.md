@@ -5181,6 +5181,11 @@ passed `main` run without asking what was behind it. A rehearsal reports
 `Physical`; `test_release.py`'s `Gated` and the rehearsal step;
 `test_check_inventories.py`'s written-back version.
 
+Gated alone, as a change to `.github/`: gate run 47325915534 passed on 102
+jobs at 84d539d97 in its second attempt, which re-ran only `cortex-m-rv32`
+after its first met `SR-2233`'s disassembly time limit, and boards run
+47325935682 passed on the same head.
+
 ### R22.39 — Tools that share a host's memory
 
 Status: complete
