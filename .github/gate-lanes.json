@@ -185,11 +185,25 @@
   "library": [
    "core/**",
    "hosted/**",
-   "platform/**",
+   "platform/**"
+  ],
+  "citations": [
    "citations.txt"
   ],
   "corpus": [
    "compiler/tests/**",
+   "!compiler/tests/cortex-m/**",
+   "!compiler/tests/xtensa/**",
+   "!compiler/tests/board/**",
+   "!compiler/tests/counterpart/**",
+   "!compiler/tests/freebsd/**",
+   "!compiler/tests/darwin/**",
+   "!compiler/tests/windows/**",
+   "!compiler/tests/rv64/**",
+   "!compiler/tests/linux-arm64/**",
+   "!compiler/tests/debugging/**",
+   "!compiler/tests/dap/**",
+   "!compiler/tests/measure/**",
    "devices/**",
    "examples/**"
   ],
@@ -213,7 +227,8 @@
    "install.sh",
    "environments/images/**",
    "scripts/tests/test_cli_native.py",
-   "README.md"
+   "README.md",
+   "@citations"
   ],
   "debug-scripts": [
    "scripts/debug.sh",
@@ -221,7 +236,8 @@
    "scripts/lane_refine.py",
    "scripts/cortex_debug.py",
    "compiler/tests/debugging/**",
-   "compiler/tests/dap/**"
+   "compiler/tests/dap/**",
+   "compiler/tests/freebsd/debug.ldn"
   ],
   "measure": [
    "scripts/measure.py",
@@ -243,7 +259,12 @@
    "scripts/dap_bridge.py",
    "scripts/add_fixture.py",
    "scripts/measure_count.py",
-   "scripts/image_bounds.py"
+   "scripts/image_bounds.py",
+   "compiler/tests/cortex-m/**",
+   "compiler/tests/xtensa/**",
+   "compiler/tests/board/**",
+   "compiler/tests/counterpart/**",
+   "compiler/tests/debugging/**"
   ],
   "darwin-env": [
    "environments/macos-arm64/**",
@@ -255,7 +276,9 @@
   "freebsd-env": [
    "environments/freebsd/**",
    ".github/actions/freebsd-toolchain/**",
-   "compiler/tests/freebsd/**"
+   "compiler/tests/freebsd/**",
+   "compiler/tests/debugging/**",
+   "compiler/tests/dap/**"
   ],
   "nix": [
    "flake.nix",
@@ -281,7 +304,9 @@
    "@toolchain",
    "@library",
    "@corpus",
-   "@prose-read"
+   "@prose-read",
+   "@citations",
+   "compiler/tests/**"
   ]
  },
  "lanes": {
@@ -289,6 +314,7 @@
    "jobs": [
     "documents"
    ],
+   "job": "documents",
    "needs": [],
    "inputs": [
     "**"
@@ -313,6 +339,7 @@
    "jobs": [
     "scripts"
    ],
+   "job": "scripts",
    "needs": [],
    "inputs": [
     "**"
@@ -372,6 +399,7 @@
    "jobs": [
     "linux-debug-build"
    ],
+   "job": "linux-debug-build",
    "needs": [],
    "inputs": [
     "@build",
@@ -402,6 +430,7 @@
     "compiler-3",
     "compiler-4"
    ],
+   "job": "compiler",
    "needs": [
     "linux-debug-build"
    ],
@@ -771,6 +800,7 @@
    "jobs": [
     "compiler-checks"
    ],
+   "job": "compiler-checks",
    "needs": [
     "linux-debug-build"
    ],
@@ -841,6 +871,7 @@
    "jobs": [
     "linux-release-build"
    ],
+   "job": "linux-release-build",
    "needs": [],
    "inputs": [
     "@build",
@@ -857,6 +888,7 @@
    "jobs": [
     "linux-release-clean"
    ],
+   "job": "linux-release-clean",
    "needs": [],
    "inputs": [
     "@build",
@@ -873,6 +905,7 @@
    "jobs": [
     "linux-release-compare"
    ],
+   "job": "linux-release-compare",
    "needs": [
     "linux-release-build",
     "linux-release-clean"
@@ -892,6 +925,7 @@
    "jobs": [
     "release"
    ],
+   "job": "release",
    "needs": [
     "linux-release-build"
    ],
@@ -915,6 +949,7 @@
    "jobs": [
     "outside-user-stock"
    ],
+   "job": "outside-user-stock",
    "needs": [
     "linux-release-build"
    ],
@@ -946,6 +981,7 @@
     "build-modes-10",
     "build-modes-11"
    ],
+   "job": "build-modes",
    "needs": [
     "linux-debug-build",
     "linux-release-build"
@@ -967,6 +1003,7 @@
    "jobs": [
     "bindings"
    ],
+   "job": "bindings",
    "needs": [
     "linux-debug-build"
    ],
@@ -1009,6 +1046,7 @@
    "jobs": [
     "editor-grammar"
    ],
+   "job": "editor-grammar",
    "needs": [],
    "inputs": [
     "highlight/**",
@@ -1043,6 +1081,7 @@
    "jobs": [
     "flake-compiler"
    ],
+   "job": "flake",
    "needs": [],
    "inputs": [
     "@nix",
@@ -1056,6 +1095,7 @@
     "compiler/tests/fixtures/runtime/first-program/**",
     "environments/boards/ram-run/**",
     "environments/cortex-m/tools.lock.json",
+    "@citations",
     "@workflow"
    ],
    "note": "nix build .#refine and .#refine-bin, flake check over all systems, dev shell, README nix route. The flake source is the whole tree (version read from README.md); listed paths are what its build and checks read.",
@@ -1067,6 +1107,7 @@
    "jobs": [
     "flake-compiler-arm64"
    ],
+   "job": "flake",
    "needs": [],
    "inputs": [
     "@nix",
@@ -1077,6 +1118,7 @@
     "environments/pins.sh",
     "environments/boards/ram-run/**",
     "environments/cortex-m/tools.lock.json",
+    "@citations",
     "@workflow"
    ],
    "note": "nix build .#refine and .#refine-bin and the dev shell on an arm64 runner, for aarch64-linux (D2976). Listed paths are what its build reads.",
@@ -1088,6 +1130,7 @@
    "jobs": [
     "flake-ram-run"
    ],
+   "job": "flake",
    "needs": [],
    "inputs": [
     "@nix",
@@ -1104,6 +1147,7 @@
    "jobs": [
     "flake-ram-run-rigpi"
    ],
+   "job": "flake",
    "needs": [],
    "inputs": [
     "@nix",
@@ -1120,6 +1164,7 @@
    "jobs": [
     "measure-size"
    ],
+   "job": "measure-size",
    "needs": [
     "linux-release-build"
    ],
@@ -1143,6 +1188,7 @@
    "jobs": [
     "cortex-m-programs"
    ],
+   "job": "cortex-m",
    "needs": [
     "linux-release-build"
    ],
@@ -1166,6 +1212,7 @@
    "jobs": [
     "cortex-m-corpus"
    ],
+   "job": "cortex-m",
    "needs": [
     "linux-release-build"
    ],
@@ -1187,6 +1234,7 @@
    "jobs": [
     "cortex-m-rv32"
    ],
+   "job": "cortex-m",
    "needs": [
     "linux-release-build"
    ],
@@ -1210,6 +1258,7 @@
     "xtensa-esp32-2",
     "xtensa-esp32-3"
    ],
+   "job": "xtensa",
    "needs": [
     "linux-release-build"
    ],
@@ -1233,6 +1282,7 @@
     "xtensa-esp32s3-2",
     "xtensa-esp32s3-3"
    ],
+   "job": "xtensa",
    "needs": [
     "linux-release-build"
    ],
@@ -1254,6 +1304,7 @@
    "jobs": [
     "scaling"
    ],
+   "job": "scaling",
    "needs": [
     "linux-release-build"
    ],
@@ -1279,6 +1330,7 @@
    "jobs": [
     "darwin-release-build"
    ],
+   "job": "darwin-release-build",
    "needs": [],
    "inputs": [
     "@build",
@@ -1296,6 +1348,7 @@
    "jobs": [
     "darwin-release-clean"
    ],
+   "job": "darwin-release-clean",
    "needs": [],
    "inputs": [
     "@build",
@@ -1313,6 +1366,7 @@
    "jobs": [
     "darwin-release-compare"
    ],
+   "job": "darwin-release-compare",
    "needs": [
     "darwin-release-build",
     "darwin-release-clean"
@@ -1332,6 +1386,7 @@
    "jobs": [
     "darwin-debug-build"
    ],
+   "job": "darwin-debug-build",
    "needs": [],
    "inputs": [
     "@build",
@@ -1352,6 +1407,7 @@
     "darwin-host-3",
     "darwin-host-4"
    ],
+   "job": "darwin-host",
    "needs": [
     "darwin-debug-build"
    ],
@@ -1372,6 +1428,7 @@
     "darwin-host-release-1",
     "darwin-host-release-2"
    ],
+   "job": "darwin-host-release",
    "needs": [
     "darwin-release-build"
    ],
@@ -1395,6 +1452,7 @@
     "darwin-parity-1",
     "darwin-parity-2"
    ],
+   "job": "darwin-parity",
    "needs": [
     "darwin-release-build"
    ],
@@ -1417,6 +1475,7 @@
    "jobs": [
     "arm64-debug-build"
    ],
+   "job": "arm64-debug-build",
    "needs": [],
    "inputs": [
     "@build",
@@ -1435,6 +1494,7 @@
     "arm64-compiler-2",
     "arm64-compiler-3"
    ],
+   "job": "arm64-compiler",
    "needs": [
     "arm64-debug-build"
    ],
@@ -1452,6 +1512,7 @@
    "jobs": [
     "arm64-compiler-checks"
    ],
+   "job": "arm64-compiler-checks",
    "needs": [
     "arm64-debug-build"
    ],
@@ -1469,6 +1530,7 @@
    "jobs": [
     "arm64-release-build"
    ],
+   "job": "arm64-release-build",
    "needs": [],
    "inputs": [
     "@build",
@@ -1485,6 +1547,7 @@
    "jobs": [
     "arm64-release"
    ],
+   "job": "arm64-release",
    "needs": [
     "arm64-release-build"
    ],
@@ -1502,6 +1565,7 @@
    "jobs": [
     "arm64-release-checks"
    ],
+   "job": "arm64-release-checks",
    "needs": [
     "arm64-release-build"
    ],
@@ -1523,6 +1587,7 @@
    "jobs": [
     "freebsd-amd64-runtime"
    ],
+   "job": "freebsd",
    "needs": [
     "linux-release-build"
    ],
@@ -1544,6 +1609,7 @@
    "jobs": [
     "freebsd-amd64-debugger"
    ],
+   "job": "freebsd",
    "needs": [
     "linux-release-build"
    ],
@@ -1566,6 +1632,7 @@
    "jobs": [
     "freebsd-amd64-abi"
    ],
+   "job": "freebsd",
    "needs": [
     "linux-release-build"
    ],
@@ -1588,6 +1655,7 @@
     "freebsd-arm64-runtime-1",
     "freebsd-arm64-runtime-2"
    ],
+   "job": "freebsd",
    "needs": [
     "linux-release-build"
    ],
@@ -1609,6 +1677,7 @@
    "jobs": [
     "freebsd-arm64-debugger"
    ],
+   "job": "freebsd",
    "needs": [
     "linux-release-build"
    ],
@@ -1631,6 +1700,7 @@
    "jobs": [
     "freebsd-arm64-abi"
    ],
+   "job": "freebsd",
    "needs": [
     "linux-release-build"
    ],
@@ -1652,6 +1722,7 @@
    "jobs": [
     "freebsd-amd64-size"
    ],
+   "job": "freebsd",
    "needs": [
     "linux-release-build"
    ],
@@ -1674,6 +1745,7 @@
    "jobs": [
     "freebsd-arm64-size"
    ],
+   "job": "freebsd",
    "needs": [
     "linux-release-build"
    ],
@@ -1696,6 +1768,7 @@
    "jobs": [
     "freebsd-toolchain"
    ],
+   "job": "freebsd-toolchain",
    "needs": [],
    "inputs": [
     "environments/freebsd/**",
@@ -1715,6 +1788,7 @@
     "freebsd-host-1",
     "freebsd-host-2"
    ],
+   "job": "freebsd-host",
    "needs": [
     "freebsd-toolchain"
    ],
@@ -1734,6 +1808,7 @@
    "jobs": [
     "freebsd-host-release"
    ],
+   "job": "freebsd-host",
    "needs": [
     "freebsd-toolchain"
    ],
@@ -1753,6 +1828,7 @@
    "jobs": [
     "windows-emit"
    ],
+   "job": "windows-emit",
    "needs": [
     "linux-release-build"
    ],
@@ -1764,6 +1840,7 @@
     "@packages",
     "compiler/tests/windows/**",
     "scripts/tests/test_cli_native.py",
+    "@debug-scripts",
     "@workflow"
    ],
    "note": "Linux release compiler emits the Windows x86-64 runtime/abi/Microsoft-link/debugger bundles; NativeWindowsLink unit tests.",
@@ -1775,6 +1852,7 @@
    "jobs": [
     "windows-runtime"
    ],
+   "job": "windows-runtime",
    "needs": [
     "windows-emit"
    ],
@@ -1796,6 +1874,7 @@
    "jobs": [
     "windows-microsoft"
    ],
+   "job": "windows-microsoft",
    "needs": [
     "windows-emit"
    ],
@@ -1817,6 +1896,7 @@
    "jobs": [
     "windows-debugger"
    ],
+   "job": "windows-debugger",
    "needs": [
     "linux-release-build",
     "windows-emit"
@@ -1840,6 +1920,7 @@
    "jobs": [
     "windows-arm64-emit"
    ],
+   "job": "windows-arm64-emit",
    "needs": [
     "linux-release-build"
    ],
@@ -1851,6 +1932,7 @@
     "@packages",
     "compiler/tests/windows/**",
     "scripts/tests/test_cli_native.py",
+    "@debug-scripts",
     "@workflow"
    ],
    "note": "As windows-emit for windows-arm64 (llvm-mingw arm64 import libraries).",
@@ -1862,6 +1944,7 @@
    "jobs": [
     "windows-arm64-runtime"
    ],
+   "job": "windows-arm64-runtime",
    "needs": [
     "windows-arm64-emit"
    ],
@@ -1883,6 +1966,7 @@
    "jobs": [
     "windows-arm64-microsoft"
    ],
+   "job": "windows-arm64-microsoft",
    "needs": [
     "windows-arm64-emit"
    ],
@@ -1904,6 +1988,7 @@
    "jobs": [
     "windows-arm64-debugger"
    ],
+   "job": "windows-arm64-debugger",
    "needs": [
     "arm64-release-build",
     "windows-arm64-emit"
@@ -1928,6 +2013,7 @@
     "rv64-qemu-1",
     "rv64-qemu-2"
    ],
+   "job": "rv64-qemu",
    "needs": [
     "linux-release-build"
    ],
@@ -1951,6 +2037,7 @@
     "determinism / manifest (x86_64-linux 3)",
     "determinism / manifest (x86_64-linux 4)"
    ],
+   "job": "determinism",
    "needs": [
     "linux-debug-build"
    ],
@@ -1974,6 +2061,7 @@
     "determinism / manifest (aarch64-linux 2)",
     "determinism / manifest (aarch64-linux 3)"
    ],
+   "job": "determinism",
    "needs": [
     "arm64-debug-build"
    ],
@@ -1998,6 +2086,7 @@
     "determinism / manifest (aarch64-darwin 3)",
     "determinism / manifest (aarch64-darwin 4)"
    ],
+   "job": "determinism",
    "needs": [
     "darwin-debug-build"
    ],
@@ -2021,6 +2110,7 @@
    "jobs": [
     "determinism / agree"
    ],
+   "job": "determinism",
    "needs": [
     "determinism / manifest (x86_64-linux)",
     "determinism / manifest (aarch64-linux)",
@@ -2040,6 +2130,7 @@
    "jobs": [
     "board-bundles"
    ],
+   "job": "board-bundles",
    "needs": [],
    "inputs": [
     "@build",
@@ -2067,6 +2158,7 @@
     "board-esp32",
     "board-esp32s3"
    ],
+   "job": "board",
    "needs": [
     "board-bundles"
    ],
@@ -2091,6 +2183,7 @@
     "measure-time-linux-arm64",
     "measure-time-darwin-arm64"
    ],
+   "job": "measure-time",
    "needs": [],
    "inputs": [
     "@build",

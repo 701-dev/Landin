@@ -11298,7 +11298,9 @@ PROCESS_SECTION_BUDGETS = {
     #  again when the compiler shards' row named D3555's library-wide
     #  check; and again when cross-host determinism moved to the events
     #  that run the boards, with the study that says why (D4178).
-    "The mechanical gate": 66300,
+    #  Raised when a fix push learned to keep the jobs it does not reach
+    #  (D4318).
+    "The mechanical gate": 67900,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and

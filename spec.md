@@ -27845,6 +27845,77 @@ until the gate's job set settles, which measures the same rule again.
 `Lanes.test_no_lane_keeps_a_field_of_the_retired_selection` and
 `Wiring.test_the_signatures_are_recorded_and_no_gate_is_selected`.
 
+### D4318 — A fix push keeps the jobs it does not reach
+
+**The tour said** nothing. When one job of a batch's gate failed, the fix
+push ran every job again: over the 200 pairs of a failed branch run and
+the branch's next complete one since 2026-09-21, 128,550 job-minutes
+were run again, most of them by jobs the fix could not change.
+
+**Chosen:** on a push to a branch other than `main`, the `inputs` job
+(`gate_inputs.py keep`) keeps a job that passed on an earlier push of the
+branch, under a week old and an ancestor of the head, when no path the
+inputs of its lanes in `.github/gate-lanes.json` name changed since. It
+is taken from the newest such run in which it ran, every leg it ran
+passing, never from a run that kept or reused it; a measuring job only
+from a run that reported no figure no baseline records (D2854). The unit
+is the workflow's job, whose `if` reads `kept`: a matrix whose legs are
+several lanes is reached through any of them. A job that runs takes with
+it every job needing it, whose verdict its output can change, and every
+job it needs, whose artifacts it reads in its own run. `documents`,
+`scripts`, `flake`, the board and timing jobs are never kept; `main`'s
+push, a dispatch, a pull request and a head declaring `Gate: complete`
+keep nothing. The summary names each kept job, its run and its minutes,
+and the aggregate reads each run again: a kept job not confirmed there,
+or kept on an event that keeps nothing, fails the gate. A batch's gate
+with kept jobs is its members' exit evidence.
+
+**The reason:** the replay
+(`roadmap/inputs/kept-jobs-replay-2026-12-04.md`) kept 20,602 of the
+128,550 minutes, and the one kept job that failed on the next tree was a
+FreeBSD guest's time limit the same tree then passed, a fixture near the
+emulated lane's limit. A kept job's evidence is a run of the same
+workflow, tool pins and every input its lanes declare, as far as those
+declarations are complete, which the replay checks.
+
+**The alternatives:** a selected gate with a daily complete gate, retired
+by D4258; keeping by a lane rather than by a job, which a job-level `if`
+cannot express for a matrix's legs; and taking a needed build's artifacts
+from the earlier run, which would tie a job to two runs' retention.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s `Keep`, `KeptVerdict`
+and `KeptWorkflow`.
+
+### D4319 — The lane table's inputs narrowed: citations and the corpus by target
+
+**The tour said** nothing. `citations.txt`, the text `refine explain`
+prints, was in `@library`, and every decision recorded in `spec.md`
+regenerates it; `@corpus` held every directory of `compiler/tests/`.
+
+**Chosen:** `citations.txt` is its own set, `@citations`, an input of the
+lanes that run the test program (`@test-program`), package the compiler
+(`@install-scripts`) or build it with Nix. `@corpus` leaves out the target
+directories under `compiler/tests/` with `!GLOB` entries, a list's own
+exclusion that narrows no set it names: `cortex-m`, `xtensa`, `board`,
+`counterpart` and `debugging` join `@firmware-env`, `debugging` and `dap`
+`@freebsd-env`, `freebsd/debug.ldn` `@debug-scripts`, which the Windows
+emit jobs take for their debugger bundles, and the rest were already in
+their targets' sets; `@test-program` keeps all of `compiler/tests/`.
+
+**The reason:** the selected gate's replay
+(`roadmap/inputs/selected-gate-replay-2026-12-03.md`) measured both as the narrowings worth
+having, and on the 200 pairs they raise what D4318 keeps from 16,515 to
+20,602 job-minutes with no kept job failing for them. Each directory went
+to the lanes whose scripts read it, found by the paths and imports that
+name it.
+
+**The alternatives:** listing the corpus's other directories one by one,
+which a new directory would silently leave out of every lane.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s
+`KeptWorkflow.test_citations_leave_the_library` and
+`Keep.test_the_corpus_leaves_out_what_it_excepts`.
+
 ### D3135 — Local selection reads the gate's lane table, each lane naming what stands for it
 
 **The discrepancy:** the gate selects lanes by `.github/gate-lanes.json`

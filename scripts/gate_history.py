@@ -115,22 +115,43 @@ def lane_of(name, index):
 
 
 def expand(globs, sets):
-    """GLOBS with each `@set` replaced by the table's set of that name."""
-    out = []
+    """GLOBS with each `@set` replaced by the table's set of that name.
+
+    A `!GLOB` in a list leaves out of that list's own globs the paths it
+    matches: `["compiler/tests/**", "!compiler/tests/xtensa/**"]` is the
+    tests but Xtensa's.  It narrows no set the list names, so a lane that
+    names `@corpus` and `@firmware-env` is reached by the Xtensa tests
+    through the second.  Each such glob comes out as `GLOB!EXCEPT...`,
+    which `matches` reads."""
+    out, own, excepted = [], [], []
     for glob in globs:
         if glob.startswith("@"):
             out.extend(expand(sets[glob[1:]], sets))
+        elif glob.startswith("!"):
+            excepted.append(glob[1:])
         else:
-            out.append(glob)
-    return out
+            own.append(glob)
+    return ["!".join([glob] + excepted) for glob in own] + out
+
+
+def matches(path, glob):
+    """Whether PATH is one of GLOB's: `*` and `?` as fnmatch has them, a
+    trailing `/**` any path below, and each `!EXCEPT` expand appended a
+    path left out."""
+    glob, *excepted = glob.split("!")
+
+    def one(pattern):
+        return fnmatch.fnmatchcase(path, pattern) or (
+            pattern.endswith("/**") and path.startswith(pattern[:-2]))
+
+    return one(glob) and not any(one(pattern) for pattern in excepted)
 
 
 def reaches(paths, globs):
     """The first path of PATHS a glob of GLOBS matches, or None."""
     for path in paths:
         for glob in globs:
-            if fnmatch.fnmatchcase(path, glob) or (
-                    glob.endswith("/**") and path.startswith(glob[:-2])):
+            if matches(path, glob):
                 return path
     return None
 

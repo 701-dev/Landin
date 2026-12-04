@@ -1429,7 +1429,8 @@ ALWAYS_RUN = ("documents", "scripts")
 DETERMINISM_IF = ("!cancelled() && needs.inputs.result == 'success'",
                   "&& !contains(needs.*.result, 'failure')",
                   "&& (%s" % BOARDS_IF,
-                  "|| %s && %s)" % SOFTWARE_IF)
+                  "|| %s && %s" % SOFTWARE_IF,
+                  "&& !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'determinism'))")
 
 
 def gate_closure(workflow):
@@ -1567,7 +1568,8 @@ class Physical(unittest.TestCase):
     def test_a_software_lane_without_the_scope_is_refused(self):
         source = self.source.replace(
             "  scaling:\n    needs: [inputs, linux-release-build]\n"
-            "    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'\n",
+            "    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'"
+            " && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'scaling')\n",
             "  scaling:\n    needs: [inputs, linux-release-build]\n"
             "    if: needs.inputs.outputs.reuse != 'true'\n")
         self.assertNotEqual(source, self.source)
@@ -2531,8 +2533,9 @@ READERS = {
     "scripts/register_next.py": "allocates register identities, run by hand when a row is filed; its test is in scripts/tests",
     "scripts/item.py": "runs a roadmap item's steps by hand, reading ROADMAP.md and the pointers; its test is in scripts/tests",
     "scripts/gate_inputs.py": "the inputs job",
-    ".github/gate-lanes.json": "the lanes' path globs, read by item.py's routing and the "
-                               "local selection, which decide no job and are read by no lane",
+    ".github/gate-lanes.json": "the lanes' path globs, read by item.py's routing, the "
+                               "local selection and the inputs job's keep step, which "
+                               "names README.md as a path whose change reaches lanes",
     #  The gate's flake job builds it, skipped with the other lanes under
     #  reuse; README.md's status line gives the package only its version
     #  string, which falls back to 0 rather than failing.
@@ -2724,6 +2727,241 @@ class DocumentReaders(unittest.TestCase):
             self.assertNotIn(name, gate_inputs.CONTENT_FREE)
         for name in ("docs/format.md", "docs/from-c.md"):
             self.assertNotIn(name, gate_inputs.CONTENT_FREE)
+
+
+# ------------------------------------------- jobs kept across a fix push
+
+def keep_table():
+    """A lane table in the gate's shape: a debug build, the test program
+    over everything, a Cortex-M job over the corpus but Xtensa's tests, an
+    Xtensa job over its own, and a size job that measures."""
+    return {"sets": {"build": ["compiler/ada/**"],
+                     "corpus": ["compiler/tests/**", "!compiler/tests/xtensa/**"]},
+            "lanes": {
+                "documents": {"jobs": ["documents"], "job": "documents",
+                              "inputs": ["**"], "always": True},
+                "linux-debug-build": {"jobs": ["linux-debug-build"],
+                                      "job": "linux-debug-build", "inputs": ["@build"]},
+                "compiler": {"jobs": ["compiler-1", "compiler-2"], "job": "compiler",
+                             "needs": ["linux-debug-build"],
+                             "inputs": ["@build", "compiler/tests/**"]},
+                "cortex-m-corpus": {"jobs": ["cortex-m-corpus"], "job": "cortex-m",
+                                    "needs": ["linux-debug-build"],
+                                    "inputs": ["@build", "@corpus"]},
+                "xtensa-esp32": {"jobs": ["xtensa-esp32-1"], "job": "xtensa",
+                                 "needs": ["linux-debug-build"],
+                                 "inputs": ["@build", "compiler/tests/xtensa/**"]},
+                "measure-size": {"jobs": ["measure-size"], "job": "measure-size",
+                                 "inputs": ["compiler/tests/measure/**"]}}}
+
+
+def keep_run(number, sha, **results):
+    """(run, listing): RESULTS by job name, every other job skipped."""
+    names = ["documents", "linux-debug-build", "compiler-1", "compiler-2",
+             "cortex-m-corpus", "xtensa-esp32-1", "measure-size"]
+    jobs = [{"name": name, "conclusion": results.get(name.replace("-", "_"), "success"),
+             "started_at": "2026-12-04T10:00:00Z", "completed_at": "2026-12-04T10:10:00Z"}
+            for name in names]
+    return ({"id": number, "head_sha": sha, "html_url": "run/%d" % number},
+            {"total_count": len(jobs), "jobs": jobs})
+
+
+class Keep(unittest.TestCase):
+    """D4318's controls: a fix push keeps a job whose lanes its diff does
+    not reach, runs one it reaches, keeps nothing from a run that kept or
+    failed it, and main keeps nothing."""
+
+    def setUp(self):
+        self.units = gate_inputs.units(keep_table())
+
+    def plan(self, candidates, changed, moves=None):
+        return gate_inputs.plan_keep(self.units, candidates, lambda sha: changed,
+                                     lambda run, listing: (moves or {}).get(run["id"], {}))
+
+    def test_a_job_the_diff_does_not_reach_is_kept(self):
+        kept, why = self.plan([keep_run(1, "a")], ["compiler/tests/xtensa/x.ldn"])
+        self.assertEqual(sorted(kept), ["cortex-m", "measure-size"])
+        self.assertIn("changed since run 1", why["xtensa"])
+        self.assertIn("changed since run 1", why["compiler"])
+        #  Xtensa runs, so the build it needs runs with it.
+        self.assertIn("linux-debug-build", why)
+        self.assertEqual(why["documents"], "never kept")
+
+    def test_a_job_the_diff_reaches_runs(self):
+        kept, why = self.plan([keep_run(1, "a")], ["compiler/ada/src/x.adb"])
+        self.assertEqual(sorted(kept), ["measure-size"])
+        self.assertIn("compiler/ada/src/x.adb changed", why["cortex-m"])
+
+    def test_a_needed_job_that_runs_runs_every_job_needing_it(self):
+        kept, why = self.plan([keep_run(1, "a", linux_debug_build="failure")],
+                              ["roadmap/x.md"])
+        self.assertEqual(sorted(kept), ["measure-size"])
+        self.assertEqual(why["cortex-m"], "runs with a job it needs or that needs it")
+
+    def test_a_job_failed_in_the_newest_run_that_ran_it_runs(self):
+        kept, why = self.plan([keep_run(2, "b", cortex_m_corpus="failure"), keep_run(1, "a")],
+                              [])
+        self.assertNotIn("cortex-m", kept)
+        self.assertIn("did not pass in run 2", why["cortex-m"])
+
+    def test_nothing_is_kept_from_a_run_that_kept_it(self):
+        skipped = keep_run(2, "b", cortex_m_corpus="skipped")
+        kept, why = self.plan([skipped], [])
+        self.assertNotIn("cortex-m", kept)
+        self.assertEqual(why["cortex-m"], "no earlier run of the branch ran it")
+        #  An older run that ran it is where it is taken from, its diff
+        #  measured from that run's commit.
+        kept, _ = self.plan([skipped, keep_run(1, "a")], [])
+        self.assertEqual(kept["cortex-m"]["id"], 1)
+
+    def test_a_measuring_job_is_not_kept_from_a_run_that_reported_moves(self):
+        kept, why = self.plan([keep_run(1, "a")], [], moves={1: {"size": {"x": 1}}})
+        self.assertNotIn("measure-size", kept)
+        self.assertIn("reported figures", why["measure-size"])
+        #  The Cortex-M job counts instructions, so it measures too.
+        self.assertIn("reported figures", why["cortex-m"])
+        self.assertIn("compiler", kept)
+
+    def test_main_a_dispatch_and_a_complete_gate_keep_nothing(self):
+        branch = {"ref": "refs/heads/batch-20"}
+        self.assertIsNone(gate_inputs.keeping_event("push", branch, "fix\n"))
+        self.assertIn("main", gate_inputs.keeping_event(
+            "push", {"ref": "refs/heads/main"}, "fix\n"))
+        self.assertTrue(gate_inputs.keeping_event("workflow_dispatch", branch, ""))
+        self.assertTrue(gate_inputs.keeping_event("pull_request", branch, ""))
+        self.assertTrue(gate_inputs.keeping_event("push", {"ref": "refs/tags/v1"}, ""))
+        self.assertTrue(gate_inputs.keeping_event(
+            "push", branch, "R22: the phase gate\n\nGate: complete\n"))
+
+    def test_candidates_are_the_branchs_ancestors_under_a_week(self):
+        old = (NOW - timedelta(days=8)).isoformat()
+        runs = {"workflow_runs": [
+            {"id": 9, "status": "completed", "head_branch": "b", "head_sha": "own",
+             "event": "push", "run_started_at": NOW.isoformat()},
+            {"id": 8, "status": "in_progress", "head_branch": "b", "head_sha": "p",
+             "event": "push", "run_started_at": NOW.isoformat()},
+            {"id": 7, "status": "completed", "head_branch": "b", "head_sha": "rebased",
+             "event": "push", "run_started_at": NOW.isoformat()},
+            {"id": 6, "status": "completed", "head_branch": "b", "head_sha": "a",
+             "event": "push", "run_started_at": NOW.isoformat()},
+            {"id": 5, "status": "completed", "head_branch": "b", "head_sha": "o",
+             "event": "push", "run_started_at": old}]}
+
+        def api(path):
+            if path.startswith("actions/workflows/"):
+                self.assertIn("branch=b&", path)
+                return runs
+            return {"total_count": 0, "jobs": []}
+
+        found = gate_inputs.branch_candidates(api, "gate.yml", "b", 9,
+                                              lambda sha: sha != "rebased", NOW)
+        self.assertEqual([run["id"] for run, _ in found], [6, 5][:1])
+
+    def test_the_corpus_leaves_out_what_it_excepts(self):
+        history = gate_inputs.gate_history()
+        corpus = history.expand(["@corpus"], keep_table()["sets"])
+        self.assertTrue(history.reaches(["compiler/tests/fixtures/a"], corpus))
+        self.assertFalse(history.reaches(["compiler/tests/xtensa/a"], corpus))
+        both = history.expand(["@corpus", "compiler/tests/xtensa/**"], keep_table()["sets"])
+        self.assertTrue(history.reaches(["compiler/tests/xtensa/a"], both))
+
+
+class KeptVerdict(unittest.TestCase):
+    ALWAYS = ("inputs", "documents", "scripts")
+
+    def needs(self, kept, cortex="skipped", **outputs):
+        return {"inputs": job("success", reuse="false",
+                              **{"kept-from": json.dumps(kept)}, **outputs),
+                "documents": job("success"), "scripts": job("success"),
+                "compiler": job("success"), "cortex-m": job(cortex)}
+
+    def test_a_kept_job_skipped_passes(self):
+        self.assertEqual(gate_inputs.verdict(self.needs({"cortex-m": 1}), self.ALWAYS), [])
+        self.assertIn("kept from run 1", gate_inputs.report(
+            self.needs({"cortex-m": 1}), [], {"software": True, "boards": False}, None))
+
+    def test_a_kept_job_that_ran_fails(self):
+        self.assertTrue(gate_inputs.verdict(self.needs({"cortex-m": 1}, "success"),
+                                            self.ALWAYS))
+
+    def test_a_job_skipped_but_not_kept_fails(self):
+        self.assertTrue(gate_inputs.verdict(self.needs({}), self.ALWAYS))
+
+    def test_a_kept_job_its_run_does_not_confirm_fails(self):
+        self.assertTrue(gate_inputs.verdict(self.needs({"cortex-m": 1}), self.ALWAYS,
+                                            kept_problems=["cortex-m did not pass"]))
+
+    def test_keeping_on_a_board_event_fails(self):
+        needs = self.needs({"cortex-m": 1}, boards="true")
+        self.assertTrue(any("keeps nothing" in problem for problem in gate_inputs.verdict(
+            needs, self.ALWAYS, {"software": True, "boards": True, "timing": False})))
+
+    def test_confirm_reads_the_run_again(self):
+        units = gate_inputs.units(keep_table())
+        passed = keep_run(1, "a")[1]
+        failed = keep_run(2, "b", cortex_m_corpus="failure")[1]
+        listings = {1: passed, 2: failed}
+
+        def api(path):
+            number = int(re.search(r"runs/(\d+)/", path)[1])
+            return listings[number] if "page=1&" in path or path.endswith("page=1") \
+                else {"total_count": listings[number]["total_count"], "jobs": []}
+
+        self.assertEqual(gate_inputs.confirm_kept({"cortex-m": 1}, units, api), [])
+        self.assertTrue(gate_inputs.confirm_kept({"cortex-m": 2}, units, api))
+        self.assertTrue(gate_inputs.confirm_kept({"documents": 1}, units, api))
+
+
+class KeptWorkflow(unittest.TestCase):
+    """Every job a lane names is the workflow's job holding its legs, and
+    every job that may be kept says so in its `if`, the rest do not."""
+
+    def test_each_lane_names_the_job_holding_its_legs(self):
+        workflow = GATE.read_text()
+        called = {".github/workflows/" + path.name: path.read_text()
+                  for path in (ROOT / ".github/workflows").glob("*.yml")}
+        jobs = workflow_jobs(workflow)
+        table = json.loads(gate_inputs.LANES.read_text())
+        header = workflow.split("\njobs:\n")[0]
+        for lane, row in table["lanes"].items():
+            with self.subTest(lane=lane):
+                body = [line for line in jobs[row["job"]]
+                        if not line.startswith("    needs:")]
+                alone = "%s\njobs:\n  %s:\n%s\n  gate:\n    needs: [%s]\n" % (
+                    header, row["job"], "\n".join(body), row["job"])
+                self.assertLessEqual(set(row["jobs"]),
+                                     required_workflow_names(alone, called))
+                for need in row.get("needs", []):
+                    need_job = table["lanes"][need]["job"]
+                    if need_job != row["job"]:
+                        self.assertIn(need_job, job_needs(jobs[row["job"]]))
+
+    def test_every_keepable_job_reads_kept_and_no_other_does(self):
+        workflow = GATE.read_text()
+        jobs = workflow_jobs(workflow)
+        units = gate_inputs.units(json.loads(gate_inputs.LANES.read_text()))
+        for identity, body in jobs.items():
+            if identity == "inputs":
+                continue
+            text = "\n".join(body)
+            clause = "!contains(fromJSON(needs.inputs.outputs.kept || '[]'), '%s')" % identity
+            with self.subTest(job=identity):
+                keepable = identity in units and identity not in gate_inputs.NEVER_KEPT \
+                    and not units[identity]["always"]
+                if keepable:
+                    self.assertIn(clause, text)
+                else:
+                    self.assertNotIn("outputs.kept ||", text)
+
+    def test_citations_leave_the_library(self):
+        table = json.loads(gate_inputs.LANES.read_text())
+        self.assertNotIn("citations.txt", table["sets"]["library"])
+        history = gate_inputs.gate_history()
+        for lane in ("compiler", "release", "outside-user-stock", "flake-compiler"):
+            globs = history.expand(table["lanes"][lane]["inputs"], table["sets"])
+            self.assertTrue(history.reaches(["citations.txt"], globs), lane)
+        globs = history.expand(table["lanes"]["cortex-m-corpus"]["inputs"], table["sets"])
+        self.assertFalse(history.reaches(["citations.txt"], globs))
 
 
 if __name__ == "__main__":

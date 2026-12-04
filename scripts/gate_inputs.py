@@ -69,6 +69,10 @@ cannot ask has no pass to point at.
     same A B                        succeed only when A and B have one key
     reuse WORKFLOW JOB ...          print reuse=true or reuse=false, and why;
                                     each JOB is an exact job name
+    keep WORKFLOW                   print kept and kept-from: the jobs an
+                                    earlier push of this branch passed whose
+                                    lanes' inputs nothing since changed
+                                    (D4318), and the runs they come from
     physical WORKFLOW               print boards-reuse, timing-reuse and the
                                     runs they come from
     scope                           print whether this event runs the
@@ -123,6 +127,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 DECLARATION = re.compile(r"^Gate: explanatory$", re.M)
@@ -958,6 +963,209 @@ class Unanswered(Exception):
     """A request GitHub did not answer; the text names the request."""
 
 
+
+# ------------------------------------------- jobs kept across a fix push
+
+#  A job that passed on an ancestor of a branch push is kept, not run
+#  again, when no input its lanes declare in .github/gate-lanes.json
+#  changed since (D4318).  Never kept: the jobs that always run, the
+#  physical and timing jobs, the flake job, which runs alone on a commit
+#  that records the flake's hash, and the aggregate.
+NEVER_KEPT = ("documents", "scripts", "flake", "gate") + PHYSICAL + TIMING
+#  The jobs whose comparisons report a figure no baseline records (D2854):
+#  kept only from a run that reported none, so a move is never carried
+#  past the run that measured it.
+MEASURING = ("measure-size", "darwin-host-release", "freebsd", "cortex-m")
+#  A head commit with this line runs every job: a phase gate's complete gate.
+COMPLETE = re.compile(r"^Gate: complete$", re.M)
+#  Runs of the branch read, newest first, for each job's last run.
+KEEP_RUNS = 12
+KEPT_TITLE = "kept jobs"
+LANES = Path(__file__).resolve().parents[1] / ".github/gate-lanes.json"
+
+
+def gate_history():
+    """scripts/gate_history.py, whose `expand` and `matches` read the lane
+    table's globs."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "gate_history", Path(__file__).resolve().parent / "gate_history.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def units(table):
+    """{job: {names, globs, needs, always}}: the lane table by the
+    workflow's job, the unit a job-level `if` keeps.  A job holding several
+    lanes, a matrix whose legs are lanes of their own, is reached through
+    any of them, and needs the jobs its lanes need."""
+    history = gate_history()
+    lanes, out = table["lanes"], {}
+    for lane, row in lanes.items():
+        unit = out.setdefault(row["job"], {"names": [], "globs": [], "needs": set(),
+                                           "always": False})
+        unit["names"].extend(row["jobs"])
+        unit["globs"].extend(history.expand(row.get("inputs", []), table.get("sets", {})))
+        unit["needs"].update(lanes[need]["job"] for need in row.get("needs", [])
+                             if lanes[need]["job"] != row["job"])
+        unit["always"] = unit["always"] or bool(row.get("always"))
+    return out
+
+
+def ran_legs(unit, listing):
+    """UNIT's legs in a run's LISTING that ran: neither skipped nor missing."""
+    return [job for job in listing.get("jobs", [])
+            if job.get("name") in unit["names"] and job.get("conclusion") != "skipped"]
+
+
+def closed(found, table_units):
+    """FOUND, the jobs that must run, with every job needing one of them,
+    whose verdict the rerun can change, and then every job one of those
+    needs, whose artifacts it takes in this run."""
+    run = set(found)
+    while True:
+        more = {job for job, unit in table_units.items()
+                if job not in run and unit["needs"] & run}
+        if not more:
+            break
+        run |= more
+    stack = list(run)
+    while stack:
+        for need in table_units.get(stack.pop(), {}).get("needs", ()):
+            if need not in run:
+                run.add(need)
+                stack.append(need)
+    return run
+
+
+def plan_keep(table_units, candidates, changed_since, moves_of=no_moves):
+    """({job: run}, {job: why}): the jobs kept and why each other one runs.
+
+    CANDIDATES are (run, listing), the branch's earlier push runs whose
+    commits are ancestors of this one, newest first.  A job is taken from
+    the newest of them in which it ran, never from one that kept or reused
+    it: kept when every leg it ran there passed, no path CHANGED_SINCE(sha)
+    names reaches its lanes' inputs, and, for a measuring job, the run
+    reported no figure no baseline records.  Whatever must run takes with
+    it every job needing it and every job it needs (`closed`).
+    """
+    history = gate_history()
+    source, why = {}, {}
+    for job, unit in sorted(table_units.items()):
+        if unit["always"] or job in NEVER_KEPT:
+            why[job] = "never kept"
+            continue
+        for run, listing in candidates:
+            legs = ran_legs(unit, listing)
+            if not legs:
+                continue
+            failed = [leg["name"] for leg in legs if leg.get("conclusion") != "success"]
+            if failed:
+                why[job] = "%s did not pass in run %s" % (", ".join(sorted(failed)), run["id"])
+            elif job in MEASURING and moves_of(run, listing):
+                why[job] = "run %s reported figures no baseline records" % run["id"]
+            else:
+                path = history.reaches(changed_since(run["head_sha"]), unit["globs"])
+                if path:
+                    why[job] = "%s changed since run %s" % (path, run["id"])
+                else:
+                    source[job] = run
+            break
+        else:
+            why[job] = "no earlier run of the branch ran it"
+    run_set = closed(set(why), table_units)
+    for job in sorted(run_set - set(why)):
+        why[job] = "runs with a job it needs or that needs it"
+    return {job: run for job, run in source.items() if job not in run_set}, why
+
+
+def keeping_event(event_name, event, head_message):
+    """Why this event keeps nothing, or None when it may keep jobs."""
+    if event_name != "push":
+        return "a %s run keeps nothing" % event_name
+    ref = event.get("ref", "")
+    if not ref.startswith("refs/heads/"):
+        return "only a branch push keeps jobs"
+    if ref == "refs/heads/main":
+        return "main's push keeps nothing"
+    if COMPLETE.search(head_message or ""):
+        return "the head declares `Gate: complete`: every job runs"
+    return None
+
+
+def branch_candidates(api, workflow, branch, own_run, is_ancestor, now):
+    """(run, listing) of BRANCH's earlier push runs whose commits are
+    ancestors of this one, under a week old, newest first."""
+    runs = api("actions/workflows/%s/runs?event=push&branch=%s&per_page=%d"
+               % (workflow, urllib.parse.quote(branch, safe=""), KEEP_RUNS))
+    out = []
+    for run in runs.get("workflow_runs", []):
+        if str(run.get("id")) == str(own_run) or run.get("status") != "completed" \
+                or run.get("head_branch") != branch or not recent_push(run, now) \
+                or not is_ancestor(run["head_sha"]):
+            continue
+        out.append((run, run_jobs(api, run["id"])))
+    return out
+
+
+def leg_minutes(legs):
+    total = 0.0
+    for leg in legs:
+        try:
+            started = datetime.fromisoformat(leg["started_at"].replace("Z", "+00:00"))
+            ended = datetime.fromisoformat(leg["completed_at"].replace("Z", "+00:00"))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        total += max(0.0, (ended - started).total_seconds() / 60)
+    return total
+
+
+def keep_summary(kept, why, table_units, candidates):
+    """The step summary: each kept job, the run it is taken from and its
+    minutes there, then why each other job runs."""
+    listings = {run["id"]: listing for run, listing in candidates}
+    lines = ["## Jobs kept across a fix push", ""]
+    if not kept:
+        lines.append("None: every job runs.")
+    total = 0.0
+    for job, run in sorted(kept.items()):
+        minutes = leg_minutes(ran_legs(table_units[job], listings.get(run["id"], {})))
+        total += minutes
+        lines.append("- %s: kept from %s (%s), %.0f job-minutes there"
+                     % (job, run.get("html_url", run["id"]), run["head_sha"][:12], minutes))
+    if kept:
+        lines.append("")
+        lines.append("%d jobs kept, %.0f job-minutes." % (len(kept), total))
+    lines.extend(["", "Run here:", ""])
+    lines.extend("- %s: %s" % (job, reason) for job, reason in sorted(why.items()))
+    return "\n".join(lines) + "\n", total
+
+
+def confirm_kept(kept, table_units, api):
+    """Problems with KEPT, {job: run id}: each job must have passed, every
+    leg it ran, in the run it is taken from, read again from GitHub."""
+    problems, listings = [], {}
+    for job, run_id in sorted(kept.items()):
+        unit = table_units.get(job)
+        if unit is None or job in NEVER_KEPT or unit["always"]:
+            problems.append("%s is kept, but it is a job that is never kept" % job)
+            continue
+        try:
+            if run_id not in listings:
+                listings[run_id] = run_jobs(api, int(run_id))
+        except (Unanswered, ValueError) as error:
+            problems.append("%s is kept from run %s, which could not be read: %s"
+                            % (job, run_id, error))
+            continue
+        legs = ran_legs(unit, listings[run_id])
+        if complete(listings[run_id]) is None or not legs or any(
+                leg.get("conclusion") != "success" for leg in legs):
+            problems.append("%s is kept from run %s, in which it did not pass"
+                            % (job, run_id))
+    return problems
+
+
 def asked(path, fetch, tries=TRIES, pause=PAUSE, sleep=time.sleep):
     """FETCH(PATH)'s answer, asked again while GitHub answers a server error.
 
@@ -1181,7 +1389,7 @@ def inputs_scope(needs):
             "timing": outputs.get("timing") == "true"}
 
 
-def verdict(needs, always, expected=None, evidence=None):
+def verdict(needs, always, expected=None, evidence=None, kept_problems=()):
     """Problems with NEEDS, the workflow's `needs` context; none is a pass.
 
     The jobs in ALWAYS must succeed.  The PHYSICAL jobs must succeed on a
@@ -1191,13 +1399,16 @@ def verdict(needs, always, expected=None, evidence=None):
     not explained by the reuse.  EXPECTED is `scope` of this run's own
     event, which `inputs` must agree with; without it, `inputs`' outputs
     decide.  EVIDENCE is `outcomes`, each of which must be `passed` on a
-    board-scope event.
+    board-scope event.  A job `inputs` kept, its output `kept-from`, must
+    be skipped, and only on a branch push that runs the software lanes;
+    KEPT_PROBLEMS are `confirm_kept`'s, from the runs it was kept from.
     """
-    problems = []
+    problems = list(kept_problems)
     inputs = needs.get("inputs")
     if inputs is None:
         return ["no inputs job"]
     outputs = inputs.get("outputs") or {}
+    kept = kept_from(outputs)
     if expected is None:
         expected = inputs_scope(needs)
     elif inputs.get("result") == "success":
@@ -1230,9 +1441,14 @@ def verdict(needs, always, expected=None, evidence=None):
         problems.append("board-bundles took its legs from another run on an event"
                         " that runs its own")
         taken = False
+    if kept and (boards or not software or reuse):
+        problems.append("inputs kept %s on an event that keeps nothing"
+                        % ", ".join(sorted(kept)))
     for name, job in sorted(needs.items()):
         if name in always:
             wanted = "success"
+        elif name in kept:
+            wanted = "skipped"
         elif name == "board" and taken:
             wanted = "skipped"
         elif name in PHYSICAL:
@@ -1273,6 +1489,16 @@ def verdict(needs, always, expected=None, evidence=None):
     return problems
 
 
+def kept_from(outputs):
+    """{job: run id} from `inputs`' `kept-from`; an unreadable one keeps
+    nothing it could name, so every job it skipped fails the verdict."""
+    try:
+        found = json.loads(outputs.get("kept-from") or "{}")
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def report(needs, problems, expected, evidence):
     """The gate's step summary: its scope, which physical legs ran, its verdict."""
     inputs = needs.get("inputs") or {}
@@ -1282,6 +1508,11 @@ def report(needs, problems, expected, evidence):
         lines.append("- boards only: no software lanes")
     elif reuse:
         lines.append("- software lanes: skipped for a verified reused pass")
+    elif kept_from(inputs.get("outputs") or {}):
+        lines.append("- software lanes: every lane ran but those kept from an"
+                     " earlier run of the branch, each covered by that run's result:")
+        for job, run_id in sorted(kept_from(inputs.get("outputs") or {}).items()):
+            lines.append("  - %s: kept from run %s" % (job, run_id))
     else:
         lines.append("- software lanes: every lane ran")
     hosts = ((needs.get(DETERMINISM) or {}).get("outputs") or {}).get("hosts")
@@ -1420,6 +1651,61 @@ def event_scope(environ):
                  environ.get("GITHUB_REPOSITORY_ID", ""), event)
 
 
+def git_lines(*arguments):
+    return subprocess.run(["git", *arguments], check=True, stdout=subprocess.PIPE,
+                          text=True).stdout.splitlines()
+
+
+def command_keep(workflow):
+    """`inputs`' keep step: print kept= and kept-from=, write the summary
+    and a `kept jobs` annotation; any doubt keeps nothing."""
+    kept, why_none, summary = {}, None, ""
+    try:
+        with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
+            event = json.load(stream)
+        why_none = keeping_event(os.environ["GITHUB_EVENT_NAME"], event,
+                                 "\n".join(git_lines("log", "-1", "--format=%B", "HEAD")))
+        if why_none is None and os.environ.get("REUSE") == "true":
+            why_none = "the run reuses a pass"
+        if why_none is None and os.environ.get("SOFTWARE") != "true":
+            why_none = "the event runs no software lane"
+        if why_none is None:
+            if git_lines("rev-parse", "--is-shallow-repository") == ["true"]:
+                subprocess.run(["git", "fetch", "-q", "--no-tags", "--filter=blob:none",
+                                "--unshallow", "origin"], check=True)
+            table_units = units(json.loads(LANES.read_text(encoding="utf-8")))
+            candidates = branch_candidates(
+                github, workflow, event["ref"][len("refs/heads/"):],
+                os.environ.get("GITHUB_RUN_ID", ""),
+                lambda rev: subprocess.run(["git", "merge-base", "--is-ancestor", rev,
+                                            "HEAD"]).returncode == 0,
+                datetime.now(timezone.utc))
+            kept, why = plan_keep(
+                table_units, candidates,
+                lambda rev: git_lines("diff", "--name-only", "--no-renames", rev, "HEAD"),
+                lambda run, listing: reported_moves(github, listing))
+            summary, minutes = keep_summary(kept, why, table_units, candidates)
+            print("::notice title=%s::%s" % (KEPT_TITLE, json.dumps(
+                {"jobs": {job: run["id"] for job, run in sorted(kept.items())},
+                 "minutes": round(minutes)}, sort_keys=True, separators=(",", ":"))),
+                file=sys.stderr)
+    except Unanswered as error:
+        kept, why_none = {}, "could not ask GitHub, so every job runs (%s)" % error
+    except Exception as error:  # noqa: BLE001 -- any doubt runs every job
+        kept, why_none = {}, "%s: %s; every job runs" % (type(error).__name__, error)
+    if why_none:
+        summary = "## Jobs kept across a fix push\n\nNone: %s.\n" % why_none
+    print("gate_inputs: keep: %s" % (why_none or "%d jobs kept" % len(kept)),
+          file=sys.stderr)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
+            stream.write(summary)
+    print("kept=" + json.dumps(sorted(kept), separators=(",", ":")))
+    print("kept-from=" + json.dumps({job: run["id"] for job, run in sorted(kept.items())},
+                                    sort_keys=True, separators=(",", ":")))
+    return 0
+
+
 def main(argv):
     if len(argv) in (1, 2) and argv[0] == "key":
         print(key(*argv[1:]))
@@ -1469,6 +1755,8 @@ def main(argv):
         print("moves=" + (json.dumps(moves, sort_keys=True, separators=(",", ":"))
                           if reuse and moves else ""))
         return 0
+    if len(argv) == 2 and argv[0] == "keep":
+        return command_keep(argv[1])
     if len(argv) == 2 and argv[0] == "physical":
         #  Each answer is false unless shown: any doubt runs the boards
         #  and the timing.
@@ -1589,7 +1877,18 @@ def main(argv):
             needs = json.loads(os.environ["NEEDS"])
             expected = event_scope(os.environ) if "GITHUB_EVENT_PATH" in os.environ else None
             evidence = outcomes(directory, run_id) if directory is not None else None
-            problems = verdict(needs, always, expected, evidence)
+            kept = kept_from((needs.get("inputs") or {}).get("outputs") or {})
+            kept_problems = []
+            if kept:
+                try:
+                    kept_problems = confirm_kept(kept, units(json.loads(
+                        LANES.read_text(encoding="utf-8"))), github)
+                except Exception as error:  # noqa: BLE001 -- unconfirmed fails
+                    kept_problems = ["the kept jobs could not be confirmed: %s: %s"
+                                     % (type(error).__name__, error)]
+                if os.environ.get("GITHUB_REF") == "refs/heads/main":
+                    kept_problems.append("main's push kept %s" % ", ".join(sorted(kept)))
+            problems = verdict(needs, always, expected, evidence, kept_problems)
             for name, job in sorted(needs.items()):
                 print("%s: %s" % (name, job.get("result")))
             for port, label in sorted((evidence or {}).items()):
@@ -1602,7 +1901,7 @@ def main(argv):
                     stream.write(report(needs, problems, shown, evidence))
             return 1 if problems else 0
     print("usage: gate_inputs.py key [REV] | same A B"
-          " | reuse WORKFLOW JOB ... | physical WORKFLOW | scope"
+          " | reuse WORKFLOW JOB ... | keep WORKFLOW | physical WORKFLOW | scope"
           " | bundles DIR REFINE | identity DIR | legs WORKFLOW DIR"
           " | verdict [--evidence DIR] [--evidence-run RUN] [--always JOB ...]",
           file=sys.stderr)

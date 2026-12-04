@@ -109,8 +109,10 @@ holds the library's baselines in the same way. The complete gate belongs
 to a batch, a phase gate or the day, not to an item. An item is complete
 when its exit evidence exists: the complete gate and boards of the batch
 that lands it passed on the batch's merged tree, which holds the
-completing commit, the target's gate following on it, and, for a claim
-about a host the gate does not run, a named run recorded in the item. It
+completing commit, a job its fix push kept counting by the earlier run
+of the batch's branch it was kept from (D4318), the target's gate
+following on it, and, for a claim about a host the gate does not run, a
+named run recorded in the item. It
 then gets a short `Done:` paragraph naming the batch's runs; the reasoning
 goes in the commits and in `spec.md`'s register of decisions.
 A check too long for any gate is a record under `compiler/tests/records/`
@@ -5687,7 +5689,7 @@ batch's boards dispatch, a phase gate and a daily gate, named runs.
 
 ### R22.48 — Passed jobs kept across a fix push
 
-Status: active
+Status: complete
 Depends on: none
 Promotion: maintainer
 
@@ -5731,6 +5733,25 @@ that a fix push keeps a job whose lane its diff does not reach, runs one
 it reaches, keeps nothing from a run that kept it, and that `main` keeps
 nothing; the job minutes kept over the first week, named runs;
 process.md's gate reference saying the rule.
+
+Done: `gate_inputs.py keep`, a step of the `inputs` job, keeps on a
+branch push each workflow job that passed on an earlier push of the
+branch whose lanes' inputs nothing since changed, and every keepable
+job's `if` reads its `kept` output; the aggregate reads each kept job's
+run again and covers it by that result, and the run's summary and a
+`kept jobs` annotation name the jobs, runs and minutes (D4318). Lanes
+name their workflow `job`; `citations.txt` left `@library` for
+`@citations` and `@corpus` leaves out the target directories under
+`compiler/tests/` by a list's own `!GLOB` (D4319). The replay over the
+200 pairs since 2026-09-21 kept 20,602 of 128,550 re-run job-minutes,
+and its one kept job that failed on the next tree was SR-2233's FreeBSD
+time limit, passed by the same commit
+(`roadmap/inputs/kept-jobs-replay-2026-12-04.md`). Controls:
+`test_gate_inputs.py`'s `Keep`, `KeptVerdict` and `KeptWorkflow`.
+process.md's "Reusing a pass" says the rule and Mechanics' completion
+rule counts a kept job. The `flake` job is never kept, so R22.38's
+flake-hash commit, which runs it alone, is untouched. The first week's
+kept minutes are owed as SR-2859.
 
 ### R22.49 — Noise retried inside its job, and reported
 

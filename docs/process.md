@@ -1396,6 +1396,23 @@ or boards reported moves its tree does not record. Main's push refuses the
 tree at once, in `inputs`, when the pass or the boards it would take
 reported figures no baseline there records.
 
+Jobs kept across a fix push (D4318): on a push to a branch other
+than `main`, `inputs` keeps a job that passed on an earlier push of the
+same branch, under a week old and an ancestor of the head, when no path
+its lanes' `inputs` in `.github/gate-lanes.json` name changed since. The
+job is taken from the newest such run in which it ran, every leg it ran
+passing, never from one that kept or reused it; a measuring job,
+`measure-size`, `cortex-m`, `freebsd` and `darwin-host-release`, only
+from a run that reported no figure no baseline records. A job that runs
+takes with it every job needing it and every job it needs. The
+`documents`, `scripts`, `flake`, board and timing jobs are never kept,
+and `main`'s push, a dispatch, a pull request and a head whose message
+says `Gate: complete` on a line of its own, as a phase gate's does, keep
+nothing. The run's summary names each kept job, its run and its
+job-minutes there, and a `kept jobs` annotation records them; the
+aggregate reads each run again and covers the job by its result. Such a
+gate is its batch's evidence as if every job had run on its tree.
+
 For a successful reuse, the `inputs` log names the source commit and links
 the full run being reused. Target and build jobs, including `determinism`,
 appear as skipped; `inputs`, `documents`, `scripts` and the final `gate`
@@ -1404,15 +1421,17 @@ still succeed. The linked full run contains the target-test results.
 ### Failure causes and the lane table
 
 Every failed gate job gets a cause (D2794), and every batch runs the
-complete gate: no selection skips a lane. A selected gate ran in shadow
+complete gate: no selection skips a lane, and only a job its fix push
+keeps (above) is not run again. A selected gate ran in shadow
 from 2026-11-26 to 2026-12-03 (D2796); replayed for every variant, it
 saved at most 6.9% of a complete gate's job-minutes, less than the daily
 complete gate it would have needed, and the maintainer retired it (D4258,
 `roadmap/inputs/selected-gate-replay-2026-12-03.md`).
 `scripts/gate_history.py` records the causes, and `.github/gate-lanes.json`,
 the lane table, groups every job the aggregate needs into lanes. Each
-lane declares its jobs, the lanes it needs and the paths whose change
-reaches it; `item.py batch route` names a failed lane's member by those
+lane declares its jobs, the workflow job holding them (`job`), the lanes
+it needs and the paths whose change reaches it, a `!GLOB` in a list
+leaving its paths out of that list's own globs; `item.py batch route` names a failed lane's member by those
 paths, and `dev-test.sh --base` the local checks. A job added to the
 gate goes into a lane in the same change, or `test_gate_history`'s
 `Lanes` fails.
