@@ -626,7 +626,7 @@ run records and what the gate checks for each target.
   manager, self-hosting, a browser target, dates and times in the library
   and every release decision stay outside it.
 
-**Current roadmap work: R22.38 — Releases on a gate that runs anyway.**
+**Current roadmap work: R22.47 — The determinism manifests' cost per push.**
 
 ## Questions, bugs and ideas
 

@@ -264,7 +264,7 @@ names. The register is one file a row under `roadmap/register/`, and roadmap
 identities are cited in `ROADMAP.md` and the files under `roadmap/` and
 nowhere else.
 
-**Current roadmap work: R22.38 — Releases on a gate that runs anyway.**
+**Current roadmap work: R22.47 — The determinism manifests' cost per push.**
 
 ## Versions
 
