@@ -38,8 +38,9 @@
 #  the version and nothing else, until the maintainer says otherwise.
 #
 #  A dispatch with `rehearse` runs every build and check on any ref and
-#  publishes nothing: the gated job's checks and the publishing job are
-#  skipped, and the environment would refuse a branch anyway.  The image
+#  publishes nothing: the gated job's checks only report and the
+#  publishing job is skipped, and the environment would refuse a branch
+#  anyway.  The image
 #  lists are pushed into an OCI layout on the runner instead, so the step
 #  that publishes them is exercised too.  docs/process.md's release recipe
 #  runs one before the tag.
@@ -92,6 +93,19 @@ jobs:
       - name: A rehearsal publishes nothing
         if: ${{ inputs.rehearse }}
         run: echo "A rehearsal of ${{ github.ref }}; nothing is published."
+      #  What a tag's own run would answer about this commit, said and not
+      #  enforced, since a rehearsal runs on any ref: on main, whether its
+      #  push gate ran every lane or reused a pass that did (D4339).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ inputs.rehearse }}
+        with:
+          fetch-depth: 0
+      - name: Whether a tag on this commit would be released
+        if: ${{ inputs.rehearse }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release.py gated
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ !inputs.rehearse }}
       #  Said here, before the builds, rather than by the environment

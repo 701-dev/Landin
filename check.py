@@ -106,8 +106,8 @@ def absent(paths):
 #  check.py holds each of these to the table: an entry in
 #  docs/site/render_html.py's DOCS, its key in NAV_GROUPS and its letter in
 #  FINDING_LETTERS (check_site_documents, check_finding_letters); a path in
-#  .github/workflows/pages.yml (check_site_documents); a `Current with
-#  specification` line (check_specification_version); at least one row in
+#  .github/workflows/pages.yml (check_site_documents); a `Current with the
+#  specification.` line (check_specification_version); at least one row in
 #  compiler/tests/registers.md's derivation register, which names a
 #  prototype by the number this table gives, and a scope row in its target
 #  applicability register (check_coverage_registers).  The test program
@@ -3430,6 +3430,11 @@ def check_specification_version(full_run):
     but only when the site built, which is after the push.  This holds
     every hand-written spelling to the README's, and changes none of them:
     what the version is stays a maintainer's decision.
+
+    The version is written only in files an explanatory edit may change,
+    so a declaration reuses a complete pass (D4338): the tour and the
+    prototypes, which lanes read, say they are current without a number,
+    and a version written back into those lines is refused.
     """
     if not full_run:
         return []
@@ -3439,12 +3444,28 @@ def check_specification_version(full_run):
          re.compile(r'^VERSION_LINE = "version ([0-9][0-9.]*)"$', re.M)),
         ("handoff.md",
          re.compile(r"Kept current at version \*\*([0-9][0-9.]*)\*\*")),
-        ("tour.md", re.compile(r"^Version ([0-9][0-9.]*) \u2014", re.M)),
-    ] + [(name, re.compile(r"^Current with specification ([0-9][0-9.]*)\.", re.M))
-         for name in PROTOTYPE_FILES]
-    out = absent([readme] + [path for path, _ in places])
+    ]
+    unnumbered = [("tour.md", re.compile(r"^What each version changed is in "),
+                   re.compile(r"^Version [0-9]", re.M))] + [
+        (name, re.compile(r"^Current with the specification\.", re.M),
+         re.compile(r"^Current with specification [0-9]", re.M))
+        for name in PROTOTYPE_FILES]
+    out = absent([readme] + [path for path, _ in places]
+                 + [path for path, _, _ in unnumbered])
     if out:
         return out
+    for path, wanted, numbered in unnumbered:
+        text = read_file(path, encoding="utf-8")
+        found = numbered.search(text)
+        if found:
+            out.append((path, text.count("\n", 0, found.start()) + 1,
+                        "states a version; the version is written only where a"
+                        " declaration stays explanatory, README.md and the files"
+                        " docs/process.md's release recipe names (D4338)"))
+        elif not re.search(wanted.pattern, text, re.M):
+            out.append((path, 1, "lacks the line `%s`, which says it is current"
+                                 " without naming a version" % wanted.pattern
+                                 .lstrip("^").replace("\\", "")))
     stated = re.search(r"^\*\*Status: version ([0-9][0-9.]*)\.",
                        read_file(readme, encoding="utf-8"), re.M)
     if not stated:
@@ -11297,13 +11318,16 @@ PROCESS_SECTION_BUDGETS = {
     #  when the documents job took the check of commit identities, and
     #  again when the compiler shards' row named D3555's library-wide
     #  check; and again when cross-host determinism moved to the events
-    #  that run the boards, with the study that says why (D4178).
-    "The mechanical gate": 66300,
+    #  that run the boards, with the study that says why (D4178); and
+    #  again when a release's flake-hash commit reused a pass (D4339).
+    "The mechanical gate": 67200,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and
-    #  again when stale records joined step 2.
-    "Releasing a version": 13700,
+    #  again when stale records joined step 2, and again when the
+    #  declaration and the flake-hash commit came to reuse a gate that
+    #  runs anyway (D4339).
+    "Releasing a version": 15000,
 }
 
 

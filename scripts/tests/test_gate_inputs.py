@@ -472,7 +472,8 @@ class Decide(unittest.TestCase):
                  "gate.yml", "compiler"], cwd=directory, text=True,
                 env=dict(os.environ, **environment), stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE)
-        self.assertEqual((result.returncode, result.stdout), (0, "reuse=false\nmoves=\n"))
+        self.assertEqual((result.returncode, result.stdout),
+                         (0, "reuse=false\nrelease-hashes=false\nmoves=\n"))
 
     def test_the_runs_commits_are_fetched_once_together(self):
         #  One `git fetch` for every commit not yet here, and none again
@@ -569,7 +570,8 @@ class Decide(unittest.TestCase):
                          GITHUB_REPOSITORY="example/example",
                          GITHUB_API_URL="http://127.0.0.1:%d" % port),
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=HANG)
-        self.assertEqual((result.returncode, result.stdout), (0, "reuse=false\nmoves=\n"))
+        self.assertEqual((result.returncode, result.stdout),
+                         (0, "reuse=false\nrelease-hashes=false\nmoves=\n"))
         self.assertIn("gate_inputs: could not ask GitHub whether a pass may "
                       "be reused, so every lane runs (GET actions/workflows/"
                       "gate.yml/runs?event=push&status=success&per_page=30: "
@@ -1425,6 +1427,10 @@ GATE = ROOT / ".github/workflows/gate.yml"
 SOFTWARE_IF = ("needs.inputs.outputs.software == 'true'",
                "needs.inputs.outputs.reuse != 'true'")
 BOARDS_IF = "needs.inputs.outputs.boards == 'true'"
+#  The flake jobs run under a release's flake-hash reuse too (D4339), and
+#  no other job does.
+FLAKE_IF = ("needs.inputs.outputs.software == 'true' && (needs.inputs.outputs.reuse"
+            " != 'true' || needs.inputs.outputs.release-hashes == 'true')")
 ALWAYS_RUN = ("documents", "scripts")
 DETERMINISM_IF = ("!cancelled() && needs.inputs.result == 'success'",
                   "&& !contains(needs.*.result, 'failure')",
@@ -1482,7 +1488,12 @@ def scope_gaps(workflow):
                     not in text:
                 gaps.append("%s: the hosts' manifests run by the boards scope, "
                             "x86-64's by the software scope" % identity)
-        elif not all(part in condition for part in SOFTWARE_IF):
+        elif identity == gate_inputs.FLAKE_JOB:
+            if condition != FLAKE_IF:
+                gaps.append("%s: the flake jobs skip for a reused pass but a "
+                            "release's hashes, and for a boards-only event" % identity)
+        elif not all(part in condition for part in SOFTWARE_IF) \
+                or "release-hashes" in text:
             gaps.append("%s: a software lane must skip for a reused pass and a "
                         "boards-only event" % identity)
     for identity in gate_inputs.PHYSICAL + gate_inputs.TIMING:
@@ -2724,6 +2735,220 @@ class DocumentReaders(unittest.TestCase):
             self.assertNotIn(name, gate_inputs.CONTENT_FREE)
         for name in ("docs/format.md", "docs/from-c.md"):
             self.assertNotIn(name, gate_inputs.CONTENT_FREE)
+
+
+RELEASE = "Move the flake to the published archives\n\nGate: release hashes\n"
+
+
+class ReleaseKey(unittest.TestCase):
+    """D4338, D4339: a release's declaration and its flake-hash commit
+    change nothing a lane reads, so they reuse a complete pass."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        git(self.root, "init", "-q")
+        #  The real files a declaration and a flake-hash commit edit, and
+        #  those that name no version since D4338, with one a lane reads.
+        for name in (DECLARED + UNNUMBERED + ("flake.nix", "spec.md")):
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text((ROOT / name).read_text(encoding="utf-8"))
+        self.first = self.commit()
+        self.version = re.search(r"^\*\*Status: version ([0-9.]+)\.",
+                                 (ROOT / "README.md").read_text(), re.M).group(1)
+
+    def commit(self):
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "x")
+        return git(self.root, "rev-parse", "HEAD")
+
+    def rewrite(self, name, change):
+        path = self.root / name
+        text = path.read_text(encoding="utf-8")
+        changed = change(text)
+        self.assertNotEqual(changed, text, name)
+        path.write_text(changed, encoding="utf-8")
+
+    def keys(self, rev, **options):
+        return gate_inputs.key(rev, self.root, **options)
+
+    def test_the_declaration_edits_only_files_the_key_leaves_out(self):
+        for name in DECLARED:
+            self.assertTrue(name in gate_inputs.CONTENT_FREE
+                            or name.startswith(gate_inputs.CONTENT_FREE_TREES), name)
+        #  Every place check.py holds to the README's version is one of them.
+        checker = (ROOT / "check.py").read_text(encoding="utf-8")
+        body = checker[checker.index("def check_specification_version"):]
+        body = body[:body.index("\ndef ")]
+        places = re.findall(r'^        \("([^"]+)",$', body, re.M)
+        self.assertEqual(sorted(places), sorted(set(DECLARED) - {"README.md",
+                                                                 "docs/capabilities.md"}))
+
+    def test_a_declaration_reuses_a_complete_pass(self):
+        for name in DECLARED:
+            self.rewrite(name, lambda text: text.replace(self.version, "99.0.0"))
+        self.assertEqual(self.keys(self.first), self.keys(self.commit()))
+
+    def test_a_version_in_a_file_a_lane_reads_does_not(self):
+        for name in UNNUMBERED:
+            with self.subTest(name=name):
+                self.rewrite(name, lambda text: text + "\nVersion 99.0.0\n")
+                self.assertNotEqual(self.keys(self.first), self.keys(self.commit()))
+                git(self.root, "reset", "-q", "--hard", self.first)
+
+    def test_a_flake_hash_commit_differs_only_in_the_release_key(self):
+        def moved(text):
+            text = re.sub(r'(releaseVersion = )"[^"]*"', r'\1"99.0.0"', text)
+            return re.sub(r'"[0-9a-f]{64}"', '"%s"' % ("0" * 64), text)
+        self.rewrite("flake.nix", moved)
+        self.rewrite("README.md", lambda text: text + "\nexplained\n")
+        second = self.commit()
+        self.assertNotEqual(self.keys(self.first), self.keys(second))
+        self.assertEqual(self.keys(self.first, release=True),
+                         self.keys(second, release=True))
+
+    def test_any_other_change_to_the_flake_differs_in_the_release_key(self):
+        self.rewrite("flake.nix", lambda text: text.replace(
+            "releaseHashes = {", "releaseHashes = {\n            # moved", 1))
+        self.assertEqual(self.keys(self.first, release=True),
+                         self.keys(self.commit(), release=True))
+        self.rewrite("flake.nix", lambda text: text + "\n# any other line\n")
+        self.assertNotEqual(self.keys(self.first, release=True),
+                            self.keys(self.commit(), release=True))
+        self.rewrite("spec.md", lambda text: text + "\na rule\n")
+        self.assertNotEqual(self.keys(self.first, release=True),
+                            self.keys(self.commit(), release=True))
+
+    def test_a_flake_with_a_pin_written_twice_or_not_at_all_is_keyed_whole(self):
+        text = (ROOT / "flake.nix").read_text()
+        self.assertIsNotNone(gate_inputs.release_free(text))
+        self.assertIsNone(gate_inputs.release_free(
+            text.replace("releaseVersion = ", "version = ", 1)))
+        self.assertIsNone(gate_inputs.release_free(
+            text + '\n releaseVersion = "1";\n'))
+
+
+#  The files a declaration edits (docs/process.md, "Releasing a version")
+#  and those that state no version since D4338.
+DECLARED = ("README.md", "handoff.md", "docs/capabilities.md",
+            "docs/site/render_html.py")
+UNNUMBERED = ("tour.md", "prototype-1-driver.md", "prototype-2-parser.md",
+              "prototype-3-containers.md", "prototype-4-app.md",
+              "prototype-5-server.md")
+
+
+class ReleaseDecide(unittest.TestCase):
+    """D4339: a flake-hash commit reuses a complete pass, its flake jobs
+    running, only when declared and only for a run without moves."""
+
+    api = Decide.api
+
+    def setUp(self):
+        Decide.setUp(self)
+        self.event_name = "push"
+        self.event = {"ref": "refs/heads/main", "after": HEAD}
+        self.checked_out = (HEAD, [BASE])
+        self.histories = {HEAD: [EXPLANATORY, RELEASE]}
+        self.statuses = {HEAD: "ahead"}
+        self.keys = {BASE: "k", "HEAD": "other"}
+        self.release = {BASE: "r", "HEAD": "r"}
+        self.moves = {}
+
+    def decide(self):
+        return gate_inputs.decide_release(
+            self.event_name, self.event, self.api, self.release.get,
+            self.checked_out, "gate.yml", LANES, NOW,
+            lambda run, listing: self.moves)
+
+    def test_a_declared_flake_hash_commit_reuses_the_pass(self):
+        reuse, why = self.decide()
+        self.assertTrue(reuse, why)
+        self.assertIn("https://example/run/1", why)
+        self.assertIn("the flake jobs run", why)
+
+    def test_an_undeclared_commit_runs_everything(self):
+        self.histories[HEAD] = [RELEASE, "Move the flake"]
+        self.assertFalse(self.decide()[0])
+
+    def test_a_tree_differing_beyond_the_pins_runs_everything(self):
+        self.release["HEAD"] = "s"
+        self.assertFalse(self.decide()[0])
+
+    def test_a_run_that_reported_moves_or_missed_a_lane_runs_everything(self):
+        self.moves = {"size": {"t": 1}}
+        self.assertFalse(self.decide()[0])
+        self.moves = {}
+        self.jobs = self.jobs[1:]
+        self.assertFalse(self.decide()[0])
+
+    def test_a_tag_or_dispatch_never_reuses(self):
+        self.event_name = "workflow_dispatch"
+        self.assertFalse(self.decide()[0])
+
+    def test_the_reason_names_the_run_it_reused(self):
+        self.assertEqual(gate_inputs.reused_run(
+            "no; release hashes: reusing https://github.com/o/r/actions/runs/42,"
+            " which ran every lane"), 42)
+        self.assertIsNone(gate_inputs.reused_run("no recent push run ran every lane"))
+
+    def test_main_takes_the_boards_of_the_pin_s_base(self):
+        board = BoardsReuse()
+        board.setUp = lambda: None
+        BoardsReuse.setUp(board)
+        board.histories[HEAD] = [RELEASE]
+        board.keys["HEAD"] = "other"
+
+        def boards(release):
+            return gate_inputs.decide_boards(
+                board.event_name, board.event, board.api, board.keys.get,
+                board.whole.get, board.checked_out, "gate.yml", NOW,
+                release_key_of=release)[0]
+        self.assertFalse(boards(None))
+        self.assertTrue(boards({BASE: "r", "HEAD": "r"}.get))
+        self.assertFalse(boards({BASE: "r", "HEAD": "s"}.get))
+        board.histories[HEAD] = [RELEASE, "undeclared"]
+        self.assertFalse(boards({BASE: "r", "HEAD": "r"}.get))
+
+
+class ReleaseVerdict(unittest.TestCase):
+    ALWAYS = Verdict.ALWAYS
+
+    def needs(self, flake, lanes="skipped", release="true", reuse="true"):
+        needs = Verdict.needs(None, reuse, lanes)
+        needs["inputs"]["outputs"]["release-hashes"] = release
+        needs["flake"] = job(flake)
+        return needs
+
+    def test_the_flake_jobs_run_and_pass_under_a_release_s_reuse(self):
+        self.assertEqual(gate_inputs.verdict(self.needs("success"), self.ALWAYS), [])
+        self.assertIn("the flake jobs run", gate_inputs.report(
+            self.needs("success"), [], {"software": True, "boards": False}, None))
+
+    def test_a_skipped_or_failed_flake_job_fails_it(self):
+        self.assertTrue(gate_inputs.verdict(self.needs("skipped"), self.ALWAYS))
+        self.assertTrue(gate_inputs.verdict(self.needs("failure"), self.ALWAYS))
+
+    def test_the_other_lanes_still_skip(self):
+        self.assertTrue(gate_inputs.verdict(self.needs("success", lanes="success"),
+                                            self.ALWAYS))
+
+    def test_release_hashes_without_a_reuse_fails(self):
+        self.assertTrue(gate_inputs.verdict(
+            self.needs("success", lanes="success", reuse="false"), self.ALWAYS))
+
+    def test_without_it_the_flake_jobs_skip_with_every_lane(self):
+        self.assertEqual(gate_inputs.verdict(
+            self.needs("skipped", release="false"), self.ALWAYS), [])
+        self.assertTrue(gate_inputs.verdict(
+            self.needs("success", release="false"), self.ALWAYS))
+
+    def test_the_reuse_list_is_read_as_the_workflow_writes_it(self):
+        names = gate_inputs.reuse_jobs(GATE.read_text())
+        self.assertIn("flake-compiler", names)
+        self.assertEqual(names[-1], "gate")
+        with self.assertRaises(ValueError):
+            gate_inputs.reuse_jobs("no command")
 
 
 if __name__ == "__main__":

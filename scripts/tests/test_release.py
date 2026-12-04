@@ -277,7 +277,13 @@ class Workflow(unittest.TestCase):
     def test_the_tag_is_checked_before_anything_is_built(self):
         gated = self.jobs["gated"]
         self.assertIn('python3 scripts/release.py ref "$TAG"', gated)
-        self.assertLess(gated.index("release.py ref"), gated.index("release.py gated"))
+        self.assertLess(gated.index("release.py ref"),
+                        gated.index("release.py gated released"))
+        #  A rehearsal asks the same question and only reports it: it may
+        #  run on any ref (D4339).
+        report = gated.index("run: python3 scripts/release.py gated\n")
+        self.assertIn("if: ${{ inputs.rehearse }}\n        continue-on-error: true\n",
+                      gated[:report])
 
 
 class Gated(unittest.TestCase):
@@ -291,6 +297,18 @@ class Gated(unittest.TestCase):
         self.clone = self.root / "clone"
         self.git(self.root, "clone", "-q", str(self.origin), str(self.clone))
         self.asked = []
+        #  Each run's jobs, by run id, and the inputs job's annotations.
+        self.jobs = {7: self.listing("success")}
+        self.notes = []
+        self.reused = {}
+
+    REQUIRED = ("documents", "compiler", "gate")
+
+    def listing(self, lanes, gate="success"):
+        return [dict(id=100, name="inputs", conclusion="success"),
+                dict(id=101, name="documents", conclusion="success"),
+                dict(id=102, name="compiler", conclusion=lanes),
+                dict(id=103, name="gate", conclusion=gate)]
 
     def git(self, cwd, *arguments):
         settings = environment(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
@@ -311,19 +329,42 @@ class Gated(unittest.TestCase):
 
         def api(path):
             self.asked.append(path)
-            return dict(workflow_runs=[run])
+            if path.startswith("actions/workflows/"):
+                return dict(workflow_runs=[run])
+            found = re.fullmatch(r"actions/runs/(\d+)/jobs\?filter=all&.*", path)
+            if found:
+                jobs = self.jobs.get(int(found.group(1)), [])
+                return dict(total_count=len(jobs), jobs=jobs)
+            found = re.fullmatch(r"actions/runs/(\d+)", path)
+            if found:
+                return self.reused[int(found.group(1))]
+            if path.startswith("check-runs/100/annotations"):
+                return self.notes
+            raise AssertionError(path)
         return api
 
-    def reason(self, api):
-        with contextlib.redirect_stdout(io.StringIO()):
-            return release.gated(api, cwd=self.clone)
+    def reason(self, api, required=REQUIRED):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            refused = release.gated(api, cwd=self.clone, required=required)
+        self.said = said.getvalue()
+        return refused
+
+    def reuse(self, source=9, lanes="success", **run):
+        """Main's run reused SOURCE, whose lanes ended LANES."""
+        self.jobs[7] = self.listing("skipped")
+        self.notes = [dict(title="reused pass", message=json.dumps(
+            {"run": source, "release-hashes": False}))]
+        self.jobs[source] = self.listing(lanes)
+        self.reused[source] = dict(dict(id=source, event="push", conclusion="success",
+                                        head_sha="b" * 40), **run)
 
     def test_a_commit_on_main_whose_own_gate_passed_may_be_released(self):
         self.assertIsNone(self.reason(self.runs()))
         head = self.git(self.clone, "rev-parse", "HEAD")
-        self.assertEqual(self.asked, [
+        self.assertEqual(self.asked[0],
             "actions/workflows/gate.yml/runs?head_sha=%s&event=push&branch=main"
-            "&status=success&per_page=20" % head])
+            "&status=success&per_page=20" % head)
+        self.assertIn("its gate ran every lane, run 7", self.said)
         # An older commit of main is released the same way.
         self.commit(self.origin, "two")
         self.git(self.clone, "fetch", "-q", "origin")
@@ -343,6 +384,34 @@ class Gated(unittest.TestCase):
                 self.assertIn("whose own gate passed", self.reason(self.runs(**changes)))
         self.assertIn("whose own gate passed", self.reason(lambda path: dict(workflow_runs=[])))
         self.assertIn("could not be read", self.reason(lambda path: dict(message="Not Found")))
+
+    def test_a_declaration_on_a_reused_complete_pass_may_be_released(self):
+        #  D4339: main's push of an explanatory declaration reused the
+        #  pass of the tree it was made on, which ran every lane.
+        self.reuse()
+        self.assertIsNone(self.reason(self.runs()))
+        self.assertIn("its gate reused run 9, which ran every lane on bbbbbbbbbbbb",
+                      self.said)
+
+    def test_a_reused_pass_that_was_not_complete_is_refused(self):
+        for lanes, run in (("skipped", {}), ("failure", {}),
+                           ("success", dict(event="workflow_dispatch")),
+                           ("success", dict(conclusion="failure"))):
+            with self.subTest(lanes=lanes, run=run):
+                self.reuse(lanes=lanes, **run)
+                self.assertIn("whose gate is complete", self.reason(self.runs()))
+
+    def test_a_reuse_that_names_no_pass_is_refused(self):
+        self.reuse()
+        self.notes = []
+        self.assertIn("nor names a pass it reused", self.reason(self.runs()))
+        self.notes = [dict(title="reused pass", message="not json")]
+        self.assertIn("nor names a pass it reused", self.reason(self.runs()))
+
+    def test_the_jobs_are_read_from_the_checkout_s_gate(self):
+        self.assertIn("cannot be read from the checkout",
+                      self.reason(self.runs(), required=None))
+        self.assertIn("compiler-1", release.required_jobs(ROOT))
 
     def test_a_checkout_without_main_is_refused(self):
         self.git(self.clone, "update-ref", "-d", "refs/remotes/origin/main")
