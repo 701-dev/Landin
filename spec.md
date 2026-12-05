@@ -27712,6 +27712,105 @@ and keeping the causes in an artifact, which expires.
 **Pinned by** `scripts/tests/test_gate_history.py`'s `Causes` cases and
 `Lanes.test_signatures_match_their_examples`.
 
+### D4395 — Known noise is retried inside its job, at most twice, and counted against its rate
+
+**The tour said** nothing. Over the 70 gate runs of 2026-11-27 and 11-28,
+noise failed eleven jobs, each costing its run a whole cycle, about 5,900
+job minutes in the runs after them: `measure-time`'s tolerance, the
+emulated FreeBSD and RV64 lanes at their time limits, a flaky script test
+and the Windows arm64 debugger session, and later a Microsoft link that
+exited 1 with nothing said. None is an outside signature the re-run of
+D2794's table takes, and a re-run of the whole job costs its minutes
+again.
+
+**Chosen:** each of those checks retries inside its job the one part that
+met the noise, the timed pair, the program past its limit, the test, the
+session or the link, at most twice and never past the job's limit, through
+`scripts/noise.py`. A retry runs on branch and batch pushes and a dispatch
+off `main`; on `main`'s push and the schedule, and on a developer's host,
+the first failure fails the job, the maintainer's answer of 2026-11-28.
+Every retried part is recorded with its first result and its retried ones,
+named in its job's summary and an annotation, and counted by lane in one
+`noise-retries` annotation of the aggregate, which `gate_history.py`
+records as `noise` causes beside the re-runs. The lane table keeps each
+retrying lane's noise rate, its failed jobs a later attempt or the same
+tree passed per run from 2026-11-01 to 2026-12-04, measured before the
+retries; a run in which a lane passed more retried parts than its entry
+allows, one, fails the gate as a regression, and `gate_history.py table`
+names a lane whose retries over the history pass three standard
+deviations above its rate, plus one.
+
+**The reason:** the part that met the noise is minutes, its job an hour
+and the gate a cycle; and a retry that is counted against a measured rate
+cannot hide a change that makes the part fail more often, which a silent
+retry would.
+
+**The alternatives:** more outside signatures for the re-run, which costs
+the whole job again and needs a cause in a log that these failures do not
+leave; longer limits, which slow every run to spare the rare one; and
+retrying on `main` too, which the maintainer declined, since `main`'s push
+usually reuses the branch's pass and a pass after a retry there is one a
+regression could hide behind.
+
+**Pinned by** `scripts/tests/test_noise.py`'s `Retry`, `Aggregate`,
+`History` and `Wiring` cases.
+
+### D4396 — A script test's one failed case, and the cancellation control's handler race, run again
+
+**The tour said** nothing. The scripts job failed on
+`test_host_slots.py`'s detached run, a `result.json` not yet written, and
+a Darwin job on `test_tool_cancellation.py`'s "refine ended before it
+installed its handlers"; each passed on its re-run.
+
+**Chosen:** under D4395, `scripts/script_tests.py` runs again the one
+failed case of a module that failed with exactly one, as
+`python3 MODULE Class.method`, recorded as lane `scripts` unless
+`LANDIN_NOISE_LANE` names another; a module with several failed cases is
+the change's and is not retried. `test_tool_cancellation.py` raises
+`HandlerRace` for the race alone and runs that case again from a clean
+start, recorded under the job's `LANDIN_NOISE_LANE`; any other failure of
+the control fails at once.
+
+**The reason:** a test is not retried by name: any one failing case is the
+part, and its retries are counted against the lane's rate, so a newly
+flaky test shows as a regression rather than a list kept by hand.
+
+**The alternatives:** a list of known flaky tests, which a new one escapes;
+retrying a whole module, which repeats its passed cases; and fixing each
+race first, which stays the aim for the two met and leaves the next.
+
+**Pinned by** `scripts/tests/test_script_tests.py`'s
+`test_a_test_failing_once_passes_on_its_retry_and_is_named`,
+`test_a_test_failing_every_retry_fails_the_run` and
+`test_two_failing_tests_are_the_changes_and_not_retried`, and
+`scripts/tests/test_noise.py`'s `ToolCancellation`.
+
+### D4397 — The links check asks a failing host again, and names it apart from the broken links
+
+**The tour said** nothing. The `links` workflow failed on sixteen
+`github.com` pages of unrelated repositories answering 503 in one burst,
+inside `lychee.toml`'s three retries two seconds apart, and on a
+`git.sr.ht` timeout; each run had to be read to tell a wrong link from a
+host briefly down.
+
+**Chosen:** `scripts/links_check.py` runs lychee with a JSON report, then
+asks again, after one minute and after four more, for each link that met a
+5xx answer or a timeout, over a scratch document listing them. A link
+answered 4xx, or whose host does not exist or refuses the connection, is
+broken and fails the run; one still failing after the last wait names its
+host as not reached, in a warning and the job's summary, and does not fail
+it.
+
+**The reason:** a burst passes in minutes and a broken link stays, so the
+wait tells them apart without accepting a 5xx outright.
+
+**The alternatives:** accepting every 5xx, which never reports a host that
+is gone for good; longer lychee retries over every link, which slow every
+run; and accepting a 5xx from a host that answered other pages, which
+lychee's report does not list without its verbose output.
+
+**Pinned by** `scripts/tests/test_links_check.py`.
+
 ### D2795 — The lane table declares each lane's inputs and keeps its figures, in the tree
 
 **The tour said** nothing. The study's selection reads each lane's
