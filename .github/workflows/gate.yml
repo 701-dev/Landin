@@ -1133,12 +1133,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {target: linux-x86-64, runner: ubuntu-24.04, platform: x86_64-linux}
-          - {target: linux-arm64, runner: ubuntu-24.04-arm, platform: aarch64-linux}
-          - {target: darwin-arm64, runner: macos-26, platform: aarch64-darwin}
+          #  `counter`: the pinned QEMU user emulation that counts a pair's
+          #  instructions to tell code placement from a slower candidate
+          #  (D4382).  The nix-packages cache holds it for x86_64-linux
+          #  alone; macOS has no user emulation of its own programs.
+          - {target: linux-x86-64, runner: ubuntu-24.04, platform: x86_64-linux, counter: qemu-user}
+          - {target: linux-arm64, runner: ubuntu-24.04-arm, platform: aarch64-linux, counter: none}
+          - {target: darwin-arm64, runner: macos-26, platform: aarch64-darwin, counter: none}
     env:
       LANDIN_RUNNER_LABEL: ${{ matrix.runner }}
     steps:
+      #  No retry of a timed pair may end past the job's 180 minutes
+      #  (D4380): measure.py stops retrying at 160, leaving the count of a
+      #  pair still over its tolerance and the uploads their time.
+      - name: The job's deadline
+        run: echo "LANDIN_MEASURE_DEADLINE=$(( $(date +%s) + 160 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -1146,6 +1155,11 @@ jobs:
         uses: ./.github/actions/pinned-toolchain
         with:
           platform: ${{ matrix.platform }}
+      - name: Install the pinned QEMU user emulation, which counts a pair's instructions
+        if: matrix.counter != 'none'
+        uses: ./.github/actions/nix-tools
+        with:
+          packages: ${{ matrix.counter }}
       - name: Build the candidate's compiler and its base's
         run: |
           set -eu

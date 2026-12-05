@@ -27573,6 +27573,103 @@ hours of emulation for a figure that is exact at any size.
 `scripts/tests/test_measure_count.py`, and the gate's `measure-size` and
 `cortex-m-programs` jobs.
 
+### D4380 — A timed pair past its tolerance is retried after every pair is timed
+
+**The tour said** nothing. D1378 times a wall pair past its tolerance again
+at three times its samples and judges it on that, and a pair the runner
+moved still failed the whole `measure-time` job, whose re-run cost its
+minutes again.
+
+**Chosen:** D1378's timing and its re-timing at three times the samples
+are together the pair's first attempt, unchanged, and are all that runs
+where D4395 allows no retry. Once every pair is timed, each still past the
+tolerance is timed again on a fresh interleave of three times the samples,
+untimed runs first, at most as often as `scripts/noise.py` allows, and
+judged on its last attempt; `time.json` keeps the first and each retry's
+figure, and noise.py's record names the part
+`TARGET/LEVEL/PROFILE/WORKLOAD` with each attempt's ratio and seconds. No
+retry starts that would end past `--deadline`, which the job sets from its
+start to 160 of its 180 minutes as `LANDIN_MEASURE_DEADLINE`, the first
+attempt's re-timing standing for a retry's length.
+
+**The reason:** a retry is the job's re-run for one pair, a few seconds to
+a minute rather than the job; timed after the others, it is apart in time
+from the draw that met the noise.
+
+**The alternatives:** counting D1378's re-timing as a retry, which would
+change `main`'s judgement, where D4395 keeps the first failure failing;
+retrying a pair at once, within the moment that moved it; and a wider
+tolerance, which would pass a slower candidate too.
+
+**Pinned by** `scripts/tests/test_measure.py`'s
+`PairNoise.test_a_pair_over_once_passes_on_its_retry_and_is_recorded`,
+`PairNoise.test_a_pair_over_on_every_retry_fails_the_job`,
+`PairNoise.test_no_retry_where_the_gate_allows_none`,
+`PairNoise.test_no_retry_past_the_jobs_deadline` and
+`PairNoise.test_the_whole_run_retries_a_noisy_pair_after_every_pair_is_timed`.
+
+### D4381 — A pair whose base moved is the runner's noise
+
+**The tour said** nothing. Batch 5's `k-nucleotide` pair failed at 1.220
+while the base's own image, the same bytes as an hour before, took 1.07 to
+1.20 s against 0.63 s, and passed on the job's re-run at 0.63 s a side.
+
+**Chosen:** a pair still past the tolerance whose base moved by more than
+the tolerance is reported as `NOISE`, naming how, apart from a `SLOWER`
+candidate, and still fails the job: the base moved when its median moved
+against its own earlier timing in this run, or its own runs spread past
+the tolerance. Each attempt's record says whether its base moved, a
+retry's base held to the pair's first timing, and the report puts the
+run's median ratio beside the pair.
+
+**The reason:** the base's image is the commit before's, its bytes fixed,
+so a base that moved measures the runner; and a moved base shows nothing
+about the candidate, so it explains a failure without excusing it.
+
+**The alternatives:** holding the base to a recorded figure, which no
+tree keeps for wall time (D1378: the processor changes from run to run);
+the run's median ratio as the test, which every pair past the tolerance
+stands apart from; and passing a pair whose base moved, which would pass
+a slower candidate on a noisy runner.
+
+**Pinned by** `scripts/tests/test_measure.py`'s
+`PairNoise.test_batch_5_base_moved_is_retried_and_passes_on_a_fresh_interleave`
+and `PairNoise.test_batch_5_without_retries_is_reported_as_the_runners_noise`.
+
+### D4382 — A pair whose images execute the same instructions is placement
+
+**The tour said** nothing. Batch 7's `armv8-a/speed-auto/pidigits` failed
+`measure-time-linux-arm64` at 0.0120 against 0.0085 s, both images
+executing 110,288,912 instructions: only the cold code's layout had
+changed.
+
+**Chosen:** a pair still past the tolerance after its retries has both
+images counted at the timing run's own arguments and input with
+`scripts/measure_count.py`'s QEMU user emulation and plugin; the same
+count on both sides is reported as `PLACEMENT` and fails nothing, and
+differing counts are named beside the `SLOWER` line. At most four pairs a
+run are counted, and none past the deadline. Only `linux-x86-64`'s job
+counts: the nix-packages cache holds the pinned `qemu-user` for
+`x86_64-linux` alone, so `linux-arm64` reports the pair uncounted until it
+holds one for `aarch64-linux`, and macOS has no user emulation of its own
+programs nor counters a hosted runner's program may read.
+
+**The reason:** an exact count of the same program at the same input tells
+a slower candidate from one whose code merely lies elsewhere; under
+emulation it costs one pair's emulation, where every pair's would cost
+hours (D1378).
+
+**The alternatives:** the processor's own counters through `perf`, which
+GitHub's hosted virtual machines do not promise; Ubuntu's `qemu-user` on
+the arm64 runner, an unpinned emulator; counting at the fixture's own
+arguments, cheaper but another input than the one timed; and counting
+every pair, which would cost the job's limit.
+
+**Pinned by** `scripts/tests/test_measure.py`'s
+`PairNoise.test_the_same_instructions_both_sides_is_placement_not_a_failure`,
+`PairNoise.test_more_instructions_is_slower_and_says_both_counts` and
+`PairNoise.test_a_runner_that_cannot_count_says_why`.
+
 ### D1649 — A dispatch times a key once on its branch
 
 **The tour said** nothing. D1378's timing ran on the schedule and on every
