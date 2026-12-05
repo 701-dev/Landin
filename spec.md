@@ -29704,8 +29704,8 @@ address, so `length(store)` in `core/mem`'s `detach`, `admit` and
 call inside a copy stayed a call, kept for its `arguments`.
 
 **Chosen:** the address of whole storage that an address names is a
-carrier too. A routine that writes nothing but its own frame -- no call,
-no assembly, no store through an address or to module state -- reads such
+carrier too. A routine that writes nothing but its own frame — no call,
+no assembly, no store through an address or to module state — reads such
 an argument through that address, where its caller keeps it; any other
 routine's copy copies the aggregate from there, as its entry copies the
 storage it is handed.
