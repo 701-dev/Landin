@@ -2044,7 +2044,7 @@ the base by about those bytes, x86-64, arm64 and RV64 measured; a
 
 ### R16.59 — x86-64 counts a comparison into a register
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 fasta's `select_symbol` counts the probabilities below a draw with a
