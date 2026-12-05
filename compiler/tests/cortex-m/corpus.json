@@ -2072,6 +2072,12 @@
     "runtime/character-literal-codepoints": {
       "mode": "execute"
     },
+    "runtime/checked-i64-product-of-a-wide-left-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-i64-product-of-a-wide-right-traps": {
+      "mode": "execute"
+    },
     "runtime/checked-multiplication-traps": {
       "mode": "execute"
     },
@@ -2120,6 +2126,12 @@
     "runtime/checked-subtraction-traps": {
       "mode": "execute"
     },
+    "runtime/checked-u64-product-of-a-wide-left-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-u64-product-of-a-wide-right-traps": {
+      "mode": "execute"
+    },
     "runtime/checked-unsigned-product-overflow-traps": {
       "mode": "execute",
       "selects": {
@@ -2149,6 +2161,9 @@
         },
         "routine": "main"
       }
+    },
+    "runtime/checked-wide-products-of-words": {
+      "mode": "execute"
     },
     "runtime/checks-return-after-the-region": {
       "mode": "execute"

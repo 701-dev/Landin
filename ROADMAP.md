@@ -1979,7 +1979,7 @@ clear at a payload offset that is no multiple of four could have faulted.
 
 ### R16.55 — A checked 64-bit product on Cortex-M without a division
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 `SR-2756`'s Cortex-M part (its merged `SR-2342`): a checked `u64` or
@@ -1997,6 +1997,20 @@ Exit evidence: fourier-q31's Cortex-M instruction counts at both levels
 below the base; a runtime fixture that traps on each overflowing case,
 signed and unsigned, and multiplies the fast path's edge cases; no other
 combination over its own.
+
+Done: before D605's division, a checked `i64` product of two
+sign-extended words, or a checked `u64` product of two zero high words,
+goes straight to its product, `smull` or `umull` at a Thumb-2 level and
+`__aeabi_lmul` at `armv6-m`; every other operand reaches the division
+as before (D4600). fourier-q31 at `speed/auto` runs 2,565,755
+instructions on `armv6-m`, from 6,192,800 at R16.54 (-58.6%), and
+1,772,274 on `armv7-m`, from 2,408,496 (-26.4%), down at every level and
+profile; of the 648 Cortex-M counts only fourier-q31's 36 moved, and none
+rose. `runtime/checked-wide-products-of-words` holds products at the
+edges of the case and just past it and traps one overflow to the panic
+handler; four `traps` fixtures overflow with an operand past a word on
+either side, signed and unsigned, one an unsigned operand whose high word
+is all ones. SR-2756 keeps the partial-products completion, for R16.66.
 
 ### R16.56 — refine's static links without the Nix wrapper's rpath scan
 
