@@ -1966,7 +1966,7 @@ combination over its own.
 
 ### R16.56 — refine's static links without the Nix wrapper's rpath scan
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Inside the pinned environment `ld` is Nix's wrapper, which scans every
