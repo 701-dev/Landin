@@ -472,8 +472,8 @@ def corpus_row(meta, refuse, reason, refused=None, stops=None,
 #  program alone is not given: the parser suite reads it on a fake
 #  filesystem holding only the program and its `with` sources.
 LIBRARY_IMPORT = re.compile(
-    r"^[ \t]*(?:public[ \t]+)?import[ \t]+((?:core|hosted|platform)/\S+)",
-    re.MULTILINE)
+    r"^[ \t]*(?:public[ \t]+)?import[ \t]+((?:%s)/\S+)"
+    % "|".join(library_roots.ROOTS), re.MULTILINE)
 
 
 def library_import(meta, directory):

@@ -930,8 +930,8 @@ row.
 
 ## The library
 
-The standard library comes with `refine`: `core`, `hosted` and `platform`
-are found beside the executable. [The library overview](library.md)
+The standard library comes with `refine`: `core`, `numeric`, `hosted` and
+`platform` are found beside the executable. [The library overview](library.md)
 introduces each module, and the site's
 [library reference](https://www.701.dev/library.html) is generated from it,
 the public signatures and their doc comments, with module browsing, search,
@@ -1046,12 +1046,6 @@ injector as arguments, as providers.
   checked against MPFR on every target, and measured on every input of
   each one-argument `f32` routine, on a host and recorded against the
   code it checked, whose freshness the gate reports (D2553, D2874).
-- **Special functions.** `numeric/special` has the incomplete gamma and
-  beta functions and their inverses, `log_beta`, `digamma`, the inverse
-  error functions, the exponential integral and the Bessel functions J,
-  Y, I and K of real order, each generic over `f32` and `f64` and
-  computed at `f64`, ported from Boost.Math, each routine's error stated
-  and checked against Arb or MPFR on every target (D3295-D3304).
 - **Unicode text.** `core/unicode` follows Unicode 18.0.0, its tables
   generated from a pinned copy of the Unicode Character Database: a
   scalar's general category, combining class and six binary properties;
@@ -1140,6 +1134,80 @@ injector as arguments, as providers.
   `none/off` (D3097). The examples read their arguments through it.
   Values from the environment or a configuration file, and shell
   completions, are not covered.
+- **Big numbers.** `core/big` has integers and rationals of any size over
+  the caller's allocator, and `core/big/limbs` the natural numbers in
+  caller-supplied slices of `u32` limbs beneath them, which allocates
+  nothing. A limb is 32 bits on every target, so a result is the same
+  limbs everywhere, Cortex-M0 included (D2594). A destination may be one
+  of the operands, and the routines that loop keep their temporaries, so
+  an arena holds them (D2595, D2596). Multiplication is schoolbook,
+  Karatsuba and Toom-3 by size on hosted targets and schoolbook alone on
+  firmware, and division Knuth's Algorithm D (D2601, D4152); the greatest
+  common divisor is Lehmer's (D4151); the integers add powers, roots, the
+  greatest common divisor, modular
+  inverse and power, two's complement bit operations (D2599) and decimal
+  and hex text. A mistake in the program, as a zero divisor is, stops it,
+  and what a caller can foresee fails (D2597). A conversion to a float
+  rounds once, to nearest with ties to even (D2598), and a rational is
+  always in lowest terms (D2600). The `big-*` fixtures check every
+  routine against Python's integers and fractions on every target.
+- **Bits and byte order.** `core/bits` has the bit operations of `u8`,
+  `u16`, `u32` and `u64`, written from shifts and masks so every target
+  gives the same answer; integers in either byte order and LEB128 read
+  from and written to the caller's bytes; and union, intersection,
+  difference and emptiness of a set of flags [0730]. The `u8` and `u16`
+  operations are checked on every input, and the `u32` and `u64` ones
+  against Python's integers on every target. `core/big` and `core/random`
+  use its operations instead of private copies.
+- **Atomic cells.** `core/atomic` holds a `u8`, `u16`, `u32` or `u64` in a
+  cell whose operations carry their orderings in their names, with a
+  relaxed family and the single writer's `sole_add`, a load and a store,
+  on every target. Cortex-M0 refuses a `u64` cell and a read-modify-write
+  where the program uses it, naming `sole_add` and the critical section
+  (D500, D510, D511); RV32 refuses a `u64` cell at both levels and a
+  read-modify-write at `rv32imc`, naming `rv32imac`, which admits it, the
+  one checking rule a level decides (D690, D691).
+
+### Providers
+
+An allocator or an I/O provider is reached through a handle passed by
+value over state its caller declares, so a program and its logger write
+through one handle, and a region allocates beside its parent while both are
+live; the checker ties neither up, and any lock is the provider's own
+business. Each one has a caller-backed fake; the fakes of a system's
+providers are `core/io/fake`'s, each named for what it fakes.
+
+| concept | what it does | its fake |
+| --- | --- | --- |
+| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
+| process | lends standard input beside standard output and error, the arguments and the name the program was run by, `argv[0]` (D2536) | the memory world, named by `memory_named` |
+| directories | lists a directory through a buffer its caller supplies, lending each name until the next read, and makes and removes directories and files | the memory world |
+| environment | lends the read-only environment | an environment over data |
+| programs | starts a program by its path with the arguments and environment its parent builds, in the parent's working directory or another (D2534), each standard stream inherited, discarded or piped; reads its output and errors together while it runs, and waits for it to exit with a code or be ended by a signal; `find_program` finds a name on a `PATH` value as a shell does (D2535) | scripted programs, each in a directory |
+| clocks, in `core/time` | a monotonic clock with sleeping and a wall clock, with time in nanoseconds in a `u64` and no floating point; on Linux the clock is read through the vDSO the auxiliary vector names, falling back to the system call | `fake.clock`, a manual clock |
+| entropy | the system's entropy | `fake.entropy`, scripted entropy |
+| network, in `core/net` | TCP and UDP over IPv4 and IPv6 that listen, accept, connect, send and receive, blocking the thread over `hosted/blocking` and letting other fibres run over `hosted/events`; address values read from and written to their text, an IPv6 address's zone among it, `fe80::1%eth0`, which the hosted providers turn into the interface's number and back (D581); time limits whose passing is an atom, a connection's own among them (D580); a connection read and written as a file, a line reader and a buffered writer among them; a host name resolved to its addresses by the system's resolver, or from `/etc/hosts` and the name servers of `/etc/resolv.conf` by a static Linux program itself (D3075), and a connection by name that tries each address in turn (D3076); socket options set and read back, address and port reuse, keepalive and its spans, buffer sizes, broadcast, IPv6 only, hop limits and linger among them, with multicast groups joined and left (D3074); Unix-domain sockets at a path, streams on every hosted system and datagrams on all but Windows (D3077) | `fake.network`, loopback addresses in the caller's buffers, with names from a hosts file's text, options kept and read back, Unix-domain paths and multicast groups (D3078), whose calls take turns where they would wait when it is given a `fibre.turns`, beside a `fake.clock` whose sleepers it waits for (D483, D493) |
+| file system | opening with options, appending and exclusive creation among them, and a directory opened as a file refused as `io.is_a_directory`; renaming that replaces a taken name in one step; a status of size, kind, modification time, a read-only flag and whether a file is executable (D2535); read-only files, synchronizing, truncation, reading and writing at an offset; temporary files created exclusively under names drawn from entropy; the working directory's path | `fake.volume`, over the caller's nodes |
+| terminals | whether a stream is one, and its size | `fake.terminals` |
+| signals, in `core/io/signal` | the signals a server cares about, delivered as events: `signals` refines `fibre.turns`, so only a provider whose fibres take turns delivers them, and a fibre waits for the next one as for a receive (D477, D482) | `fake.signals`, those a test raises, on Cortex-M0 too |
+
+The clocks, entropy, network, file system and terminals sit outside
+`world`. A write to a peer that has gone is an error atom, since a hosted
+process ignores SIGPIPE and gives its children the default back.
+
+### `numeric`
+
+The numerical methods, and the complex and fixed-point numbers they
+use, are `numeric/*` (D4340), available on every target `core` serves.
+Their storage is the caller's and their scratch a passed allocator or
+buffer, as `core`'s is.
+
+- **Special functions.** `numeric/special` has the incomplete gamma and
+  beta functions and their inverses, `log_beta`, `digamma`, the inverse
+  error functions, the exponential integral and the Bessel functions J,
+  Y, I and K of real order, each generic over `f32` and `f64` and
+  computed at `f64`, ported from Boost.Math, each routine's error stated
+  and checked against Arb or MPFR on every target (D3295-D3304).
 - **Complex numbers.** `numeric/complex` has `complex.number(f32)` and
   `complex.number(f64)`, a struct of a `real` and an `imaginary` part, and
   named routines generic over both: the arithmetic, the conjugate and the
@@ -1467,66 +1535,6 @@ injector as arguments, as providers.
   profiles; the angles' sine and cosine take a program past 32 KiB
   (D3482). Computational geometry, dual quaternions, Euler angles and
   camera models beyond the perspective projection are not covered.
-- **Big numbers.** `core/big` has integers and rationals of any size over
-  the caller's allocator, and `core/big/limbs` the natural numbers in
-  caller-supplied slices of `u32` limbs beneath them, which allocates
-  nothing. A limb is 32 bits on every target, so a result is the same
-  limbs everywhere, Cortex-M0 included (D2594). A destination may be one
-  of the operands, and the routines that loop keep their temporaries, so
-  an arena holds them (D2595, D2596). Multiplication is schoolbook,
-  Karatsuba and Toom-3 by size on hosted targets and schoolbook alone on
-  firmware, and division Knuth's Algorithm D (D2601, D4152); the greatest
-  common divisor is Lehmer's (D4151); the integers add powers, roots, the
-  greatest common divisor, modular
-  inverse and power, two's complement bit operations (D2599) and decimal
-  and hex text. A mistake in the program, as a zero divisor is, stops it,
-  and what a caller can foresee fails (D2597). A conversion to a float
-  rounds once, to nearest with ties to even (D2598), and a rational is
-  always in lowest terms (D2600). The `big-*` fixtures check every
-  routine against Python's integers and fractions on every target.
-- **Bits and byte order.** `core/bits` has the bit operations of `u8`,
-  `u16`, `u32` and `u64`, written from shifts and masks so every target
-  gives the same answer; integers in either byte order and LEB128 read
-  from and written to the caller's bytes; and union, intersection,
-  difference and emptiness of a set of flags [0730]. The `u8` and `u16`
-  operations are checked on every input, and the `u32` and `u64` ones
-  against Python's integers on every target. `core/big` and `core/random`
-  use its operations instead of private copies.
-- **Atomic cells.** `core/atomic` holds a `u8`, `u16`, `u32` or `u64` in a
-  cell whose operations carry their orderings in their names, with a
-  relaxed family and the single writer's `sole_add`, a load and a store,
-  on every target. Cortex-M0 refuses a `u64` cell and a read-modify-write
-  where the program uses it, naming `sole_add` and the critical section
-  (D500, D510, D511); RV32 refuses a `u64` cell at both levels and a
-  read-modify-write at `rv32imc`, naming `rv32imac`, which admits it, the
-  one checking rule a level decides (D690, D691).
-
-### Providers
-
-An allocator or an I/O provider is reached through a handle passed by
-value over state its caller declares, so a program and its logger write
-through one handle, and a region allocates beside its parent while both are
-live; the checker ties neither up, and any lock is the provider's own
-business. Each one has a caller-backed fake; the fakes of a system's
-providers are `core/io/fake`'s, each named for what it fakes.
-
-| concept | what it does | its fake |
-| --- | --- | --- |
-| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
-| process | lends standard input beside standard output and error, the arguments and the name the program was run by, `argv[0]` (D2536) | the memory world, named by `memory_named` |
-| directories | lists a directory through a buffer its caller supplies, lending each name until the next read, and makes and removes directories and files | the memory world |
-| environment | lends the read-only environment | an environment over data |
-| programs | starts a program by its path with the arguments and environment its parent builds, in the parent's working directory or another (D2534), each standard stream inherited, discarded or piped; reads its output and errors together while it runs, and waits for it to exit with a code or be ended by a signal; `find_program` finds a name on a `PATH` value as a shell does (D2535) | scripted programs, each in a directory |
-| clocks, in `core/time` | a monotonic clock with sleeping and a wall clock, with time in nanoseconds in a `u64` and no floating point; on Linux the clock is read through the vDSO the auxiliary vector names, falling back to the system call | `fake.clock`, a manual clock |
-| entropy | the system's entropy | `fake.entropy`, scripted entropy |
-| network, in `core/net` | TCP and UDP over IPv4 and IPv6 that listen, accept, connect, send and receive, blocking the thread over `hosted/blocking` and letting other fibres run over `hosted/events`; address values read from and written to their text, an IPv6 address's zone among it, `fe80::1%eth0`, which the hosted providers turn into the interface's number and back (D581); time limits whose passing is an atom, a connection's own among them (D580); a connection read and written as a file, a line reader and a buffered writer among them; a host name resolved to its addresses by the system's resolver, or from `/etc/hosts` and the name servers of `/etc/resolv.conf` by a static Linux program itself (D3075), and a connection by name that tries each address in turn (D3076); socket options set and read back, address and port reuse, keepalive and its spans, buffer sizes, broadcast, IPv6 only, hop limits and linger among them, with multicast groups joined and left (D3074); Unix-domain sockets at a path, streams on every hosted system and datagrams on all but Windows (D3077) | `fake.network`, loopback addresses in the caller's buffers, with names from a hosts file's text, options kept and read back, Unix-domain paths and multicast groups (D3078), whose calls take turns where they would wait when it is given a `fibre.turns`, beside a `fake.clock` whose sleepers it waits for (D483, D493) |
-| file system | opening with options, appending and exclusive creation among them, and a directory opened as a file refused as `io.is_a_directory`; renaming that replaces a taken name in one step; a status of size, kind, modification time, a read-only flag and whether a file is executable (D2535); read-only files, synchronizing, truncation, reading and writing at an offset; temporary files created exclusively under names drawn from entropy; the working directory's path | `fake.volume`, over the caller's nodes |
-| terminals | whether a stream is one, and its size | `fake.terminals` |
-| signals, in `core/io/signal` | the signals a server cares about, delivered as events: `signals` refines `fibre.turns`, so only a provider whose fibres take turns delivers them, and a fibre waits for the next one as for a receive (D477, D482) | `fake.signals`, those a test raises, on Cortex-M0 too |
-
-The clocks, entropy, network, file system and terminals sit outside
-`world`. A write to a peer that has gone is an error atom, since a hosted
-process ignores SIGPIPE and gives its children the default back.
 
 ### `hosted` and `platform`
 

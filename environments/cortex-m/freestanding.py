@@ -46,7 +46,7 @@ def imports(program):
         if not line.startswith('import '):
             continue
         #  A submodule, `core/io/fake`, is staged with the module it is in.
-        match = re.fullmatch(r'import ((?:core|platform)/\w+)((?:/\w+)*)', line)
+        match = re.fullmatch(r'import ((?:core|numeric|platform)/\w+)((?:/\w+)*)', line)
         require(match is not None and match[1] in MODULES,
                 'undeclared freestanding module: '+line)
         result.add(match[1] + match[2])

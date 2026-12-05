@@ -3636,8 +3636,10 @@ what it leaves out, and a part left out waits for a consumer. C's
 breadth, not interfaces to copy; nothing is bound from them and no
 C-callable BLAS or LAPACK names are offered.
 
-Every mathematical module is freestanding in `core/*`: storage is the
-caller's, scratch comes from a passed allocator or a caller buffer whose
+Every mathematical module is freestanding, available on every target:
+`core/math`, `core/big`, `core/bits` and `core/random` in `core/*`, and
+since R24.40 the numerical methods and the complex and fixed-point numbers
+they use in `numeric/*`. Storage is the caller's, scratch comes from a passed allocator or a caller buffer whose
 size the routine states, and nothing keeps global state. Each
 floating-point routine comes in `f32` and `f64` on every target, through soft float where there
 is no unit; whether it is written once over a concept both meet is R20's
