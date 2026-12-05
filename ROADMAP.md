@@ -2345,7 +2345,7 @@ its own.
 
 ### R16.72 — arm64 holds register-sized arrays in V registers
 
-Status: planned
+Status: active
 Depends on: R16.53
 
 R16.53 held an array of a vector register's size in XMM and YMM registers
