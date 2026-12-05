@@ -36751,6 +36751,69 @@ refused a toolset the images do not carry. Between it and probe run
 45963302773 the images had moved Visual Studio from 18.12.12405.243 to
 18.12.12412.261, toolsets unchanged.
 
+### D4392 — A Microsoft link runs each command its driver names, and keeps each status
+
+**The tour said** nothing. Gate run 45932328693's `windows-arm64-microsoft`
+job failed one fixture with "the link exited 1" and the `link.exe` command
+line, and its kept `LABEL.link.log` held Clang's account of the link and
+the words "linker command failed due to signal": the `Hostx86\arm64`
+`link.exe` Clang chose had ended on a Windows exception, which Clang's
+driver reports as a signal and turns into an exit status 1 of its own,
+dropping the linker's. Nothing of the linker's output was lost, but the
+lane's failure quoted the log's last 600 bytes, the command line, and the
+linker's own status was nowhere.
+
+**Chosen:** the lane asks the driver for its commands with `-###`, runs
+each itself, and writes to `LABEL.link.log` the driver's account, then each
+command, everything it wrote to standard output and standard error, and
+its exit status in decimal and hexadecimal, naming a Windows exception
+such as `0xc0000005, an access violation`. A step that exits non-zero fails
+the link with that step's own words, or "it wrote nothing", and its status;
+the temporary object the assembler step wrote where the driver chose is
+removed, as the driver's own run removes it.
+
+**The reason:** the status a crashed `link.exe` leaves is the evidence that
+tells a crash on the runner from a link `link.exe` refused, and only the
+process that started the linker sees it. The commands are the driver's
+own, so the link is the one Clang would have run.
+
+**The alternatives:** keeping the driver's run and quoting more of its log,
+which still holds no status of the linker's; and running `link.exe` with a
+command line of the lane's own, which would no longer test the link Clang
+chooses for refine's command (D2327).
+
+**Pinned by** `scripts/tests/test_windows_lane.py`'s `DriverCommands`,
+`Replay` and `RetriedLink`, and the gate's `windows-microsoft` and
+`windows-arm64-microsoft` jobs.
+
+### D4393 — A failed Microsoft link is retried in its job and recorded
+
+**The tour said** nothing. The fixture gate run 45932328693 lost passed when
+the job ran again, which cost the whole job's minutes; no outside signature
+named the failure.
+
+**Chosen:** a link that ran and exited non-zero (D4392) runs again, at most
+as often as the gate allows a retry (D4395), never on `main`'s gate or the
+schedule. Each failed attempt's log is kept as `LABEL.attempt-N.link.log`
+beside the last attempt's `LABEL.link.log`, which the jobs' evidence keeps,
+and the retried link is recorded through `scripts/noise.py` under the job's
+lane, `windows-microsoft` or `windows-arm64-microsoft`, with the fixture's
+label as its part. A link that ran the wrong linker, a changed assembly, a
+timeout or a driver that refused the link fails at once. Both jobs run the
+bundle's own `scripts/noise.py`, which the bundle carries under `lane/`
+since the jobs check nothing out, and upload the record as their
+`noise-retries` artifact.
+
+**The reason:** one link is a second's work, and its retry costs nothing
+beside a job's re-run; the record keeps the crash visible, so that a lane
+whose links crash more often than the measured rate is named.
+
+**The alternatives:** an outside signature for "the link exited 1", which
+would take any link failure for the runner's; and leaving the job's re-run
+to take it, which costs the job's 45 minutes again.
+
+**Pinned by** `scripts/tests/test_windows_lane.py`'s `RetriedLink`.
+
 ### D2427 — A FreeBSD x86-64 compiler builds for its own host and links with the base system's `cc`
 
 **Amended by D2469.** A compiler built on FreeBSD arm64 defaults to
@@ -37721,6 +37784,38 @@ sessions met in the gate and the probes from their transcripts, and the
 measured the loss, and probe run 45987118367 ran the lane's sessions 100
 times on four fresh runners with the retry: 400 switch sessions passed, 12
 of them after an attempt that lost a step.
+
+### D4391 — The lost-step retry is recorded as noise, on every gate
+
+**From** D2970 and D4395.
+
+**The tour said** nothing. D2970 runs a Windows arm64 switch session in
+which LLDB lost a step again, three attempts in all, on every gate; D4395
+retries noise inside its job only off `main` and the schedule, where the
+first failure fails the job.
+
+**Chosen:** D2970's retry keeps running on every gate, `main`'s and the
+schedule's included, as it did, and is now the shared kind otherwise: at
+most `noise.MAX_RETRIES` retries, its three attempts, and each session that
+lost a step recorded through `scripts/noise.py` under the job's lane,
+`windows-arm64-debugger`, with the session's label as its part, so that the
+job's summary names it and the gate counts it against the lane's noise
+rate. Each lost attempt's transcript is kept as `LABEL.lost-N.transcript`,
+the last one's too. Any other failure of a session fails at once, and the
+x86-64 sessions, whose LLDB loses no step, run once.
+
+**The reason:** D2970 recognises the one fault exactly, from the
+transcript, as an outside signature recognises a runner's, and a lost step
+is about one session in fifty: with four switch sessions a run, taking the
+retry away on `main` would fail about one `main` gate in twelve on a fault
+no change of the repository's causes. Recording it on every gate is what
+D2970 lacked.
+
+**The alternatives:** D4395's rule alone, no retry on `main` or the
+schedule, for the failure rate above; and leaving D2970's retry unrecorded,
+which hides how often LLDB loses a step.
+
+**Pinned by** `scripts/tests/test_windows_lane.py`'s `LostStep`.
 
 ### D2480 — Windows' switch and start routines carry unwind tables an unwinder walks
 

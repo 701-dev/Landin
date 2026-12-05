@@ -31,11 +31,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import noise  # noqa: E402
 #  The lane's target, which --target sets: windows-x86-64 or windows-arm64.
 TARGET = 'windows-x86-64'
 #  Each target's llvm-mingw driver, and the level a fixture's `levels:`
@@ -76,11 +79,16 @@ C_FLAGS = ('-std=c11', '-O2', '-Wall', '-Wextra', '-Werror')
 #  OUTPUT/lane, so that a Windows host runs a bundle with no checkout.
 LANE = ('compiler/tests/windows/check.py', 'scripts/lane_refine.py',
         'scripts/refine_revision.py', 'scripts/build_identity.py',
-        'environments/pins.sh')
+        'scripts/noise.py', 'environments/pins.sh')
 
 
 class Refused(ValueError):
     """A verdict or a refusal, which says itself."""
+
+
+class LinkFailed(Refused):
+    """A step of a Microsoft link that ran and exited non-zero: the noise
+    the lane retries (D4393), unlike a link that ran the wrong linker."""
 
 
 def require(condition, message):
@@ -478,32 +486,98 @@ def linker_version(linker):
     return (done.stdout.decode(errors='replace').splitlines() or [''])[0].strip()
 
 
+#  The Windows exit statuses a crashed process leaves, which Clang's driver
+#  reports only as "failed due to signal" and an exit 1 of its own
+#  (D4392): the lane runs each command the driver names itself, so that
+#  the linker's own status is kept and named.
+EXCEPTIONS = {0xC0000005: 'an access violation', 0xC0000135: 'a DLL not found',
+              0xC0000142: 'a DLL that failed to initialise',
+              0xC000001D: 'an illegal instruction', 0xC00000FD: 'a stack overflow',
+              0xC0000409: 'a stack buffer overrun', 0xC0000374: 'a corrupted heap',
+              0xC000013A: 'an interrupt from the console', 0x40010004: 'a debugger\'s kill'}
+#  An argument as Clang prints it: in double quotes, with `"`, `\` and `$`
+#  escaped by a backslash, or bare.
+ARGUMENT = re.compile(r'"((?:[^"\\]|\\.)*)"|(\S+)')
+
+
+def driver_commands(text):
+    """The commands the lines of TEXT a driver's `-###` or `-v` printed
+    name, each an argument list."""
+    return [[m.group(2) if m.group(2) is not None else re.sub(r'\\(.)', r'\1', m.group(1))
+             for m in ARGUMENT.finditer(line)]
+            for line in text.splitlines() if line.startswith(' "')]
+
+
+def status_text(code):
+    """An exit status as Windows gives it, in decimal and hexadecimal, with
+    the exception it names if it is one."""
+    code &= 0xFFFFFFFF
+    known = EXCEPTIONS.get(code)
+    return '%d (%#010x%s)' % (code, code, ', ' + known if known else '')
+
+
 def linked(bundle, result, driver, expect_linker, tools=None):
     """Run the link command refine chose for Microsoft's link, with DRIVER,
     and say which linker it ran; with TOOLS, require that the link ran that
     toolset's linker over that SDK's import libraries; raise what is
-    wrong."""
+    wrong, LinkFailed for a step that ran and failed.
+
+    The driver names its commands, `-###`, and the lane runs each itself:
+    Clang's driver reports a linker that crashed as "failed due to signal"
+    and exits 1, which kept no status of link.exe's (D4392).
+    LABEL.link.log keeps the driver's account, then each command, all it
+    wrote to standard output and standard error, and its exit status."""
     label = result['label']
     assembly = bundle / (label + '.s')
     require(sha(assembly) == result['assembly_sha256'], label + ': assembly checksum')
     command = [str(assembly) if one == '{assembly}' else
                str(bundle / (label + '.exe')) if one == '{output}' else one
                for one in result['link']]
-    #  `-v` makes Clang print each command it runs, the link's last.
-    try:
-        done = subprocess.run([*driver, '-v', *command], cwd=bundle, capture_output=True,
-                              timeout=300)
-    except OSError as error:
-        raise Refused('%s: could not start the driver %s: %s' % (label, driver[0], error))
-    except subprocess.TimeoutExpired:
-        raise Refused(label + ': the link did not finish within 300 seconds')
-    log = done.stdout + done.stderr
-    (bundle / (label + '.link.log')).write_bytes(log)
-    require(done.returncode == 0, '%s: the link exited %d: %s' % (
-        label, done.returncode, log.decode(errors='replace')[-600:]))
-    ran = [line.strip() for line in log.decode(errors='replace').splitlines()
-           if line.startswith(' "')]
+    record = bundle / (label + '.link.log')
+    log = bytearray()
+
+    def keep(*parts):
+        log.extend(b''.join(parts))
+        record.write_bytes(bytes(log))
+
+    def run(argv, what):
+        try:
+            done = subprocess.run(argv, cwd=bundle, capture_output=True, timeout=300)
+        except OSError as error:
+            keep(b'could not start: %s\n' % str(error).encode())
+            raise Refused('%s: could not start %s %s: %s' % (label, what, argv[0], error))
+        except subprocess.TimeoutExpired as late:
+            keep(late.stdout or b'', late.stderr or b'', b'did not finish within 300 seconds\n')
+            raise Refused('%s: %s did not finish within 300 seconds' % (label, what))
+        keep(done.stdout, done.stderr, b'exit status %s\n' % status_text(done.returncode).encode())
+        return done
+    keep(b'$ ' + ' '.join([*driver, '-###', *command]).encode() + b'\n')
+    planned = run([*driver, '-###', *command], 'the driver')
+    plan = (planned.stdout + planned.stderr).decode(errors='replace')
+    require(planned.returncode == 0, '%s: the driver refused the link, exit status %s: %s' % (
+        label, status_text(planned.returncode), plan[-600:]))
+    ran = [line.strip() for line in plan.splitlines() if line.startswith(' "')]
     require(ran, label + ': the driver named no command it ran')
+    steps = driver_commands(plan)
+    try:
+        for number, argv in enumerate(steps, 1):
+            what = 'the linker' if number == len(steps) else 'step %d' % number
+            keep(b'\n$ ' + ran[number - 1].encode() + b'\n')
+            done = run(argv, what)
+            if done.returncode != 0:
+                said = (done.stdout + done.stderr).decode(errors='replace').strip()
+                raise LinkFailed('%s: %s %s exited %s: %s' % (
+                    label, what, Path(argv[0].replace('\\', '/')).name,
+                    status_text(done.returncode),
+                    said[-600:] if said else 'it wrote nothing'))
+    finally:
+        #  What a step before the link wrote where the driver chose, its
+        #  temporary object, which the driver's own run would remove.
+        for argv in steps[:-1]:
+            if '-o' in argv[:-1]:
+                written = Path(argv[argv.index('-o') + 1])
+                if written.parent.resolve() != bundle.resolve() and written.is_file():
+                    written.unlink()
     #  Clang doubles each backslash of a quoted path.
     linker = ran[-1][1:].split('"', 1)[0].replace('\\\\', '\\')
     name = linker.replace('\\', '/').rsplit('/', 1)[-1].lower()
@@ -520,6 +594,43 @@ def linked(bundle, result, driver, expect_linker, tools=None):
                 % (label, tools['windows_sdk'], ran[-1][-600:]))
     result['linker'] = linker
     result['executable_sha256'] = sha(bundle / (label + '.exe'))
+
+
+#  The gate jobs that run Microsoft's link, the lane table's keys.
+MICROSOFT_LANES = {'windows-x86-64': 'windows-microsoft',
+                   'windows-arm64': 'windows-arm64-microsoft'}
+
+
+def retried_link(bundle, result, driver, expect_linker, tools=None, environ=None):
+    """linked(), whose one failed link runs again where the gate allows a
+    retry (scripts/noise.py): gate 45932328693 lost one link to link.exe
+    crashing on windows-11-arm, and it passed when the job ran again
+    (D4392, D4393).  Each failed attempt's log is kept as
+    LABEL.attempt-N.link.log beside the last attempt's LABEL.link.log, and
+    a retried link is recorded, under the job's lane and the fixture's
+    label, whether its retry passed or not."""
+    label = result['label']
+    attempts = []
+
+    def attempt():
+        try:
+            linked(bundle, result, driver, expect_linker, tools)
+            failed = None
+        except LinkFailed as error:
+            failed = error
+        attempts.append(failed)
+        if failed is not None:
+            kept = bundle / (label + '.link.log')
+            if kept.exists():
+                shutil.copyfile(kept, bundle / ('%s.attempt-%d.link.log' % (label, len(attempts))))
+            print('%s: %s' % (TARGET, failed), file=sys.stderr, flush=True)
+        return failed
+    failed = noise.retry(MICROSOFT_LANES[TARGET], label, attempt,
+                         lambda one: one is not None,
+                         lambda one: 'passed' if one is None else str(one).split(': ', 1)[-1][:300],
+                         environ=environ)
+    if failed is not None:
+        raise failed
 
 
 def peer_linked(bundle, result, cc):
@@ -637,7 +748,7 @@ def execute(bundle, manifest, runner, jobs, driver=(), expect_linker='', cc=(),
     def one(result):
         try:
             if 'link' in result:
-                linked(bundle, result, driver, expect_linker, tools)
+                retried_link(bundle, result, driver, expect_linker, tools)
             if 'peer' in result:
                 peer_linked(bundle, result, cc)
             outcome(bundle, result, runner)
