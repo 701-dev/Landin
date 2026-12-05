@@ -1,8 +1,8 @@
-import core/dense
-import core/pde
-import core/sparse
+import numeric/dense
+import numeric/pde
+import numeric/sparse
 
---  core/pde at f32 with no function of core/math's: −Δφ = 0 on the unit
+--  numeric/pde at f32 with no function of core/math's: −Δφ = 0 on the unit
 --  square in 5 by 5 nodes, φ = 1 on its left side and 0 on its right,
 --  its top and bottom insulated, by conjugate gradients, whose solution
 --  is φ = 1 − x at every node.

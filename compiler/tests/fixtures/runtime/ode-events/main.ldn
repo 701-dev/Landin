@@ -1,4 +1,4 @@
---  core/ode's events at f64 and f32: `ode.solve_until` stops at the first
+--  numeric/ode's events at f64 and f32: `ode.solve_until` stops at the first
 --  sign change of an event function the way asked, located on the step's
 --  dense output by `calculus.next_root`.  The cases, each with the time
 --  its event is at: the harmonic oscillator x = cos t falling through
@@ -17,7 +17,7 @@
 --  on every target.  The program exits 42 when every check holds and
 --  otherwise with the number of the first that did not, from 1.
 import core/math
-import core/ode
+import numeric/ode
 
 cases: usize = 10
 --  Each case's problem: 0 the oscillator, 1 the falling body, 2

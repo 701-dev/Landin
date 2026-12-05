@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the cases of the reference BLAS's level 1 test program, dblat1 and sblat1, for core/dense's rotations, norms, scalings, copies, swaps, dot products and axpy at f64 and f32, each within STEST's bound and DB1NRM2's ratio below 10
+summary: the cases of the reference BLAS's level 1 test program, dblat1 and sblat1, for numeric/dense's rotations, norms, scalings, copies, swaps, dot products and axpy at f64 and f32, each within STEST's bound and DB1NRM2's ratio below 10
 program: main.ldn
 root: ../../../../..
 status: 42

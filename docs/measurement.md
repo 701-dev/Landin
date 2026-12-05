@@ -345,9 +345,9 @@ The library's own code is measured the same way, so that a later change
 to it is held as the compiler's emission is. Each part of the library has
 one hosted workload, `library-PART`, whose program
 `runtime/measure-library-PART` runs each of the part's operations: the
-numbers (`core/math`, `core/complex`, `core/special`, `core/big`,
-`core/polynomial`), linear algebra (`core/dense`, `core/sparse`,
-`core/geometry`), the numerical methods (`core/fourier` to `core/learn`),
+numbers (`core/math`, `numeric/complex`, `numeric/special`, `core/big`,
+`numeric/polynomial`), linear algebra (`numeric/dense`, `numeric/sparse`,
+`numeric/geometry`), the numerical methods (`numeric/fourier` to `numeric/learn`),
 text (`core/text`, `core/unicode`, `core/encoding`, `core/regex`,
 `core/locale`) and data (the containers, `core/sort`, `core/cmp`'s
 SipHash, `core/bits`, `core/random`, the allocators and `hosted/heap`).

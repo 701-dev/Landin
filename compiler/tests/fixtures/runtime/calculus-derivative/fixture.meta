@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/calculus's derivative by Ridders' method is within 2^-42 at f64 and 2^-17 at f32 of six functions' known derivatives, with the evaluations recorded
+summary: numeric/calculus's derivative by Ridders' method is within 2^-42 at f64 and 2^-17 at f32 of six functions' known derivatives, with the evaluations recorded
 program: main.ldn
 root: ../../../../..
 status: 42

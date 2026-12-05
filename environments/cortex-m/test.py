@@ -233,7 +233,7 @@ class ProbeFailures(unittest.TestCase):
                     Image(path)
 
     def test_freestanding_module_and_linker_closure(self):
-        from freestanding import MODULES, OUTSIZED, imports, linker_closure, programs
+        from freestanding import EVERYWHERE, MODULES, OUTSIZED, imports, linker_closure, programs
         self.assertEqual(imports('import core/mem\nimport platform/cortex_m\n'), {'core/mem', 'platform/cortex_m'})
         self.assertEqual(imports('import core/io'), {'core/io'})
         self.assertEqual(imports('import core/io/fake'), {'core/io/fake'})
@@ -259,17 +259,18 @@ class ProbeFailures(unittest.TestCase):
         self.assertEqual(set(programs()), {
             'cpu', 'dma', 'pool', 'zero', 'vec', 'noreturn', 'panic', 'panic-default', 'core-mem-allocators',
             'core-mem-arena-boundaries', 'core-mem-raw-storage'} |
-            #  One per core module freestanding.py lists, so a new module is
-            #  added there alone.
+            #  One per core or numeric module freestanding.py lists, so a new
+            #  module is added there alone.
             {'library-shared-'+module.split('/')[1] for module in MODULES
-             if module.startswith('core/') and module not in OUTSIZED})
+             if module.startswith(EVERYWHERE) and module not in OUTSIZED})
 
     def test_shared_library_inventory_requires_each_small_consumer(self):
-        from freestanding import MODULES, ROOT
-        actual = {'core/'+directory.name for directory in (ROOT / 'core').iterdir()
+        from freestanding import EVERYWHERE, MODULES, ROOT
+        actual = {root+directory.name for root in EVERYWHERE
+                  for directory in (ROOT / root).iterdir()
                   if directory.is_dir() and any(directory.glob('*.ldn'))}
         self.assertEqual(actual, {module for module in MODULES
-                                  if module.startswith('core/')})
+                                  if module.startswith(EVERYWHERE)})
         for module in actual:
             fixture = (ROOT / 'compiler/tests/fixtures/runtime'
                        / ('library-shared-'+module.split('/')[1]))

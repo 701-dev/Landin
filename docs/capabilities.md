@@ -1046,7 +1046,7 @@ injector as arguments, as providers.
   checked against MPFR on every target, and measured on every input of
   each one-argument `f32` routine, on a host and recorded against the
   code it checked, whose freshness the gate reports (D2553, D2874).
-- **Special functions.** `core/special` has the incomplete gamma and
+- **Special functions.** `numeric/special` has the incomplete gamma and
   beta functions and their inverses, `log_beta`, `digamma`, the inverse
   error functions, the exponential integral and the Bessel functions J,
   Y, I and K of real order, each generic over `f32` and `f64` and
@@ -1140,7 +1140,7 @@ injector as arguments, as providers.
   `none/off` (D3097). The examples read their arguments through it.
   Values from the environment or a configuration file, and shell
   completions, are not covered.
-- **Complex numbers.** `core/complex` has `complex.number(f32)` and
+- **Complex numbers.** `numeric/complex` has `complex.number(f32)` and
   `complex.number(f64)`, a struct of a `real` and an `imaginary` part, and
   named routines generic over both: the arithmetic, the conjugate and the
   projection, magnitude, angle and polar form, `exp`, `log`, `pow` and
@@ -1156,7 +1156,7 @@ injector as arguments, as providers.
   at `f32` these three round the `f64` result once. On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
   at `f32`; the larger functions pass 32 KiB and run on the Cortex-M7
   emulator lane instead.
-- **Fixed point.** `core/fractional` has the Q15 and Q31 fractions
+- **Fixed point.** `numeric/fractional` has the Q15 and Q31 fractions
   firmware signal processing uses on a core without a float unit,
   `fractional.q15` and `fractional.q31`, distinct integers whose routines
   are generic over both (D3375): saturating arithmetic, rounded once with a
@@ -1171,7 +1171,7 @@ injector as arguments, as providers.
   Cortex-M0 a q15 sine takes about a quarter of soft float's
   instructions; firmware workloads at q15, q31 and soft-float f32 time
   the same signal work and trigonometry on every board (D3381).
-- **Fourier transforms.** `core/fourier` transforms complex data of any
+- **Fourier transforms.** `numeric/fourier` transforms complex data of any
   length in place, forward and inverse, the inverse divided by n,
   through a plan made once in storage the caller gives and used with work
   space the caller gives (D3818): Stockham's mixed-radix passes where the
@@ -1190,7 +1190,7 @@ injector as arguments, as providers.
   (D3824). Transforms in more than two dimensions, wavelets,
   the other cosine and sine transforms and number-theoretic transforms
   are not covered.
-- **Dense vectors and matrices.** `core/dense` has `dense.vector` and
+- **Dense vectors and matrices.** `numeric/dense` has `dense.vector` and
   `dense.matrix`, views over the caller's storage generic over `f32` and
   `f64`, with a step for rows and one for columns, so either layout, a
   transpose and a block are views of the same storage (D2694-D2697); the
@@ -1229,7 +1229,7 @@ injector as arguments, as providers.
   cut-off (D3639); and the general eigenproblem by balancing, Hessenberg
   reduction and the real Schur form, the double-shift QR or for blocks of
   75 and more the multishift QR with aggressive early deflation, its
-  eigenvalues `core/complex`'s numbers and its eigenvectors on request,
+  eigenvalues `numeric/complex`'s numbers and its eigenvectors on request,
   right, left or both (D3640). An iteration past its bound fails with
   `dense.not_converged` (D3637). On them the exponential by Higham's
   scaling and squaring (D3641) and the principal square root by his real
@@ -1244,7 +1244,7 @@ injector as arguments, as providers.
   factorization updates, generalized and banded eigenproblems, selecting
   eigenvalues by range, reordering a Schur form, other functions of a
   matrix and complex elements are not covered.
-- **Functions of one variable.** `core/calculus` finds a root in a
+- **Functions of one variable.** `numeric/calculus` finds a root in a
   bracket by bisection, Brent's method or Newton's kept within it, failing
   `calculus.not_bracketed` when the bracket keeps its sign (D3678); a
   minimum in an interval by golden section or Brent's method (D3679); the
@@ -1253,11 +1253,11 @@ injector as arguments, as providers.
   method over finite, half-infinite and infinite intervals in the caller's
   scratch, saying when it did not reach its tolerance (D3681). The function
   is a function value given a context, and every result counts the
-  evaluations it took (D3677). `core/polynomial` holds polynomials as
+  evaluations it took (D3677). `numeric/polynomial` holds polynomials as
   slices of coefficients with their arithmetic, derivatives and integrals
-  (D3682), every root as `core/complex`'s numbers by the Aberth–Ehrlich
+  (D3682), every root as `numeric/complex`'s numbers by the Aberth–Ehrlich
   iteration (D3683), and Chebyshev series fitted to a function, with their
-  derivatives and integrals (D3684). `core/interpolation` interpolates
+  derivatives and integrals (D3684). `numeric/interpolation` interpolates
   tabulated data linearly, by the barycentric polynomial, at Chebyshev
   points among others (D3686), and by natural, clamped and not-a-knot
   cubic splines and the monotone cubic, all evaluated as their slopes
@@ -1267,7 +1267,7 @@ injector as arguments, as providers.
   Cortex-M0's 32 KiB and run on the Cortex-M7 lane, the modules' small
   consumers on Cortex-M0 (D3687). Cubature in several dimensions, rational
   and minimax approximation and symbolic differentiation are not covered.
-- **Filters.** `core/filter` writes ten window shapes, from rectangular
+- **Filters.** `numeric/filter` writes ten window shapes, from rectangular
   to Kaiser's, symmetric for a filter's taps or periodic for spectral
   analysis, with Kaiser's beta and tap count for an attenuation (D3825,
   D3827, D3828). It filters
@@ -1279,7 +1279,7 @@ injector as arguments, as providers.
   scipy.signal.firwin does, and Butterworth of any order by the bilinear
   transform, as second-order sections each of unit gain at its reference
   frequency (D3829, D3831). A frequency is a fraction of the Nyquist
-  frequency, from 0 to 1 (D3826). The same sections run in Q15 and Q31 over `core/fractional`,
+  frequency, from 0 to 1 (D3826). The same sections run in Q15 and Q31 over `numeric/fractional`,
   each section's coefficients scaled by a power of two and its products
   summed exactly and rounded once, so the result is the same bits on
   every target; the Q15 and Q31 FIR filter is `fractional.fir` (D3832). Each
@@ -1291,7 +1291,7 @@ injector as arguments, as providers.
   IIR families, Chebyshev, elliptic and Bessel, FIR design by the
   Parks–McClellan method or by least squares, and filters in more than
   one dimension are not covered.
-- **Optimization.** `core/optimize` finds the least value of a function
+- **Optimization.** `numeric/optimize` finds the least value of a function
   of many variables by BFGS with its whole inverse Hessian, by the
   limited-memory BFGS of Byrd, Lu, Nocedal and Zhu, which keeps the
   variables within bounds (D3760), by nonlinear conjugate gradients with
@@ -1321,7 +1321,7 @@ injector as arguments, as providers.
   constraints, integer and mixed-integer programming, global and
   stochastic methods, automatic differentiation, and conic and
   semidefinite programming are not covered.
-- **Differential equations.** `core/ode` solves initial value problems
+- **Differential equations.** `numeric/ode` solves initial value problems
   of a system given as a function value over slices with a context, its
   state advanced in place in the caller's scratch (D3776): by a stepper
   the caller advances, or `ode.solve` to the end with the state written at
@@ -1329,7 +1329,7 @@ injector as arguments, as providers.
   rejections and evaluations it spent (D3777). The adaptive methods are
   Bogacki and Shampine's 3(2) and Dormand and Prince's 5(4) explicit
   pairs with dense output, taking exactly SciPy's steps (D3778), and for
-  stiff systems Rodas5P over `core/dense`'s LU, its Jacobian the caller's
+  stiff systems Rodas5P over `numeric/dense`'s LU, its Jacobian the caller's
   or by differences (D3779). `ode.solve_until` stops at the first sign
   change of an event function, located on the dense output by
   `calculus.next_root`, Brent's method a step at a time (D3780).
@@ -1340,9 +1340,9 @@ injector as arguments, as providers.
   a stated number of tolerances, every count recorded, on every target at
   f64 and f32 (D3782). Boundary value problems, delay, stochastic and
   differential-algebraic equations are not covered.
-- **Partial differential equations.** `core/pde` turns a scalar field
+- **Partial differential equations.** `numeric/pde` turns a scalar field
   that diffuses, is carried by a flow and has sources into a sparse
-  system over `core/sparse`, assembled term by term into the caller's
+  system over `numeric/sparse`, assembled term by term into the caller's
   arrays (D3916): by finite differences on structured grids of one to
   three dimensions, each node standing for the box halfway to its
   neighbours, a node of fixed value held and the diffusion's matrix
@@ -1355,15 +1355,15 @@ injector as arguments, as providers.
   squares or Gauss's theorem (D3920); convection is upwind or central
   (D3921); boundaries take a fixed value or a fixed normal gradient. Time
   is stepped by the theta method, implicit Euler or Crank–Nicolson, or by
-  `core/ode`'s methods through the system's rate (D3922). Manufactured
+  `numeric/ode`'s methods through the system's rate (D3922). Manufactured
   solutions converge at each scheme's order on grids and on skewed
   meshes of triangles, quadrilaterals, hexahedra and prisms (D3923).
   Mesh generation and mesh files, finite elements, pressure–velocity
   coupling, turbulence models, adaptive refinement and parallel
   decomposition are not covered.
-- **Statistics and probability.** Two modules: `core/distribution` for
-  what a family's parameters determine and `core/statistics` for what
-  data determine (D3852). `core/distribution` has the uniform, normal,
+- **Statistics and probability.** Two modules: `numeric/distribution` for
+  what a family's parameters determine and `numeric/statistics` for what
+  data determine (D3852). `numeric/distribution` has the uniform, normal,
   log-normal, exponential, gamma, chi-squared, beta, Student's t, F and
   Weibull families, each with its density and log-density (D3839), its
   distribution function from below and from above, and the quantiles of
@@ -1371,14 +1371,14 @@ injector as arguments, as providers.
   take Loader's saddle-point form (D3840), and a rounded argument is
   corrected to first order (D3842). The binomial, Poisson, geometric and
   negative binomial families have masses in that form, tails by
-  `core/special`'s functions and searched quantiles over `u64` counts,
+  `numeric/special`'s functions and searched quantiles over `u64` counts,
   with `distribution.no_count` where a count does not exist (D3843). The
   multivariate normal has its density and draws from its covariance's
   Cholesky factor (D3844). Every family draws from `core/random`'s
   generator at f64 by a published method, the same values from a seed on
   every target (D3845). Each routine computes at f64 for both widths and
   rounds once, and a parameter outside its domain gives NaN (D3853).
-  `core/statistics` has streaming and two-pass moments and covariances in
+  `numeric/statistics` has streaming and two-pass moments and covariances in
   accumulators whose empty value is `zeroed` (D3836), with SciPy's edge
   values and adjusted skewness and kurtosis (D3837); quantiles of sorted
   data and histograms, NumPy's exactly (D3838); the one-sample, paired,
@@ -1395,8 +1395,8 @@ injector as arguments, as providers.
   statistics, the multivariate normal's distribution function, weighted
   statistics, quantiles of unsorted data and F with infinite degrees are
   not covered.
-- **Learning from data.** `core/learn` takes samples by features as a
-  `core/dense` matrix, classes counted from 0, generic over `f32` and
+- **Learning from data.** `numeric/learn` takes samples by features as a
+  `numeric/dense` matrix, classes counted from 0, generic over `f32` and
   `f64`, with every model and all work space the caller's. It has the
   standard, min-max, max-abs and robust scalings; k-fold and stratified
   k-fold assignments, a drawn permutation and a split into training and
@@ -1420,13 +1420,13 @@ injector as arguments, as providers.
   ensembles, Gaussian mixtures, kernel methods, reinforcement learning,
   the lasso and elastic net, shuffled stratified folds and distances
   other than the Euclidean are not covered.
-- **Sparse matrices and iterative solvers.** `core/sparse` has
+- **Sparse matrices and iterative solvers.** `numeric/sparse` has
   `sparse.matrix`, a view over the caller's `starts`, `indices` and
   `values` generic over `f32` and `f64`, compressed by rows or by columns
   with sorted indices, its transpose a view of the same arrays; the form
   by columns is the one sparse direct factorizations take (D3656). A
   matrix is built from triplets by two counting sorts, duplicates summed
-  and stored zeros kept (D3657). The products with `core/dense`'s vectors
+  and stored zeros kept (D3657). The products with `numeric/dense`'s vectors
   and matrices and the triangular solves take its triangles and diagonals
   (D3658). The preconditioners are Jacobi, symmetric Gauss–Seidel and the
   zero-fill incomplete Cholesky and LU, which keep the matrix's pattern
@@ -1444,7 +1444,7 @@ injector as arguments, as providers.
   and orderings, algebraic multigrid, eigensolvers, block and hierarchical
   formats, incomplete factorizations with fill, sparse–sparse products and
   complex elements are not covered.
-- **Small vectors, rotations and transforms.** `core/geometry` has
+- **Small vectors, rotations and transforms.** `numeric/geometry` has
   vectors and matrices of two, three and four elements as plain structs
   over `f32` and `f64`, each routine named for its size, `add3`,
   `inverse4` (D3475); a matrix is its columns and multiplies a vector on

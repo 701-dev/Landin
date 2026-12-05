@@ -40,6 +40,8 @@ from roadmap_order import (dependency_items, execution_order,
 #  is held to by compiler/tests/fixture-meta.cases.
 sys.path.insert(0, os.path.join(ROOT, "compiler", "tests"))
 import fixture_meta  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import library_roots  # noqa: E402
 
 
 def site_library():
@@ -4590,7 +4592,7 @@ def check_grammar_corpus(full_run):
     #  Rooted runtime fixtures execute them, while this independent side
     #  holds each file to the normative grammar before the Ada parser is
     #  involved.
-    for corpus in ("core", "hosted", "platform", "examples"):
+    for corpus in library_roots.ROOTS + ("examples",):
         corpus_root = os.path.join(ROOT, corpus)
         if not os.path.isdir(corpus_root):
             continue
@@ -8873,8 +8875,8 @@ def check_explanations(full_run):
 
 #  The texts `refine explain` reads for a construct or a decision (D1240):
 #  one file in the compiler's library, a checkout's own root, which
-#  scripts/package.sh and the flake's package install beside core, hosted
-#  and platform.  CITATIONS_FORMAT is its first line, and the compiler's
+#  scripts/package.sh and the flake's package install beside the library's
+#  roots.  CITATIONS_FORMAT is its first line, and the compiler's
 #  Landin.Diagnostics.Citations.Format_Line is the same words: a compiler
 #  refuses a file that opens with any other line.
 CITATIONS_DATA = "citations.txt"
@@ -12392,7 +12394,7 @@ def check_macos_environment(full_run):
     return out
 
 
-LIBRARY_TOPS = ("core", "hosted", "platform")
+LIBRARY_TOPS = library_roots.ROOTS
 
 
 def _atom_summary(lines, index):
@@ -12536,7 +12538,7 @@ def check_library_module_names(full_run):
     if not full_run:
         return []
     out = []
-    for top in ("core", "hosted", "platform"):
+    for top in LIBRARY_TOPS:
         base = os.path.join(ROOT, top)
         for here, folders, files in os.walk(base):
             folders.sort()
@@ -12713,7 +12715,7 @@ PROTOCOL_MODULES = ("core/io", "core/net")
 def library_imports():
     """Each library module's imports, by module path, from its sources."""
     modules = {}
-    for top in ("core", "hosted", "platform"):
+    for top in LIBRARY_TOPS:
         base = os.path.join(ROOT, top)
         for here, folders, files in os.walk(base):
             folders.sort()
@@ -12781,29 +12783,54 @@ def check_platform_below_protocols(full_run):
     return out
 
 
+def check_core_below_subjects(full_run):
+    """No `core` module imports a subject namespace (D4238, D4340).
+
+    A subject namespace, `numeric` the first, is available wherever `core`
+    is and is written over it: everything may import a `core` module, and
+    a `core` module imports no subject.  Each import that does is named
+    where it is written.
+    """
+    if not full_run:
+        return []
+    subjects = tuple(name for name, available in library_roots.rows()
+                     if available == "Everywhere" and name != "core")
+    modules = library_imports()
+    out = []
+    for module in sorted(modules):
+        if not module.startswith("core/"):
+            continue
+        for target, (path, number) in sorted(modules[module].items()):
+            root = target.split("/", 1)[0]
+            if root in subjects:
+                out.append((path, number, (
+                    "%s imports %s: a core module imports no subject"
+                    " namespace (%s), which is written over core; move what"
+                    " it needs into core or the importing code into %s"
+                    " (D4340)" % (module, target, ", ".join(subjects),
+                                  root))))
+    return out
+
+
 def check_core_module_places(full_run):
-    """A `core` module is known in each place a module has to be known.
+    """A `core` or `numeric` module is known in each place a module has to
+    be known.
 
     Adding one took five edits that each surfaced only as its own check
     failed: the freestanding probe's MODULES, the probe fixture
     `runtime/library-shared-NAME`, that fixture's Cortex-M corpus row and
     the module's section of docs/library.md (environments/cortex-m/test.py
     holds MODULES to the directories).  This names every place a module is
-    missing from at once; core/README.md lists the same steps.
+    missing from at once; core/README.md lists the same steps.  Every root
+    available wherever `core` is serves every target (D4238), so each is
+    held alike.
     """
     if not full_run:
         return []
     out = []
-    core = os.path.join(ROOT, "core")
-    if not os.path.isdir(core):
-        return out
     probe = os.path.join(ROOT, "environments/cortex-m/freestanding.py")
-    listed = set()
-    if os.path.exists(probe):
-        found = re.search(r"MODULES = tuple\('core/'\+name for name in\s*"
-                          r"\(([^)]*)\)", read_file(probe, encoding="utf-8"))
-        if found:
-            listed = set(re.findall(r"'([a-z_]+)'", found.group(1)))
+    probe_text = (read_file(probe, encoding="utf-8")
+                  if os.path.exists(probe) else "")
     corpus_path = os.path.join(ROOT, "compiler/tests/cortex-m/corpus.json")
     rows = {}
     if os.path.exists(corpus_path):
@@ -12811,32 +12838,46 @@ def check_core_module_places(full_run):
     guide = os.path.join(ROOT, "docs/library.md")
     sections = set()
     if os.path.exists(guide):
-        sections = set(re.findall(r"^## (core/[a-z_/]+)$", read_file(
+        sections = set(re.findall(r"^## ([a-z]+/[a-z_/]+)$", read_file(
             guide, encoding="utf-8"), re.M))
-    for name in sorted(os.listdir(core)):
-        directory = os.path.join(core, name)
-        if not os.path.isdir(directory) or not any(
-                one.endswith(".ldn") for one in os.listdir(directory)):
+    for top, available in library_roots.rows():
+        if available != "Everywhere":
             continue
-        fixture = "runtime/library-shared-" + name
-        missing = []
-        if name not in listed:
-            missing.append("'%s' in MODULES in "
-                           "environments/cortex-m/freestanding.py" % name)
-        if not os.path.exists(os.path.join(
-                ROOT, "compiler/tests/fixtures", fixture, "fixture.meta")):
-            missing.append("the probe fixture compiler/tests/fixtures/%s"
-                           " (main.ldn and fixture.meta, as the others)"
-                           % fixture)
-        if fixture not in rows:
-            missing.append("its row in compiler/tests/cortex-m/corpus.json"
-                           " (python3 scripts/add_fixture.py %s)" % fixture)
-        if "core/" + name not in sections:
-            missing.append("a `## core/%s` section in docs/library.md" % name)
-        if missing:
-            out.append(("core/README.md", 1,
-                        "core/%s is missing from %s" % (
-                            name, "; ".join(missing))))
+        base = os.path.join(ROOT, top)
+        if not os.path.isdir(base):
+            continue
+        listed = set()
+        found = re.search(r"tuple\('%s/'\+name for name in\s*"
+                          r"\(([^)]*)\)" % top, probe_text)
+        if found:
+            listed = set(re.findall(r"'([a-z_]+)'", found.group(1)))
+        for name in sorted(os.listdir(base)):
+            directory = os.path.join(base, name)
+            if not os.path.isdir(directory) or not any(
+                    one.endswith(".ldn") for one in os.listdir(directory)):
+                continue
+            fixture = "runtime/library-shared-" + name
+            missing = []
+            if name not in listed:
+                missing.append("'%s' in the %s/ names of MODULES in "
+                               "environments/cortex-m/freestanding.py"
+                               % (name, top))
+            if not os.path.exists(os.path.join(
+                    ROOT, "compiler/tests/fixtures", fixture, "fixture.meta")):
+                missing.append("the probe fixture compiler/tests/fixtures/%s"
+                               " (main.ldn and fixture.meta, as the others)"
+                               % fixture)
+            if fixture not in rows:
+                missing.append("its row in compiler/tests/cortex-m/corpus.json"
+                               " (python3 scripts/add_fixture.py %s)"
+                               % fixture)
+            if top + "/" + name not in sections:
+                missing.append("a `## %s/%s` section in docs/library.md"
+                               % (top, name))
+            if missing:
+                out.append(("core/README.md", 1,
+                            "%s/%s is missing from %s" % (
+                                top, name, "; ".join(missing))))
     return out
 
 
@@ -13183,7 +13224,7 @@ def check_library_comment_width(full_run):
     if not full_run:
         return []
     out = []
-    for top in ("core", "hosted", "platform"):
+    for top in LIBRARY_TOPS:
         for here, folders, files in os.walk(os.path.join(ROOT, top)):
             folders.sort()
             for name in sorted(files):
@@ -13639,6 +13680,7 @@ def main(argv):
         (check_library_module_names, (full_run,)),
         (check_library_conventions, (full_run,)),
         (check_platform_below_protocols, (full_run,)),
+        (check_core_below_subjects, (full_run,)),
         (check_library_comment_width, (full_run,)),
         (check_library_consumers, (full_run,)),
         (check_failure_words, (full_run,)),

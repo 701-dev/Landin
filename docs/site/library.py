@@ -20,7 +20,7 @@ import textwrap
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'highlight'))
 from landin_highlight import Scanner
 
-ROOTS = ('core', 'hosted', 'platform')
+ROOTS = ('core', 'numeric', 'hosted', 'platform')
 PUBLIC = re.compile(r'^(\s*)public ((?:extern\((?:c|naked)\)\s+)?'
                     r'(?:link\(symbol:[^)]*\)\s+)?)'
                     r'(\w+):\s*(.*)')
@@ -1450,7 +1450,7 @@ def write(root, destination, render):
         body += '</ul></div>\n'
     body += '</section>\n'
     emit('library.html', 'Library reference', body,
-         'docs/library.md and core, hosted, platform sources', 'library.html',
+         'docs/library.md and the library\'s sources', 'library.html',
          toc=toc_html(toc, 'On this page'), search=True)
     for module, items in modules.items():
         overview, example_path, example_prose = descriptions[module]

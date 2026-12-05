@@ -184,6 +184,7 @@
   ],
   "library": [
    "core/**",
+   "numeric/**",
    "hosted/**",
    "platform/**",
    "citations.txt"
@@ -359,6 +360,7 @@
     {
      "when": [
       "core/**",
+      "numeric/**",
       "hosted/**",
       "platform/**"
      ],
@@ -488,6 +490,7 @@
     {
      "when": [
       "core/**",
+      "numeric/**",
       "hosted/**",
       "platform/**"
      ],
@@ -1015,6 +1018,7 @@
     "compiler/tests/fixtures/**",
     "compiler/tests/lexical.tokens",
     "core/**",
+    "numeric/**",
     "spec.md",
     "environments/pins.sh",
     "@packages",
@@ -1028,6 +1032,7 @@
       "compiler/tests/fixtures/**",
       "compiler/tests/lexical.tokens",
       "core/**",
+      "numeric/**",
       "spec.md"
      ],
      "commands": [
@@ -2076,6 +2081,7 @@
     "compiler/tests/driver/**",
     "devices/**",
     "core/**",
+    "numeric/**",
     "hosted/**",
     "platform/**",
     "@workflow"

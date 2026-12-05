@@ -1,4 +1,4 @@
-/*  The oracle core/math and core/complex are measured against: MPFR's
+/*  The oracle core/math and numeric/complex are measured against: MPFR's
     and MPC's correctly rounded values, computed outside the program
     under test.
 
@@ -6,7 +6,7 @@
     of flake.lock's nixpkgs and runs it; see compiler/tests/math/README.md.
 
     A function of core/math takes and gives floats.  A function of
-    core/complex, named `complex.NAME`, takes and gives complex numbers,
+    numeric/complex, named `complex.NAME`, takes and gives complex numbers,
     each written as two floats, the real part first; `complex.abs` and
     `complex.arg` give one float and `complex.from_polar` takes two.  So
     a record or a case is the inputs' words, then the result's: up to

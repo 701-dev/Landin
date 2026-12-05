@@ -1,4 +1,4 @@
---  core/polynomial's roots at f64 and f32 on eight polynomials whose
+--  numeric/polynomial's roots at f64 and f32 on eight polynomials whose
 --  roots are known exactly: simple real and complex roots together, the
 --  eighth roots of unity, Wilkinson's polynomial of degree 10, a triple
 --  root, zero roots from zero coefficients, roots 2^20 apart, a linear
@@ -9,9 +9,9 @@
 --  ones recorded in compiler/tests/calculus/README.md, the same on every
 --  target.  The program exits 42 when every check holds and otherwise
 --  with the number of the first that did not, from 1.
-import core/complex
+import numeric/complex
 import core/math
-import core/polynomial
+import numeric/polynomial
 
 problems: usize = 8
 

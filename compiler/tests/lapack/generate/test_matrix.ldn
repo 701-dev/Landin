@@ -3,7 +3,7 @@
 --  dlatms's own indexing, Fortran's from 1, in i64, so its band storage
 --  arithmetic, where a row index is shifted by its column, reads as
 --  dlatms's does.
-import core/dense
+import numeric/dense
 import core/math
 
 --  dlatms's view of the storage: element A(r, c), both from 1, at

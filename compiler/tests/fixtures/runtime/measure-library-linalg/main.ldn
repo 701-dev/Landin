@@ -1,6 +1,6 @@
---  The linear algebra part of the library measured: core/dense's
+--  The linear algebra part of the library measured: numeric/dense's
 --  products, factorizations and solves, eigenvalues and singular values,
---  core/sparse's product and Krylov solvers, and core/geometry's 4×4
+--  numeric/sparse's product and Krylov solvers, and numeric/geometry's 4×4
 --  transforms, each as a program calls it, against the reference
 --  program compiler/tests/measure/library/linalg.c, which computes the
 --  same results with OpenBLAS and its LAPACK, GSL's sparse matrices and
@@ -16,13 +16,13 @@
 --  operation's seed, its number counted from 1, as 2·u − 1 for u =
 --  (z >> 11)·2⁻⁵³, matrices filled in the order of their storage, by
 --  columns; an f32 input is that f64 rounded.
-import core/complex
-import core/dense
-import core/geometry
+import numeric/complex
+import numeric/dense
+import numeric/geometry
 import core/io
 import core/math
 import core/mem
-import core/sparse
+import numeric/sparse
 import core/text
 import core/vec
 import hosted/blocking

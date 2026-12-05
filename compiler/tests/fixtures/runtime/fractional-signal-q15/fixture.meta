@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/fractional's dot products and FIR filters at q15 give the exact sums rounded once and saturated, a filter's state carried between blocks longer and shorter than it
+summary: numeric/fractional's dot products and FIR filters at q15 give the exact sums rounded once and saturated, a filter's state carried between blocks longer and shorter than it
 program: main.ldn
 root: ../../../../..
 status: 42

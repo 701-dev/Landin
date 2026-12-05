@@ -549,6 +549,25 @@ class LibraryConventions(unittest.TestCase):
         self.assertIn("no longer departs", said[0][2])
 
 
+class CoreBelowSubjects(unittest.TestCase):
+    """D4340: no core module imports a subject namespace."""
+
+    def test_a_subject_over_core_passes(self):
+        self.assertEqual(faults(checker.check_core_below_subjects,
+                                written={"core/math/math.ldn": "x: i32 = 1\n",
+                                         "numeric/dense/dense.ldn":
+                                             "import core/math\n"}), [])
+
+    def test_a_core_import_of_a_subject_is_named(self):
+        said = reasons(checker.check_core_below_subjects,
+                       written={"numeric/dense/dense.ldn": "x: i32 = 1\n",
+                                "core/random/random.ldn":
+                                    "import core/math\nimport numeric/dense\n",
+                                "core/math/math.ldn": "x: i32 = 1\n"})
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("core/random imports numeric/dense", said[0])
+
+
 class PlatformBelowProtocols(unittest.TestCase):
     """D1951: no platform module reaches core/io or core/net."""
 

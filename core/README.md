@@ -21,15 +21,15 @@ executes them on Cortex-M0.
 
 The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/big` with its submodule `core/big/limbs`, `core/bits`, `core/cache`,
-`core/calculus`, `core/cmp`, `core/complex`, `core/dense`,
-`core/diag`, `core/distribution`, `core/encoding` with its submodules `core/encoding/chinese`,
+`numeric/calculus`, `core/cmp`, `numeric/complex`, `numeric/dense`,
+`core/diag`, `numeric/distribution`, `core/encoding` with its submodules `core/encoding/chinese`,
 `core/encoding/japanese` and `core/encoding/korean`,
 `core/fault`, `core/fibre` with its submodule
-`core/fibre/stacks`, `core/filter`, `core/fourier`, `core/fractional`, `core/geometry`, `core/interpolation`, `core/io` with its submodules `core/io/fake` and
-`core/io/signal`, `core/iter`, `core/learn`, `core/line`, `core/locale`,
+`core/fibre/stacks`, `numeric/filter`, `numeric/fourier`, `numeric/fractional`, `numeric/geometry`, `numeric/interpolation`, `core/io` with its submodules `core/io/fake` and
+`core/io/signal`, `core/iter`, `numeric/learn`, `core/line`, `core/locale`,
 `core/map`, `core/math`, `core/mem`,
-`core/net`, `core/ode`, `core/optimize`, `core/panic`, `core/pde`, `core/polynomial`, `core/pool`, `core/random`, `core/regex`, `core/region`,
-`core/sort`, `core/sparse`, `core/special`, `core/spill`, `core/statistics`, `core/text`, `core/time`, `core/tree`,
+`core/net`, `numeric/ode`, `numeric/optimize`, `core/panic`, `numeric/pde`, `numeric/polynomial`, `core/pool`, `core/random`, `core/regex`, `core/region`,
+`core/sort`, `numeric/sparse`, `numeric/special`, `core/spill`, `numeric/statistics`, `core/text`, `core/time`, `core/tree`,
 `core/unicode`, `core/vec` and `core/zone`. Every public interface is available on every target, with
 these exceptions. `core/fibre/stacks` switches stacks through the
 compiler's stack builtins, so a target whose backend does not emit them

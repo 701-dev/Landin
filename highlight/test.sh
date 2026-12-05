@@ -193,7 +193,8 @@ if test -x "$tree_cli"; then
             for corpus_root in compiler/tests/fixtures/positive \
                                compiler/tests/fixtures/runtime \
                                compiler/tests/fixtures/abi \
-                               core; do
+                               core \
+                               numeric; do
                 find "$root/$corpus_root" -name '*.ldn' -print \
                   > "$tree_work/corpus-root"
                 if ! test -s "$tree_work/corpus-root"; then

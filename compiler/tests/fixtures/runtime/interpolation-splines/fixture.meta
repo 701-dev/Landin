@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/interpolation's linear tables, cubic splines and monotone cubic give exact or bounded results on lines, cubics, sin and a step at f64 and f32
+summary: numeric/interpolation's linear tables, cubic splines and monotone cubic give exact or bounded results on lines, cubics, sin and a step at f64 and f32
 program: main.ldn
 root: ../../../../..
 status: 42

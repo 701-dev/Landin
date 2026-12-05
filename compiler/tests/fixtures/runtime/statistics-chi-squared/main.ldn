@@ -1,4 +1,4 @@
---  core/statistics's chi-squared tests at f64 and f32, against the
+--  numeric/statistics's chi-squared tests at f64 and f32, against the
 --  values SciPy 1.17.1 defines, computed to 40 digits with mpmath:
 --  goodness of fit, `chi_squared_fit`, as chisquare with ddof, on six
 --  sets of counts, and independence, `chi_squared_independence`, as
@@ -13,9 +13,9 @@
 --  compiler/tests/statistics/answers_tests.py prints.  The program exits
 --  42 when every check holds and otherwise with the number of the first
 --  that did not, from 1.
-import core/dense
+import numeric/dense
 import core/math
-import core/statistics
+import numeric/statistics
 
 --  answers_tests.py: fit
 fit_pool: [56]f64 = [16.0, 18.0, 16.0,

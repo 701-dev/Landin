@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/statistics's Kolmogorov-Smirnov distributions at 30 points taking every method, and its one- and two-sample tests on made samples, two-sided and one-sided, at f64 and f32 within the stated tolerances of SciPy 1.17.1's kstwo, ksone, ks_1samp and ks_2samp, and their edges
+summary: numeric/statistics's Kolmogorov-Smirnov distributions at 30 points taking every method, and its one- and two-sample tests on made samples, two-sided and one-sided, at f64 and f32 within the stated tolerances of SciPy 1.17.1's kstwo, ksone, ks_1samp and ks_2samp, and their edges
 program: main.ldn
 root: ../../../../..
 status: 42

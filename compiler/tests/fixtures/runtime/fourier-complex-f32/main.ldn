@@ -1,4 +1,4 @@
---  core/fourier's complex transform at f32, against a direct transform
+--  numeric/fourier's complex transform at f32, against a direct transform
 --  summed to about twice f64's precision with each e^(-2πi·jk/n) reduced
 --  exactly: every length from 1 to 36, and 39, 40, 48, 60, 64, 81, 96,
 --  100, 125 and 128, by the mixed-radix passes, and 37, 61, 97 and 127
@@ -9,8 +9,8 @@
 --  against the data; a length of 1 is exact.  The program exits 42 when
 --  every check holds and otherwise with the number of the first length
 --  that did not, from 1.
-import core/complex
-import core/fourier
+import numeric/complex
+import numeric/fourier
 import core/math
 
 --  Numbers to about twice f64's precision, `high + low`, for the

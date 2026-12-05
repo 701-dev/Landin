@@ -16,6 +16,7 @@ with Ada.Strings.Unbounded;
 with Landin.Diagnostics;
 with Landin.Diagnostics.Lexical;
 with Landin.Formatting;
+with Landin.Library_Roots;
 with Landin.Platform.Native;
 with Landin.Source.Names;
 with Landin.Source.Sets;
@@ -727,7 +728,7 @@ package body Landin.Tests.Formatting_Suite is
       end loop;
    end Every_Source_Keeps_What_It_Says;
 
-   --  What the gate holds: the library, the example programs and the
+   --  What the gate holds: the library, every root of it, the example programs and the
    --  running examples are formatted, so what a reader copies from them is
    --  the layout.  The running examples are read from examples.md, whose
    --  listings check.py holds to the runtime sources byte for byte; the
@@ -758,9 +759,11 @@ package body Landin.Tests.Formatting_Suite is
       Content : Unbounded.Unbounded_String;
       Status  : Landin.Platform.Read_Status;
    begin
-      Walk_Sources (Item, Root & "/core", Visit'Access);
-      Walk_Sources (Item, Root & "/hosted", Visit'Access);
-      Walk_Sources (Item, Root & "/platform", Visit'Access);
+      for Library_Root in Landin.Library_Roots.Root_Index loop
+         Walk_Sources
+           (Item, Root & "/" & Landin.Library_Roots.Name (Library_Root),
+            Visit'Access);
+      end loop;
       Walk_Sources (Item, Root & "/examples", Visit'Access);
       Landin.Testing.Check
         (Item, Files >= 30, "core and the examples were read, and"
