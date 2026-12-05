@@ -5777,6 +5777,8 @@ process.md's "Reusing a pass" says the rule and Mechanics' completion
 rule counts a kept job. The `flake` job is never kept, so R22.38's
 flake-hash commit, which runs it alone, is untouched. The first week's
 kept minutes are owed as SR-2859.
+Gated alone on gate 47526168884 and boards 47526176687, its first
+push, whose `keep` step kept nothing, as the branch had no earlier run.
 
 ### R22.49 — Noise retried inside its job, and reported
 
