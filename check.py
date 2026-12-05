@@ -177,6 +177,8 @@ LIVE_DOCS = FILES + ["AGENTS.md", "README.md", "handoff.md", "examples.md",
 RUNNING_EXAMPLES = [
     ("Word count",
      "compiler/tests/fixtures/runtime/word-count/main.ldn"),
+    ("Correcting a misspelling",
+     "compiler/tests/fixtures/runtime/example-correct-a-word/main.ldn"),
     ("Line numbers",
      "compiler/tests/fixtures/runtime/line-numbers/main.ldn"),
     ("Directory listing",
@@ -274,7 +276,8 @@ FIRMWARE_LANE = "environments/cortex-m/firmware.py"
 #  the same algorithm is a fixture of its own.  One that reads its standard
 #  input, or works on its arguments, as a Benchmarks Game program takes its
 #  size, also names the input or the arguments its fixture gives it.
-READING_EXAMPLES = {"Word count", "Line numbers",
+READING_EXAMPLES = {"Word count", "Correcting a misspelling",
+                    "Line numbers",
                     "Benchmarks Game reverse-complement",
                     "Benchmarks Game regex-redux",
                     "Benchmarks Game k-nucleotide"}

@@ -946,7 +946,10 @@ injector as arguments, as providers.
   maps, trees, and sorting by ordering evidence or by a comparison given a
   context. A pool grows a block within its slot. Containers share
   construction and release names, and vectors, spill lists and maps lend
-  writable slots with `at` alongside copying `get`. `vec.append_bytes`,
+  writable slots with `at` alongside copying `get`. A map lends a key's
+  slot inserting the key with a given item when it is absent (D4441), and
+  appends its entries to a list, which the sorts then order (D4442).
+  `vec.append_bytes`,
   `text.append` and `text.format` accept the container's own bytes
   (D1122); `core/mem`'s `reserve_admit_copy` is the growth that copies them
   before the old block is released. An arena is an ordinary
@@ -968,7 +971,8 @@ injector as arguments, as providers.
   scalar return where the match begins, so the parts around it are
   zero-copy `utf8` views of the source (D945, D946). Beside them are a
   prefix and a suffix test, the last occurrence, a count of occurrences
-  without overlap and byte searches over `[]u8` (D3114); trimming Unicode's
+  without overlap, byte searches over `[]u8` (D3114) and byte equality
+  beside text's (D4443); trimming Unicode's
   White_Space, which `core/text` holds as 25 scalars the Unicode generator
   checks, or a named scalar (D3115); and `for` walks over the parts
   between a separator, the fields between spaces and the lines, each part
@@ -978,7 +982,8 @@ injector as arguments, as providers.
   strings, decimals of every integer width and hexadecimal, aligned in a
   field, parts joined by a separator, a text with each occurrence
   replaced or repeated, and a text quoted as a Landin literal spells it,
-  which reads back as the text (D3117, D3118), and a `utf8_builder` takes only text, scalars and numbers, so it
+  which reads back as the text (D3117, D3118); it lends the room past
+  its bytes for a read to fill, as a list does (D4440). A `utf8_builder` takes only text, scalars and numbers, so it
   always holds UTF-8 and lends it as one `utf8` view with no scan (D948).
   `compiler.utf8_unvalidated` makes such a view of bytes valid by
   construction, admitted only inside `unchecked` (D949), and
@@ -1512,7 +1517,7 @@ providers are `core/io/fake`'s, each named for what it fakes.
 
 | concept | what it does | its fake |
 | --- | --- | --- |
-| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
+| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `read_all` reads a stream to its end into a builder (D4440); `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
 | process | lends standard input beside standard output and error, the arguments and the name the program was run by, `argv[0]` (D2536) | the memory world, named by `memory_named` |
 | directories | lists a directory through a buffer its caller supplies, lending each name until the next read, and makes and removes directories and files | the memory world |
 | environment | lends the read-only environment | an environment over data |

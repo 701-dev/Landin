@@ -106,7 +106,7 @@ Every module spells the same operations the same way (D269):
 | A provider's caller-owned state | `space`, declared `zeroed` | `arena.space`, `pool.space`, `region.space(capacity)`, `fault.space`, `io.memory_space` |
 | Give a container's storage back | `release` | `vec.release`, `map.release`, `tree.release`, `spill.release`, `region.release` |
 | Read one item as a copy | `get` | `vec.get`, `spill.get`, `map.get`, `tree.get`, `diag.get` |
-| A writable slot for in-place update | `at` | `vec.at`, `spill.at`, `map.at`; the binding is borrowed until the slot's last use [0800] |
+| A writable slot for in-place update | `at` | `vec.at`, `spill.at`, `map.at`, and `map.at_or_insert`, which inserts an absent key first; the binding is borrowed until the slot's last use [0800] |
 | Count and room | `length`, `capacity` | `mem`, `vec`, `spill`, `map`, `diag`'s `length`; a map's `capacity` is the entries that fit before the next new key rebuilds it |
 | Initialized view | `used` | `mem.used`, `vec.used`, `spill.used`, `text.used` |
 

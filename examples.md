@@ -15,8 +15,10 @@ order:
   [Sensors](#sensors), a program that puts the language's main ideas
   together, and [Heat and transport](#heat-and-transport), two fields
   solved on a grid and on a mesh.
-- Then come two small tools that read their input,
-  [Word count](#word-count) and [Line numbers](#line-numbers).
+- Then come three small tools that read their input,
+  [Word count](#word-count),
+  [Correcting a misspelling](#correcting-a-misspelling), which reads it
+  as text, and [Line numbers](#line-numbers).
 - Then come larger tools that use threads, load a library or use
   processes, the network and the file system, shortest first, from
   [Counting primes on threads](#counting-primes-on-threads) to
@@ -2177,6 +2179,95 @@ printf 'one two\nthree\n' | ./wc
 ```
 
 which prints `2 3 14`.
+
+## Correcting a misspelling
+
+Input arrives as bytes, and `core/text`'s calls for text take `utf8`. This
+program reads its standard input whole, checks once that it is UTF-8, and
+from then on works on it as text: every "teh" becomes "the", and the last
+line says how many it corrected.
+
+- `io.read_all` appends everything left on standard input to a builder
+  that grows on the heap; `text.used` lends the bytes it holds.
+- `text.from_bytes` checks those bytes are UTF-8 and lends them as `utf8`,
+  copying nothing [0600]. It refuses bytes that are not UTF-8 here, once,
+  and every later call takes the text as it is.
+- `text.lines` walks the lines; `text.part` gives each line's text,
+  `text.occurrences` counts the misspellings and `text.append_replaced`
+  writes the corrected line.
+- The corrected line is built with `text.over` on a 256-byte buffer on
+  the stack, so nothing is allocated per line. A line too long for the
+  buffer is refused rather than cut short.
+
+Fixture source: `compiler/tests/fixtures/runtime/example-correct-a-word/main.ldn`.
+
+```landin
+--  Correct one misspelling on standard input: every "teh" becomes "the",
+--  and the last line says how many were corrected.  Input arrives as bytes;
+--  the program reads it whole, checks once that it is UTF-8, and from then
+--  on works on it with `core/text`'s calls for text.  Each corrected line is
+--  built in a buffer on the stack before it is written.
+import core/io
+import core/text
+import hosted/blocking
+import hosted/heap
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    memory := heap.new()
+    code = 1
+
+    --  All of standard input, in storage the heap grows as it arrives.
+    mut whole := text.growing(any(addr memory))
+    defer text.release(whole)
+    io.read_all(host, io.input(host), whole) else begin
+        io.write(host, io.err(host), "correct: the input could not be read\n")
+            else none
+        return
+    end
+
+    --  The bytes become text here, once, and stay where they are.
+    input: utf8 = text.from_bytes(text.used(whole)) else begin
+        io.write(host, io.err(host), "correct: the input is not UTF-8\n")
+            else none
+        return
+    end
+
+    mut corrected: usize = 0
+    mut buffer: [256]u8 = zeroed
+    for piece in text.lines(input) do
+        line: utf8 = text.part(input, piece)
+        corrected += text.occurrences(line, "teh")
+        --  A builder over the stack buffer: nothing is allocated, and a
+        --  line too long for it is refused rather than cut short.
+        mut out := text.over(buffer)
+        text.append_replaced(out, line, "teh", "the") else begin
+            io.write(host, io.err(host), "correct: a line is too long\n")
+                else none
+            return
+        end
+        text.append_byte(out, u8('\n')) else begin
+            io.write(host, io.err(host), "correct: a line is too long\n")
+                else none
+            return
+        end
+        io.write(host, io.out(host), text.used(out)) else none
+    end for
+    io.write_format(host, io.out(host), "{} corrected\n",
+                    [any(addr corrected)]) else none
+    code = 0
+end main
+```
+
+Pipe text into it:
+
+```sh
+refine compile main.ldn -o correct
+printf 'teh cat\nTeh dog\n' | ./correct
+```
+
+It prints `the cat`, `Teh dog` and `1 corrected`: the search is exact, so
+it leaves the capital alone.
 
 ## Line numbers
 
@@ -5077,18 +5168,6 @@ complements: () -> (table: [256]u8) =
     end for
 end complements
 
---- Append all of standard input to `whole`, a read at a time.
-read_all: (host: blocking.host, inout whole: text.builder)
-          -> none ! io.io_failed | mem.out_of_memory =
-    input: io.file = io.input(host)
-    mut chunk: [65536]u8 = zeroed
-    loop do
-        got: usize = try io.read(host, input, chunk)
-        break when got == 0
-        try text.append(whole, chunk[0..<got])
-    end loop
-end read_all
-
 --- Write `sequence` to `out` from its last base to its first, each
 --- replaced by its complement, leaving out its line breaks and breaking it
 --- again into lines of sixty.
@@ -5146,7 +5225,7 @@ public main: () -> (code: i32) =
     defer text.release(whole)
     code = 1
 
-    read_all(host, whole) else (problem)
+    io.read_all(host, io.input(host), whole) else (problem)
         if problem == mem.out_of_memory then
             io.write(host, io.err(host), "revcomp: out of memory\n") else none
         else
@@ -5583,18 +5662,6 @@ patterns: [5]utf8 = ["tHa[Nt]", "aND|caN|Ha[DS]|WaS", "a[NSt]|BY", "<[^>]*>",
                      "\\|[^|][^|]*\\|"]
 replacements: [5]utf8 = ["<4>", "<3>", "<2>", "|", "-"]
 
---- Append all of standard input to `whole`, a read at a time.
-read_all: (host: blocking.host, inout whole: text.builder)
-          -> none ! io.io_failed | mem.out_of_memory =
-    input: io.file = io.input(host)
-    mut chunk: [65536]u8 = zeroed
-    loop do
-        got: usize = try io.read(host, input, chunk)
-        break when got == 0
-        try text.append(whole, chunk[0..<got])
-    end loop
-end read_all
-
 --- How many matches of `pattern` `haystack` has.
 count_of: (provider: type is mem.allocator, memory: provider, pattern: utf8,
            haystack: utf8) -> (count: usize) ! regex.compile_failure =
@@ -5625,7 +5692,7 @@ redux: (host: blocking.host, inout out: io.buffered_writer(blocking.host))
     memory := heap.new()
     mut whole := text.growing(any(addr memory))
     defer text.release(whole)
-    try read_all(host, whole)
+    try io.read_all(host, io.input(host), whole)
     mut one := text.growing(any(addr memory))
     defer text.release(one)
     mut other := text.growing(any(addr memory))
@@ -5801,18 +5868,6 @@ codes: () -> (table: [256]u8) =
     end for
 end codes
 
---- Append all of standard input to `whole`, a read at a time.
-read_all: (host: blocking.host, inout whole: text.builder)
-          -> none ! io.io_failed | mem.out_of_memory =
-    input: io.file = io.input(host)
-    mut chunk: [65536]u8 = zeroed
-    loop do
-        got: usize = try io.read(host, input, chunk)
-        break when got == 0
-        try text.append(whole, chunk[0..<got])
-    end loop
-end read_all
-
 --- Whether the line at `at` of `input` begins with `wanted`.
 begins: (input: []u8, at: usize, wanted: []u8) -> (yes: bool) =
     yes = false
@@ -5871,11 +5926,7 @@ count_runs: (memory: memory_of, inout table: counts, sequence: []u8,
     end for
     for at in length - 1..<lenof sequence do
         word = ((word << 2) | u64(sequence[at])) & mask
-        slot: ptr mut u32 = map.at(table, frame(word)) else (problem)
-            _ = problem
-            try map.insert(table, memory, frame(word), u32(1))
-            continue
-        end
+        slot := try map.at_or_insert(table, memory, frame(word), 0)
         slot.val = slot.val + 1
     end for
 end count_runs
@@ -5947,7 +5998,7 @@ knucleotide: (host: blocking.host, memory: memory_of)
     mut out := io.buffered_over(host, io.out(host), storage)
     mut whole := text.growing(any(addr memory))
     defer text.release(whole)
-    try read_all(host, whole)
+    try io.read_all(host, io.input(host), whole)
     mut sequence := text.growing(any(addr memory))
     defer text.release(sequence)
     try sequence_of(text.used(whole), sequence)

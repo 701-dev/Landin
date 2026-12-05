@@ -97,7 +97,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23, R24
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.53, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23, R24
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -3614,7 +3614,8 @@ What a newcomer expects to find, written against the library R20 left: a
 mathematical basis broad enough that people in most fields need no
 foreign library first, float text, Unicode, encodings, locale formatting
 and regular expressions, bits and byte order, random draws, sockets by
-name, command-line arguments, text's everyday calls, the five programs
+name, command-line arguments, text's everyday calls, the calls a
+newcomer's first programs missed, the five programs
 the Benchmarks Game comparison lacks, and at the end a measured basis for the library's optimization
 with a continuous lane, as R16 has for code generation.
 
@@ -6054,6 +6055,70 @@ first boards run timed `armv8-a/speed-auto/pidigits` at 1.40 times the
 base on a GitHub arm64 runner, with the same instruction count, and on
 both core types of an arm64 host of the project's 0.99 and 1.00:
 placement, which the next run's timing passed.
+
+### R22.53 — What a newcomer's first programs missed
+
+Status: complete
+Depends on: R22.45
+
+Five puzzle programs written by someone new to the language, against the
+library R22.45 left, met three calls the library lacks and three it has
+but does not show. Missing: reading a whole stream into memory, which no
+module offers and `runtime/benchmark-game-k-nucleotide` copies in ten
+lines of its own; updating a map's entry or inserting it when absent,
+six lines and a discarded failure today, in that fixture and in a
+program counting what it reads; and a map's entries as a list to sort,
+about twenty lines of a struct, an ordering, a walk and a push. Present
+but not found: the `utf8` calls of `core/text` over input that arrives as
+`[]u8`, through `text.from_bytes`; a builder over a stack buffer as
+scratch for a conversion; and byte equality, which `cmp.compare` gives
+under no name with `equal` in it, where `text.equal` takes only `utf8`.
+
+This item adds the three calls, each as its neighbours are made: an
+allocator or a builder the caller passes, the failure atoms the module
+already has, and nothing kept. `sort_by` is tried for the ranking before
+anything is added to `core/sort`. It shows the present calls in an
+executed example, and decides whether byte equality is worth a call by
+the library's naming rules. The language frictions the same programs met,
+a struct literal refused for a generic parameter, `from` refused as a
+parameter's name and the set-up every program repeats, are register rows,
+not this item's.
+
+Leaves out: reading a stream into a list of lines, which `io.lines_over`
+walks without holding the input; a map sorted in place, since its order
+is insertion order and the list is the caller's.
+
+Exit evidence: a fixture for each new call with its edges (an empty
+stream, a stream that ends exactly at a bounded builder's end and one a
+byte past it, a failed read; a present and an absent key, an insertion
+that rebuilds the table, a reused removed slot; an empty map); the
+k-nucleotide fixture calling the new read and update in place of its
+copies, its output unchanged; an example in `examples.md` reading bytes
+and working on them through `text.from_bytes`; the new fixtures within
+the firmware lanes' 32 KiB and 20-second limits where they run there.
+
+Done: `io.read_all` reads a stream to its end into the caller's builder,
+each read filling the room `text.spare_bytes` lends and
+`text.extend_bytes` counts, as `core/vec` lends a list's (D4440);
+`map.at_or_insert` lends a key's slot, inserting it with a given item when
+absent (D4441); `map.append_entries` appends a map's entries to a list,
+and the sorts already there rank them, `sort_by` or a program's own order
+for its `map.entry`, so `core/sort` gained nothing (D4442); and byte
+equality is `text.equal_bytes` beside `text.equal` (D4443). The
+k-nucleotide, reverse-complement, regex-redux, `regex-redux-patterns` and
+`library-read-whole-file` fixtures call `io.read_all` in place of their
+own loops, and k-nucleotide counts through `map.at_or_insert`.
+`examples.md`'s "Correcting a misspelling" reads its input whole and works
+on it through `text.from_bytes`, the `utf8` calls and a builder over a
+stack buffer. On the newcomer's own programs, kept outside the repository,
+the new calls take day 1 from 69 lines of code to 57 and day 5 from 205 to
+193, each with its answers unchanged. The three language frictions are
+`SR-1979` and `SR-2173`, met again, and `SR-2920`. `runtime/core-map-at-or-insert`, a populated map with a list and a sort,
+is past 32 KiB at `none/off` on Cortex-M0, the M33 and RV32 and at every
+profile on RV32, recorded as a selected-image limit as the other map
+fixtures' are; `runtime/core-io-read-all` runs on every firmware lane.
+The new calls move the library's size baselines where a measured program
+reaches them.
 
 ### R22.60 — Regular expressions
 
