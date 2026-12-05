@@ -29250,8 +29250,9 @@ slots' last uses, as D4098 does on RISC-V. arm64 `advance` falls from
 178 instructions to 110 at `speed` and its register `mov` from 50 to
 none, the field offsets alone taking it to 132; n-body at `armv8-a`
 `speed` runs 833,024,121 instructions for a million steps, from
-1,395,024,417, 40.3% fewer; spectral-norm 961,019,086, from
-961,055,270.
+1,395,024,417, 40.3% fewer, and on a Cortex-X925 core at 50,000,000
+steps 22.2% fewer cycles; spectral-norm 961,019,086, from 961,055,270,
+its time unchanged.
 
 **The alternatives:** a field past the immediate's reach, which keeps
 its formed address rather than adding the offset at each access; an

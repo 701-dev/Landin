@@ -2088,9 +2088,14 @@ constant built twice and float copies around the square root. n-body at
 `armv8-a` `speed` runs 833,024,121 instructions for a million steps,
 from 1,395,024,417 (-40.3%), spectral-norm at 1000 961,019,086 from
 961,055,270 (no change: its loops reach no field through an address
-slot). Natively on an Apple M-series Mac, informative only, n-body's
-wall time at 50,000,000 steps fell from 2.87 s to 2.71 s (-5.6%) and
-spectral-norm's at 5500 stayed 1.91 s. Of the 17 hosted workloads'
+slot). Timed on the arm64 host, one Cortex-X925 core, five
+interleaved runs each, perf's user-space counters: n-body at
+50,000,000 steps from 10,680,798,993 cycles to 8,308,171,432 (-22.2%,
+2.744 s to 2.134 s, spread under 0.05%) and from 69.75 G instructions
+to 41.65 G; spectral-norm at 5500 6.451 G cycles at the base and 6.453 G
+with the change, within the runs' 0.2% spread. On an Apple M-series Mac,
+informative only, n-body fell from 2.87 s to 2.71 s and spectral-norm
+stayed 1.91 s. Of the 17 hosted workloads'
 `size` and `speed` arm64 counts at their fixtures' own arguments all 34
 fell and none rose, binary-trees 7.4% and the fibre and thread switches
 8.1% at `speed`. Of the 306 Linux and the 306 Windows arm64 images'
