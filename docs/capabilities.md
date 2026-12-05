@@ -1475,11 +1475,12 @@ injector as arguments, as providers.
   of the operands, and the routines that loop keep their temporaries, so
   an arena holds them (D2595, D2596). Multiplication is schoolbook,
   Karatsuba and Toom-3 by size on hosted targets and schoolbook alone on
-  firmware, and division Knuth's Algorithm D (D2601, D4152); the greatest
-  common divisor is Lehmer's (D4151); the integers add powers, roots, the
-  greatest common divisor, modular
-  inverse and power, two's complement bit operations (D2599) and decimal
-  and hex text. A mistake in the program, as a zero divisor is, stops it,
+  firmware, and division Knuth's Algorithm D, with Burnikel and Ziegler's
+  recursion above 16 limbs on hosted targets, where decimal text of 20
+  limbs or more is written by halves over it (D2601, D4152, D4400); the
+  greatest common divisor is Lehmer's (D4151); the integers add powers,
+  roots, the greatest common divisor, modular inverse and power, two's
+  complement bit operations (D2599) and decimal and hex text. A mistake in the program, as a zero divisor is, stops it,
   and what a caller can foresee fails (D2597). A conversion to a float
   rounds once, to nearest with ties to even (D2598), and a rational is
   always in lowest terms (D2600). The `big-*` fixtures check every

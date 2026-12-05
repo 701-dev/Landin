@@ -1,10 +1,10 @@
 --  The timing `python3 scripts/big_oracle.py time` runs: `timing MOST
---  SPEND` times core/big/limbs's multiplication of two numbers of n limbs
---  and its division of 2n limbs by n, for n from one limb to MOST, each
---  for SPEND nanoseconds and at least once, and prints a line for each n:
---  its bits and the nanoseconds a multiplication and a division took.
---  The operands are drawn from core/random, the divisor's top limb kept
---  nonzero.
+--  SPEND` times core/big/limbs's multiplication of two numbers of n limbs,
+--  its division of 2n limbs by n and its decimal text of n limbs, for n
+--  from one limb to MOST, each for SPEND nanoseconds and at least once,
+--  and prints a line for each n: its bits and the nanoseconds a
+--  multiplication, a division and a decimal text took.  The operands are
+--  drawn from core/random, the divisor's top limb kept nonzero.
 import core/big/limbs
 import core/io
 import core/mem
@@ -26,9 +26,9 @@ argument: (host: blocking.host, at: usize, fallback: u64) -> (value: u64) =
 end argument
 
 --  The nanoseconds one run of `step` takes, run until `spend` have passed.
---  0 multiplies and 1 divides.
-timed: (host: blocking.host, step: u32, work: []mut u32, count: usize,
-        spend: u64) -> (each: u64) =
+--  0 multiplies, 1 divides and 2 writes decimal text into `digits`.
+timed: (host: blocking.host, step: u32, work: []mut u32, digits: []mut u8,
+        count: usize, spend: u64) -> (each: u64) =
     numerator: []u32 = work[0..<2 * count]
     divisor: []u32 = work[2 * count..<3 * count]
     product: []mut u32 = work[3 * count..<5 * count]
@@ -41,8 +41,11 @@ timed: (host: blocking.host, step: u32, work: []mut u32, count: usize,
     while rounds == 0 or spent < spend do
         if step == 0 then
             limbs.multiply(product, numerator[0..<count], divisor, room)
-        else
+        elsif step == 1 then
             limbs.divide(quotient, remainder, numerator, divisor, room)
+        else
+            written := limbs.write_decimal(digits, divisor, room)
+            _ = written
         end if
         inc rounds
         spent = u64(time.elapsed(start, time.now(host)))
@@ -56,13 +59,24 @@ public main: () -> (code: i32) =
     code = 1
     most: usize = usize(argument(host, 0, 31250))
     spend: u64 = argument(host, 1, 200000000)
-    room: usize = limbs.multiply_scratch(most, most) + 3 * most + 1
+    mut room: usize = limbs.multiply_scratch(most, most)
+    divide_room: usize = limbs.divide_scratch(2 * most, most)
+    if divide_room > room then room = divide_room end if
+    decimal_room: usize = limbs.decimal_scratch(most)
+    if decimal_room > room then room = decimal_room end if
     slots: usize = 7 * most + 1 + room
     mut block := mem.allocate_bytes(memory, 4 * slots) else (problem)
         _ = problem
         return
     end
     defer mem.release_bytes(memory, block)
+    mut text_block := mem.allocate_bytes(memory, limbs.decimal_length(most))
+        else (problem)
+        _ = problem
+        return
+    end
+    defer mem.release_bytes(memory, text_block)
+    digits: []mut u8 = mem.bytes(text_block)
     bytes: []mut u8 = mem.bytes(block)
     first: ptr mut [1]u32 = ptr(usize(addr bytes[0]))
     mut work: []mut u32 = first.val[0..<1]
@@ -77,11 +91,13 @@ public main: () -> (code: i32) =
     mut count: usize = 1
     while count <= most do
         if work[3 * count - 1] == 0 then work[3 * count - 1] = 1 end if
-        multiplied: u64 = timed(host, 0, work, count, spend)
-        divided: u64 = timed(host, 1, work, count, spend)
+        multiplied: u64 = timed(host, 0, work, digits, count, spend)
+        divided: u64 = timed(host, 1, work, digits, count, spend)
+        decimal: u64 = timed(host, 2, work, digits, count, spend)
         bits: usize = 32 * count
-        io.write_format(host, io.out(host), "{} {} {}\n",
-                        [any(addr bits), any(addr multiplied), any(addr divided)])
+        io.write_format(host, io.out(host), "{} {} {} {}\n",
+                        [any(addr bits), any(addr multiplied), any(addr divided),
+                         any(addr decimal)])
             else none
         if count == most then
             break
