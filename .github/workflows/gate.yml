@@ -2556,6 +2556,10 @@ jobs:
       LANDIN_BUILD_REUSE: 'yes'
       LANDIN_FREEBSD_JOBS: '4'
     steps:
+      #  D4385: a retry ends before this, ten minutes inside the job's
+      #  timeout-minutes, which leave the evidence and noise steps time.
+      - name: The deadline a retried program keeps to
+        run: echo "LANDIN_JOB_DEADLINE=$(( $(date +%s) + (60 - 10) * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -3401,6 +3405,10 @@ jobs:
       LANDIN_BUILD_MODE: release
       LANDIN_BUILD_REUSE: 'yes'
     steps:
+      #  D4385: a retry ends before this, ten minutes inside the job's
+      #  timeout-minutes, which leave the evidence and noise steps time.
+      - name: The deadline a retried program keeps to
+        run: echo "LANDIN_JOB_DEADLINE=$(( $(date +%s) + (60 - 10) * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install the pinned toolchain
@@ -3471,13 +3479,31 @@ jobs:
           cat "$handlers/qemu-riscv64"
 
       #  The cross driver's executables ask for its glibc's loader by its
-      #  store path, which QEMU opens as it is.
+      #  store path, which QEMU opens as it is.  Each program's wall time
+      #  goes to the lane's evidence and one past half its limit is named
+      #  in the log; a program that met its limit runs again, off main,
+      #  and is recorded for the noise report (D4384, D4395), never past
+      #  the job's deadline (D4385).
       - name: The test program on the RV64 lane, shard ${{ matrix.shard }} of 2
-        run: >-
-          QEMU_CPU=max,xtheadba=true
-          LANDIN_TEST_JOBS=8 LANDIN_TEST_TIMINGS=1
-          ./scripts/test.sh --target=linux-rv64 --runner=qemu-riscv64
-          --shard=${{ matrix.shard }}/2
+        env:
+          LANDIN_NOISE_LANE: rv64-qemu
+          LANDIN_NOISE_RECORD: ${{ runner.temp }}/noise-retries/retries.jsonl
+          LANDIN_PROGRAM_TIMES: ${{ runner.temp }}/rv64-times/program-times.jsonl
+        run: |
+          mkdir -p "$RUNNER_TEMP/noise-retries" "$RUNNER_TEMP/rv64-times"
+          QEMU_CPU=max,xtheadba=true \
+          LANDIN_TEST_JOBS=8 LANDIN_TEST_TIMINGS=1 \
+            ./scripts/test.sh --target=linux-rv64 --runner=qemu-riscv64 \
+            --shard=${{ matrix.shard }}/2
+
+      - name: Keep each program's wall time
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rv64-qemu-times-${{ matrix.shard }}
+          path: ${{ runner.temp }}/rv64-times/program-times.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
 
       #  The RV64 GDB sessions, the stack switch's backtraces among them
       #  (D469), through the same emulator's GDB stub rather than on the

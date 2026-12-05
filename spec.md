@@ -34291,6 +34291,63 @@ still refuse` and `a target not emitting yet lapses when it emits`,
 `scripts/tests/test_add_fixture.py`'s
 `test_arm64_not_emitting_yet_stands_for_a_parity_record`.
 
+### D4384 — The test program keeps each program's time, and runs one that met its limit again under emulation
+
+**The tour said** nothing. The fixture execution suite ran each compiled
+program under its two-minute limit and said only "the program exceeded
+its execution time limit"; the RV64 lane under `qemu-riscv64` met that
+limit on slow runners with programs that passed on the next run.
+
+**Chosen:** `Landin.Testing.Limits` times every attempt of a compiled
+program; the suite keeps each one's seconds, result and limit, a line of
+JSON, in the file `LANDIN_PROGRAM_TIMES` names, written once a case has
+run its programs, and with `LANDIN_TEST_TIMINGS` names on standard error
+each program past half its limit. On a lane with a runner, `--runner=`,
+a program that met its limit runs again, at most `LANDIN_NOISE_RETRIES`
+times, two at most, and none that would end past the job's deadline
+(D4385); its checks are the last attempt's, and it is named on standard
+error and added to `LANDIN_NOISE_RECORD` under `LANDIN_NOISE_LANE` in
+`scripts/noise.py`'s form (D4395). The RV64 job sets all four and keeps
+the times as the artifact `rv64-qemu-times-N`.
+
+**The reason:** a lane under emulation runs a program several times
+slower than its host, and the noise is the one program; a native program
+that meets two minutes has hung far more often than it has met a slow
+host, so a native lane, `freebsd-host` and every hosted runner among
+them, fails it at once. The times stay out of the transcript, which is
+the same on every host, and out of standard error unless timings are
+asked for, which `scripts/parallel-equivalence.sh` compares.
+
+**The alternatives:** retrying on every lane wherever the gate allows
+retries; writing each time as it is taken, which rewrites the file once
+a program through a filesystem interface with no append; and a time on
+every program's progress line, which the equivalence check would see.
+
+**Pinned by** the fixture execution suite's cases "a program at its
+limit is run again" and "a program past half its limit is named", over a
+fake runner and a fake filesystem.
+
+### D4385 — A retry ends ten minutes before the job's limit
+
+**The tour said** nothing. A retry may not take a job past its own
+`timeout-minutes`, and a job does not know when it started.
+
+**Chosen:** the `freebsd` and `rv64-qemu` jobs' first step writes
+`LANDIN_JOB_DEADLINE`, the second since 1970 ten minutes inside their 60
+minutes, to the job's environment; the FreeBSD lane starts no retry
+that its limit and a minute more would take past it, and the test
+program none that the attempt that met the limit would.
+
+**The reason:** the steps after the run keep the evidence and the
+noise record, and a job cancelled at its limit keeps neither.
+
+**The alternatives:** a budget counted from the check's own start, which
+does not see the minutes spent restoring the build and booting the guest,
+and GitHub's job start, which no step is given.
+
+**Pinned by** the FreeBSD lane's control that no retry starts past the
+deadline and the suite's that none would end past it.
+
 ### D542 — A device description is a module of directives, and its generated half has one text
 
 **The tour said** at [1410] that a module is every `.ldn` file of one
@@ -37022,6 +37079,43 @@ the one `refine` runs with.
 **Pinned by** the gate's `freebsd-host-1` and `freebsd-host-2` jobs, the
 complete local native suite on FreeBSD x86-64, and the Linux shards,
 which run the same cases unchanged.
+
+### D4383 — The FreeBSD guest times each program and runs one that met its limit again
+
+**The tour said** nothing. `compiler/tests/freebsd/check.py`'s guest ran
+each program under `timeout 60` and kept only its status, so a program
+close to that limit was seen only when a slow runner took it past it, and
+its time was found again by hand each time.
+
+**Chosen:** the guest script reads the guest's clock, `date +%s.%N`, on
+each side of every program into `LABEL.time` beside its status, and the
+lane keeps each program's seconds and guest status in its result in
+`summary.json`, lists the programs past half the limit under `past_half`
+and names each in its log. A program whose guest status is timeout(1)'s
+124 runs again alone, in a script of its own, at most
+`noise.retries_allowed()` times (D4395) and none that would start later
+than the program's limit and a minute before the job's deadline (D4385);
+it is recorded through `scripts/noise.py` under the lane table's key,
+`freebsd-ARCH-KIND`, with the guest's times, and its verdict reads the
+last attempt's files. A guest whose `date` writes no nanoseconds is read
+to the second.
+
+**The reason:** the program is the part that met the noise; booting the
+guest again or rerunning the job spends its minutes on every other
+program, and the guest's own clock times the program rather than the
+transfer around it.
+
+**The alternatives:** `/usr/bin/time` around the program, which writes
+nothing when timeout(1) stops it, and a program that would then pass its
+time limit without a record; timing on the host through the ssh session,
+which counts the script's transfer and every other program's; and a
+retry of the whole shard.
+
+**Pinned by** `scripts/tests/test_freebsd_lanes.py`'s fake guest: a
+program at its limit once passes on its retry and is recorded, one at it
+every time fails and is recorded, none is retried on `main` or past the
+deadline, a program past half its limit is named beside its time, and
+the clock is read to the second without nanoseconds.
 
 ### D2469 — A FreeBSD arm64 compiler builds for its own host
 

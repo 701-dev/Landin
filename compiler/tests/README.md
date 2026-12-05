@@ -388,6 +388,12 @@ Each outcome's run has a limit of its own, two minutes, rather than the
 runner's ten for any tool: a program still running then is stopped and is
 one failed outcome, named by its label and profile, with the limit's line
 in its output.
+Every attempt's wall time is kept as a line of JSON in the file
+`LANDIN_PROGRAM_TIMES` names, and with `LANDIN_TEST_TIMINGS` set a program
+past half its limit is named on standard error. On a lane with a
+`--runner=`, a program that met its limit runs again, at most
+`LANDIN_NOISE_RETRIES` times and none past `LANDIN_JOB_DEADLINE`, and is
+recorded in `LANDIN_NOISE_RECORD` (D4384, D4385).
 
 The harness adds compiler controls directly, not through a fixture's `args` or
 `run_args`; `profiles` selects the harness matrix separately from the
