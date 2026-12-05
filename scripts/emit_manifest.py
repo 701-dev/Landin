@@ -133,6 +133,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -442,9 +443,14 @@ def compile_one(job):
         + (["--library=" + LIBRARY[0]] if LIBRARY else [])
         + ["--emit=asm", "-o", str(asm)] + sources,
         capture_output=True, cwd=fixture)
-    if result.returncode != 0 or not asm.exists():
-        return key, "refused:%d" % result.returncode, first_diagnostic(result)
-    return key, hashlib.sha256(asm.read_bytes()).hexdigest(), None
+    try:
+        if result.returncode != 0 or not asm.exists():
+            return key, "refused:%d" % result.returncode, first_diagnostic(result)
+        return key, hashlib.sha256(asm.read_bytes()).hexdigest(), None
+    finally:
+        #  Each entry's assembly is hashed and gone: kept to the end, the
+        #  corpus's 335,000 entries' texts filled a 128 GiB disk.
+        shutil.rmtree(asm.parent, ignore_errors=True)
 
 
 def configured_levels(target, requested=None):
