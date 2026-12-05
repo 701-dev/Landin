@@ -14,9 +14,10 @@ package Landin.Library_Roots is
 
    --  Where a root's modules are available.
    --  Everywhere: every target, freestanding included: `core`, and a
-   --  subject namespace (D4238), `numeric` the first (D4340).  Hosted: a target with a hosted system
-   --  (D267).  Scoped: each module where Landin.Modules.Availability
-   --  scopes it, and nowhere when it is not scoped (D1022).
+   --  subject namespace (D4238), `numeric` the first (D4340).
+   --  Hosted: a target with a hosted system (D267).  Scoped: each module
+   --  where Landin.Modules.Availability scopes it, and nowhere when it is
+   --  not scoped (D1022).
    type Availability is (Everywhere, Hosted, Scoped);
 
    type Row is record
