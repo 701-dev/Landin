@@ -443,7 +443,7 @@ package body Landin.IR.Layout is
          end if;
       end loop;
       if Threaded or else Placed then
-         Verifier.Verify (Into, Facts);
+         Verifier.Verify_Pass (Into, Facts);
       end if;
    end Run_On_Verified;
 end Landin.IR.Layout;

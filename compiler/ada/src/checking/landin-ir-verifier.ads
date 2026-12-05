@@ -195,6 +195,27 @@ package Landin.IR.Verifier is
      (Of_Unit : Unit;
       Facts   : Landin.Targets.Target_Facts);
 
+   --  True in a compiler built with its own assertions on, the debug
+   --  build the test lanes and the build-modes comparison run.
+   function Each_Pass return Boolean;
+
+   --  The verification an optimization pass asks for after it changed
+   --  the unit.  With Each_Pass it is Verify, so a pass's defect names
+   --  the pass; otherwise it only notes that the unit changed, and
+   --  Verify_Pipeline verifies once what every pass left (D4480): the
+   --  verifier is a third of a release compile when it runs after each
+   --  of the seven passes.
+   procedure Verify_Pass
+     (Into  : in out Unit;
+      Facts : Landin.Targets.Target_Facts);
+
+   --  The end of `Landin.IR.Pipeline`: Verify when a pass changed the
+   --  unit since it was last verified, its message naming the pipeline
+   --  rather than one pass.
+   procedure Verify_Pipeline
+     (Into  : in out Unit;
+      Facts : Landin.Targets.Target_Facts);
+
    --  For a message and for a test that wants to say which rule it meant.
    function Describe (Of_Kind : Fault_Kind) return String;
 

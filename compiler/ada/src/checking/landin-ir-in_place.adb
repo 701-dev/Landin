@@ -1145,7 +1145,7 @@ package body Landin.IR.In_Place is
       end loop;
       if Chosen_Items.Is_Empty then
          if Forwarded then
-            Verifier.Verify (Into, Facts);
+            Verifier.Verify_Pass (Into, Facts);
          end if;
          return;
       end if;
@@ -1167,6 +1167,6 @@ package body Landin.IR.In_Place is
          end loop;
       end;
       Rehome;
-      Verifier.Verify (Into, Facts);
+      Verifier.Verify_Pass (Into, Facts);
    end Run_On_Verified;
 end Landin.IR.In_Place;

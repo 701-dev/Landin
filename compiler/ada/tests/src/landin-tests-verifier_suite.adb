@@ -10,6 +10,7 @@
 --  The frontend runs only to get a resolution table for Prepare and
 --  Declaration_Ids for Add_Item; the sources are strings in memory.
 
+with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with System.Storage_Elements;
 
@@ -7977,6 +7978,70 @@ package body Landin.Tests.Verifier_Suite is
       end loop;
    end Reachability_Starts_At_The_Entry;
 
+   procedure Release_Verifies_The_Pipeline_Once
+     (Item : in out Landin.Testing.Context);
+
+   --  D4480: a release compiler's passes defer their verification to the
+   --  end of the pipeline, which verifies once what they left, names the
+   --  pipeline in its message, and verifies nothing no pass changed.
+   procedure Release_Verifies_The_Pipeline_Once
+     (Item : in out Landin.Testing.Context)
+   is
+      Facts : constant Landin.Targets.Target_Facts :=
+        Landin.Targets.Linux_X86_64;
+      Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+      Unit : IR.Unit;
+      Site : Landin.Provenance.Origin;
+      Routine : IR.Item_Id;
+      Entry_Block, Island : IR.Block_Id;
+
+      function Raised return String;
+      function Raised return String is
+      begin
+         V.Verify_Pipeline (Unit, Facts);
+         return "";
+      exception
+         when Error : Landin.Compiler_Defect =>
+            return Ada.Exceptions.Exception_Message (Error);
+      end Raised;
+   begin
+      Ready (Work, Site);
+      IR.Prepare (Unit, Landin.Stages.Meanings (Work).all);
+      Routine := IR.Add_Item
+        (Unit, IR.Routine, 1, Landin.Types.No_Value, Site);
+      Entry_Block := IR.Add_Block
+        (Unit, Routine, Landin.Resolution.Program_Scope, Site);
+      Island := IR.Add_Block
+        (Unit, Routine, Landin.Resolution.Program_Scope, Site);
+      IR.Enter (Unit, Routine, Entry_Block);
+      IR.Emit_Leave (Unit, Routine, IR.No_Value, Site);
+      IR.Leave_Block (Unit, Routine);
+      IR.Enter (Unit, Routine, Island);
+      IR.Emit_Jump (Unit, Routine, Island, Site);
+      IR.Leave_Block (Unit, Routine);
+      Expect (Item, V.Check (Unit, Facts), V.Block_Unreachable,
+              "the unit holds a fault");
+      Landin.Testing.Check
+        (Item, Raised = "",
+         "a unit no pass changed is not verified again");
+      Landin.IR.Verifier.Testing_Support.Defer_Pass (Unit);
+      declare
+         Message : constant String := Raised;
+         Prefix : constant String := "after the optimization pipeline: ";
+      begin
+         Landin.Testing.Check
+           (Item, Message'Length > Prefix'Length
+              and then Message (Message'First
+                                .. Message'First + Prefix'Length - 1)
+                = Prefix,
+            "a pass's deferred fault is refused naming the pipeline: "
+            & Message);
+      end;
+      Landin.Testing.Check
+        (Item, Raised = "",
+         "the pipeline's verification is done once");
+   end Release_Verifies_The_Pipeline_Once;
+
    procedure Variant_Tags_Represent_Their_Cases
      (Item : in out Landin.Testing.Context);
 
@@ -8795,6 +8860,9 @@ package body Landin.Tests.Verifier_Suite is
       Landin.Testing.Register
         (Into, "verifier", "reachability starts at the entry",
          Reachability_Starts_At_The_Entry'Access);
+      Landin.Testing.Register
+        (Into, "verifier", "release verifies the pipeline once",
+         Release_Verifies_The_Pipeline_Once'Access);
       Landin.Testing.Register
         (Into, "verifier", "datum loads keep scalar metadata",
          Datum_Loads_Keep_Scalar_Metadata'Access);

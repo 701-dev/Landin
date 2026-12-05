@@ -2979,6 +2979,6 @@ package body Landin.IR.Simplification is
       --  D2447: identities that make an instruction, on what the
       --  simplification left.
       Identities.Apply (Into, Facts);
-      Verifier.Verify (Into, Facts);
+      Verifier.Verify_Pass (Into, Facts);
    end Run_On_Verified;
 end Landin.IR.Simplification;

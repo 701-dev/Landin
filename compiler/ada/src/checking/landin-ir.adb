@@ -3628,6 +3628,23 @@ package body Landin.IR is
         (Shape.Payloads_First + Field - 1);
    end Nth_Aggregate_Field;
 
+   function Field_Shape_Hash (Shape : Field_Shape)
+     return Ada.Containers.Hash_Type
+   is
+      use type Ada.Containers.Hash_Type;
+   begin
+      return Ada.Containers.Hash_Type (Field_Shape_Kind'Pos (Shape.Kind))
+          * 16#0100_0193#
+        + Ada.Containers.Hash_Type
+            (Landin.Types.Scalar_Name'Pos (Shape.Element)) * 65_599
+        + Ada.Containers.Hash_Type (Shape.Length mod 2 ** 32) * 31
+        + Ada.Containers.Hash_Type (Shape.Cases) * 7
+        + Ada.Containers.Hash_Type (Shape.Payloads_First) * 131
+        + Ada.Containers.Hash_Type (Shape.Signature) * 17
+        + Ada.Containers.Hash_Type (Shape.Atoms) * 13
+        + Ada.Containers.Hash_Type (Shape.Pointee);
+   end Field_Shape_Hash;
+
    function Make_Array_Shape
      (Into    : in out Unit;
       Length  : Element_Total;
@@ -3641,12 +3658,28 @@ package body Landin.IR is
       then
          --  Exact run reuse never merges separately owned callable identities.
          --  Structural equality remains the job of Same_Shape.
-         for Position in 1 .. Natural (Into.Variant_Fields.Length) loop
-            if Into.Variant_Fields (Position) = Element then
-               First := Position;
-               exit;
-            end if;
+         while Into.Shapes_Indexed < Natural (Into.Variant_Fields.Length)
+         loop
+            Into.Shapes_Indexed := Into.Shapes_Indexed + 1;
+            declare
+               Unused : Field_Shape_Positions.Cursor;
+               Added : Boolean;
+            begin
+               --  The first position stays: a later equal shape is
+               --  never the one the search would have found.
+               Into.Shape_Positions.Insert
+                 (Into.Variant_Fields.Element (Into.Shapes_Indexed),
+                  Into.Shapes_Indexed, Unused, Added);
+            end;
          end loop;
+         declare
+            Found : constant Field_Shape_Positions.Cursor :=
+              Into.Shape_Positions.Find (Element);
+         begin
+            if Field_Shape_Positions.Has_Element (Found) then
+               First := Field_Shape_Positions.Element (Found);
+            end if;
+         end;
          if First = 0 then
             First := Add_Shape_Run (Into, [1 => Element]);
          end if;

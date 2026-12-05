@@ -513,7 +513,7 @@ package body Landin.IR.Specialization is
          Rewriting.Compact
            (Into, Rewriting.Keep_Vectors.To_Vector
               (True, Into.Code.Length));
-         Verifier.Verify (Into, Facts);
+         Verifier.Verify_Pass (Into, Facts);
       end if;
    end Run_On_Verified;
 end Landin.IR.Specialization;

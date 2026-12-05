@@ -21509,7 +21509,20 @@ package body Landin.Stages.Checking is
                   Inputs : Landin.Checking.Actual_Tuple :=
                     Landin.Checking.Empty_Actuals;
 
+                  --  Each name fetched once: Nth_Concept_Entry and
+                  --  Nth_Conformance_Entry walk the slots to the Nth, and
+                  --  the loops below ask for every pair, which made this
+                  --  cubic in a concept's entries.
+                  Expected_Names : array (1 .. Expected)
+                    of Landin.Source.Names.Name_Id :=
+                    [others => Landin.Source.Names.No_Name];
+                  Given_Names : array (Suggested'Range)
+                    of Landin.Source.Names.Name_Id :=
+                    [others => Landin.Source.Names.No_Name];
+
                   function Expected_Name (Position : Positive)
+                    return Landin.Source.Names.Name_Id;
+                  function Given_Name (Given : Positive)
                     return Landin.Source.Names.Name_Id;
                   function Parameterized_Template return Res.Declaration_Id;
                   function Make_Probe return Conformance_Probe;
@@ -21518,18 +21531,36 @@ package body Landin.Stages.Checking is
                     return Landin.Source.Names.Name_Id is
                      Inputs_Count : constant Natural := Input_Count;
                   begin
-                     if Position <= Inputs_Count then
-                        return Syn.Name
-                          (Concept_Tree.all,
-                           Syn.Nth_Concept_Formal
-                             (Concept_Tree.all, Concept_Node, Position + 1));
+                     if Expected_Names (Position)
+                       = Landin.Source.Names.No_Name
+                     then
+                        Expected_Names (Position) :=
+                          (if Position <= Inputs_Count
+                           then Syn.Name
+                             (Concept_Tree.all,
+                              Syn.Nth_Concept_Formal
+                                (Concept_Tree.all, Concept_Node,
+                                 Position + 1))
+                           else Syn.Name
+                             (Concept_Tree.all,
+                              Syn.Nth_Concept_Entry
+                                (Concept_Tree.all, Concept_Node,
+                                 Position - Inputs_Count)));
                      end if;
-                     return Syn.Name
-                       (Concept_Tree.all,
-                        Syn.Nth_Concept_Entry
-                          (Concept_Tree.all, Concept_Node,
-                           Position - Inputs_Count));
+                     return Expected_Names (Position);
                   end Expected_Name;
+
+                  function Given_Name (Given : Positive)
+                    return Landin.Source.Names.Name_Id is
+                  begin
+                     if Given_Names (Given) = Landin.Source.Names.No_Name
+                     then
+                        Given_Names (Given) :=
+                          Syn.Name (Of_Tree, Syn.Nth_Conformance_Entry
+                            (Of_Tree, Node, Given));
+                     end if;
+                     return Given_Names (Given);
+                  end Given_Name;
 
                   function Parameterized_Template return Res.Declaration_Id
                   is
@@ -21675,8 +21706,7 @@ package body Landin.Stages.Checking is
                   for Given in Suggested'Range loop
                      declare
                         Name : constant Landin.Source.Names.Name_Id :=
-                          Syn.Name (Of_Tree, Syn.Nth_Conformance_Entry
-                            (Of_Tree, Node, Given));
+                          Given_Name (Given);
                      begin
                         for Position in Present'Range loop
                            Present (Position) := Present (Position)
@@ -21687,8 +21717,7 @@ package body Landin.Stages.Checking is
                   for Given in Suggested'Range loop
                      declare
                         Name : constant Landin.Source.Names.Name_Id :=
-                          Syn.Name (Of_Tree, Syn.Nth_Conformance_Entry
-                            (Of_Tree, Node, Given));
+                          Given_Name (Given);
                         Known : Boolean := False;
                         Offered : Landin.Diagnostics.Suggestions.Ranking;
                      begin
@@ -21998,10 +22027,7 @@ package body Landin.Stages.Checking is
                           (Of_Tree, Node)
                         loop
                            Seen := Seen or else Expected_Name (Position)
-                             = Syn.Name
-                               (Of_Tree,
-                                Syn.Nth_Conformance_Entry
-                                  (Of_Tree, Node, Given));
+                             = Given_Name (Given);
                         end loop;
                         --  D1363: the field supplies every entry no label
                         --  names, though never an input.

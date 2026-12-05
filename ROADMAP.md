@@ -1990,7 +1990,7 @@ combination over its own.
 
 ### R16.57 — The IR verified once a pipeline
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 Measured in refine's own instructions, release compiler, the emitted
@@ -2021,6 +2021,33 @@ the regex, `core/dense` and `math-sqrt` programs named; the debug
 compiler's `math-sqrt` before and after; `docs/ir.md` saying where
 verification runs; `SR-2292` measured again and closed or kept with the
 figure.
+
+Done: the release compiler verifies the IR after lowering and once
+after the passes, when one changed the unit, and refuses a fault there
+"after the optimization pipeline"; the debug compiler verifies each
+pass's output as before (D4480). The diagnostic list counts its errors
+as they are added, so the assembly text check's per-byte `Failed` is a
+read; `Make_Array_Shape` finds a shape's run through a hashed index;
+checking's preparation appends each per-node and per-declaration vector
+in one call; the conformance check fetches each expected and each given
+entry's name once. The stage report's `emission` row carries `steps`,
+optimization, verification, backend, text check and writing and
+toolchain (D4481); `docs/ir.md`, `docs/measurement.md`,
+`compiler/ada/README.md`'s profiling recipe and `docs/process.md` say
+where verification runs and which build a measurement uses. Counted in
+the release compiler's own instructions over the 1,353 linux-x86-64
+runtime fixtures at speed, every emitted assembly identical: the corpus
+1,732.0G to 1,428.8G (-17.5%), the median fixture -10.6% (-4.1% to
+-45.9%), the regex family -37.6%, `regex-api` -45.9% and
+`benchmark-game-regex-redux` -35.8%, the dense family -18.5% and
+`dense-blas-level-1` -15.8%, `math-sqrt` -8.6%. The debug compiler,
+which keeps verifying each pass: `math-sqrt` 13.38G to 7.55G (-43.5%,
+checking 1,684 to 885 ms), `dense-blas-level-1` -16.8%, the regex
+programs -3% to -4%. `SR-2292` is kept with the figure: the cubic
+conformance loop it mostly measured is gone, and checking only reached
+declarations, at most 5% to 6% of a release compile, is still open.
+Pinned by `verifier/release verifies the pipeline once` and `opt
+driver/stage reports measure each stage`.
 
 ### R16.58 — A static image without the C library's start-up
 

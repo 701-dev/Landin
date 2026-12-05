@@ -2269,6 +2269,6 @@ package body Landin.IR.Inlining is
       Into.Operands.Move (New_Args);
       Into.Aliases.Move (New_Aliases);
       Into.Inline_Sites.Move (New_Sites);
-      Verifier.Verify (Into, Facts);
+      Verifier.Verify_Pass (Into, Facts);
    end Run_On_Verified;
 end Landin.IR.Inlining;

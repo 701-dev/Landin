@@ -333,11 +333,34 @@ each class's noise, before any tolerance is enforced.
 ## Reports
 
 The stage report says where a program's compile time goes among its
-sources. The stack report's format becomes `landin-stack-report-2`, in
+sources, and its `emission` row's steps where emission's goes among the
+optimization passes, their verification, the backend, the check of the
+assembly text and the toolchain (D4481). Which compiler build made a
+report matters: the debug compiler verifies after every pass and the
+release compiler once (D4480), and `compiler/ada/README.md`'s profiling
+recipe says which to measure. The stack report's format becomes `landin-stack-report-2`, in
 which each frame quantity has the build report's name: `frame_bytes` is
 what a routine's prologue reserves and `stack_bytes` its whole stack.
 Version 1's `frame_bytes` was the whole stack, so a consumer that reads it
 by name must ask for the version.
+
+## Measuring refine itself
+
+A change to `refine`'s own speed is measured in the build a user runs,
+the release compiler, built by
+`LANDIN_BUILD_MODE=release ./scripts/dev-build.sh --compiler-only`, and
+in refine's own instructions, which `perf stat -e instructions:u`
+counts around `refine compile` and which repeat to a tenth of a percent on a loaded host
+where processor time does not; a timing is a quiet host's. The debug
+compiler is the one the test lanes and the build-modes comparison pay
+for, eight to ten times the release compiler's instructions, and it
+verifies the IR after every pass where the release compiler verifies it
+once (D4480), so a figure names its build. A change meant to alter no
+output proves it with the emitted bytes of both compilers before and
+after, as `docs/process.md` shows under "Proving a change emits the same
+bytes". The stage report says which stage, and inside emission which
+step, to profile first; `compiler/ada/README.md`'s profiling recipe
+takes it to the routine.
 
 ## The library
 

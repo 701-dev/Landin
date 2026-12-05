@@ -4620,7 +4620,25 @@ private
    --  controlled finalization defers abort and looks up the current
    --  exception on every read; Element is a plain copy, which the
    --  optimizer reduces to the component the query names.
+   --  Make_Array_Shape's index of Variant_Fields: each shape's first
+   --  position, extended as the run grows, which it only ever does by
+   --  appending.  A search of the whole run on every call made lowering
+   --  quadratic in a program's array shapes.
+   function Field_Shape_Hash (Shape : Field_Shape)
+     return Ada.Containers.Hash_Type;
+
+   package Field_Shape_Positions is new Ada.Containers.Hashed_Maps
+     (Key_Type        => Field_Shape,
+      Element_Type    => Positive,
+      Hash            => Field_Shape_Hash,
+      Equivalent_Keys => "=");
+
    type Unit is tagged limited record
+      Shape_Positions : Field_Shape_Positions.Map;
+      Shapes_Indexed  : Natural := 0;
+      --  A pass changed the unit and left its verification to the end of
+      --  the pipeline (`Landin.IR.Verifier.Verify_Pass`).
+      Unverified : Boolean := False;
       Caller_Sources : Caller_Source_Vectors.Vector;
       Ready      : Boolean := False;
       Items      : Item_Vectors.Vector;

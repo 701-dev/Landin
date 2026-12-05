@@ -30,11 +30,12 @@ The current path is:
 ```text
 checked source
     -> lowering -> verified IR
-    -> evidence specialization -> verified IR
-    -> inlining at speed, forwarders' calls at size -> verified IR
-    -> scalar replacement and simplification -> verified IR
-    -> if-conversion -> verified IR
-    -> in-place parameter reads -> verified IR
+    -> evidence specialization
+    -> inlining at speed, forwarders' calls at size
+    -> scalar replacement and simplification
+    -> if-conversion
+    -> loop-invariant hoisting
+    -> in-place parameter reads
     -> block layout, for a hosted target -> verified IR
     -> target layout, allocation and instruction selection
     -> assembly -> platform assembler and linker
@@ -464,9 +465,21 @@ runtime traps such as a failed arithmetic check.
 ## Verification and optimization
 
 Verification runs in release builds as well as debug builds. It checks the
-completed unit before backend use, and the current specialization and
-simplification passes verify their inputs and outputs; scalar replacement
-runs first inside simplification, whose output verification covers both. It
+unit lowering completes and the unit the optimization passes leave, before
+backend use. Where in between it runs depends on how `refine` was built
+(D4480). The debug compiler, which the test program, the test lanes and
+the build-modes comparison run, verifies the output of each pass that
+changed the unit, so a pass's defect is refused naming that pass; scalar
+replacement runs first inside simplification, whose output verification
+covers both. The release compiler, which people run, verifies once after
+the last pass, and only when a pass changed the unit: each pass's own
+verification was more than a third of a release compile of a regular
+expression program, and the bytes emitted are the same either way. A
+fault found there is refused as a compiler defect "after the optimization
+pipeline", and the debug compiler names the pass. A pass's `Run`, which
+tests call on their own units, verifies its input first in both builds.
+The stage report shows the passes and that last verification as the
+`optimization` and `verification` steps of its `emission` row. It
 checks storage runs and identities before dereferencing them, then block structure,
 reachability, operand order, type agreement, signatures, shapes, paths,
 evidence and static images. Pointer-provenance verification indexes stores
@@ -555,7 +568,8 @@ call the pass considers goes into the build report's `copies`, copied or
 kept, with the rule that decided it.
 
 Scalar replacement runs at size and speed, as the first step of
-simplification, which verifies the two passes' output in one walk; at speed
+simplification, whose output verification, in a debug compiler, covers
+the two passes in one walk; at speed
 that is after inlining, so an inlined copy's slots are split like the
 caller's own, and each piece keeps its slot's inline site. A slot
 holding a slice, or a record or fixed array of at most four scalars, is

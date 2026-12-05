@@ -1718,7 +1718,10 @@ decide the order; the Pico 2 covers both architectures.
 
 A change meant to alter no emitted output proves it with two manifests,
 emitted over the same checkout by a compiler built before the change and
-one built after it, and compared. Keep the first
+one built after it, and compared. A change to `refine`'s own speed is
+also counted in its instructions, in the release compiler a user runs,
+and a figure names its build, since the debug compiler verifies the IR
+after every pass (D4480); `docs/measurement.md` says how. Keep the first
 compiler where it was built. `refine` finds its library in `lib/landin`
 beside the `bin/` it runs from, or in the checkout six directories above a
 build tree's `bin/refine`, so a copy anywhere else refuses every hosted
