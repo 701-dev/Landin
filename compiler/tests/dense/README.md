@@ -52,16 +52,20 @@ python3 scripts/dense_timing.py \
 
 Run it inside `nix develop`, alone on its host.
 
-On 26 November 2026, on one core of an AMD EPYC 7302 (Zen 2) under NixOS,
-with refine at the x86-64-v1 baseline and OpenBLAS 0.3.33, the
-median of five runs:
+On 5 December 2026, on vCPU 3 of a rented Hetzner CCX33 (AMD EPYC
+Milan, Debian 13) doing nothing else, with a release refine of `main` at
+`994044ea4` at the x86-64-v1 baseline and OpenBLAS 0.3.33, the median of
+five runs, which differed by at most 9 per cent:
 
 | product | time | rate |
 |---|---|---|
-| `core/dense` `multiply` | 0.41 s | 4.9 GFLOP/s |
-| OpenBLAS `cblas_dgemm` | 0.049 s | 41 GFLOP/s |
+| `core/dense` `multiply` | 0.216 s | 9.3 GFLOP/s |
+| OpenBLAS `cblas_dgemm` | 0.038 s | 52 GFLOP/s |
 
-`core/dense` takes 8.2 times OpenBLAS's time (D2703). OpenBLAS's kernel
-does eight flops an instruction with AVX2's fused multiply-add; refine
-emits scalar SSE2, two, at any `--level`, and the register records
-what the scalar kernel's loop still carries.
+`core/dense` takes 5.6 times OpenBLAS's time. On 26 November, on one
+core of an AMD EPYC 7302 (Zen 2) under NixOS, it took 0.41 s against
+OpenBLAS's 0.049 s, 8.2 times (D2703); the kernel's loads and products
+have since stayed in registers. OpenBLAS's kernel does eight flops an
+instruction with AVX2's fused multiply-add; refine emits scalar SSE2,
+two, at any `--level`, and the register records what the scalar
+kernel's loop still carries.
