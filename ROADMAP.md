@@ -2180,7 +2180,7 @@ combination over its own.
 
 ### R16.65 — Values kept out of the frame on the hosted backends
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 The rest of `SR-2543` and the copies the hosted allocators leave:
