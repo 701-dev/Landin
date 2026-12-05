@@ -2077,7 +2077,7 @@ offset; no other combination over its own.
 
 ### R16.61 — A copy's own leaf calls copied too
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 The inliner copies one level: a body it copies keeps its own calls to
