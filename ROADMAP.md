@@ -2069,7 +2069,7 @@ longer, so no other program's count grows.
 
 ### R16.60 — arm64 reaches a field from its base
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 D4097 and D4098 took the offset into the access and let an address slot
@@ -2085,6 +2085,39 @@ Exit evidence: `advance`'s arm64 instructions read before and after, and
 arm64 n-body and spectral-norm counted and timed on the arm64 host
 against the base; a GDB stop in `advance` showing a field read at its
 offset; no other combination over its own.
+
+Done: at `size` and `speed` arm64 reads and writes a field of the
+element an address slot holds at its offset from the slot's register,
+`ldr d19, [x2, #8]`, rather than forming the field's address, when the
+register holds through the last access and the offset fits the scaled
+immediate; and at `speed` a slot of one block stored once from a value
+that outlives it takes the value's register at the store (D4520, D4097's
+and D4098's arm64 form). `advance` at `speed` falls from 178
+instructions to 110 and its register `mov` from 50 to none; the
+prototype's 42.3% was this and two cleanups outside the item, a
+constant built twice and float copies around the square root. n-body at
+`armv8-a` `speed` runs 833,024,121 instructions for a million steps,
+from 1,395,024,417 (-40.3%), spectral-norm at 1000 961,019,086 from
+961,055,270 (no change: its loops reach no field through an address
+slot). Timed on the arm64 host, one Cortex-X925 core, five
+interleaved runs each, perf's user-space counters: n-body at
+50,000,000 steps from 10,680,798,993 cycles to 8,308,171,432 (-22.2%,
+2.744 s to 2.134 s, spread under 0.05%) and from 69.75 G instructions
+to 41.65 G; spectral-norm at 5500 6.451 G cycles at the base and 6.453 G
+with the change, within the runs' 0.2% spread. On an Apple M-series Mac,
+informative only, n-body fell from 2.87 s to 2.71 s and spectral-norm
+stayed 1.91 s. Of the 17 hosted workloads'
+`size` and `speed` arm64 counts at their fixtures' own arguments all 34
+fell and none rose, binary-trees 7.4% and the fibre and thread switches
+8.1% at `speed`. Of the 306 Linux and the 306 Windows arm64 images'
+`.text` 204 fell, every one at `size` or `speed`, and none rose: 0.36%
+and 0.38% over all of them; at `none` the assembly is unchanged and no
+section moved. The arm64 size baselines move and are recorded from the
+batch's gate. An LLDB stop in `advance` at
+`main.ldn:97` is `ldr d19, [x2, #0x8]` reading `bodies[0].y` with x2
+`&bodies[0]`, the same variables visible as at the base; the GDB
+sessions of `scripts/debug.sh --target=linux-arm64` passed. arm64's
+images at `none` emit what they did.
 
 ### R16.61 — A copy's own leaf calls copied too
 
