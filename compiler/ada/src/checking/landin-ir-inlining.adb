@@ -783,6 +783,22 @@ package body Landin.IR.Inlining is
                return Slot_Uses.Element (Positive (Status)) = 2 + Loads;
             end;
          end Failure_Test_Follows;
+         --  D4540: whether Callee is the routine of Site's copy or of
+         --  one Site's copy is nested in: copying it there again would
+         --  unroll a recursion one more level each round.
+         function On_Chain (Callee : Item_Id; Site : Natural) return Boolean;
+         function On_Chain (Callee : Item_Id; Site : Natural) return Boolean
+         is
+            Current : Natural := Site;
+         begin
+            while Current /= 0 loop
+               if Nth_Inline_Site (Into, Caller, Current).Callee = Callee then
+                  return True;
+               end if;
+               Current := Nth_Inline_Site (Into, Caller, Current).Parent;
+            end loop;
+            return False;
+         end On_Chain;
       begin
          for V in 1 .. Own.Values.Count loop
             declare
@@ -854,7 +870,9 @@ package body Landin.IR.Inlining is
                   begin
                      if Open_Call then
                         Why :=
-                          (if Callee = Caller then Reports.Recursive
+                          (if Callee = Caller
+                             or else On_Chain (Callee, Block.Inlined)
+                           then Reports.Recursive
                            elsif not Callees.Element (Positive (Callee))
                                        .Eligible
                            then Callees.Element (Positive (Callee)).Why
