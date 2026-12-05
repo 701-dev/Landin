@@ -15,20 +15,22 @@ with Landin.Targets;
 --    a whole fill a store of its value in every lane;
 --  * a read of one element at a constant index inside the array is a
 --    whole load and that lane extracted, and a write of one a whole load,
---    that lane replaced and a whole store.
+--    that lane replaced and a whole store;
+--  * an array literal written whole, one store of each element before
+--    anything else names the slot, is the first element in every lane
+--    with each other element put in its lane, stored once.
 --
 --  Each answers what the operation it replaces answered: a copy moves the
 --  same bits, a clear writes [0540]'s zero image, which for every lane
 --  type is the bits of a zero lane, and a constant index inside the array
 --  could not have failed its check.  Any other use, an element read at a
---  run-time index or an address taken, keeps the slot in
---  its frame cell, where the whole loads and stores still read and write
---  it.
+--  run-time index or an address taken, keeps the slot in its frame cell,
+--  where the whole loads and stores still read and write it.
 --
 --  Nothing changes at --optimize none, nor in a unit with no marked slot,
 --  so every target whose backend holds no vector sees its IR unchanged.
---  Linear: one scan per round of marking, each round marking at least one
---  slot, and one rebuild.
+--  One scan of the routine per round of marking, each round marking at
+--  least one slot, and one rebuild.
 package Landin.IR.Vector_Slots is
 
    procedure Run_On_Verified

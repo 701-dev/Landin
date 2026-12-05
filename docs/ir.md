@@ -424,12 +424,15 @@ and keeps vectors out of every other instruction.
 `Landin.IR.Vector_Slots` then says the other whole uses of a vector slot
 as whole loads and stores, at `size` and `speed`: a whole copy between two
 slots of one vector shape, a clear and a fill, and spreads the mark across
-the copies; a read at a constant index inside the array becomes a whole
-load and an `Extract_Lane`. A slot that nothing else names is then held in
-a vector register like a float slot, across blocks though not across a
-call, so a loop's sums need no frame cell. One read at a run-time index, a
-written element or a taken address keeps the slot in its frame cell,
-which the whole loads and stores still read and write.
+the copies; a read of an element at a constant position becomes a whole
+load and an `Extract_Lane`, a write of one a whole load, an `Insert_Lane`
+and a whole store, and an array literal written whole the first element's
+`Broadcast` with each other element inserted, stored once. A slot that
+nothing else names is then held in a vector register like a float slot,
+across blocks though not across a call, so a loop's sums need no frame
+cell. One element read at a run-time index or a taken address keeps the
+slot in its frame cell, which the whole loads and stores still read and
+write.
 
 ## Calls, evidence and failure
 
