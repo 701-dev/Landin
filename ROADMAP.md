@@ -6107,13 +6107,16 @@ for its `map.entry`, so `core/sort` gained nothing (D4442); and byte
 equality is `text.equal_bytes` beside `text.equal` (D4443). The
 k-nucleotide, reverse-complement, regex-redux, `regex-redux-patterns` and
 `library-read-whole-file` fixtures call `io.read_all` in place of their
-own loops, and k-nucleotide counts through `map.at_or_insert`.
+own loops. k-nucleotide keeps `map.at` and `insert` for its counts:
+through `map.at_or_insert` it took 4.7 to 5.7% more instructions on RV64,
+since the inlined call copies its arguments a byte at a time (`SR-2921`).
 `examples.md`'s "Correcting a misspelling" reads its input whole and works
 on it through `text.from_bytes`, the `utf8` calls and a builder over a
 stack buffer. On the newcomer's own programs, kept outside the repository,
 the new calls take day 1 from 69 lines of code to 57 and day 5 from 205 to
 193, each with its answers unchanged. The three language frictions are
-`SR-1979` and `SR-2173`, met again, and `SR-2920`. `runtime/core-map-at-or-insert`, a populated map with a list and a sort,
+`SR-1979` and `SR-2173`, met again, and `SR-2920`; `SR-2223` took a
+cross target run without its emulator. `runtime/core-map-at-or-insert`, a populated map with a list and a sort,
 is past 32 KiB at `none/off` on Cortex-M0, the M33 and RV32 and at every
 profile on RV32, recorded as a selected-image limit as the other map
 fixtures' are; `runtime/core-io-read-all` runs on every firmware lane.

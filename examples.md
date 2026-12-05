@@ -5926,7 +5926,11 @@ count_runs: (memory: memory_of, inout table: counts, sequence: []u8,
     end for
     for at in length - 1..<lenof sequence do
         word = ((word << 2) | u64(sequence[at])) & mask
-        slot := try map.at_or_insert(table, memory, frame(word), 0)
+        slot: ptr mut u32 = map.at(table, frame(word)) else (problem)
+            _ = problem
+            try map.insert(table, memory, frame(word), u32(1))
+            continue
+        end
         slot.val = slot.val + 1
     end for
 end count_runs

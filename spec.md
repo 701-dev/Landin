@@ -49440,7 +49440,7 @@ stands.
 
 **The alternatives:** Rust's `entry` value with `or_insert`, which needs a value that holds a borrowed map between two calls; Python's `setdefault` and Zig's `getOrPutValue`, whose names say nothing a Landin reader knows; and an item computed only when absent, which needs a function value and a context for what `initial` already gives.
 
-**Pinned by** `runtime/core-map-at-or-insert`, and `runtime/benchmark-game-k-nucleotide`, which counts its runs so.
+**Pinned by** `runtime/core-map-at-or-insert`. The k-nucleotide port keeps `map.at` with an `insert` where it fails: inlined, `at_or_insert` copies its key and the allocator's handle a byte at a time on every call, 4.7 to 5.7% more instructions on RV64.
 
 ### D4442 — A map's entries are appended to the caller's list, and ranked by the sorts there are
 
