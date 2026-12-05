@@ -11449,8 +11449,8 @@ package body Landin.Tests.Backend_Suite is
    --  assembly block and a fibre switch emits at both levels with no
    --  RV64-only instruction, pairs and libgcc helpers where an eight-byte
    --  value or a float is looked inside, a four-byte frame record with its
-   --  CFI, read-modify-write atomics only where A is, and near jumps and
-   --  pruned saves inside a profile's regions.
+   --  CFI, read-modify-write atomics only where A is, near jumps and
+   --  pruned saves inside a profile's regions, and relaxation (D4661).
    procedure RV32_Lowering_Is_RV64s_At_XLEN_32
      (Item : in out Landin.Testing.Context);
 
@@ -11623,6 +11623,9 @@ package body Landin.Tests.Backend_Suite is
         (Item, Has (Near, "(sp)") and then not Has (Near, "0(x5)" & LF
                                                     & HT & "sw x9"),
          "callee saves are single sp-relative stores");
+      Landin.Testing.Check
+        (Item, Has (Base, ".option relax") and then not Has (Base, "norelax"),
+         "the linker may shorten RV32's calls and addresses (D4661)");
    end RV32_Lowering_Is_RV64s_At_XLEN_32;
 
    --  D679: no emitted epilogue reads below the stack pointer.  An

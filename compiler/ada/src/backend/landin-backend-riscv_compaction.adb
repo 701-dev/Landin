@@ -1,50 +1,66 @@
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
-with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Strings.Unbounded;
 with Ada.Unchecked_Deallocation;
-with Interfaces;
 
 package body Landin.Backend.RiscV_Compaction is
-
-   package Unbounded renames Ada.Strings.Unbounded;
 
    LF : constant Character := Character'Val (10);
    HT : constant Character := Character'Val (9);
 
-   package Line_Vectors is new Ada.Containers.Indefinite_Vectors
-     (Positive, String);
-   subtype Lines is Line_Vectors.Vector;
+   type Mask is mod 2 ** 32;
 
-   type Mask is new Interfaces.Unsigned_32;
-
-   function Bit (Number : Natural) return Mask is
-     (Mask (Interfaces.Shift_Left (Interfaces.Unsigned_32'(1), Number)));
-
-   function Trimmed (Text : String) return String
-     is (Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both));
-
-   function Image (Value : Integer) return String
-     is (Trimmed (Integer'Image (Value)));
-
-   function Starts (Text, Prefix : String) return Boolean is
-     (Text'Length >= Prefix'Length
-      and then Text (Text'First .. Text'First + Prefix'Length - 1) = Prefix);
+   function Bit (Number : Natural) return Mask is (2 ** Number);
 
    No_Register : constant Integer := -1;
    Frame_Pointer : constant := 8;
    Stack_Pointer : constant := 2;
 
+   function Image (Value : Integer) return String;
+   function Image (Value : Integer) return String is
+      Text : constant String := Integer'Image (Value);
+   begin
+      return (if Text (Text'First) = ' '
+              then Text (Text'First + 1 .. Text'Last) else Text);
+   end Image;
+
+   --  A decimal integer of at most nine digits, perhaps negative.
+   function Number_Of
+     (Text : String; Value : out Integer) return Boolean;
+   function Number_Of
+     (Text : String; Value : out Integer) return Boolean
+   is
+      First : Natural := Text'First;
+      Negative : Boolean := False;
+   begin
+      Value := 0;
+      if Text'Length > 0 and then Text (First) = '-' then
+         Negative := True;
+         First := First + 1;
+      end if;
+      if First > Text'Last or else Text'Last - First >= 9 then
+         return False;
+      end if;
+      for Index in First .. Text'Last loop
+         if Text (Index) not in '0' .. '9' then
+            return False;
+         end if;
+         Value := Value * 10
+           + (Character'Pos (Text (Index)) - Character'Pos ('0'));
+      end loop;
+      if Negative then
+         Value := -Value;
+      end if;
+      return True;
+   end Number_Of;
+
    --  An integer register's number, by either spelling; No_Register for
    --  anything else, a float register included.
    function Register_Of (Text : String) return Integer;
    function Register_Of (Text : String) return Integer is
-      function Numbered (Digits_Text : String) return Integer is
-        (if Digits_Text'Length in 1 .. 2
-           and then (for all C of Digits_Text => C in '0' .. '9')
-         then Integer'Value (Digits_Text) else No_Register);
+      Rest : Integer;
    begin
       if Text = "zero" then
          return 0;
@@ -58,28 +74,23 @@ package body Landin.Backend.RiscV_Compaction is
          return 4;
       elsif Text = "fp" then
          return 8;
-      elsif Text'Length < 2 then
+      elsif Text'Length not in 2 .. 3
+        or else Text (Text'First + 1) not in '0' .. '9'
+        or else not Number_Of (Text (Text'First + 1 .. Text'Last), Rest)
+      then
          return No_Register;
       end if;
-      declare
-         Rest : constant Integer :=
-           Numbered (Text (Text'First + 1 .. Text'Last));
-      begin
-         if Rest = No_Register then
-            return No_Register;
-         end if;
-         case Text (Text'First) is
-            when 'x' => return (if Rest <= 31 then Rest else No_Register);
-            when 't' =>
-               return (if Rest <= 2 then 5 + Rest
-                       elsif Rest <= 6 then 25 + Rest else No_Register);
-            when 'a' => return (if Rest <= 7 then 10 + Rest else No_Register);
-            when 's' =>
-               return (if Rest <= 1 then 8 + Rest
-                       elsif Rest <= 11 then 16 + Rest else No_Register);
-            when others => return No_Register;
-         end case;
-      end;
+      case Text (Text'First) is
+         when 'x' => return (if Rest <= 31 then Rest else No_Register);
+         when 't' =>
+            return (if Rest <= 2 then 5 + Rest
+                    elsif Rest <= 6 then 25 + Rest else No_Register);
+         when 'a' => return (if Rest <= 7 then 10 + Rest else No_Register);
+         when 's' =>
+            return (if Rest <= 1 then 8 + Rest
+                    elsif Rest <= 11 then 16 + Rest else No_Register);
+         when others => return No_Register;
+      end case;
    end Register_Of;
 
    type Line_Kind is
@@ -103,153 +114,175 @@ package body Landin.Backend.RiscV_Compaction is
       --  Anything this does not read.
       Opaque);
 
+   --  Part of a line, by its bounds in the line; empty when Last < First.
+   type Span is record
+      First : Positive := 1;
+      Last : Natural := 0;
+   end record;
+
+   subtype Word_Text is String (1 .. 12);
+
+   --  One line as the passes read it.  Nothing in it is on the heap.
    type Parsed is record
       Kind : Line_Kind := Opaque;
-      Mnemonic : Unbounded.Unbounded_String;
+      Word : Word_Text := [others => ' '];
+      Word_Length : Natural := 0;
       --  The integer register written, if any.
       Dest : Integer := No_Register;
       --  The integer registers read.
       Reads : Mask := 0;
-      --  A load's or store's data operand, as spelled and as a number
-      --  (No_Register for a float register), base, offset and width.
-      Value_Text : Unbounded.Unbounded_String;
+      --  A load's or store's data operand and its number (No_Register for
+      --  a float register), base, offset and width.
+      Value_Span : Span;
       Value : Integer := No_Register;
       Base : Integer := No_Register;
       Offset : Integer := 0;
       Width : Natural := 0;
       --  The label or symbol a branch, jump or address names.
-      Target : Unbounded.Unbounded_String;
+      Target : Span;
       --  For `mv D, S` and `addi D, S, K`: S and K.
       Source : Integer := No_Register;
       Addend : Integer := 0;
       Adds : Boolean := False;
    end record;
 
-   package Operand_Vectors is new Ada.Containers.Indefinite_Vectors
-     (Positive, String);
+   function Word (Line : Parsed) return String
+     is (Line.Word (1 .. Line.Word_Length));
 
-   function Operands (Text : String) return Operand_Vectors.Vector;
-   function Operands (Text : String) return Operand_Vectors.Vector is
-      Result : Operand_Vectors.Vector;
-      Start : Positive := Text'First;
-   begin
-      if Trimmed (Text) = "" then
-         return Result;
-      end if;
-      for Index in Text'Range loop
-         if Text (Index) = ',' then
-            Result.Append (Trimmed (Text (Start .. Index - 1)));
-            Start := Index + 1;
-         end if;
-      end loop;
-      Result.Append (Trimmed (Text (Start .. Text'Last)));
-      return Result;
-   end Operands;
-
-   function Is_Number (Text : String) return Boolean is
-     (Text'Length > 0
-      and then (for all Index in Text'Range =>
-                  Text (Index) in '0' .. '9'
-                  or else (Index = Text'First and then Text (Index) = '-'))
-      and then Text /= "-"
-      and then Text'Length <= 9);
+   function Part (Text : String; Of_Text : Span) return String
+     is (Text (Of_Text.First .. Of_Text.Last));
 
    function Parse (Line : String) return Parsed;
    function Parse (Line : String) return Parsed is
       Result : Parsed;
+      Operands : array (1 .. 4) of Span;
+      Count : Natural := 0;
+      Space : Natural := 0;
    begin
       if Line'Length = 0 then
          Result.Kind := Blank;
          return Result;
       elsif Line (Line'First) /= HT then
-         Result.Kind :=
-           (if Line (Line'Last) = ':'
-              and then Ada.Strings.Fixed.Index (Line, " ") = 0
-            then Label else Opaque);
+         if Line (Line'Last) = ':'
+           and then (for all C of Line => C not in ' ' | HT)
+         then
+            Result.Kind := Label;
+         end if;
          return Result;
       elsif Line'Length > 1 and then Line (Line'First + 1) = '.' then
          Result.Kind := Directive;
          return Result;
-      elsif Ada.Strings.Fixed.Index (Line, ";") /= 0
-        or else Ada.Strings.Fixed.Index (Line, "#") /= 0
-      then
-         return Result;
+      end if;
+      for Index in Line'First + 1 .. Line'Last loop
+         if Line (Index) in ';' | '#' | HT then
+            return Result;
+         elsif Line (Index) = ' ' and then Space = 0 then
+            Space := Index;
+         end if;
+      end loop;
+      declare
+         Word_Last : constant Natural :=
+           (if Space = 0 then Line'Last else Space - 1);
+      begin
+         if Word_Last - Line'First not in 1 .. Word_Text'Length then
+            return Result;
+         end if;
+         Result.Word_Length := Word_Last - Line'First;
+         Result.Word (1 .. Result.Word_Length) :=
+           Line (Line'First + 1 .. Word_Last);
+      end;
+      --  The operands, each without the spaces about it.
+      if Space /= 0 then
+         declare
+            Start : Positive := Space + 1;
+         begin
+            for Index in Space + 1 .. Line'Last + 1 loop
+               if Index > Line'Last or else Line (Index) = ',' then
+                  if Count = Operands'Last then
+                     return Result;
+                  end if;
+                  Count := Count + 1;
+                  declare
+                     First : Positive := Start;
+                     Last : Natural := Index - 1;
+                  begin
+                     while First <= Last and then Line (First) = ' ' loop
+                        First := First + 1;
+                     end loop;
+                     while Last >= First and then Line (Last) = ' ' loop
+                        Last := Last - 1;
+                     end loop;
+                     if Last < First then
+                        return Result;
+                     end if;
+                     Operands (Count) := (First, Last);
+                  end;
+                  Start := Index + 1;
+               end if;
+            end loop;
+         end;
       end if;
       declare
-         Body_Text : constant String := Line (Line'First + 1 .. Line'Last);
-         Space : constant Natural := Ada.Strings.Fixed.Index (Body_Text, " ");
-         Word : constant String :=
-           (if Space = 0 then Body_Text
-            else Body_Text (Body_Text'First .. Space - 1));
-         List : constant Operand_Vectors.Vector :=
-           (if Space = 0 then Operand_Vectors.Empty_Vector
-            else Operands (Body_Text (Space + 1 .. Body_Text'Last)));
-         Count : constant Natural := Natural (List.Length);
+         Mnemonic : constant String := Word (Result);
 
-         function Op (N : Positive) return String is (List (N));
-         function Reg (N : Positive) return Integer is
-           (Register_Of (List (N)));
+         function Op (N : Positive) return String
+           is (Line (Operands (N).First .. Operands (N).Last));
+         function Reg (N : Positive) return Integer
+           is (Register_Of (Op (N)));
          procedure Read (N : Positive);
          procedure Read (N : Positive) is
+            Number : constant Integer := Reg (N);
          begin
-            if Reg (N) /= No_Register then
-               Result.Reads := Result.Reads or Bit (Reg (N));
+            if Number /= No_Register then
+               Result.Reads := Result.Reads or Bit (Number);
             end if;
          end Read;
 
-         --  `K(R)` as offset and base; False for any other operand.
-         function Memory_Operand
-           (Text : String; Offset : out Integer; Base : out Integer)
-           return Boolean;
-         function Memory_Operand
-           (Text : String; Offset : out Integer; Base : out Integer)
-           return Boolean
-         is
-            Open : constant Natural := Ada.Strings.Fixed.Index (Text, "(");
+         --  `K(R)` or `(R)` as offset and base; False for any other
+         --  operand.
+         function Memory_Operand (N : Positive) return Boolean;
+         function Memory_Operand (N : Positive) return Boolean is
+            Text : constant String := Op (N);
+            Open : Natural := 0;
          begin
-            Offset := 0;
-            Base := No_Register;
+            for Index in Text'Range loop
+               if Text (Index) = '(' then
+                  Open := Index;
+                  exit;
+               end if;
+            end loop;
+            Result.Offset := 0;
             if Open = 0 or else Text (Text'Last) /= ')' then
                return False;
             end if;
-            Base := Register_Of (Text (Open + 1 .. Text'Last - 1));
-            if Base = No_Register then
-               return False;
-            elsif Open = Text'First then
-               return True;
-            elsif not Is_Number (Text (Text'First .. Open - 1)) then
-               return False;
-            end if;
-            Offset := Integer'Value (Text (Text'First .. Open - 1));
-            return True;
+            Result.Base := Register_Of (Text (Open + 1 .. Text'Last - 1));
+            return Result.Base /= No_Register
+              and then (Open = Text'First
+                        or else Number_Of
+                          (Text (Text'First .. Open - 1), Result.Offset));
          end Memory_Operand;
 
-         function Width_Of (Mnemonic : String) return Natural is
+         function Has_Memory return Boolean is
+           (for some N in 1 .. Count =>
+              (for some C of Op (N) => C = '('));
+
+         Width : constant Natural :=
            (if Mnemonic in "lb" | "lbu" | "sb" then 1
             elsif Mnemonic in "lh" | "lhu" | "sh" then 2
             elsif Mnemonic in "lw" | "lwu" | "flw" | "sw" | "fsw" then 4
             elsif Mnemonic in "ld" | "fld" | "sd" | "fsd" then 8
             else 0);
-
-         Has_Memory : constant Boolean :=
-           (for some Index in 1 .. Count =>
-              Ada.Strings.Fixed.Index (List (Index), "(") /= 0);
       begin
-         Result.Mnemonic := Unbounded.To_Unbounded_String (Word);
-         if Width_Of (Word) /= 0 then
-            if Count /= 2
-              or else not Memory_Operand
-                (Op (2), Result.Offset, Result.Base)
-            then
+         if Width /= 0 then
+            if Count /= 2 or else not Memory_Operand (2) then
                return (Result with delta Kind => Opaque);
             end if;
-            Result.Width := Width_Of (Word);
-            Result.Value_Text := Unbounded.To_Unbounded_String (Op (1));
+            Result.Width := Width;
+            Result.Value_Span := Operands (1);
             Result.Value := Reg (1);
             Result.Reads := Bit (Result.Base);
-            if Word (Word'First) = 's'
-              or else (Word'Length > 1 and then Word (Word'First .. Word'First
-                       + 1) = "fs")
+            if Mnemonic (Mnemonic'First) = 's'
+              or else Mnemonic (Mnemonic'First .. Mnemonic'First + 1) = "fs"
             then
                Result.Kind := Store;
                Read (1);
@@ -257,177 +290,160 @@ package body Landin.Backend.RiscV_Compaction is
                Result.Kind := Load;
                Result.Dest := Result.Value;
             end if;
-            return Result;
-         elsif (Word'Length > 3 and then Word (Word'First .. Word'First + 2)
-                = "amo")
-           or else (Word'Length > 3
-                    and then Word (Word'First .. Word'First + 2)
-                      in "lr." | "sc.")
+         elsif Mnemonic'Length > 3
+           and then Mnemonic (Mnemonic'First .. Mnemonic'First + 2)
+             in "amo" | "lr." | "sc."
          then
             Result.Kind := Atomic;
             if Count >= 1 then
                Result.Dest := Reg (1);
             end if;
-            for Index in 2 .. Count loop
-               declare
-                  Text : constant String := Op (Index);
-               begin
-                  if Text'Length > 2 and then Text (Text'First) = '('
-                    and then Text (Text'Last) = ')'
-                  then
-                     Result.Base :=
-                       Register_Of (Text (Text'First + 1 .. Text'Last - 1));
-                     if Result.Base = No_Register then
-                        return (Result with delta Kind => Opaque);
-                     end if;
-                     Result.Reads := Result.Reads or Bit (Result.Base);
-                  else
-                     Read (Index);
+            for N in 2 .. Count loop
+               if Op (N) (Op (N)'First) = '(' then
+                  if not Memory_Operand (N) then
+                     return (Result with delta Kind => Opaque);
                   end if;
-               end;
+                  Result.Reads := Result.Reads or Bit (Result.Base);
+               else
+                  Read (N);
+               end if;
             end loop;
-            return Result;
          elsif Has_Memory then
-            return (Result with delta Kind => Opaque);
-         elsif Word in "beqz" | "bnez" | "blez" | "bgez" | "bltz" | "bgtz"
+            null;
+         elsif Mnemonic in "beqz" | "bnez" | "blez" | "bgez" | "bltz" | "bgtz"
          then
-            if Count /= 2 then
-               return (Result with delta Kind => Opaque);
+            if Count = 2 then
+               Read (1);
+               Result.Target := Operands (2);
+               Result.Kind := Branch;
             end if;
-            Read (1);
-            Result.Target := Unbounded.To_Unbounded_String (Op (2));
-            Result.Kind := Branch;
-            return Result;
-         elsif Word in "beq" | "bne" | "blt" | "bge" | "bltu" | "bgeu"
+         elsif Mnemonic in "beq" | "bne" | "blt" | "bge" | "bltu" | "bgeu"
            | "bgt" | "ble" | "bgtu" | "bleu"
          then
-            if Count /= 3 then
-               return (Result with delta Kind => Opaque);
+            if Count = 3 then
+               Read (1);
+               Read (2);
+               Result.Target := Operands (3);
+               Result.Kind := Branch;
             end if;
-            Read (1);
-            Read (2);
-            Result.Target := Unbounded.To_Unbounded_String (Op (3));
-            Result.Kind := Branch;
-            return Result;
-         elsif Word = "j" then
-            if Count /= 1 then
-               return (Result with delta Kind => Opaque);
+         elsif Mnemonic = "j" then
+            if Count = 1 then
+               Result.Target := Operands (1);
+               Result.Kind := Leave;
             end if;
-            Result.Target := Unbounded.To_Unbounded_String (Op (1));
-            Result.Kind := Leave;
-            return Result;
-         elsif Word = "jal" then
+         elsif Mnemonic = "jal" then
             if Count = 2 and then Reg (1) = 0 then
-               Result.Target := Unbounded.To_Unbounded_String (Op (2));
+               Result.Target := Operands (2);
                Result.Kind := Leave;
             elsif Count in 1 .. 2 then
-               Result.Target := Unbounded.To_Unbounded_String (Op (Count));
                Result.Kind := Call;
-            else
-               Result.Kind := Opaque;
             end if;
-            return Result;
-         elsif Word = "jr" then
-            if Count = 1 and then Reg (1) = 1 then
-               Result.Kind := Leave;
-            else
-               Result.Kind := Indirect;
-            end if;
-            return Result;
-         elsif Word = "jalr" then
+         elsif Mnemonic = "jr" then
+            Result.Kind :=
+              (if Count = 1 and then Reg (1) = 1 then Leave else Indirect);
+         elsif Mnemonic = "jalr" then
             Result.Kind := (if Count = 1 then Call else Indirect);
-            return Result;
-         elsif Word in "ret" | "mret" | "sret" | "unimp" | "tail" then
+         elsif Mnemonic in "ret" | "mret" | "sret" | "unimp" | "tail" then
             Result.Kind := Leave;
-            return Result;
-         elsif Word in "call" | "ecall" | "ebreak" then
+         elsif Mnemonic in "call" | "ecall" | "ebreak" then
             Result.Kind := Call;
-            if Count = 1 then
-               Result.Target := Unbounded.To_Unbounded_String (Op (1));
+         elsif Mnemonic in "la" | "lla" then
+            if Count = 2 and then Reg (1) /= No_Register then
+               Result.Dest := Reg (1);
+               Result.Target := Operands (2);
+               Result.Kind := Plain;
             end if;
-            return Result;
-         elsif Word in "la" | "lla" then
-            if Count /= 2 or else Reg (1) = No_Register then
-               return (Result with delta Kind => Opaque);
-            end if;
-            Result.Dest := Reg (1);
-            Result.Target := Unbounded.To_Unbounded_String (Op (2));
+         elsif Mnemonic /= "sfence.vma" then
+            --  Every other instruction writes the register its first
+            --  operand names, if that is a register, and reads the rest.
             Result.Kind := Plain;
-            return Result;
-         elsif Word = "sfence.vma" then
-            return Result;
-         end if;
-         --  Every other instruction writes the register its first operand
-         --  names, if that is a register, and reads the rest.
-         Result.Kind := Plain;
-         if Count >= 1 then
-            Result.Dest := Reg (1);
-         end if;
-         for Index in 2 .. Count loop
-            Read (Index);
-         end loop;
-         if Word = "mv" and then Count = 2 then
-            Result.Source := Reg (2);
-         elsif Word = "addi" and then Count = 3 and then Is_Number (Op (3))
-         then
-            Result.Source := Reg (2);
-            Result.Addend := Integer'Value (Op (3));
-            Result.Adds := True;
-         end if;
-         if Result.Dest = 0 then
-            Result.Dest := No_Register;
+            if Count >= 1 then
+               Result.Dest := Reg (1);
+            end if;
+            for N in 2 .. Count loop
+               Read (N);
+            end loop;
+            if Mnemonic = "mv" and then Count = 2 then
+               Result.Source := Reg (2);
+            elsif Mnemonic = "addi" and then Count = 3
+              and then Number_Of (Op (3), Result.Addend)
+            then
+               Result.Source := Reg (2);
+               Result.Adds := True;
+            end if;
+            if Result.Dest = 0 then
+               Result.Dest := No_Register;
+            end if;
          end if;
          return Result;
       end;
    end Parse;
 
-   function Split (Text : String) return Lines;
-   function Split (Text : String) return Lines is
-      Result : Lines;
-      Start : Positive := Text'First;
-   begin
-      for Index in Text'Range loop
-         if Text (Index) = LF then
-            Result.Append (Text (Start .. Index - 1));
-            Start := Index + 1;
-         end if;
-      end loop;
-      if Start <= Text'Last then
-         Result.Append (Text (Start .. Text'Last));
-      end if;
-      return Result;
-   end Split;
+   package Line_Vectors is new Ada.Containers.Indefinite_Vectors
+     (Positive, String);
+   package Parsed_Vectors is new Ada.Containers.Vectors (Positive, Parsed);
 
-   function Joined (Text : Lines; Ended : Boolean) return String;
-   function Joined (Text : Lines; Ended : Boolean) return String is
-      Result : Unbounded.Unbounded_String;
+   --  A routine's lines and each one read.
+   type Routine is record
+      Text : Line_Vectors.Vector;
+      Lines : Parsed_Vectors.Vector;
+   end record;
+
+   procedure Add (Into : in out Routine; Text : String);
+   procedure Add (Into : in out Routine; Text : String) is
    begin
-      for Index in Text.First_Index .. Text.Last_Index loop
-         Unbounded.Append (Result, Text (Index));
-         if Index < Text.Last_Index or else Ended then
-            Unbounded.Append (Result, LF);
-         end if;
-      end loop;
-      return Unbounded.To_String (Result);
-   end Joined;
+      Into.Text.Append (Text);
+      Into.Lines.Append (Parse (Text));
+   end Add;
+
+   procedure Keep (Into : in out Routine; From : Routine; Index : Positive);
+   procedure Keep (Into : in out Routine; From : Routine; Index : Positive)
+   is
+   begin
+      Into.Text.Append (From.Text (Index));
+      Into.Lines.Append (From.Lines (Index));
+   end Keep;
+
+   procedure Set (Work : in out Routine; Index : Positive; Text : String);
+   procedure Set (Work : in out Routine; Index : Positive; Text : String) is
+   begin
+      Work.Text.Replace_Element (Index, Text);
+      Work.Lines.Replace_Element (Index, Parse (Text));
+   end Set;
+
+   function Last (Work : Routine) return Natural
+     is (Work.Text.Last_Index);
 
    function Access_Line
-     (Of_Line : Parsed; Base : Integer; Offset : Integer) return String
-     is (HT & Unbounded.To_String (Of_Line.Mnemonic) & " "
-         & Unbounded.To_String (Of_Line.Value_Text) & ", " & Image (Offset)
-         & "(" & (if Base = Stack_Pointer then "sp"
-                  else "x" & Image (Base)) & ")");
+     (Text : String; Line : Parsed; Base : Natural; Offset : Integer)
+     return String
+     is (HT & Word (Line) & " " & Part (Text, Line.Value_Span) & ", "
+         & Image (Offset) & "("
+         & (if Base = Stack_Pointer then "sp" else "x" & Image (Base))
+         & ")");
+
+   type Marks is array (Positive range <>) of Boolean;
+   type Marks_Access is access Marks;
+   procedure Free is new Ada.Unchecked_Deallocation (Marks, Marks_Access);
+
+   --  Work without the lines Dropped marks.
+   procedure Remove (Work : in out Routine; Dropped : Marks);
+   procedure Remove (Work : in out Routine; Dropped : Marks) is
+      Result : Routine;
+   begin
+      for Index in 1 .. Last (Work) loop
+         if not Dropped (Index) then
+            Keep (Result, Work, Index);
+         end if;
+      end loop;
+      Work := Result;
+   end Remove;
 
    --  1: fold a scratch address into its one access.
-   procedure Fold_Addresses (Text : in out Lines);
-   procedure Fold_Addresses (Text : in out Lines) is
-      Result : Lines;
-      Index : Positive := Text.First_Index;
-      type Marks is array (Positive range <>) of Boolean;
-      type Marks_Access is access Marks;
-      procedure Free is new Ada.Unchecked_Deallocation (Marks, Marks_Access);
-      Dropped_Marks : Marks_Access :=
-        new Marks'(1 .. Natural (Text.Length) => False);
+   procedure Fold_Addresses (Work : in out Routine);
+   procedure Fold_Addresses (Work : in out Routine) is
+      Index : Positive := 1;
+      Dropped_Marks : Marks_Access := new Marks'(1 .. Last (Work) => False);
       Dropped : Marks renames Dropped_Marks.all;
 
       --  Whether T is written before it is read after line From.
@@ -435,9 +451,9 @@ package body Landin.Backend.RiscV_Compaction is
       function Dead_After (From : Positive; T : Natural) return Boolean is
          Seen : Natural := 0;
       begin
-         for Next in From .. Text.Last_Index loop
+         for Next in From .. Last (Work) loop
             declare
-               Line : constant Parsed := Parse (Text (Next));
+               Line : Parsed renames Work.Lines.Constant_Reference (Next);
             begin
                case Line.Kind is
                   when Blank | Directive =>
@@ -460,9 +476,9 @@ package body Landin.Backend.RiscV_Compaction is
          return False;
       end Dead_After;
    begin
-      while Index <= Text.Last_Index loop
+      while Index <= Last (Work) loop
          declare
-            First : constant Parsed := Parse (Text (Index));
+            First : constant Parsed := Work.Lines (Index);
             T : constant Integer := First.Dest;
             B : constant Integer := First.Source;
             Sum : Integer := First.Addend;
@@ -472,12 +488,12 @@ package body Landin.Backend.RiscV_Compaction is
               and then T not in No_Register | 0 | Stack_Pointer
                 | Frame_Pointer
               and then T /= B
-              and then (First.Adds
-                        or else Unbounded.To_String (First.Mnemonic) = "mv")
+              and then (First.Adds or else Word (First) = "mv")
             then
-               while Next <= Text.Last_Index loop
+               while Next <= Last (Work) loop
                   declare
-                     Step : constant Parsed := Parse (Text (Next));
+                     Step : Parsed renames
+                       Work.Lines.Constant_Reference (Next);
                   begin
                      exit when not (Step.Kind = Plain and then Step.Adds
                                     and then Step.Dest = T
@@ -490,10 +506,9 @@ package body Landin.Backend.RiscV_Compaction is
                --  The access may follow a few lines that neither read nor
                --  write T and leave B as it was.
                Find_Use :
-               for Use_At in Next .. Natural'Min (Next + 8, Text.Last_Index)
-               loop
+               for Use_At in Next .. Natural'Min (Next + 8, Last (Work)) loop
                   declare
-                     Use_Line : constant Parsed := Parse (Text (Use_At));
+                     Use_Line : constant Parsed := Work.Lines (Use_At);
                   begin
                      if Use_Line.Kind in Load | Store
                        and then Use_Line.Base = T
@@ -504,10 +519,10 @@ package body Landin.Backend.RiscV_Compaction is
                           and then (Use_Line.Dest = T
                                     or else Dead_After (Use_At + 1, T))
                         then
-                           Text.Replace_Element
-                             (Use_At,
-                              Access_Line
-                                (Use_Line, B, Sum + Use_Line.Offset));
+                           Set (Work, Use_At,
+                                Access_Line
+                                  (Work.Text (Use_At), Use_Line, B,
+                                   Sum + Use_Line.Offset));
                            for Gone in Index .. Next - 1 loop
                               Dropped (Gone) := True;
                            end loop;
@@ -517,64 +532,75 @@ package body Landin.Backend.RiscV_Compaction is
                      exit Find_Use when Use_Line.Kind not in Load | Store
                          | Plain | Directive | Blank
                        or else (Use_Line.Reads and Bit (T)) /= 0
-                       or else Use_Line.Dest in T | B;
+                       or else Use_Line.Dest = T or else Use_Line.Dest = B;
                   end;
                end loop Find_Use;
             end if;
-            Index := Natural'Max (Index + 1, (if Dropped (Index) then Next
-                                               else Index + 1));
+            Index := (if Dropped (Index) then Next else Index + 1);
          end;
       end loop;
-      for Line in Text.First_Index .. Text.Last_Index loop
-         if not Dropped (Line) then
-            Result.Append (Text (Line));
-         end if;
-      end loop;
-      Text := Result;
+      Remove (Work, Dropped);
       Free (Dropped_Marks);
    end Fold_Addresses;
 
    --  2: copies and reloads within a straight run.
-   procedure Forward_Copies (Text : in out Lines);
-   procedure Forward_Copies (Text : in out Lines) is
-      type Home is record
-         Held : Boolean := False;
-         Register : Natural := 0;
-      end record;
-      package Home_Maps is new Ada.Containers.Indefinite_Hashed_Maps
-        (String, Home, Ada.Strings.Hash, "=");
-      --  Each word home at an x8 offset whose register holds its value,
-      --  keyed by the offset's image.
-      Homes : Home_Maps.Map;
+   procedure Forward_Copies (Work : in out Routine);
+   procedure Forward_Copies (Work : in out Routine) is
+      subtype Frame_Offset is Integer range -2048 .. 2047;
+      type Home_Array is array (Frame_Offset) of Integer;
+      type Home_Access is access Home_Array;
+      procedure Free is new Ada.Unchecked_Deallocation
+        (Home_Array, Home_Access);
+      --  The register holding each word home at an x8 offset, and the
+      --  offsets set since the run began.
+      Held_Data : Home_Access := new Home_Array'[others => No_Register];
+      Held : Home_Array renames Held_Data.all;
+      package Offset_Vectors is new Ada.Containers.Vectors
+        (Positive, Frame_Offset);
+      Set_Offsets : Offset_Vectors.Vector;
       --  Equal (A) has bit B when A and B hold the same value.
       type Equalities is array (0 .. 31) of Mask;
       Equal : Equalities := [others => 0];
-      Result : Lines;
+      Result : Routine;
 
       procedure Reset;
       procedure Reset is
       begin
-         Homes.Clear;
+         for Offset of Set_Offsets loop
+            Held (Offset) := No_Register;
+         end loop;
+         Set_Offsets.Clear;
          Equal := [others => 0];
       end Reset;
 
+      procedure Clear_Homes;
+      procedure Clear_Homes is
+         Kept : constant Equalities := Equal;
+      begin
+         Reset;
+         Equal := Kept;
+      end Clear_Homes;
+
+      procedure Hold (Offset, Register : Integer);
+      procedure Hold (Offset, Register : Integer) is
+      begin
+         Held (Offset) := Register;
+         Set_Offsets.Append (Offset);
+      end Hold;
+
       procedure Written (Register : Integer);
       procedure Written (Register : Integer) is
-         Gone : Home_Maps.Map;
       begin
          if Register in No_Register | 0 then
             return;
+         elsif Register = Frame_Pointer then
+            Clear_Homes;
          end if;
-         if Register = Frame_Pointer then
-            Homes.Clear;
-         end if;
-         for Position in Homes.Iterate loop
-            if Home_Maps.Element (Position).Register /= Register then
-               Gone.Insert (Home_Maps.Key (Position),
-                            Home_Maps.Element (Position));
+         for Offset of Set_Offsets loop
+            if Held (Offset) = Register then
+               Held (Offset) := No_Register;
             end if;
          end loop;
-         Homes := Gone;
          for Other in Equal'Range loop
             Equal (Other) := Equal (Other) and not Bit (Register);
          end loop;
@@ -591,112 +617,108 @@ package body Landin.Backend.RiscV_Compaction is
       --  A store at Offset of Width bytes ends what its bytes held.
       procedure Overwritten (Offset, Width : Integer);
       procedure Overwritten (Offset, Width : Integer) is
-         Gone : Home_Maps.Map;
       begin
-         for Position in Homes.Iterate loop
-            declare
-               At_Offset : constant Integer :=
-                 Integer'Value (Home_Maps.Key (Position));
-            begin
-               if not (At_Offset < Offset + Width
-                       and then Offset < At_Offset + 4)
-               then
-                  Gone.Insert (Home_Maps.Key (Position),
-                               Home_Maps.Element (Position));
-               end if;
-            end;
+         for At_Offset in Integer'Max (Offset - 3, Frame_Offset'First)
+           .. Integer'Min (Offset + Width - 1, Frame_Offset'Last)
+         loop
+            Held (At_Offset) := No_Register;
          end loop;
-         Homes := Gone;
       end Overwritten;
    begin
-      for Line_Text of Text loop
+      for Index in 1 .. Last (Work) loop
          declare
-            Line : constant Parsed := Parse (Line_Text);
-            Word : constant String := Unbounded.To_String (Line.Mnemonic);
+            Line : Parsed renames Work.Lines.Constant_Reference (Index);
+            Mnemonic : constant String := Word (Line);
          begin
             case Line.Kind is
                when Blank =>
-                  Result.Append (Line_Text);
+                  Keep (Result, Work, Index);
                when Directive =>
                   --  Line and frame descriptions change no register.
-                  if not Starts (Line_Text, HT & ".loc ")
-                    and then not Starts (Line_Text, HT & ".cfi_")
-                  then
-                     Reset;
-                  end if;
-                  Result.Append (Line_Text);
+                  declare
+                     Text : constant String := Work.Text (Index);
+                  begin
+                     if not (Text'Length > 5
+                             and then (Text (Text'First .. Text'First + 4)
+                                         = HT & ".loc"
+                                       or else Text (Text'First
+                                         .. Text'First + 4) = HT & ".cfi"))
+                     then
+                        Reset;
+                     end if;
+                  end;
+                  Keep (Result, Work, Index);
                when Label | Branch | Leave | Indirect | Call | Atomic
                   | Opaque =>
                   Reset;
-                  Result.Append (Line_Text);
+                  Keep (Result, Work, Index);
                when Store =>
                   if Line.Base = Frame_Pointer then
                      Overwritten (Line.Offset, Line.Width);
-                     if Word = "sw" and then Line.Value /= No_Register
-                       and then Line.Value /= 0
+                     if Mnemonic = "sw" and then Line.Value not in
+                       No_Register | 0
+                       and then Line.Offset in Frame_Offset
                      then
-                        Homes.Include
-                          (Image (Line.Offset), (True, Line.Value));
+                        Hold (Line.Offset, Line.Value);
                      end if;
                   else
-                     Homes.Clear;
+                     Clear_Homes;
                   end if;
-                  Result.Append (Line_Text);
+                  Keep (Result, Work, Index);
                when Load =>
-                  if Word = "lw" and then Line.Base = Frame_Pointer
+                  if Mnemonic = "lw" and then Line.Base = Frame_Pointer
                     and then Line.Dest /= No_Register
-                    and then Homes.Contains (Image (Line.Offset))
+                    and then Line.Offset in Frame_Offset
+                    and then Held (Line.Offset) /= No_Register
                   then
                      declare
-                        Held : constant Natural :=
-                          Homes (Image (Line.Offset)).Register;
+                        From : constant Natural := Held (Line.Offset);
                      begin
-                        if Held /= Line.Dest then
+                        if From /= Line.Dest then
                            Written (Line.Dest);
-                           Same (Line.Dest, Held);
-                           Result.Append
-                             (HT & "mv x" & Image (Line.Dest) & ", x"
-                              & Image (Held));
+                           Same (Line.Dest, From);
+                           Add (Result, HT & "mv x" & Image (Line.Dest)
+                                & ", x" & Image (From));
                         end if;
                      end;
                   else
                      Written (Line.Dest);
-                     if Word = "lw" and then Line.Base = Frame_Pointer
-                       and then Line.Dest not in No_Register
-                         | Frame_Pointer
+                     if Mnemonic = "lw" and then Line.Base = Frame_Pointer
+                       and then Line.Dest not in No_Register | Frame_Pointer
+                       and then Line.Offset in Frame_Offset
                      then
-                        Homes.Include
-                          (Image (Line.Offset), (True, Line.Dest));
+                        Hold (Line.Offset, Line.Dest);
                      end if;
-                     Result.Append (Line_Text);
+                     Keep (Result, Work, Index);
                   end if;
                when Plain =>
-                  if Word = "mv" and then Line.Dest /= No_Register
+                  if Mnemonic = "mv" and then Line.Dest /= No_Register
                     and then Line.Source not in No_Register | 0
                     and then (Line.Dest = Line.Source
                               or else (Equal (Line.Dest)
                                        and Bit (Line.Source)) /= 0)
                   then
                      null;
-                  elsif Word = "mv" and then Line.Dest /= No_Register
-                    and then Line.Source not in No_Register | 0
-                  then
-                     Written (Line.Dest);
-                     Same (Line.Dest, Line.Source);
-                     Result.Append (Line_Text);
                   else
                      Written (Line.Dest);
-                     Result.Append (Line_Text);
+                     if Mnemonic = "mv" and then Line.Dest /= No_Register
+                       and then Line.Source not in No_Register | 0
+                     then
+                        Same (Line.Dest, Line.Source);
+                     end if;
+                     Keep (Result, Work, Index);
                   end if;
             end case;
          end;
       end loop;
-      Text := Result;
+      Free (Held_Data);
+      Work := Result;
    end Forward_Copies;
 
    --  What is known at a line of x8 and sp: whether x8 holds this
    --  routine's frame address and, if so, whether sp lies Depth bytes
-   --  below it.  Unreached is the meet's identity.
+   --  below it.  Unreached is the meet's identity: a line no way reaches
+   --  stays unreached, and keeps its homes where they are.
    type Frame_State is record
       Reached : Boolean := False;
       Ours : Boolean := False;
@@ -757,46 +779,49 @@ package body Landin.Backend.RiscV_Compaction is
 
    package State_Vectors is new Ada.Containers.Vectors
      (Positive, Frame_State);
-   subtype State_Array is State_Vectors.Vector;
-   package Parsed_Vectors is new Ada.Containers.Vectors (Positive, Parsed);
 
    --  The state before each line, or False where the routine's labels
    --  cannot all be followed.
-   function Follow (Text : Lines; States : out State_Array) return Boolean;
-   function Follow (Text : Lines; States : out State_Array) return Boolean
+   function Follow
+     (Work : Routine; States : out State_Vectors.Vector) return Boolean;
+   function Follow
+     (Work : Routine; States : out State_Vectors.Vector) return Boolean
    is
-      subtype Line_Range is Positive range Text.First_Index .. Text.Last_Index;
       package State_Maps is new Ada.Containers.Indefinite_Hashed_Maps
         (String, Frame_State, Ada.Strings.Hash, "=");
       At_Label : State_Maps.Map;
       Changed : Boolean := True;
       Rounds : Natural := 0;
-      Parsed_Lines : Parsed_Vectors.Vector;
+
+      function Name (Index : Positive) return String;
+      function Name (Index : Positive) return String is
+         Line : constant String := Work.Text (Index);
+      begin
+         return Line (Line'First .. Line'Last - 1);
+      end Name;
+      function Target (Index : Positive) return String is
+        (Part (Work.Text (Index), Work.Lines (Index).Target));
    begin
       States.Clear;
-      for Index in Line_Range loop
-         Parsed_Lines.Append (Parse (Text (Index)));
-         States.Append (Unknown);
-         if Parsed_Lines (Index).Kind = Label then
-            declare
-               Line_Text : constant String := Text (Index);
-            begin
-               At_Label.Include
-                 (Line_Text (Line_Text'First .. Line_Text'Last - 1),
-                  (others => <>));
-            end;
+      States.Append (Unknown, Ada.Containers.Count_Type (Last (Work)));
+      for Index in 1 .. Last (Work) loop
+         if Work.Lines (Index).Kind = Label then
+            At_Label.Include (Name (Index), (others => <>));
          end if;
       end loop;
       --  An address taken of a label, or a jump through a register, is a
       --  way in this cannot follow.
-      for Line of Parsed_Lines loop
-         if Line.Kind = Indirect
-           or else (Line.Kind = Plain
-                    and then At_Label.Contains
-                      (Unbounded.To_String (Line.Target)))
-         then
-            return False;
-         end if;
+      for Index in 1 .. Last (Work) loop
+         declare
+            Line : Parsed renames Work.Lines.Constant_Reference (Index);
+         begin
+            if Line.Kind = Indirect
+              or else (Line.Kind = Plain and then Line.Target.Last /= 0
+                       and then At_Label.Contains (Target (Index)))
+            then
+               return False;
+            end if;
+         end;
       end loop;
       while Changed loop
          Changed := False;
@@ -808,36 +833,27 @@ package body Landin.Backend.RiscV_Compaction is
             Current : Frame_State := Unknown;
             Falls : Boolean := True;
          begin
-            for Index in Line_Range loop
+            for Index in 1 .. Last (Work) loop
                declare
-                  Line : constant Parsed := Parsed_Lines (Index);
+                  Line : Parsed renames Work.Lines.Constant_Reference (Index);
                begin
                   if Line.Kind = Label then
-                     declare
-                        Line_Text : constant String := Text (Index);
-                        Name : constant String :=
-                          Line_Text (Line_Text'First .. Line_Text'Last - 1);
-                        Joined_State : constant Frame_State :=
-                          Meet ((if Falls then Current else (others => <>)),
-                                At_Label (Name));
-                     begin
-                        Current := Joined_State;
-                        Falls := True;
-                     end;
+                     Current :=
+                       Meet ((if Falls then Current else (others => <>)),
+                             At_Label (Name (Index)));
+                     Falls := True;
                   end if;
                   States.Replace_Element (Index, Current);
                   if Line.Kind in Branch | Leave
-                    and then At_Label.Contains
-                      (Unbounded.To_String (Line.Target))
+                    and then Line.Target.Last /= 0
+                    and then At_Label.Contains (Target (Index))
                   then
                      declare
-                        Name : constant String :=
-                          Unbounded.To_String (Line.Target);
                         Merged : constant Frame_State :=
-                          Meet (At_Label (Name), Current);
+                          Meet (At_Label (Target (Index)), Current);
                      begin
-                        if Merged /= At_Label (Name) then
-                           At_Label.Replace (Name, Merged);
+                        if Merged /= At_Label (Target (Index)) then
+                           At_Label.Replace (Target (Index), Merged);
                            Changed := True;
                         end if;
                      end;
@@ -854,12 +870,16 @@ package body Landin.Backend.RiscV_Compaction is
    end Follow;
 
    --  3: stores to homes nothing reads.
-   procedure Drop_Unread (Text : in out Lines; States : State_Array);
-   procedure Drop_Unread (Text : in out Lines; States : State_Array) is
-      Lowest : constant Integer := -4096;
-      type Byte_Marks is array (Lowest .. 0) of Boolean;
-      Read : Byte_Marks := [others => False];
-      Result : Lines;
+   procedure Drop_Unread
+     (Work : in out Routine; States : State_Vectors.Vector);
+   procedure Drop_Unread
+     (Work : in out Routine; States : State_Vectors.Vector)
+   is
+      Lowest : constant Integer := -2048;
+      Read : array (Lowest .. 0) of Boolean := [others => False];
+      Dropped_Marks : Marks_Access := new Marks'(1 .. Last (Work) => False);
+      Dropped : Marks renames Dropped_Marks.all;
+      Frame : constant Mask := Bit (Frame_Pointer) or Bit (Stack_Pointer);
 
       procedure Mark (Offset, Width : Integer);
       procedure Mark (Offset, Width : Integer) is
@@ -873,22 +893,20 @@ package body Landin.Backend.RiscV_Compaction is
 
       --  Whether a frame address may leave in a register: x8 or sp read
       --  as a value other than to move sp or x8 by a constant, or x8
-      --  stored while it is still the caller's.
+      --  stored while it is this routine's frame address.
       function Escapes return Boolean;
       function Escapes return Boolean is
       begin
-         for Index in States.First_Index .. States.Last_Index loop
+         for Index in 1 .. Last (Work) loop
             declare
-               Line : constant Parsed := Parse (Text (Index));
-               Frame : constant Mask :=
-                 Bit (Frame_Pointer) or Bit (Stack_Pointer);
+               Line : Parsed renames Work.Lines.Constant_Reference (Index);
                Moves_Frame : constant Boolean :=
                  Line.Kind = Plain and then Line.Adds
                  and then Line.Dest in Frame_Pointer | Stack_Pointer
                  and then Line.Source in Frame_Pointer | Stack_Pointer;
             begin
                case Line.Kind is
-                  when Load =>
+                  when Blank | Label | Directive | Leave | Load =>
                      null;
                   when Store =>
                      if Line.Value = Stack_Pointer
@@ -897,19 +915,13 @@ package body Landin.Backend.RiscV_Compaction is
                      then
                         return True;
                      end if;
-                  when Atomic | Opaque | Indirect =>
-                     if Line.Kind /= Atomic
-                       or else (Line.Reads and Frame) /= 0
-                     then
-                        return True;
-                     end if;
-                  when Plain | Branch | Call =>
+                  when Atomic | Plain | Branch | Call =>
                      if (Line.Reads and Frame) /= 0 and then not Moves_Frame
                      then
                         return True;
                      end if;
-                  when Blank | Label | Directive | Leave =>
-                     null;
+                  when Opaque | Indirect =>
+                     return True;
                end case;
             end;
          end loop;
@@ -917,65 +929,67 @@ package body Landin.Backend.RiscV_Compaction is
       end Escapes;
    begin
       if Escapes then
+         Free (Dropped_Marks);
          return;
       end if;
-      for Index in States.First_Index .. States.Last_Index loop
+      for Index in 1 .. Last (Work) loop
          declare
-            Line : constant Parsed := Parse (Text (Index));
+            Line : Parsed renames Work.Lines.Constant_Reference (Index);
          begin
             if Line.Kind = Load and then Line.Base = Frame_Pointer then
                Mark (Line.Offset, Line.Width);
             elsif Line.Kind = Load and then Line.Base = Stack_Pointer then
                if not States (Index).Known then
+                  Free (Dropped_Marks);
                   return;
                end if;
                Mark (Line.Offset - States (Index).Depth, Line.Width);
             end if;
          end;
       end loop;
-      for Index in States.First_Index .. States.Last_Index loop
+      for Index in 1 .. Last (Work) loop
          declare
-            Line : constant Parsed := Parse (Text (Index));
+            Line : Parsed renames Work.Lines.Constant_Reference (Index);
          begin
-            if Line.Kind = Store and then Line.Base = Frame_Pointer
+            Dropped (Index) :=
+              Line.Kind = Store and then Line.Base = Frame_Pointer
               and then States (Index).Ours
               and then Line.Offset >= Lowest
               and then Line.Offset + Line.Width <= -16
               and then (for all Byte in Line.Offset
-                          .. Line.Offset + Line.Width - 1 => not Read (Byte))
-            then
-               null;
-            else
-               Result.Append (Text (Index));
-            end if;
+                          .. Line.Offset + Line.Width - 1 => not Read (Byte));
          end;
       end loop;
-      Text := Result;
+      Remove (Work, Dropped);
+      Free (Dropped_Marks);
    end Drop_Unread;
 
    --  4: x8 homes from sp.
-   procedure Address_From_Stack (Text : in out Lines; States : State_Array);
-   procedure Address_From_Stack (Text : in out Lines; States : State_Array)
+   procedure Address_From_Stack
+     (Work : in out Routine; States : State_Vectors.Vector);
+   procedure Address_From_Stack
+     (Work : in out Routine; States : State_Vectors.Vector)
    is
    begin
-      for Index in States.First_Index .. States.Last_Index loop
+      for Index in 1 .. Last (Work) loop
          declare
-            Line : constant Parsed := Parse (Text (Index));
+            Line : constant Parsed := Work.Lines (Index);
             State : constant Frame_State := States (Index);
-            Word : constant String := Unbounded.To_String (Line.Mnemonic);
+            Mnemonic : constant String := Word (Line);
             Offset : constant Integer := State.Depth + Line.Offset;
          begin
             if Line.Kind in Load | Store and then Line.Base = Frame_Pointer
               and then State.Ours and then State.Known
               and then
-                ((Word in "lw" | "sw" | "flw" | "fsw"
+                ((Mnemonic in "lw" | "sw" | "flw" | "fsw"
                   and then Offset in 0 .. 252 and then Offset mod 4 = 0)
-                 or else (Word in "fld" | "fsd"
+                 or else (Mnemonic in "fld" | "fsd"
                           and then Offset in 0 .. 504
                           and then Offset mod 8 = 0))
             then
-               Text.Replace_Element
-                 (Index, Access_Line (Line, Stack_Pointer, Offset));
+               Set (Work, Index,
+                    Access_Line
+                      (Work.Text (Index), Line, Stack_Pointer, Offset));
             end if;
          end;
       end loop;
@@ -984,34 +998,39 @@ package body Landin.Backend.RiscV_Compaction is
    function Compact (Text : String; Keep_Stores : Boolean) return String is
       Ended : constant Boolean :=
         Text'Length > 0 and then Text (Text'Last) = LF;
-      Work : Lines := Split (Text);
+      Work : Routine;
+      States : State_Vectors.Vector;
+      Start : Positive := Text'First;
+      Result : Ada.Strings.Unbounded.Unbounded_String;
    begin
+      for Index in Text'Range loop
+         if Text (Index) = LF then
+            Add (Work, Text (Start .. Index - 1));
+            Start := Index + 1;
+         end if;
+      end loop;
+      if Start <= Text'Last then
+         Add (Work, Text (Start .. Text'Last));
+      end if;
       --  Each of the two makes work for the other.
       Fold_Addresses (Work);
       Forward_Copies (Work);
       Fold_Addresses (Work);
       Forward_Copies (Work);
       Fold_Addresses (Work);
-      if Work.Is_Empty then
-         return Joined (Work, Ended);
+      if not Keep_Stores and then Follow (Work, States) then
+         Drop_Unread (Work, States);
       end if;
-      if not Keep_Stores then
-         declare
-            States : State_Array;
-         begin
-            if Follow (Work, States) then
-               Drop_Unread (Work, States);
-            end if;
-         end;
+      if Follow (Work, States) then
+         Address_From_Stack (Work, States);
       end if;
-      declare
-         States : State_Array;
-      begin
-         if Follow (Work, States) then
-            Address_From_Stack (Work, States);
+      for Index in 1 .. Last (Work) loop
+         Ada.Strings.Unbounded.Append (Result, Work.Text (Index));
+         if Index < Last (Work) or else Ended then
+            Ada.Strings.Unbounded.Append (Result, LF);
          end if;
-      end;
-      return Joined (Work, Ended);
+      end loop;
+      return Ada.Strings.Unbounded.To_String (Result);
    end Compact;
 
 end Landin.Backend.RiscV_Compaction;
