@@ -2024,7 +2024,7 @@ figure.
 
 ### R16.58 — A static image without the C library's start-up
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 `platform/posix`'s `system_adopt_start`, which only a program linked
