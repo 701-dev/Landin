@@ -7306,7 +7306,7 @@ the unit closures `test_unit_closure` pins.
 
 ### R24.40 — The numerical libraries leave `core/*`
 
-Status: active
+Status: complete
 Depends on: R24.20, R24.30
 
 The numerical methods move to `numeric/*` (Q-714): `dense`, `sparse`,
@@ -7324,6 +7324,36 @@ serves, each with the oracle and the accuracy it had; no import from
 `core/*` into it, held by a check; every moved path a row `refine fix`
 applies, exercised on the repository's own examples; the library's
 measured costs and size baselines unchanged but for their names.
+
+Done: seventeen modules moved whole and unchanged to `numeric/*`, a row
+of `Landin.Library_Roots` available everywhere (D4340): `dense`, `sparse`,
+`calculus`, `ode`, `pde`, `optimize`, `interpolation`, `polynomial`,
+`fourier`, `filter`, `statistics`, `distribution`, `learn`, `special`,
+`geometry`, `complex` and `fractional`. Each is a row of D4239's table of
+moved modules, so `import core/dense` is L0696 naming `numeric/dense` and
+`refine fix` writes it, pinned for all seventeen by
+`negative/numeric-modules-moved`; `refine fix` applied to the base
+commit's 242 fixture directories that imported a moved module wrote
+every import exactly as the item's tree has it. `check.py` refuses an
+import of a subject namespace from a module of `core`, and holds each
+`numeric` module, as each `core` one, to its probe fixture, its Cortex-M
+corpus row and its section of the guide. The fixtures, oracles, timing
+scripts, measured workloads, the guide, the reference, the tour's table
+of namespaces and the capabilities follow, and R22's sentence is
+rewritten. The places R24.30's one table missed, which still named three
+roots, now read it or name the fourth: the formatting case, the census
+and the commands suite's library walk, `check.py`'s library walks, the
+site's library page, `add_fixture.py`, `lane_refine.py`, the Cortex-M
+freestanding probe's import reader, which would have refused every
+`numeric` import, the package archive and the flake's install, the
+boards' bundle and checkout, the FreeBSD and RV64 payloads, the editor
+grammar's corpus and the gate's lane table. Code is unchanged: an image
+differs only in its symbol names, its digest of the caller files and,
+on a hosted target, its source paths, three bytes longer each, so the
+`library-linalg`, `library-methods` and `library-numbers` workloads'
+`.rodata` grew, recorded for Linux and Windows; firmware images keep
+their sizes, and Darwin's and FreeBSD's figures are the batch gate's to
+record.
 
 ### R24.50 — Unicode, encodings, locales and patterns leave `core/*`
 
