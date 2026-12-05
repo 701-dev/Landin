@@ -1271,11 +1271,11 @@ end normal_above
 --- The normal quantile: the `x` at which `normal_below` is `p`, mean -
 --- deviation sqrt 2 erfc^-1(2p) by `numeric/special`'s `inverse_erfc`:
 --- -infinity at 0, +infinity at 1, NaN for `p` outside [0, 1] or where
---- `normal_density` is NaN. Measured against mpmath at 40 digits on 400 random inputs, `mean`
---- in [-10, 10] and `deviation` in [2^-10, 2^10] and `p` drawn uniformly from
---- (0, 1) or log-uniformly down to 1e-300: within 10.5 ulp at f64, the largest
---- where the location and the scaled deviate nearly cancel; correctly rounded
---- at f32 on every input.
+--- `normal_density` is NaN. Measured against mpmath at 40 digits on 400 random
+--- inputs, `mean` in [-10, 10] and `deviation` in [2^-10, 2^10] and `p` drawn
+--- uniformly from (0, 1) or log-uniformly down to 1e-300: within 10.5 ulp at
+--- f64, the largest where the location and the scaled deviate nearly cancel;
+--- correctly rounded at f32 on every input.
 public normal_quantile: (item: type is math.floating, p: item, mean: item, deviation: item)
                         -> (x: item) =
     x = item.from_f64(continuous_normal_quantile_f64(item.to_f64(p), item.to_f64(mean),
@@ -1461,11 +1461,11 @@ public gamma_log_density: (item: type is math.floating, x: item, shape: item, sc
 end gamma_log_density
 
 --- The gamma distribution function, `numeric/special`'s `gamma_lower` at
---- (shape, x / scale).  NaN where `gamma_density` is.  Measured against mpmath at 40
---- digits on 400 random inputs, `shape` in [2^-6, 2^12] and `scale` in [1/16,
---- 16] and `x` the quantile of a probability drawn uniformly from (0, 1) or
---- log-uniformly down to 1e-300, from either end: within 5.69 ulp at f64;
---- correctly rounded at f32 on every input.
+--- (shape, x / scale).  NaN where `gamma_density` is.  Measured against mpmath
+--- at 40 digits on 400 random inputs, `shape` in [2^-6, 2^12] and `scale` in
+--- [1/16, 16] and `x` the quantile of a probability drawn uniformly from (0,
+--- 1) or log-uniformly down to 1e-300, from either end: within 5.69 ulp at
+--- f64; correctly rounded at f32 on every input.
 public gamma_below: (item: type is math.floating, x: item, shape: item, scale: item)
                     -> (p: item) =
     t := continuous_gamma_tails_f64(item.to_f64(x), item.to_f64(shape), item.to_f64(scale))
@@ -1602,11 +1602,11 @@ public beta_log_density: (item: type is math.floating, x: item, a: item, b: item
 end beta_log_density
 
 --- The beta distribution function, `numeric/special`'s
---- `beta_lower(a, b, x)`, 0 below 0 and 1 above 1.  NaN where `beta_density` is.  Measured against
---- mpmath at 40 digits on 400 random inputs, `a` and `b` in [2^-6, 2^12] and
---- `x` the quantile of a probability drawn uniformly from (0, 1) or
---- log-uniformly down to 1e-300, from either end: within 10.9 ulp at f64;
---- correctly rounded at f32 on every input.
+--- `beta_lower(a, b, x)`, 0 below 0 and 1 above 1.  NaN where `beta_density`
+--- is.  Measured against mpmath at 40 digits on 400 random inputs, `a` and `b`
+--- in [2^-6, 2^12] and `x` the quantile of a probability drawn uniformly from
+--- (0, 1) or log-uniformly down to 1e-300, from either end: within 10.9 ulp at
+--- f64; correctly rounded at f32 on every input.
 public beta_below: (item: type is math.floating, x: item, a: item, b: item) -> (p: item) =
     xf := item.to_f64(x)
     af := item.to_f64(a)
