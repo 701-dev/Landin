@@ -6444,7 +6444,9 @@ feature. The baseline checks nothing. `level`, `read_cpu_words` and
 When the C runtime started the program instead, under `--link=libc`,
 `adopt_start` takes the environment and the auxiliary vector from the
 `argc`, `argv` and `envp` C's `main` was given, which `platform/posix`'s
-argument initializer passes it.
+argument initializer passes it. A static program's initializer makes no
+such call, so its image does not hold `adopt_start` unless the program
+calls it itself.
 
 It takes them only when they are laid out as the kernel lays out the
 initial stack:

@@ -781,10 +781,21 @@ fixed if compiler.os <> windows then
         --  A program the C runtime started gives `main` the initial stack's
         --  tables, and the auxiliary vector after them is platform/linux's
         --  once it has held them to the kernel's layout.
-        system_adopt_start: (count: i32, values: ptr ptr u8,
-                             environment: ptr ptr u8) -> none =
-            _ = linux.adopt_start(count, values, environment)
-        end system_adopt_start
+        fixed if compiler.c_runtime then
+            system_adopt_start: (count: i32, values: ptr ptr u8,
+                                 environment: ptr ptr u8) -> none =
+                _ = linux.adopt_start(count, values, environment)
+            end system_adopt_start
+        else
+            --  `_landin_start` found the roots on the initial stack itself,
+            --  so a static image leaves out `adopt_start` and its checks.
+            system_adopt_start: (count: i32, values: ptr ptr u8,
+                                 environment: ptr ptr u8) -> none =
+                _ = count
+                _ = values
+                _ = environment
+            end system_adopt_start
+        end if
 
         --  SIGPIPE's disposition, the process's own: ignored when it was the
         --  default, so that a write to a pipe or a socket nobody reads fails

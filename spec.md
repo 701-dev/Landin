@@ -40317,7 +40317,8 @@ native hosted `main` as the same symbol. It ends the process with
 `exit_group` and main's result. No C library initialisation runs and no
 thread-local storage exists. Under `--link=libc` (D280) the C runtime starts
 the program, and the argument initializer passes `platform/linux.adopt_start`
-the `argc`, `argv` and `envp` C's `main` was given (D311). It takes the
+the `argc`, `argv` and `envp` C's `main` was given (D311); a static image
+makes no such call and links none of it (D4620). It takes the
 environment and the auxiliary vector after `envp`'s null only when the tables
 have the initial stack's layout: `argv` above the calling frame, `envp`
 directly after `argv`'s null, at least one string and every string above the
@@ -43135,6 +43136,29 @@ the two-argument form failing at link time rather than at its check.
 **Pinned by** `abi/environment-from-c`, `runtime/environment-variables` and
 `runtime/environment-variables-libc`, and the `hosted-initializer-*`
 negatives, refusing every other signature with L0347.
+
+### D4620 — A static Linux image leaves out the C runtime's adoption
+
+**The tour said** nothing. `platform/posix`'s argument initializer called
+`platform/linux.adopt_start` on every Linux program, and in a static image
+`_landin_start` had already found the roots, so the call returned at once;
+its checks were still linked: 1,516 bytes of `.text` and 980 of `.rodata`
+in every static Linux image on x86-64, 7.0% of fasta's `.text` at
+`size/auto`.
+
+**Chosen:** the Linux `system_adopt_start` calls `adopt_start` only when
+`compiler.c_runtime` is true, under `--link=libc`, and is empty otherwise,
+so a static image links neither it nor its checks. `adopt_start` stays
+public, and a static program that calls it itself still links it.
+
+**The alternatives:** leaving the call, whose answer in a static image is
+always that the roots are already held; and testing `compiler.c_runtime`
+in the routine's body, which L0203 allows only through a module binding: a
+test at run time where a fixed condition makes the choice outright.
+
+**Pinned by** the `measure-size` baselines of every static Linux image,
+and `runtime/linux-process-entry-libc` and `abi/auxiliary-from-c`, whose
+C runtime still has the tables adopted.
 
 ### D312 — The environment is a read-only concept of its own
 
