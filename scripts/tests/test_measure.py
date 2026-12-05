@@ -288,7 +288,8 @@ class BaseCheckout(unittest.TestCase):
             (base / "compiler/tests/fixtures").mkdir(parents=True)
             args = mock.Mock(refine="refine", base_refine="base-refine",
                              base_checkout=base, target="linux-x86-64",
-                             output=directory, skip=[], samples=1, jobs=1)
+                             output=directory, skip=[], samples=1, jobs=1,
+                             deadline=None)
             given = {"linux-x86-64": {"x86-64-v1": []}}
             rows = {("linux-x86-64", "x86-64-v1"): {"classes": ["wall"]}}
             with mock.patch.object(measure, "targets", lambda refine: given), \
@@ -313,7 +314,8 @@ class BaseCheckout(unittest.TestCase):
         (base / "compiler/tests/fixtures/runtime/w").mkdir(parents=True)
         args = mock.Mock(refine="refine", base_refine="base-refine",
                          base_checkout=base, target="linux-x86-64",
-                         output=directory, skip=[], samples=2, jobs=1)
+                         output=directory, skip=[], samples=2, jobs=1,
+                         deadline=None)
         given = {"linux-x86-64": {"x86-64-v1": []}}
         rows = {("linux-x86-64", "x86-64-v1"): {"classes": ["wall"]}}
 
@@ -405,6 +407,244 @@ class BaseCheckout(unittest.TestCase):
                                   {"fixture": "runtime/w", "name": "w"},
                                   root, None, root=root,
                                   library_option="--base-checkout DIR")
+
+
+class PairNoise(unittest.TestCase):
+    """A timed pair past the tolerance (D4380-D4382): retried on a fresh
+    interleave where the gate allows it and recorded through
+    scripts/noise.py, its base held to its own earlier timing, and a pair
+    whose two images execute the same instructions reported as placement."""
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.record = Path(self.scratch.name) / "retries.jsonl"
+        self.log = io.StringIO()
+
+    def tearDown(self):
+        self.scratch.cleanup()
+
+    def environ(self, retries):
+        return {"LANDIN_NOISE_RETRIES": str(retries),
+                "LANDIN_NOISE_RECORD": str(self.record)}
+
+    def rows(self):
+        if not self.record.exists():
+            return []
+        return [json.loads(line) for line in self.record.read_text().splitlines()]
+
+    @staticmethod
+    def figure(candidate, base, first=None):
+        result = measure.pair_figure({"candidate": candidate, "base": base})
+        if first is not None:
+            result["first"] = {k: first[k] for k in measure.FIGURE_FIELDS}
+        return result
+
+    def judged(self, target, label, name, figure):
+        result = {"runner": {"label": label}, "targets": {target: {name: figure}}}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = measure.judge_time(result)
+        return status, out.getvalue()
+
+    def over(self):
+        """A pair at 1.22 whose base is steady: the candidate's samples a
+        fifth slower than the base's, five runs then fifteen."""
+        first = self.figure([1.22] * 5, [1.0] * 5)
+        return self.figure([1.22] * 15, [1.0] * 15, first)
+
+    def passing(self):
+        return self.figure([1.01] * 15, [1.0] * 15)
+
+    def test_a_pair_over_once_passes_on_its_retry_and_is_recorded(self):
+        attempts = iter([self.passing()])
+        result = measure.retry_pair(
+            "linux-x86-64", "x86-64-v1/speed-off/w", self.over(), 0.10, 0.9999,
+            lambda: next(attempts), environ=self.environ(2), log=self.log)
+        self.assertEqual(result["ratio"], 1.01)
+        self.assertEqual(result["first"]["ratio"], 1.22)
+        self.assertEqual(len(result["retries"]), 1)
+        rows = self.rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["lane"], "measure-time")
+        self.assertEqual(rows[0]["part"], "linux-x86-64/x86-64-v1/speed-off/w")
+        self.assertTrue(rows[0]["passed"])
+        self.assertIn("ratio 1.22", rows[0]["first"])
+        self.assertIn("ratio 1.01", rows[0]["retries"][0])
+        status, _ = self.judged("linux-x86-64", "ubuntu-24.04",
+                                "x86-64-v1/speed-off/w", result)
+        self.assertEqual(status, 0)
+
+    def test_a_pair_over_on_every_retry_fails_the_job(self):
+        attempts = iter([self.over(), self.over()])
+        result = measure.retry_pair(
+            "linux-x86-64", "x86-64-v1/speed-off/w", self.over(), 0.10, 0.9999,
+            lambda: next(attempts), environ=self.environ(2), log=self.log)
+        self.assertEqual(len(result["retries"]), 2)
+        rows = self.rows()
+        self.assertEqual(len(rows), 1)
+        self.assertFalse(rows[0]["passed"])
+        self.assertEqual(len(rows[0]["retries"]), 2)
+        self.assertNotIn("base_moved", result)
+        result["uncounted"] = "no counter in this test"
+        status, printed = self.judged("linux-x86-64", "ubuntu-24.04",
+                                      "x86-64-v1/speed-off/w", result)
+        self.assertEqual(status, 1)
+        self.assertIn("SLOWER linux-x86-64 x86-64-v1/speed-off/w", printed)
+        self.assertIn("after 2 retries", printed)
+
+    def test_no_retry_where_the_gate_allows_none(self):
+        #  main's push, the schedule and a developer's host: the first
+        #  judgement, the timing and its re-timing at three times the
+        #  samples, stands as before the retries, and nothing is recorded.
+        attempt = mock.Mock(side_effect=AssertionError("retried"))
+        result = measure.retry_pair(
+            "linux-x86-64", "x86-64-v1/speed-off/w", self.over(), 0.10, 0.9999,
+            attempt, environ=self.environ(0), log=self.log)
+        self.assertEqual(result["ratio"], 1.22)
+        self.assertNotIn("retries", result)
+        self.assertEqual(self.rows(), [])
+
+    def test_no_retry_past_the_jobs_deadline(self):
+        attempt = mock.Mock(side_effect=AssertionError("retried"))
+        result = measure.retry_pair(
+            "linux-x86-64", "x86-64-v1/speed-off/w", self.over(), 0.10, 0.9999,
+            attempt, deadline=1000.0, estimate=120.0, clock=lambda: 900.0,
+            environ=self.environ(2), log=self.log)
+        self.assertEqual(result["ratio"], 1.22)
+        self.assertIn("past the job's limit", self.log.getvalue())
+
+    def batch_5(self):
+        """Batch 5's measure-time-linux-x86-64 (boards run 46204223768):
+        k-nucleotide speed-off at x86-64-v2, 1.220 against a 10% tolerance,
+        the base's own image taking 1.07 to 1.20 s where it had taken
+        0.63 s an hour before; the run's median 0.9999."""
+        base = [1.07, 1.10, 1.13, 1.16, 1.20]
+        first = self.figure([1.22 * 1.13] * 5, base)
+        return self.figure([1.22 * 1.13] * 15, base * 3, first)
+
+    def test_batch_5_base_moved_is_retried_and_passes_on_a_fresh_interleave(self):
+        #  Batch 5's job re-run: 0.63 s on both sides, median 0.9994.
+        settled = self.figure([0.6296] * 15, [0.63] * 15)
+        result = measure.retry_pair(
+            "linux-x86-64", "x86-64-v2/speed-off/k-nucleotide", self.batch_5(),
+            0.10, 0.9999, lambda: settled, environ=self.environ(2), log=self.log)
+        self.assertLessEqual(result["ratio"], 1.10)
+        row, = self.rows()
+        self.assertTrue(row["passed"])
+        self.assertIn("base moved: the base's own runs spread", row["first"])
+        #  The retry's base against the pair's first timing: the runner.
+        self.assertIn("base moved: the base's image took 0.6300 s against 1.1300 s",
+                      row["retries"][0])
+
+    def test_batch_5_without_retries_is_reported_as_the_runners_noise(self):
+        result = measure.retry_pair(
+            "linux-x86-64", "x86-64-v2/speed-off/k-nucleotide", self.batch_5(),
+            0.10, 0.9999, mock.Mock(), environ=self.environ(0), log=self.log)
+        self.assertIn("spread", result["base_moved"])
+        result["uncounted"] = "no counter in this test"
+        status, printed = self.judged("linux-x86-64", "ubuntu-24.04",
+                                      "x86-64-v2/speed-off/k-nucleotide", result)
+        self.assertEqual(status, 1)
+        self.assertIn("NOISE linux-x86-64 x86-64-v2/speed-off/k-nucleotide", printed)
+        self.assertIn("run median 0.9999", printed)
+        self.assertNotIn("SLOWER", printed)
+
+    def pidigits(self):
+        """Boards run 46319104250's measure-time-linux-arm64:
+        armv8-a/speed-auto/pidigits at 0.0120 against the base's 0.0085 s,
+        past the runner's 6%."""
+        first = self.figure([0.0120] * 5, [0.0085] * 5)
+        return self.figure([0.0120] * 15, [0.0085] * 15, first)
+
+    def counted(self, figure, counts, target="linux-arm64"):
+        def counter(target, level, image, arguments, stdin, work):
+            return {"instructions": counts[image.name]}
+        pair = [(Path("candidate"), "c"), (Path("base"), "b")]
+        workload = {"fixture": "runtime/benchmark-game-pidigits",
+                    "timing": {"args": ["500"]}}
+        figure.update(measure.count_pair(target, "armv8-a", pair, workload, None,
+                                         Path(self.scratch.name) / "count",
+                                         counter=counter))
+        return figure
+
+    def test_the_same_instructions_both_sides_is_placement_not_a_failure(self):
+        figure = self.counted(self.pidigits(),
+                              {"candidate": 110_288_912, "base": 110_288_912})
+        self.assertEqual(figure["placement"], {"instructions": 110_288_912})
+        status, printed = self.judged("linux-arm64", "ubuntu-24.04-arm",
+                                      "armv8-a/speed-auto/pidigits", figure)
+        self.assertEqual(status, 0)
+        self.assertIn("PLACEMENT linux-arm64 armv8-a/speed-auto/pidigits", printed)
+        self.assertIn("110,288,912 instructions", printed)
+
+    def test_more_instructions_is_slower_and_says_both_counts(self):
+        figure = self.counted(self.pidigits(),
+                              {"candidate": 130_000_000, "base": 110_288_912})
+        status, printed = self.judged("linux-arm64", "ubuntu-24.04-arm",
+                                      "armv8-a/speed-auto/pidigits", figure)
+        self.assertEqual(status, 1)
+        self.assertIn("SLOWER", printed)
+        self.assertIn("130,000,000", printed)
+
+    def test_a_runner_that_cannot_count_says_why(self):
+        figure = measure.count_pair("darwin-arm64", "armv8-a", [], {}, None,
+                                    Path(self.scratch.name))
+        self.assertIn("no user emulation of macOS", figure["uncounted"])
+        with mock.patch.object(measure.shutil, "which", lambda name: None):
+            figure = measure.count_pair("linux-arm64", "armv8-a", [], {}, None,
+                                        Path(self.scratch.name))
+        self.assertIn("no qemu-aarch64 on PATH", figure["uncounted"])
+
+    def test_the_whole_run_retries_a_noisy_pair_after_every_pair_is_timed(self):
+        #  measure_time end to end: the first sample twice the base's is a
+        #  gross verdict at once; the retry, on a fresh interleave once the
+        #  pairs are timed, draws even and passes, recorded.
+        calls = []
+
+        def run(image, workload, stdin, scratch):
+            calls.append(image.parent.name)
+            slow = len(calls) <= 4 and image.parent.name == "candidate"
+            return (0.2 if slow else 0.1), "same"
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.dict(measure.os.environ, self.environ(2)):
+            base = Path(directory) / "base"
+            (base / "compiler/tests/fixtures/runtime/w").mkdir(parents=True)
+            args = mock.Mock(refine="refine", base_refine="base-refine",
+                             base_checkout=base, target="linux-x86-64",
+                             output=directory, skip=[], samples=2, jobs=1,
+                             deadline=None)
+
+            def build(refine, target, level, profile, workload, out, toolchain,
+                      **given_options):
+                side = "base" if refine == "base-refine" else "candidate"
+                return Path(out) / side, {}, None
+            with mock.patch.object(measure, "targets",
+                                   lambda refine: {"linux-x86-64": {"x86-64-v1": []}}), \
+                    mock.patch.object(measure, "runner_rows", lambda given: {
+                        ("linux-x86-64", "x86-64-v1"): {"classes": ["wall"]}}), \
+                    mock.patch.object(measure, "host_lacks", lambda features: []), \
+                    mock.patch.object(measure, "runner_class",
+                                      lambda: {"label": "ubuntu-24.04"}), \
+                    mock.patch.object(measure, "PROFILES", [("speed", "auto")]), \
+                    mock.patch.object(measure, "build", build), \
+                    mock.patch.object(measure, "image_sections",
+                                      lambda image: ({}, image.parent.name)), \
+                    mock.patch.object(measure, "timing_input", lambda w, out: None), \
+                    mock.patch.object(measure, "timed_run", run), \
+                    mock.patch.object(measure, "workloads", lambda: {"hosted": [
+                        {"name": "w", "fixture": "runtime/w", "timing": {}}]}), \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(self.log):
+                status = measure.measure_time(args)
+            written = json.loads((Path(directory) / "time.json").read_text())
+        self.assertEqual(status, 0)
+        figure = written["targets"]["linux-x86-64"]["x86-64-v1/speed-auto/w"]
+        self.assertEqual(figure["ratio"], 1.0)
+        self.assertEqual(figure["first"]["ratio"], 2.0)
+        self.assertEqual(len(figure["retries"]), 1)
+        row, = self.rows()
+        self.assertEqual(row["part"], "linux-x86-64/x86-64-v1/speed-auto/w")
+        self.assertTrue(row["passed"])
 
 
 class Levels(unittest.TestCase):
