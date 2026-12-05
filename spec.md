@@ -30280,6 +30280,39 @@ not need.
 **Pinned by** x86-64's `a counted comparison is a flag add` at size and
 speed, and fasta's output under the runtime suite.
 
+### D4500 — x86-64 adds a counted flag the carry holds as the carry
+
+**The tour said** nothing. D2574 left fasta's `select_symbol`, which counts
+the elements below a draw with `if random >= cumulative[at] then inc index
+end if`, as `ucomisd`, then `setae`, a zero extension and an addition: four
+instructions where the comparison's carry already says whether to count.
+arm64 makes the same count one `cinc` (D338).
+
+**Chosen:** at size and speed, a choice of one or zero whose condition a
+comparison right before it left in the flags, whose one use is the addition
+right after it, is made together with that addition when the addition cannot
+trap (a wrapping addition, or one whose check is proved), lives in a word or
+doubleword register, adds no constant, and the condition under which the
+choice is one is the carry clear or the carry set alone: an unsigned `<` or
+`>=`, or a float `>=` or `<=`, which `ucomis` reads as the carry with its
+operands swapped. The other addend is moved into the sum's register, which
+moves no flag, and `sbb $-1` adds one less the carry, `adc $0` the carry.
+For a float, an unordered pair sets the carry, so the count is the one
+`setae` made. fasta's x86-64 image runs 13.0% fewer instructions and 14.9%
+fewer cycles. Every other condition, a narrow sum and an addition that can
+trap keep D2574's form.
+
+**The alternatives:** D2574's rejected conditional `sbb` or `adc` for every
+counted addition, whose check would read the carry the borrow left rather
+than the addition's; and swapping an unsigned comparison's operands so that
+`>` and `<=` become a carry too, which no measured program needed. A float
+`<` or `>` cannot become one: `ucomis` sets the carry for an unordered pair,
+which those comparisons count as false.
+
+**Pinned by** x86-64's `a counted comparison is a flag add` at size and
+speed, a float count as `sbbq $-1` and an unsigned one as `adcq $0`, and
+fasta's output under the runtime suite.
+
 ### D2247 — A constant left operand of a commutative integer operation goes right
 
 **The tour said** nothing. Lowering keeps the source's order, so `4 * t`

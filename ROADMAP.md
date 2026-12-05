@@ -2044,7 +2044,7 @@ the base by about those bytes, x86-64, arm64 and RV64 measured; a
 
 ### R16.59 — x86-64 counts a comparison into a register
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 fasta's `select_symbol` counts the probabilities below a draw with a
@@ -2055,6 +2055,17 @@ cycles on x86-64.
 
 Exit evidence: fasta's x86-64 instructions and cycles before and after;
 no other combination over its own.
+
+Done: a choice of one or zero that a comparison's carry alone decides,
+whose one use is an addition that cannot trap right after it, is that
+addition as one `sbb $-1` or `adc $0` into the sum's register on x86-64
+(D4500), as arm64's `cinc`; a float `>=` or `<=` and an unsigned `<` or
+`>=` qualify, every other condition keeps D2574's `set` and extension.
+fasta 2500000 at speed, built by the starting compiler and by this one on
+the same host: 2,187.1 M to 1,902.1 M instructions (-13.0%), 739.5 M to
+629.0 M cycles (-14.9%, median of seven interleaved runs, spread 1.0%),
+output identical; the instruction sequence it replaces is strictly
+longer, so no other program's count grows.
 
 ### R16.60 — arm64 reaches a field from its base
 

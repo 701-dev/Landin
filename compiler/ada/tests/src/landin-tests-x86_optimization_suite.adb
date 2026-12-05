@@ -2707,7 +2707,9 @@ package body Landin.Tests.X86_Optimization_Suite is
    --  never passes its `usize` loop's counter, so its overflow check is
    --  proved and gone (D2817); a `u32` count keeps its own.  D2574: the
    --  float element only the comparison reads is compared where it
-   --  lies, with no `movsd`.
+   --  lies, with no `movsd`.  D4500: an addition that cannot trap takes
+   --  a flag the carry alone holds as one `sbb $-1` or `adc $0`; the
+   --  signed count's flag is not the carry and keeps its `setl`.
    procedure Counted_Flag_Adds (Item : in out Landin.Testing.Context) is
       HT : constant Character := Character'Val (9);
       Source : constant String :=
@@ -2718,13 +2720,18 @@ package body Landin.Tests.X86_Optimization_Suite is
         & "public signed: (t: []i32, v: i32) -> (n: u32) = "
         & "mut k: u32 = 0 first: usize = 0 "
         & "for i in first..<lenof t do if t[i] < v then inc k end if "
-        & "end for n = k end signed";
+        & "end for n = k end signed "
+        & "public unsigned: (t: []u32, v: u32) -> (n: usize) = "
+        & "mut k: usize = 0 first: usize = 0 "
+        & "for i in first..<lenof t do if t[i] < v then inc k end if "
+        & "end for n = k end unsigned";
    begin
       for Objective in Opt.Size .. Opt.Speed loop
          declare
             Text : constant String := Converted (Item, Source, Objective);
             Floats : constant String := Routine (Text, "floats");
             Signed : constant String := Routine (Text, "signed");
+            Unsigned : constant String := Routine (Text, "unsigned");
             Where : constant String :=
               " at " & Opt.Objective'Image (Objective);
          begin
@@ -2732,14 +2739,20 @@ package body Landin.Tests.X86_Optimization_Suite is
               (Item, Floats,
                Contains (Floats, "ucomisd (%")
                      and then not Contains (Floats, "movsd")
-                     and then Contains
-                       (Floats, LF & HT & "setae %al" & LF & HT
-                                & "movzbl %al, %")
-                     and then not Contains (Floats, "movzbl %al, %eax")
+                     and then Contains (Floats, LF & HT & "sbbq $-1, %")
+                     and then not Contains (Floats, "setae")
+                     and then not Contains (Floats, "movzbl")
                      and then not Contains (Floats, "cmpb $0,")
                      and then not Contains (Floats, "jc "),
-               "a float count adds setae's flag, comparing the element"
-               & " where it lies" & Where);
+               "a float count subtracts the carry from one more,"
+               & " comparing the element where it lies" & Where);
+            Check_Assembly
+              (Item, Unsigned,
+               Contains (Unsigned, LF & HT & "adcq $0, %")
+                     and then not Contains (Unsigned, "setb")
+                     and then not Contains (Unsigned, "movzbl")
+                     and then not Contains (Unsigned, "jc "),
+               "an unsigned count adds the carry" & Where);
             Check_Assembly
               (Item, Signed,
                Contains
