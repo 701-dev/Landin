@@ -1878,7 +1878,7 @@ RV32 boards' cycle figures at `speed` from the boards (842a31c8d), none up.
 
 ### R16.53 — Register-sized arrays in vector registers
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 The maintainer decided on 2026-12-05 that the backends vectorize
