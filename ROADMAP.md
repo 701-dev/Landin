@@ -2253,7 +2253,7 @@ cycles against the base; no other combination over its own.
 
 ### R16.69 — Xtensa places a routine whose scratch finds no register
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 At `speed` the Xtensa backend gives up placement for a whole routine
