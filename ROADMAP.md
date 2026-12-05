@@ -5878,7 +5878,15 @@ reader now says what to write for a value it refuses. Controls:
 `test_noise.py`, `test_script_tests.py`, `test_measure.py`,
 `test_freebsd_lanes.py`, `test_windows_lane.py`, `test_links_check.py`,
 `environments/cortex-m/test.py` and the test program's limits cases.
-The first week's re-run minutes are owed as SR-2894.
+The first week's re-run minutes are owed as SR-2894. Its own gate found
+two defects of the pc polling, fixed before it passed: a look's interrupted
+frame, a routine named for an error, read by the session's oracle as GDB's
+own error, and a look that swallowed the stack guard's watchpoint hit,
+after which the guard's paint is now read (D4387); the RV32 controls lane
+then passed 30 runs of 30. Gated alone on gate 47565307657, its
+`cortex-m-rv32` job re-run once for the runner's speed, every step 1.35 to
+2.4 times slower and the base's and the head's lane code timed alike on a
+host (SR-2892), and boards 47565358560.
 
 ### R22.50 — Locale formatting
 
