@@ -75,11 +75,17 @@ package body Landin.Backend.Codeview is
    is
       Call : constant Landin.Provenance.Origin :=
         Nth_Inline_Site (Of_Unit, Item, Copy).Call;
+      Parent : constant Natural :=
+        Nth_Inline_Site (Of_Unit, Item, Copy).Parent;
       Identity : constant String := N (Copy_Identity (Of_Unit, Item, Copy));
    begin
+      --  D4540: a copy made inside another is called from inside that
+      --  one's identity.
       if Landin.Provenance.Is_Known (Call) then
          return HT & ".cv_inline_site_id " & Identity & " within "
-           & N (Natural (Item)) & " inlined_at " & N (Natural (Call.Source))
+           & N (if Parent = 0 then Natural (Item)
+                else Copy_Identity (Of_Unit, Item, Parent))
+           & " inlined_at " & N (Natural (Call.Source))
            & " " & N (Line_Number (Info, Call)) & " 0";
       end if;
       return HT & ".cv_func_id " & Identity;
@@ -1012,16 +1018,20 @@ package body Landin.Backend.Codeview is
          end loop;
          if With_Copies then
             for Copy in 1 .. Inline_Site_Count (Of_Unit, Item) loop
-               declare
-                  Scope : constant Scope_Id :=
-                    Nth_Inline_Site (Of_Unit, Item, Copy).Scope;
-               begin
-                  Add_Scope_Path (Scope);
-                  Groups.Reference
-                    ((if Group_Indices.Contains (Scope)
-                      then Group_Indices.Element (Scope) else 1)).Inlines
-                    .Append (Copy);
-               end;
+               --  D4540: a copy made inside another is described inside
+               --  that one's.
+               if Nth_Inline_Site (Of_Unit, Item, Copy).Parent = Site then
+                  declare
+                     Scope : constant Scope_Id :=
+                       Nth_Inline_Site (Of_Unit, Item, Copy).Scope;
+                  begin
+                     Add_Scope_Path (Scope);
+                     Groups.Reference
+                       ((if Group_Indices.Contains (Scope)
+                         then Group_Indices.Element (Scope) else 1)).Inlines
+                       .Append (Copy);
+                  end;
+               end if;
             end loop;
          end if;
          for Index in 2 .. Natural (Groups.Length) loop
@@ -1465,12 +1475,17 @@ package body Landin.Backend.Codeview is
                           then Debug_Locations.Within
                             (Meanings, Scope_Of (Of_Unit, Item, Block),
                              Group.Scope)
-                          else Site = 0
+                          else Inline_Child_Of
+                              (Of_Unit, Item,
+                               Inlined_At (Of_Unit, Item, Block), Site) /= 0
                             and then Debug_Locations.Within
                               (Meanings,
                                Nth_Inline_Site
                                  (Of_Unit, Item,
-                                  Inlined_At (Of_Unit, Item, Block)).Scope,
+                                  Inline_Child_Of
+                                    (Of_Unit, Item,
+                                     Inlined_At (Of_Unit, Item, Block),
+                                     Site)).Scope,
                                Group.Scope))
                      then
                         if First = No_Value then
@@ -1528,7 +1543,10 @@ package body Landin.Backend.Codeview is
             if not Landin.Provenance.Is_Known (Copy.Call)
               or else not
                 (for some B in 1 .. Block_Count (Of_Unit, Item) =>
-                   Inlined_At (Of_Unit, Item, Block_Id (B)) = Site
+                   (Inlined_At (Of_Unit, Item, Block_Id (B)) = Site
+                    or else Inline_Child_Of
+                      (Of_Unit, Item, Inlined_At (Of_Unit, Item, Block_Id (B)),
+                       Site) /= 0)
                    and then Length (Of_Unit, Item, Block_Id (B)) > 0)
             then
                return;
@@ -1554,7 +1572,7 @@ package body Landin.Backend.Codeview is
                end if;
             end;
             Group_Scopes
-              (Item, Site, Signature_Root (Copy.Callee), Groups, False);
+              (Item, Site, Signature_Root (Copy.Callee), Groups, True);
             Lexical_Scope (Groups, 1, Site, Is_Root => True);
             Short_Record (S_INLINESITE_END);
          end Copied_Routine;

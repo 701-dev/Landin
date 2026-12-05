@@ -39,11 +39,16 @@ package body Landin.Backend.Debug_Locations is
       return Landin.Resolution.Scope_Id
    is
       Block_Site : constant Natural := Inlined_At (Of_Unit, Item, Block);
+      --  D4540: the copy, made inside Site's own code, that Block is in
+      --  or is nested in.
+      Inner : constant Natural :=
+        (if Block_Site = Site then 0
+         else Inline_Child_Of (Of_Unit, Item, Block_Site, Site));
    begin
       if Block_Site = Site then
          return Scope_Of (Of_Unit, Item, Block);
-      elsif Site = 0 then
-         return Nth_Inline_Site (Of_Unit, Item, Block_Site).Scope;
+      elsif Inner /= 0 then
+         return Nth_Inline_Site (Of_Unit, Item, Inner).Scope;
       else
          return Landin.Resolution.No_Scope;
       end if;
@@ -220,9 +225,15 @@ package body Landin.Backend.Debug_Locations is
       --  Where an instruction stands in the variable's source: its own
       --  origin, except that to the routine's own variable a copied
       --  instruction stands where the call it replaced was written.
+      --  D4540: the call of the copy made in the variable's own code that
+      --  the instruction is in, or nested in.
       function Standing (Value : Value_Id) return Landin.Provenance.Origin is
-        (if Own_Site = 0 and then Site_Of (Value) /= 0
-         then Nth_Inline_Site (Of_Unit, Item, Site_Of (Value)).Call
+        (if Site_Of (Value) /= Own_Site
+           and then Inline_Child_Of
+             (Of_Unit, Item, Site_Of (Value), Own_Site) /= 0
+         then Nth_Inline_Site
+           (Of_Unit, Item,
+            Inline_Child_Of (Of_Unit, Item, Site_Of (Value), Own_Site)).Call
          else Origin_Of (Of_Unit, Item, Value));
 
       type Selection is record

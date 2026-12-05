@@ -1562,7 +1562,12 @@ package body Landin.IR.Dump is
                     & Trimmed (Item_Id'Image
                         (Nth_Inline_Site (Of_Unit, Id, Site).Callee))
                     & " " & Item_Named
-                      (Nth_Inline_Site (Of_Unit, Id, Site).Callee));
+                      (Nth_Inline_Site (Of_Unit, Id, Site).Callee)
+                    --  D4540: a copy made inside another names it.
+                    & (if Nth_Inline_Site (Of_Unit, Id, Site).Parent = 0
+                       then ""
+                       else " within " & Trimmed (Natural'Image
+                         (Nth_Inline_Site (Of_Unit, Id, Site).Parent))));
             end loop;
 
             for B in 1 .. Block_Count (Of_Unit, Id) loop
