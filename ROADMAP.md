@@ -6120,8 +6120,9 @@ cross target run without its emulator. `runtime/core-map-at-or-insert`, a popula
 is past 32 KiB at `none/off` on Cortex-M0, the M33 and RV32 and at every
 profile on RV32, recorded as a selected-image limit as the other map
 fixtures' are; `runtime/core-io-read-all` runs on every firmware lane.
-The new calls move the library's size baselines where a measured program
-reaches them.
+The size and RV64 instruction baselines of the Linux-hosted targets are
+recorded, the three workloads that read their input a few KB larger and
+fewer instructions; Darwin's and FreeBSD's come from the batch's gate.
 
 ### R22.60 — Regular expressions
 
