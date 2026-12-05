@@ -2247,7 +2247,7 @@ other combination over its own.
 
 ### R16.67 — RV32 code as dense as Thumb's
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 `SR-2390`: rv32imc's `.text` is 1.68 times armv6-m's over the eighteen
