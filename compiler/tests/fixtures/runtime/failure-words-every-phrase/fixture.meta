@@ -1,0 +1,9 @@
+class: runtime
+profiles: standard
+summary: D4280 every phrase failure.words, args.words and regex.words gave is the summary of its atom's doc comment, printed unchanged with the atom's name
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+status: 0
+constructs: 0030, 0630, 1560
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

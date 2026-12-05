@@ -1087,21 +1087,22 @@ package body Landin.Tests.Stack_Report_Suite is
    --  The library's own round of turns (D571): two tasks over a spinning
    --  round, written against `core` alone so that every target emits it.
    Round_Program : constant String :=
-     "import core/failure" & LF
-     & "import core/fibre" & LF
+     "import core/fibre" & LF
      & "import core/fibre/stacks" & LF
+     & "import core/mem" & LF
      & "mut steps: u32 = 0" & LF
      & "turning: type = struct" & LF
      & "    runs: any fibre.turns" & LF
      & "end turning" & LF
-     & "twice: (inout state: turning) -> none ! failure.reason =" & LF
+     & "twice: (inout state: turning) -> none ! mem.out_of_memory =" & LF
      & "    steps += 1" & LF
      & "    state.runs.yield()" & LF
      & "    steps += 1" & LF
      & "end twice" & LF
-     & "both: (runs: any fibre.turns) -> none ! failure.reason =" & LF
+     & "both: (runs: any fibre.turns) -> none ! mem.out_of_memory =" & LF
      & "    mut backing: [2 * 2048]u8 = zeroed" & LF
-     & "    mut tasks := try fibre.turns_over(runs, backing, 2)" & LF
+     & "    mut tasks := try fibre.turns_over(failure_type:"
+     & " mem.out_of_memory, runs: runs, backing: backing, count: 2)" & LF
      & "    defer fibre.join(tasks) else none" & LF
      & "    one: turning = (runs: runs)" & LF
      & "    try fibre.admit(tasks, twice, one)" & LF

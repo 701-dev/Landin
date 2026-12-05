@@ -19,7 +19,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
 MODULES = tuple('core/'+name for name in
-                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'calculus', 'cmp', 'complex', 'dense', 'diag', 'distribution', 'encoding', 'failure', 'fault', 'filter',
+                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'calculus', 'cmp', 'complex', 'dense', 'diag', 'distribution', 'encoding', 'fault', 'filter',
                  'fibre', 'fourier', 'fractional', 'geometry',
                  'interpolation', 'io', 'iter', 'learn', 'line', 'locale', 'map', 'math', 'mem', 'net', 'optimize', 'panic',
                  'ode', 'pde', 'polynomial', 'pool', 'random',
@@ -355,17 +355,18 @@ start: () -> none = observed = u32(main()) end start
 
 
 def registry(out):
-    """D1950: importing core/fibre costs a firmware image nothing of core/failure.
+    """D1950, D4280: importing core/fibre costs a firmware image no words.
 
-    `core/fibre` imports `core/failure` for its `reason` type, and that
-    module imports eight more to name their atoms; a program that never
-    calls `failure.words` carries none of them (D296), so the registry stays
-    one.  The fibre probe calls no `words`, and its image holds only
+    `core/fibre` once imported `core/failure` for its `reason` type, and
+    with it eight more modules to name their atoms.  A group is generic
+    over its tasks' failure set now and imports only core/mem, and an
+    atom's words are a table only a program that asks for them carries
+    (D296).  The fibre probe asks for none, and its image holds only
     core/fibre's routines and its own.
     """
     names = set(json.loads((out / 'closure.json').read_text())['symbols'])
     require('words' not in names,
-            "D1950: the core/fibre probe's image holds core/failure's words,"
+            "D1950: the core/fibre probe's image holds a words routine,"
             ' which it never calls')
 
 

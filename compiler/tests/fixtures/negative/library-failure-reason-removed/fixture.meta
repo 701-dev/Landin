@@ -1,0 +1,9 @@
+class: negative
+summary: a file that names `failure.reason` of the removed `core/failure` is refused with what replaces it and no fix, since the set it means is the program's to name
+program: main.ldn
+root: ../../../../..
+args: --target=linux-x86-64
+codes: L0696
+constructs: 1420
+targets: linux-x86-64
+expect: expected.txt

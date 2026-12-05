@@ -3,11 +3,14 @@
 --  the total.  Each thread writes only its own part, and the program reads
 --  the parts only after `join` has waited for every thread, so nothing
 --  they share needs a lock.
-import core/failure
 import core/io
+import core/mem
 import hosted/blocking
 import hosted/system
 import hosted/thread
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 --- The numbers counted run from zero up to this, which is left out.
 limit: u32 = 1000000
@@ -36,7 +39,7 @@ prime: (number: u32) -> (yes: bool) =
 end prime
 
 --- Count the primes of the part `state` names, on a thread of its own.
-count: (inout state: task) -> none ! failure.reason =
+count: (inout state: task) -> none ! failures =
     first: u32 = u32(state.index) * (limit / u32(workers))
     last: u32 = first + limit / u32(workers)
     mut primes: u32 = 0
@@ -54,8 +57,9 @@ mut backing: [workers * 192 * 1024]u8 = zeroed
 --- Start one thread for each part and wait for all of them.  `join` is
 --- deferred, so the threads are waited for on every way out, a failed
 --- admission among them.
-count_all: (host: system.host) -> none ! failure.reason =
-    mut group := try thread.group_over(host, backing, workers)
+count_all: (host: system.host) -> none ! failures =
+    mut group := try thread.group_over(failure_type: failures, host: host,
+                                       backing: backing, count: workers)
     defer thread.join(group) else none
     for index in usize(0)..<workers do
         work: task = (index: index)
@@ -68,7 +72,7 @@ public main: () -> (code: i32) =
     host := blocking.new()
     code = 1
     count_all(system.new()) else (problem)
-        words: []u8 = failure.words(problem)
+        words: []u8 = []u8(compiler.summary(problem))
         io.write_format(host, io.err(host), "primes: {}\n",
                         [any(addr words)]) else none
         return

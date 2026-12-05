@@ -16,8 +16,8 @@
 --  descriptor of its own at the lowest free number from 10 up while it
 --  works, which it then finds open at 10, with a redirection in a
 --  subshell or an `exec` alike, as runtime/run-no-descriptor-leak found.
-import core/failure
 import core/io
+import core/mem
 import core/text
 import hosted/blocking
 import hosted/system
@@ -25,6 +25,10 @@ import hosted/thread
 import platform/libc
 import platform/linux
 import platform/posix
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | mem.not_found
+    | text.invalid_number | text.number_overflow | io.no_access
 
 --  The eight ends the thread holds, written before it says it holds them.
 mut held: [8]i32 = zeroed
@@ -61,7 +65,7 @@ maker: type = struct
 end maker
 
 --  Hold four inheritable pipes, and make pipes until told to stop.
-make_pipes: (inout state: maker) -> none ! failure.reason =
+make_pipes: (inout state: maker) -> none ! failures =
     _ = state
     for pair in usize(0)..<4 do
         fail io.io_failed when not open_pipe(addr held[2 * pair])
@@ -82,7 +86,7 @@ make_pipes: (inout state: maker) -> none ! failure.reason =
 end make_pipes
 
 --  The copy's part: whether any descriptor it was given is open.
-any_open: (host: blocking.host) -> (open: bool) ! failure.reason =
+any_open: (host: blocking.host) -> (open: bool) ! failures =
     open = false
     given: usize = io.arguments_length(host)
     for at in usize(1)..<given do
@@ -106,7 +110,7 @@ mut rooms: [8][12]u8 = zeroed
 
 --  Start the copy and say whether it found nothing open.
 nothing_inherited: (host: blocking.host, arguments: []text.os_string)
-                   -> (clean: bool) ! failure.reason =
+                   -> (clean: bool) ! failures =
     variables: []text.os_variable = []
     running: io.child = try io.spawn(host, posix.program_name(),
                                      arguments, variables, io.inheriting)
@@ -124,8 +128,10 @@ mut backing: [2 * 32768]u8 = zeroed
 --  How many children found nothing open.
 mut clean_children: u32 = 0
 
-run: (host: blocking.host) -> none ! failure.reason =
-    mut workers := try thread.group_over(system.new(), backing, 1)
+run: (host: blocking.host) -> none ! failures =
+    mut workers := try thread.group_over(failure_type: failures,
+                                         host: system.new(), backing: backing,
+                                         count: 1)
     defer thread.join(workers) else none
     task: maker = (reserved: 0)
     try thread.admit(workers, make_pipes, task)

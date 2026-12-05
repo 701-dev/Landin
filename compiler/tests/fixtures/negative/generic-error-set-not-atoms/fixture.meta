@@ -1,0 +1,9 @@
+class: negative
+summary: D4278 a routine whose error set is its type formal is refused when a call's instance gives that formal a type that is no atom set
+program: main.ldn
+root: ../../../../..
+status: 1
+expect: expected.txt
+codes: L0340, L0338
+constructs: 0940, 1290
+targets: linux-x86-64

@@ -2,6 +2,8 @@
 --  can hold a storage(T), but only these operations can expose a value
 --  or change the initialized-prefix count.
 
+--- index out of bounds
+---
 --- The index is outside the initialized prefix.
 ---
 --- This atom and `empty` are the two every core container fails with. An
@@ -11,8 +13,12 @@
 --- that finds nothing fails `not_found`, because a missing key is not a
 --- bad index.
 public out_of_bounds: atom
+--- nothing to take
+---
 --- No initialized item or backing allocation is available for this operation.
 public empty: atom
+--- storage still holds items
+---
 --- The operation requires storage with an empty initialized prefix.
 public not_empty: atom
 
@@ -33,9 +39,13 @@ end raw
 --- signatures. It still normalizes to raw(item), whose private declaration
 --- keeps the representation inaccessible outside this module.
 public storage: type (item: type) = raw(item)
+--- out of memory
+---
 --- The provider cannot satisfy the size or alignment request, or its
 --- arithmetic cannot represent the extent.
 public out_of_memory: atom
+--- not found
+---
 --- The sought key, node, file, argument, variable, text or symbol is not
 --- there: what every library lookup that finds nothing fails with (D2028).
 public not_found: atom

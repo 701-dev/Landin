@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D4278 a routine whose error set is its type formal fails with the set a call deduces, from a function argument's set or a value of the set, and a struct generic over a set holds a function failing with it
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0940, 0960, 1290, 1300

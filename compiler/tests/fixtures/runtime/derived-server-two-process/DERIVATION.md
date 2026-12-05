@@ -50,7 +50,7 @@ them.
 | Finding | Current executable accounting |
 | --- | --- |
 | V1 | The sessions' group is made over `fibre.scheduler` with `group_over`, so the same `serve_forever` serves one connection at a time over `hosted/blocking` and two at once over a provider of turns; `ask_both` and the signal waiter's group ask for `turns` with `turns_over`, which refuses the blocking host where the group is made. The two-process fixture's blocking half sees `a` answered first. |
-| V2 | Every task's set is `failure.reason`. A session's failure is kept by the group and dropped at `serve_forever`'s deferred `join`, so one connection's failure stops nothing else; the signal waiter's is `join`'s, which `serve_until_terminated` fails with. |
+| V2 | A group is generic over its tasks' set (D4279): the sessions' group fails with `session.failures`, the set `session.serve` declares. A session's failure is kept by the group and dropped at `serve_forever`'s deferred `join`, so one connection's failure stops nothing else; the signal waiter's is `join`'s, which `serve_until_terminated` fails with. |
 | V3 | Each session's state refers to `serve_forever`'s parameters, the signal waiter's to a local declared before its group, and each ask's to `ask_both`'s `inout` parameter, all kept through `escaping into`; every group is joined by `defer`. |
 | V4 | The switch points are the provider's: the clock's `sleep`, `accept`, the line reader's reads, the writer's flush and `next_signal`. `served_one` and the open-connection table switch nowhere. No `last_errno` is read. |
 | V5, V6 | `served +%= 1` and the connection table are plain module state: the fibres of one provider are one context (D446). Over the blocking host there is one fibre at a time anyway. |

@@ -1,0 +1,28 @@
+error[L0696]: module `posix` no longer has `words`
+  --> ../tests/fixtures/negative/library-words-removed/main.ldn:12:20
+   |
+12 |     phrase = posix.words(problem)
+   |                    ^^^^^
+  = note: D4280: `posix.words` was removed; an atom's words are the summary of its doc comment, `compiler.summary(problem)`, text for any set of atoms, and `[]u8(compiler.summary(problem))` the bytes `posix.words` gave
+  = help: write `[]u8(compiler.summary(...))`
+error[L0696]: module `system` no longer has `words`
+  --> ../tests/fixtures/negative/library-words-removed/main.ldn:16:21
+   |
+16 |     phrase = system.words(problem)
+   |                     ^^^^^
+  = note: D4280: `system.words` was removed; an atom's words are the summary of its doc comment, `compiler.summary(problem)`, text for any set of atoms, and `[]u8(compiler.summary(problem))` the bytes `system.words` gave
+  = help: write `[]u8(compiler.summary(...))`
+error[L0696]: module `args` no longer has `words`
+  --> ../tests/fixtures/negative/library-words-removed/main.ldn:20:19
+   |
+20 |     phrase = args.words(problem)
+   |                   ^^^^^
+  = note: D4280: `args.words` was removed; an atom's words are the summary of its doc comment, `compiler.summary(problem)`, text for any set of atoms, and `[]u8(compiler.summary(problem))` the bytes `args.words` gave
+  = help: write `[]u8(compiler.summary(...))`
+error[L0696]: module `regex` no longer has `words`
+  --> ../tests/fixtures/negative/library-words-removed/main.ldn:24:20
+   |
+24 |     phrase = regex.words(problem)
+   |                    ^^^^^
+  = note: D4280: `regex.words` was removed; an atom's words are the summary of its doc comment, `compiler.summary(problem)`, text for any set of atoms, and `[]u8(compiler.summary(problem))` the bytes `regex.words` gave
+  = help: write `[]u8(compiler.summary(...))`

@@ -365,98 +365,58 @@ end grab
 
 
 class FailureWords(unittest.TestCase):
-    """Every atom a core module fails with is in failure.reason (D388)."""
+    """Every atom a library module fails with has a phrase (D4280)."""
 
-    def words(self, union):
-        return "public reason: type = %s\n\n" % union
+    MODULE = """\
+--- out of memory
+---
+--- The provider cannot give what was asked.
+public out_of_memory: atom
+%s
+public missing: atom
+--- An order, which nothing fails with.
+public ordered: atom
 
-    def test_a_complete_set_passes(self):
-        self.assertEqual(
-            faults(checker.check_failure_words,
-                   written={"core/mem/mem.ldn": FAILING_MODULE,
-                            checker.FAILURE_WORDS:
-                                self.words("mem.out_of_memory\n"
-                                           "    | mem.missing")}), [])
+public grab: () -> none ! out_of_memory | missing =
+    fail out_of_memory
+end grab
+"""
 
-    def test_a_failure_with_no_words_is_reported(self):
-        said = reasons(checker.check_failure_words,
-                       written={"core/mem/mem.ldn": FAILING_MODULE,
-                                checker.FAILURE_WORDS:
-                                    self.words("mem.out_of_memory")})
-        self.assertTrue(any("mem.missing" in why and "no words" in why
+    def check(self, doc):
+        return reasons(checker.check_failure_words,
+                       written={"core/mem/mem.ldn": self.MODULE % doc})
+
+    def test_phrases_pass(self):
+        self.assertEqual(self.check("--- not found"), [])
+
+    def test_a_name_in_capitals_may_begin_a_phrase(self):
+        self.assertEqual(self.check("--- RPC program not available"), [])
+
+    def test_a_failure_with_no_doc_comment_is_reported(self):
+        said = self.check("")
+        self.assertTrue(any("mem.missing" in why and "no doc comment" in why
                             for why in said), said)
 
-    def test_words_for_an_atom_nothing_fails_with_are_reported(self):
-        said = reasons(checker.check_failure_words,
-                       written={"core/mem/mem.ldn": FAILING_MODULE,
-                                checker.FAILURE_WORDS:
-                                    self.words("mem.out_of_memory"
-                                               " | mem.missing"
-                                               " | mem.ordered")})
-        self.assertTrue(any("mem.ordered" in why for why in said), said)
-
-
-    def test_a_module_that_keeps_its_own_words_is_excused(self):
-        own = (FAILING_MODULE + "\npublic words: (problem: missing) -> "
-               "(phrase: []u8) =\n    phrase = match problem\n"
-               "        missing: \"missing\"\n    end match\nend words\n")
-        self.assertEqual(
-            faults(checker.check_failure_words,
-                   written={"core/mem/mem.ldn": own,
-                            checker.FAILURE_WORDS:
-                                self.words("mem.out_of_memory")}), [])
-
-    def test_an_atom_its_own_words_leave_out_is_reported(self):
-        own = (FAILING_MODULE + "\npublic words: (problem: ordered) -> "
-               "(phrase: []u8) =\n    phrase = match problem\n"
-               "        ordered: \"ordered\"\n    end match\nend words\n")
-        said = reasons(checker.check_failure_words,
-                       written={"core/mem/mem.ldn": own,
-                                checker.FAILURE_WORDS:
-                                    self.words("mem.out_of_memory")})
-        self.assertTrue(any("mem.missing" in why and "no words" in why
+    def test_a_sentence_is_reported(self):
+        said = self.check("--- Not found.")
+        self.assertTrue(any("mem.missing" in why and "stop" in why
+                            for why in said), said)
+        said = self.check("--- Not found")
+        self.assertTrue(any("mem.missing" in why and "capital" in why
                             for why in said), said)
 
+    def test_an_atom_nothing_fails_with_needs_no_phrase(self):
+        said = self.check("--- not found")
+        self.assertFalse(any("mem.ordered" in why for why in said), said)
 
-    HOSTED = ("    phrase = match problem\n"
-              "        mem.out_of_memory: failure.words(mem.out_of_memory)\n"
-              "%s"
-              "        _ (rest): posix.words(rest)\n"
-              "    end match\n")
-
-    def test_hosted_words_with_every_arm_pass(self):
-        self.assertEqual(
-            faults(checker.check_failure_words,
-                   written={"core/mem/mem.ldn": FAILING_MODULE,
-                            checker.FAILURE_WORDS:
-                                self.words("mem.out_of_memory | mem.missing"),
-                            checker.HOSTED_FAILURE_WORDS: self.HOSTED % (
-                                "        mem.missing: "
-                                "failure.words(mem.missing)\n")}), [])
-
-    def test_hosted_words_missing_an_arm_are_reported(self):
+    def test_an_alias_continued_on_lines_names_its_atoms(self):
+        module = ("public missing: atom\npublic gone: atom\n"
+                  "public failure: type = missing\n    | gone\n"
+                  "public grab: () -> none ! failure =\n"
+                  "    fail missing\nend grab\n")
         said = reasons(checker.check_failure_words,
-                       written={"core/mem/mem.ldn": FAILING_MODULE,
-                                checker.FAILURE_WORDS:
-                                    self.words("mem.out_of_memory"
-                                               " | mem.missing"),
-                                checker.HOSTED_FAILURE_WORDS:
-                                    self.HOSTED % ""})
-        self.assertTrue(any("no arm for mem.missing" in why
-                            for why in said), said)
-
-    def test_hosted_words_with_a_stray_arm_are_reported(self):
-        said = reasons(checker.check_failure_words,
-                       written={"core/mem/mem.ldn": FAILING_MODULE,
-                                checker.FAILURE_WORDS:
-                                    self.words("mem.out_of_memory"),
-                                checker.HOSTED_FAILURE_WORDS: self.HOSTED % (
-                                    "        mem.missing: "
-                                    "failure.words(mem.ordered)\n")})
-        self.assertTrue(any("arm for mem.missing" in why
-                            and "does not hold" in why for why in said), said)
-        self.assertTrue(any("not failure.words(mem.missing)" in why
-                            for why in said), said)
+                       written={"core/mem/mem.ldn": module})
+        self.assertTrue(any("mem.gone" in why for why in said), said)
 
 
 class CoreModulePlaces(unittest.TestCase):
@@ -604,17 +564,17 @@ class PlatformBelowProtocols(unittest.TestCase):
         said = reasons(checker.check_platform_below_protocols,
                        written={"core/io/io.ldn": "x: i32 = 1\n",
                                 "core/net/net.ldn": "import core/io\n",
-                                "core/failure/failure.ldn":
+                                "core/bridge/bridge.ldn":
                                     "import core/net\n",
                                 "platform/posix/errno.ldn":
-                                    "import core/failure\n",
+                                    "import core/bridge\n",
                                 "platform/posix/sockets.ldn":
                                     "import core/net\n",
                                 "hosted/system/system.ldn":
                                     "import core/io\n"})
         self.assertEqual(len(said), 2, said)
-        self.assertIn("platform/posix imports core/failure", said[0])
-        self.assertIn("core/failure -> core/net", said[0])
+        self.assertIn("platform/posix imports core/bridge", said[0])
+        self.assertIn("core/bridge -> core/net", said[0])
         self.assertIn("platform/posix imports core/net", said[1])
 
 

@@ -7,13 +7,18 @@
 --  fibre waited.  With nobody sleeping, a receive that nothing answers
 --  still times out after one quiet round, as D483 has it.
 import core/cmp
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/io
 import core/io/fake
+import core/mem
 import core/net
 import core/time
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | net.address_unavailable
+    | net.disconnected | net.refused | net.timed_out | net.unreachable
+    | io.no_access | net.address_in_use
 
 --  The tags in the order their connections were accepted.
 mut trace: [4]u8 = zeroed
@@ -28,7 +33,7 @@ asker: type = struct
     tag: [1]u8
 end asker
 
-ask: (inout state: asker) -> none ! failure.reason =
+ask: (inout state: asker) -> none ! failures =
     time.sleep(state.clock, state.span)
     connection: io.file = try net.connect(state.network, state.to)
     defer net.close(state.network, connection) else none
@@ -38,7 +43,7 @@ end ask
 --  Accept one connection, read its tag and note it with the clock's
 --  reading then.
 take: (network: fake.network, clock: fake.clock, listener: io.file)
-      -> (at: u64) ! failure.reason =
+      -> (at: u64) ! failures =
     connection: io.file = try net.accept(network, listener)
     defer net.close(network, connection) else none
     at = u64(time.now(clock))
@@ -57,7 +62,7 @@ else
     mut backing: [2 * 12288]u8 = zeroed
 end if
 
-run: (runs: any fibre.turns) -> (code: i32) ! failure.reason =
+run: (runs: any fibre.turns) -> (code: i32) ! failures =
     code = 3
     mut space: fake.network_space = zeroed
     mut b0: [16]u8 = zeroed
@@ -75,7 +80,8 @@ run: (runs: any fibre.turns) -> (code: i32) ! failure.reason =
     listener: io.file = try net.listen(network, net.loopback(net.ipv4, 0))
     defer net.close(network, listener) else none
     to: net.address = try net.local_address(network, listener)
-    mut tasks := try fibre.turns_over(runs, backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: backing, count: 2)
     defer fibre.join(tasks) else none
     later: asker = (network: network, clock: clock, to: to,
                     span: time.milliseconds(100), tag: [u8('a')])

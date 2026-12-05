@@ -1,20 +1,24 @@
 --  D444/D445: a group keeps each task's state until it is joined, so what
 --  the state refers to must outlive the group; a local declared after
 --  the group does not.
-import core/failure
 import core/fibre
+import core/mem
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory
 
 counting: type = struct
     total: ptr mut u32
 end counting
 
-add: (inout state: counting) -> none ! failure.reason =
+add: (inout state: counting) -> none ! failures =
     state.total.val += 1
 end add
 
-run: (runs: any fibre.scheduler) -> none ! failure.reason =
+run: (runs: any fibre.scheduler) -> none ! failures =
     mut backing: [2 * 4096]u8 = zeroed
-    mut tasks := try fibre.group_over(runs, backing, 2)
+    mut tasks := try fibre.group_over(failure_type: failures, runs: runs,
+                                      backing: backing, count: 2)
     defer fibre.join(tasks) else none
     mut late: u32 = 0
     task: counting = (total: addr late)

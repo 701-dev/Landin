@@ -45,7 +45,6 @@ This program counts the lines of the file named by its first argument.
 Save it as `main.ldn` in a directory of its own:
 
 ```landin
-import core/failure
 import core/io
 import core/mem
 import hosted/blocking
@@ -71,7 +70,7 @@ end count_file_lines
 public main: () -> (code: i32) =
     host := blocking.new()
     lines := count_file_lines(host) else (problem)
-        words: []u8 = failure.words(problem)
+        words := compiler.summary(problem)
         io.write_format(host, io.err(host), "error: {}\n", [any(addr words)])
             else none
         code = 1
@@ -5809,9 +5808,13 @@ provider's answer, not the function's. Each one runs on a stack of its own,
 a fibre.
 
 **A task** is an ordinary function. It takes its state `inout` and fails
-with `core/failure`'s set, and nothing in it knows it runs on a fibre:
+with a set of atoms the program names, here `failures`, and nothing in it
+knows it runs on a fibre:
 
 ```landin
+--- What a task here fails with.
+failures: type = mem.out_of_memory
+
 answers: type = struct
     order: [2]u8
     count: usize
@@ -5824,7 +5827,7 @@ asking: type = struct
     heard: ptr mut answers
 end asking
 
-ask: (inout self: asking) -> none ! failure.reason =
+ask: (inout self: asking) -> none ! failures =
     if self.wait > 0 then
         self.clock.sleep(time.milliseconds(self.wait))
     end if
@@ -5839,9 +5842,10 @@ them:
 
 ```landin
 ask_both: (runs: any fibre.scheduler, clock: any time.clock,
-           inout heard: answers) -> none ! failure.reason =
+           inout heard: answers) -> none ! failures =
     mut stacks: [2 * 8192]u8 = zeroed
-    mut asks := try fibre.group_over(runs, stacks, 2)
+    mut asks := try fibre.group_over(failure_type: failures, runs: runs,
+                                     backing: stacks, count: 2)
     defer fibre.join(asks) else none
     a: asking = (clock: clock, wait: 20, tag: u8('a'), heard: addr heard)
     try fibre.admit(asks, ask, a)
@@ -5854,12 +5858,16 @@ end ask_both
 - `group_over` cuts the backing into two equal stacks. Nothing is
   allocated: the stacks are the caller's bytes, and the group comes `from`
   the provider and the backing ([0790]).
+- The group names the set its tasks fail with too, as its first argument,
+  `failure_type: failures`. Nothing else at the call says which set that
+  is, so the call names every argument. The set may hold the program's
+  own atoms.
 - `admit` waits for a free stack, copies the state onto it as a call
   passes an argument, and starts a fibre that calls `ask` with the copy.
   One group can hold tasks with different state types.
 - `join` waits until every task has ended, then fails with the first
-  failure any of them had. Nothing cancels a fibre, so the others run to
-  their own ends first.
+  failure any of them had, an atom of the group's set. Nothing cancels a
+  fibre, so the others run to their own ends first.
 - A group must be joined before its backing goes. The `defer` does that
   on every way out, as it releases a region ([1660]); the compiler does
   not check that you wrote it.

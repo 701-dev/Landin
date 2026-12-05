@@ -24,7 +24,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/calculus`, `core/cmp`, `core/complex`, `core/dense`,
 `core/diag`, `core/distribution`, `core/encoding` with its submodules `core/encoding/chinese`,
 `core/encoding/japanese` and `core/encoding/korean`,
-`core/failure`, `core/fault`, `core/fibre` with its submodule
+`core/fault`, `core/fibre` with its submodule
 `core/fibre/stacks`, `core/filter`, `core/fourier`, `core/fractional`, `core/geometry`, `core/interpolation`, `core/io` with its submodules `core/io/fake` and
 `core/io/signal`, `core/iter`, `core/learn`, `core/line`, `core/locale`,
 `core/map`, `core/math`, `core/mem`,
@@ -199,10 +199,11 @@ be past (D269). A second kind of provider in a module whose principal type is a
 concept is named for what it is rather than `new`: `core/cache`'s
 principal type is the `maintenance` concept, and `cache.cacheless(line)`
 makes the provider for memory no cache stands in front of (D1032).
-Every atom a `core` module fails with is in
-`failure.reason` and has a phrase for a person in `failure.words`, lower case
-with no final stop, so a program reports `settings: not found` without a
-table of its own; a new failure atom adds its phrase there (D388).
+Every atom a `core` module fails with begins its doc comment with a phrase
+for a person, in a paragraph of its own, lower case but for a name's own
+capitals and with no final stop. `compiler.summary(problem)` gives it, so a
+program reports `settings: not found` without a table of its own; a new
+failure atom carries its phrase in its doc comment (D4280).
 
 `core/io` is four narrow concepts, `reader`, `writer`, `files` and
 `process`, which one provider type may implement together; `world` composes
@@ -392,8 +393,7 @@ allocator is hidden in a container or selected implicitly by the target.
 | `core/vec` | `list`, `new`, `reserve`, `push`/`pop`, initialized views, length/capacity and `release`. Operations receive an allocator explicitly. Growth asks the provider to `resize` the list's block, which grows it in place or moves it; a list without a block allocates one. A refused growth leaves the list as it was. |
 | `core/pool` | A provider handle over a caller's `pool.space`, its bytes and initialized slot metadata. A free-index heap gives lowest-index reuse in logarithmic time; exact frees find their slot by address. A growth or a resize keeps a block in its slot to any extent the slot holds, so a list over a pool grows in place until its slot is full (`runtime/core-pool-grow`, 7.9 KB at size/auto, and `runtime/core-pool-list-grows`, 12.8 KB) (D386). No backing allocation or fallback heap. |
 | `core/sort` | Heapsort and selection sort by `cmp.ordered` evidence, and `sort_by`, heapsort by a comparison given a context, with no allocation; `runtime/core-sort-context`, which sorts records into a shared pool of names with `cmp.compare`, is 5.5 KB at size/auto (D387). |
-| `core/args` | A table of options and positional arguments the program makes, parsed from any list of byte slices into a record the caller made, with allocation only from the caller's allocator, and the usage line, the help and each refusal written into a builder. A value type is a reader, so an image links only the readers its table names (D3096). Parsing a counted flag, an option and a positional argument into an arena, `runtime/library-shared-args`, is a 21.9 KB image at size/auto; `explain` and the usage line take it to 36.4 KB, past the profile, where `args.words` costs 328 bytes; at none/off the parser is 35.7 KB, past the profile, and the freestanding lane runs the probe on the M7's map (D3097). |
-| `core/failure` | `failure.words`, a phrase for each of the 29 library failure atoms, linked only into a program that calls it (`runtime/failure-words`, 4.7 KB at size/auto) (D388). |
+| `core/args` | A table of options and positional arguments the program makes, parsed from any list of byte slices into a record the caller made, with allocation only from the caller's allocator, and the usage line, the help and each refusal written into a builder. A value type is a reader, so an image links only the readers its table names (D3096). Parsing a counted flag, an option and a positional argument into an arena, `runtime/library-shared-args`, is a 21.9 KB image at size/auto; `explain` and the usage line take it to 36.4 KB, past the profile, where a refusal's words come from `compiler.summary`; at none/off the parser is 35.7 KB, past the profile, and the freestanding lane runs the probe on the M7's map (D3097). |
 | `core/panic` | The canonical five-atom `panic_kind` domain. An entry-module public ordinary `(kind: panic.panic_kind, site: u32) -> noreturn` handler replaces the terminal default; no reporting or allocation dependency is imported. `require(holds)` stops the program as a failed check does when `holds` is false. The stop is reported at the line that called `require`, which its `caller` parameter, a `call_site`, receives (D1959). |
 | `core/text` | A builder over a caller's buffer with byte, text, decimal, hexadecimal and aligned appends, and `format` over `any text.formattable`. At size/auto the bounded builder's core, `over`, `used`, `append`, `append_byte` and the room check, is about 2.0 KB with `mem.copy`; a `u32` decimal adds about 1.0 KB, a signed one 0.5 KB more, an aligned hexadecimal about 1.3 KB, and `format` with two conformances about 2.7 KB (`runtime/core-text-format-firmware`, 10.2 KB in all, 15.1 KB at none/off). One line formatted into a fixed builder through `format` is a 7.0 KB image executing 3,889 instructions, against 4.5 KB and 2,259 through `append`. A growing builder's doubling is reached only through the table `text.growing` builds, so it is linked only into a program that calls `growing`, and no allocator is used unless the program builds a growing builder over its own. Over `utf8`, positions, the searches and the encoder with both builders' scalar appends and a refusal of each, `runtime/library-shared-text`, are 13.4 KB at size/auto and 19.6 KB at none/off, with 664 and 1,472 bytes of stack observed and 4 bytes of static RAM. A console line checked, split at a found `=` and arrow and encoded again, `runtime/core-text-utf8-firmware`, is 12.2 KB and 19.1 KB. |
 | `core/io` | Besides the concepts and the memory world, a buffered writer over the caller's buffer and a line reader, with `mem.copy` and `mem.find` (`runtime/core-io-buffered-writer`, an 11.9 KB image at size/auto, and `runtime/core-io-line-reader`, 13.1 KB). `diag.stream` writing one note through `any io.writer` adds about 3.2 KB and 1,000 instructions to the four writes it makes, most of it the decimal position. |
@@ -875,7 +875,7 @@ D388).
 |---|---|
 | a pool that refused every growth in place, so a container over it grew into a second slot and a one-slot pool refused the growth | `mem.grow` through a pool keeps the block in its slot to any extent the slot holds; a container grows in place, its counters show one allocation and no free for the growth, and a growth past the slot is still refused |
 | a sort written by hand for records that refer into shared storage | `sort.sort_by(values, by, less)`, the comparison given the context on every call |
-| a program's own table from failure atoms to messages | `failure.words(problem)`, from `import core/failure` |
+| a program's own table from failure atoms to messages | `compiler.summary(problem)`, which gives the phrase an atom's doc comment begins with and needs no import (D4280) |
 
 ### Migrating to a directory's own failure, and to `posix.kill`
 
@@ -884,7 +884,7 @@ workarounds have library forms (D1276, D1278 to D1280, D1344).
 
 | Was | Now |
 |---|---|
-| `io.open_read`, `io.open_write` and `io.open_file` of a directory failing `io_failed`, with EISDIR in `last_errno` | `io.is_a_directory`, which `failure.words` gives as "is a directory". The three calls' failure sets hold it: a declared set that passes their failures on with `try` names `io.is_a_directory` or is `failure.reason`, and a `match` over the failure with no `_` arm gains an arm |
+| `io.open_read`, `io.open_write` and `io.open_file` of a directory failing `io_failed`, with EISDIR in `last_errno` | `io.is_a_directory`, whose phrase is "is a directory". The three calls' failure sets hold it: a declared set that passes their failures on with `try` names `io.is_a_directory`, and a `match` over the failure with no `_` arm gains an arm |
 | a program's own provider of `io.files` or `io.file_system`, whose `open_read`, `open_write` and `open_file` entries declared `! io.not_found \| io.no_access \| io.io_failed` | the entries declare `io.is_a_directory` too, since an entry provides a concept's with the same failure set, and fail it for a directory |
 | `linux.system_call(numbers.kill_number, ...)` on Linux and `libc.kill` elsewhere, under `fixed if compiler.os` | `posix.kill(process, posix.signal_terminate)`, with `posix.current_process()` for this process and `system.process_of(child)` for a child |
 | a handler's address read out of a function binding through a `ptr u64` for `signal_action.handler` | `action: libc.signal_action = libc.handling(handler, 0)` then `libc.sigaction(signal, addr action, libc.no_address)`; the handler's address is `usize(handler)` (D1343, D1344) |
@@ -924,6 +924,8 @@ import where the new name lives elsewhere. The complete list is
 | one meaning each: `io.argument_at`, `io.variable_at`, `fibre.space`, `map.cursor`, `text.cursor`, the directory's `cursor`, the `entries` parameter of `stacks.round_over` and `events.over` | `io.argument`, `io.variable`, `fibre.record`, `map.position`, `text.from_offset`, `consumed`, `fibres` (D2034) |
 | `mem.transfer_prefix(source, target, n)` | `mem.copy_prefix(target, source, n)` (D2128) |
 | `mem.transfer`, `random.shuffle`, `stacks.round_over`, `fake.network_over_turns` and `io.make_temporary` with their arguments in the old order | the subject first and capabilities before inputs (D1954). An old-order call whose arguments' kinds show it is refused naming the new order, and `refine fix` writes it (D2180); otherwise it is refused by its argument's type and is swapped by hand |
-| layers: `posix.internet_address`, `posix.address_of`, `posix.reason`; `posix.words` of a library atom | `system.internet_address`, `system.address_of`, `system.reason`; `system.words`, which `refine fix` writes where the argument holds a library atom (D2008, D2180) |
+| layers: `posix.internet_address`, `posix.address_of` | `system.internet_address`, `system.address_of` (D2008) |
+| words: `failure.words`, `system.words`, `posix.words`, `args.words`, `regex.words`; `import core/failure` | `[]u8(compiler.summary(problem))`, which `refine fix` writes; the fix drops the import when the file uses only `failure.words` (D4280) |
+| the sets `failure.reason` and `system.reason` | the set the program means, named, or a routine generic over it, `(failure_type: type, problem: failure_type)`; no fix (D4280) |
 | `io.writer_of(world)` and `io.lent_writer` | the world itself, since an `any io.world` converts to `any io.writer` (D2050) |
 | a program's own `iterable` | `import core/iter` and `iter.iterable`, which `refine fix` writes (D2048, D2129) |

@@ -82,7 +82,8 @@ CONTROLS = {
     'overlap': {'scenario': 'two-in-flight', 'fails': 'overlap', 'replace': [
         ('mut fibre_backing: [2 * 2048 + 48]u8', 'mut fibre_backing: [3 * 2048 + 48]u8'),
         ('mut round_entries: [3]usize', 'mut round_entries: [4]usize'),
-        ('fibre.turns_over(runs, fibre_backing, 2)', 'fibre.turns_over(runs, fibre_backing, 3)'),
+        ('                                 count: 2) else (problem)',
+         '                                 count: 3) else (problem)'),
         ('    fibre.join(both) else (problem)',
          '    second: answerer = (send: port, device: device)\n'
          '    fibre.admit(both, answer_lines, second) else (problem)\n'

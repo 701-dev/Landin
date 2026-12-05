@@ -1,0 +1,6 @@
+error[L0696]: module `core/failure` was removed
+  --> ../tests/fixtures/negative/library-failure-reason-removed/main.ldn:5:8
+  |
+5 | import core/failure
+  |        ^^^^^^^^^^^^
+  = note: D4280: `core/failure` was removed; an atom's words are the summary of its doc comment, `compiler.summary(problem)`, text for any set of atoms, the program's own and a library's alike, whose bytes `failure.words` gave as `[]u8(...)`; and where `failure.reason` stood, name the set a value may hold, or make the routine generic over it, as a fibre or thread group is

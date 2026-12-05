@@ -1,0 +1,60 @@
+mem.out_of_bounds: index out of bounds
+mem.empty: nothing to take
+mem.not_empty: storage still holds items
+mem.out_of_memory: out of memory
+mem.not_found: not found
+tree.invalid_children: children outside the tree
+tree.too_many_nodes: too many nodes
+tree.too_many_leaves: too many leaves
+io.no_access: permission denied
+io.io_failed: input or output failed
+io.is_a_directory: is a directory
+io.already_exists: already exists
+io.not_a_terminal: not a terminal
+net.invalid_address: invalid address
+net.refused: connection refused
+net.unreachable: address unreachable
+net.address_in_use: address in use
+net.address_unavailable: address not available
+net.timed_out: timed out
+net.disconnected: peer disconnected
+net.unknown_name: unknown host name
+net.unsupported: not supported by this system
+text.invalid_text: invalid UTF-8
+text.invalid_number: not a number
+text.number_overflow: number out of range
+text.invalid_format: template does not fit its values
+text.invalid_scalar: not a Unicode scalar value
+text.invalid_bool: not true or false
+cache.misaligned: not whole cache lines
+cache.bad_line: cache line not a power of two
+geometry.zero_length: zero length has no direction
+geometry.singular: matrix has no inverse
+line.unsupported_rate: unsupported line rate
+line.unsupported_format: unsupported frame format
+big.not_invertible: no inverse for this modulus
+big.not_finite: not a finite number
+bits.invalid_varint: invalid variable-length integer
+calculus.not_bracketed: root not bracketed
+dense.singular: singular matrix
+dense.not_positive_definite: matrix not positive definite
+dense.not_converged: iteration did not converge
+dense.no_square_root: matrix has no real square root
+encoding.malformed: not valid in its encoding
+encoding.unmappable: character not in the encoding
+pde.degenerate: degenerate mesh geometry
+args.unknown_option: unknown option
+args.missing_value: option needs a value
+args.unexpected_value: option takes no value
+args.invalid_value: invalid value
+args.missing_argument: missing argument
+args.extra_argument: unexpected argument
+args.unknown_command: unknown command
+args.missing_command: missing command
+args.repeated_option: option given more than once
+args.help_asked: help asked
+args.invalid_table: invalid argument table
+regex.invalid_pattern: invalid regular expression
+regex.unsupported_pattern: regular expression feature not supported
+regex.pattern_too_large: regular expression too large
+regex.unicode_unavailable: regular expression needs unicode tables

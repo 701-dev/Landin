@@ -4485,7 +4485,7 @@ and name a missing library as one; `measure.py time` takes
 `--base-checkout` (`SR-1660`). `timing.py run` and `remote` take the
 gate's three runs from the constant the gate reads, and refuse to time
 the Pico 2's Arm port before its boot check (`SR-1827`, `SR-1828`; the
-switch itself is SR-1871). `add_fixture.py` names `refine fmt` of a
+switch itself is `SR-1871`). `add_fixture.py` names `refine fmt` of a
 changed library module and the library's formatting case, as core's
 "Adding a module" does (`SR-1829`). The library page's reader names
 every declaration it refuses at once (`SR-1738`), and `item.py queue`
@@ -4557,7 +4557,7 @@ refusing a continuous item whose text the branch adds without naming
 `--base`. In the other tools: `SR-1906`'s `register_next.py --decision` that answers
 from a branch behind main's reservations; `SR-1917`'s age rule that differs
 during an uncommitted merge; `SR-1859`'s full `check.py` reading untracked
-notes; SR-1871's `timing.py`, which leaves the Pico 2's switch to Arm and
+notes; `SR-1871`'s `timing.py`, which leaves the Pico 2's switch to Arm and
 back to its user; and `SR-1991`'s item identity that no rule retires.
 Placed here so that no phase gate waits for it; it depends on no other
 item.
@@ -7180,7 +7180,7 @@ for the server fuzz's seed 502785 in gate 47165190065, pinned by
 
 ### R24.20 — Failure words from their atoms
 
-Status: planned
+Status: complete
 Depends on: R24.10
 
 Every failure atom of the library takes its phrase as the summary of its
@@ -7217,6 +7217,59 @@ unchanged, pinned by the fixtures that print them; a fixture wording a
 mixed set without a `match`, and one joining a group whose work fails
 with the program's own atom; the library's guide and reference saying
 where an atom's words come from; the size baselines moved and explained.
+
+Done: every failure atom of the library, `platform/posix`'s errnos among
+them, begins its doc comment with the phrase it was worded by before, so
+`compiler.summary(problem)` words any set of atoms, a program's own and a
+third party's among it, with no `match` (D4280). `core/failure`,
+`failure.reason`, `failure.words`, `system.reason`, `system.words`,
+`posix.words`, `args.words` and `regex.words` are removed: L0696 refuses
+each naming what replaces it, `refine fix` writes each `words` call as
+`[]u8(compiler.summary(...))`, and drops an import of `core/failure` from
+a file that uses only its words. A group of fibres or threads is generic
+over its tasks' failure set (D4279), so `core/fibre` imports `core/mem`
+alone and no module imports `core/failure`, which is gone. That needed a
+routine's error set to be one of its type formals (D4278): the resolver
+bound no formal there, and deduction of a function argument's set into
+the one-member union a `!` parses to failed with no report and left the
+call to a lowering defect, both fixed here. The parser and hosted debugger
+workloads' closures lost 148 sources, and `check.py` holds every atom a
+library routine fails with to a phrase. Pinned by
+`runtime/failure-words-every-phrase`, every phrase the removed routines
+gave, printed unchanged; `runtime/failure-words-own-atom`, a mixed set
+worded without a `match`; `runtime/fibre-group-own-failure` and
+`runtime/thread-join-first-failure`, groups whose tasks fail with the
+program's own atom; `runtime/generic-error-set-formal`,
+`negative/generic-error-set-not-atoms`, `negative/library-failure-removed`,
+`negative/library-failure-reason-removed` and
+`negative/library-words-removed`. The library guide's "A failure in words"
+and the reference say where an atom's words come from. The size baselines
+moved, recorded for Linux and Windows: a hosted program no longer reaches
+`core/failure`'s eight modules through `hosted/system`, so it declares
+fewer atoms and their codes are smaller, which moves immediates and
+tables by tens of bytes, and the fibre and thread workloads name their
+own sets and execute 100 to 350 more of their millions of instructions
+on RV64, the bridge's larger record; firmware images are unchanged, and
+Darwin's and FreeBSD's figures are the batch gate's to record. The
+maintainer answered [Q-730](roadmap/questions/Q-730.md) on 2026-12-04:
+the atoms modules share stay where they are, and `core/failure` is gone. Filed: `SR-2838`, a failure's words written as bytes, and
+`SR-2839`, a group's call naming every argument.
+
+Landed in batch-19, with the register sweep of 2026-12-04 and the
+answers to Q-729 and Q-730, on gate 47513442755 and boards 47513449414,
+whose legs ran fresh on a new board identity; no hardware record moved.
+Its second push carried the fixes for gate 47327466244: `refine fix`
+leaves a call bare under `lenof`, whose operand `[]u8(...)` cannot be,
+and the two Windows events fixtures and the Cortex-M counterpart name
+`io.io_failed` in their failure sets; and Darwin's and FreeBSD's sizes
+recorded from that gate. Its third push raised the `measure-time` jobs'
+limit from 120 to 180 minutes on the maintainer's word: R24.20 moves
+every image, so each job timed all 228 distinct pairs rather than the 48
+of the batches before it, and a slow runner was cancelled at 120 minutes
+three times, in boards run 47327491061 and both attempts of 47363265137;
+in 47513449414 the arm64 job took 124 minutes.
+Filed: `SR-2858`, `--base` selecting a fixture the change deleted, and
+`SR-2869`, a watch ended by an answer the shared poller did not expect.
 
 ### R24.30 — Library roots in one table, and a module that moves
 

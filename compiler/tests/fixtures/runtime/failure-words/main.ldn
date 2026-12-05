@@ -1,9 +1,8 @@
---  failure.words gives every library failure atom its own phrase: each one
---  below is the phrase the reference documents, in lower case with no
---  final stop, and no two atoms share one.
+--  Every library failure atom has its own phrase, the summary of its doc
+--  comment (D4280): each one below is the phrase the reference documents,
+--  in lower case with no final stop, and no two atoms share one.
 import core/cache
 import core/cmp
-import core/failure
 import core/io
 import core/line
 import core/mem
@@ -11,21 +10,33 @@ import core/net
 import core/text
 import core/tree
 
-reasons: [30]failure.reason = [mem.out_of_bounds, mem.empty,
-                               mem.not_empty, mem.out_of_memory, mem.not_found,
-                               tree.invalid_children, tree.too_many_nodes,
-                               tree.too_many_leaves, io.no_access,
-                               io.io_failed, io.is_a_directory,
-                               io.already_exists, io.not_a_terminal,
-                               net.invalid_address, net.refused,
-                               net.unreachable, net.address_in_use,
-                               net.address_unavailable, net.timed_out,
-                               net.disconnected, text.invalid_text,
-                               text.invalid_number, text.number_overflow,
-                               text.invalid_format, text.invalid_scalar,
-                               text.invalid_bool,
-                               cache.misaligned, cache.bad_line,
-                               line.unsupported_rate, line.unsupported_format]
+--  The atoms checked here.
+reason: type = mem.out_of_bounds | mem.empty | mem.not_empty
+    | mem.out_of_memory | mem.not_found | tree.invalid_children
+    | tree.too_many_nodes | tree.too_many_leaves | io.no_access
+    | io.io_failed | io.is_a_directory | io.already_exists
+    | io.not_a_terminal | net.invalid_address | net.refused
+    | net.unreachable | net.address_in_use | net.address_unavailable
+    | net.timed_out | net.disconnected | text.invalid_text
+    | text.invalid_number | text.number_overflow | text.invalid_format
+    | text.invalid_scalar | text.invalid_bool | cache.misaligned
+    | cache.bad_line | line.unsupported_rate | line.unsupported_format
+
+reasons: [30]reason = [mem.out_of_bounds, mem.empty,
+                       mem.not_empty, mem.out_of_memory, mem.not_found,
+                       tree.invalid_children, tree.too_many_nodes,
+                       tree.too_many_leaves, io.no_access,
+                       io.io_failed, io.is_a_directory,
+                       io.already_exists, io.not_a_terminal,
+                       net.invalid_address, net.refused,
+                       net.unreachable, net.address_in_use,
+                       net.address_unavailable, net.timed_out,
+                       net.disconnected, text.invalid_text,
+                       text.invalid_number, text.number_overflow,
+                       text.invalid_format, text.invalid_scalar,
+                       text.invalid_bool,
+                       cache.misaligned, cache.bad_line,
+                       line.unsupported_rate, line.unsupported_format]
 
 phrases: [30][]u8 = ["index out of bounds", "nothing to take",
                      "storage still holds items", "out of memory",
@@ -54,11 +65,11 @@ end plain
 public main: () -> (code: i32) =
     code = 1
     for at in usize(0)..<usize(30) do
-        phrase: []u8 = failure.words(reasons[at])
+        phrase: []u8 = []u8(compiler.summary(reasons[at]))
         return when cmp.compare(phrase, phrases[at]) <> cmp.equal
           or not plain(phrase)
         for other in usize(0)..<at do
-            return when cmp.compare(phrase, failure.words(reasons[other]))
+            return when cmp.compare(phrase, []u8(compiler.summary(reasons[other])))
               == cmp.equal
         end for
     end for

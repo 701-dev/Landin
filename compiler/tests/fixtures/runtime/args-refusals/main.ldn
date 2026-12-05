@@ -1,5 +1,5 @@
 --  Each argument core/args refuses, parsed from a list of words, with the
---  failure `parse` reports, `args.words`' phrase for it, the line
+--  failure `parse` reports, the phrase its doc comment begins with, the line
 --  `args.explain` writes and the usage line `args.usage_for` writes.  A
 --  table the parser cannot follow is refused as `invalid_table`, naming
 --  the row, and an allocator that runs out as `mem.out_of_memory`.
@@ -35,7 +35,7 @@ refuse_with: (host: blocking.host, program: args.command, words: [][]u8,
     mut parsed := args.new()
     defer args.release(parsed, memory)
     args.parse(memory, program, words, parsed) else (problem)
-        try text.append(out, args.words(problem))
+        try text.append(out, []u8(compiler.summary(problem)))
         try text.append(out, ": ")
         try args.explain(out, parsed)
         try text.append(out, "\n  ")

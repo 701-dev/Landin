@@ -6,11 +6,16 @@
 --  receiving, on a second connection whose peer stays open.  Nothing is
 --  ever sent, so only the wake ends either wait.
 import core/cmp
-import core/failure
 import core/fibre
 import core/io
+import core/mem
 import core/net
 import hosted/events
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | io.no_access
+    | net.address_in_use | net.address_unavailable | net.refused
+    | net.timed_out | net.unreachable
 
 --  `c` a receive failed when its socket was closed, `s` when it was shut.
 mut trace: [4]u8 = zeroed
@@ -28,7 +33,7 @@ receiving: type = struct
 end receiving
 
 --  Wait for bytes that never come, until the wait fails.
-receive_in_vain: (inout state: receiving) -> none ! failure.reason =
+receive_in_vain: (inout state: receiving) -> none ! failures =
     mut buffer: [4]u8 = zeroed
     got: usize = net.receive(state.host, state.connection, buffer)
         else (problem)
@@ -45,7 +50,7 @@ stopping: type = struct
 end stopping
 
 --  Take a turn, so the receiver waits first, then close or shut.
-stop: (inout state: stopping) -> none ! failure.reason =
+stop: (inout state: stopping) -> none ! failures =
     fibre.yield(state.host)
     if state.closing then
         closed: io.file = state.connection
@@ -59,8 +64,10 @@ mut backing: [2 * 32768]u8 = zeroed
 
 --  One fibre waits on `connection` and another closes or shuts it.
 woken: (host: events.host, connection: io.file, closing: bool,
-        letter: u8) -> none ! failure.reason =
-    mut tasks := try fibre.turns_over(any(addr host), backing, 2)
+        letter: u8) -> none ! failures =
+    mut tasks := try fibre.turns_over(failure_type: failures,
+                                      runs: any(addr host), backing: backing,
+                                      count: 2)
     defer fibre.join(tasks) else none
     waiter: receiving = (host: host, connection: connection, letter: letter)
     try fibre.admit(tasks, receive_in_vain, waiter)
@@ -70,7 +77,7 @@ woken: (host: events.host, connection: io.file, closing: bool,
     try fibre.join(tasks)
 end woken
 
-run: (host: events.host) -> none ! failure.reason =
+run: (host: events.host) -> none ! failures =
     listener: io.file = try net.listen(host, net.loopback(net.ipv4, 0))
     peer: net.address = try net.local_address(host, listener)
     client: io.file = try net.connect(host, peer)

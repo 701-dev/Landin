@@ -2,17 +2,17 @@
 --  lines on standard error, with the library's own words for each reason:
 --  a file that is not there, a count that is not a number and one too
 --  large for its type.  It ends with status 1, as a tool that failed does.
-import core/failure
 import core/io
 import core/text
 import hosted/blocking
 
 --  `subject: reason` and a line ending, on standard error.
-report: (host: blocking.host, subject: []u8, reason: failure.reason) -> none =
+report: (failure_type: type, host: blocking.host, subject: []u8,
+         reason: failure_type) -> none =
     stream: io.file = io.err(host)
     io.write(host, stream, subject) else none
     io.write(host, stream, ": ") else none
-    io.write(host, stream, failure.words(reason)) else none
+    io.write(host, stream, []u8(compiler.summary(reason))) else none
     io.write(host, stream, "\n") else none
 end report
 

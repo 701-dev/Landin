@@ -10,13 +10,16 @@
 --  `interrupt` and the event's code, 0.  `user1`, which Windows does not
 --  send, is refused `io_failed` with `ERROR_NOT_SUPPORTED`, 50, and once
 --  the watching stops a wait for the next signal fails.
-import core/failure
 import core/fibre
 import core/io
 import core/io/signal
+import core/mem
 import core/time
 import hosted/events
 import platform/windows
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed
 
 --  Whether the watcher read `interrupt`, and the number it read.
 mut interrupted: bool = false
@@ -27,7 +30,7 @@ watcher: type = struct
 end watcher
 
 --  Wait for the next signal.
-wait_for_signal: (inout state: watcher) -> none ! failure.reason =
+wait_for_signal: (inout state: watcher) -> none ! failures =
     heard: signal.event = try signal.next_signal(state.host)
     interrupted = heard.which == signal.interrupt
     number = heard.number
@@ -38,7 +41,7 @@ sender: type = struct
 end sender
 
 --  Let the watcher wait, then send Ctrl+C to the console.
-send: (inout state: sender) -> none ! failure.reason =
+send: (inout state: sender) -> none ! failures =
     time.sleep(state.host, time.milliseconds(20))
     fail io.io_failed
         when windows.send_control_event(windows.control_c, 0) == 0
@@ -46,8 +49,10 @@ end send
 
 mut fibre_backing: [2 * 32768]u8 = zeroed
 
-run: (host: events.host) -> none ! failure.reason =
-    mut tasks := try fibre.turns_over(any(addr host), fibre_backing, 2)
+run: (host: events.host) -> none ! failures =
+    mut tasks := try fibre.turns_over(failure_type: failures,
+                                      runs: any(addr host),
+                                      backing: fibre_backing, count: 2)
     defer fibre.join(tasks) else none
     try fibre.admit(tasks, wait_for_signal, watcher(host: host))
     try fibre.admit(tasks, send, sender(host: host))

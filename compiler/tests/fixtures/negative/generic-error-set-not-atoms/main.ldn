@@ -1,0 +1,11 @@
+--  D4278: a routine's error set may be one of its type formals, and the
+--  instance a call makes must give it a set of atoms: `i32` is refused at
+--  the signature, naming the instance.
+pass: (failure_type: type, value: failure_type) -> none ! failure_type =
+    _ = value
+end pass
+
+public main: () -> (code: i32) =
+    pass(i32(1)) else none
+    code = 0
+end main

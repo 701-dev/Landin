@@ -1,16 +1,23 @@
 --  D444: a provider that runs every task to its end, fibre.whole or the
 --  blocking host, has nothing to yield to and provides `fibre.scheduler`
 --  alone, so a group that needs turns is refused where it is made.
-import core/failure
 import core/fibre
+import core/mem
 import hosted/blocking
 
-asks: (host: blocking.host) -> none ! failure.reason =
+--- What the work here fails with.
+failures: type = mem.out_of_memory
+
+asks: (host: blocking.host) -> none ! failures =
     mut backing: [2 * 4096]u8 = zeroed
     runner: fibre.whole = zeroed
-    mut over_whole := try fibre.turns_over(any(addr runner), backing, 2)
+    mut over_whole := try fibre.turns_over(failure_type: failures,
+                                           runs: any(addr runner),
+                                           backing: backing, count: 2)
     try fibre.join(over_whole)
-    mut over_host := try fibre.turns_over(any(addr host), backing, 2)
+    mut over_host := try fibre.turns_over(failure_type: failures,
+                                          runs: any(addr host),
+                                          backing: backing, count: 2)
     try fibre.join(over_host)
 end asks
 

@@ -8,12 +8,17 @@
 --  another fibre closes, and a receive whose socket another fibre shuts
 --  for receiving, fail `io_failed` when they wake.
 import core/cmp
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/io
 import core/io/fake
+import core/mem
 import core/net
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | net.disconnected
+    | net.timed_out | io.no_access | net.address_in_use
+    | net.address_unavailable | net.refused | net.unreachable
 
 --  `t` a receive timed out, `e` a receive read the end, `w` a woken
 --  accept failed, `s` a woken receive failed, and `k` the fibre that
@@ -32,7 +37,7 @@ held: type = struct
 end held
 
 --  Receive on a connection that never hears anything, then close it.
-listen_quietly: (inout state: held) -> none ! failure.reason =
+listen_quietly: (inout state: held) -> none ! failures =
     mut buffer: [8]u8 = zeroed
     got: usize = net.receive(state.network, state.socket, buffer)
         else (problem)
@@ -46,14 +51,14 @@ listen_quietly: (inout state: held) -> none ! failure.reason =
 end listen_quietly
 
 --  Receive until the stream ends.
-until_end: (inout state: held) -> none ! failure.reason =
+until_end: (inout state: held) -> none ! failures =
     mut buffer: [8]u8 = zeroed
     got: usize = try net.receive(state.network, state.socket, buffer)
     if got == 0 then mark(u8('e')) end if
 end until_end
 
 --  Wait for a connection nobody makes.
-accept_nothing: (inout state: held) -> none ! failure.reason =
+accept_nothing: (inout state: held) -> none ! failures =
     accepted: io.file = net.accept(state.network, state.socket)
         else (problem)
         if problem == io.io_failed then mark(u8('w')) end if
@@ -63,7 +68,7 @@ accept_nothing: (inout state: held) -> none ! failure.reason =
 end accept_nothing
 
 --  Wait for bytes nobody sends.
-receive_nothing: (inout state: held) -> none ! failure.reason =
+receive_nothing: (inout state: held) -> none ! failures =
     mut buffer: [8]u8 = zeroed
     got: usize = net.receive(state.network, state.socket, buffer)
         else (problem)
@@ -74,14 +79,14 @@ receive_nothing: (inout state: held) -> none ! failure.reason =
 end receive_nothing
 
 --  Close the listener another fibre waits on.
-close_it: (inout state: held) -> none ! failure.reason =
+close_it: (inout state: held) -> none ! failures =
     closing: io.file = state.socket
     try net.close(state.network, closing)
     mark(u8('k'))
 end close_it
 
 --  Shut for receiving the connection another fibre waits on.
-shut_it: (inout state: held) -> none ! failure.reason =
+shut_it: (inout state: held) -> none ! failures =
     try net.shutdown(state.network, state.socket, net.receiving)
     mark(u8('k'))
 end shut_it
@@ -97,7 +102,7 @@ else
 end if
 
 --  Without turns, a call that would wait times out at once.
-alone: () -> (yes: bool) ! failure.reason =
+alone: () -> (yes: bool) ! failures =
     mut space: fake.network_space = zeroed
     mut b0: [16]u8 = zeroed
     mut b1: [16]u8 = zeroed
@@ -125,7 +130,7 @@ alone: () -> (yes: bool) ! failure.reason =
 end alone
 
 --  Over turns, the three waits.
-turning: (runs: any fibre.turns) -> (turns: usize) ! failure.reason =
+turning: (runs: any fibre.turns) -> (turns: usize) ! failures =
     mut space: fake.network_space = zeroed
     mut b0: [16]u8 = zeroed
     mut b1: [16]u8 = zeroed
@@ -140,7 +145,8 @@ turning: (runs: any fibre.turns) -> (turns: usize) ! failure.reason =
     at: net.address = try net.local_address(network, listener)
     client: io.file = try net.connect(network, at)
     server: io.file = try net.accept(network, listener)
-    mut tasks := try fibre.turns_over(runs, backing, 2)
+    mut tasks := try fibre.turns_over(failure_type: failures, runs: runs,
+                                      backing: backing, count: 2)
     defer fibre.join(tasks) else none
     quiet: held = (network: network, socket: client)
     try fibre.admit(tasks, listen_quietly, quiet)

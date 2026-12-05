@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/failure consumer gives a parse's failure its words
+summary: a small firmware-sized program gives a parse's failure its words, the summary of the atom's doc comment (D4280), as core/failure once did
 program: main.ldn
 root: ../../../../..
 status: 42

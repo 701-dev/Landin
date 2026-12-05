@@ -345,6 +345,13 @@ package body Landin.Diagnostics.Fixes is
       Edits    : Edit_List) return Fix
      is (With_Edits (Library_Name, "write `" & Spelling & "`", Edits));
 
+   function Removed_Import (Edits : Edit_List) return Fix
+     is (With_Edits
+           (Library_Name,
+            "drop the import, writing `[]u8(compiler.summary(...))` for"
+            & " its words",
+            Edits));
+
    function Add_Import
      (Source : Landin.Source.Source_Id;
       Where  : Landin.Source.Span;

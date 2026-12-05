@@ -812,7 +812,10 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   a fixed array is lent to a generic slice parameter. A generic
   signature's array bound may use an immutable module integer (D1101), and
   `t(x)` with `t` a type parameter converts to each instance's actual type,
-  with that conversion's checks (D1100). Concepts carry a
+  with that conversion's checks (D1100). A routine's error set may be one of
+  its type formals, `! failure_type`, which a call deduces from an argument
+  as any formal and which a function type or a struct's field may write too
+  (D4278). Concepts carry a
   whole-program record of their conformances. Generic calls pass only the evidence
   their checked bodies use; direct and `any C` dispatch share table storage
   only when their layouts and entries match, and an `any C` call no
@@ -1002,8 +1005,10 @@ injector as arguments, as providers.
 - **Bytes.** Byte slices copy, with overlap allowed either way, fill,
   compare and search with their lengths checked.
 - **Failures and panics.** Bulk cleanup, panic dispatch, the
-  `any`-dispatched `core/diag.log` and, in `core/failure`, a phrase for a
-  person for every library failure atom. A closed set of named values, such
+  `any`-dispatched `core/diag.log` and a phrase for a person for every
+  library failure atom, which begins the atom's doc comment and which
+  `compiler.summary` gives, as it does for a program's own atoms (D4280).
+  A closed set of named values, such
   as a diagnostic's severity, is an atom set.
 - **Serial lines.** `core/line` holds a UART line's settings, rate, data
   bits, parity and stop bits, and computes the divisor a PL011, an STM32
@@ -1555,9 +1560,10 @@ process ignores SIGPIPE and gives its children the default back.
 - `hosted/thread` starts threads as a group a routine joins, made over a
   `hosted/system` handle, a backing the caller lends and a count, as
   `core/fibre` starts fibres: each task's stack is prepared and checked,
-  the group keeps the first failure, a thread begins with every asynchronous
-  signal blocked, and creation and join are the only edges it supplies (D494,
-  D495). A static Linux program starts a thread with `clone` and waits on
+  the group keeps the first failure, of the set the group is generic over,
+  a program's own atoms as readily as the library's (D4279), a thread
+  begins with every asynchronous signal blocked, and creation and join are
+  the only edges it supplies (D494, D495). A static Linux program starts a thread with `clone` and waits on
   the word the kernel clears; under `--link=libc`, on Darwin and on
   FreeBSD the C library starts it on the caller's stack area and joins it
   (D517--D520). Each thread checks its frames against its own stack's
@@ -1574,9 +1580,9 @@ process ignores SIGPIPE and gives its children the default back.
   It waits on and wakes an address, through the futex, `_umtx_op` and
   `os_sync_wait_on_address` (D512).
   Every descriptor is closed on exec, with a descriptor handle type and
-  errno atoms that keep their numbers and have words for a person,
-  `posix.words`; `hosted/system`'s `system.words` words an errno or a
-  core library failure in one call (D582, D1951). `duplicate_above`
+  errno atoms that keep their numbers and have words for a person, C's
+  `strerror` wording, which `compiler.summary` gives as it gives a core
+  library failure's (D582, D4280). `duplicate_above`
   duplicates a descriptor at or above a number, clear of the standard
   streams with 3. `kill` sends a signal to a process it names, or to a
   process group as C's `kill` names one, zero for the caller's own and a negated leader's ID for another,

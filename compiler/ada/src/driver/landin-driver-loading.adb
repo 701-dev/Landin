@@ -865,6 +865,137 @@ package body Landin.Driver.Loading is
          Landin.Stages.Report (Context, Landin.Diagnostics.Get (Found, 1));
       end Report_Moved;
 
+      --  D4280: an import of a library module removed whole, refused with
+      --  what replaces it.  Its one exact fix drops the import and writes
+      --  each use of a declaration as the member of `compiler` that replaces
+      --  it, `failure.words` as `compiler.summary`; a file that uses one
+      --  with no mechanical replacement, `failure.reason`, has none.
+      procedure Report_Removed
+        (Of_Tree : Landin.Syntax.Tree;
+         Node    : Landin.Syntax.Node_Id);
+
+      procedure Report_Removed
+        (Of_Tree : Landin.Syntax.Tree;
+         Node    : Landin.Syntax.Node_Id)
+      is
+         use type Landin.Syntax.Node_Id;
+         use type Landin.Source.Byte_Offset;
+         package Syn renames Landin.Syntax;
+         Logical : constant String := Import_Path (Of_Tree, Node);
+         Source_Id : constant Landin.Source.Source_Id :=
+           Syn.Source_Of (Of_Tree);
+         Count : constant Positive :=
+           Syn.Import_Segment_Count (Of_Tree, Node);
+         Path_At : constant Landin.Source.Span :=
+           (First => Syn.Where
+                       (Of_Tree, Syn.Nth_Import_Segment (Of_Tree, Node, 1))
+                       .First,
+            Last  => Syn.Where
+                       (Of_Tree,
+                        Syn.Nth_Import_Segment (Of_Tree, Node, Count)).Last);
+         Alias : constant Syn.Node_Id := Syn.Import_Alias_Of (Of_Tree, Node);
+         function Spelled (Id : Landin.Source.Names.Name_Id) return String
+           is (Landin.Source.Names.Spelling
+                 (Landin.Stages.Identities (Context).all, Id));
+         Binds : constant String :=
+           (if Alias /= Syn.No_Node then Spelled (Syn.Name (Of_Tree, Alias))
+            else Spelled
+              (Syn.Name (Of_Tree, Syn.Nth_Import_Segment
+                                    (Of_Tree, Node, Count))));
+         Text : Landin.Source.Snapshot renames
+           Landin.Stages.Source (Context, Source_Id).Element.all;
+         Line : constant Landin.Source.Span := Syn.Where (Of_Tree, Node);
+         Whole : constant Landin.Source.Span :=
+           (First => Line.First,
+            Last  =>
+              (if Landin.Source.Slice
+                    (Text, (First => Line.Last, Last => Line.Last + 1))
+                  = [1 => ASCII.LF]
+               then Line.Last + 1 else Line.Last));
+         package Edit_Lists is new Ada.Containers.Vectors
+           (Positive, Landin.Diagnostics.Edit, Landin.Diagnostics."=");
+         Edits : Edit_Lists.Vector;
+         Exact : Boolean := Syn.Import_Selection_Count (Of_Tree, Node) = 0;
+         function Listed return Landin.Diagnostics.Edit_List;
+         function Listed return Landin.Diagnostics.Edit_List is
+            Result : Landin.Diagnostics.Edit_List
+              (1 .. Natural (Edits.Length));
+         begin
+            for Index in Result'Range loop
+               Result (Index) := Edits (Index);
+            end loop;
+            return Result;
+         end Listed;
+         Found : Landin.Diagnostics.Diagnostic_List;
+      begin
+         Edits.Append (Landin.Diagnostics.Make_Edit (Source_Id, Whole, ""));
+         if Exact then
+            for Each in 1 .. Syn.Last_Node (Of_Tree) loop
+               if Syn.Kind (Of_Tree, Each) = Syn.Member_Selection
+                 and then Syn.Kind (Of_Tree, Syn.Target_Of (Of_Tree, Each))
+                   in Syn.Name_Reference | Syn.Type_Reference
+                 and then Spelled
+                   (Syn.Name (Of_Tree, Syn.Target_Of (Of_Tree, Each)))
+                     = Binds
+               then
+                  declare
+                     Member : constant String :=
+                       Landin.Modules.Removed.Words_Of
+                         (Logical, Spelled (Syn.Name (Of_Tree, Each)));
+                     Call : constant Syn.Node_Id :=
+                       Syn.Enclosing (Of_Tree, Each);
+                  begin
+                     --  A call becomes the member's, its text the bytes
+                     --  the routine gave; a routine passed by name has no
+                     --  such rewrite.
+                     if Member = ""
+                       or else Call = Syn.No_Node
+                       or else Syn.Kind (Of_Tree, Call) /= Syn.Call
+                       or else Syn.Callee_Of (Of_Tree, Call) /= Each
+                     then
+                        Exact := False;
+                     elsif Syn.Enclosing (Of_Tree, Call) /= Syn.No_Node
+                       and then Syn.Kind
+                         (Of_Tree, Syn.Enclosing (Of_Tree, Call))
+                           = Syn.Len_Of
+                     then
+                        --  `lenof` measures what a name begins [0370], so
+                        --  the call stays bare there; the text's length is
+                        --  the bytes'.
+                        Edits.Append
+                          (Landin.Diagnostics.Make_Edit
+                             (Source_Id, Syn.Where (Of_Tree, Each),
+                              "compiler." & Member));
+                     else
+                        Edits.Append
+                          (Landin.Diagnostics.Make_Edit
+                             (Source_Id, Syn.Where (Of_Tree, Each),
+                              "[]u8(compiler." & Member));
+                        Edits.Append
+                          (Landin.Diagnostics.Make_Edit
+                             (Source_Id,
+                              (First => Syn.Where (Of_Tree, Call).Last,
+                               Last  => Syn.Where (Of_Tree, Call).Last),
+                              ")"));
+                     end if;
+                  end;
+               end if;
+            end loop;
+         end if;
+         Module_Diagnostics.Report
+           (Item    => Module_Diagnostics.Removed_Form,
+            Source  => Source_Id,
+            Where   => Path_At,
+            Message => "module `" & Logical & "` was removed",
+            Note    => Landin.Modules.Removed.Removed_Note (Logical),
+            Fixes   =>
+              (if Exact
+               then [1 => Landin.Diagnostics.Fixes.Removed_Import (Listed)]
+               else Landin.Diagnostics.No_Fixes),
+            Into    => Found);
+         Landin.Stages.Report (Context, Landin.Diagnostics.Get (Found, 1));
+      end Report_Removed;
+
       --  D366: a library module taken from the library while a project
       --  root holds a directory of the same path, which D275 does not read.
       --  The program is compiled all the same; the warning says which one
@@ -1475,6 +1606,11 @@ package body Landin.Driver.Loading is
                                   (Logical) /= ""
                               then
                                  Report_Moved (Tree.all, Import_Node);
+                              elsif Directory_Path = ""
+                                and then Landin.Modules.Removed
+                                  .Removed_Module (Logical)
+                              then
+                                 Report_Removed (Tree.all, Import_Node);
                               elsif Directory_Path = "" then
                                  if Missing_Directories /= null then
                                     for Index in First_Root (Logical)

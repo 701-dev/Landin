@@ -275,6 +275,13 @@ package Landin.Diagnostics.Fixes is
       Edits    : Edit_List) return Fix
      with Pre => Edits'Length > 0;
 
+   --  D4280: an import of a library module removed whole is dropped, and
+   --  each use of its declarations written as the member of `compiler`
+   --  that replaces it.  Exact: the table of removals says what replaces
+   --  each, and the fix is offered only when every use has a replacement.
+   function Removed_Import (Edits : Edit_List) return Fix
+     with Pre => Edits'Length > 0;
+
    --  D2174: `import Module`, Text, written at Where, an empty
    --  span after the file's last import or at its start.  Exact: the
    --  prefix names nothing in the file, so the import's name means only

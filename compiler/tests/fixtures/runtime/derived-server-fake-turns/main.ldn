@@ -10,17 +10,22 @@
 --  the server ends cleanly, having served two requests.  Nothing in the
 --  server knows its providers are fakes.
 import core/cmp
-import core/failure
 import core/fibre
 import core/fibre/stacks
 import core/io
 import core/io/fake
 import core/io/signal
+import core/mem
 import core/net
 import core/time
 import hosted/blocking
 import examples/derived_server/app/server
 import examples/derived_server/app/session
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed | io.no_access
+    | net.address_in_use | net.address_unavailable | net.timed_out
+    | net.disconnected | net.refused | net.unreachable
 
 --  The client fibre: both requests, then SIGTERM to the server.
 client_state: type = struct
@@ -31,7 +36,7 @@ client_state: type = struct
     heard: ptr mut server.answers
 end client_state
 
-client: (inout self: client_state) -> none ! failure.reason =
+client: (inout self: client_state) -> none ! failures =
     mut heard: server.answers = zeroed
     try server.ask_both(self.runs, self.network, self.to, heard)
     self.heard.val = heard
@@ -43,7 +48,7 @@ end client
 mut backing: [64 * 1024]u8 = zeroed
 
 run: (signals: fake.signals, runs: any fibre.turns, host: blocking.host)
-     -> none ! failure.reason =
+     -> none ! failures =
     mut space: fake.network_space = zeroed
     mut b0: [256]u8 = zeroed
     mut b1: [256]u8 = zeroed
@@ -60,7 +65,8 @@ run: (signals: fake.signals, runs: any fibre.turns, host: blocking.host)
     taking := fake.clock_over_beside(clock_space, time.instant(0),
                                      (seconds: 0, nanoseconds: 0), network)
     mut heard: server.answers = zeroed
-    mut clients := try fibre.turns_over(runs, backing, 1)
+    mut clients := try fibre.turns_over(failure_type: failures, runs: runs,
+                                        backing: backing, count: 1)
     defer fibre.join(clients) else none
     asking: client_state = (runs: runs, network: any(addr network), to: at,
                             signals: signals, heard: addr heard)

@@ -2,12 +2,13 @@
 --  by the name `localhost`, which the system resolves.  The client tries
 --  each address the name has in turn, so it connects even where the
 --  resolver gives ::1 first, which nothing here listens at.
-import core/failure
 import core/io
 import core/net
 import core/time
 import hosted/blocking
 
+--- the answer differed
+---
 --- The server's answer was not what it sent.
 wrong_answer: atom
 
@@ -43,11 +44,8 @@ public main: () -> (code: i32) =
     host := blocking.new()
     code = 0
     exchange(host, io.out(host)) else (problem)
-        message: []u8 = match problem
-            wrong_answer: "the answer differed"
-            _ (rest): failure.words(rest)
-        end match
-        io.write(host, io.err(host), message) else none
+        io.write(host, io.err(host), []u8(compiler.summary(problem)))
+            else none
         io.write(host, io.err(host), "\n") else none
         code = 1
     end

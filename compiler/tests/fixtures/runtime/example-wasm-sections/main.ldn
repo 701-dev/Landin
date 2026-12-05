@@ -5,7 +5,6 @@
 --  failure is said in words on standard error, and the program then
 --  returns 1.
 import core/bits
-import core/failure
 import core/io
 import core/mem
 import core/text
@@ -14,6 +13,8 @@ import hosted/blocking
 --- The most of a module the program reads.
 capacity: usize = 65536
 
+--- not a WebAssembly module
+---
 --- A file that does not begin as a WebAssembly module does.
 not_a_module: atom
 
@@ -106,12 +107,9 @@ read_file: (host: blocking.host, path: text.os_string, storage: []mut u8)
 end read_file
 
 --- Say on standard error what failed and why.
-complain: (host: blocking.host, subject: []u8,
-           problem: failure.reason | not_a_module) -> none =
-    words: []u8 = match problem
-        not_a_module: "not a WebAssembly module"
-        _ (library): failure.words(library)
-    end match
+complain: (failure_type: type, host: blocking.host, subject: []u8,
+           problem: failure_type) -> none =
+    words: utf8 = compiler.summary(problem)
     io.write_format(host, io.err(host), "sections: {}: {}\n",
                     [any(addr subject), any(addr words)]) else none
 end complain

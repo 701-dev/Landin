@@ -15,17 +15,27 @@ end position_value
 --- Opaque byte offset for scanning. It does not retain or validate a source;
 --- when used to index UTF-8 it must identify a codepoint boundary.
 public position: type = position_value
+--- invalid UTF-8
+---
 --- The supplied bytes are not well-formed UTF-8.
 public invalid_text: atom
+--- not a number
+---
 --- The bytes are empty or are not the digits the parse reads: a byte
 --- other than a digit, a sign where none is read, or a `-` without digits.
 public invalid_number: atom
+--- number out of range
+---
 --- The parsed value is outside the type it is parsed into: above its
 --- maximum, or for a signed type below its minimum.
 public number_overflow: atom
+--- not a Unicode scalar value
+---
 --- The value is not a Unicode scalar: it is a surrogate, U+D800 to U+DFFF,
 --- or above U+10FFFF, and so has no UTF-8 encoding.
 public invalid_scalar: atom
+--- not true or false
+---
 --- The bytes are not `true` or `false`, the two a `bool` is written as.
 public invalid_bool: atom
 

@@ -179,14 +179,18 @@ tally: type = struct
     replaced: usize
 end tally
 
---- A directory holding more entries than the copy keeps, or a name longer
---- than it keeps.
+--- a directory holds more entries than the copy keeps
 too_many: atom
+--- a name is longer than the copy keeps
 too_long: atom
 
+--- the destination is the source directory or lies inside it
+---
 --- A destination is the source directory or is below it.
 inside_source: atom
 
+--- something that is not a directory is where the copy needs one
+---
 --- Something that is not a directory is where the copy needs one.
 in_the_way: atom
 
@@ -352,21 +356,12 @@ copy_named: (host: blocking.host, inout out: io.buffered_writer(blocking.host),
                   [any(addr done.skipped)])
 end copy_named
 
---- Say on standard error why the copy stopped.  `posix.words` words an
---- errno and, through `core/failure`, the library's own failures.
-complain: (host: blocking.host, problem: too_many | too_long | inside_source
-           | in_the_way | differs
-           | system.reason) -> none =
-    reason: []u8 = match problem
-        too_many: "a directory holds more entries than the copy keeps"
-        too_long: "a name is longer than the copy keeps"
-        inside_source: "the destination is the source directory or lies inside it"
-        in_the_way: "something that is not a directory is where the copy needs one"
-        differs: "the copy differs from what was copied"
-        _ (rest): system.words(rest)
-    end match
+--- Say on standard error why the copy stopped, in the words each atom's
+--- doc comment begins with: the copy's own, an errno's or the library's.
+complain: (failure_type: type, host: blocking.host, problem: failure_type)
+          -> none =
     io.write(host, io.err(host), "tree-copy: ") else none
-    io.write(host, io.err(host), reason) else none
+    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -383,6 +378,8 @@ copy: []u8 = "tree-copy-scratch/copy"
 --- each entry after the first.
 epoch: i64 = 946684800
 
+--- the copy differs from what was copied
+---
 --- A copy that differs from what it was copied from.
 differs: atom
 
