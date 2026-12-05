@@ -728,9 +728,9 @@ package body Landin.Tests.Formatting_Suite is
       end loop;
    end Every_Source_Keeps_What_It_Says;
 
-   --  What the gate holds: the library, every root of it, the example programs and the
-   --  running examples are formatted, so what a reader copies from them is
-   --  the layout.  The running examples are read from examples.md, whose
+   --  What the gate holds: the library, every root of it, the example
+   --  programs and the running examples are formatted, so what a reader
+   --  copies from them is the layout.  The running examples are read from examples.md, whose
    --  listings check.py holds to the runtime sources byte for byte; the
    --  examples of docs/from-c.md are read from the fixture whose files
    --  check.py holds its listings to, one file each.
