@@ -1876,6 +1876,437 @@ push, beside the register sweep of 2026-12-02. The batch recorded the
 RV64 instruction counts and RV64 and RV32 sizes from the gate and the 70
 RV32 boards' cycle figures at `speed` from the boards (842a31c8d), none up.
 
+### R16.53 — Register-sized arrays in vector registers
+
+Status: planned
+Depends on: R16.10
+
+The maintainer decided on 2026-12-05 that the backends vectorize
+ordinary code and that the language can use vector instructions
+explicitly (Q-765); a fixed array `[n]T` with its element-wise
+arithmetic is already the language's vector type (D209, D240), and
+Q-766 asks what the library adds to it. No backend keeps one in a vector register
+today: D209's arithmetic is a scalar loop, and `--level x86-64-v3` is
+accepted and changes no instruction, though `refine compile --help`
+says the level chooses the instructions used. A value of an array type
+whose size is a vector register's, 16 bytes at x86-64-v1 and on arm64,
+32 at x86-64-v3, becomes an IR value of its own, held in XMM or YMM
+registers on x86-64 and in V registers on arm64, its element-wise float
+and wrapping integer operations, broadcast, and load and store at an
+address selected as one vector instruction each; checked integer
+operations stay scalar. Lanes are computed in ascending order with
+scalar rounding, so the results are those of the scalar loop ([0590]).
+Every other target keeps D209's loop. A slot of such a type stays in a
+register across blocks, so a loop's sums need no frame. Measured on
+refine's own `core/dense` product at n=1000 (x86-64, EPYC 7302, the
+4 by 2 kernel's sums in vector registers by hand): 37.5% fewer
+instructions at x86-64-v1, 60% fewer and 58% less time at x86-64-v3
+without fused multiply-add, the product bit for bit the same; a 12 by 4
+shape with fused multiply-add at x86-64-v3 took 0.057 s against
+OpenBLAS's 0.049 s; NEON 51% to 77% fewer instructions under QEMU.
+It takes `SR-1978`'s vector half; the library's kernels written on it
+are R22's.
+
+Exit evidence: the IR, verifier, both allocators and selections with a
+vector value class, a `--level` that changes x86-64's instructions, and
+`--help` saying what the level does; `core/dense`'s product timed with
+`scripts/dense_timing.py` at x86-64-v1 and x86-64-v3 before and after;
+runtime fixtures of the element-wise operations at both x86-64 levels
+and on arm64, and a GDB stop showing an array held in a vector
+register; every other target's emission byte for byte the base's; no
+other combination over its own.
+
+### R16.54 — Copies and clearing by the reached shape's alignment
+
+Status: planned
+Depends on: R16.10
+
+The RISC-V backend copies every record and array a byte at a time, six
+instructions a byte, at all four of its copy sites, and clears storage
+the same way; the Cortex-M backend copies through a runtime address by
+bytes. D410 lets a copy go by the alignment of the shape it reaches,
+and the inliner's copies of by-value aggregate arguments make it the
+largest cost on RV64 at `speed`: regex-redux copies 424 bytes a call.
+Measured by a prototype kept off any branch, every output compared, at
+`speed-auto` in RV64 instructions: k-nucleotide 66.0% fewer,
+regex-redux 51.0%, the library-data workload 48.9%, binary-trees
+31.7%, and 3% to 34% fewer at `size`; on Cortex-M fourier-q31 13.8%
+fewer on armv6-m and 29.2% on armv7-m. Clearing by words between
+aligned roots takes RV64 reverse-complement 38.4% further (hand
+patch). Every `.text` shrinks. The Cortex-M `Clear_Alignment` comment
+and `docs/ir.md` disagree about a runtime address's alignment; the
+item makes them say the same.
+
+Exit evidence: RV64 instruction counts and RV32, RV64 and Cortex-M
+`.text` below the item's base for the four RV64 workloads above and
+fourier-q31 on both Cortex-M levels; a runtime fixture copying and
+clearing records of each alignment, odd sizes included, on RV64, RV32
+and Cortex-M; no other combination over its own.
+
+### R16.55 — A checked 64-bit product on Cortex-M without a division
+
+Status: planned
+Depends on: R16.10
+
+`SR-2756`'s Cortex-M part (its merged `SR-2342`): a checked `u64` or
+`i64` product divides the type's limit by the right operand with
+`__aeabi_uldivmod` before every multiply, 52% of `firmware-fourier-q31`
+on the Cortex-M0. Six instructions before the division decide the
+common case where both operands are sign-extended words, whose product
+cannot overflow, and multiply with `smull`; the division stays for the
+rest. Measured by hand-patched assembly over all eighteen firmware
+workloads at both levels, only fourier-q31 moving: 50.3% fewer
+instructions on armv6-m, 17.7% on armv7-m. A proof from the operands'
+ranges that removes the check altogether is R16.63's.
+
+Exit evidence: fourier-q31's Cortex-M instruction counts at both levels
+below the base; a runtime fixture that traps on each overflowing case,
+signed and unsigned, and multiplies the fast path's edge cases; no other
+combination over its own.
+
+### R16.56 — refine's static links without the Nix wrapper's rpath scan
+
+Status: planned
+Depends on: R16.10
+
+Inside the pinned environment `ld` is Nix's wrapper, which scans every
+library directory to add run paths even for refine's static
+`-nostdlib` links that need none: 0.15 to 0.2 seconds of every
+compile to an executable, in every lane, harness run and recorded
+compile time. Setting `NIX_DONT_SET_RPATH` for refine's own static links
+gave, CPU seconds on one pinned core of the EPYC 7302, fasta 0.514 to
+0.359 (30.1%), `math-sqrt` 0.319 to 0.165 (48.1%), a `core/dense`
+program 0.860 to 0.712 (17.3%) and regex-redux 2.538 to 2.395 (5.6%),
+each image identical. It must not apply to dynamic links built in the
+environment, as the C benchmarks against GMP and PCRE2 are. Either the
+toolchain adapter sets it for its static links, or the flake gives the
+packaged `refine` a wrapper that does; the item says which and why. A
+change to the flake gates alone.
+
+Exit evidence: the four compiles timed before and after on a quiet
+core; a static image byte for byte the base's and a dynamic program
+built in the environment still finding its libraries; no other
+combination over its own.
+
+### R16.57 — The IR verified once a pipeline
+
+Status: planned
+Depends on: R16.10
+
+Measured in refine's own instructions, release compiler, the emitted
+assembly of all 1,350 linux-x86-64 runtime fixtures identical: the IR
+is verified after each of seven passes, 30.2% of regex-redux's compile
+and 39.5% of `runtime/regex-api`'s; the assembly text check reads the
+error state once a byte (3.7% to 7.0%); lowering searches array shapes
+linearly (2.9% to 3.7% on the regex programs); checking's preparation
+appends one node at a time (1% to 3%). Together, release verifying once
+after the pipeline and the three others: the corpus 17.0% fewer
+instructions, the median fixture 10.1%, the regex family 38.0%,
+`core/dense`'s 18.1%. The debug compiler, about nine tenths of every
+build-modes request, keeps verifying after each pass, as the test
+lanes do, so a pass's defect is still named; release names the
+pipeline. In the debug compiler the checker's conformance lookup is
+cubic: memoizing `Expected_Name` takes `math-sqrt`'s debug compile 39.7%
+and a `core/dense` program's 14.9%, which is `SR-2292`'s measured growth,
+where checking only the declarations a program reaches would save at
+most 5% to 6% of a release compile. The stage report's `emission`, which
+holds the pipeline, the verifier, the backend and the text check, is
+split so a profile is not needed to see them, and
+`compiler/ada/README.md`'s profiling recipe and `docs/process.md` say
+which build a measurement uses.
+
+Exit evidence: the whole runtime corpus's compile counted in refine's
+instructions before and after with the emitted assembly identical,
+the regex, `core/dense` and `math-sqrt` programs named; the debug
+compiler's `math-sqrt` before and after; `docs/ir.md` saying where
+verification runs; `SR-2292` measured again and closed or kept with the
+figure.
+
+### R16.58 — A static image without the C library's start-up
+
+Status: planned
+Depends on: R16.10
+
+`platform/posix`'s `system_adopt_start`, which only a program linked
+with `--link=libc` needs, is linked into every static Linux image:
+1,516 bytes of `.text` and 980 of `.rodata` in each, 4.6% of
+fannkuch-redux's `.text` and 7.0% of fasta's at `size/auto` on x86-64,
+measured on fourteen workloads with a patched copy of the library,
+every output unchanged; `--link=libc` still runs it. `SR-2248`'s
+`release_pages`, a call at `size`, is 78 bytes of binary-trees, which a
+size rule copying a routine called once would give back too; the item
+takes it if that rule costs nothing elsewhere and records why not
+otherwise.
+
+Exit evidence: every static Linux image's `.text` and `.rodata` below
+the base by about those bytes, x86-64, arm64 and RV64 measured; a
+`--link=libc` program still starting; no other combination over its own.
+
+### R16.59 — x86-64 counts a comparison into a register
+
+Status: planned
+Depends on: R16.10
+
+fasta's `select_symbol` counts the probabilities below a draw with a
+flag added as a set byte, moved and extended; after `ucomisd`, `sbb
+$-1` adds it in one instruction, as arm64's `cinc` already does (D2574).
+Measured by hand patch: fasta 13.0% fewer instructions and 14.9% fewer
+cycles on x86-64.
+
+Exit evidence: fasta's x86-64 instructions and cycles before and after;
+no other combination over its own.
+
+### R16.60 — arm64 reaches a field from its base
+
+Status: planned
+Depends on: R16.10
+
+D4097 and D4098 took the offset into the access and let an address slot
+hold its value's register on RISC-V and x86-64 (R16.51, R16.52); arm64
+still forms each field's address in a scratch register and copies it,
+which leaves n-body's `advance` the largest of arm64's multiples of C,
+2.91 on 2026-11-28. Measured by a hand-written `advance` under QEMU:
+n-body 42.3% fewer instructions on arm64. arm64's frame cells addressed
+from `sp` rather than the frame pointer saved only 4.8% of regex-redux's
+instructions in the two routines rewritten, and stay out of it.
+
+Exit evidence: `advance`'s arm64 instructions read before and after, and
+arm64 n-body and spectral-norm counted and timed on the arm64 host
+against the base; a GDB stop in `advance` showing a field read at its
+offset; no other combination over its own.
+
+### R16.61 — A copy's own leaf calls copied too
+
+Status: planned
+Depends on: R16.10
+
+The inliner copies one level: a body it copies keeps its own calls to
+leaves of a few instructions, such as `mem.length`, so they stay calls,
+and an `inout` field's address is not taken as a carrier. On
+k-nucleotide, whose `core/map` lookup is most of its 7.3 times C's time
+on x86-64, copying them took 19.8% of instructions on x86-64 and 17.6%
+on arm64, and cycles 35% at a 2,500,000-line input (hand patch, spread
+at most 3.2%); on the library's workloads random-next 19.4%,
+bits-ones-u64 21.9% and the map operations 7% to 12%. Constant folding
+after the copies and a rotate recognised as `rol`/`ror` then take
+random-next to 48.0% fewer on x86-64 and 33.0% on arm64. A copied body
+nested in another must still be described to the debugger as its
+chain, and `--build-report`, which says why a call was not copied but
+never lists a call inside a copied body, lists them.
+
+Exit evidence: k-nucleotide and random-next counted on x86-64 and arm64
+and timed on both hosts against the base; the build report naming a
+nested copy; a GDB and an LLDB stop inside a copy within a copy; no
+other combination over its own.
+
+### R16.62 — A trap site in a few bytes
+
+Status: planned
+Depends on: R16.10
+
+Each check's failure path in a hosted image is about twenty bytes of
+code and its own message string: 335 identical sequences are 19% of
+fannkuch-redux's `.text` on x86-64 at `size/auto` and their strings 94%
+of its `.rodata`. A site that calls one shared reporter followed by a
+6-byte record of line, column, file and kind, from which the reporter
+writes the same message, takes `.text` and `.rodata` together 27.3%
+smaller over the seventeen x86-64 workloads (20.6% to 38.5% each);
+`.text` alone, the call and an offset to the message, 7.7% on x86-64,
+10.4% on arm64 and 8.8% on RV64's fannkuch-redux (assembly rewrites,
+each workload's output and two trap fixtures' messages and signals
+unchanged). The debugger's backtrace and the panic map still find the
+site, from the return address. Darwin, FreeBSD and Windows take the
+same form.
+
+Exit evidence: every hosted size baseline's `.text` and `.rodata` below
+the base; the trap fixtures' messages and statuses unchanged on every
+hosted target; a GDB and an LLDB backtrace from a trap naming its source
+line; no other combination over its own.
+
+### R16.63 — A check the operands' ranges prove is removed
+
+Status: planned
+Depends on: R16.10
+
+Checks that facts the IR already has prove: an index sum that cannot
+overflow because a slice's length is at most the largest count of its
+elements (spectral-norm), a range check after a guard on the same
+length and an atom validated twice (k-nucleotide), a shift whose count
+is below the width keeping its `>= width` guard (`core/big`'s limb
+shifts), a SWAR sum that cannot overflow (`bits.ones`), and a checked
+product of operands within 2^31 in magnitude. Measured by hand patches:
+spectral-norm 19.2% fewer instructions on x86-64 beyond R16.65's
+copies, k-nucleotide 11.9% beyond R16.61 and R16.64, pidigits 19.4% on
+x86-64 and 20.2% on arm64 from the shift guard, bits-ones-u64 10%, and
+fourier-q31 on Cortex-M 6% beyond R16.55. It meets the indexed checks of
+`R551-12` and leaves the row open for its other parts.
+
+Exit evidence: each named workload counted before and after on the
+targets above; runtime fixtures that still trap at each check's edge;
+no other combination over its own.
+
+### R16.64 — An aggregate read where it lies
+
+Status: planned
+Depends on: R16.10
+
+A copied call's aggregate result is copied out before it is read, and a
+key or seed is copied for every probe; a by-value aggregate parameter
+that the callee never writes is copied in its prologue, `core/regex`'s
+`expand` and `next_match` 2,152 bytes a call. Read in place: after
+R16.61, k-nucleotide 30.2% fewer instructions on x86-64 (hand-written
+probe loop), and with R16.61 and R16.63 50.7% fewer on x86-64, 47.8% on
+arm64, and 45.8% fewer cycles at a 2,500,000-line input; regex-redux
+9.1% fewer cycles on x86-64 and 19.7% fewer instructions on arm64. A
+parameter may be read in place only where no store in the callee
+reaches the argument's origin. It takes `SR-2543`'s part about a copied
+body's argument. Taken after R16.61.
+
+Exit evidence: k-nucleotide and regex-redux counted on x86-64 and arm64
+and timed on both hosts against the base; a fixture whose callee writes
+through another path to its argument's origin, still correct; no other
+combination over its own.
+
+### R16.65 — Values kept out of the frame on the hosted backends
+
+Status: planned
+Depends on: R16.10
+
+The rest of `SR-2543` and the copies the hosted allocators leave:
+spectral-norm copies each value it moves between its routines' slots
+(27.8% of its instructions on x86-64, 16.6% on arm64, cycles 18% on
+x86-64), n-body's `advance` forms an address it already holds and passes
+the square root's operand through the frame (21.3% of instructions),
+fasta reloads its seed and copies floats (3.7% to 10.0%), and
+`core/big`'s limb loops zero-extend what is already extended, mask
+before a store that truncates and keep invariants in the frame (pidigits
+22.1% on x86-64, 16.6% on arm64; R22's measurement of
+`add_multiply_limb` puts it at 15 instructions a limb against gcc's
+10). Each figure is a hand patch measured alone; together they are not
+measured. Takes `SR-2543`.
+
+Exit evidence: spectral-norm, n-body, fasta and pidigits counted on
+x86-64 and arm64 and timed on both hosts against the base; n-body's
+`sqrtsd` reading its register; no other combination over its own.
+
+### R16.66 — The high half of a product as one instruction
+
+Status: planned
+Depends on: R16.10
+
+`SR-2756`'s high product: `bits.multiply_wide_u64` and `math`'s
+`multiply_high` are built from four 32-bit products on every target,
+where x86-64 has `mul` and `mulx`, arm64 `umulh` and RV64 `mulhu`. An IR
+operation for it, lowered on 32-bit targets as today: the
+bits-multiply-wide workload 28.6% fewer instructions on x86-64 (hand
+patch). It is what lets `core/big` use 64-bit limbs on 64-bit targets:
+R22's measurement of such kernels, hand-written with `mulx` and `adc`,
+found divide 86%, power-modulo 70% and multiply 47% fewer instructions,
+which R22's own items take on. A float's bits as a register move, `fma`
+and `sqrt` inline, and RISC-V's constant 64-bit shifts, the row's other
+parts, are taken if measured cheap here and left in the row otherwise.
+
+Exit evidence: the IR operation selected on x86-64, arm64 and RV64 and
+lowered on every 32-bit target, a runtime fixture of its edge cases on
+each; the bits-multiply-wide workload counted before and after; no
+other combination over its own.
+
+### R16.67 — RV32 code as dense as Thumb's
+
+Status: planned
+Depends on: R16.10
+
+`SR-2390`: rv32imc's `.text` is 1.68 times armv6-m's over the eighteen
+firmware workloads at `size/auto`, integer code as much as float.
+Measured by assembly rewrites, each image run to its status 42: the
+RISC-V backend's `.option norelax` keeps every call at eight bytes
+(2.2%); a 64-bit value passes through fixed registers and scratch slots
+and is copied back and forth (3.3%); frame slots addressed below `x8`
+have no compressed form, where from `sp` they would (the rest with the
+next); an address formed in a scratch register is folded into the
+access. Together: `.text` 10.3% smaller at `size/auto`, 7.7% at
+`speed/auto`, 26.0% at `none/off`, the ratio 1.68 to 1.52 and
+`inverse4`'s 1.84 to 1.40; `geometry-matrices-f32` and five other
+fixtures come under their RV32 lanes' 32 KiB at one or more profiles,
+both `log_gamma` fixtures at `speed/auto`. The row's 1.3 is not reached;
+what is left in `inverse4` is calls and argument moves, which the item
+measures and records.
+
+Exit evidence: every RV32 size baseline below the base at each profile;
+the fixtures above executed on their RV32 lanes, their `limit`s lowered
+in `compiler/tests/cortex-m/corpus.json`; the RV32 boards' cycles from
+the batch's boards; no other combination over its own.
+
+### R16.68 — RISC-V reaches an element from its address
+
+Status: planned
+Depends on: R16.10
+
+fannkuch-redux's swap loop on RISC-V takes 33 instructions a round where
+12 do: the element's address is not folded into the access (x86-64's
+D2573), a loaded byte is extended again (arm64's D2654) and steps are
+not immediates. A rewritten loop: fannkuch-redux 24.4% fewer RV64
+instructions. Taken after R16.54, whose copies sit in the same routine.
+
+Exit evidence: fannkuch-redux's RV64 instructions and the RV32 boards'
+cycles against the base; no other combination over its own.
+
+### R16.69 — Xtensa places a routine whose scratch finds no register
+
+Status: planned
+Depends on: R16.10
+
+At `speed` the Xtensa backend gives up placement for a whole routine
+when one scratch web finds no register: `firmware-fourier-q31`'s
+`passes_q31` then runs from the frame, 12,707,355 cycles on the ESP32
+at `speed-auto` against 5,237,142 at `size-auto`, whose code differs
+only by that routine (the boards' baselines, found by a diagnostic patch
+kept off any branch). Spilling that one web instead is worth up to 59%
+on both ESP32 boards; it is a bound, since Espressif's QEMU counts no
+instructions.
+
+Exit evidence: fourier-q31's ESP32 and ESP32-S3 cycles from the batch's
+boards against the base; no other combination over its own.
+
+### R16.70 — A distinct scalar passed as its base
+
+Status: planned
+Depends on: R16.10
+
+`SR-2340`: a `distinct` scalar crosses every call as an aggregate,
+passed by address and copied in byte loops; `fractional.multiply` of two
+q15 values runs 229 instructions on the Cortex-M0 where its body is
+about ten. Copying two-byte shapes by halfwords alone, a lower bound,
+took fourier-q15 17.7% fewer instructions with R16.54's copies and
+fractional-q15 7.7% (hand patches). Passed, returned and held as its
+base, its C transport and debug description unchanged.
+
+Exit evidence: `fractional.multiply` of two q15 values costing what
+`i16` arithmetic does, fourier-q15 and fractional-q15 counted on both
+Cortex-M levels; no other combination over its own.
+
+### R16.71 — Counted loops over slices vectorized
+
+Status: planned
+Depends on: R16.10
+
+After R16.53, a counted unit-stride loop over slices with no
+loop-carried value but its index, such as an `axpy`, a fill, a copy, a
+wrapping integer map or `core/big`'s limb shifts, runs its body on a
+vector register's lanes with a scalar tail; slices that may overlap are
+tested at run time with the scalar loop as the fallback, and a search
+that exits early leaves at the first lane that matches. A reduction is
+not reordered ([0590]) and no product and sum are fused. Measured:
+pidigits' two limb-shift loops, 40% of its run, take 33% less time with
+SSE2 by hand; a C reference of the same loops, an upper bound, gives
+`axpy` 44% fewer instructions at x86-64-v1 and 71% at x86-64-v3 and a
+byte search 55%. Taken after R16.53.
+
+Exit evidence: pidigits and a `core/dense` matrix-vector product timed
+at both x86-64 levels and on arm64 against the base; runtime fixtures of
+overlapping slices, tails and early exits; no other combination over
+its own.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
@@ -1884,6 +2315,18 @@ and a dependency on R16.10. Each takes one cost from R16.10's
 ranked list, a further backend's register allocation among them.
 Exit evidence: the cost measured lower against its R16.10 baseline, and no
 other combination over its own.
+
+R16.53 to R16.71 are the round planned on 2026-12-05 from measurements
+of main at `994044ea4`, ranked by measured gain against effort: R16.54,
+R16.55, R16.56, R16.57, R16.58, R16.59, R16.60, R16.61, R16.62, R16.63,
+R16.64, R16.65, R16.66, R16.67, R16.68, R16.69, R16.70, R16.53, R16.71.
+R16.53 is numbered first because R22's kernels and R16.71 depend on it.
+Items on different files run side by side: R16.56 (the flake or the
+toolchain adapter), R16.57 (the IR pipeline, the checker and the
+driver), R16.58 (`platform/posix`), R16.69 (Xtensa) and R16.53 beside
+one item a backend at a time, RISC-V and Cortex-M from R16.54, x86-64
+from R16.59, arm64 from R16.60 and the inliner from R16.61; an item
+whose text says it is taken after another waits for that one.
 
 ### R16 gate
 The standing invariant: every supported target, level and optimization
