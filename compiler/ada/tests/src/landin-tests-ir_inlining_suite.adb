@@ -418,6 +418,52 @@ package body Landin.Tests.IR_Inlining_Suite is
       end;
    end Copies_Read_Arguments_In_Place;
 
+   --  D4542: a by-value aggregate given as the storage an `inout`
+   --  parameter names is a carrier.  A routine that writes nothing but
+   --  its own frame reads it there, through the parameter's address; one
+   --  that calls is given a copy, as its entry would have made.
+   procedure Copies_Read_Through_Addresses
+     (Item : in out Landin.Testing.Context);
+   procedure Copies_Read_Through_Addresses
+     (Item : in out Landin.Testing.Context)
+   is
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+   begin
+      Lower (Item, Work,
+        "pair: type = struct left: u64 right: u64 rows: [6]u64 end pair "
+        & "total: (value: pair) -> (sum: u64) = "
+        & "sum = value.left + value.rows[5] end total "
+        & "told: (value: pair) -> (sum: u64) = "
+        & "sum = total(value) + value.right end told "
+        & "bump: (inout p: pair) -> (sum: u64) = "
+        & "p.right = 2 sum = total(p) end bump "
+        & "nudge: (inout p: pair) -> (sum: u64) = "
+        & "p.right = 3 sum = told(p) end nudge "
+        & "public main: () -> (code: i32) = mut p: pair = zeroed "
+        & "code = i32(bump(p) + nudge(p)) end main");
+      declare
+         Code : IR.Unit renames Landin.Stages.Code (Work).all;
+         Bump : constant IR.Item_Id := Named (Work, "bump");
+         Nudge : constant IR.Item_Id := Named (Work, "nudge");
+         Bump_Copies : constant Natural := Count (Code, Bump, IR.Copy_Array);
+         Nudge_Copies : constant Natural :=
+           Count (Code, Nudge, IR.Copy_Array);
+      begin
+         IR.Inlining.Run (Code, Landin.Stages.Target (Work), Opt.Speed);
+         Landin.Testing.Check
+           (Item, Calls_To (Code, Bump, Named (Work, "total")) = 0
+              and then Calls_To (Code, Nudge, Named (Work, "told")) = 0,
+            "a call given an inout parameter's storage is copied");
+         Landin.Testing.Check_Equal
+           (Item, Count (Code, Bump, IR.Copy_Array), Bump_Copies,
+            "total, which writes only its frame, reads p where it is");
+         Landin.Testing.Check
+           (Item, Count (Code, Nudge, IR.Copy_Array) > Nudge_Copies,
+            "told, which calls, is given a copy of p");
+      end;
+   end Copies_Read_Through_Addresses;
+
    --  D3216: a routine with a loop is weighed as one without, so fasta's
    --  select_symbol is copied into its caller's loop; D3215: a slice its
    --  caller keeps the address of in an address slot is read in the slot
@@ -808,5 +854,8 @@ package body Landin.Tests.IR_Inlining_Suite is
       Landin.Testing.Register
         (Into, "ir opt", "copies nest in rounds",
          Copies_Nest_In_Rounds'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "inlined copies read through an inout's address",
+         Copies_Read_Through_Addresses'Access);
    end Register;
 end Landin.Tests.IR_Inlining_Suite;

@@ -529,15 +529,23 @@ operations, where a load or store of a scalar slot nothing addresses
 weighs nothing, since allocation keeps such a slot in a register, a loop
 or not (D2100, D3216). Its address may be taken: the routine
 keeps its body for whatever reaches it by address (D3196).
-The copy's own calls stay calls. A caller
-grows by at most the larger of a fixed floor and its own weight, and calls
-inside loops are copied first. The call's block ends by storing each argument into the copy of its
+Copies are made in up to three rounds (D4540): after the first, each
+round considers only the calls inside the copies the round before it made,
+so `mem.length` inside a copied `mem.get` is copied too, a routine that
+already has copies of its own is copied with them, and a call of a
+routine inside that routine's own copy stays a call. A caller
+grows by at most the larger of a fixed floor and its own weight, across
+all the rounds, and calls inside loops are copied first. The call's block ends by storing each argument into the copy of its
 parameter, copying or clearing a by-value aggregate as the routine's entry
 would, or reading it where the caller keeps it when the routine only reads
 it and nothing can write that storage while the copy runs: in the slot
 itself when the caller kept only that whole slot's address for the call,
 dropping the address it no longer takes, so scalar replacement can split
-the slot (D3215) and describes the copied parameter by its pieces (D3217). A parameter the
+the slot (D3215) and describes the copied parameter by its pieces (D3217).
+An aggregate the caller reaches through an address, an `inout`
+parameter's storage or what an enclosing copy reads in place, is read
+there when the routine writes nothing but its own frame, and copied from
+there otherwise (D4542). A parameter the
 caller passes as a constant is read as that constant, which is what lets
 simplification fold the copy. The copy's blocks come next in the item, its
 one return last, and the rest of the caller's block after them; values that
@@ -546,13 +554,15 @@ result is read from the copy's result slot. A routine that can fail is
 copied only at lowering's failure test after its call: its `fail` stores
 the atom into the call's status slot and jumps to the failing block, and
 its return to the other. Each copied block, slot and source alias names
-its `Inline_Site` — the routine, the call's origin and the call's scope —
-and every copied instruction keeps its own origin, so its traps and line
-rows are the routine's. Debug emission turns a site into DWARF's inlined
-subroutine. Firmware targets, Cortex-M, RV32 and Xtensa, are left alone:
+its `Inline_Site` — the routine, the call's origin, the call's scope and,
+for a copy made inside another, that copy's site as its parent — and every
+copied instruction keeps its own origin, so its traps and line rows are
+the routine's. Debug emission turns a site into DWARF's inlined
+subroutine, nested inside its parent's. Firmware targets, Cortex-M, RV32 and Xtensa, are left alone:
 no firmware debugging contract describes an inlined frame. Every direct
 call the pass considers goes into the build report's `copies`, copied or
-kept, with the rule that decided it.
+kept, with the rule that decided it and, for a call inside a copy, the
+routine whose copy it stands in (D4541).
 
 Scalar replacement runs at size and speed, as the first step of
 simplification, which verifies the two passes' output in one walk; at speed
@@ -659,6 +669,11 @@ with 64 rather than with a slot carried round the loop, which x86-64
 reloaded from the frame each iteration; the compiler temporary that held
 the end loses its store, and the proofs below see a constant. A float
 constant stays in its slot, where a register can hold it across a loop.
+The sweep does the same for a slot whose one store's value it has just
+folded to a constant, for the loads it reaches after the store (D4543):
+a copy's parameter given what the copy around it computes, `7 % 64` in
+`random.next`, is then a constant in the next copy, and the shifts there a
+rotate.
 
 A check can also be proved across blocks. A comparison whose branch is the
 only way into a block bounds there the slots it compared: `at` in

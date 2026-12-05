@@ -1737,10 +1737,13 @@ process ignores SIGPIPE and gives its children the default back.
   which the debuggers show as an inlined frame of that routine (D339), a
   routine weighed as it will run rather than as lowering made it, a loop
   and all (D2100, D3216), and a slice argument read where its caller keeps
-  it, split into registers (D3215, D3217); at size a call of a routine
-  that only forwards to another is a call of that one (D3218);
-  the build report's `copies` names every call considered and the rule
-  that copied or kept it;
+  it, split into registers (D3215, D3217); a copy's own calls of small
+  routines are copied in turn, up to three deep, each shown as an inlined
+  frame inside its caller's copy (D4540), and an argument reached through
+  an `inout` parameter is read where it is (D4542); at size a call of a
+  routine that only forwards to another is a call of that one (D3218);
+  the build report's `copies` names every call considered, the rule
+  that copied or kept it and the copy it stands in (D4541);
   slices and small structs split into scalars; a branch whose arms only
   compute becomes a choice (D338); and on a hosted target a loop's float
   constants, invariant arithmetic and the addresses of arrays it indexes

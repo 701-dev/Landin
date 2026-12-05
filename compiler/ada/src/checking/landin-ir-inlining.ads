@@ -49,10 +49,12 @@ with Landin.Targets;
 --  inside the copies the round before it made -- a copied body's own
 --  calls, such as `mem.length` inside a copied `mem.get` -- by the same
 --  rules, the caller's growth bound spent across all rounds.  A routine
---  that has copies of its own is not copied again whole; its calls are
---  reached through the copies of the routines it called.  A copy made
---  inside a copy records that copy's site as its parent (D4540), which a
---  debugger is shown as a frame inside a frame.
+--  that has copies of its own is copied with them, weighed as it now is,
+--  its copies nested under the new one.  A call of a routine inside that
+--  routine's own copy, or one it is nested in, stays a call, so no
+--  recursion is unrolled.  A copy made inside a copy records that copy's
+--  site as its parent, which a debugger is shown as a frame inside a
+--  frame.
 --
 --  A caller grows by at most the larger of Growth_Floor and its own weight,
 --  calls inside loops first, so no routine more than doubles and the work

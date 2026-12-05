@@ -552,8 +552,7 @@ package body Landin.IR.Inlining is
          then
             Refuse (Reports.No_Body);
             return;
-         elsif Body_Of.Inlines.Count /= 0
-           or else not Holds (Into, Signature)
+         elsif not Holds (Into, Signature)
            or else Signature_Uses_C_ABI (Into, Signature)
            or else Signature_Machine (Into, Signature)
              /= Landin.Machine.Ordinary
@@ -1469,6 +1468,11 @@ package body Landin.IR.Inlining is
             Success, Failure : Block_Id := No_Block;
             Kept_Result : Slot_Id := No_Slot;
             Continuation : Block_Id := No_Block;
+            --  This copy's site, and where a site of the routine's own
+            --  copies lands: under this one.
+            Own : Natural := 0;
+            function Moved (Inlined : Natural) return Natural is
+              (if Inlined = 0 then Own else Own + Inlined);
             --  Where each return copies a stored result, from and to.
             Result_From, Result_Into : Storage;
             Result_Field : Natural := 0;
@@ -1556,9 +1560,23 @@ package body Landin.IR.Inlining is
             end Prepare_Result;
          begin
             Site_Count := Site_Count + 1;
+            Own := Site_Count;
             New_Sites.Append
               (Inline_Site'(Callee => Callee, Call => Code.Site,
                             Scope => Block.Scope, Parent => Block.Inlined));
+            --  D4540: the routine's own copies come with it, nested under
+            --  this one, their order kept so a parent stays before its
+            --  children.
+            for K in 1 .. Body_Of.Inlines.Count loop
+               declare
+                  Sub : Inline_Site :=
+                    Into.Inline_Sites.Element (Body_Of.Inlines.First + K);
+               begin
+                  Sub.Parent := Moved (Sub.Parent);
+                  New_Sites.Append (Sub);
+               end;
+            end loop;
+            Site_Count := Site_Count + Body_Of.Inlines.Count;
             --  A by-value aggregate the routine only reads, given by the
             --  address of a caller slot nothing can write while the copy
             --  runs, is read there, as Landin.IR.In_Place would have the
@@ -1579,8 +1597,10 @@ package body Landin.IR.Inlining is
                begin
                   Made.Concrete_Evidence := No_Evidence;
                   Made.Home := No_Slot;
-                  Made.Inlined := Site_Count;
-                  Made.Origin := Slot_Id (S);
+                  if Made.Inlined = 0 then
+                     Made.Origin := Slot_Id (S);
+                  end if;
+                  Made.Inlined := Moved (Made.Inlined);
                   if In_Place.Element (S) /= No_Slot then
                      --  Unused; the alias below names the parameter.
                      Made.Declaration := No_Declaration;
@@ -1594,8 +1614,10 @@ package body Landin.IR.Inlining is
                     Into.Aliases.Element (Body_Of.Aliases.First + A);
                begin
                   Made.Info.Place := Copy_Of (Made.Info.Place);
-                  Made.Inlined := Site_Count;
-                  Made.Origin := A;
+                  if Made.Inlined = 0 then
+                     Made.Origin := A;
+                  end if;
+                  Made.Inlined := Moved (Made.Inlined);
                   New_Aliases.Append (Made);
                end;
             end loop;
@@ -1621,7 +1643,7 @@ package body Landin.IR.Inlining is
                                     Field => 0,
                                     Initialized_On_Entry => False),
                            Path => (0, 0),
-                           Inlined => Site_Count,
+                           Inlined => Own,
                            Origin => 0,
                            Parameter => Slot_Id (S)));
                   end;
@@ -1774,7 +1796,7 @@ package body Landin.IR.Inlining is
                          (Body_Of.Blocks.First + Positive (From));
                   begin
                      Open (Block_Id (First_Copy + Order), Copied_Block.Scope,
-                           Copied_Block.Site, Site_Count);
+                           Copied_Block.Site, Moved (Copied_Block.Inlined));
                      for P in 1 .. Copied_Block.Values loop
                         declare
                            Original : constant Instruction :=
