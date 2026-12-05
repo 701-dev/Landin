@@ -48820,6 +48820,18 @@ became `negative/library-words-removed`. The rest stands.
 
 **Pinned by** `negative/library-module-moved`, where `import core/c` and `import core/heap as memory` are refused naming `platform/c` and `hosted/heap` and the fix writes each new path and keeps the alias.
 
+### D4340 — The numerical libraries are `numeric/*`, available wherever `core` is
+
+**From** D4238, D4239, and the maintainer's choice of the name and of the modules that move.
+
+**The discrepancy:** The library put every numerical module in `core/*`, because the namespace said where a module was available and all of them are freestanding. More than half of `core/*` was then mathematics, and the name no longer said what a reader found there. The decisions that made these modules, D2551 onward, name them by the paths they had, `core/dense` and the others; those records keep the paths they were written with.
+
+**Chosen:** seventeen modules move whole and unchanged to the root `numeric`, a subject namespace of D4238 available on every target `core` serves: `dense`, `sparse`, `calculus`, `ode`, `pde`, `optimize`, `interpolation`, `polynomial`, `fourier`, `filter`, `statistics`, `distribution`, `learn`, `special` and `geometry`, and the numbers only they use, `complex` and `fractional`. What a number is stays in `core`: `core/math`, which `core/random` needs; `core/big`, which `core/text` needs; `core/bits`; and `core/random`. Each move is a row of D4239's table, so `import core/dense` is refused with L0696 naming `numeric/dense`, and `refine fix` writes the new path; the import binds the same name, so `dense.solve` is still `dense.solve`. A module of `core` imports no module of a subject namespace, and `check.py` holds that, naming each import that does. The modules keep their declarations, their oracles, their stated accuracy and their fixtures, which now import the new paths; each module of `numeric` has a probe fixture of the freestanding lane, as each `core` module has.
+
+**The alternatives:** `math/*`, which reads as `core/math` again and is likelier to be a project's own directory; keeping `complex` and `fractional` in `core` as kinds of number, which nothing left in `core` imports; and keeping a module at the old path that forwards to the new one, which D4239 already rules out, since an import re-exports nothing.
+
+**Pinned by** `negative/numeric-modules-moved`, where an import of each of the seventeen old paths is refused naming its new one and the fix writes all seventeen; `scripts/tests/test_library_roots.py`, which reads the fourth row; and `check.py`'s check that no `core` module imports a subject namespace.
+
 ### D1954 — A library routine's parameters come subject first, then capabilities, then inputs
 
 **The tour said** nothing; R13's conventions (D268-D271) fix parameter names but no order, and "subject first" appears only in D945.
