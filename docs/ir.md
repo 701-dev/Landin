@@ -301,8 +301,12 @@ because [0430] makes a pointer's alignment the program's obligation. Each
 backend therefore moves an aligned parameter into its fresh slot, or clears
 it, by machine words, and keeps byte transfers for a byte-aligned extent.
 An aggregate result's hidden address is formed from the caller's own storage
-in the same way. Ordinary copies through runtime addresses keep their
-conservative forms. A direct `zeroed` internal
+in the same way. An ordinary copy or clear relies on the same alignment
+wherever its storage is: the part it reaches is aligned for its shape, a
+byte-packed C record's parts at alignment one. The RISC-V backend moves it
+by the widest unit that alignment allows, up to a register's width, and the
+Cortex-M backend by words when it allows four; a whole frame slot may move
+by the alignment its offset gives it. A direct `zeroed` internal
 aggregate argument instead carries scalar zero in the same argument position;
 the callee clears its own complete shaped parameter slot. Stored values still
 carry addresses and are copied. C ABI arguments retain caller materialization

@@ -10752,6 +10752,171 @@ package body Landin.Tests.Backend_Suite is
    --  at an odd offset; its access is exactly as many byte loads or stores
    --  as it has bytes, at displacements 0 .. size - 1 from one register,
    --  with no wider access through that register among them.
+   --  D4460: a copy or a clear through a pointer moves by the alignment
+   --  of the shape it reaches, on RV64, RV32 and Cortex-M alike, and a
+   --  byte-packed C record, alignment one, still a byte at a time.  QEMU's
+   --  user emulation performs a misaligned RV64 access silently, so the
+   --  emitted text is held here.
+   procedure Copies_Move_By_The_Reached_Alignment
+     (Item : in out Landin.Testing.Context);
+
+   procedure Copies_Move_By_The_Reached_Alignment
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "ones: type = struct" & LF
+        & "    a: u8" & LF & "    b: [6]u8" & LF
+        & "end ones" & LF
+        & "fours: type = struct" & LF
+        & "    a: u32" & LF & "    b: u16" & LF
+        & "end fours" & LF
+        & "eights: type = struct" & LF
+        & "    a: u64" & LF & "    b: u32" & LF
+        & "end eights" & LF
+        & "wire: type = layout(c, packed) struct" & LF
+        & "    kind: u8" & LF & "    word: u32" & LF & "    long: u64" & LF
+        & "end wire" & LF
+        & "public copy_ones: (p: ptr mut ones, q: ptr ones) -> none ="
+        & " p.val = q.val end copy_ones" & LF
+        & "public copy_fours: (p: ptr mut fours, q: ptr fours) -> none ="
+        & " p.val = q.val end copy_fours" & LF
+        & "public copy_eights: (p: ptr mut eights, q: ptr eights) -> none ="
+        & " p.val = q.val end copy_eights" & LF
+        & "public copy_wire: (p: ptr mut wire, q: ptr wire) -> none ="
+        & " p.val = q.val end copy_wire" & LF
+        & "public clear_fours: (p: ptr mut fours) -> none ="
+        & " p.val = zeroed end clear_fours" & LF
+        & "public clear_eights: (p: ptr mut eights) -> none ="
+        & " p.val = zeroed end clear_eights" & LF
+        & "public clear_wire: (p: ptr mut wire) -> none ="
+        & " p.val = zeroed end clear_wire" & LF;
+
+      type Expectation is record
+         Routine : Ada.Strings.Unbounded.Unbounded_String;
+         Present : Ada.Strings.Unbounded.Unbounded_String;
+         Absent  : Ada.Strings.Unbounded.Unbounded_String;
+      end record;
+      type Expectations is array (Positive range <>) of Expectation;
+
+      function E (Routine, Present, Absent : String) return Expectation
+      is ((Ada.Strings.Unbounded.To_Unbounded_String (Routine),
+           Ada.Strings.Unbounded.To_Unbounded_String (Present),
+           Ada.Strings.Unbounded.To_Unbounded_String (Absent)));
+
+      Profiles : constant array (1 .. 2) of Landin.Optimization.Options :=
+        [Landin.Optimization.Reference_Options,
+         Landin.Optimization.Default_Options];
+
+      function Body_Of (Text, Routine : String) return String;
+
+      --  The text of ROUTINE in TEXT: from its label to the next `.size`.
+      function Body_Of (Text, Routine : String) return String is
+         First : constant Natural := Index (Text, LF & Routine & ":" & LF);
+         Last  : Natural;
+      begin
+         if First = 0 then
+            return "";
+         end if;
+         Last := Ada.Strings.Fixed.Index
+           (Text (First .. Text'Last), HT & ".size ");
+         return Text (First .. (if Last = 0 then Text'Last else Last));
+      end Body_Of;
+
+      procedure Hold
+        (Facts : Landin.Targets.Target_Facts;
+         Cases : Expectations);
+
+      procedure Hold
+        (Facts : Landin.Targets.Target_Facts;
+         Cases : Expectations)
+      is
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Ran : Natural;
+      begin
+         Lower (Work, Source, Ran);
+         Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+         if Landin.Stages.Failed (Work) then
+            return;
+         end if;
+         for Options of Profiles loop
+            declare
+               Assembly : Ada.Strings.Unbounded.Unbounded_String;
+               Report : Landin.Build_Reports.Report;
+            begin
+               if Facts = Landin.Targets.Cortex_M then
+                  Landin.Backend.Cortex_M.Emit
+                    (Landin.Stages.Code (Work).all,
+                     Landin.Stages.Meanings (Work).all,
+                     Landin.Stages.Identities (Work).all,
+                     Landin.Stages.Target (Work), Options, Assembly, Report);
+               else
+                  Landin.Backend.RiscV.Emit
+                    (Landin.Stages.Code (Work).all,
+                     Landin.Stages.Meanings (Work).all,
+                     Landin.Stages.Identities (Work).all,
+                     Landin.Stages.Target (Work), Options, Assembly, Report,
+                     Level => Landin.Targets.Levels.Default_Level (Facts));
+               end if;
+               for One of Cases loop
+                  declare
+                     Name : constant String :=
+                       Ada.Strings.Unbounded.To_String (One.Routine);
+                     Present : constant String :=
+                       Ada.Strings.Unbounded.To_String (One.Present);
+                     Absent : constant String :=
+                       Ada.Strings.Unbounded.To_String (One.Absent);
+                     Text : constant String := Body_Of
+                       (LF & Ada.Strings.Unbounded.To_String (Assembly),
+                        Name);
+                  begin
+                     Landin.Testing.Check
+                       (Item, Text /= ""
+                        and then (Present = ""
+                                  or else Contains (Text, Present))
+                        and then (Absent = ""
+                                  or else not Contains (Text, Absent)),
+                        Landin.Targets.Name (Facts) & " " & Name & " at "
+                        & Landin.Optimization.Objective'Image
+                            (Options.Optimize)
+                        & " holds `" & Present & "` and not `" & Absent
+                        & "`" & LF & Text);
+                  end;
+               end loop;
+            end;
+         end loop;
+      end Hold;
+   begin
+      --  `p.val = zeroed` may clear a temporary and copy it through p:
+      --  either way no byte loop for an aligned shape, and no wider access
+      --  than a byte through the packed record's pointer.
+      Hold (Landin.Targets.Linux_RV64,
+            [E ("copy_ones", HT & "lbu x28, 0(x6)", HT & "lhu x28"),
+             E ("copy_fours", HT & "lw x28, 4(x6)", HT & "lbu x28, 0(x6)"),
+             E ("copy_eights", HT & "ld x28, 8(x6)", HT & "lbu x28, 0(x6)"),
+             E ("copy_wire", HT & "lbu x28, 0(x6)", HT & "lw x28"),
+             E ("copy_wire", "", HT & "ld x28"),
+             E ("clear_fours", "", HT & "sb zero, 0(x5)"),
+             E ("clear_fours", "", HT & "lbu x28, 0(x6)"),
+             E ("clear_eights", "", HT & "sb zero, 0(x5)"),
+             E ("clear_eights", "", HT & "lbu x28, 0(x6)"),
+             E ("clear_wire", "", HT & "sd x28"),
+             E ("clear_wire", "", HT & "sw x28")]);
+      Hold (Landin.Targets.RV32,
+            [E ("copy_eights", HT & "lw x28, 0(x6)", HT & "ld x28"),
+             E ("copy_eights", "", HT & "lbu x28, 0(x6)"),
+             E ("copy_wire", HT & "lbu x28, 0(x6)", HT & "lw x28"),
+             E ("clear_eights", "", HT & "sb zero, 0(x5)"),
+             E ("clear_eights", "", HT & "lbu x28, 0(x6)"),
+             E ("clear_wire", "", HT & "sw x28")]);
+      Hold (Landin.Targets.Cortex_M,
+            [E ("copy_fours", HT & "ldmia r2!, {r4, r5}",
+                HT & "ldrb r5, [r2]"),
+             E ("copy_wire", HT & "ldrb r5, [r2]", HT & "ldmia r2!"),
+             E ("clear_fours", "", HT & "strb r5, [r0]"),
+             E ("clear_fours", "", HT & "ldrb r5, [r2]"),
+             E ("clear_wire", "", HT & "ldmia r2!")]);
+   end Copies_Move_By_The_Reached_Alignment;
+
    procedure RV64_Packed_Fields_Move_By_Byte
      (Item : in out Landin.Testing.Context);
 
@@ -12387,6 +12552,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RV64 packed fields move by byte",
          RV64_Packed_Fields_Move_By_Byte'Access);
+      Landin.Testing.Register
+        (Into, "backend", "copies move by the reached alignment",
+         Copies_Move_By_The_Reached_Alignment'Access);
       Landin.Testing.Register
         (Into, "backend", "RV64 jumps are near within a routine",
          RV64_Jumps_Are_Near_Within_A_Routine'Access);
