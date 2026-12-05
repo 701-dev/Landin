@@ -65,6 +65,13 @@ on:
 permissions:
   contents: read
 
+#  A check that meets known noise retries the one part that met it, at most
+#  twice, on branch and batch pushes and a dispatch off main; on main's push
+#  and the schedule the first failure fails the job (Q-513).  scripts/noise.py
+#  records each retry and the gate job counts them by lane.
+env:
+  LANDIN_NOISE_RETRIES: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'schedule') && '0' || '2' }}
+
 #  Superseded candidates on one branch must not occupy the native hosts.
 #  A manual dispatch, a push to main and the schedule each get a group of
 #  their own, so nothing cancels them: a shared group would still cancel
@@ -227,6 +234,11 @@ jobs:
           python3 compiler/tests/test_determinism_controls.py
           python3 compiler/tests/quality/test_check.py
           python3 compiler/tests/debugging/test_check.py
+      #  The noise this job retried, its summary and its record (R22.49).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  Compile the debug executables once on Linux x86-64 for the debug suite,
   #  build-modes and determinism.  A job cannot wait on another job's step, so
@@ -399,6 +411,11 @@ jobs:
           refine="$PWD/compiler/ada/build/linux-amd64/debug/bin/refine"
           python3 scripts/records.py --refine "$refine" check --github
           LANDIN_REFINE="$refine" python3 -m unittest scripts.tests.test_records_native
+      #  The noise this job retried, its summary and its record (R22.49).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  The Linux x86-64 release executables are built twice.  This job
   #  builds them over the object tree an earlier run left in the cache,
@@ -722,6 +739,11 @@ jobs:
           python3 compiler/tests/dap/session.py --debugger=gdb \
             --refine="$PWD/compiler/ada/build/linux-amd64/release/bin/refine" \
             --output="$RUNNER_TEMP/dap"
+      #  The noise this job retried, its summary and its record (R22.49).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  D364: the same outside user on a stock Ubuntu, with the release
   #  compiler as a downloaded archive and only the image's own GCC, its
@@ -1147,6 +1169,11 @@ jobs:
           name: measure-time-${{ matrix.target }}
           path: ${{ runner.temp }}/measure-time/time.json
           retention-days: 90
+      #  The noise this job retried, its summary and its record (R22.49).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  QEMU and GDB on the locked tools, with the release compiler.
   #  Four workers, each with its own shared GDB.  Every lane in one job took
@@ -1851,6 +1878,11 @@ jobs:
           python3 compiler/tests/test_compile_publication.py --refine "$refine"
           python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
           python3 compiler/tests/server/native_session.py --refine "$refine"
+      #  The noise this job retried, its summary and its record (R22.49).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  The same native host checks with the release compiler, using the
   #  checked artifact from this revision's Darwin release build, in two
@@ -2032,6 +2064,11 @@ jobs:
           name: darwin-lldb-evidence
           path: ${{ runner.temp }}/lldb-evidence.tar.gz
           retention-days: 14
+      #  The noise this job retried, its summary and its record (R22.49).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  The shared hosted corpus executed natively, every source verdict with
   #  Darwin selected, end-to-end fixtures among them, and the regenerated
@@ -2240,6 +2277,11 @@ jobs:
           python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
           python3 compiler/tests/test_formatter_write_safety.py --refine "$refine" --scratch /dev/shm/landin-loop
           python3 compiler/tests/server/native_session.py --refine "$refine"
+      #  The noise this job retried, its summary and its record (R22.49).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  Compile the Linux arm64 release executables, from clean, once for
   #  arm64-release and arm64-release-checks.  As one job of build, corpus
@@ -2453,6 +2495,11 @@ jobs:
           PATH="$LANDIN_GNAT_HOME/bin:$PATH" python3 compiler/tests/linux-arm64/bindings.py \
             --refine "$PWD/compiler/ada/build/linux-arm64/release/bin/refine" \
             --clang clang-19 --output "$RUNNER_TEMP/bindings"
+      #  The noise this job retried, its summary and its record (R22.49).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  Emit and inspect on Linux x86-64, then boot a fresh VM from the locked
   #  official FreeBSD image and execute there, all in one hosted job per
@@ -2551,6 +2598,11 @@ jobs:
             ${{ runner.temp }}/freebsd-evidence/measure/size.json
             ${{ runner.temp }}/freebsd-evidence/measure/moves.json
           retention-days: 30
+      #  The noise this job retried, its summary and its record (R22.49).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  refine built on FreeBSD x86-64 and tested there.  GNAT-FSF-builds
   #  publishes no FreeBSD GNAT, so the freebsd-toolchain action restores
@@ -3364,6 +3416,11 @@ jobs:
           --debugger-path=gdb=gdb-multiarch
           --refine="$PWD/compiler/ada/build/linux-amd64/release/bin/refine"
           --output="$RUNNER_TEMP/dap"
+      #  The noise this job retried, its summary and its record (R22.49).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   # Checked Linux compiler cross-emits; RISE runs the transferred payloads on
   # physical RV64. ISA execution probes hardware before extended code runs.
@@ -3851,6 +3908,20 @@ jobs:
         run: >-
           python3 scripts/gate_inputs.py moves
           "$RUNNER_TEMP/measure-figures" "$RUNNER_TEMP/measure-cycles"
+      #  Every part a job retried for known noise (scripts/noise.py), counted
+      #  by lane in one annotation, which scripts/gate_history.py records;
+      #  a lane that retried more parts than its noise rate allows fails
+      #  the gate as a regression.
+      - name: The noise the jobs retried
+        if: always() && needs.inputs.outputs.reuse != 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: noise-retries-*
+          path: ${{ runner.temp }}/noise-retries
+      - name: The retries by lane, against each lane's noise rate
+        if: always()
+        run: python3 scripts/noise.py aggregate "$RUNNER_TEMP/noise-retries"
       #  Each failed job's outside signature, matched in its log and
       #  recorded on the run, which scripts/gate_history.py reads back.
       #  It never fails the gate.
