@@ -298,6 +298,123 @@ class FreeBSDControls(unittest.TestCase):
         self.assertIn('freebsd-x86-64: 2 of 4 outcomes passed', said.getvalue())
         self.assertFalse(any('meta' in r for r in results))
 
+    def guest_lane(self, tmp, answers):
+        """A lane whose fake guest answers each program's runs in turn from
+        ANSWERS, LABEL: [(status, seconds), ...], the last one for good."""
+        import io
+        import tarfile
+        lane = LANE.Lane.__new__(LANE.Lane)
+        lane.args = SimpleNamespace(arch='arm64', kind='runtime')
+        lane.target = 'freebsd-arm64'
+        lane.output = Path(tmp)
+        lane.bundle = Path(tmp) / 'bundle'
+        lane.bundle.mkdir()
+        lane.source_root = Path('/home/runner/work/Landin/Landin')
+        lane.remote_prefix = '/tmp/landin-control'
+        lane.remote_bundle = Path(lane.remote_prefix) / 'bundle'
+        lane.standard_input = lambda result: '/dev/null'
+        results = [{'case': 'runtime/' + label, 'label': label, 'level': None,
+                    'base': tmp, 'meta': {'status': '42', 'stream': 'merged'}}
+                   for label in answers]
+        ran, listed = [], {}
+
+        def checked(command, **keywords):
+            if command.startswith('cat > '):
+                listed[command[6:]] = keywords['input'].decode()
+                return b''
+            if command.startswith('sh '):
+                return b''
+            name = command.split()[-1]
+            labels = [line.rsplit('.', 1)[0] for line in
+                      listed[name.replace('.tar.gz', '.list')].split()][::3]
+            buffer = io.BytesIO()
+            with tarfile.open(fileobj=buffer, mode='w:gz') as tar:
+                for label in labels:
+                    ran.append(label)
+                    turn = answers[label]
+                    status, seconds = turn.pop(0) if len(turn) > 1 else turn[0]
+                    for suffix, data in (('.status', b'%d\n' % status), ('.stdout', b''),
+                                         ('.time', b'1000.5\n%.3f\n' % (1000.5 + seconds))):
+                        info = tarfile.TarInfo(label + suffix)
+                        info.size = len(data)
+                        tar.addfile(info, io.BytesIO(data))
+            return buffer.getvalue()
+        return lane, results, SimpleNamespace(checked=checked), ran
+
+    def run_guest(self, answers, environ):
+        """The lane over ANSWERS under ENVIRON: its results, the programs
+        the guest ran, the noise records, what it said and its failure."""
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            lane, results, guest, ran = self.guest_lane(tmp, answers)
+            record = Path(tmp) / 'retries.jsonl'
+            failed = None
+            with patch.dict(os.environ, dict(environ, LANDIN_NOISE_RECORD=str(record)), clear=False), \
+                    patch('sys.stdout', io.StringIO()) as said:
+                try:
+                    lane.execute(guest, results)
+                except LANE.OutcomeFailures as error:
+                    failed = error
+            rows = ([json.loads(line) for line in record.read_text().splitlines()]
+                    if record.exists() else [])
+        return results, ran, rows, said.getvalue(), failed
+
+    def test_a_program_at_its_limit_once_passes_on_its_retry_and_is_recorded(self):
+        #  D4383: the guest's timeout(1) status 124 is the program that met
+        #  the noise; it alone runs again, and the record names it.
+        results, ran, rows, said, failed = self.run_guest(
+            {'slow': [(124, 60.02), (42, 21.5)], 'quick': [(42, 3.25)]},
+            {'LANDIN_NOISE_RETRIES': '2'})
+        self.assertIsNone(failed)
+        self.assertEqual(ran, ['slow', 'quick', 'slow'])
+        self.assertEqual([r['status'] for r in results], ['passed', 'passed'])
+        self.assertEqual([(r['seconds'], r.get('attempts')) for r in results], [(21.5, 2), (3.25, None)])
+        self.assertEqual(rows, [{'lane': 'freebsd-arm64-runtime', 'part': 'slow',
+                                 'first': 'guest status 124 after 60.020 s',
+                                 'retries': ['guest status 42 after 21.500 s'],
+                                 'passed': True, 'seconds': [60.02, 21.5]}])
+        self.assertIn('noise: freebsd-arm64-runtime, slow: first guest status 124', said)
+        self.assertNotIn('past half', said)
+
+    def test_a_program_at_its_limit_every_time_fails_and_is_recorded(self):
+        results, ran, rows, said, failed = self.run_guest(
+            {'stuck': [(124, 60.01)], 'quick': [(42, 3.0)]}, {'LANDIN_NOISE_RETRIES': '2'})
+        self.assertEqual(ran, ['stuck', 'quick', 'stuck', 'stuck'])
+        self.assertEqual(failed.failures, ['stuck: guest status 124, expected 42'])
+        self.assertEqual(len(rows), 1)
+        self.assertFalse(rows[0]['passed'])
+        self.assertEqual(len(rows[0]['retries']), 2)
+        self.assertIn('freebsd-arm64: stuck took 60.010 s of its 60 s limit, past half', said)
+
+    def test_no_retry_on_main_or_past_the_jobs_deadline(self):
+        for environ in ({'LANDIN_NOISE_RETRIES': '0'},
+                        {'LANDIN_NOISE_RETRIES': '2', 'LANDIN_JOB_DEADLINE': '1'}):
+            with self.subTest(environ=environ):
+                results, ran, rows, said, failed = self.run_guest(
+                    {'slow': [(124, 60.0), (42, 2.0)]}, environ)
+                self.assertEqual(ran, ['slow'])
+                self.assertEqual(rows, [])
+                self.assertEqual(failed.failures, ['slow: guest status 124, expected 42'])
+
+    def test_programs_past_half_their_limit_are_named_beside_their_times(self):
+        results, ran, rows, said, failed = self.run_guest(
+            {'near': [(42, 30.5)], 'half': [(42, 30.0)]}, {})
+        self.assertIsNone(failed)
+        self.assertEqual([(r['label'], r['seconds'], r['guest_status']) for r in results],
+                         [('near', 30.5, 42), ('half', 30.0, 42)])
+        self.assertIn('near took 30.500 s of its 60 s limit, past half', said)
+        self.assertNotIn('half took', said)
+
+    def test_the_guest_clock_is_read_to_the_second_without_nanoseconds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'p.time'
+            for text, seconds in (('10.25\n12.5\n', 2.25), ('10.N\n13.N\n', 3.0),
+                                  ('10.0\n', None), ('x y\n', None)):
+                path.write_text(text)
+                with self.subTest(text=text):
+                    self.assertEqual(LANE.wall_seconds(path), seconds)
+            self.assertIsNone(LANE.wall_seconds(Path(tmp) / 'absent'))
+
     def test_every_lldb_session_runs_after_one_fails(self):
         lane = LANE.Lane.__new__(LANE.Lane)
         lane.target = 'freebsd-x86-64'
@@ -373,8 +490,8 @@ class FreeBSDControls(unittest.TestCase):
                                    '/tmp/landin-control/bundle -T /tmp/landin-control-results.list'])
         self.assertEqual(written[1][0], 'cat > /tmp/landin-control-results.list')
         names = written[1][1].splitlines()
-        self.assertEqual(len(names), 1500 * 2 + 1500 * 3)
-        self.assertEqual(names[:3], ['case-0.stdout', 'case-0.status', 'case-1.stdout'])
+        self.assertEqual(len(names), 1500 * 3 + 1500 * 4)
+        self.assertEqual(names[:4], ['case-0.stdout', 'case-0.status', 'case-0.time', 'case-1.stdout'])
 
     def test_a_c_archive_fixture_is_compiled_from_its_work_copy(self):
         #  compiler/tests/README.md: each `c-archives` source is compiled
