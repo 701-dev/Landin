@@ -6781,7 +6781,7 @@ fixtures, and no other workload over its own.
 
 ### R22.92 — `big`'s decimal text
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Split off by R22.90: `big-decimal`, the decimal text of a 65,536-bit
