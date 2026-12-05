@@ -7234,6 +7234,22 @@ maintainer answered [Q-730](roadmap/questions/Q-730.md) on 2026-12-04:
 the atoms modules share stay where they are, and `core/failure` is gone. Filed: `SR-2838`, a failure's words written as bytes, and
 `SR-2839`, a group's call naming every argument.
 
+Landed in batch-19, with the register sweep of 2026-12-04 and the
+answers to Q-729 and Q-730, on gate 47513442755 and boards 47513449414,
+whose legs ran fresh on a new board identity; no hardware record moved.
+Its second push carried the fixes for gate 47327466244: `refine fix`
+leaves a call bare under `lenof`, whose operand `[]u8(...)` cannot be,
+and the two Windows events fixtures and the Cortex-M counterpart name
+`io.io_failed` in their failure sets; and Darwin's and FreeBSD's sizes
+recorded from that gate. Its third push raised the `measure-time` jobs'
+limit from 120 to 180 minutes on the maintainer's word: R24.20 moves
+every image, so each job timed all 228 distinct pairs rather than the 48
+of the batches before it, and a slow runner was cancelled at 120 minutes
+three times, in boards run 47327491061 and both attempts of 47363265137;
+in 47513449414 the arm64 job took 124 minutes.
+Filed: `SR-2858`, `--base` selecting a fixture the change deleted, and
+`SR-2869`, a watch ended by an answer the shared poller did not expect.
+
 ### R24.30 — Library roots in one table, and a module that moves
 
 Status: complete
