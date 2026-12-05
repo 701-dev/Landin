@@ -2058,7 +2058,7 @@ no other combination over its own.
 
 ### R16.60 — arm64 reaches a field from its base
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 D4097 and D4098 took the offset into the access and let an address slot
