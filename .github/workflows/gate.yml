@@ -1310,6 +1310,17 @@ jobs:
             --refine "$PWD/compiler/ada/build/linux-amd64/release/bin/refine" \
             --output "$RUNNER_TEMP/cortex-m-evidence"
 
+      #  D4388: each corpus lane's every step with its time and limit, and
+      #  the steps past half their limit, kept whether the lane passed or not.
+      - name: Keep the corpus lanes' step times
+        if: always() && matrix.part != 'programs'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cortex-m-times-${{ matrix.part }}
+          path: ${{ runner.temp }}/cortex-m-evidence/*/corpus/times.json
+          if-no-files-found: ignore
+          retention-days: 30
+
       #  D470's retained-profile measurement: the stack-switch consumer's
       #  flash, static RAM with its fibre backing, main-stack reservation,
       #  each fibre's backing and painted peak, and the fit verdict, at

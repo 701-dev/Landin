@@ -1478,7 +1478,25 @@ that met it, at most twice and never past the job's limit (D4395):
   (D4396);
 - `test_tool_cancellation.py`'s case in which `refine` ended before the
   control saw its handlers (D4396);
-- STREAM-PARTS
+- `measure-time`'s pair still past its tolerance once every pair is
+  timed, on a fresh interleave at three times the samples, never past 160
+  minutes into the job (D4380); a pair whose base side moved is reported
+  as `NOISE` and still fails (D4381), and one whose two images execute the
+  same instruction count, counted on `linux-x86-64` alone, is `PLACEMENT`
+  and fails nothing (D4382);
+- a FreeBSD program at the guest's `timeout 60`, or an RV64 program at the
+  test program's two minutes on a `--runner=` lane, run again alone,
+  never past `LANDIN_JOB_DEADLINE`, ten minutes inside the job's limit;
+  both lanes keep every program's wall time, `summary.json`'s `seconds`
+  and the `rv64-qemu-times-N` artifact, and name the programs past half
+  their limit (D4383-D4385);
+- a `windows-microsoft` or `windows-arm64-microsoft` link that exits
+  non-zero, each command of Clang's link run by the lane, whose
+  `*.link.log` keeps each command's whole output and status, each
+  attempt's kept (D4392, D4393); and `windows-arm64-debugger`'s session in
+  which LLDB lost a step, which D2970 retries on every event, `main`
+  included, now recorded (D4391).
+CORTEX-PART
 
 A retry runs on branch and batch pushes and a dispatch off `main`:
 `gate.yml` sets `LANDIN_NOISE_RETRIES` to 2 there and to 0 on `main`'s
