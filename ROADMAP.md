@@ -1918,7 +1918,7 @@ other combination over its own.
 
 ### R16.54 — Copies and clearing by the reached shape's alignment
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 The RISC-V backend copies every record and array a byte at a time, six
