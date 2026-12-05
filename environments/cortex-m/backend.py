@@ -418,7 +418,7 @@ def session(run, port, expected, traps, before=(), profile=None, vfp=False):
         #  A software watchpoint would single-step the whole program.
         'assert guard.type == gdb.BP_HARDWARE_WATCHPOINT, "the stack guard is no hardware watchpoint"',
         'end',
-        *watched_continue(run),
+        *watched_continue(run, (bottom, 16)),
         'python', 'import json, struct',
         'def value(expr): return int(gdb.parse_and_eval(expr))',
         #  Where the program stopped, said before anything is held to it:
@@ -460,7 +460,7 @@ def session(run, port, expected, traps, before=(), profile=None, vfp=False):
         'print("R650_GENERATED_QEMU_PASS")', 'end', 'quit', ''])
 
 
-def watched_continue(run):
+def watched_continue(run, guard=None):
     """The session's `continue` to the harness's result loops, which finds
     the guest parked in one by its PC, never by a breakpoint, and gives up
     at SESSION_LIMIT so that a program still running says where it is
@@ -474,13 +474,17 @@ def watched_continue(run):
     zeros to the limit rather than faulting, and the pc is the only sign of
     where it went.  How long the program ran, from the stack's paint to its
     stop, is written to RUN's `ran.json` beside SESSION_LIMIT (D4388).
+    GUARD, the stack guard's (address, bytes), is held to its paint at each
+    look, so an overrun whose watchpoint hit a look's interrupt swallowed
+    is still stopped.
     """
     return [
         'python', 'import gdb, json, sys',
         f'sys.path.insert(0, {str(HERE)!r}) if {str(HERE)!r} not in sys.path else None',
         'from parked import parked_continue',
         'late, ran, looks = parked_continue(gdb, {int(gdb.parse_and_eval(name)) & ~1'
-        ' for name in ("&backend_done", "&backend_fault_done")}, %d)' % SESSION_LIMIT,
+        ' for name in ("&backend_done", "&backend_fault_done")}, %d, guard=%r)'
+        % (SESSION_LIMIT, guard),
         f'with open({str(run.out / "ran.json")!r}, "w") as f: json.dump({{"seconds":'
         f' round(ran, 3), "limit_seconds": {SESSION_LIMIT}, "looks": looks,'
         f' "late": late}}, f)',
@@ -550,7 +554,7 @@ def rv32_session(run, port, expected, traps, before=(), profile=None):
         f'guard = gdb.Breakpoint("*(unsigned char (*)[16]){bottom}", gdb.BP_WATCHPOINT, gdb.WP_WRITE)',
         'assert guard.type == gdb.BP_HARDWARE_WATCHPOINT, "the stack guard is no hardware watchpoint"',
         'end',
-        *watched_continue(run),
+        *watched_continue(run, (bottom, 16)),
         'python', 'import json, struct',
         'def value(expr): return int(gdb.parse_and_eval(expr))',
         'def where(address):',

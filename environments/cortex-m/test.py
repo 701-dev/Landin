@@ -1133,8 +1133,8 @@ class ProbeFailures(unittest.TestCase):
             #  D4387: the result loops are found by the pc, not stopped at
             #  by breakpoints, and the program's run is written beside its limit.
             self.assertIn('from parked import parked_continue', watched)
-            self.assertIn('("&backend_done", "&backend_fault_done")}, %d)' % SESSION_LIMIT,
-                          watched)
+            self.assertIn('("&backend_done", "&backend_fault_done")}, %d, guard=None)'
+                          % SESSION_LIMIT, watched)
             self.assertIn(str(Path(directory) / 'ran.json'), watched)
             self.assertNotIn('break', watched)
         said = '\n'.join(still_running('value("$ra")'))
@@ -1164,7 +1164,7 @@ class ProbeFailures(unittest.TestCase):
             run = Run(Path(directory), Path(directory))
             for script in (backend.session(run, 1, 0, False, profile=profile),
                            backend.rv32_session(run, 1, 0, False, profile=profile)):
-                self.assertIn('\n'.join(watched_continue(run)), script)
+                self.assertIn('\n'.join(watched_continue(run, (0x20003000, 16))), script)
                 self.assertNotIn('break backend_done', script)
                 self.assertNotIn('break backend_fault_done', script)
                 self.assertLess(script.index('if late:'),
@@ -1278,6 +1278,22 @@ class ProbeFailures(unittest.TestCase):
         self.assertAlmostEqual(seconds, 1.0)
         self.assertLessEqual(max(gdb.waits), PARK_POLL)
         self.assertEqual(looks, len(gdb.waits) - 1)
+        #  A look's interrupt that swallowed the guard's watchpoint hit: the
+        #  stop is SIGINT, but the guard's paint is gone, so the wait ends
+        #  there as the watchpoint's would, not at the limit.
+        from parked import PAINT
+        now = [0.0]
+        gdb = Gdb([0x17c, 0x184] + [0x188] * 1000, now)
+        memory = [PAINT.to_bytes(4, 'little') * 4, PAINT.to_bytes(4, 'little') * 3 + b'\0' * 4]
+
+        class Inferior:
+            def read_memory(self, address, size):
+                assert (address, size) == (0x20003000, 16)
+                return memory.pop(0) if len(memory) > 1 else memory[0]
+        gdb.selected_inferior = lambda: Inferior()
+        late, _, looks = parked_continue(gdb, parks, 20, clock=lambda: now[0],
+                                         timer=timer_for(gdb), guard=(0x20003000, 16))
+        self.assertEqual((late, looks, gdb.pc), (False, 1, 0x184))
 
     def test_each_step_is_timed_and_one_past_half_its_limit_is_named(self):
         """D4388: a corpus run records each step's time beside its limit and

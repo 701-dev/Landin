@@ -38,7 +38,20 @@ def interrupted(gdb, event):
     return isinstance(event, gdb.SignalEvent) and event.stop_signal == 'SIGINT'
 
 
-def parked_continue(gdb, parks, limit, clock=time.monotonic, timer=threading.Timer):
+#  The word the harness paints the stack with, which the guard holds.
+PAINT = 0xa55ac33c
+
+
+def guard_written(gdb, guard):
+    """Whether the guard's words, GUARD (address, bytes), still hold the
+    paint; a write the watchpoint should have stopped leaves them changed."""
+    address, size = guard
+    held = bytes(gdb.selected_inferior().read_memory(address, size))
+    return held != PAINT.to_bytes(4, 'little') * (size // 4)
+
+
+def parked_continue(gdb, parks, limit, clock=time.monotonic, timer=threading.Timer,
+                    guard=None):
     """Continue the guest until its PC is one of PARKS, it stops by itself, or
     LIMIT seconds pass; return (late, seconds, looks): whether LIMIT ended the
     wait, how long the guest ran and how many looks found it still running.
@@ -48,6 +61,12 @@ def parked_continue(gdb, parks, limit, clock=time.monotonic, timer=threading.Tim
     that fires as the guest stops by itself finds nothing to interrupt, and a
     late one, served by the next `continue` of this session or another's,
     does nothing.
+
+    GUARD, the stack guard's (address, bytes), is read after each look that
+    found the guest running: a look's interrupt that meets the guard's
+    watchpoint hit is reported as SIGINT and the hit is lost, which let an
+    overrun run on to LIMIT in gate 47550812635.  Paint gone from the guard
+    stops the wait as the watchpoint would have.
     """
     stops = []
     seen = stops.append
@@ -84,6 +103,8 @@ def parked_continue(gdb, parks, limit, clock=time.monotonic, timer=threading.Tim
             if int(gdb.parse_and_eval('$pc')) & ~1 in parks:
                 break
             if own:
+                break
+            if guard is not None and guard_written(gdb, guard):
                 break
             if clock() >= deadline:
                 late = True
