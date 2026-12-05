@@ -7304,7 +7304,7 @@ the unit closures `test_unit_closure` pins.
 
 ### R24.40 — The numerical libraries leave `core/*`
 
-Status: planned
+Status: active
 Depends on: R24.20, R24.30
 
 The numerical methods move to `numeric/*` (Q-714): `dense`, `sparse`,
