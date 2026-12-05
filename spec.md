@@ -26220,7 +26220,9 @@ few lines that leave T and B alone between, when T is written again
 before it is read. Within a straight run a copy into a register already
 equal to its source goes, and a word reloaded from an x8 home the run
 last stored from a register still holding it becomes a move from that
-register. Unless debug output describes the homes, a store to a home no
+register, and a register write of an instruction that does nothing
+else goes when the register is written again before it is read. Unless
+debug output describes the homes, a store to a home no
 load of the routine reads goes, where neither x8 nor sp is read as a
 value, so no other code can reach the home. And a home's access is made
 from sp wherever sp's distance below x8 is the same on every way to it,
@@ -26228,10 +26230,11 @@ found by following the routine's labels to a fixed point; the
 compressed forms then take offsets up to 252. A routine with an assembly
 block keeps its text; one with an address taken of a label or a jump
 through a register keeps its homes on x8. Over the eighteen firmware
-workloads RV32's `.text` falls 11.6% at `size/auto`, 8.9% at
+workloads RV32's `.text` falls 12.0% at `size/auto`, 9.2% at
 `speed/auto` and 27.8% at `none/off`, D4661's share included, every
 image returning its oracle's value, and the ratio to Cortex-M0's goes
-from 1.68 to 1.48 at `size/auto`.
+from 1.68 to 1.48 at `size/auto`; `geometry-matrices-f32`'s `inverse4`
+from 1.84 times Thumb's to 1.28.
 
 **The alternatives:** sp-relative homes in selection, which would track
 the depth through every label as the pass does afterwards, in each of

@@ -10386,9 +10386,10 @@ package body Landin.Tests.Backend_Suite is
    --  folds into its access, a reload becomes a move from the register
    --  the home was stored from, a store nothing reads goes unless debug
    --  output keeps it, and a home is reached from sp where sp's distance
-   --  below x8 is one on every way in.  A frame address that leaves the
-   --  routine keeps every store; a label two depths reach, or one whose
-   --  address is taken, keeps its homes on x8.
+   --  below x8 is one on every way in; a copy written over before it is
+   --  read goes.  A frame address that leaves the routine keeps every
+   --  store; a label two depths reach, or one whose address is taken,
+   --  keeps its homes on x8.
    procedure RV32_Text_Is_Compacted (Item : in out Landin.Testing.Context);
 
    procedure RV32_Text_Is_Compacted (Item : in out Landin.Testing.Context) is
@@ -10427,6 +10428,9 @@ package body Landin.Tests.Backend_Suite is
         Prologue & L ("addi sp, sp, -16") & L ("beqz x10, .L2")
         & L ("addi sp, sp, 16") & ".L2:" & LF & L ("lw x5, -20(x8)")
         & Epilogue;
+      Overwritten : constant String :=
+        L ("mv x17, x5") & L ("lw x5, 4(x9)") & L ("mv x17, x5")
+        & L ("sw x17, 0(x9)") & L ("ret");
       Taken : constant String :=
         Prologue & L ("lla x6, .L3") & ".L3:" & LF & L ("lw x5, -20(x8)")
         & Epilogue;
@@ -10452,6 +10456,11 @@ package body Landin.Tests.Backend_Suite is
            (Compact (Two_Depths, Keep_Stores => False),
             HT & "lw x5, -20(x8)" & LF) /= 0,
          "a label two depths reach keeps its home on x8");
+      Landin.Testing.Check_Equal
+        (Item, Compact (Overwritten, Keep_Stores => False),
+         L ("lw x5, 4(x9)") & L ("mv x17, x5") & L ("sw x17, 0(x9)")
+         & L ("ret"),
+         "a copy written over before it is read goes");
       Landin.Testing.Check_Equal
         (Item, Compact (Taken, Keep_Stores => False), Taken,
          "a routine with a label's address taken is left as it is");

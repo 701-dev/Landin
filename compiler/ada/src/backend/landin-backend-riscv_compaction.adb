@@ -439,6 +439,38 @@ package body Landin.Backend.RiscV_Compaction is
       Work := Result;
    end Remove;
 
+   --  Whether T is written before it is read after line From.
+   function Dead_After
+     (Work : Routine; From : Positive; T : Natural) return Boolean;
+   function Dead_After
+     (Work : Routine; From : Positive; T : Natural) return Boolean is
+      Seen : Natural := 0;
+   begin
+      for Next in From .. Last (Work) loop
+         declare
+            Line : Parsed renames Work.Lines.Constant_Reference (Next);
+         begin
+            case Line.Kind is
+               when Blank | Directive =>
+                  null;
+               when Load | Store | Plain =>
+                  if (Line.Reads and Bit (T)) /= 0 then
+                     return False;
+                  elsif Line.Dest = T then
+                     return True;
+                  end if;
+                  Seen := Seen + 1;
+                  if Seen > 40 then
+                     return False;
+                  end if;
+               when others =>
+                  return False;
+            end case;
+         end;
+      end loop;
+      return False;
+   end Dead_After;
+
    --  1: fold a scratch address into its one access.
    procedure Fold_Addresses (Work : in out Routine);
    procedure Fold_Addresses (Work : in out Routine) is
@@ -446,35 +478,6 @@ package body Landin.Backend.RiscV_Compaction is
       Dropped_Marks : Marks_Access := new Marks'(1 .. Last (Work) => False);
       Dropped : Marks renames Dropped_Marks.all;
 
-      --  Whether T is written before it is read after line From.
-      function Dead_After (From : Positive; T : Natural) return Boolean;
-      function Dead_After (From : Positive; T : Natural) return Boolean is
-         Seen : Natural := 0;
-      begin
-         for Next in From .. Last (Work) loop
-            declare
-               Line : Parsed renames Work.Lines.Constant_Reference (Next);
-            begin
-               case Line.Kind is
-                  when Blank | Directive =>
-                     null;
-                  when Load | Store | Plain =>
-                     if (Line.Reads and Bit (T)) /= 0 then
-                        return False;
-                     elsif Line.Dest = T then
-                        return True;
-                     end if;
-                     Seen := Seen + 1;
-                     if Seen > 40 then
-                        return False;
-                     end if;
-                  when others =>
-                     return False;
-               end case;
-            end;
-         end loop;
-         return False;
-      end Dead_After;
    begin
       while Index <= Last (Work) loop
          declare
@@ -517,7 +520,7 @@ package body Landin.Backend.RiscV_Compaction is
                           and then (if Use_Line.Kind = Store
                                     then Use_Line.Value /= T)
                           and then (Use_Line.Dest = T
-                                    or else Dead_After (Use_At + 1, T))
+                                    or else Dead_After (Work, Use_At + 1, T))
                         then
                            Set (Work, Use_At,
                                 Access_Line
@@ -542,6 +545,35 @@ package body Landin.Backend.RiscV_Compaction is
       Remove (Work, Dropped);
       Free (Dropped_Marks);
    end Fold_Addresses;
+
+   --  5: a register write no instruction reads before the register is
+   --  written again, of an instruction that does nothing else.
+   procedure Drop_Dead_Writes (Work : in out Routine);
+   procedure Drop_Dead_Writes (Work : in out Routine) is
+      Dropped_Marks : Marks_Access := new Marks'(1 .. Last (Work) => False);
+      Dropped : Marks renames Dropped_Marks.all;
+   begin
+      for Index in 1 .. Last (Work) loop
+         declare
+            Line : Parsed renames Work.Lines.Constant_Reference (Index);
+            Mnemonic : constant String := Word (Line);
+         begin
+            Dropped (Index) :=
+              Line.Kind = Plain
+              and then Line.Dest not in No_Register | Stack_Pointer
+                | Frame_Pointer
+              and then Mnemonic in "mv" | "li" | "la" | "lla" | "lui"
+                | "auipc" | "addi" | "add" | "sub" | "and" | "andi" | "or"
+                | "ori" | "xor" | "xori" | "sll" | "slli" | "srl" | "srli"
+                | "sra" | "srai" | "slt" | "slti" | "sltu" | "sltiu" | "neg"
+                | "not" | "seqz" | "snez" | "mul"
+              and then (Line.Reads and Bit (Line.Dest)) = 0
+              and then Dead_After (Work, Index + 1, Line.Dest);
+         end;
+      end loop;
+      Remove (Work, Dropped);
+      Free (Dropped_Marks);
+   end Drop_Dead_Writes;
 
    --  2: copies and reloads within a straight run.
    procedure Forward_Copies (Work : in out Routine);
@@ -1017,6 +1049,7 @@ package body Landin.Backend.RiscV_Compaction is
       Forward_Copies (Work);
       Fold_Addresses (Work);
       Forward_Copies (Work);
+      Drop_Dead_Writes (Work);
       Fold_Addresses (Work);
       if not Keep_Stores and then Follow (Work, States) then
          Drop_Unread (Work, States);

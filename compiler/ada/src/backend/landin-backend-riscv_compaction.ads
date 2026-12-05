@@ -17,7 +17,9 @@
 --     value, so no other code can read the home;
 --  4. an x8 home's access becomes one from sp where sp's distance below
 --     x8 is the same on every way to it, which the compressed forms take
---     for offsets up to 252 (words) and 504 (doublewords).
+--     for offsets up to 252 (words) and 504 (doublewords);
+--  5. a register write of an instruction that does nothing else is
+--     dropped when the register is written again before it is read.
 --
 --  It knows nothing of the IR: what it reads is the text.  A line it
 --  does not recognise ends a straight run, and a routine whose labels it
