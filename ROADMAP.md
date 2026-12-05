@@ -1990,7 +1990,7 @@ combination over its own.
 
 ### R16.57 — The IR verified once a pipeline
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Measured in refine's own instructions, release compiler, the emitted
