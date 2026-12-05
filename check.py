@@ -10981,6 +10981,11 @@ def windows_path_problem(path):
     return None
 
 
+#  Build locks written to a path missing its leading `/` landed
+#  under `home/USER/...` inside a worktree, and `git add -A` committed them.
+HOME_PATH = re.compile(r"(?:home|Users)/[^/]+/")
+
+
 def check_portable_paths(full_run):
     """Every tracked path is one a Windows or macOS checkout can hold.
 
@@ -10990,8 +10995,10 @@ def check_portable_paths(full_run):
     name a test needs that Windows refuses is written at run time, as
     `compiler/tests/debugging/check.py` writes that one.  Two paths that
     differ only in case are refused too, since both systems' default file
-    systems fold case and a checkout keeps only one of them.  The paths
-    are Git's index, or the tree's files where Git cannot answer.
+    systems fold case and a checkout keeps only one of them, and a path
+    under `home/USER/` or `Users/USER/` is one written without its leading
+    `/`.  The paths are Git's index, or the tree's files where
+    Git cannot answer.
     """
     if not full_run:
         return []
@@ -11008,6 +11015,10 @@ def check_portable_paths(full_run):
     out = []
     folded = {}
     for path in sorted(paths):
+        if HOME_PATH.match(path):
+            out.append((path, 1, "lies under a home directory's path, which a"
+                        " path written without its leading `/` puts inside"
+                        " the checkout; remove it and write the path whole"))
         problem = windows_path_problem(path)
         if problem:
             out.append((path, 1, problem + "; write it at run time instead"))
