@@ -2024,7 +2024,7 @@ figure.
 
 ### R16.58 — A static image without the C library's start-up
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 `platform/posix`'s `system_adopt_start`, which only a program linked
@@ -2041,6 +2041,23 @@ otherwise.
 Exit evidence: every static Linux image's `.text` and `.rodata` below
 the base by about those bytes, x86-64, arm64 and RV64 measured; a
 `--link=libc` program still starting; no other combination over its own.
+
+Done: `platform/posix`'s Linux `system_adopt_start` calls `adopt_start`
+only when `compiler.c_runtime` is true and is empty otherwise (D4620), so
+a static Linux image links neither. Measured with `measure.py size` on
+x86-64, arm64 and RV64 Linux, every workload and profile, on the item's
+base and its head, every static image's
+`.text` and `.rodata` fell and no section of any image rose: at
+`size/auto` 1,516 and 980 bytes on x86-64 (fasta's `.text` 7.0%,
+fannkuch-redux's 4.6%), 1,488 and 980 on arm64 and 2,040 and 980 on RV64,
+fibre and thread a little more, and the unoptimized profiles 6,048 to
+10,332 bytes of `.text`. `runtime/linux-process-entry-libc` and
+`abi/auxiliary-from-c` still start under `--link=libc` with the tables
+adopted. The Darwin, FreeBSD and Windows branches are untouched, firmware
+does not import `platform/posix`, and no board image moves. `SR-2248` stays open: a size rule that copies a
+routine called once would give every such routine at `size` a copy's
+debugger description, beside R16.61's inliner, for 78 bytes of one image;
+its row says why.
 
 ### R16.59 — x86-64 counts a comparison into a register
 
