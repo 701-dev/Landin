@@ -28,6 +28,7 @@ with Landin.Backend.C_ABI;
 with Landin.Backend.Entry_Point;
 with Landin.Backend.RiscV;
 with Landin.Backend.RiscV_Instructions;
+with Landin.Backend.RiscV_Compaction;
 with Landin.Backend.X86_64;
 with Landin.Debugging;
 with Landin.IR;
@@ -10381,6 +10382,81 @@ package body Landin.Tests.Backend_Suite is
       end loop;
    end RISCV_Reaches_Fields_At_Their_Offsets;
 
+   --  D4660: an RV32 routine's text after selection.  A scratch address
+   --  folds into its access, a reload becomes a move from the register
+   --  the home was stored from, a store nothing reads goes unless debug
+   --  output keeps it, and a home is reached from sp where sp's distance
+   --  below x8 is one on every way in.  A frame address that leaves the
+   --  routine keeps every store; a label two depths reach, or one whose
+   --  address is taken, keeps its homes on x8.
+   procedure RV32_Text_Is_Compacted (Item : in out Landin.Testing.Context);
+
+   procedure RV32_Text_Is_Compacted (Item : in out Landin.Testing.Context) is
+      function Compact (Text : String; Keep_Stores : Boolean) return String
+        renames Landin.Backend.RiscV_Compaction.Compact;
+      function L (Text : String) return String is (HT & Text & LF);
+      Prologue : constant String :=
+        "f:" & LF & L ("addi sp, sp, -16") & L ("sw x8, 8(sp)")
+        & L ("sw ra, 12(sp)") & L ("addi x8, sp, 16")
+        & L ("addi sp, sp, -32");
+      Epilogue : constant String :=
+        L ("lw ra, -4(x8)") & L ("addi sp, x8, -16") & L ("lw x8, 8(sp)")
+        & L ("addi sp, sp, 16") & L ("ret");
+      Loop_Body : constant String :=
+        ".L1:" & LF & L ("lw x5, -20(x8)") & L ("addi x5, x5, -1")
+        & L ("sw x5, -20(x8)") & L ("bnez x5, .L1");
+      Routine : constant String :=
+        Prologue & L ("addi x6, x8, -20") & L ("mv x7, x17")
+        & L ("sw x10, 0(x6)") & L ("li x6, 0") & L ("sw x11, -24(x8)")
+        & L ("lw x12, -24(x8)") & L ("sw x12, -28(x8)") & Loop_Body
+        & Epilogue;
+      Kept_Prologue : constant String :=
+        "f:" & LF & L ("addi sp, sp, -16") & L ("sw x8, 8(sp)")
+        & L ("sw ra, 12(sp)") & L ("addi x8, sp, 16")
+        & L ("addi sp, sp, -32");
+      Kept_Loop : constant String :=
+        ".L1:" & LF & L ("lw x5, 28(sp)") & L ("addi x5, x5, -1")
+        & L ("sw x5, 28(sp)") & L ("bnez x5, .L1");
+      Kept_Epilogue : constant String :=
+        L ("lw ra, 44(sp)") & L ("addi sp, x8, -16") & L ("lw x8, 8(sp)")
+        & L ("addi sp, sp, 16") & L ("ret");
+      Escaping : constant String :=
+        Prologue & L ("sw x11, -28(x8)") & L ("addi x10, x8, -28")
+        & L ("call g") & Epilogue;
+      Two_Depths : constant String :=
+        Prologue & L ("addi sp, sp, -16") & L ("beqz x10, .L2")
+        & L ("addi sp, sp, 16") & ".L2:" & LF & L ("lw x5, -20(x8)")
+        & Epilogue;
+      Taken : constant String :=
+        Prologue & L ("lla x6, .L3") & ".L3:" & LF & L ("lw x5, -20(x8)")
+        & Epilogue;
+   begin
+      Landin.Testing.Check_Equal
+        (Item, Compact (Routine, Keep_Stores => False),
+         Kept_Prologue & L ("mv x7, x17") & L ("sw x10, 28(sp)")
+         & L ("li x6, 0") & L ("mv x12, x11") & Kept_Loop & Kept_Epilogue,
+         "folded, forwarded, unread stores dropped, homes from sp");
+      Landin.Testing.Check_Equal
+        (Item, Compact (Routine, Keep_Stores => True),
+         Kept_Prologue & L ("mv x7, x17") & L ("sw x10, 28(sp)")
+         & L ("li x6, 0") & L ("sw x11, 24(sp)") & L ("mv x12, x11")
+         & L ("sw x12, 20(sp)") & Kept_Loop & Kept_Epilogue,
+         "debug output keeps every store");
+      Landin.Testing.Check_Equal
+        (Item, Compact (Escaping, Keep_Stores => False),
+         Kept_Prologue & L ("sw x11, 20(sp)") & L ("addi x10, x8, -28")
+         & L ("call g") & Kept_Epilogue,
+         "a frame address that leaves keeps the stores");
+      Landin.Testing.Check
+        (Item, Ada.Strings.Fixed.Index
+           (Compact (Two_Depths, Keep_Stores => False),
+            HT & "lw x5, -20(x8)" & LF) /= 0,
+         "a label two depths reach keeps its home on x8");
+      Landin.Testing.Check_Equal
+        (Item, Compact (Taken, Keep_Stores => False), Taken,
+         "a routine with a label's address taken is left as it is");
+   end RV32_Text_Is_Compacted;
+
    --  D4098: at speed an element's address, stored into the
    --  address slot of each field a statement names, is held in one
    --  register that every slot shares, so each field is loaded and stored
@@ -12570,6 +12646,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RISC-V reaches fields at their offsets",
          RISCV_Reaches_Fields_At_Their_Offsets'Access);
+      Landin.Testing.Register
+        (Into, "backend", "RV32 text is compacted",
+         RV32_Text_Is_Compacted'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V address slots hold their register",
          RISCV_Address_Slots_Hold_Their_Register'Access);
