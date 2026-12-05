@@ -1979,7 +1979,7 @@ clear at a payload offset that is no multiple of four could have faulted.
 
 ### R16.55 — A checked 64-bit product on Cortex-M without a division
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 `SR-2756`'s Cortex-M part (its merged `SR-2342`): a checked `u64` or
