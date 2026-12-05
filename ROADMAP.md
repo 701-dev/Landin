@@ -2253,7 +2253,7 @@ cycles against the base; no other combination over its own.
 
 ### R16.69 — Xtensa places a routine whose scratch finds no register
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 At `speed` the Xtensa backend gives up placement for a whole routine
@@ -2267,6 +2267,19 @@ instructions.
 
 Exit evidence: fourier-q31's ESP32 and ESP32-S3 cycles from the batch's
 boards against the base; no other combination over its own.
+
+Done: at every profile Xtensa's placement keeps a scratch word's web
+that finds no register in a home laid out for it, where it gave up the
+whole routine (D4640). `firmware-fourier-q31`'s `passes_q31` is placed at
+`none` and `speed` too, 1,238 lines at xtensa-esp32 `speed-auto` where it
+was 3,983. Over the measured set only fourier-q31's twelve Xtensa
+configurations change, `.text` 31% to 41% smaller (16,936 to 11,112 bytes
+at xtensa-esp32 `speed-auto`, 18,612 to 12,788 at xtensa-esp32s3). The
+refusal was commoner than the workloads showed: 114 runtime fixtures hold
+a routine now placed, mostly at `none`, among them `core/line`'s
+`divisor`, which the boards' serial ports call, so the ESP32 and ESP32-S3
+board images move and their hardware records are to be recorded again. The
+boards' fourier-q31 cycles come from the batch's boards.
 
 ### R16.70 — A distinct scalar passed as its base
 
