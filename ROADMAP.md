@@ -7416,7 +7416,10 @@ workload over its own.
 Numbered on from R22.90, each is added when it is taken up, or planned
 when an item or a round of measurement splits it off, as the round of
 2026-12-05 planned R22.93 to R22.98, with its own status and a dependency
-on R22.80. Each takes one cost from R22.80's ranked list, in any part of the
+on R22.80. By measured gain for its effort that round ranks R22.93 first,
+then R22.96, R22.95 and R22.94, which touch different files of `core/big`
+and `core/dense` and may run side by side; R22.97 replaces R22.96's
+blocks, and R22.97 and R22.98 wait on R16's items. Each takes one cost from R22.80's ranked list, in any part of the
 library. Exit evidence: the cost measured lower against its R22.80
 baseline, and no other workload over its own.
 
