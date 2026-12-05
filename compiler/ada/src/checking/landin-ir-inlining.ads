@@ -42,7 +42,17 @@ with Landin.Targets;
 --  to its other block, which is what the test would have chosen.  Every
 --  trap is the copied operation's own, with its own site, in the order the
 --  routine ran them; cleanup is the routine's own code and runs where it
---  did.  The copies' own calls are not copied again: one level.
+--  did.
+--
+--  D4540: copies are made in rounds, up to Copy_Rounds.  After the first,
+--  which considers every direct call, each round considers only the calls
+--  inside the copies the round before it made -- a copied body's own
+--  calls, such as `mem.length` inside a copied `mem.get` -- by the same
+--  rules, the caller's growth bound spent across all rounds.  A routine
+--  that has copies of its own is not copied again whole; its calls are
+--  reached through the copies of the routines it called.  A copy made
+--  inside a copy records that copy's site as its parent (D4540), which a
+--  debugger is shown as a frame inside a frame.
 --
 --  A caller grows by at most the larger of Growth_Floor and its own weight,
 --  calls inside loops first, so no routine more than doubles and the work
@@ -58,6 +68,10 @@ package Landin.IR.Inlining is
    Body_Bound : constant := 64;
 
    Growth_Floor : constant := 512;
+
+   --  D4540: how deep copies nest: a copy, one inside it, and one inside
+   --  that.
+   Copy_Rounds : constant := 3;
 
    --  D2100: Item's weight as the bound and the growth budget count it:
    --  D211's weight of each operation (Landin.IR.Effects), except that a

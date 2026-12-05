@@ -1126,14 +1126,30 @@ package body Landin.IR.Simplification is
          --  slot, where a register can hold it across a loop, rather than
          --  reloaded from the constant pool at every use.  Work: two scans
          --  and, only when a candidate exists, the dominator tree.
+         Store_Total_Owner : constant Counts.Owner :=
+           Counts.Create (Held.Slots.Count);
+         Store_Total : Counts.Elements renames Store_Total_Owner.Data.all;
+         Store_At_Owner : constant Values.Owner :=
+           Values.Create (Held.Slots.Count);
+         Store_At : Values.Elements renames Store_At_Owner.Data.all;
+
+         --  D4543: the same for a slot whose one store writes a value the
+         --  sweep below folds to a constant, as a copy's parameter is
+         --  given one its caller only computes: the constant, kept as the
+         --  sweep reaches the store, is copied to each load the sweep
+         --  reaches later in a block the store's strictly dominates.  So a
+         --  constant passes through a chain of copies, each fold feeding
+         --  the next, in one sweep.  The dominator tree is built the first
+         --  time a load asks; the sweep's folded branches only remove
+         --  edges, so what it says still holds.
+         Late_Owner : constant Values.Owner :=
+           Values.Create (Held.Slots.Count);
+         Late : Values.Elements renames Late_Owner.Data.all;
+         Late_Tree : Dominance.Tree;
+         Late_Built : Boolean := False;
+
          procedure Propagate_Constants;
          procedure Propagate_Constants is
-            Store_Total_Owner : constant Counts.Owner :=
-              Counts.Create (Held.Slots.Count);
-            Store_Total : Counts.Elements renames Store_Total_Owner.Data.all;
-            Store_At_Owner : constant Values.Owner :=
-              Values.Create (Held.Slots.Count);
-            Store_At : Values.Elements renames Store_At_Owner.Data.all;
             Source_Owner : constant Values.Owner :=
               Values.Create (Held.Slots.Count);
             Source : Values.Elements renames Source_Owner.Data.all;
@@ -1329,6 +1345,34 @@ package body Landin.IR.Simplification is
                        (Into.Operands.Element (Code.First_Arg + A))));
                end loop;
                if Code.Op = Load and then Eligible (Positive (Code.Slot))
+                 and then Stored (Positive (Code.Slot)) = No_Value
+                 and then Late (Positive (Code.Slot)) /= No_Value
+               then
+                  if not Late_Built then
+                     declare
+                        Graph : constant Control_Flow.Graph :=
+                          Control_Flow.Make (Into, Item);
+                     begin
+                        Dominance.Build (Late_Tree, Graph);
+                     end;
+                     Late_Built := True;
+                  end if;
+                  if Dominance.Strictly_Dominates
+                    (Late_Tree,
+                     Code_At (Store_At (Positive (Code.Slot))).In_Block,
+                     Code.In_Block)
+                  then
+                     declare
+                        Made : Instruction :=
+                          Code_At (Late (Positive (Code.Slot)));
+                     begin
+                        Made.In_Block := Code.In_Block;
+                        Made.Site := Code.Site;
+                        Code := Made;
+                     end;
+                  end if;
+               end if;
+               if Code.Op = Load and then Eligible (Positive (Code.Slot))
                  and then Stored (Positive (Code.Slot)) /= No_Value
                then
                   Alias (V) := Stored (Positive (Code.Slot));
@@ -1398,6 +1442,24 @@ package body Landin.IR.Simplification is
                then
                   Remember
                     (Code.Slot, Into.Operands.Element (Code.First_Arg + 1));
+                  if Store_Total (Positive (Code.Slot)) = 1
+                    and then Held.Blocks.Count > 1
+                  then
+                     declare
+                        Given : constant Value_Id :=
+                          Into.Operands.Element (Code.First_Arg + 1);
+                        Stored_Value : constant Instruction :=
+                          Code_At (Given);
+                     begin
+                        if Stored_Value.Op in Number | Truth | Atom
+                          and then Plain (Stored_Value)
+                          and then Stored_Value.Result
+                            not in Landin.Types.Float_Name
+                        then
+                           Late (Positive (Code.Slot)) := Given;
+                        end if;
+                     end;
+                  end if;
                elsif Code.Op = Load and then Eligible (Positive (Code.Slot))
                  and then First_Load (Positive (Code.Slot)) = No_Value
                  and then Alias (V) = Value_Id (V)
