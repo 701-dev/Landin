@@ -1496,12 +1496,18 @@ that met it, at most twice and never past the job's limit (D4395):
   attempt's kept (D4392, D4393); and `windows-arm64-debugger`'s session in
   which LLDB lost a step, which D2970 retries on every event, `main`
   included, now recorded (D4391).
-CORTEX-PART
+
+The Cortex-M corpus lanes retry nothing; they keep each step's time beside
+its limit in the lane's `times.json`, uploaded as `cortex-m-times-PART` on
+every run, and name the steps past half their limit in the log and the job
+summary, as the Xtensa corpus does for each program's guest seconds
+(D4388). A corpus guest is found finished by its pc, not by a breakpoint,
+whose page QEMU runs an instruction at a time (D4387).
 
 A retry runs on branch and batch pushes and a dispatch off `main`:
 `gate.yml` sets `LANDIN_NOISE_RETRIES` to 2 there and to 0 on `main`'s
-push and the schedule, where the first failure fails the job, as on a
-developer's host, where it is unset. It is never silent.
+push and the schedule, where the first failure fails the job, D2970's
+session alone excepted, as on a developer's host, where it is unset. It is never silent.
 `scripts/noise.py` records each retried part; the
 `.github/actions/noise-retries` step that ends each such job writes the
 job's summary with the part's first result and its retried ones, an
