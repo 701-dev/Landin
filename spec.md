@@ -7451,6 +7451,73 @@ refuse an unowned promise.
 `runtime/r450-array-arithmetic-composition`, `negative/r630-m0-rmw` and
 `runtime/r630-memory-scalars`.
 
+
+### D4560 — An array of a vector register's size is one value in a vector register
+
+**The tour said** at [0590] that fixed arrays are the vector type and that
+vector instructions are an optimisation, never needed for a correct
+result; D209 chose compact scalar loops and D240 withdrew the vector
+intrinsics in favour of [0590]'s operators. No backend held an array in a
+vector register: `--level x86-64-v3` was accepted and changed no
+instruction, though `refine compile --help` said the level chose the
+instructions used. The maintainer decided on 2026-12-05 that the backends
+vectorize and that the language has an explicit form, whose design is
+still open; [0590]'s operators on arrays are the form that exists.
+
+**Chosen:** where the target and level hold an array of its size in one
+vector register (`Landin.Targets.Levels.Vector_Bytes`: on x86-64 16 bytes
+at every level and 32 bytes from x86-64-v3, which has AVX2; no other
+family yet), [0590]'s arithmetic on an array of 2 to 32 unpacked lanes of
+one fixed-width integer type (`u8` to `i64`) or float is lowered as vector
+values rather than D209's loop: a whole load of each array operand from a
+vector slot, a broadcast of a scalar operand, one lanewise operation and a
+whole store of the answer. A lanewise operation is a float `+`, `-`, `*`,
+`/` or unary `-`, or a `+%`, `-%` or `*%` of integers whose lanes the level
+multiplies (16-bit at every x86-64 level, 32-bit from SSE4.1, which
+x86-64-v2 has). Every lane is the scalar operation on its elements,
+rounded or wrapped as the scalar one is, so the answer is the loop's to
+the bit, signed zeros and NaNs included; a negation flips each lane's sign
+bit as the scalar negation does. A checked integer operation keeps the
+loop and its traps in element order, and so does every other array and
+every other target. At `size` and `speed` `Landin.IR.Vector_Slots` then
+says a vector slot's other whole uses whole, a copy as a load and a store
+(and marks the slot it copies with), a clear and a fill as a store of a
+broadcast, a read or write of an element at a constant position as a whole
+load and a lane extracted or replaced, and an array literal written whole
+as its elements put in the lanes of a broadcast of the first, stored once.
+A vector slot that nothing else names is then held in an XMM or YMM
+register over its live interval, across blocks but, as a float slot is,
+not across a call, so a loop's sums need no frame cell. Selection writes
+the SSE2 forms below x86-64-v3, whose arithmetic reads memory only from a
+value's 16-byte-aligned home or the read-only sign masks, and the VEX
+forms throughout at x86-64-v3, where each call and return in a routine
+that wrote a YMM register first clears the upper halves (`vzeroupper`). A
+16-byte array in an XMM register is described to the debugger as that
+register; DWARF and CodeView number no YMM register, so a 32-byte one is
+described nowhere while it is held there. Measured on the 4 by 2 kernel of
+`core/dense`'s product written with `[2]f64` sums, each lane added in the
+scalar kernel's order, 20,000 rounds of 1,000 steps (QEMU's instruction
+count, refine's own code, `--optimize speed`): 721.6 M instructions for
+the scalar kernel at either level, 641.8 M (−11.1%) at x86-64-v1 and
+501.7 M (−30.5%) at x86-64-v3; with `[4]f64` column sums, 521.8 M
+(−27.7%) at x86-64-v3, its four-element literal costing more to assemble
+than the loads it replaces; every checksum the scalar one's.
+
+**The alternatives:** vectorizing D209's scalar loops after lowering,
+which must first prove what lowering knew; holding a 32-byte array in two
+XMM registers below x86-64-v3, which doubles every selection for a level
+that has no wider register; SSE2 memory operands on a slot's cell, which
+is aligned only as its elements are; contracting `a * b + c` into a fused
+multiply-add, which changes the bits [0590] and the float rules fix; and
+a vector type or operations of the language's own, which D240 refused and
+whose design is still open.
+
+**Pinned by** the runtime fixture `vector-lanes-in-registers` at the
+default level, x86-64-v2 and x86-64-v3 and on every hosted target,
+`x86 opt/arrays in vector registers`, `verifier/vectors are held to their
+lanes`, the recorded lowering of `positive/r450-array-arithmetic-source`,
+and the GDB stop `lanes-ready` in `compiler/tests/debugging/registers.ldn`,
+which reads a `[2]f64` from its XMM register.
 ### D438 — An immutable module integer is an array bound
 
 **The tour said** at [0520] that an array's length is part of its type, and

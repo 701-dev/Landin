@@ -369,6 +369,26 @@ package Landin.IR is
       --  the instruction itself defines nothing.  It is one instruction
       --  with the fixed effects of a call, which is what keeps it in place.
       Assembly,
+      --  D4560: a fixed array whose size is a vector register's, held as
+      --  one value.  Lowering makes these only for a target and level whose
+      --  backend selects them (Landin.Targets.Levels.Vector_Bytes), so no
+      --  other backend meets one.  Each carries the number of lanes and
+      --  their scalar type (Lanes_Of, Lane_Type_Of); a Load of a vector
+      --  slot (Is_Vector_Slot) reads the whole array as one such value and
+      --  a Store of one writes it whole.  Broadcast makes every lane its
+      --  one scalar operand.  Lanewise applies the scalar operation
+      --  Lane_Op_Of, an Add, Subtract, Multiply or Divide of floats, a
+      --  wrapping one of integers or a float Negation, to each lane of its
+      --  one or two operands: the lanes are independent and each rounds as
+      --  the scalar operation does, so the answer is [0590]'s loop's.  No
+      --  checked integer operation is one: its trap stays in that loop.
+      --  Extract_Lane reads lane Lane_Index_Of of its operand as a scalar,
+      --  and Insert_Lane gives back its first operand with that lane
+      --  replaced by its second.  None of them can trap.
+      Broadcast,
+      Lanewise,
+      Extract_Lane,
+      Insert_Lane,
       --  D338's branchless selection: its first operand, a bool, chooses
       --  the second when true and the third when false, both computed
       --  already.  Lowering never makes one; Landin.IR.If_Conversion
@@ -2202,6 +2222,21 @@ package Landin.IR is
      (Of_Unit : Unit; Item : Item_Id; Slot : Slot_Id) return Boolean
      with Pre => Holds (Of_Unit, Item) and then Holds (Of_Unit, Item, Slot);
 
+   --  D4560: an array slot of a vector register's size that Load and
+   --  Store read and write whole, as one vector value, besides the
+   --  element and whole-array operations every array slot admits.  A
+   --  backend may hold one in a vector register while nothing else names
+   --  it.
+   function Is_Vector_Slot
+     (Of_Unit : Unit; Item : Item_Id; Slot : Slot_Id) return Boolean
+     with Pre => Holds (Of_Unit, Item) and then Holds (Of_Unit, Item, Slot);
+
+   procedure Mark_Vector_Slot
+     (Into : in out Unit; Item : Item_Id; Slot : Slot_Id)
+     with Pre  => Holds (Into, Item, Slot)
+                  and then Is_Array (Into, Item, Slot),
+          Post => Is_Vector_Slot (Into, Item, Slot);
+
    function Slot_Array_Element
      (Of_Unit : Unit; Item : Item_Id; Slot : Slot_Id)
       return Landin.Types.Scalar_Name
@@ -3186,6 +3221,44 @@ package Landin.IR is
      with Pre => Holds (Of_Unit, Item, Value)
                  and then Op_Of (Of_Unit, Item, Value) = Number;
 
+   --  D4560: how many lanes the vector Value defines, stores or reads a
+   --  lane of has, and their scalar type; zero lanes for an instruction
+   --  no vector is part of.
+   function Lanes_Of
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Natural
+     with Pre => Holds (Of_Unit, Item, Value);
+
+   function Lane_Type_Of
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id)
+      return Landin.Types.Scalar_Name
+     with Pre => Holds (Of_Unit, Item, Value)
+                 and then Lanes_Of (Of_Unit, Item, Value) > 0;
+
+   function Is_Vector
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
+     is (Lanes_Of (Of_Unit, Item, Value) > 0)
+     with Pre => Holds (Of_Unit, Item, Value);
+
+   --  The scalar operation a Lanewise applies to each lane.
+   function Lane_Op_Of
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Opcode
+     with Pre => Holds (Of_Unit, Item, Value)
+                 and then Op_Of (Of_Unit, Item, Value) = Lanewise;
+
+   --  Which lane, from zero, an Extract_Lane reads or an Insert_Lane
+   --  replaces.
+   function Lane_Index_Of
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Natural
+     with Pre => Holds (Of_Unit, Item, Value)
+                 and then Op_Of (Of_Unit, Item, Value)
+                            in Extract_Lane | Insert_Lane;
+
+   --  The scalar operations a Lanewise may apply.
+   subtype Lane_Operation is Opcode
+     with Static_Predicate => Lane_Operation in
+       Negation | Multiply | Divide | Wrapping_Multiply | Add | Subtract
+       | Wrapping_Add | Wrapping_Subtract;
+
    function Truth_Of
      (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
      with Pre => Holds (Of_Unit, Item, Value)
@@ -3286,6 +3359,56 @@ package Landin.IR is
                  and then Holds (Into, Item, Slot)
                  and then Holds (Into, Item, Value)
                  and then Landin.Provenance.Is_Known (Site);
+
+   --  D4560: a vector slot read whole.
+   function Emit_Vector_Load
+     (Into : in out Unit;
+      Item : Item_Id;
+      Slot : Slot_Id;
+      Site : Landin.Provenance.Origin) return Value_Id
+     with Pre  => Is_Emitting (Into, Item)
+                  and then Holds (Into, Item, Slot)
+                  and then Is_Array (Into, Item, Slot)
+                  and then Landin.Provenance.Is_Known (Site),
+          Post => Emitted (Into, Item, Emit_Vector_Load'Result, Load);
+
+   function Emit_Broadcast
+     (Into   : in out Unit;
+      Item   : Item_Id;
+      Scalar : Value_Id;
+      Lanes  : Positive;
+      Site   : Landin.Provenance.Origin) return Value_Id
+     with Pre  => Is_Emitting (Into, Item)
+                  and then Holds (Into, Item, Scalar)
+                  and then Landin.Provenance.Is_Known (Site),
+          Post => Emitted (Into, Item, Emit_Broadcast'Result, Broadcast);
+
+   --  Right is No_Value for a Negation.
+   function Emit_Lanewise
+     (Into  : in out Unit;
+      Item  : Item_Id;
+      Op    : Lane_Operation;
+      Left  : Value_Id;
+      Right : Value_Id;
+      Site  : Landin.Provenance.Origin) return Value_Id
+     with Pre  => Is_Emitting (Into, Item)
+                  and then Holds (Into, Item, Left)
+                  and then (Right = No_Value
+                            or else Holds (Into, Item, Right))
+                  and then Landin.Provenance.Is_Known (Site),
+          Post => Emitted (Into, Item, Emit_Lanewise'Result, Lanewise);
+
+   function Emit_Extract_Lane
+     (Into   : in out Unit;
+      Item   : Item_Id;
+      Vector : Value_Id;
+      Lane   : Natural;
+      Site   : Landin.Provenance.Origin) return Value_Id
+     with Pre  => Is_Emitting (Into, Item)
+                  and then Holds (Into, Item, Vector)
+                  and then Landin.Provenance.Is_Known (Site),
+          Post => Emitted (Into, Item, Emit_Extract_Lane'Result,
+                           Extract_Lane);
 
    function Emit_Pointer_Address
      (Into  : in out Unit;
@@ -4332,6 +4455,11 @@ private
       --  and the check edge its opcode would have carried is not emitted.
       Unchecked   : Boolean                   := False;
       Pointee     : Pointee_Id                 := No_Pointee;
+      --  D4560: the vector an instruction defines, stores or reads a
+      --  lane of, and a Lanewise operation's scalar operation.
+      Lanes       : Natural                    := 0;
+      Lane_Type   : Landin.Types.Scalar_Name   := Landin.Types.Bool;
+      Lane_Op     : Opcode                     := Jump;
    end record;
 
    type Slot_Record is record
@@ -4372,6 +4500,8 @@ private
       Origin      : Slot_Id                   := No_Slot;
       --  See First_Piece.
       First_Piece : Slot_Id                   := No_Slot;
+      --  Is_Vector_Slot's answer.
+      Vector      : Boolean                   := False;
    end record;
 
    type Block_Record is record

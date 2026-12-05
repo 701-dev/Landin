@@ -403,6 +403,34 @@ An entry left out is a zero word in its place, so every offset D144 and
 D147 give stays put, and the routine it named is linked only if something
 else reaches it.
 
+An array is storage, read and written element by element, with one
+exception (D4560). Where the target and level hold an array of its size in
+one vector register, which `Landin.Targets.Levels.Vector_Bytes` answers
+(on x86-64 16 bytes at every level and 32 from `x86-64-v3`; no other
+family yet), lowering gives [0590]'s element-wise arithmetic on an array
+of fixed-width integer or float lanes as vector values: a `Load` of a
+vector slot reads the whole array as one value whose type is
+`Fixed_Array`, a `Broadcast` makes every lane a scalar operand, a
+`Lanewise` applies one scalar operation to every lane, and a `Store`
+writes the whole answer back. Each of these carries its lane count and
+lane type. A lanewise operation is a float add, subtract, multiply, divide
+or negation, or a wrapping add, subtract or multiply of integers; a
+checked integer operation keeps D209's loop, and so does every array whose
+size fills no vector register. Lanes are independent and round as the
+scalar operation rounds, so the values are the loop's to the bit. The
+verifier holds every vector operation to agreeing lane counts and types
+and keeps vectors out of every other instruction.
+
+`Landin.IR.Vector_Slots` then says the other whole uses of a vector slot
+as whole loads and stores, at `size` and `speed`: a whole copy between two
+slots of one vector shape, a clear and a fill, and spreads the mark across
+the copies; a read at a constant index inside the array becomes a whole
+load and an `Extract_Lane`. A slot that nothing else names is then held in
+a vector register like a float slot, across blocks though not across a
+call, so a loop's sums need no frame cell. One read at a run-time index, a
+written element or a taken address keeps the slot in its frame cell,
+which the whole loads and stores still read and write.
+
 ## Calls, evidence and failure
 
 A function value needs more than an address. Its signature descriptor

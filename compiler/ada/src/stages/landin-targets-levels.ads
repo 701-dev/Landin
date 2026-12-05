@@ -82,6 +82,21 @@ package Landin.Targets.Levels is
    function Belongs_To
      (Level : Feature_Level; Facts : Target_Facts) return Boolean;
 
+   --  D4560: the sizes in bytes of the vector registers whose arrays the
+   --  backend for Level holds as one value, the widest first; zero when it
+   --  holds none.  x86-64 holds 16-byte arrays in XMM registers at every
+   --  level and 32-byte ones in YMM registers from x86-64-v3, which has
+   --  AVX2.  Every other family keeps D209's element loop.
+   function Vector_Bytes (Level : Feature_Level) return Natural;
+
+   --  Whether Level's backend holds an array of Bytes bytes in a vector
+   --  register: a size Vector_Bytes or one half of it.
+   function Holds_Vector (Level : Feature_Level; Bytes : Natural)
+     return Boolean
+     is (Bytes > 0 and then Vector_Bytes (Level) > 0
+         and then (Bytes = Vector_Bytes (Level)
+                   or else (Bytes = 16 and then Vector_Bytes (Level) = 32)));
+
 private
 
    type Level_Id is
