@@ -1193,7 +1193,7 @@ class ProbeFailures(unittest.TestCase):
                 #  stop the guest makes itself, for the last of them.
                 self.pcs, self.now, self.stop = list(pcs), now, stop
                 self.handlers, self.posted, self.waits = [], [], []
-                self.pc, self.executed = None, []
+                self.pc, self.executed, self.written = None, [], []
                 outer = self
 
                 class Registry:
@@ -1207,7 +1207,10 @@ class ProbeFailures(unittest.TestCase):
             def post_event(self, call):
                 self.posted.append(call)
 
-            def execute(self, command):
+            def write(self, text):
+                self.written.append(text)
+
+            def execute(self, command, to_string=False):
                 self.executed.append(command)
                 if command == 'interrupt':
                     return
@@ -1221,6 +1224,11 @@ class ProbeFailures(unittest.TestCase):
                          else self.SignalEvent('SIGINT'))
                 for handler in self.handlers:
                     handler(event)
+                said = ('Hardware watchpoint 2: guard\n' if event is self.stop else
+                        'Program received signal SIGINT, Interrupt.\n0x%x in make_error ()\n'
+                        % self.pc)
+                assert to_string, 'a look printed what GDB said of its stop'
+                return said
 
             def parse_and_eval(self, expression):
                 assert expression == '$pc'
@@ -1251,12 +1259,16 @@ class ProbeFailures(unittest.TestCase):
         self.assertAlmostEqual(seconds, 7 * FIRST_LOOK)
         self.assertEqual(gdb.executed.count('interrupt'), 3)
         self.assertEqual(gdb.handlers, [], 'the stop handler outlived the session')
+        #  The looks' interrupted frames, `make_error` among them, are not
+        #  printed for the session's oracle to read as an error.
+        self.assertEqual(gdb.written, [])
         #  The stack guard's watchpoint stops the guest outside both loops.
         now = [0.0]
         gdb = Gdb([0x17c, 0x200], now, stop=Gdb.BreakpointEvent())
         late, _, looks = parked_continue(gdb, parks, 20, clock=lambda: now[0],
                                          timer=timer_for(gdb))
         self.assertEqual((late, looks, gdb.pc), (False, 1, 0x200))
+        self.assertEqual(gdb.written, ['Hardware watchpoint 2: guard\n'])
         #  A guest still running at the limit is late, and no wait passes it.
         now = [0.0]
         gdb = Gdb([0x17c] * 1000, now)

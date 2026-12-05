@@ -17,7 +17,10 @@ each wait twice the one before, up to PARK_POLL, so a short program is seen
 finished soon after it finished and a long one is interrupted about twenty
 times a second.  Any other stop, the stack guard's write watchpoint, ends
 the wait as it did before, and LIMIT ends it with the program still
-running, as the session's watchdog did.
+running, as the session's watchdog did.  What GDB says of a look's stop,
+the frame it interrupted, is not printed, since a routine's name there,
+`make_error` say, reads to the session's oracle as GDB's own error; what
+it says of a stop the guest made is.
 
 GDB imports this module into its embedded Python, which a served session
 shares with every other (gdb_server.py); it keeps no state between calls.
@@ -68,13 +71,19 @@ def parked_continue(gdb, parks, limit, clock=time.monotonic, timer=threading.Tim
             ticker.start()
             del stops[:]
             try:
-                gdb.execute('continue')
+                #  A look's stop prints the frame it found, whose routine's
+                #  name may hold a word the session's oracle refuses, such as
+                #  `error`; only a stop the guest made itself is shown.
+                said = gdb.execute('continue', to_string=True)
             finally:
                 armed[0] = False
                 ticker.cancel()
+            own = stops and not all(interrupted(gdb, event) for event in stops)
+            if own and said:
+                gdb.write(said)
             if int(gdb.parse_and_eval('$pc')) & ~1 in parks:
                 break
-            if stops and not all(interrupted(gdb, event) for event in stops):
+            if own:
                 break
             if clock() >= deadline:
                 late = True
