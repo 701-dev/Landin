@@ -2926,6 +2926,23 @@ jobs:
             ${{ runner.temp }}/windows-microsoft-evidence/bundle/*.status
             ${{ runner.temp }}/windows-microsoft-evidence/failed
           retention-days: 14
+      #  The noise this job retried, its summary and its record (D4395),
+      #  as ./.github/actions/noise-retries does, with the bundle's own
+      #  noise.py: this job checks nothing out.
+      - name: The noise this job retried
+        if: always()
+        shell: bash
+        run: |
+          noise="$RUNNER_TEMP/windows-microsoft-prepared/lane/scripts/noise.py"
+          if [ -f "$noise" ]; then python "$noise" report; fi
+      - name: Keep the noise this job retried
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: noise-retries-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/noise-retries/retries.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
 
   #  D2292: the Windows debugger, LLDB as llvm-mingw ships it for Windows,
   #  over the CodeView and PDB of windows-emit's images: its batch session
@@ -2994,6 +3011,23 @@ jobs:
             ${{ runner.temp }}/windows-debugger/*/*.jsonl
             ${{ runner.temp }}/windows-debugger/*/*.log
           retention-days: 14
+      #  The noise this job retried, its summary and its record (D4395),
+      #  as ./.github/actions/noise-retries does, with the bundle's own
+      #  noise.py: this job checks nothing out.
+      - name: The noise this job retried
+        if: always()
+        shell: bash
+        run: |
+          noise="$RUNNER_TEMP/windows-debug/lane/scripts/noise.py"
+          if [ -f "$noise" ]; then python "$noise" report; fi
+      - name: Keep the noise this job retried
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: noise-retries-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/noise-retries/retries.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
 
   #  Windows arm64 (D2348): the same corpus and sessions as the x86-64
   #  jobs above, emitted on Linux with the import libraries of the pinned
@@ -3208,6 +3242,23 @@ jobs:
             ${{ runner.temp }}/windows-microsoft-evidence/bundle/*.status
             ${{ runner.temp }}/windows-microsoft-evidence/failed
           retention-days: 14
+      #  The noise this job retried, its summary and its record (D4395),
+      #  as ./.github/actions/noise-retries does, with the bundle's own
+      #  noise.py: this job checks nothing out.
+      - name: The noise this job retried
+        if: always()
+        shell: bash
+        run: |
+          noise="$RUNNER_TEMP/windows-microsoft-prepared/lane/scripts/noise.py"
+          if [ -f "$noise" ]; then python "$noise" report; fi
+      - name: Keep the noise this job retried
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: noise-retries-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/noise-retries/retries.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
 
   #  D2348: as windows-debugger, on the arm64 runner with llvm-mingw's
   #  arm64 LLDB.  The DAP session's refine is Linux arm64's, in WSL 1: the
@@ -3286,6 +3337,23 @@ jobs:
             ${{ runner.temp }}/windows-debugger/*/*.jsonl
             ${{ runner.temp }}/windows-debugger/*/*.log
           retention-days: 14
+      #  The noise this job retried, its summary and its record (D4395),
+      #  as ./.github/actions/noise-retries does, with the bundle's own
+      #  noise.py: this job checks nothing out.
+      - name: The noise this job retried
+        if: always()
+        shell: bash
+        run: |
+          noise="$RUNNER_TEMP/windows-debug/lane/scripts/noise.py"
+          if [ -f "$noise" ]; then python "$noise" report; fi
+      - name: Keep the noise this job retried
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: noise-retries-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/noise-retries/retries.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
 
   #  The RV64 Linux lane under QEMU's user emulation: the release compiler's
   #  whole test program with linux-rv64 as its lane, every executable linked
