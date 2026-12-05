@@ -26210,7 +26210,7 @@ homes as needing the stack's depth at every instruction. Selection also
 forms an address in a scratch register for one access, and passes a
 64-bit value through the fixed registers of its pair templates and their
 scratch homes, so RV32's `.text` over the eighteen firmware workloads was
-1.68 times Cortex-M0's at `size/auto` (SR-2390).
+1.68 times Cortex-M0's at `size/auto`.
 
 **Chosen:** at XLEN 32, once a routine is written, `Landin.Backend.
 RiscV_Compaction` rewrites its text, keeping what every executed
