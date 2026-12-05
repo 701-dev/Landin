@@ -4,8 +4,8 @@
 Four checks met noise that cost a whole gate cycle each time it failed a
 job: `measure-time`'s tolerance, the emulated FreeBSD and RV64 lanes at
 their time limits, a flaky script test and the Windows arm64 debugger
-session, with the Microsoft links a fifth (roadmap/inputs/
-gate-cost-2026-11-28.md).  Each retries inside its job the one part that
+session, with the Microsoft links a fifth, in the gate-cost tabulation of
+2026-11-28 (D4395).  Each retries inside its job the one part that
 met the noise, the timed pair, the program past its limit, the test, the
 session or the link, at most MAX_RETRIES times and never past the job's
 limit, and records here every part it retried.  A retry is never silent:
@@ -22,7 +22,7 @@ limit, and records here every part it retried.  A retry is never silent:
     entry in .github/gate-lanes.json.
 
 A retry runs on branch and batch pushes and a dispatch off `main` only
-(Q-513): gate.yml sets LANDIN_NOISE_RETRIES to MAX_RETRIES there and to 0
+(D4395): gate.yml sets LANDIN_NOISE_RETRIES to MAX_RETRIES there and to 0
 on `main`'s push and the schedule, where the first failure fails the job.
 Unset, as on a developer's host, it is 0: a local run reports a failure at
 once.

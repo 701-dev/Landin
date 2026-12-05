@@ -1277,7 +1277,10 @@ because it is not in this repository, renders and verifies, and runs no
 compiler test. `scripts/site.sh` renders and packages and does not publish.
 `links.yml` checks changed documents on a push and every document weekly or
 manually; a change to the link checker's configuration, or an unknown
-changed range, checks every document. `release.yml` is tag-driven and
+changed range, checks every document. A link answered 5xx or timed out is
+asked again after one and after five minutes, and one still failing names
+its host as not reached, apart from the broken links, which alone fail
+(`scripts/links_check.py`, D4397). `release.yml` is tag-driven and
 [releasing a version](#releasing-a-version) describes it. The repository
 submits no build manifests, and Nix CI is the gate's `flake` job alone,
 which builds the flake on every run that does not reuse a pass (D585): no
@@ -1464,6 +1467,35 @@ gate goes into a lane in the same change, or `test_gate_history`'s
   example, which `Lanes` matches against it, and whether a re-run can
   pass it.
 
+### Noise retried inside its job
+
+Four checks met noise that failed whole jobs, each costing a gate cycle,
+and the Microsoft links a fifth. Each retries inside its job the one part
+that met it, at most twice and never past the job's limit (D4395):
+
+- a script test: `scripts/script_tests.py` runs a module's one failed
+  case again; a module with several failed cases is the change's
+  (D4396);
+- `test_tool_cancellation.py`'s case in which `refine` ended before the
+  control saw its handlers (D4396);
+- STREAM-PARTS
+
+A retry runs on branch and batch pushes and a dispatch off `main`:
+`gate.yml` sets `LANDIN_NOISE_RETRIES` to 2 there and to 0 on `main`'s
+push and the schedule, where the first failure fails the job, as on a
+developer's host, where it is unset. It is never silent.
+`scripts/noise.py` records each retried part; the
+`.github/actions/noise-retries` step that ends each such job writes the
+job's summary with the part's first result and its retried ones, an
+annotation per part, and keeps the record. The aggregate counts the run's
+retries by lane in one `noise-retries` annotation and fails, naming a
+regression, when a lane passed more retried parts than its `noise` entry
+in the lane table allows. That entry keeps the lane's noise rate, its
+failed jobs a later attempt or the same tree passed per run, measured
+before the retries. `gate_history.py` records the count as `noise`
+causes beside the re-runs, and its `table` names a lane whose retries
+over the cached history pass its rate's bound.
+
 ### Checks too long for a gate
 
 A check that takes hours, such as the run of every `f32` input of
@@ -1501,6 +1533,7 @@ environments/cortex-m/test.py`, which `check.py` runs.
 | `scripts/tests/test_release.py` | nothing of the jobs: it names the workflow in the API path the release check asks for main's run. |
 | `scripts/tests/test_nix_route.py` | `Gate`: the `flake-compiler` leg runs `scripts/nix_route.py` (D1707); it holds the matrix's `compiler` part by that step's condition. |
 | `scripts/tests/test_gate_history.py` | `Lanes`: every job the aggregate needs is in exactly one lane of `.github/gate-lanes.json`, and no lane keeps a field of the retired selection. `Wiring`: the signatures' step `continue-on-error`, no step selects a gate, and `gate-rerun.yml` re-runs only a branch push's first attempt. |
+| `scripts/tests/test_noise.py` | `Wiring`: retries are off on `main` and the schedule, the aggregate counts every job's record, and every lane with a noise rate reports its retries. |
 | `scripts/tests/test_check_controls.py` | nothing of the jobs: `PinnedToolchain` copies the workflow, so that `check.py` can hold the scripts, editor-grammar and links jobs to taking their tools from the flake through `.github/actions/nix-tools`. |
 
 ### Physical boards and promotion

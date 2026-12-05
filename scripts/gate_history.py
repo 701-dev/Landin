@@ -469,7 +469,8 @@ def retried(run):
 def retry_rates(runs, rows, table):
     """Each lane that retried: its retried parts that passed per run of the
     lane, against the noise rate its table entry measured before the
-    retries existed; a lane above it is named a regression."""
+    retries existed; a lane whose count passes retry_bound's is named a
+    regression."""
     ran, index = {}, lane_index(table)
     for run in runs:
         for name in {job[1] for job in run["jobs"]}:
@@ -483,10 +484,20 @@ def retry_rates(runs, rows, table):
         runs_of = len(ran.get(lane, ())) or 1
         noise = table["lanes"].get(lane, {}).get("noise") or {}
         rate = noise.get("rate")
+        bound = retry_bound(rate, runs_of) if rate is not None else None
         rates[lane] = {"retried": passed, "runs": runs_of, "per_run": round(passed / runs_of, 4),
-                       "noise_rate": rate,
-                       "regression": rate is not None and passed / runs_of > rate}
+                       "noise_rate": rate, "bound": bound,
+                       "regression": bound is not None and passed > bound}
     return rates
+
+
+def retry_bound(rate, runs):
+    """The retried parts RUNS runs of a lane may need at its noise RATE
+    before the count is a regression: the expected count with three
+    standard deviations of a Poisson count and one besides, so that a
+    lane measured at no noise may meet it once."""
+    expected = rate * runs
+    return int(expected + 3 * expected ** 0.5) + 1
 
 
 def update_table(table, runs, rows, today):

@@ -109,6 +109,57 @@ class Retry(unittest.TestCase):
                       summary.read_text())
 
 
+class ToolCancellation(unittest.TestCase):
+    """compiler/tests/test_tool_cancellation.py's handler race, the one
+    case run again; any other failure is not."""
+    cancellation = load("tool_cancellation_for_noise", ROOT / "compiler/tests/test_tool_cancellation.py")
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.record = Path(self.scratch.name) / "retries.jsonl"
+        self.environ = {noise.RETRIES: "2", noise.RECORD: str(self.record),
+                        "LANDIN_NOISE_LANE": "darwin-host"}
+
+    def attempts(self, outcomes):
+        outcomes = list(outcomes)
+
+        def attempt():
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+        return attempt
+
+    def retried(self, outcomes):
+        from unittest import mock
+        with mock.patch.dict("os.environ", self.environ), \
+                mock.patch.object(sys, "stderr", io.StringIO()):
+            return self.cancellation.retried("unheld-check-SIGINT", self.attempts(outcomes))
+
+    def rows(self):
+        return noise.read_records([self.record]) if self.record.exists() else []
+
+    def test_a_race_once_passes_on_its_retry_and_is_named(self):
+        race = self.cancellation.HandlerRace("refine ended before it installed its handlers: exit 0")
+        self.assertEqual(self.retried([race, "ran"]), "ran")
+        [row] = self.rows()
+        self.assertEqual((row["lane"], row["part"], row["passed"]),
+                         ("darwin-host", "unheld-check-SIGINT", True))
+
+    def test_a_race_on_every_retry_fails(self):
+        race = self.cancellation.HandlerRace("refine ended before it installed its handlers: exit 0")
+        with self.assertRaises(self.cancellation.HandlerRace):
+            self.retried([race, race, race])
+        [row] = self.rows()
+        self.assertFalse(row["passed"])
+
+    def test_any_other_failure_is_not_retried(self):
+        with self.assertRaises(TimeoutError):
+            self.retried([TimeoutError("no handler"), "ran"])
+        self.assertEqual(self.rows(), [])
+
+
 class Aggregate(unittest.TestCase):
     TABLE = {"lanes": {"scripts": {"jobs": ["scripts"], "noise": {"rate": 0.02, "allowed": 1}},
                        "rv64-qemu": {"jobs": ["rv64-qemu-1"]}}}
@@ -161,11 +212,16 @@ class History(unittest.TestCase):
         [row] = rows
         self.assertEqual((row["cause"], row["by"], row["job"], row["parts"]),
                          ("noise", "retry", "scripts", ["a", "b"]))
-        table = {"lanes": {"scripts": {"jobs": ["scripts"], "noise": {"rate": 0.25}}}}
+        table = {"lanes": {"scripts": {"jobs": ["scripts"], "noise": {"rate": 0.0}}}}
         rate = history.retry_rates(runs, rows, table)["scripts"]
-        self.assertEqual((rate["retried"], rate["runs"], rate["regression"]), (2, 4, True))
-        table["lanes"]["scripts"]["noise"]["rate"] = 0.5
+        self.assertEqual((rate["retried"], rate["runs"], rate["bound"], rate["regression"]),
+                         (2, 4, 1, True))
+        table["lanes"]["scripts"]["noise"]["rate"] = 0.25
         self.assertFalse(history.retry_rates(runs, rows, table)["scripts"]["regression"])
+
+    def test_the_bound_grows_with_the_expected_count(self):
+        self.assertEqual(history.retry_bound(0.0, 500), 1)
+        self.assertEqual(history.retry_bound(0.01, 400), 4 + 6 + 1)
 
 
 class Wiring(unittest.TestCase):

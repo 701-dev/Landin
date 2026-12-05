@@ -1,5 +1,5 @@
 {
- "about": "The gate's lanes (docs/process.md, \"Failure causes and the lane table\"), declared by hand: jobs, needs, inputs (the paths whose change reaches the lane, which `item.py batch route` and scripts/local_selection.py read), always, note, local (what stands for the lane on a developer's host, scripts/local_selection.py); and the outside signatures scripts/gate_history.py matches. `gate_history.py table --write` keeps history, the cache the causes file was written from.",
+ "about": "The gate's lanes (docs/process.md, \"Failure causes and the lane table\"), declared by hand: jobs, needs, inputs (the paths whose change reaches the lane, which `item.py batch route` and scripts/local_selection.py read), always, note, local (what stands for the lane on a developer's host, scripts/local_selection.py); and the outside signatures scripts/gate_history.py matches. `gate_history.py table --write` keeps history, the cache the causes file was written from. noise (D4395, scripts/noise.py): the part a lane retries inside its job for known noise, its noise rate measured before the retries (2026-11-01 to 2026-12-04: the lane's failed jobs a later attempt or a run of the same tree passed, per run in which the lane ran, before the retries existed), and the retried parts one run may pass before the gate names a regression.",
  "signatures": [
   {
    "name": "http-error-from-curl",
@@ -393,7 +393,14 @@
       "test_library_docs"
      ]
     }
-   ]
+   ],
+   "noise": {
+    "parts": "one script test: test_host_slots.py's detached run, test_tool_cancellation.py's handler race",
+    "failures": 3,
+    "runs": 1198,
+    "rate": 0.0025,
+    "allowed": 1
+   }
   },
   "linux-debug-build": {
    "jobs": [
@@ -865,7 +872,14 @@
       ]
      ]
     }
-   ]
+   ],
+   "noise": {
+    "parts": "one test_tool_cancellation.py run",
+    "failures": 0,
+    "runs": 500,
+    "rate": 0.0,
+    "allowed": 1
+   }
   },
   "linux-release-build": {
    "jobs": [
@@ -943,6 +957,13 @@
    "note": "Release compiler: full corpus, verifier resources, closures/server, installed toolchain outside the checkout, install script, static archive on Alpine, object quality, GDB and DAP sessions.",
    "local": {
     "none": "the complete corpus with the release compiler and the installed toolchain; the debug run's selectors stand for it"
+   },
+   "noise": {
+    "parts": "one test_tool_cancellation.py run",
+    "failures": 0,
+    "runs": 491,
+    "rate": 0.0,
+    "allowed": 1
    }
   },
   "outside-user-stock": {
@@ -1421,6 +1442,13 @@
    "note": "test.sh --host --target=linux-x86-64 --shard=I/4 on a Mac with the debug compiler, plus closures, publication/cancellation and server sessions.",
    "local": {
     "none": "runs on a Mac"
+   },
+   "noise": {
+    "parts": "one test_tool_cancellation.py run",
+    "failures": 0,
+    "runs": 491,
+    "rate": 0.0,
+    "allowed": 1
    }
   },
   "darwin-host-release": {
@@ -1445,6 +1473,13 @@
    "note": "Release-compiler host suite on a Mac (2 shards), Darwin sizes vs baselines, installed toolchain, install script, LLDB sessions and DAP over lldb-dap.",
    "local": {
     "none": "runs on a Mac"
+   },
+   "noise": {
+    "parts": "one test_tool_cancellation.py run",
+    "failures": 0,
+    "runs": 489,
+    "rate": 0.0,
+    "allowed": 1
    }
   },
   "darwin-parity": {
@@ -1524,6 +1559,13 @@
    "note": "arm64 debug compiler: verifier observations, default target, determinism closures, publication/cancellation, server sessions.",
    "local": {
     "none": "runs on Linux arm64"
+   },
+   "noise": {
+    "parts": "one test_tool_cancellation.py run",
+    "failures": 0,
+    "runs": 512,
+    "rate": 0.0,
+    "allowed": 1
    }
   },
   "arm64-release-build": {
@@ -1581,6 +1623,13 @@
    "note": "arm64 release: default target/server, installed toolchain, install script, static archive on Alpine, user image, GDB and DAP sessions, AAPCS64 bindings against pinned Clang.",
    "local": {
     "none": "runs on Linux arm64"
+   },
+   "noise": {
+    "parts": "one test_tool_cancellation.py run",
+    "failures": 1,
+    "runs": 277,
+    "rate": 0.0036,
+    "allowed": 1
    }
   },
   "freebsd-amd64-runtime": {
@@ -1603,6 +1652,13 @@
    "note": "Linux-built FreeBSD x86-64 runtime corpus emitted, booted and executed in a QEMU guest.",
    "local": {
     "none": "a FreeBSD guest"
+   },
+   "noise": {
+    "parts": "one program past the guest's 60 s",
+    "failures": 0,
+    "runs": 493,
+    "rate": 0.0,
+    "allowed": 1
    }
   },
   "freebsd-amd64-debugger": {
@@ -1671,6 +1727,13 @@
    "note": "FreeBSD arm64 runtime corpus in two shards (--shard=I/2) in a QEMU guest.",
    "local": {
     "none": "a FreeBSD guest"
+   },
+   "noise": {
+    "parts": "one program past the guest's 60 s",
+    "failures": 4,
+    "runs": 493,
+    "rate": 0.0081,
+    "allowed": 1
    }
   },
   "freebsd-arm64-debugger": {
@@ -1890,6 +1953,13 @@
    "note": "Windows runner links the x86-64 bundle with Microsoft's link.exe and executes it.",
    "local": {
     "none": "runs on Windows"
+   },
+   "noise": {
+    "parts": "one link.exe link",
+    "failures": 0,
+    "runs": 181,
+    "rate": 0.0,
+    "allowed": 1
    }
   },
   "windows-debugger": {
@@ -1914,6 +1984,13 @@
    "note": "Windows LLDB sessions over images and PDBs, and a refine dap session from WSL.",
    "local": {
     "none": "runs on Windows"
+   },
+   "noise": {
+    "parts": "one LLDB session that lost a step",
+    "failures": 1,
+    "runs": 193,
+    "rate": 0.0052,
+    "allowed": 1
    }
   },
   "windows-arm64-emit": {
@@ -1982,6 +2059,13 @@
    "note": "Windows 11 arm64 runner links with Microsoft's arm64 linker and executes.",
    "local": {
     "none": "runs on Windows arm64"
+   },
+   "noise": {
+    "parts": "one link.exe link",
+    "failures": 1,
+    "runs": 170,
+    "rate": 0.0059,
+    "allowed": 1
    }
   },
   "windows-arm64-debugger": {
@@ -2006,6 +2090,13 @@
    "note": "Windows arm64 LLDB sessions and a refine dap session from WSL 1 over the arm64 release compiler.",
    "local": {
     "none": "runs on Windows arm64"
+   },
+   "noise": {
+    "parts": "one LLDB session that lost a step",
+    "failures": 3,
+    "runs": 181,
+    "rate": 0.0166,
+    "allowed": 1
    }
   },
   "rv64-qemu": {
@@ -2028,6 +2119,13 @@
    "note": "test.sh --target=linux-rv64 --runner=qemu-riscv64 --shard=I/2 under the pinned QEMU user emulation; shard 1 also RV64 GDB and DAP sessions.",
    "local": {
     "none": "a cross lane under QEMU user emulation: ./scripts/dev-test.sh --target=linux-rv64 --runner=qemu-riscv64, a run of its own"
+   },
+   "noise": {
+    "parts": "one program past the test program's 120 s",
+    "failures": 2,
+    "runs": 503,
+    "rate": 0.004,
+    "allowed": 1
    }
   },
   "determinism / manifest (x86_64-linux)": {
@@ -2197,6 +2295,13 @@
    "note": "Paired wall-time of candidate vs base compiler's images on each native runner; schedule and dispatch only.",
    "local": {
     "none": "paired wall time on each native runner"
+   },
+   "noise": {
+    "parts": "one timed pair over the tolerance",
+    "failures": 2,
+    "runs": 247,
+    "rate": 0.0081,
+    "allowed": 1
    }
   }
  },
