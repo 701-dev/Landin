@@ -37003,6 +37003,49 @@ options, and `scripts/tests/test_cli_native.py`'s
 twice with llvm-mingw's drivers where they are on PATH and compares the
 images and PDBs.
 
+### D4680 — A static Linux link tells a Nix linker wrapper it needs no run path
+
+**The discrepancy:** in the pinned environment, and wherever the packaged
+`refine` runs with Nix's C compiler on its path, the linker is Nix's
+wrapper script, which resolves every library directory it is given and
+adds a run path for each that holds a shared library the link names. A
+static Linux link, `-nostdlib -static`, names no library and needs no run
+path, and the search still ran: 0.15 to 0.2 seconds of every compile to an
+executable in the shell, where the environment gives the wrapper 72
+directories, more than refine's own work on a small program, and paid in
+every lane, harness run and recorded compile time.
+
+**Chosen:** `Landin.Backend.Toolchain`'s `Link_Settings` names the
+settings a link runs with, and a static Linux link has one,
+`NIX_DONT_SET_RPATH_MACHINE_unknown_linux_gnu=1`: the variable Nix's
+wrappers read, under the suffix a wrapper for the target's machine has,
+`x86_64`, `aarch64` or `riscv64`. The driver runs the link through the tool
+runner's `Run_With_Settings`, which keeps the caller's environment and puts
+each setting in place of a variable of its name. A link through anything
+but a Nix wrapper ignores the variable. A dynamic link, `--link=libc`, has
+no settings, so a program linked against a shared library in the
+environment keeps the run path to it, and nothing else run in the shell,
+the C programs the benchmarks compile against GMP and PCRE2 among them,
+sees the variable. The image is the same bytes as before.
+
+**The alternatives:** setting the variable for the whole shell, which
+leaves every dynamic program built there unable to find its libraries; a
+wrapper the flake puts around the packaged `refine`, which reaches neither
+the shell's own build of `refine`, the one the lanes and the harness run,
+nor the shell, where the cost is; setting it in `refine`'s own process,
+which every later tool it starts, a dynamic link among them, would inherit;
+and running `as` and `ld` without the compiler driver for a static link,
+which saves the driver's time too but gives refine a second way to link
+for one target family.
+
+**Pinned by** `toolchain/only a static Linux link skips the run-path
+search`, which holds the setting for each Linux machine and none for a
+dynamic, FreeBSD or firmware link; `driver/a static link starts at
+platform/linux` and `driver/a named linker reaches the driver`, which hold
+that the driver passes it to a static link and not to a libc one; and
+`platform/native settings join the caller's environment`, which runs a
+real tool with settings.
+
 ### D2471 — An imported function's address on COFF is its `__imp_` pointer
 
 **From** D2190 and D2348.

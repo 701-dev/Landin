@@ -3360,6 +3360,9 @@ package body Landin.Tests.Driver_Suite is
             & "-Wl,--gc-sections" & LF
             & "-Wa,-march=generic64" & LF,
             "and the linker rides through as one more argument");
+         Landin.Testing.Check_Equal
+           (Item, Landin.Platform.Joined (Tools.Call_At (1).Environment), "",
+            "the libc link keeps a Nix wrapper's run paths");
       end;
    end A_Named_Linker_Reaches_The_Driver;
 
@@ -3456,6 +3459,11 @@ package body Landin.Tests.Driver_Suite is
                & "-Wa,-march=generic64" & LF,
                "the driver links the assembly alone, entered at"
                & " _landin_start");
+            --  D4680: and tells a Nix linker wrapper it needs no run path.
+            Landin.Testing.Check_Equal
+              (Item, Landin.Platform.Joined (Tools.Call_At (1).Environment),
+               "NIX_DONT_SET_RPATH_x86_64_unknown_linux_gnu=1" & LF,
+               "the static link skips a Nix wrapper's run-path search");
          end if;
          Landin.Testing.Check
            (Item, Contains (Host.Written

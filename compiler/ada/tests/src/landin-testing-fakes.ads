@@ -378,7 +378,8 @@ package Landin.Testing.Fakes is
       Capture   : Landin.Platform.Capture_Mode := Landin.Platform.Merged;
       --  Run_Attached's, a program `refine run` started, and not a tool.
       Attached  : Boolean := False;
-      --  Run_In_Environment's, and the environment it was given.
+      --  Run_In_Environment's, and the environment it was given; or
+      --  Run_With_Settings's settings, not isolated.
       Isolated  : Boolean := False;
       Environment : Landin.Platform.Path_List;
       --  Run_Within's limit; zero for every other run.
@@ -409,6 +410,15 @@ package Landin.Testing.Fakes is
       Environment : Landin.Platform.Path_List;
       Result      : out Landin.Platform.Tool_Result;
       Capture     : Landin.Platform.Capture_Mode := Landin.Platform.Merged);
+
+   --  Answers as Run does, and records the settings it was given.
+   overriding procedure Run_With_Settings
+     (Host      : Fake_Tool_Runner;
+      Program   : String;
+      Arguments : Landin.Platform.Path_List;
+      Settings  : Landin.Platform.Path_List;
+      Result    : out Landin.Platform.Tool_Result;
+      Capture   : Landin.Platform.Capture_Mode := Landin.Platform.Merged);
 
    --  D526: how every later Run_Attached says its program ended: exited
    --  with Exit_Code, or, when Signal is not zero, killed by it.  It
