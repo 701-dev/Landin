@@ -43405,6 +43405,35 @@ turn a measurement on a shared runner into a verdict.
 `test_a_program_past_half_its_limit_is_named`, and the gate's
 `Keep the corpus lanes' step times`.
 
+### D4398 — A firmware corpus's object disassembly has 300 seconds, and `cortex-m-rv32` 120 minutes
+
+**The tour said** nothing. The Cortex-M lanes give `objdump -dr` over a
+program's object 120 seconds. The largest unoptimised RV32 objects,
+`runtime/dense-square-root`, `dense-eigenvalues` and the
+`dense-lapack-general-eigen-f64-*` and `dense-lapack-schur-f64-*` parts at
+`none/off`, took 100 to 119 seconds of it on an ordinary runner and passed
+it on a slow one, failing four gates of 2026-12-04 and 12-05, each
+passing again on a re-run: the step times of the last, every step 1.35 to
+2.4 times the same tree's on another runner, refine's compile among them,
+showed the runner and not the change.
+
+**Chosen:** the step has 300 seconds, and the `cortex-m-rv32` job, whose
+two corpus lanes took 78 minutes on that runner before a failed lane's
+evidence was kept, 120 minutes. The step's time is still printed beside its
+limit, and one past half of it named (D4388).
+
+**The reason:** the step disassembles an object on the host; its time
+says how fast the runner is and nothing of the program, so a limit near an
+ordinary runner's time fails the gate on the runner's speed alone.
+
+**The alternatives:** re-running the job each time, a gate cycle's wait for
+an answer the step times already give; splitting the fixtures again, which
+moves the same margin to the next large one; and a limit per fixture,
+which a new large fixture would not have.
+
+**Pinned by** `environments/cortex-m/test.py`'s check that
+`compiler/tests/README.md` states `DISASSEMBLY_LIMIT`.
+
 ### D4389 — The fixture guide states each firmware lane's limits from the lanes' configuration
 
 **The tour said** nothing. `compiler/tests/README.md` gave a hosted
