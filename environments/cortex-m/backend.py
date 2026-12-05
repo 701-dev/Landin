@@ -116,8 +116,11 @@ THUMB_2 = ('armv7-m', 'armv7e-m', 'armv8-m.main')
 
 #  The root the lanes' descriptions and entry-module files are found under.
 LANE_ROOT = HERE / 'lanes'
-#  The seconds `objdump -dr` may take over a program's object or image.
+#  The seconds `objdump -dr` may take over a program's object or image,
+#  and refine over a corpus program's compilation; compiler/tests/README.md
+#  states both, with SESSION_LIMIT and each lane's map.
 DISASSEMBLY_LIMIT = 120
+COMPILE_LIMIT = 60
 
 
 #  What every RV32 compilation and link passes beside the level's -march:
@@ -415,7 +418,7 @@ def session(run, port, expected, traps, before=(), profile=None, vfp=False):
         #  A software watchpoint would single-step the whole program.
         'assert guard.type == gdb.BP_HARDWARE_WATCHPOINT, "the stack guard is no hardware watchpoint"',
         'end',
-        'break backend_done', 'break backend_fault_done', *watched_continue(),
+        *watched_continue(run),
         'python', 'import json, struct',
         'def value(expr): return int(gdb.parse_and_eval(expr))',
         #  Where the program stopped, said before anything is held to it:
@@ -457,41 +460,36 @@ def session(run, port, expected, traps, before=(), profile=None, vfp=False):
         'print("R650_GENERATED_QEMU_PASS")', 'end', 'quit', ''])
 
 
-def watched_continue():
-    """The session's `continue` to a result breakpoint, interrupted at
-    SESSION_LIMIT so that a program still running says where it is.
+def watched_continue(run):
+    """The session's `continue` to the harness's result loops, which finds
+    the guest parked in one by its PC, never by a breakpoint, and gives up
+    at SESSION_LIMIT so that a program still running says where it is
+    (parked.py, D4387).
 
-    GDB has no deadline of its own for `continue`.  A timer thread posts
-    an `interrupt` to GDB's event loop, which serves it while the command
-    waits for the target; the session then finds the program stopped at
-    neither result breakpoint with `late` set, and `still_running` reports
-    the pc.  QEMU's mps2-an500 reads zero and ignores writes over unmapped
-    space, so a stray fetch there executes zeros to the limit rather than
-    faulting, and the pc is the only sign of where it went.
+    GDB has no deadline of its own for `continue`; `parked_continue`
+    interrupts the guest to look at it, and after SESSION_LIMIT the session
+    finds the program stopped at neither loop with `late` set, and
+    `still_running` reports the pc.  QEMU's mps2-an500 reads zero and
+    ignores writes over unmapped space, so a stray fetch there executes
+    zeros to the limit rather than faulting, and the pc is the only sign of
+    where it went.  How long the program ran, from the stack's paint to its
+    stop, is written to RUN's `ran.json` beside SESSION_LIMIT (D4388).
     """
     return [
-        'python', 'import threading',
-        'late, armed = [], [True]',
-        #  Bound to this session's lists: a timer that fires as its
-        #  `continue` returns must not interrupt the next session's program.
-        'def interrupt_late(late=late, armed=armed):',
-        '    if not armed: return',
-        '    late.append(True)',
-        '    try: gdb.execute("interrupt")',
-        '    except gdb.error: late.clear()',
-        f'watchdog = threading.Timer({SESSION_LIMIT}, lambda: gdb.post_event(interrupt_late))',
-        'watchdog.daemon = True',
-        'watchdog.start()',
-        'try: gdb.execute("continue")',
-        'finally:',
-        '    watchdog.cancel()',
-        '    armed.clear()',
+        'python', 'import gdb, json, sys',
+        f'sys.path.insert(0, {str(HERE)!r}) if {str(HERE)!r} not in sys.path else None',
+        'from parked import parked_continue',
+        'late, ran, looks = parked_continue(gdb, {int(gdb.parse_and_eval(name)) & ~1'
+        ' for name in ("&backend_done", "&backend_fault_done")}, %d)' % SESSION_LIMIT,
+        f'with open({str(run.out / "ran.json")!r}, "w") as f: json.dump({{"seconds":'
+        f' round(ran, 3), "limit_seconds": {SESSION_LIMIT}, "looks": looks,'
+        f' "late": late}}, f)',
         'end']
 
 
 def still_running(caller):
     """The lines, inside the session's "stopped at neither result
-    breakpoint" branch, that fail a program `watched_continue` had to
+    loop" branch, that fail a program `watched_continue` had to
     interrupt, naming the last pc and its caller, CALLER's expression."""
     return [
         '    if late:',
@@ -505,7 +503,7 @@ def still_running(caller):
 def rv32_session(run, port, expected, traps, before=(), profile=None):
     """`session`'s counterpart for an RV32 harness image (rv32-start.S).
 
-    The same breakpoints, guard and oracle: a trap is the illegal-instruction
+    The same result loops, guard and oracle: a trap is the illegal-instruction
     exception, mcause 2, the harness's slot 0 records at an `unimp`, in
     either its compressed form, all zero, or `csrrw x0, cycle, x0`; a
     return holds a0's byte, sp at the stack top, s0 zero and s1-s11, gp
@@ -552,7 +550,7 @@ def rv32_session(run, port, expected, traps, before=(), profile=None):
         f'guard = gdb.Breakpoint("*(unsigned char (*)[16]){bottom}", gdb.BP_WATCHPOINT, gdb.WP_WRITE)',
         'assert guard.type == gdb.BP_HARDWARE_WATCHPOINT, "the stack guard is no hardware watchpoint"',
         'end',
-        'break backend_done', 'break backend_fault_done', *watched_continue(),
+        *watched_continue(run),
         'python', 'import json, struct',
         'def value(expr): return int(gdb.parse_and_eval(expr))',
         'def where(address):',
@@ -642,7 +640,7 @@ def execute(run, elf, expected, traps, before=(), level='armv6-m', profile=None,
 
 
 #  How long one program may take, from its harness's paint to its result
-#  breakpoint, under single-threaded QEMU: the session interrupts it then
+#  loop, under single-threaded QEMU: the session interrupts it then
 #  and says where it was (`watched_continue`).  SESSION_GRACE more is what
 #  the whole session may take before it is killed unheard, the backstop
 #  for a debugger that does not answer.
@@ -672,7 +670,7 @@ def timed_out(error, process, elapsed):
     """A debugger session's timeout, saying whose time ran out.
 
     QEMU still running when the session ends means the program never
-    reached either result breakpoint: the fixture, not the debugger, took
+    reached either result loop: the fixture, not the debugger, took
     longer than the limit.  An emulator that had already exited is the
     other case, and says so.
     """
@@ -685,7 +683,7 @@ def timed_out(error, process, elapsed):
             % (elapsed, SESSION_LIMIT, error.log))
     return RuntimeError(
         'QEMU exited with status %s %.1f s after it started, before the program reached a '
-        'result breakpoint, and the %d-second debugger session ran out waiting; inspect %s'
+        'result loop, and the %d-second debugger session ran out waiting; inspect %s'
         % (process.returncode, elapsed, SESSION_LIMIT, error.log))
 
 
@@ -1178,7 +1176,7 @@ def build(run, refine, inputs, optimize, specialize, extra=(), linker=None,
                     '--target=' + target(level), *selected, '--emit=asm',
                     '--optimize=' + optimize, '--specialize=' + specialize,
                     '-o', assembly, '--build-report=' + str(run.out / 'build.json')],
-                    timeout=60)
+                    timeout=COMPILE_LIMIT)
     except CommandFailed as error:
         raise said_why(error) from None
     preflight(assembly)

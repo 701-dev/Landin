@@ -1271,6 +1271,56 @@ fault.
 Ordering is by class, then by name, so a run reports the same sequence
 everywhere.
 
+### The firmware lanes' limits
+
+The firmware corpora run each runtime and ABI fixture on an emulated
+microcontroller, which gives one program less than a hosted lane does. A
+program has 20 seconds under the emulator, from the harness's paint of the
+stack to the program's return or trap, where a hosted outcome has two
+minutes. Its image must fit the map of the lane it runs on:
+
+| lane | machine at level | one program's run | code | data | of which stack |
+|---|---|---|---|---|---|
+| `backend` | `microbit` at `armv6-m` | 20 s | 32 KiB | 16 KiB | 4 KiB |
+| `mps2-an505` | `mps2-an505` at `armv8-m.main` | 20 s | 32 KiB | 16 KiB | 4 KiB |
+| `mps2-an500` | `mps2-an500` at `armv7e-m+fpv5-d16` | 20 s | 4 MiB | 4 MiB | 64 KiB |
+| `esp32c3` | `esp32c3` at `rv32imc` | 20 s | 32 KiB | 16 KiB | 4 KiB |
+| `sifive-e` | `sifive_e` at `rv32imac` | 20 s | 32 KiB | 16 KiB | 4 KiB |
+| Xtensa `esp32` and `esp32s3` | `sim` | 20 s of guest time | 16 MiB | 48 MiB | 8 MiB |
+
+The `backend` lane also runs a fixture at each further level its `levels:`
+names, on that level's machine and map. The Cortex-M lanes are in
+[the embedded guide](../../environments/cortex-m/README.md), the Xtensa ones
+in [theirs](../../environments/xtensa/README.md). On the Cortex-M lanes each
+step on the host has a limit of its own as well: refine's compile 60
+seconds, each `objdump` disassembly of the program's object or image 120,
+and each other tool 30.
+
+A fixture past a limit fails, and is told which:
+
+- a program still running at 20 seconds, "the program was still running
+  after 20 s and had reached neither backend_done nor backend_fault_done",
+  with its last pc and caller, or on Xtensa "guest timed out: it ran 20
+  seconds without stopping";
+- a step past its limit, "object-disassembly timed out: it reached its
+  120-second limit", with the seconds it ran and its log;
+- an image the map cannot hold, how much of each region it uses and by how
+  much it overflows, and that its row in
+  [`cortex-m/corpus.json`](cortex-m/corpus.json) records no
+  `profile_limit`: make the program fit, or record the limit with a reason,
+  as [the corpus inventory](../../environments/cortex-m/README.md#the-corpus-inventory)
+  says; on Xtensa, which region overflowed and by how many bytes.
+
+A program near a limit is named before it fails (D4388). Every Cortex-M
+corpus run records each of its steps, and the program itself, with its time
+and limit in `times.json` beside the lane's `result.json`; the gate keeps
+those files as `cortex-m-times-corpus` and `cortex-m-times-rv32` whether the
+lane passed or not. A step past half its limit is printed as `cortex corpus:
+past half a limit:` and listed in the job's summary. The Xtensa corpus
+keeps each program's guest seconds in its verdict, and prints one past half
+its 20 seconds the same way. `backend_corpus.py --program` gives the time
+of a program of your own beside its limit.
+
 ## What the harness does with them
 
 | class | today |

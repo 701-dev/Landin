@@ -41189,6 +41189,60 @@ the firmware programs', not the corpus's.
 `run.py`'s `rv32` part and the gate's `cortex-m` matrix, and
 `environments/cortex-m/test.py`'s `RV32Lanes`.
 
+### D4387 — A corpus session finds the finished guest by its pc, not a breakpoint
+
+**The tour said** nothing. Every corpus session, on all five Cortex-M and
+RV32 lanes, stopped its program with GDB breakpoints at the harness's
+`backend_done` and `backend_fault_done`, and QEMU translates every
+instruction of a page holding a breakpoint as a block of its own. The
+harness start shares its page with the program's first routines, so a
+fixture's time could depend on where the link put its hot code, as an
+Xtensa fixture's had, ten times slower past its 20 seconds. Measured on the
+lanes' own QEMU with a loop of two million iterations that the link put on
+`backend_done`'s page, at `none/off`, the run took 5.2 s at `armv6-m`, 4.8 s
+at `armv7e-m+fpv5-d16`, 2.7 s at `rv32imc` and 2.5 s at `rv32imac` with the
+two breakpoints, the same with one more on the loop's own page, and 0.12 to
+0.13 s with none at the end; a breakpoint on a page the guest never runs
+left it at the 0.12 to 0.25 s of none.
+
+**Chosen:** both loops are a single instruction branching to itself, so the
+session continues the guest with no breakpoint on them and interrupts it to
+read its pc, first after a millisecond and then after twice the wait
+before, up to 50 milliseconds, until the pc is one of the two loops
+(`environments/cortex-m/parked.py`). Any stop the guest makes itself, the
+stack guard's write watchpoint, ends the wait as before, and the session's
+20 seconds end it with the program still running, named by its pc. A
+look's interrupt is armed only for its own `continue`, since a served GDB
+runs one session after another. The instruction count of a program of
+one's own now stops at the first `backend_done` the plugin sees, since the
+guest runs on in its loop until a look finds it; a program that traps is
+given no count. The loop measured above takes 0.18 s at `armv6-m` and
+1.35 s at `rv32imc` with the same count, 104,000,076 instructions on Arm.
+The sessions of refine's own firmware startup, which stop at
+`_landin_firmware_returned`, keep their breakpoint: on RV32 an `unimp`
+follows that label, so no loop there is the program's end, and those
+sessions run the firmware and description lanes' probes and examples,
+small programs no corpus fixture reaches. The paint loop's stop at
+`backend_painted` is a breakpoint too, deleted before the program starts.
+
+**The reason:** a fixture's run time is the fixture's work, whatever its
+layout, and a lane's 20 seconds judge that work alone.
+
+**The alternatives:** aligning the two loops to a page of their own, which
+on a 32 KiB map gives up to a page of the reference's text to padding, and
+whose page size differs between QEMU's M-profile and RISC-V targets; a
+write watchpoint on `backend_result`, which QEMU implements by sending
+every access to its page through a slow path, a smaller layout-dependent
+cost on the program's data; semihosting exit, which D695 turned down since
+it reports a status and none of the state the session holds; and the
+measurement alone, which would have recorded a slowdown of twenty to forty
+times.
+
+**Pinned by** `environments/cortex-m/test.py`'s
+`test_a_parked_guest_is_found_by_its_pc`,
+`test_a_session_interrupts_a_program_still_running_and_names_its_pc` and
+`test_a_program_of_ones_own_is_counted_from_main_on_arm_alone`.
+
 ### D2489 — A locked Debian package comes from snapshot.debian.org when the pool has dropped it
 
 **Superseded by D2572.** The lock holds no Debian package, and `setup.py`
@@ -41557,6 +41611,68 @@ on RV32 (D661).
 
 **Pinned by** `environments/cortex-m/backend_corpus.py`'s lane `limit`
 handling and `stale_lane_limits`, and the inventory's `lanes` entries.
+
+### D4388 — A firmware corpus records each step's time beside its limit and names those past half
+
+**The tour said** nothing. No firmware lane said how long a program or a
+step took, so a fixture near a limit was seen only when a slower runner
+failed it: `cortex-m-rv32`'s object disassembly reached its 120 seconds in
+four gates, and `cortex-m-corpus`'s programs their 20, each time timed
+again by hand.
+
+**Chosen:** every Cortex-M corpus result keeps `steps`, each command and
+debugger session it ran as `[name, seconds, limit]`, and `program`, the
+program's own run from the stack's paint to its stop against the session's
+20 seconds, which the session writes to `ran.json`. A step past half its
+limit is listed in the result as `past_half_limit`, printed as `cortex
+corpus: past half a limit:`, written to the job's summary in the gate, and
+gathered with every run's steps in the lane's `times.json`, which the gate
+keeps as `cortex-m-times-PART` whether the lane passed or not. The Xtensa
+corpus keeps each executed program's guest seconds beside its 20 as
+`program_seconds` and names one past half the same way, in its verdict and
+result. `backend_corpus.py --program` prints the program's time beside its
+limit. Nothing is retried and no verdict changes.
+
+**The reason:** half of a limit on a fast host is about what a slow
+runner's share of it has been, so a fixture named there is the one to
+split before it fails a gate.
+
+**The alternatives:** the times in the retained evidence of a failed lane
+only, which is where they were already and which says nothing on a pass;
+a fixed margin in seconds, which means something else against 20 seconds
+than against 120; and failing a fixture past half its limit, which would
+turn a measurement on a shared runner into a verdict.
+
+**Pinned by** `environments/cortex-m/test.py`'s
+`test_each_step_is_timed_and_one_past_half_its_limit_is_named`,
+`scripts/tests/test_xtensa_backend.py`'s
+`test_a_program_past_half_its_limit_is_named`, and the gate's
+`Keep the corpus lanes' step times`.
+
+### D4389 — The fixture guide states each firmware lane's limits from the lanes' configuration
+
+**The tour said** nothing. `compiler/tests/README.md` gave a hosted
+outcome's two minutes and none of the firmware lanes' limits, and three
+items each met one as a failed lane before fitting their fixtures.
+
+**Chosen:** the guide's `The firmware lanes' limits` gives every corpus
+lane's machine and level, a program's 20 seconds, its map's code, data and
+stack, the host steps' limits, and the words a fixture past each limit is
+given. A control rebuilds the table from `backend.py`'s levels, session and
+step limits, `descriptions.json`'s profiles and the Xtensa corpus's gate
+memory profile and guest limit, and fails naming any line the guide no
+longer states.
+
+**The reason:** a fixture author reads the guide, not the lane's source,
+and a limit stated there and nowhere held to the code would drift as the
+lanes' own maps have moved before.
+
+**The alternatives:** a table generated into the guide, which `check.py`
+would have to import the lanes to write; and the embedded guides alone,
+which state each lane's map but are not where a fixture's author looks.
+
+**Pinned by** `environments/cortex-m/test.py`'s
+`test_the_fixture_guide_states_each_firmware_lanes_limits`.
 
 ### D620 — A fibre's context on a float unit holds d8-d15 and FPSCR
 
