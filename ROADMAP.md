@@ -5782,7 +5782,7 @@ push, whose `keep` step kept nothing, as the branch had no earlier run.
 
 ### R22.49 — Noise retried inside its job, and reported
 
-Status: planned
+Status: active
 Depends on: none
 Promotion: maintainer
 
