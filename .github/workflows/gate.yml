@@ -1078,13 +1078,16 @@ jobs:
   #  and on a dispatch alone: each native runner builds the candidate's
   #  compiler and its base's, and runs each configuration's two images
   #  interleaved, fresh copies each run, so the ratio is judged on one
-  #  processor whatever processor GitHub gave the job.
+  #  processor whatever processor GitHub gave the job.  A change that moves
+  #  every image times all 228 distinct pairs rather than the few that
+  #  moved: 86 minutes on a fast arm64 runner and about 155 on a slow one
+  #  of the same class, which cancelled three attempts at 120 in batch 19.
   measure-time:
     name: measure-time-${{ matrix.target }}
     needs: inputs
     if: needs.inputs.outputs.timing == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
