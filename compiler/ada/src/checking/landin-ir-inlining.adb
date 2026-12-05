@@ -908,6 +908,27 @@ package body Landin.IR.Inlining is
                                 and then not Is_Carrier (Caller, Given)
                               then
                                  Kind := Kept;
+                              elsif (Parameter.Aggregate
+                                     or else Parameter.Array_Shape)
+                                and then Given.Op = Storage_Address
+                                and then Given.Destination.Kind
+                                  = Runtime_Address
+                                and then not
+                                  (Writes_Own_Frame (Callee)
+                                   and then Read_Only
+                                     (Callee,
+                                      Into.Parameters.Element
+                                        (Held (Callee).Parameters.First + A))
+                                   and then
+                                     (Parameter.Aggregate
+                                      or else (Given.Element_Field = 0
+                                               and then Given.Nested.Count
+                                                 = 0)))
+                              then
+                                 --  D4542: storage an address reaches is
+                                 --  read where it is, or the call stays
+                                 --  one, which reads it there itself.
+                                 Kind := Kept;
                               end if;
                            end;
                         end loop;
@@ -1176,6 +1197,34 @@ package body Landin.IR.Inlining is
             end if;
             return No_Slot;
          end Read_There;
+
+         --  D4542: a by-value struct the routine only reads, when the
+         --  routine writes nothing but its own frame and the call was handed
+         --  the address of storage, a field of a frame slot or of what an
+         --  address reaches among them, that Read_There does not read in
+         --  place: nothing can write that storage while the copy runs, so
+         --  the copy reads it there, through an address slot of its own
+         --  given the address the call was handed.
+         function Field_There (Call : Value_Id; A : Positive) return Boolean;
+         function Field_There (Call : Value_Id; A : Positive) return Boolean
+         is
+            Code : constant Instruction := Code_At (Caller, Call);
+            Parameter : constant Slot_Id := Into.Parameters.Element
+              (Held (Code.Named).Parameters.First + A);
+            Shaped : constant Slot_Record :=
+              Slot_Record_Of (Code.Named, Parameter);
+            Producer : constant Instruction :=
+              Code_At (Caller, Operand (Code, A));
+         begin
+            return Shaped.Aggregate and then not Shaped.Addressed
+              and then not (A = 1 and then Stores_Result (Code.Named))
+              and then Read_Only (Code.Named, Parameter)
+              and then Producer.Op = Storage_Address
+              and then Producer.Destination.Kind
+                in Runtime_Address | Frame_Slot
+              and then Producer.Args = 0
+              and then Writes_Own_Frame (Code.Named);
+         end Field_There;
 
          --  Whether the copy of a call names its A'th argument's storage
          --  itself, so that the address the call was handed has no other
@@ -1464,6 +1513,10 @@ package body Landin.IR.Inlining is
             In_Place : Slot_Ref_Vectors.Vector :=
               Slot_Ref_Vectors.To_Vector
                 (No_Slot, Ada.Containers.Count_Type (Body_Of.Slots.Count));
+            --  For each by-value parameter read as a field where an address
+            --  reaches it, through an address slot made for it (D4542).
+            Fields : Boolean_Vectors.Vector := Boolean_Vectors.To_Vector
+              (False, Ada.Containers.Count_Type (Body_Of.Slots.Count));
             Status : constant Slot_Id := Code.Slot;
             Success, Failure : Block_Id := No_Block;
             Kept_Result : Slot_Id := No_Slot;
@@ -1488,8 +1541,9 @@ package body Landin.IR.Inlining is
             --  through that address slot, as Landin.IR.In_Place reaches one.
             function Through (Slot : Slot_Id) return Boolean is
               (In_Place.Element (Positive (Slot)) /= No_Slot
-               and then Slot_Record_Of
-                 (Caller, In_Place.Element (Positive (Slot))).Addressed);
+               and then New_Slots.Element
+                 (Now.Slots.First
+                  + Positive (In_Place.Element (Positive (Slot)))).Addressed);
 
             function Copy_Of (Place : Storage) return Storage is
               (case Place.Kind is
@@ -1588,6 +1642,10 @@ package body Landin.IR.Inlining is
                     (Positive (Into.Parameters.Element
                        (Body_Of.Parameters.First + A)),
                      Read_There (Call, A));
+               elsif Field_There (Call, A) then
+                  Fields.Replace_Element
+                    (Positive (Into.Parameters.Element
+                       (Body_Of.Parameters.First + A)), True);
                end if;
             end loop;
             for S in 1 .. Body_Of.Slots.Count loop
@@ -1601,7 +1659,8 @@ package body Landin.IR.Inlining is
                      Made.Origin := Slot_Id (S);
                   end if;
                   Made.Inlined := Moved (Made.Inlined);
-                  if In_Place.Element (S) /= No_Slot then
+                  if In_Place.Element (S) /= No_Slot or else Fields.Element (S)
+                  then
                      --  Unused; the alias below names the parameter.
                      Made.Declaration := No_Declaration;
                   end if;
@@ -1663,6 +1722,17 @@ package body Landin.IR.Inlining is
                begin
                   if In_Place.Element (Positive (Parameter)) /= No_Slot then
                      null;
+                  elsif Fields.Element (Positive (Parameter)) then
+                     declare
+                        Carrier : constant Slot_Id := New_Slot
+                          (Address_Slot
+                             (Aggregate_Shape (Callee, Parameter), Code.Site));
+                     begin
+                        Store_Of
+                          (Carrier, Resolve (Given, Code.Site), Code.Site);
+                        In_Place.Replace_Element
+                          (Positive (Parameter), Carrier);
+                     end;
                   elsif (Shaped.Aggregate or else Shaped.Array_Shape)
                     and then not Shaped.Addressed
                   then

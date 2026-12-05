@@ -1133,15 +1133,18 @@ package body Landin.IR.Simplification is
            Values.Create (Held.Slots.Count);
          Store_At : Values.Elements renames Store_At_Owner.Data.all;
 
-         --  D4543: the same for a slot whose one store writes a value the
-         --  sweep below folds to a constant, as a copy's parameter is
-         --  given one its caller only computes: the constant, kept as the
-         --  sweep reaches the store, is copied to each load the sweep
-         --  reaches later in a block the store's strictly dominates.  So a
-         --  constant passes through a chain of copies, each fold feeding
-         --  the next, in one sweep.  The dominator tree is built the first
-         --  time a load asks; the sweep's folded branches only remove
-         --  edges, so what it says still holds.
+         --  D4543: the same for a copy's slot whose one store writes a
+         --  value the sweep below folds to a constant, as a copy's
+         --  parameter is given one its caller only computes.  A routine's
+         --  own slots are D2148's alone: a loop's end folded from a module
+         --  value stays in its register rather than being made again in
+         --  the loop, which RISC-V's compares cannot take.  The constant,
+         --  kept as the sweep reaches the store, is copied to each load the
+         --  sweep reaches later in a block the store's strictly dominates.
+         --  So a constant passes through a chain of copies, each fold
+         --  feeding the next, in one sweep.  The dominator tree is built
+         --  the first time a load asks; the sweep's folded branches only
+         --  remove edges, so what it says still holds.
          Late_Owner : constant Values.Owner :=
            Values.Create (Held.Slots.Count);
          Late : Values.Elements renames Late_Owner.Data.all;
@@ -1444,6 +1447,9 @@ package body Landin.IR.Simplification is
                     (Code.Slot, Into.Operands.Element (Code.First_Arg + 1));
                   if Store_Total (Positive (Code.Slot)) = 1
                     and then Held.Blocks.Count > 1
+                    and then Into.Slots.Element
+                      (Held.Slots.First + Positive (Code.Slot)).Inlined
+                      /= 0
                   then
                      declare
                         Given : constant Value_Id :=
