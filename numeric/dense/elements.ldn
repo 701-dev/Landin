@@ -61,13 +61,16 @@ public add_scaled: (item: type is math.floating, into: vector(item),
                    -> none =
     require(into.length == x.length, where: where)
     if alpha <> item(0) then
-        mut to: usize = 0
-        mut at: usize = 0
-        for i in 0..<into.length do
-            into.values[to] = into.values[to] + alpha * x.values[at]
-            to += into.step
-            at += x.step
-        end for
+        require(vector_within(into) and vector_within(x), where: where)
+        unchecked begin
+            mut to: usize = 0
+            mut at: usize = 0
+            for i in 0..<into.length do
+                into.values[to] = into.values[to] + alpha * x.values[at]
+                to += into.step
+                at += x.step
+            end for
+        end unchecked
     end if
 end add_scaled
 

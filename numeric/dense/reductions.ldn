@@ -30,13 +30,16 @@ public dot: (item: type is math.floating, x: vector(item), y: vector(item),
              caller where: site) -> (total: item) =
     require(x.length == y.length, where: where)
     total = item(0)
-    mut at_x: usize = 0
-    mut at_y: usize = 0
-    for i in 0..<x.length do
-        total = total + x.values[at_x] * y.values[at_y]
-        at_x += x.step
-        at_y += y.step
-    end for
+    require(vector_within(x) and vector_within(y), where: where)
+    unchecked begin
+        mut at_x: usize = 0
+        mut at_y: usize = 0
+        for i in 0..<x.length do
+            total = total + x.values[at_x] * y.values[at_y]
+            at_x += x.step
+            at_y += y.step
+        end for
+    end unchecked
 end dot
 
 --- The index of the first element of greatest magnitude, the BLAS's
