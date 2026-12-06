@@ -7443,8 +7443,8 @@ new paths and reproducing the tables byte for byte.
 Done: four modules moved whole and unchanged to `strings/*`, a row of
 `Landin.Library_Roots` available everywhere (D4800): `unicode`,
 `encoding` with its submodules `chinese`, `japanese` and `korean`,
-`locale` and `regex`, about 720 KB of source rather than the 1.5 MB
-estimated above. Each is a row of D4239's table of moved modules, so
+`locale` and `regex`, 1.9 MB of source, most of it generated
+tables. Each is a row of D4239's table of moved modules, so
 `import core/unicode` is L0696 naming `strings/unicode`, a submodule's
 import names its own new path, and `refine fix` writes it, pinned by
 `negative/strings-modules-moved`; `refine fix` applied to the base
