@@ -4,7 +4,7 @@
 --  rounded once with a tie upward and saturated, which Python's integers
 --  give: each check that fails exits with its own number, and 42 when
 --  all hold.  The operands are the integers of the fractions.
-import core/fractional
+import numeric/fractional
 
 dot_15_0_x: [1]i64 = [
     0]

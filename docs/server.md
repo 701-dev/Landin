@@ -31,9 +31,9 @@ preference:
 The three sources accept a folder URI with or without a trailing slash;
 both forms name the same root.
 
-The library the server ships with, `core`, `hosted` and `platform`, follows
-those roots, found beside the executable as `refine` finds it, and imports of
-those three namespaces resolve from it alone. So an editor needs no root for
+The library the server ships with, `core`, `numeric`, `hosted` and
+`platform`, follows those roots, found beside the executable as `refine`
+finds it, and imports of those four namespaces resolve from it alone. So an editor needs no root for
 the library, and a file analysed alone still reaches it. For this repository
 the root is the checkout, which is how the examples are checked:
 `refine check --root=. examples/derived_hosted`.

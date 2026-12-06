@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""core/fractional against exact and MPFR values.
+"""numeric/fractional against exact and MPFR values.
 
     python3 scripts/fractional_oracle.py constants
     python3 scripts/fractional_oracle.py measure [--count N] [--seed S] [--output FILE]
     python3 scripts/fractional_oracle.py fixtures [--refine REFINE]
 
 compiler/tests/fractional/README.md describes the method.  `constants`
-prints the fractions of 2^32 core/fractional/wide.ldn holds.
+prints the fractions of 2^32 numeric/fractional/wide.ldn holds.
 `measure` runs compiler/tests/fractional/evaluate.ldn on the host over
 every q15 input of each one-argument routine, and over N random inputs
 and the ends of the range otherwise, and holds each result to its
@@ -474,28 +474,28 @@ FIXTURE_SPECS = {
         tables=[(name, bits) for bits in (15, 31)
                 for name in ('add', 'subtract', 'negate', 'abs', 'multiply', 'divide', 'shift')]
         + [('narrow', 15), ('widen', 15)],
-        summary='core/fractional\'s saturating and rounding arithmetic, widening and narrowing'
+        summary='numeric/fractional\'s saturating and rounding arithmetic, widening and narrowing'
                 ' give the exact result, rounded once with a tie upward and saturated, for each'
                 ' table\'s ends of the range and random operands, at q15 and q31'),
     'fractional-conversions': dict(
         field='u64',
         tables=[(name, bits) for bits in (15, 31)
                 for name in ('from_f32', 'from_f64', 'to_f32', 'to_f64')],
-        summary='core/fractional\'s conversions from f32 and f64 give the nearest fraction,'
+        summary='numeric/fractional\'s conversions from f32 and f64 give the nearest fraction,'
                 ' saturated, and to f32 and f64 the exact or correctly rounded float, for'
                 ' specials, halfway cases and random values, at q15 and q31'),
     'fractional-roots': dict(
         field='i32',
         tables=[(name, bits) for bits in (15, 31) for name in ('sqrt', 'reciprocal')],
         sweeps=('sqrt', 'reciprocal'),
-        summary='core/fractional\'s square root and reciprocal are correctly rounded for each'
+        summary='numeric/fractional\'s square root and reciprocal are correctly rounded for each'
                 ' table\'s ends of the range and random inputs at q15 and q31, and for every'
                 ' q15 input by the digest of all their results; firmware walks every 16th'),
     'fractional-trigonometric': dict(
         field='i64',
         tables=[(name, bits) for bits in (15, 31) for name in ('sin', 'cos', 'tan', 'atan', 'atan2')],
         sweeps=('sin', 'cos', 'tan', 'atan'),
-        summary='core/fractional\'s sin, cos, tan, atan and atan2 in half-turns are within half'
+        summary='numeric/fractional\'s sin, cos, tan, atan and atan2 in half-turns are within half'
                 ' a unit of MPFR\'s sinpi, cospi, tanpi, atanpi and atan2pi for the ends of the'
                 ' range, random and hardest-to-round inputs at q15 and q31, and give the'
                 ' results checked on the host for every q15 input, by their digest; firmware'
@@ -504,7 +504,7 @@ FIXTURE_SPECS = {
         field='i64',
         tables=[(name, bits) for bits in (15, 31) for name in ('exp', 'log')],
         sweeps=('exp', 'log'),
-        summary='core/fractional\'s exp and log are within half a unit of the fraction of'
+        summary='numeric/fractional\'s exp and log are within half a unit of the fraction of'
                 ' MPFR\'s values for the ends of the range, random and hardest-to-round inputs'
                 ' at q15 and q31, and give the results checked on the host for every q15'
                 ' input, by their digest; firmware walks every 16th'),
@@ -751,7 +751,7 @@ def write_fixture(name, spec, program, oracle, source):
             '--  and every sweep\'s digest is the one the host\'s checked results give,',
             '--  and otherwise with the number of the first table that did not, or 100',
             '--  and the sweep\'s.',
-            'import core/fractional', '']
+            'import numeric/fractional', '']
     text += lines + ['']
     text.append(HELPERS.strip('\n'))
     text.append('')
@@ -951,7 +951,7 @@ def write_signal(source, widths, fixture):
              '--  rounded once with a tie upward and saturated, which Python\'s integers',
              '--  give: each check that fails exits with its own number, and 42 when',
              '--  all hold.  The operands are the integers of the fractions.',
-             'import core/fractional', '']
+             'import numeric/fractional', '']
     checks = []
     data = []
     number = 0
@@ -1031,7 +1031,7 @@ def write_signal(source, widths, fixture):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / 'main.ldn').write_text('\n'.join(text).rstrip('\n') + '\n', encoding='utf-8')
     meta = ['class: runtime', 'profiles: standard',
-            'summary: core/fractional\'s dot products and FIR filters at q%d give the'
+            'summary: numeric/fractional\'s dot products and FIR filters at q%d give the'
             ' exact sums rounded once and saturated, a filter\'s state carried between blocks'
             ' longer and shorter than it' % widths[0],
             'program: main.ldn', 'root: ../../../../..', 'status: 42', 'targets: ' + TARGETS,

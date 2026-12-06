@@ -1,4 +1,4 @@
---  core/learn's logistic regression against scikit-learn 1.8.0's (NumPy
+--  numeric/learn's logistic regression against scikit-learn 1.8.0's (NumPy
 --  2.4.4, SciPy 1.17.1), whose answers
 --  compiler/tests/learn/answers_regression.py prints from the same UCI
 --  data the imported modules hold, `LogisticRegression(C=1.0, tol=1e-12,
@@ -16,8 +16,8 @@
 --  otherwise with the number of the first that did not, from 1.
 import compiler/tests/learn/datasets/iris
 import compiler/tests/learn/datasets/wine
-import core/dense
-import core/learn
+import numeric/dense
+import numeric/learn
 import core/math
 
 iris_binary: [5]f64 = [-0x1.93e65eaba877dp-2, -0x1.06cc4bc3977f5p-1, 0x1.7722dc812daf8p+1,

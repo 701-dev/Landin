@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the library's methods part measured: 25 operations of core/fourier, core/filter, core/statistics, core/distribution, core/ode, core/optimize, core/calculus, core/interpolation, core/pde and core/learn on splitmix64 inputs, each printed as the sum of its result over its repetitions, every operation once at its small size with no arguments, an operation REPS times at its stated size with OP REPS, as compiler/tests/measure/library/methods.json describes
+summary: the library's methods part measured: 25 operations of numeric/fourier, numeric/filter, numeric/statistics, numeric/distribution, numeric/ode, numeric/optimize, numeric/calculus, numeric/interpolation, numeric/pde and numeric/learn on splitmix64 inputs, each printed as the sum of its result over its repetitions, every operation once at its small size with no arguments, an operation REPS times at its stated size with OP REPS, as compiler/tests/measure/library/methods.json describes
 constructs: 0170, 0290, 0310, 0350, 0400, 0900, 1150
 program: main.ldn
 root: ../../../../..

@@ -1,4 +1,4 @@
-import core/complex
+import numeric/complex
 import core/math
 
 --  `polar` is `abs` and `arg` together: 3 + 4i's magnitude is exactly 5

@@ -41,8 +41,8 @@ reference:
 | numbers (`core/math`, `complex`, `special`, `big`, `polynomial`) | 21 | 9.78 | 7.54 |
 | text (`core/text`, `unicode`, `encoding`, `regex`, `locale`) | 32 | 5.00 | 4.59 |
 | data (containers, `sort`, `cmp`, `bits`, `random`, allocators) | 25 | 4.72 | 4.00 |
-| linear algebra (`core/dense`, `sparse`, `geometry`) | 19 | 4.65 | 3.82 |
-| methods (`core/fourier` to `core/learn`) | 25 | 3.53 | 2.12 |
+| linear algebra (`numeric/dense`, `sparse`, `geometry`) | 19 | 4.65 | 3.82 |
+| methods (`numeric/fourier` to `numeric/learn`) | 25 | 3.53 | 2.12 |
 
 ## The leading costs and whose they are
 

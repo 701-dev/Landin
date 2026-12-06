@@ -6,10 +6,10 @@
 --  and imaginary parts;  `evaluate FUNCTION 32 FIRST COUNT` writes the
 --  records of COUNT f32 inputs, every bit pattern from FIRST up, without
 --  reading any.
-import core/complex
+import numeric/complex
 import core/io
 import core/math
-import core/special
+import numeric/special
 import core/text
 import hosted/blocking
 

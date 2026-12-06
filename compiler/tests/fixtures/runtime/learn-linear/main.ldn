@@ -1,4 +1,4 @@
---  core/learn's linear models against scikit-learn 1.8.0's (NumPy 2.4.4,
+--  numeric/learn's linear models against scikit-learn 1.8.0's (NumPy 2.4.4,
 --  SciPy 1.17.1), whose answers compiler/tests/learn/answers_regression.py
 --  prints from the same UCI data the imported modules hold.  On NASA's
 --  airfoil self-noise data, 1503 samples of 5 features: the least-squares
@@ -18,8 +18,8 @@
 --  from 1.
 import compiler/tests/learn/datasets/airfoil
 import compiler/tests/learn/datasets/iris
-import core/dense
-import core/learn
+import numeric/dense
+import numeric/learn
 import core/math
 
 airfoil_least_squares: [6]f64 = [-0x1.501f7665d5c52p-10, -0x1.b0099f4b62ba2p-2,

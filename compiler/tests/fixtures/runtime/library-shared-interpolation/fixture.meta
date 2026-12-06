@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/interpolation consumer gives a linear table's values between and past its nodes and the natural spline through a line exactly, at f32
+summary: Small shared numeric/interpolation consumer gives a linear table's values between and past its nodes and the natural spline through a line exactly, at f32
 program: main.ldn
 root: ../../../../..
 status: 42

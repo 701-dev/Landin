@@ -1,4 +1,4 @@
---  core/filter's windowed-sinc designs against scipy.signal.firwin at both
+--  numeric/filter's windowed-sinc designs against scipy.signal.firwin at both
 --  widths: a lowpass, a highpass, a bandpass, a bandstop and a second
 --  lowpass by five windows, every tap within 2^-50 at f64 and 2^-20 at f32
 --  of scipy's relative to the largest, and each design's response at five
@@ -7,8 +7,8 @@
 --  compiler/tests/filter/references.py's.  The program exits 42 when every
 --  check holds and otherwise with the number of the first that did not,
 --  from 1.
-import core/complex
-import core/filter
+import numeric/complex
+import numeric/filter
 import core/math
 
 --  scipy.signal.firwin's taps: a lowpass of 21 at 0.3 by Hamming's window;

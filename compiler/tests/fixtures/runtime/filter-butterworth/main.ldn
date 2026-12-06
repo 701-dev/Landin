@@ -1,4 +1,4 @@
---  core/filter's Butterworth designs against scipy.signal.butter at both
+--  numeric/filter's Butterworth designs against scipy.signal.butter at both
 --  widths: a lowpass, a highpass, two bandpasses, one wide enough that its
 --  real prototype pole gives two real poles, and a bandstop, every
 --  coefficient within 2^-49 at f64 and 2^-21 at f32 of the design
@@ -9,14 +9,14 @@
 --  of sections the one butterworth_sections gives.  The program exits 42
 --  when every check holds and otherwise with the number of the first that
 --  did not, from 1.
-import core/complex
-import core/filter
+import numeric/complex
+import numeric/filter
 import core/math
 
 --  The sections of a lowpass of order 5 at 0.2, a highpass of 4 at 0.35,
 --  bandpasses of 3 from 0.15 to 0.4 and from 0.05 to 0.9, and a bandstop of
 --  2 from 0.2 to 0.5: b0, b1, b2, a1, a2 of each in turn, from scipy.signal.
---  butter's poles in core/filter's convention, by references.py.
+--  butter's poles in numeric/filter's convention, by references.py.
 sections_table: [65]f64 = [0x1.f63ef5e7c4548p-3, 0x1.f63ef5e7c4548p-3, 0.0,
                            -0x1.04e0850c1dd5cp-1, 0.0, 0x1.09148233ae085p-4,
                            0x1.09148233ae085p-3, 0x1.09148233ae085p-4, -0x1.18b96e8e145dap+0,

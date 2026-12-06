@@ -2964,8 +2964,8 @@ decides: the compiler consults no home directory and adds no system root of
 its own choosing.
 
 **The library root.** The compiler does add one root: the library it ships
-with, found beside its executable. `core`, `hosted` and `platform` always
-come from there and from nowhere else, so a root you name cannot replace
+with, found beside its executable. `core`, `numeric`, `hosted` and
+`platform` always come from there and from nowhere else, so a root you name cannot replace
 them. Every other module is searched for in your roots, project first, so a
 project can override an ordinary module by putting its own copy in its
 first root. Vendoring a package is just that.
@@ -2983,12 +2983,13 @@ than one that can download things.
 - Whether a path's leading segments name an owner and a package is a
   convention for people and that tool. The compiler only sees directories.
 
-**The compiler's namespaces.** Four source namespaces come with the
+**The compiler's namespaces.** Five source namespaces come with the
 compiler:
 
 | namespace | holds | available |
 |---|---|---|
 | `core` | the shared freestanding library: `core/mem`, `core/text`, `core/vec` | every module and interface on every target |
+| `numeric` | the numerical methods and the numbers they use: `numeric/dense`, `numeric/statistics`, `numeric/complex` | every module and interface on every target, as `core` is |
 | `hosted` | hosted providers such as `hosted/heap`, `hosted/system` and `hosted/blocking` | on hosted systems |
 | `platform` | interfaces scoped to a target or a system: `platform/c`, the CPU modules, the POSIX layer and `platform/windows` | each as the next table says |
 | `landin` | the toolchain modules of [1560]: `landin/compiler`, `landin/assembler`, `landin/linker` | everywhere, without an import |

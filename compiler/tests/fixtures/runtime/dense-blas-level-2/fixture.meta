@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the cases of the reference BLAS's level 2 test program, dblat2, for core/dense's matrix-vector product, symmetric product, triangular product and solve, rank-one update and symmetric rank-one and rank-two updates at f64 and f32, stored by columns and by rows, every DMVCH test ratio below 16 and the storage the routines must not write unchanged
+summary: the cases of the reference BLAS's level 2 test program, dblat2, for numeric/dense's matrix-vector product, symmetric product, triangular product and solve, rank-one update and symmetric rank-one and rank-two updates at f64 and f32, stored by columns and by rows, every DMVCH test ratio below 16 and the storage the routines must not write unchanged
 program: main.ldn
 root: ../../../../..
 status: 42

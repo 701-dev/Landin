@@ -5,7 +5,7 @@
 --  integer in two's complement, and a float its bits.  The numbers are
 --  the list `OPERATIONS` in the script: q15's routines from 0, q31's from
 --  32.
-import core/fractional
+import numeric/fractional
 import core/io
 import hosted/blocking
 

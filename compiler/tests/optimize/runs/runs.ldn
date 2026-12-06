@@ -1,6 +1,6 @@
 --  What the `optimize-*` runtime fixtures share over the test problems
 --  of compiler/tests/optimize/problems: each problem's objective `F(x) =
---  Σ fᵢ(x)²` with its gradient `2·Jᵀ·f`, in the form core/optimize's
+--  Σ fᵢ(x)²` with its gradient `2·Jᵀ·f`, in the form numeric/optimize's
 --  minimizers take; its residuals in the form its least squares and
 --  systems take; and the minima its methods are held to, `F*` as
 --  compiler/tests/optimize/minima.py computes them, and which of them a
@@ -8,7 +8,7 @@
 --  function per width, since a generic routine has no function value
 --  (D138).  This is test support, not library code.
 import compiler/tests/optimize/problems
-import core/dense
+import numeric/dense
 import core/math
 
 --- How long the work space `runs.objective` takes is: the most
