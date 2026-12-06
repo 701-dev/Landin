@@ -2628,7 +2628,7 @@ boards' fourier-q31 cycles come from the batch's boards.
 
 ### R16.70 — A distinct scalar passed as its base
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 `SR-2340`: a `distinct` scalar crosses every call as an aggregate,
