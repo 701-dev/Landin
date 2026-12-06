@@ -2088,7 +2088,7 @@ to 3.430 (6.1%), each image the same bytes; with children, 0.25G fewer
 instructions in each, refine's own unchanged. A `--link=libc` program
 built in the shell keeps its run path to glibc and runs. Closing met a
 false activation, SR-1979's builtin `compiler` read as the directory;
-the row was restated and the tool's reading is SR-2950.
+the row was restated and the tool's reading is `SR-2950`.
 
 ### R16.57 — The IR verified once a pipeline
 
@@ -2578,7 +2578,7 @@ executed. The pass costs a few percent of an ordinary RV32 compile, and
 debug and release compilers emit the same RV32 assembly for all 5,736
 requests of the corpus. The three RV32 boards' images move, the Arm
 and Xtensa ones are byte for byte the base's. Friction filed as
-SR-3030: the corpus runs one program at a time unless
+`SR-3030`: the corpus runs one program at a time unless
 `LANDIN_CORTEX_JOBS` is set, which `--help` does not say, and keeps 28
 GB of images.
 
@@ -2696,7 +2696,7 @@ to one core of a loaded host, the arm64 ones of a quiet one; the
 checks every shape against a loop that stays scalar, at every profile
 and at `x86-64-v1` to `v3` and arm64. Speed images grow: `numeric/dense`'s
 workload's text by 6.5% to 7.1%, pidigits' by 3.9% to 5.4%. Nothing says
-yet which loops ran on lanes or why one stayed scalar: SR-3090.
+yet which loops ran on lanes or why one stayed scalar: `SR-3090`.
 
 ### R16.72 — arm64 holds register-sized arrays in V registers
 

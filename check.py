@@ -5758,6 +5758,10 @@ def reported_through(package):
 
 
 EMISSION_CALL = re.compile(r"\b(?:Emit|Lower)_\w+\s*\(")
+#  Outside the stages a `Lower_` name is no lowering function: the
+#  simplifier's `Lower_Of` is a value's least bound, the diagnostics'
+#  `Lower_Spelling` a case conversion.  There only `Emit_` calls count.
+EMISSION_CALL_OUTSIDE_STAGES = re.compile(r"\bEmit_\w+\s*\(")
 
 
 GATE_WORKFLOW = ".github/workflows/gate.yml"
@@ -5835,7 +5839,8 @@ def check_emission_order(full_run):
     can differ between -O0 and -O2, which only the build-modes comparison
     used to notice.  Each emission goes into a constant first, whose
     declaration order is the order emitted; compiler/ada/README.md states
-    the rule.
+    the rule.  A `Lower_` call counts only in a stage's own file,
+    `landin-stages-*.adb`, where the lowering functions are.
     """
     if not full_run:
         return []
@@ -5848,21 +5853,23 @@ def check_emission_order(full_run):
             path = os.path.join(here, name)
             with io.open(path, encoding="utf-8") as stream:
                 text = ada_without_comments(stream.read())
-            if not EMISSION_CALL.search(text):
+            emission = (EMISSION_CALL if name.startswith("landin-stages-")
+                        else EMISSION_CALL_OUTSIDE_STAGES)
+            if not emission.search(text):
                 continue
             for found in re.finditer(r"[(\[]", text):
                 arguments = ada_call_arguments(text, found.start())
                 if not arguments or len(arguments) < 2:
                     continue
                 emitting = [one for one in arguments
-                            if EMISSION_CALL.search(one)]
+                            if emission.search(one)]
                 if len(emitting) >= 2:
                     out.append((os.path.relpath(path, ROOT),
                                 text.count("\n", 0, found.start()) + 1,
                                 "two actuals here emit IR, %s and %s, in an"
                                 " order Ada leaves open; emit each into a"
                                 " constant first"
-                                % tuple(EMISSION_CALL.search(one).group(0)
+                                % tuple(emission.search(one).group(0)
                                         .rstrip(" (") for one in
                                         emitting[:2])))
     return out
@@ -10822,6 +10829,50 @@ def check_benchmark_game_oracles(full_run):
     return out
 
 
+CONFLICT_MARKER = re.compile(r"^(?:<{7} |>{7} |={7}$)")
+
+
+def check_conflict_markers(full_run):
+    """No tracked text file holds a merge's conflict markers.
+
+    A merge into an item's branch staged a README with its `<<<<<<<`,
+    `=======` and `>>>>>>>` lines and every check passed on that tree.  A
+    line beginning `<<<<<<< ` or `>>>>>>> `, or a lone `=======`, is
+    refused outside a Markdown file's fenced block, where an example may
+    show one.
+    """
+    if not full_run:
+        return []
+    listed = _git(ROOT, "ls-files", "-z")
+    if listed is not None:
+        paths = [name for name in listed.split("\0") if name]
+    else:
+        paths = []
+        for directory, names, files in os.walk(ROOT):
+            names[:] = [name for name in names if name != ".git"]
+            paths.extend(os.path.relpath(os.path.join(directory, name), ROOT)
+                         .replace(os.sep, "/") for name in files)
+    out = []
+    for path in sorted(paths):
+        try:
+            with open(os.path.join(ROOT, path), "rb") as source:
+                data = source.read()
+        except OSError:
+            continue
+        if b"\0" in data or not (b"<<<<<<< " in data or b">>>>>>> " in data
+                                  or b"\n=======\n" in data):
+            continue
+        fenced = False
+        for n, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
+            if path.endswith(".md") and line.lstrip().startswith("```"):
+                fenced = not fenced
+                continue
+            if not fenced and CONFLICT_MARKER.match(line):
+                out.append((path, n, "a merge's conflict marker: resolve the"
+                                     " conflict and remove the marker lines"))
+    return out
+
+
 def check_benchmarks_game_name(full_run):
     """The game is called by its own name.
 
@@ -13703,6 +13754,7 @@ def main(argv):
         (check_failure_words, (full_run,)),
         (check_benchmark_game_oracles, (full_run,)),
         (check_benchmarks_game_name, (full_run,)),
+        (check_conflict_markers, (full_run,)),
         (check_table_shape, (full_run,)),
         (check_icon, (full_run,)),
         (check_fonts, (full_run,)),
