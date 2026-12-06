@@ -749,16 +749,23 @@ package body Landin.Tests.Debugging_Suite is
                      Landin.Targets.Linux_X86_64,
                      Landin.Optimization.Default_Options,
                      Info, ".Lalias_", Symbol'Access));
+               --  D4702: a whole scalar slot is described as the slot
+               --  is, as a copied scalar parameter read in its caller's
+               --  slot needs.
                Landin.Testing.Check
-                 (Item, Array_Storage and then Contains
-                    (US.To_String (Sections), "debug_alias_loc"),
-                  "whole array aliases have a serialized location");
+                 (Item, (Array_Storage or else not From_Module)
+                    and then Contains
+                      (US.To_String (Sections), "debug_alias_loc"),
+                  "whole array and scalar slot aliases have a "
+                  & "serialized location");
             exception
                when Error : Landin.Compiler_Defect =>
                   Landin.Testing.Check
-                    (Item, not Array_Storage and then
-                       Ada.Exceptions.Exception_Message (Error) = Expected,
-                     "a non-array whole alias fails before a shape query");
+                    (Item, not Array_Storage and then From_Module
+                       and then Ada.Exceptions.Exception_Message (Error)
+                         = Expected,
+                     "a non-array whole datum alias fails before a shape "
+                     & "query");
             end;
          end;
       end Check;
@@ -1165,7 +1172,7 @@ package body Landin.Tests.Debugging_Suite is
       Work : Landin.Stages.Compilation :=
         Landin.Stages.Create (Landin.Targets.Linux_X86_64);
       Text : constant String :=
-        "f: () -> none = local: i32 = 2 end f "
+        "data: i32 = 1 f: () -> none = local: i32 = 2 end f "
         & "g: () -> none = end g";
       Assembly : US.Unbounded_String;
       Report : Landin.Build_Reports.Report;
@@ -1183,6 +1190,7 @@ package body Landin.Tests.Debugging_Suite is
            (Landin.Stages.Trees (Work), Landin.Stages.Sources (Work));
          Routine : IR.Item_Id := IR.No_Item;
          Second : IR.Item_Id := IR.No_Item;
+         Datum : IR.Item_Id := IR.No_Item;
          Slot : IR.Slot_Id := IR.No_Slot;
       begin
          for Index in 1 .. IR.Item_Count (Unit) loop
@@ -1195,6 +1203,11 @@ package body Landin.Tests.Debugging_Suite is
             end if;
          end loop;
          for Index in 1 .. IR.Item_Count (Unit) loop
+            if IR.Kind_Of (Unit, IR.Item_Id (Index)) /= IR.Routine then
+               Datum := IR.Item_Id (Index);
+            end if;
+         end loop;
+         for Index in 1 .. IR.Item_Count (Unit) loop
             if IR.Kind_Of (Unit, IR.Item_Id (Index)) = IR.Routine
               and then IR.Item_Id (Index) /= Routine
             then
@@ -1204,18 +1217,20 @@ package body Landin.Tests.Debugging_Suite is
          end loop;
          Landin.Testing.Check
            (Item, Routine /= IR.No_Item and then Slot /= IR.No_Slot
-            and then Second /= IR.No_Item,
+            and then Second /= IR.No_Item and then Datum /= IR.No_Item,
             "two routines provide retained fact storage");
-         if Slot = IR.No_Slot or else Second = IR.No_Item then
+         if Slot = IR.No_Slot or else Second = IR.No_Item
+           or else Datum = IR.No_Item
+         then
             return;
          end if;
-         --  This malformed scalar storage alias is rejected in DWARF,
+         --  This malformed whole scalar datum alias is rejected in DWARF,
          --  after both routines have acquired plans and frames.
          IR.Note_Source_Alias
            (Unit, Routine,
             (Binding => IR.Declares (Unit, Routine, Slot),
              Site => IR.Origin_Of (Unit, Routine, Slot),
-             Place => (Kind => IR.Frame_Slot, Slot => Slot),
+             Place => (Kind => IR.Module_Datum, Datum => Datum),
              Field => 0, Initialized_On_Entry => True), IR.No_Path_Steps);
          Landin.Debugging.Append (Info, Landin.Stages.Source (Work, 1));
          begin
@@ -1228,7 +1243,7 @@ package body Landin.Tests.Debugging_Suite is
          exception
             when Error : Landin.Compiler_Defect =>
                Dwarf_Raised := Ada.Exceptions.Exception_Message (Error) =
-                 "a whole slot alias requires array storage";
+                 "a whole datum alias requires array storage";
          end;
          Landin.Testing.Check
            (Item, Dwarf_Raised,

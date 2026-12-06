@@ -308,13 +308,17 @@ SHAPES = [(1, 1), (2, 1), (1, 3), (3, 3), (5, 2), (47, 47), (48, 48), (49, 48),
           (63, 61), (96, 96), (149, 149), (150, 150), (151, 151), (160, 160),
           (200, 199), (320, 160), (300, 151), (250, 60), (151, 3), (320, 48)]
 QUOTIENTS = [(1, 1), (2, 1), (2, 2), (3, 2), (5, 3), (10, 3), (40, 20), (100, 50),
-             (320, 160), (300, 151), (200, 1), (64, 63)]
+             (320, 160), (300, 151), (200, 1), (64, 63), (59, 30), (60, 30), (61, 31),
+             (90, 30), (129, 64), (200, 100), (320, 40), (250, 125), (31, 16),
+             (32, 16), (33, 17), (47, 16)]
+DECIMALS = [19, 20, 21, 30, 41, 64, 100, 160]
 
 
 def limb_room():
     """The scratch the limb fixture's longest call needs."""
     return max([multiply_scratch(la, lb) for la, lb in SHAPES]
-               + [la + lb + 1 for la, lb in QUOTIENTS] + [64])
+               + [divide_scratch(la, lb) for la, lb in QUOTIENTS]
+               + [decimal_scratch(la) for la in DECIMALS] + [64])
 
 
 def seeded_cases():
@@ -336,6 +340,14 @@ def seeded_cases():
             q, r = divmod(number(a), number(b))
             records.append([2, seed, la, lb, pattern] + split(digest(limbs(q, la - lb + 1)))
                            + split(digest(limbs(r, lb))))
+    for at, la in enumerate(DECIMALS):
+        for pattern in (0, 1, 2):
+            seed = 3000 + at * 4 + pattern
+            a, _ = operands(seed, la, 0, pattern & 1)
+            if pattern & 2:
+                a = [0] * (la - 1) + [1]
+            text = str(number(a))
+            records.append([3, seed, la, 0, pattern, digest_text(text), 0, len(text), 0])
     return records
 
 
@@ -389,6 +401,86 @@ def multiply_scratch(left, right):
     if long % short:
         below = max(below, multiply_scratch(short, long % short))
     return 2 * short + below
+
+
+def constant(path, name):
+    """A `usize` constant of a core/big/limbs file, indented or not."""
+    text = (ROOT / path).read_text(encoding='utf-8')
+    for line in text.splitlines():
+        if line.strip().startswith(name + ': usize = '):
+            return int(line.split('=')[1])
+    raise Failure('no %s in %s' % (name, path))
+
+
+def block_scratch(count, size, split_from):
+    """divide.ldn's block_scratch, step for step."""
+    if size < split_from:
+        return 0
+    if size == count:
+        low = size // 2
+        return max(block_scratch(count, size - low, split_from),
+                   block_scratch(count, low, split_from))
+    return max(block_scratch(size, size, split_from),
+               count + multiply_scratch(size, count - size))
+
+
+def divide_scratch(numerator, divisor):
+    """divide.ldn's hosted divide_scratch, step for step."""
+    split_from = constant('core/big/limbs/divide.ldn', 'split_from')
+    slots = numerator + divisor + 1
+    size = numerator - divisor + 1
+    if divisor < split_from or numerator < divisor or size < split_from:
+        return slots
+    first = size % divisor or divisor
+    deeper = block_scratch(divisor, first, split_from)
+    if size > first:
+        deeper = max(deeper, block_scratch(divisor, divisor, split_from))
+    return slots + deeper
+
+
+POWER_FRACTION = 0xef2dc75546befc5e
+
+
+def power_length(level):
+    """text.ldn's power_length: the limbs of 10^(9 2^level)."""
+    return 1 if level == 0 else (POWER_FRACTION >> (64 - level)) + 1
+
+
+def level_of(digits):
+    level = 0
+    while level + 1 < 64 and (9 << (level + 1)) < digits:
+        level += 1
+    return level
+
+
+def padded_scratch(digits, length, convert_from):
+    """text.ldn's padded_scratch, step for step."""
+    if length < convert_from or digits <= 18:
+        return length
+    level = level_of(digits)
+    low = 9 << level
+    size = power_length(level)
+    if length < size:
+        return padded_scratch(low, length, convert_from)
+    whole = length - size + 1
+    kept = min(whole, 1039 * (digits - low) // 10000 + 1)
+    return whole + size + max(divide_scratch(length, size),
+                              padded_scratch(digits - low, kept, convert_from),
+                              padded_scratch(low, size, convert_from))
+
+
+def decimal_scratch(count):
+    """text.ldn's hosted decimal_scratch, step for step."""
+    convert_from = constant('core/big/limbs/text.ldn', 'convert_from')
+    if count < convert_from:
+        return count
+    digits = 9 * count + 633 * count // 1000 + 1
+    powers = 1 + sum(power_length(level) for level in range(level_of(digits) + 1))
+    slots = powers + padded_scratch(digits, count, convert_from)
+    for level in range(1, level_of(digits) + 1):
+        below = power_length(level - 1)
+        slots = max(slots, powers + multiply_scratch(below, below))
+    return slots
 
 
 def split(value):
@@ -844,12 +936,14 @@ end main
 
 def limb_seeded_program(records, room):
     return HEADER + '''\
---  core/big/limbs's multiplication and division against Python's
---  integers, on operands core/random draws, which the generator draws
---  alike: each record of `seeded` holds an operation, a seed, two lengths
---  and a pattern, operands of all one bits where it says so, and the
---  digests of the product or the quotient and remainder Python gives.
---  The lengths sit on either side of the Karatsuba and Toom-3 thresholds.
+--  core/big/limbs's multiplication, division and decimal text against
+--  Python's integers, on operands core/random draws, which the generator
+--  draws alike: each record of `seeded` holds an operation, a seed, two
+--  lengths and a pattern, operands of all one bits where it says so, and
+--  the digests of the product, the quotient and remainder, or the digits
+--  and their count Python gives.  The lengths sit on either side of the
+--  Karatsuba and Toom-3 thresholds and of those of the recursive division
+--  and the decimal text written by halves.
 --  The program exits 42 when every result agrees, and 1 otherwise.  It
 --  uses no allocator: its numbers live in the module's storage.
 import core/big/limbs
@@ -859,6 +953,7 @@ mut left: [320]u32 = zeroed
 mut right: [320]u32 = zeroed
 mut result: [640]u32 = zeroed
 mut room: [{room}]u32 = zeroed
+mut digits: [{digits}]u8 = zeroed
 
 {common}
 {seeded}
@@ -889,6 +984,17 @@ run_seeded: () -> (ok: bool) =
             limbs.multiply(result[0..<la + lb], left[0..<la], right[0..<lb],
                            room[0..<{room}])
             if digest(result[0..<la + lb]) <> first then ok = false end if
+        elsif op == 3 then
+            if pattern & 2 == 2 then
+                limbs.clear(left[0..<la])
+                left[la - 1] = 1
+            end if
+            count: usize = limbs.write_decimal(digits[0..<limbs.decimal_length(la)],
+                                               left[0..<la], room[0..<{room}])
+            if u64(digest_text(digits[0..<count])) <> first
+              or u64(count) <> second then
+                ok = false
+            end if
         else
             if right[lb - 1] == 0 then right[lb - 1] = 1 end if
             count: usize = la - lb + 1
@@ -908,7 +1014,8 @@ public main: () -> (code: i32) =
         code = 1
     end if
 end main
-'''.format(common=COMMON.split('--  FNV-1a over bytes')[0], room=room,
+'''.format(common=COMMON.split('--  Whether two runs')[0], room=room,
+           digits=10 * max(DECIMALS) + 1,
            seeded=landin_array('seeded', table_words(records)))
 
 
@@ -1515,9 +1622,10 @@ RATIONAL_GROUPS = {
 FIXTURE_SUMMARIES = {
     'big-limbs': "core/big/limbs agrees with Python's integers on every operation of its "
                  "table, results written over an operand included, with no allocator",
-    'big-limbs-products': "core/big/limbs's products and quotients of operands drawn from "
-                          "core/random agree with Python's across the Karatsuba and Toom-3 "
-                          "thresholds, with no allocator",
+    'big-limbs-products': "core/big/limbs's products, quotients and decimal text of operands "
+                          "drawn from core/random agree with Python's across the Karatsuba, "
+                          "Toom-3, recursive division and decimal halving thresholds, with "
+                          "no allocator",
 }
 FIXTURE_SUMMARIES.update({name: group[-1] for name, group in INTEGER_GROUPS.items()})
 FIXTURE_SUMMARIES.update({name: group[-1] for name, group in RATIONAL_GROUPS.items()})
@@ -1593,7 +1701,7 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     fixtures = commands.add_parser('fixtures', help='write the big-* fixtures')
     fixtures.add_argument('names', nargs='*')
-    timed = commands.add_parser('time', help='time multiplication and division')
+    timed = commands.add_parser('time', help='time multiplication, division and decimal text')
     timed.add_argument('--most', type=int, default=31250,
                        help='the longest operand, in limbs: 31250 is a million bits')
     timed.add_argument('--spend', type=float, default=0.2,
