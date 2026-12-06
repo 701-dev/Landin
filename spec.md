@@ -29349,10 +29349,10 @@ once `width_u64` is copied, folded in its block, then stored to
 shift by `64 - count` kept its range test and the subtraction its overflow
 trap.
 
-**Chosen:** simplification's sweep, at `size` and `speed`, keeps the
-constant a slot's one store writes once the sweep has folded that value,
-and makes it in place of each later load of the slot in a block the
-store's strictly dominates, as D2148 does before the sweep. Folded there,
+**Chosen:** simplification's sweep keeps the constant a copy's slot's one
+store writes once the sweep has folded that value, and makes it in place
+of each later load of the slot in a block the store's strictly dominates,
+as D2148 does before the sweep. Folded there,
 the next copy's parameter is a constant in turn, so the constant passes
 along a chain of copies in one sweep, and the shifts become one
 rotate (D1624) on x86-64 and arm64. The dominator
@@ -29360,9 +29360,13 @@ tree is built when a load first asks; the branches the sweep folds only
 remove edges, so what it says still holds. `random-next` falls from 105.0
 to 69.0 million instructions a draw loop on x86-64.
 
-**The alternatives:** running the sweep again until nothing changes, which
-multiplies simplification's time for the few slots that need it; and
-merging a copy's blocks into its caller's, which D339 declined.
+**The alternatives:** the same for every slot, which turned n-body's loop
+end, `body_count` folded from its module value, into a constant made again
+in each pass of the loop on RV64, whose compares take no constant, 1.2%
+more instructions at `size`; running the sweep again until nothing
+changes, which multiplies simplification's time for the few slots that
+need it; and merging a copy's blocks into its caller's, which D339
+declined.
 
 **Pinned by** `ir opt/copies nest in rounds`.
 
@@ -29654,14 +29658,17 @@ held the call, whose ranges cover the inner one's, and CodeView's inline
 site is `within` the outer one's. A stop inside is a frame of the inner
 routine, inlined into the outer one's frame, inlined into the caller's.
 
-On x86-64 at `speed` k-nucleotide falls from 8,607.7 to 6,893.2 million
-instructions (−19.9%), and on arm64, under QEMU at a thirtieth of the
-input, from 884.9 to 703.4 million (−20.5%); with D4543, `random-next`
-from 175.0 to 69.0 million instructions a draw loop on x86-64 and from
-212.0 to 118.0 million on arm64, `bits-ones-u64` from 128.0 to 88.0
-million, and the map operations of the library's data workloads by 6.5%
-to 11.7%. Text grows by 1.9% (the library's data workloads) and 2.3%
-(k-nucleotide) on x86-64.
+With D4542 and D4543, on x86-64 at `speed` k-nucleotide falls from
+8,607.7 to 6,638.1 million instructions (−22.9%), and on arm64, under QEMU
+at a thirtieth of the input, from 884.9 to 683.9 million (−22.7%);
+`random-next` from 175.0 to 69.0 million instructions a draw loop on
+x86-64 and from 212.0 to 118.0 million on arm64, `bits-ones-u64` from
+128.0 to 88.0 million and from 122.0 to 79.0 million, and the map
+operations of the library's data workloads by 9.5% to 15.1% and by 9.9%
+to 14.6%. Cycles on x86-64, as medians of interleaved runs on a loaded
+host, fall 13% to 15% for k-nucleotide and 63% for `random-next`. Text grows by
+3.3% (the library's data workloads) and 4.5% (k-nucleotide) on x86-64,
+and compiling them at `speed` takes 11% more instructions.
 
 **The alternatives:** copying bottom-up, each routine's own copies made
 before it is weighed, which copies more of the program at each level and
@@ -29703,18 +29710,24 @@ address, so `length(store)` in `core/mem`'s `detach`, `admit` and
 `reserve_storage`, `map.slots` in `insert` and `rehash`, and every such
 call inside a copy stayed a call, kept for its `arguments`.
 
-**Chosen:** the address of whole storage that an address names is a
-carrier too. A routine that writes nothing but its own frame — no call,
-no assembly, no store through an address or to module state — reads such
-an argument through that address, where its caller keeps it; any other
-routine's copy copies the aggregate from there, as its entry copies the
-storage it is handed.
+**Chosen:** a routine that writes nothing but its own frame — no call, no
+assembly, no store through an address or to module state — and only reads
+a by-value parameter reads the storage its call was handed where it is:
+through the address slot that names it when that is whole storage an
+address reaches, and otherwise through an address slot of the copy's own
+given the address the call was handed, a field of a frame slot or of what
+an address reaches among them. Nothing such a copy does can write that
+storage. A call handed storage an address reaches, for a parameter its
+routine would not read so, stays a call, which reads it there itself.
 
-**The alternatives:** always copying the aggregate, which `mem.length`'s
-copies did in a first measurement: k-nucleotide fell only 6.1%, its copies
-spending what the calls had on 32-byte copies of a storage to read one
-word; and proving that no write in a calling routine's copy reaches the
-storage, which a leaf's copy needs no proof for.
+**The alternatives:** copying the aggregate into the copy's parameter, as
+the routine's entry copies one: in a first measurement k-nucleotide fell
+only 6.1% on x86-64, its copies spending on 32-byte copies of a storage
+what the calls had, and on RV64, which copies an aggregate a byte at a
+time, `core/map`'s probe and the library's text and data workloads ran 8%
+to 41% more instructions than with the calls, which read their argument
+in place; and proving that no write in a calling routine's copy reaches
+the storage, which a leaf's copy needs no proof for.
 
 **Pinned by** `ir opt/inlined copies read through an inout's address`.
 

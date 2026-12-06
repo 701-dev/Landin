@@ -418,10 +418,10 @@ package body Landin.Tests.IR_Inlining_Suite is
       end;
    end Copies_Read_Arguments_In_Place;
 
-   --  D4542: a by-value aggregate given as the storage an `inout`
-   --  parameter names is a carrier.  A routine that writes nothing but
-   --  its own frame reads it there, through the parameter's address; one
-   --  that calls is given a copy, as its entry would have made.
+   --  D4542: a routine that writes nothing but its own frame, given the
+   --  storage an `inout` parameter names, is copied and reads it there,
+   --  through the parameter's address; a call of one that calls stays a
+   --  call.
    procedure Copies_Read_Through_Addresses
      (Item : in out Landin.Testing.Context);
    procedure Copies_Read_Through_Addresses
@@ -451,16 +451,16 @@ package body Landin.Tests.IR_Inlining_Suite is
            Count (Code, Nudge, IR.Copy_Array);
       begin
          IR.Inlining.Run (Code, Landin.Stages.Target (Work), Opt.Speed);
-         Landin.Testing.Check
-           (Item, Calls_To (Code, Bump, Named (Work, "total")) = 0
-              and then Calls_To (Code, Nudge, Named (Work, "told")) = 0,
+         Landin.Testing.Check_Equal
+           (Item, Calls_To (Code, Bump, Named (Work, "total")), 0,
             "a call given an inout parameter's storage is copied");
          Landin.Testing.Check_Equal
            (Item, Count (Code, Bump, IR.Copy_Array), Bump_Copies,
             "total, which writes only its frame, reads p where it is");
          Landin.Testing.Check
-           (Item, Count (Code, Nudge, IR.Copy_Array) > Nudge_Copies,
-            "told, which calls, is given a copy of p");
+           (Item, Calls_To (Code, Nudge, Named (Work, "told")) = 1
+              and then Count (Code, Nudge, IR.Copy_Array) = Nudge_Copies,
+            "told, which calls, stays a call, which reads p where it is");
       end;
    end Copies_Read_Through_Addresses;
 

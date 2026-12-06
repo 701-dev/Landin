@@ -542,10 +542,11 @@ it and nothing can write that storage while the copy runs: in the slot
 itself when the caller kept only that whole slot's address for the call,
 dropping the address it no longer takes, so scalar replacement can split
 the slot (D3215) and describes the copied parameter by its pieces (D3217).
-An aggregate the caller reaches through an address, an `inout`
-parameter's storage or what an enclosing copy reads in place, is read
-there when the routine writes nothing but its own frame, and copied from
-there otherwise (D4542). A parameter the
+A routine that writes nothing but its own frame reads any storage its
+call was handed where it is, through an address slot: an `inout`
+parameter's storage, a field of it or of a frame slot, or what an
+enclosing copy reads in place; a call handed storage an address reaches
+for any other routine stays a call (D4542). A parameter the
 caller passes as a constant is read as that constant, which is what lets
 simplification fold the copy. The copy's blocks come next in the item, its
 one return last, and the rest of the caller's block after them; values that
@@ -669,8 +670,9 @@ with 64 rather than with a slot carried round the loop, which x86-64
 reloaded from the frame each iteration; the compiler temporary that held
 the end loses its store, and the proofs below see a constant. A float
 constant stays in its slot, where a register can hold it across a loop.
-The sweep does the same for a slot whose one store's value it has just
-folded to a constant, for the loads it reaches after the store (D4543):
+The sweep does the same for a copy's slot whose one store's value it has
+just folded to a constant, for the loads it reaches after the store
+(D4543):
 a copy's parameter given what the copy around it computes, `7 % 64` in
 `random.next`, is then a constant in the next copy, and the shifts there a
 rotate.

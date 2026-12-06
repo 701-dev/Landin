@@ -1481,6 +1481,14 @@ REGISTER_STOPS = {
                    "caller": "inline_outer",
                    "caller_values": {"first": 2},
                    "backtrace": ["inline_leaf", "inline_outer", "main"]},
+    #  D3215-D3217: inside `slice_count`'s copy in `slice_outer`'s loop,
+    #  the copied slice read from the pieces of the caller's split slot.
+    "slice-ready": {"function": "slice_count",
+                    "values": {"values.len": 3, "limit": 5, "n": 0},
+                    "registers": [],
+                    "caller": "slice_outer",
+                    "caller_values": {"total": 0},
+                    "backtrace": ["slice_count", "slice_outer", "main"]},
     #  D4540: inside `nested_leaf`'s copy within `nested_middle`'s copy in
     #  `nested_outer`, two inlined frames above their caller's.
     "nested-ready": {"function": "nested_leaf",
@@ -1490,14 +1498,6 @@ REGISTER_STOPS = {
                      "caller_values": {"halfway": 4},
                      "backtrace": ["nested_leaf", "nested_middle",
                                    "nested_outer", "main"]},
-    #  D3215-D3217: inside `slice_count`'s copy in `slice_outer`'s loop,
-    #  the copied slice read from the pieces of the caller's split slot.
-    "slice-ready": {"function": "slice_count",
-                    "values": {"values.len": 3, "limit": 5, "n": 0},
-                    "registers": [],
-                    "caller": "slice_outer",
-                    "caller_values": {"total": 0},
-                    "backtrace": ["slice_count", "slice_outer", "main"]},
 }
 REGISTER_LINES = {
     "pick-ready": source_line(REGISTER_SOURCE,

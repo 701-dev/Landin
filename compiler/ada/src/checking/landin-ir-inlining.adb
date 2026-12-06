@@ -1200,9 +1200,10 @@ package body Landin.IR.Inlining is
 
          --  D4542: a by-value struct the routine only reads, when the
          --  routine writes nothing but its own frame and the call was handed
-         --  the address of storage, a field of a frame slot or of what an
-         --  address reaches among them, that Read_There does not read in
-         --  place: nothing can write that storage while the copy runs, so
+         --  the address of storage, a field of a frame slot whose address
+         --  does not escape or of what an address reaches among them, that
+         --  Read_There does not read in place: nothing can write that
+         --  storage while the copy runs, so
          --  the copy reads it there, through an address slot of its own
          --  given the address the call was handed.
          function Field_There (Call : Value_Id; A : Positive) return Boolean;
@@ -1220,8 +1221,10 @@ package body Landin.IR.Inlining is
               and then not (A = 1 and then Stores_Result (Code.Named))
               and then Read_Only (Code.Named, Parameter)
               and then Producer.Op = Storage_Address
-              and then Producer.Destination.Kind
-                in Runtime_Address | Frame_Slot
+              and then (Producer.Destination.Kind = Runtime_Address
+                        or else (Producer.Destination.Kind = Frame_Slot
+                                 and then not Escapes.Element
+                                   (Positive (Producer.Destination.Slot))))
               and then Producer.Args = 0
               and then Writes_Own_Frame (Code.Named);
          end Field_There;
