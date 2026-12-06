@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/filter's FIR filter and cascades of sections agree with scipy.signal.lfilter and sosfilt within stated bounds at f64 and f32, and give the same bits run in blocks
+summary: numeric/filter's FIR filter and cascades of sections agree with scipy.signal.lfilter and sosfilt within stated bounds at f64 and f32, and give the same bits run in blocks
 program: main.ldn
 root: ../../../../..
 status: 42

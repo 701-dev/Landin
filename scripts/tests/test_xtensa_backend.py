@@ -428,6 +428,19 @@ class CorpusOptions(unittest.TestCase):
                 self.assertEqual(refused.exception.code, 2)
                 self.assertIn(said, stream.getvalue())
 
+    def test_a_program_past_half_its_limit_is_named(self):
+        """D4388: each executed program's guest time is kept beside its limit,
+        and one past half of it is named."""
+        clock = {'kind': 'wall', 'seconds': 10.0, 'wall_seconds': 10.4,
+                 'limit_seconds': 20, 'looks': 3}
+        self.assertEqual(corpus.timed({}, clock), {'program_seconds': [10.0, 20]})
+        slow = corpus.timed({'fixture': 'runtime/x', 'optimize': 'none',
+                             'specialize': 'off'}, dict(clock, seconds=12.34))
+        self.assertEqual(slow['past_half_limit'], 'program 12.3 s of 20')
+        self.assertEqual(corpus.past_half('esp32', [slow, {'fixture': 'runtime/y'}]),
+                         ['Xtensa corpus esp32 past half a limit: runtime/x none/off:'
+                          ' program 12.3 s of 20'])
+
     def test_a_capacity_failure_names_its_profile_and_the_gates(self):
         log = ("/t/ld: program.elf section `.text' will not fit in region `IRAM'\n"
                "/t/ld: region `IRAM' overflowed by 190000 bytes\n"

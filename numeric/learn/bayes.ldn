@@ -1,0 +1,407 @@
+--  Naive Bayes classifiers: Gaussian, for continuous features, and
+--  categorical, for features that take one of a few values.  Each takes
+--  the features of a sample to be independent given its class, so that
+--  the class's log-likelihood is a sum over the features, and predicts
+--  by Bayes's rule (Hastie, Tibshirani and Friedman, The Elements of
+--  Statistical Learning, 2nd edition, 2009, section 6.6.3).  A model is
+--  a struct of the caller's slices and views, which a fit fills; the
+--  posteriors are normalized by the log-sum-exp, so that no probability
+--  underflows before it is formed.
+import numeric/dense
+import core/math
+
+--- A Gaussian naive Bayes model of `classes` classes over samples
+--- `features` wide: `means` and `variances`, each a `classes` by
+--- `features` matrix, hold each class's mean and smoothed variance of
+--- each feature, and `priors`, `classes` long, each class's share of the
+--- training samples.  The caller makes the views over its own storage;
+--- `gaussian_bayes_fit` fills them, and a model filled otherwise, with
+--- positive variances, serves as well.
+public gaussian_bayes: type (item: type is math.floating) = struct
+    means: dense.matrix(item)
+    variances: dense.matrix(item)
+    priors: []mut item
+end gaussian_bayes
+
+--- A categorical naive Bayes model of `lenof priors` classes over
+--- samples `lenof categories` wide, feature j taking the values
+--- 0 ..< categories[j]: `log_probabilities` holds, feature by feature, a
+--- table of classes by categories laid out by rows, the logarithm of
+--- the smoothed probability that a sample of the class has the
+--- category, and `priors` each class's share of the training samples.
+--- `categorical_bayes_length` gives the table's length and
+--- `categories_of` the categories training data show.
+public categorical_bayes: type (item: type is math.floating) = struct
+    categories: []usize
+    log_probabilities: []mut item
+    priors: []mut item
+end categorical_bayes
+
+--  The element of `m` in row `row` and column `column`.
+bayes_at: (item: type is math.floating, m: dense.matrix(item), row: usize, column: usize)
+          -> (value: item) =
+    value = m.values[row * m.row_step + column * m.column_step]
+end bayes_at
+
+--  Set the element of `m` in row `row` and column `column`.
+bayes_set: (item: type is math.floating, m: dense.matrix(item), row: usize, column: usize,
+            value: item) -> none =
+    m.values[row * m.row_step + column * m.column_step] = value
+end bayes_set
+
+--  Turn the joint log-likelihoods in `row` into log-posteriors: subtract
+--  their log-sum-exp, the greatest plus the logarithm of the sum of the
+--  exponentials of the others' distances below it, so that nothing
+--  overflows or underflows before it is formed.  Every likelihood -∞
+--  leaves NaNs, as there is no posterior.
+bayes_normalize: (item: type is math.floating, row: dense.matrix(item), sample: usize) -> none =
+    mut most := -math.infinity(item: item)
+    for c in 0..<row.columns do
+        most = math.max(most, bayes_at(row, sample, c))
+    end for
+    mut sum := item(0)
+    for c in 0..<row.columns do
+        sum = sum + math.exp(bayes_at(row, sample, c) - most)
+    end for
+    total := most + math.log(sum)
+    for c in 0..<row.columns do
+        bayes_set(row, sample, c, bayes_at(row, sample, c) - total)
+    end for
+end bayes_normalize
+
+--- Fit a Gaussian naive Bayes model to `data`, rows the samples, whose
+--- classes are `labels`, each below the model's number of classes: each
+--- class's prior is its share of the samples, and each feature's mean
+--- and variance within the class are its sample mean and population
+--- variance, Σ(x - mean)²/n_c, in two passes; then ε = `smoothing`
+--- times the greatest of the features' population variances over all
+--- the samples is added to every variance, and returned, as
+--- scikit-learn's GaussianNB with `var_smoothing` = `smoothing` (1e-9
+--- by default there) does, so that a feature constant within a class
+--- does not make its likelihood infinite.  A class with no samples has
+--- a prior of 0, so it is never predicted, means of 0 and variances ε;
+--- scikit-learn knows only the classes it saw.  Where every feature is
+--- constant ε is 0 and the variances of 0 make every likelihood NaN or
+--- infinite.  A NaN in the data makes the variances it reaches, and ε,
+--- NaN.  The model's matrices are classes by `data.columns`, `priors`
+--- `classes` long, `labels` `data.rows` long, and `data` has a row at
+--- least; `smoothing` >= 0.  Against GaussianNB on the iris and wine
+--- data the means, variances, priors and ε agree within 2^-48 relative
+--- at f64 and 2^-17 at f32, as the learn-bayes fixture measures.
+public gaussian_bayes_fit: (item: type is math.floating, data: dense.matrix(item),
+                            labels: []usize, model: gaussian_bayes(item), smoothing: item,
+                            caller where: site) -> (epsilon: item) =
+    classes := lenof model.priors
+    n := data.rows
+    p := data.columns
+    require(n >= 1 and lenof labels == n and smoothing >= item(0)
+            and model.means.rows == classes and model.means.columns == p
+            and model.variances.rows == classes and model.variances.columns == p, where: where)
+    for c in 0..<classes do
+        model.priors[c] = item(0)
+        for j in 0..<p do
+            bayes_set(model.means, c, j, item(0))
+            bayes_set(model.variances, c, j, item(0))
+        end for
+    end for
+    for i in 0..<n do
+        c := labels[i]
+        require(c < classes, where: where)
+        model.priors[c] = model.priors[c] + item(1)
+        for j in 0..<p do
+            bayes_set(model.means, c, j, bayes_at(model.means, c, j) + bayes_at(data, i, j))
+        end for
+    end for
+    for c in 0..<classes do
+        if model.priors[c] > item(0) then
+            for j in 0..<p do
+                bayes_set(model.means, c, j, bayes_at(model.means, c, j) / model.priors[c])
+            end for
+        end if
+    end for
+    for i in 0..<n do
+        c := labels[i]
+        for j in 0..<p do
+            d := bayes_at(data, i, j) - bayes_at(model.means, c, j)
+            bayes_set(model.variances, c, j, bayes_at(model.variances, c, j) + d * d)
+        end for
+    end for
+    --  ε from each feature's variance over every sample, in two passes.
+    count := item(n)
+    epsilon = item(0)
+    for j in 0..<p do
+        mut sum := item(0)
+        for i in 0..<n do
+            sum = sum + bayes_at(data, i, j)
+        end for
+        mean := sum / count
+        mut squares := item(0)
+        for i in 0..<n do
+            d := bayes_at(data, i, j) - mean
+            squares = squares + d * d
+        end for
+        variance := squares / count
+        epsilon = if math.is_nan(variance) or math.is_nan(epsilon) then variance + epsilon
+                  else math.max(epsilon, variance) end if
+    end for
+    epsilon = epsilon * smoothing
+    for c in 0..<classes do
+        size := model.priors[c]
+        for j in 0..<p do
+            spread := if size > item(0) then bayes_at(model.variances, c, j) / size
+                      else item(0) end if
+            bayes_set(model.variances, c, j, spread + epsilon)
+        end for
+        model.priors[c] = size / count
+    end for
+end gaussian_bayes_fit
+
+--  The joint log-likelihood of sample `i` of `data` and class `c`:
+--  log prior - Σ log(2π variance)/2 - Σ (x - mean)²/(2 variance).
+bayes_gaussian_joint: (item: type is math.floating, model: gaussian_bayes(item),
+                       data: dense.matrix(item), i: usize, c: usize) -> (value: item) =
+    two_pi := math.from_f64(item: item, x: math.tau)
+    mut logs := item(0)
+    mut squares := item(0)
+    for j in 0..<data.columns do
+        variance := bayes_at(model.variances, c, j)
+        d := bayes_at(data, i, j) - bayes_at(model.means, c, j)
+        logs = logs + math.log(two_pi * variance)
+        squares = squares + d * d / variance
+    end for
+    half := item(1) / item(2)
+    value = math.log(model.priors[c]) - half * logs - half * squares
+end bayes_gaussian_joint
+
+--  Stop the program at the caller unless `data` is as wide as `model`'s
+--  samples.
+bayes_gaussian_shape: (item: type is math.floating, model: gaussian_bayes(item),
+                       data: dense.matrix(item), caller where: site) -> none =
+    classes := lenof model.priors
+    require(data.columns == model.means.columns and model.means.rows == classes
+            and model.variances.rows == classes
+            and model.variances.columns == model.means.columns, where: where)
+end bayes_gaussian_shape
+
+--- The log-posterior probability of each class for each sample of
+--- `data` under the Gaussian naive Bayes `model`, written to `into`, as
+--- many rows as `data` and a column per class: the joint
+--- log-likelihood, log prior - Σ log(2π σ²)/2 - Σ (x - μ)²/(2σ²) over
+--- the features, less its log-sum-exp over the classes, as
+--- scikit-learn's `predict_log_proba`.  A class of prior 0 has -∞.
+--- Against GaussianNB on the iris and wine data the log-posteriors
+--- agree within 2^-48 of the larger of 1 and their magnitude at f64 and
+--- 2^-17 at f32, as the learn-bayes fixture measures.
+public gaussian_bayes_log_posteriors: (item: type is math.floating, model: gaussian_bayes(item),
+                                       data: dense.matrix(item), into: dense.matrix(item),
+                                       caller where: site) -> none =
+    bayes_gaussian_shape(model, data, where: where)
+    require(into.rows == data.rows and into.columns == lenof model.priors, where: where)
+    for i in 0..<data.rows do
+        for c in 0..<into.columns do
+            bayes_set(into, i, c, bayes_gaussian_joint(model, data, i, c))
+        end for
+        bayes_normalize(into, i)
+    end for
+end gaussian_bayes_log_posteriors
+
+--- The most probable class of each sample of `data` under the Gaussian
+--- naive Bayes `model`, written to `labels`, as long as `data` has rows:
+--- the class of the greatest joint log-likelihood, the first of equals,
+--- as scikit-learn's `predict`.  On the iris and wine data, and under
+--- five stratified folds of wine, every prediction is GaussianNB's at
+--- both widths.
+public gaussian_bayes_classify: (item: type is math.floating, model: gaussian_bayes(item),
+                                 data: dense.matrix(item), labels: []mut usize,
+                                 caller where: site) -> none =
+    bayes_gaussian_shape(model, data, where: where)
+    require(lenof labels == data.rows and lenof model.priors >= 1, where: where)
+    for i in 0..<data.rows do
+        mut best: usize = 0
+        mut most := bayes_gaussian_joint(model, data, i, 0)
+        for c in 1..<lenof model.priors do
+            value := bayes_gaussian_joint(model, data, i, c)
+            if value > most then
+                best = c
+                most = value
+            end if
+        end for
+        labels[i] = best
+    end for
+end gaussian_bayes_classify
+
+--- The length of the table of log-probabilities a categorical naive
+--- Bayes model of `classes` classes needs over features of
+--- `categories` categories each: `classes` times their sum.
+public categorical_bayes_length: (classes: usize, categories: []usize) -> (length: usize) =
+    length = 0
+    for k in categories do
+        length = length + classes * k
+    end for
+end categorical_bayes_length
+
+--  The category `x` stands for, stopping the program at the caller
+--  unless it is a whole number below `limit`.
+bayes_category: (item: type is math.floating, x: item, limit: usize, caller where: site)
+                -> (category: usize) =
+    require(x >= item(0) and x == math.floor(x) and x < item(limit), where: where)
+    category = usize(item.to_f64(x))
+end bayes_category
+
+--- The number of categories each feature of `data`, rows the samples,
+--- shows, written to `categories`, as long as `data` is wide: one more
+--- than the feature's greatest value, as scikit-learn's CategoricalNB
+--- counts them, so a value that does not occur below the greatest still
+--- has its category.  Every value is a whole number from 0 below 2^24,
+--- which f32 holds exactly.
+public categories_of: (item: type is math.floating, data: dense.matrix(item),
+                       categories: []mut usize, caller where: site) -> none =
+    require(lenof categories == data.columns, where: where)
+    for j in 0..<data.columns do
+        categories[j] = 0
+        for i in 0..<data.rows do
+            v := bayes_category(bayes_at(data, i, j), 16777216, where: where)
+            if v + 1 > categories[j] then
+                categories[j] = v + 1
+            end if
+        end for
+    end for
+end categories_of
+
+--  Stop the program at the caller unless `data` is as wide as the
+--  model's samples and its table as long as they need.
+bayes_categorical_shape: (item: type is math.floating, model: categorical_bayes(item),
+                          data: dense.matrix(item), caller where: site) -> none =
+    classes := lenof model.priors
+    require(data.columns == lenof model.categories
+            and lenof model.log_probabilities
+                == categorical_bayes_length(classes, model.categories), where: where)
+end bayes_categorical_shape
+
+--- Fit a categorical naive Bayes model to `data`, rows the samples,
+--- whose classes are `labels`, each below the model's number of
+--- classes, and whose feature j takes the whole values
+--- 0 ..< `model.categories[j]`: each class's prior is its share of the
+--- samples, and the probability that feature j of a sample of class c
+--- has category v is (n_cjv + α) / (n_c + α k_j), n_cjv the class's
+--- samples with that category, n_c the class's samples and k_j the
+--- feature's categories, Lidstone's additive smoothing by `alpha`,
+--- Laplace's for 1, as scikit-learn's CategoricalNB with `alpha` and
+--- `fit_prior` (its `force_alpha` taken, so an `alpha` of 0 is kept and
+--- gives -∞ to a category a class never shows).  The table holds the
+--- logarithms.  A class with no samples has a prior of 0, so it is never
+--- predicted, and every category the probability 1/k_j.  A value that
+--- is not a whole number below its feature's categories stops the
+--- program, where scikit-learn raises an error.  `labels` is
+--- `data.rows` long, `data` has a row at least, and `alpha` >= 0.
+--- Against CategoricalNB on the zoo data, with alpha 1 and 0.5, the
+--- table and priors agree within 2^-44 relative at f64 and 2^-17 at
+--- f32, as the learn-bayes fixture measures; the table's entries near
+--- zero, log((n + α)/(n + 1 + α)), carry most of it.
+public categorical_bayes_fit: (item: type is math.floating, data: dense.matrix(item),
+                               labels: []usize, model: categorical_bayes(item), alpha: item,
+                               caller where: site) -> none =
+    bayes_categorical_shape(model, data, where: where)
+    classes := lenof model.priors
+    n := data.rows
+    require(n >= 1 and lenof labels == n and alpha >= item(0), where: where)
+    for c in 0..<classes do
+        model.priors[c] = item(0)
+    end for
+    for k in 0..<lenof model.log_probabilities do
+        model.log_probabilities[k] = item(0)
+    end for
+    for i in 0..<n do
+        c := labels[i]
+        require(c < classes, where: where)
+        model.priors[c] = model.priors[c] + item(1)
+        mut table: usize = 0
+        for j in 0..<data.columns do
+            k := model.categories[j]
+            v := bayes_category(bayes_at(data, i, j), k, where: where)
+            at := table + c * k + v
+            model.log_probabilities[at] = model.log_probabilities[at] + item(1)
+            table = table + classes * k
+        end for
+    end for
+    mut table: usize = 0
+    for j in 0..<data.columns do
+        k := model.categories[j]
+        for c in 0..<classes do
+            total := math.log(model.priors[c] + alpha * item(k))
+            for v in 0..<k do
+                at := table + c * k + v
+                model.log_probabilities[at] = math.log(model.log_probabilities[at] + alpha) - total
+            end for
+        end for
+        table = table + classes * k
+    end for
+    for c in 0..<classes do
+        model.priors[c] = model.priors[c] / item(n)
+    end for
+end categorical_bayes_fit
+
+--  The joint log-likelihood of sample `i` of `data` and class `c`: the
+--  log prior plus the logarithms of the sample's categories' smoothed
+--  probabilities.
+bayes_categorical_joint: (item: type is math.floating, model: categorical_bayes(item),
+                          data: dense.matrix(item), i: usize, c: usize, caller where: site)
+                         -> (value: item) =
+    classes := lenof model.priors
+    value = math.log(model.priors[c])
+    mut table: usize = 0
+    for j in 0..<data.columns do
+        k := model.categories[j]
+        v := bayes_category(bayes_at(data, i, j), k, where: where)
+        value = value + model.log_probabilities[table + c * k + v]
+        table = table + classes * k
+    end for
+end bayes_categorical_joint
+
+--- The log-posterior probability of each class for each sample of
+--- `data` under the categorical naive Bayes `model`, written to `into`,
+--- as many rows as `data` and a column per class: the log prior plus
+--- the logarithms of the sample's categories' probabilities, less their
+--- log-sum-exp over the classes, as scikit-learn's `predict_log_proba`.
+--- A value that is not a whole number below its feature's categories
+--- stops the program.  Against CategoricalNB on the zoo data the
+--- log-posteriors agree within 2^-44 of the larger of 1 and their
+--- magnitude at f64 and 2^-17 at f32, as the learn-bayes fixture
+--- measures.
+public categorical_bayes_log_posteriors: (item: type is math.floating,
+                                          model: categorical_bayes(item),
+                                          data: dense.matrix(item), into: dense.matrix(item),
+                                          caller where: site) -> none =
+    bayes_categorical_shape(model, data, where: where)
+    require(into.rows == data.rows and into.columns == lenof model.priors, where: where)
+    for i in 0..<data.rows do
+        for c in 0..<into.columns do
+            bayes_set(into, i, c, bayes_categorical_joint(model, data, i, c, where: where))
+        end for
+        bayes_normalize(into, i)
+    end for
+end categorical_bayes_log_posteriors
+
+--- The most probable class of each sample of `data` under the
+--- categorical naive Bayes `model`, written to `labels`, as long as
+--- `data` has rows: the class of the greatest joint log-likelihood, the
+--- first of equals, as scikit-learn's `predict`.  On the zoo data
+--- every prediction is CategoricalNB's at both widths.
+public categorical_bayes_classify: (item: type is math.floating, model: categorical_bayes(item),
+                                    data: dense.matrix(item), labels: []mut usize,
+                                    caller where: site) -> none =
+    bayes_categorical_shape(model, data, where: where)
+    require(lenof labels == data.rows and lenof model.priors >= 1, where: where)
+    for i in 0..<data.rows do
+        mut best: usize = 0
+        mut most := bayes_categorical_joint(model, data, i, 0, where: where)
+        for c in 1..<lenof model.priors do
+            value := bayes_categorical_joint(model, data, i, c, where: where)
+            if value > most then
+                best = c
+                most = value
+            end if
+        end for
+        labels[i] = best
+    end for
+end categorical_bayes_classify

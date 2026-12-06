@@ -1,4 +1,4 @@
---  core/calculus's quadrature at f64 and f32.  The 5-point Gauss–Legendre
+--  numeric/calculus's quadrature at f64 and f32.  The 5-point Gauss–Legendre
 --  rule's nodes and weights within two floats of their closed forms, and
 --  the 20-point rule's largest node of its value to 40 digits; a rule of
 --  8 points integrating x^14 over [0, 1] to within four floats.  The
@@ -11,7 +11,7 @@
 --  compiler/tests/calculus/README.md, the same on every target.  The
 --  program exits 42 when every check holds and otherwise with the number
 --  of the first that did not, from 1.
-import core/calculus
+import numeric/calculus
 import core/math
 
 --  Each integrand, generic over the width.

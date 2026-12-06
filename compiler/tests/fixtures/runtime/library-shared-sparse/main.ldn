@@ -1,5 +1,5 @@
-import core/dense
-import core/sparse
+import numeric/dense
+import numeric/sparse
 
 --  A few routines whose results are exact, at f32, whose image fits
 --  Cortex-M0's flash: a matrix from triplets with a duplicate summed,

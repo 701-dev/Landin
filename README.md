@@ -565,8 +565,15 @@ run records and what the gate checks for each target.
 - **The library:** `core` modules of allocators, containers, text, I/O,
   time, networking, serial line settings, random numbers, atomic cells,
   bit operations and byte order, the elementary
-  mathematical functions and the special ones, complex numbers, Q15 and
-  Q31 fixed point, Fourier transforms,
+  mathematical functions, Unicode text, character encodings, numbers
+  written for CLDR's locales,
+  integers and rationals of any size, regular
+  expressions, command-line arguments parsed against a table with their
+  help, and floats written and read as text, with a template's
+  placeholders taking Rust's format specification, each provider with a
+  fake for testing;
+  `numeric` modules, as available as `core`, of the special functions,
+  complex numbers, Q15 and Q31 fixed point, Fourier transforms,
   convolution and correlation, dense linear algebra's vectors
   and matrices with LAPACK's factorizations, solves, least squares,
   eigenvalues and singular values, and a matrix's exponential and square
@@ -580,13 +587,7 @@ run records and what the gate checks for each target.
   principal components, nearest neighbours, regression, naive Bayes and
   decision trees, digital filters with their
   windows, FIR and IIR filtering and the design of both, sparse matrices and their iterative solvers, small vectors,
-  rotations and transforms, Unicode text, character encodings, numbers
-  written for CLDR's locales,
-  integers and rationals of any size, regular
-  expressions, command-line arguments parsed against a table with their
-  help, and floats written and read as text, with a template's
-  placeholders taking Rust's format specification, each provider with a
-  fake for testing, and
+  rotations and transforms; and
   `hosted` providers over POSIX on Linux, macOS and FreeBSD and over
   Windows' own interface (`platform/windows`) on Windows, among them
   threads started as a group a function joins. A Linux executable links no C library unless

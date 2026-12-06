@@ -1,6 +1,6 @@
-import core/geometry
+import numeric/geometry
 
---  A few of core/geometry's results that are exact at f32, whose image
+--  A few of numeric/geometry's results that are exact at f32, whose image
 --  fits Cortex-M0's flash at every profile: a cross product, a dot
 --  product and a length; a 3×3 inverse and a determinant; the quarter
 --  turn about z as a quaternion's matrix, taking x to y; the rotation of

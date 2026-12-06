@@ -50,7 +50,7 @@
 --  public routine of the module runs at both widths, dlatm1, dlagge and
 --  dlagsy within dlatms.
 import compiler/tests/lapack/generate
-import core/dense
+import numeric/dense
 import core/math
 
 --  A case of cases.py: `path` 1 to 6 for dlatb4's kind `imat` of DGE,

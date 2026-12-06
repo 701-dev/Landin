@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/interpolation's barycentric interpolant reproduces a cubic at uneven nodes, gives Chebyshev points and weights in closed form, and interpolates e^x and Runge's function at Chebyshev points within their bounds at f64 and f32
+summary: numeric/interpolation's barycentric interpolant reproduces a cubic at uneven nodes, gives Chebyshev points and weights in closed form, and interpolates e^x and Runge's function at Chebyshev points within their bounds at f64 and f32
 program: main.ldn
 root: ../../../../..
 status: 42

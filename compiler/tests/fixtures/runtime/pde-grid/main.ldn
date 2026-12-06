@@ -1,4 +1,4 @@
---  core/pde's finite differences on structured grids, at f64 and f32.
+--  numeric/pde's finite differences on structured grids, at f64 and f32.
 --  With φ = sin(πx)·cos(πy)·cos(πz/2) + x·y, as many of its variables
 --  as the grid has axes:
 --
@@ -15,7 +15,7 @@
 --     time at order 1 by implicit Euler steps and at order 2 by
 --     Crank–Nicolson's, values on two sides and gradients on two; and
 --     with gradients on every side, from t = 0 to 1/10, followed by
---     core/ode's classical Runge–Kutta method by the method of lines, at
+--     numeric/ode's classical Runge–Kutta method by the method of lines, at
 --     order 4 at f64 and within its error at f32, where its error is
 --     the rounding's.
 --
@@ -24,11 +24,11 @@
 --  compiler/tests/pde/README.md records them.  The program exits 42
 --  when every check holds and otherwise with the number of the first
 --  that did not, plus 10 at f32.
-import core/dense
+import numeric/dense
 import core/math
-import core/ode
-import core/pde
-import core/sparse
+import numeric/ode
+import numeric/pde
+import numeric/sparse
 
 --  Storage for the largest grid, 16 nodes an axis in three dimensions.
 mut wide_starts: [4097]usize = zeroed

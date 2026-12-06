@@ -1,6 +1,6 @@
 # Functions of one variable: test problems with known answers
 
-`core/calculus`, `core/polynomial` and `core/interpolation` are held to
+`numeric/calculus`, `numeric/polynomial` and `numeric/interpolation` are held to
 the tolerance each routine states by test problems whose answers are
 known: a closed form, or a value computed to 40 digits with mpmath
 outside the program, by [`answers.py`](answers.py), which names each and

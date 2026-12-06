@@ -1,4 +1,4 @@
---  core/filter's to_fractional at q15 and q31: the float sections of
+--  numeric/filter's to_fractional at q15 and q31: the float sections of
 --  three Butterworth designs, each coefficient and shift exactly the one
 --  references.py computes, the least shift that brings every coefficient
 --  into the format's range and each coefficient rounded to nearest with a
@@ -7,8 +7,8 @@
 --  compiler/tests/filter/references.py's.  The program exits 42 when
 --  every check holds and otherwise with the number of the first that did
 --  not, from 1.
-import core/filter
-import core/fractional
+import numeric/filter
+import numeric/fractional
 
 --  The sections of a lowpass of order 4 at 0.25, a bandpass of 2 from 0.2
 --  to 0.5 and a highpass of 3 at 0.6, as `sections` holds them.

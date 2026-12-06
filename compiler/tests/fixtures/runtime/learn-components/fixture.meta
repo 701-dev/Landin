@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/learn's principal_components and project on Iris and standardized Wine at f64 and f32 against scikit-learn 1.8.0's PCA(svd_solver='full'): means, signed components, explained variances, ratios, singular values and scores; two samples and a constant feature
+summary: numeric/learn's principal_components and project on Iris and standardized Wine at f64 and f32 against scikit-learn 1.8.0's PCA(svd_solver='full'): means, signed components, explained variances, ratios, singular values and scores; two samples and a constant feature
 program: main.ldn
 root: ../../../../..
 status: 42

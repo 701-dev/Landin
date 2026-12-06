@@ -1,4 +1,4 @@
---  core/fourier's fixed-point transform in q31, against the direct
+--  numeric/fourier's fixed-point transform in q31, against the direct
 --  transform divided by n in f64, whose e^(-2πi·jk/n) are summed from
 --  their Taylor series after the angle is reduced exactly, for every
 --  power of two from 1 to 256, of pseudo-random data whose parts lie in
@@ -8,8 +8,8 @@
 --  the constant itself at index 0 and zeros elsewhere, nothing saturated.
 --  The program exits 42 when every check holds and otherwise with the
 --  number of the first that did not, from 1.
-import core/fourier
-import core/fractional
+import numeric/fourier
+import numeric/fractional
 
 --  A linear congruential generator's top 53 bits, as a float in
 --  [-0.7, 0.7).

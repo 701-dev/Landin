@@ -1,4 +1,4 @@
---  core/interpolation's barycentric polynomial at f64 and f32.  Weights
+--  numeric/interpolation's barycentric polynomial at f64 and f32.  Weights
 --  for uneven nodes reproduce a cubic between them to within 16 ε, and
 --  give the data at the nodes exactly; the Chebyshev points of the
 --  second kind and their weights are their closed forms; e^x at 15 of
@@ -7,7 +7,7 @@
 --  evenly spaced nodes diverge, is within 10^-6 of it.  The program
 --  exits 42 when every check holds and otherwise with the number of the
 --  first that did not, from 1.
-import core/interpolation
+import numeric/interpolation
 import core/math
 
 --  To 40 digits, rounded to f64: e^0.1, e^0.77, and Runge's function at

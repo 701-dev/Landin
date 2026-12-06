@@ -23,7 +23,7 @@
  "operations": [
   {
    "name": "dense-multiply-f64",
-   "module": "core/dense",
+   "module": "numeric/dense",
    "routine": "dense.multiply",
    "stated": "C = A·B, 256×256 f64 by columns",
    "small": "16×16",
@@ -33,7 +33,7 @@
   },
   {
    "name": "dense-multiply-f32",
-   "module": "core/dense",
+   "module": "numeric/dense",
    "routine": "dense.multiply",
    "stated": "C = A·B, 256×256 f32 by columns",
    "small": "16×16",
@@ -43,7 +43,7 @@
   },
   {
    "name": "dense-lu-solve-f64",
-   "module": "core/dense",
+   "module": "numeric/dense",
    "routine": "dense.factor_lu, dense.solve_lu",
    "stated": "A·x = b, 256×256 f64",
    "small": "16×16",
@@ -53,7 +53,7 @@
   },
   {
    "name": "dense-lu-solve-f32",
-   "module": "core/dense",
+   "module": "numeric/dense",
    "routine": "dense.factor_lu, dense.solve_lu",
    "stated": "A·x = b, 256×256 f32",
    "small": "16×16",
@@ -63,7 +63,7 @@
   },
   {
    "name": "dense-cholesky-f64",
-   "module": "core/dense",
+   "module": "numeric/dense",
    "routine": "dense.factor_cholesky",
    "stated": "Cholesky of a 256×256 f64 SPD matrix, lower",
    "small": "16×16",
@@ -73,7 +73,7 @@
   },
   {
    "name": "dense-qr-f64",
-   "module": "core/dense",
+   "module": "numeric/dense",
    "routine": "dense.factor_qr",
    "stated": "QR of a 256×256 f64 matrix",
    "small": "16×16",
@@ -83,7 +83,7 @@
   },
   {
    "name": "dense-least-squares-f64",
-   "module": "core/dense",
+   "module": "numeric/dense",
    "routine": "dense.solve_least_squares",
    "stated": "least squares, 256×128 f64, one right-hand side",
    "small": "16×8",
@@ -93,7 +93,7 @@
   },
   {
    "name": "dense-symmetric-eigenvalues-f64",
-   "module": "core/dense",
+   "module": "numeric/dense",
    "routine": "dense.symmetric_eigenvalues",
    "stated": "eigenvalues of a 256×256 f64 symmetric matrix",
    "small": "16×16",
@@ -103,7 +103,7 @@
   },
   {
    "name": "dense-symmetric-eigen-f64",
-   "module": "core/dense",
+   "module": "numeric/dense",
    "routine": "dense.symmetric_eigen",
    "stated": "eigenvalues and eigenvectors of a 192×192 f64 symmetric matrix, divide and conquer",
    "small": "16×16",
@@ -113,7 +113,7 @@
   },
   {
    "name": "dense-eigenvalues-f64",
-   "module": "core/dense",
+   "module": "numeric/dense",
    "routine": "dense.eigenvalues",
    "stated": "eigenvalues of a 128×128 f64 general matrix",
    "small": "16×16",
@@ -123,7 +123,7 @@
   },
   {
    "name": "dense-singular-values-f64",
-   "module": "core/dense",
+   "module": "numeric/dense",
    "routine": "dense.singular_values",
    "stated": "singular values of a 192×192 f64 matrix",
    "small": "16×16",
@@ -133,7 +133,7 @@
   },
   {
    "name": "sparse-multiply-vector-f64",
-   "module": "core/sparse",
+   "module": "numeric/sparse",
    "routine": "sparse.multiply_vector",
    "stated": "y = A·x, five-point operator on a 512×512 grid, 262,144 rows, 1,308,672 stored, by rows",
    "small": "8×8 grid",
@@ -143,7 +143,7 @@
   },
   {
    "name": "sparse-cg-f64",
-   "module": "core/sparse",
+   "module": "numeric/sparse",
    "routine": "sparse.solve_conjugate_gradients",
    "stated": "unpreconditioned CG, Poisson on a 48×48 grid (2,304 rows) to 1e-10",
    "small": "8×8 grid",
@@ -153,7 +153,7 @@
   },
   {
    "name": "sparse-gmres-f64",
-   "module": "core/sparse",
+   "module": "numeric/sparse",
    "routine": "sparse.solve_gmres",
    "stated": "unpreconditioned GMRES(30), convection-diffusion on a 32×32 grid (1,024 rows) to 1e-10",
    "small": "8×8 grid",
@@ -163,7 +163,7 @@
   },
   {
    "name": "geometry-multiply4-f64",
-   "module": "core/geometry",
+   "module": "numeric/geometry",
    "routine": "geometry.multiply_matrices4",
    "stated": "100,000 products of 4×4 f64 matrices",
    "small": "64",
@@ -173,7 +173,7 @@
   },
   {
    "name": "geometry-multiply4-f32",
-   "module": "core/geometry",
+   "module": "numeric/geometry",
    "routine": "geometry.multiply_matrices4",
    "stated": "100,000 products of 4×4 f32 matrices",
    "small": "64",
@@ -183,7 +183,7 @@
   },
   {
    "name": "geometry-inverse4-f64",
-   "module": "core/geometry",
+   "module": "numeric/geometry",
    "routine": "geometry.inverse4",
    "stated": "100,000 inverses of 4×4 f64 matrices",
    "small": "64",
@@ -193,7 +193,7 @@
   },
   {
    "name": "geometry-inverse4-f32",
-   "module": "core/geometry",
+   "module": "numeric/geometry",
    "routine": "geometry.inverse4",
    "stated": "100,000 inverses of 4×4 f32 matrices",
    "small": "64",
@@ -203,7 +203,7 @@
   },
   {
    "name": "geometry-rotate-f32",
-   "module": "core/geometry",
+   "module": "numeric/geometry",
    "routine": "geometry.rotate",
    "stated": "100,000 f32 vectors each rotated by its own unit quaternion",
    "small": "64",
