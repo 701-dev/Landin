@@ -2158,7 +2158,7 @@ line; no other combination over its own.
 
 ### R16.63 — A check the operands' ranges prove is removed
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Checks that facts the IR already has prove: an index sum that cannot
