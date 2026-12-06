@@ -31,13 +31,17 @@ public dot: (item: type is math.floating, x: vector(item), y: vector(item),
     require(x.length == y.length, where: where)
     total = item(0)
     require(vector_within(x) and vector_within(y), where: where)
+    xs := x.values
+    x_step := x.step
+    ys := y.values
+    y_step := y.step
     unchecked begin
         mut at_x: usize = 0
         mut at_y: usize = 0
         for i in 0..<x.length do
-            total = total + x.values[at_x] * y.values[at_y]
-            at_x += x.step
-            at_y += y.step
+            total = total + xs[at_x] * ys[at_y]
+            at_x += x_step
+            at_y += y_step
         end for
     end unchecked
 end dot
