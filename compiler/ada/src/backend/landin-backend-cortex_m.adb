@@ -6238,7 +6238,8 @@ package body Landin.Backend.Cortex_M is
             end if;
             case Op is
                when Landin.IR.Broadcast | Landin.IR.Lanewise
-                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                   raise Landin.Compiler_Defect with
                     "a vector reached the Cortex-M backend (D4560)";
                when Landin.IR.Square_Root =>
@@ -9499,7 +9500,8 @@ package body Landin.Backend.Cortex_M is
                begin
                   case Op is
                      when Landin.IR.Broadcast | Landin.IR.Lanewise
-                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                         raise Landin.Compiler_Defect with
                           "a vector reached a datum (D4560)";
                      when Landin.IR.Number =>

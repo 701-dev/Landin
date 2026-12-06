@@ -3,6 +3,7 @@ with Landin.IR.If_Conversion;
 with Landin.IR.In_Place;
 with Landin.IR.Inlining;
 with Landin.IR.Layout;
+with Landin.IR.Loop_Vectors;
 with Landin.IR.Simplification;
 with Landin.IR.Specialization;
 with Landin.IR.Vector_Slots;
@@ -12,6 +13,18 @@ package body Landin.IR.Pipeline is
    procedure Run_On_Verified
      (Into    : in out Unit;
       Facts   : Landin.Targets.Target_Facts;
+      Options : Landin.Optimization.Options;
+      Report  : in out Landin.Build_Reports.Report) is
+   begin
+      Run_On_Verified
+        (Into, Facts, Landin.Targets.Levels.Default_Level (Facts), Options,
+         Report);
+   end Run_On_Verified;
+
+   procedure Run_On_Verified
+     (Into    : in out Unit;
+      Facts   : Landin.Targets.Target_Facts;
+      Level   : Landin.Targets.Levels.Feature_Level;
       Options : Landin.Optimization.Options;
       Report  : in out Landin.Build_Reports.Report) is
    begin
@@ -25,6 +38,8 @@ package body Landin.IR.Pipeline is
       Landin.IR.If_Conversion.Run_On_Verified
         (Into, Facts, Options.Optimize);
       Landin.IR.Hoisting.Run_On_Verified (Into, Facts, Options.Optimize);
+      Landin.IR.Loop_Vectors.Run_On_Verified
+        (Into, Facts, Level, Options.Optimize);
       Landin.IR.In_Place.Run_On_Verified (Into, Facts, Options.Optimize);
       Landin.IR.Layout.Run_On_Verified (Into, Facts, Options.Optimize);
    end Run_On_Verified;

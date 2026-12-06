@@ -4859,7 +4859,8 @@ package body Landin.Backend.Arm64 is
             end if;
          end Assembly_Block;
 
-         procedure Emit_Vector (Value : Landin.IR.Value_Id);
+         procedure Emit_Vector
+           (Value : Landin.IR.Value_Id; Through : String := "");
 
          --  D4720: the instructions D4560's vector is part of.  A 16-byte
          --  array is held whole in a V register, d18-d31's, or in a frame
@@ -4871,7 +4872,11 @@ package body Landin.Backend.Arm64 is
          --  share a register with an operand, and each lane is computed as
          --  the scalar operation computes it, so the result is [0590]'s
          --  element loop's to the bit.
-         procedure Emit_Vector (Value : Landin.IR.Value_Id) is
+         --  D4780: Through is the base a vector Load_Indirect reads or a
+         --  vector Store_Indirect writes a whole q register at, which the
+         --  caller's address folding forms.
+         procedure Emit_Vector
+           (Value : Landin.IR.Value_Id; Through : String := "") is
             Op : constant Landin.IR.Opcode :=
               Landin.IR.Op_Of (Of_Unit, Item, Value);
             Lane : constant Landin.Types.Scalar_Name :=
@@ -5062,7 +5067,21 @@ package body Landin.Backend.Arm64 is
                         when Landin.IR.Wrapping_Subtract => "sub",
                         when Landin.IR.Wrapping_Multiply =>
                           (if Lane_Bytes < 8 then "mul" else ""),
+                        --  D4780's bitwise operations, equality masks and
+                        --  unsigned shifts.
+                        when Landin.IR.Bitwise_And => "and",
+                        when Landin.IR.Bitwise_Or => "orr",
+                        when Landin.IR.Bitwise_Xor => "eor",
+                        when Landin.IR.Complement => "mvn",
+                        when Landin.IR.Equal_To => "cmeq",
+                        when Landin.IR.Shift_Left
+                           | Landin.IR.Shift_Right => "ushl",
                         when others => ""));
+               --  The bitwise forms take bytes whatever the lanes are.
+               Arrangement : constant String :=
+                 (if Lane_Op in Landin.IR.Bitwise_And | Landin.IR.Bitwise_Or
+                    | Landin.IR.Bitwise_Xor | Landin.IR.Complement
+                  then "16b" else Shape);
             begin
                if Mnemonic = "" then
                   raise Landin.Compiler_Defect with
@@ -5072,15 +5091,48 @@ package body Landin.Backend.Arm64 is
                   Left : constant Natural := Operand (Nth (1), 16);
                   Into : constant Natural := Target;
                begin
-                  if Lane_Op = Landin.IR.Negation then
+                  if Lane_Op in Landin.IR.Shift_Left | Landin.IR.Shift_Right
+                  then
+                     --  ushl shifts each lane by the signed low byte of
+                     --  the matching lane of v17: the amount, at most the
+                     --  lane's width, past which every bit is gone as
+                     --  D13's shift leaves none, negated for a right
+                     --  shift.
+                     declare
+                        Amount : constant String := Scalar_Bits (Nth (2));
+                        Wide : constant String :=
+                          (if Lane_Bytes = 8 then "x" else "w");
+                     begin
+                        Emit ("mov " & Wide & "9, "
+                              & (if Amount (Amount'First) in 'x' | 'w'
+                                 then Wide & Amount
+                                   (Amount'First + 1 .. Amount'Last)
+                                 else Amount));
+                        Emit ("mov " & Wide & "10, #"
+                              & Image (8 * Lane_Bytes));
+                        Emit ("cmp " & Wide & "9, " & Wide & "10");
+                        Emit ("csel " & Wide & "9, " & Wide & "9, "
+                              & Wide & "10, lo");
+                        Emit ("dup " & Whole (17, Shape) & ", " & Wide
+                              & "9");
+                        if Lane_Op = Landin.IR.Shift_Right then
+                           Emit ("neg " & Whole (17, Shape) & ", "
+                                 & Whole (17, Shape));
+                        end if;
+                        Emit ("ushl " & Whole (Into, Shape) & ", "
+                              & Whole (Left, Shape) & ", "
+                              & Whole (17, Shape));
+                     end;
+                  elsif Lane_Op in Landin.IR.Negation | Landin.IR.Complement
+                  then
                      --  fneg flips each lane's sign bit, as the scalar
                      --  one does.
-                     Emit (Mnemonic & " " & Whole (Into, Shape) & ", "
-                           & Whole (Left, Shape));
+                     Emit (Mnemonic & " " & Whole (Into, Arrangement) & ", "
+                           & Whole (Left, Arrangement));
                   else
-                     Emit (Mnemonic & " " & Whole (Into, Shape) & ", "
-                           & Whole (Left, Shape) & ", "
-                           & Whole (Operand (Nth (2), 17), Shape));
+                     Emit (Mnemonic & " " & Whole (Into, Arrangement) & ", "
+                           & Whole (Left, Arrangement) & ", "
+                           & Whole (Operand (Nth (2), 17), Arrangement));
                   end if;
                   Deliver (Into);
                end;
@@ -5148,6 +5200,28 @@ package body Landin.Backend.Arm64 is
             end Insert;
          begin
             case Op is
+               when Landin.IR.Load_Indirect =>
+                  declare
+                     Into : constant Natural := Target;
+                  begin
+                     Emit ("ldr q" & Image (Into) & ", [" & Through & "]");
+                     Deliver (Into);
+                  end;
+               when Landin.IR.Store_Indirect =>
+                  Emit ("str q" & Image (Operand (Nth (2), 16)) & ", ["
+                        & Through & "]");
+               when Landin.IR.Any_Lane =>
+                  --  D4780: whether some lane of a mask is set, as a
+                  --  bool: the greatest of its bytes, compared with zero.
+                  declare
+                     Into : constant String := Target (Value);
+                  begin
+                     Emit ("umaxv b16, " & Whole (Operand (Nth (1), 16)));
+                     Emit ("umov w9, v16.b[0]");
+                     Emit ("cmp w9, #0");
+                     Emit ("cset " & Short (Into) & ", ne");
+                     Deliver (Value, Into, Extended => True);
+                  end;
                when Landin.IR.Load =>
                   declare
                      Slot : constant Landin.IR.Slot_Id :=
@@ -5536,6 +5610,9 @@ package body Landin.Backend.Arm64 is
 
             function Folded_Size (Fold : Address_Fold) return Natural is
               (if Fold.Access_Value = Landin.IR.No_Value then 0
+               --  D4780: a whole q register.
+               elsif Landin.IR.Is_Vector (Of_Unit, Item, Fold.Access_Value)
+               then 16
                elsif Landin.IR.Op_Of (Of_Unit, Item, Fold.Access_Value)
                  = Landin.IR.Load_Indirect
                then Landin.Targets.Bytes (Size_Of_Value (Fold.Access_Value))
@@ -5566,6 +5643,10 @@ package body Landin.Backend.Arm64 is
                        Found.Values (Index);
                      Moved : Natural;
                   begin
+                     if Landin.IR.Is_Vector (Of_Unit, Item, Other) then
+                        --  D4780: a whole q register.
+                        return 0;
+                     end if;
                      case Landin.IR.Op_Of (Of_Unit, Item, Other) is
                         when Landin.IR.Load_Indirect =>
                            Moved := Landin.Targets.Bytes
@@ -6276,7 +6357,10 @@ package body Landin.Backend.Arm64 is
                return True;
             end Convert;
          begin
-            if Landin.IR.Is_Vector (Of_Unit, Item, Value) then
+            if Landin.IR.Is_Vector (Of_Unit, Item, Value)
+              and then Op not in Landin.IR.Load_Indirect
+                | Landin.IR.Store_Indirect
+            then
                Emit_Vector (Value);
                return;
             end if;
@@ -6296,7 +6380,8 @@ package body Landin.Backend.Arm64 is
             end if;
             case Op is
                when Landin.IR.Broadcast | Landin.IR.Lanewise
-                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                   raise Landin.Compiler_Defect with
                     "a vector reached the arm64 backend (D4560)";
                when Landin.IR.Assembly =>
@@ -6690,20 +6775,28 @@ package body Landin.Backend.Arm64 is
                   end;
 
                when Landin.IR.Load_Indirect =>
-                  declare
-                     Into : constant String := Load_Target (Value);
-                  begin
-                     Memory (False, Size_Of_Value (Value), Into,
-                             Indirect_Base);
-                     Loaded (Value, Into);
-                  end;
+                  if Landin.IR.Is_Vector (Of_Unit, Item, Value) then
+                     Emit_Vector (Value, Indirect_Base);
+                  else
+                     declare
+                        Into : constant String := Load_Target (Value);
+                     begin
+                        Memory (False, Size_Of_Value (Value), Into,
+                                Indirect_Base);
+                        Loaded (Value, Into);
+                     end;
+                  end if;
                when Landin.IR.Store_Indirect =>
-                  declare
-                     Base : constant String := Indirect_Base;
-                  begin
-                     Memory (True, Size_Of_Value (Operand (2)),
-                             Store_Source (Operand (2)), Base);
-                  end;
+                  if Landin.IR.Is_Vector (Of_Unit, Item, Value) then
+                     Emit_Vector (Value, Indirect_Base);
+                  else
+                     declare
+                        Base : constant String := Indirect_Base;
+                     begin
+                        Memory (True, Size_Of_Value (Operand (2)),
+                                Store_Source (Operand (2)), Base);
+                     end;
+                  end if;
                when Landin.IR.Load_Datum | Landin.IR.Store_Datum =>
                   Datum_Address
                     ("x10", Landin.IR.Datum_Of (Of_Unit, Item, Value));
@@ -8458,7 +8551,8 @@ package body Landin.Backend.Arm64 is
                begin
                   case Op is
                      when Landin.IR.Broadcast | Landin.IR.Lanewise
-                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                         raise Landin.Compiler_Defect with
                           "a vector reached a datum (D4560)";
                      when Landin.IR.Number =>

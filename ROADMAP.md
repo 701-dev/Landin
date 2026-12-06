@@ -2498,7 +2498,7 @@ Cortex-M levels; no other combination over its own.
 
 ### R16.71 — Counted loops over slices vectorized
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 After R16.53, a counted unit-stride loop over slices with no
@@ -2513,11 +2513,43 @@ SSE2 by hand; a C reference of the same loops, an upper bound, gives
 `axpy` 44% fewer instructions at x86-64-v1 and 71% at x86-64-v3 and a
 byte search 55%. Taken after R16.53.
 
-Exit evidence: pidigits and a `core/dense` matrix-vector product timed
+Exit evidence: pidigits and a `numeric/dense` matrix-vector product timed
 at both x86-64 levels and on arm64 against the base; runtime fixtures of
 overlapping slices, tails and early exits; no other combination over
 its own.
 
+Done: a counted loop over slices runs on a vector register's lanes at
+`speed` on hosted x86-64 and arm64 (D4780): `Landin.IR.Loop_Vectors`
+puts a copy of the loop in front of it, which runs whole vectors of
+iterations behind run-time guards, and the loop itself runs the tail and,
+when a guard fails, everything. Lanes cover float arithmetic, wrapping,
+bitwise and complemented integers, unsigned shifts by one amount, fills
+and copies, a body that branches on a condition the loop never changes,
+counting down as `core/big`'s `shift_left` does, `usize` indices stepped
+beside the counter, and searches that leave for the scalar loop when any
+lane matches, so it stops at the first. Slices that may overlap are
+tested at run time, or refused when one slice and one index say so at
+compile time; a field of storage whose address is taken, as `numeric/dense`
+reads its parameters', is guarded against the store (D4781). Nothing
+carried from one iteration to the next is vectorized, so no reduction is
+reordered and nothing is fused. The IR gained a vector `Load_Indirect`
+and `Store_Indirect`, bitwise, complement, shift and equality lanes and
+`Any_Lane`, which both backends select (D4782). Measured base `4234d9e41`
+against this: pidigits 4,000 takes 30.7% fewer instructions at
+`x86-64-v1`, 33.6% at `x86-64-v3` and 29.7% on arm64 (QEMU), and 34% less
+time at `x86-64-v3` (0.675 to 0.445 s) and 19.5% on arm64's Cortex-X925
+(0.383 to 0.308 s); `numeric/dense`'s `multiply_vector` of a 1,000 by 1,000
+matrix laid out by columns takes 57.5% fewer instructions at `x86-64-v1`,
+79.3% at `x86-64-v3` and 62.1% on arm64, and 71% less time at
+`x86-64-v3` (3.46 to 1.02 s) and 59% on arm64 (1.62 to 0.67 s). A
+matrix laid out by rows takes the dot-product path, a carried sum, and is
+unchanged. The x86-64 times are medians of seven interleaved runs pinned
+to one core of a loaded host, the arm64 ones of a quiet one; the
+`x86-64-v1` times were too noisy there to state. `runtime/counted-loops-on-lanes`
+checks every shape against a loop that stays scalar, at every profile
+and at `x86-64-v1` to `v3` and arm64. Speed images grow: `numeric/dense`'s
+workload's text by 6.5% to 7.1%, pidigits' by 3.9% to 5.4%. Nothing says
+yet which loops ran on lanes or why one stayed scalar: SR-3090.
 
 ### R16.72 — arm64 holds register-sized arrays in V registers
 
