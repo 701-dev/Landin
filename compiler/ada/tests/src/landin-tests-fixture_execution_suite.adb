@@ -2185,12 +2185,12 @@ package body Landin.Tests.Fixture_Execution_Suite is
 
    --  D4900: `--option=assembly_kernels=false` builds numeric/dense's
    --  product from its ordinary Landin kernel alone.  The level 3 BLAS
-   --  test is built both ways at the lane's default level; on x86-64 and
-   --  arm64 the default's assembly holds the kernel's packed products,
-   --  SSE2's `mulpd` or NEON's `fmla`, and the switched-off build's holds
-   --  none, which refine never selects for the scalar kernel, and the
-   --  switched-off program passes its test.  On every other target both
-   --  builds are the ordinary kernel, which the fixture itself runs.
+   --  test is built both ways at the lane's default level; on x86-64 the
+   --  default's assembly holds the kernel's packed products, SSE2's
+   --  `mulpd`, and the switched-off build's holds none, which refine never
+   --  selects for the scalar kernel, and the switched-off program passes
+   --  its test.  Every other target has no block, so both builds are the
+   --  ordinary kernel, which the fixture itself runs.
    procedure Assembly_Kernels_Can_Be_Switched_Off
      (Item : in out Landin.Testing.Context);
 
@@ -2204,10 +2204,7 @@ package body Landin.Tests.Fixture_Execution_Suite is
       Arch   : constant Landin.Targets.Architecture :=
         Landin.Targets.Architecture_Of (Lanes.Target);
       Packed : constant String :=
-        (case Arch is
-           when Landin.Targets.X86_64 => ASCII.HT & "mulpd",
-           when Landin.Targets.Arm64 => ASCII.HT & "fmla",
-           when others => "");
+        (if Arch = Landin.Targets.X86_64 then ASCII.HT & "mulpd" else "");
 
       --  Build the fixture's program as KIND, with the switch off when
       --  OFF, into BUILT, and hand back whether it was built.

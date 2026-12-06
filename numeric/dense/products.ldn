@@ -153,9 +153,10 @@ end pack_columns
 option assembly_kernels: bool = true
 
 --  Eight depth steps of the kernel's 4 by 2 block as one straight-line
---  block for each level: SSE2 at the x86-64 baseline, AVX's 32-byte
---  registers from `x86-64-v3`, and NEON on arm64, the ordinary loop
---  alone on every other target and with `assembly_kernels` false.  `a`
+--  block for each x86-64 level: SSE2 at the baseline and AVX's 32-byte
+--  registers from `x86-64-v3`, the ordinary loop alone on every other
+--  target and with `assembly_kernels` false.  NEON's exact block was no
+--  faster than the loop on arm64, which keeps the loop.  `a`
 --  and `b` are the packed slivers' first step and `s` the eight sums,
 --  column 0's rows 0 to 3 and then column 1's, read and written back.
 --  A block computes the eight sums side by side and each exactly as the
@@ -163,6 +164,12 @@ option assembly_kernels: bool = true
 --  added and no multiply-add fused, so a product's bits are the same with
 --  the blocks, without them and on every target.  They give way to the
 --  product on D240's vector arrays once refine keeps those in registers.
+--  The least depth a product's kernel takes the blocks at: below it a
+--  block's call and its sums' round trip through memory cost more than
+--  its steps save, and the general eigenvalues, whose products are short,
+--  ran 3 to 5 per cent slower with the blocks at every depth (D4900).
+block_depth: usize = 32
+
 fixed if assembly_kernels and compiler.arch == x86_64 and compiler.feature.avx then
     chunk_steps: usize = 8
     chunk_f64: (a: usize, b: usize, s: usize) -> none =
@@ -540,154 +547,6 @@ elsif assembly_kernels and compiler.arch == x86_64 then
                         in a: usize at general = a, in b: usize at general = b,
                         in s: usize at general = s)
     end chunk_f32
-elsif assembly_kernels and compiler.arch == arm64 then
-    chunk_steps: usize = 8
-    chunk_f64: (a: usize, b: usize, s: usize) -> none =
-        assembler.block("""
-            ldp q0, q1, [{s}]
-            ldp q2, q3, [{s}, #32]
-            ldp q16, q17, [{a}, #0]
-            ldr q18, [{b}, #0]
-            fmul v20.2d, v16.2d, v18.d[0]
-            fmul v21.2d, v17.2d, v18.d[0]
-            fmul v22.2d, v16.2d, v18.d[1]
-            fmul v23.2d, v17.2d, v18.d[1]
-            fadd v0.2d, v0.2d, v20.2d
-            fadd v1.2d, v1.2d, v21.2d
-            fadd v2.2d, v2.2d, v22.2d
-            fadd v3.2d, v3.2d, v23.2d
-            ldp q16, q17, [{a}, #32]
-            ldr q18, [{b}, #16]
-            fmul v20.2d, v16.2d, v18.d[0]
-            fmul v21.2d, v17.2d, v18.d[0]
-            fmul v22.2d, v16.2d, v18.d[1]
-            fmul v23.2d, v17.2d, v18.d[1]
-            fadd v0.2d, v0.2d, v20.2d
-            fadd v1.2d, v1.2d, v21.2d
-            fadd v2.2d, v2.2d, v22.2d
-            fadd v3.2d, v3.2d, v23.2d
-            ldp q16, q17, [{a}, #64]
-            ldr q18, [{b}, #32]
-            fmul v20.2d, v16.2d, v18.d[0]
-            fmul v21.2d, v17.2d, v18.d[0]
-            fmul v22.2d, v16.2d, v18.d[1]
-            fmul v23.2d, v17.2d, v18.d[1]
-            fadd v0.2d, v0.2d, v20.2d
-            fadd v1.2d, v1.2d, v21.2d
-            fadd v2.2d, v2.2d, v22.2d
-            fadd v3.2d, v3.2d, v23.2d
-            ldp q16, q17, [{a}, #96]
-            ldr q18, [{b}, #48]
-            fmul v20.2d, v16.2d, v18.d[0]
-            fmul v21.2d, v17.2d, v18.d[0]
-            fmul v22.2d, v16.2d, v18.d[1]
-            fmul v23.2d, v17.2d, v18.d[1]
-            fadd v0.2d, v0.2d, v20.2d
-            fadd v1.2d, v1.2d, v21.2d
-            fadd v2.2d, v2.2d, v22.2d
-            fadd v3.2d, v3.2d, v23.2d
-            ldp q16, q17, [{a}, #128]
-            ldr q18, [{b}, #64]
-            fmul v20.2d, v16.2d, v18.d[0]
-            fmul v21.2d, v17.2d, v18.d[0]
-            fmul v22.2d, v16.2d, v18.d[1]
-            fmul v23.2d, v17.2d, v18.d[1]
-            fadd v0.2d, v0.2d, v20.2d
-            fadd v1.2d, v1.2d, v21.2d
-            fadd v2.2d, v2.2d, v22.2d
-            fadd v3.2d, v3.2d, v23.2d
-            ldp q16, q17, [{a}, #160]
-            ldr q18, [{b}, #80]
-            fmul v20.2d, v16.2d, v18.d[0]
-            fmul v21.2d, v17.2d, v18.d[0]
-            fmul v22.2d, v16.2d, v18.d[1]
-            fmul v23.2d, v17.2d, v18.d[1]
-            fadd v0.2d, v0.2d, v20.2d
-            fadd v1.2d, v1.2d, v21.2d
-            fadd v2.2d, v2.2d, v22.2d
-            fadd v3.2d, v3.2d, v23.2d
-            ldp q16, q17, [{a}, #192]
-            ldr q18, [{b}, #96]
-            fmul v20.2d, v16.2d, v18.d[0]
-            fmul v21.2d, v17.2d, v18.d[0]
-            fmul v22.2d, v16.2d, v18.d[1]
-            fmul v23.2d, v17.2d, v18.d[1]
-            fadd v0.2d, v0.2d, v20.2d
-            fadd v1.2d, v1.2d, v21.2d
-            fadd v2.2d, v2.2d, v22.2d
-            fadd v3.2d, v3.2d, v23.2d
-            ldp q16, q17, [{a}, #224]
-            ldr q18, [{b}, #112]
-            fmul v20.2d, v16.2d, v18.d[0]
-            fmul v21.2d, v17.2d, v18.d[0]
-            fmul v22.2d, v16.2d, v18.d[1]
-            fmul v23.2d, v17.2d, v18.d[1]
-            fadd v0.2d, v0.2d, v20.2d
-            fadd v1.2d, v1.2d, v21.2d
-            fadd v2.2d, v2.2d, v22.2d
-            fadd v3.2d, v3.2d, v23.2d
-            stp q0, q1, [{s}]
-            stp q2, q3, [{s}, #32]
-            """,
-                        in a: usize at general = a, in b: usize at general = b,
-                        in s: usize at general = s)
-    end chunk_f64
-    chunk_f32: (a: usize, b: usize, s: usize) -> none =
-        assembler.block("""
-            ldp q0, q1, [{s}]
-            ldr q16, [{a}, #0]
-            ldr d18, [{b}, #0]
-            fmul v20.4s, v16.4s, v18.s[0]
-            fmul v21.4s, v16.4s, v18.s[1]
-            fadd v0.4s, v0.4s, v20.4s
-            fadd v1.4s, v1.4s, v21.4s
-            ldr q16, [{a}, #16]
-            ldr d18, [{b}, #8]
-            fmul v20.4s, v16.4s, v18.s[0]
-            fmul v21.4s, v16.4s, v18.s[1]
-            fadd v0.4s, v0.4s, v20.4s
-            fadd v1.4s, v1.4s, v21.4s
-            ldr q16, [{a}, #32]
-            ldr d18, [{b}, #16]
-            fmul v20.4s, v16.4s, v18.s[0]
-            fmul v21.4s, v16.4s, v18.s[1]
-            fadd v0.4s, v0.4s, v20.4s
-            fadd v1.4s, v1.4s, v21.4s
-            ldr q16, [{a}, #48]
-            ldr d18, [{b}, #24]
-            fmul v20.4s, v16.4s, v18.s[0]
-            fmul v21.4s, v16.4s, v18.s[1]
-            fadd v0.4s, v0.4s, v20.4s
-            fadd v1.4s, v1.4s, v21.4s
-            ldr q16, [{a}, #64]
-            ldr d18, [{b}, #32]
-            fmul v20.4s, v16.4s, v18.s[0]
-            fmul v21.4s, v16.4s, v18.s[1]
-            fadd v0.4s, v0.4s, v20.4s
-            fadd v1.4s, v1.4s, v21.4s
-            ldr q16, [{a}, #80]
-            ldr d18, [{b}, #40]
-            fmul v20.4s, v16.4s, v18.s[0]
-            fmul v21.4s, v16.4s, v18.s[1]
-            fadd v0.4s, v0.4s, v20.4s
-            fadd v1.4s, v1.4s, v21.4s
-            ldr q16, [{a}, #96]
-            ldr d18, [{b}, #48]
-            fmul v20.4s, v16.4s, v18.s[0]
-            fmul v21.4s, v16.4s, v18.s[1]
-            fadd v0.4s, v0.4s, v20.4s
-            fadd v1.4s, v1.4s, v21.4s
-            ldr q16, [{a}, #112]
-            ldr d18, [{b}, #56]
-            fmul v20.4s, v16.4s, v18.s[0]
-            fmul v21.4s, v16.4s, v18.s[1]
-            fadd v0.4s, v0.4s, v20.4s
-            fadd v1.4s, v1.4s, v21.4s
-            stp q0, q1, [{s}]
-            """,
-                        in a: usize at general = a, in b: usize at general = b,
-                        in s: usize at general = s)
-    end chunk_f32
 else
     chunk_steps: usize = 0
     chunk_f64: (a: usize, b: usize, s: usize) -> none =
@@ -722,30 +581,7 @@ kernel: (item: type is math.floating, packed: []mut item,
     unchecked begin
         mut pa := at_a
         mut pb := at_b
-        mut done: usize = 0
-        if chunk_steps > 0 then
-            mut sums: [8]item = [zero, zero, zero, zero, zero, zero, zero, zero]
-            at_sums := usize(addr sums[0])
-            while done + chunk_steps <= depth do
-                if sizeof item == 8 then
-                    chunk_f64(usize(addr packed[pa]), usize(addr packed[pb]), at_sums)
-                else
-                    chunk_f32(usize(addr packed[pa]), usize(addr packed[pb]), at_sums)
-                end if
-                pa += register_rows * chunk_steps
-                pb += register_columns * chunk_steps
-                done += chunk_steps
-            end while
-            s00 = sums[0]
-            s10 = sums[1]
-            s20 = sums[2]
-            s30 = sums[3]
-            s01 = sums[4]
-            s11 = sums[5]
-            s21 = sums[6]
-            s31 = sums[7]
-        end if
-        for p in done..<depth do
+        for p in 0..<depth do
             b0 := packed[pb]
             b1 := packed[pb + 1]
             a0 := packed[pa]
@@ -775,6 +611,82 @@ kernel: (item: type is math.floating, packed: []mut item,
         end if
     end for
 end kernel
+
+--  `kernel` with the steps of `depth` up to its last multiple of
+--  `chunk_steps` taken by the level's block, which computes each sum as
+--  the loop does.  A routine of its own, so that `kernel`, which the
+--  short products take, keeps the code it had (D4900).  As `kernel`:
+--  `alpha` times the product of the packed sliver of `a` at
+--  `at_a` and of `b` at `at_b`, over `depth`, added to the `height` by
+--  `width` block of `c` from (`row`, `column`).  The packing guarantees
+--  every index the unchecked loop reads.
+kernel_blocks: (item: type is math.floating, packed: []mut item,
+                at_a: usize, at_b: usize, depth: usize, alpha: item,
+                c: matrix(item), row: usize, column: usize,
+                height: usize, width: usize) -> none =
+    zero: item = item(0)
+    mut s00 := zero
+    mut s01 := zero
+    mut s10 := zero
+    mut s11 := zero
+    mut s20 := zero
+    mut s21 := zero
+    mut s30 := zero
+    mut s31 := zero
+    unchecked begin
+        mut pa := at_a
+        mut pb := at_b
+        mut done: usize = 0
+        mut sums: [8]item = [zero, zero, zero, zero, zero, zero, zero, zero]
+        at_sums := usize(addr sums[0])
+        while done + chunk_steps <= depth do
+            if sizeof item == 8 then
+                chunk_f64(usize(addr packed[pa]), usize(addr packed[pb]), at_sums)
+            else
+                chunk_f32(usize(addr packed[pa]), usize(addr packed[pb]), at_sums)
+            end if
+            pa += register_rows * chunk_steps
+            pb += register_columns * chunk_steps
+            done += chunk_steps
+        end while
+        s00 = sums[0]
+        s10 = sums[1]
+        s20 = sums[2]
+        s30 = sums[3]
+        s01 = sums[4]
+        s11 = sums[5]
+        s21 = sums[6]
+        s31 = sums[7]
+        for p in done..<depth do
+            b0 := packed[pb]
+            b1 := packed[pb + 1]
+            a0 := packed[pa]
+            s00 = s00 + a0 * b0
+            s01 = s01 + a0 * b1
+            a1 := packed[pa + 1]
+            s10 = s10 + a1 * b0
+            s11 = s11 + a1 * b1
+            a2 := packed[pa + 2]
+            s20 = s20 + a2 * b0
+            s21 = s21 + a2 * b1
+            a3 := packed[pa + 3]
+            s30 = s30 + a3 * b0
+            s31 = s31 + a3 * b1
+            pa += register_rows
+            pb += register_columns
+        end for
+    end unchecked
+    for i in 0..<height do
+        first := if i == 0 then s00 elsif i == 1 then s10 elsif i == 2 then s20 else s30 end if
+        second := if i == 0 then s01 elsif i == 1 then s11 elsif i == 2 then s21 else s31 end if
+        at := (row + i) * c.row_step + column * c.column_step
+        c.values[at] = c.values[at] + alpha * first
+        if width > 1 then
+            next := at + c.column_step
+            c.values[next] = c.values[next] + alpha * second
+        end if
+    end for
+end kernel_blocks
 
 --  `C ← α·A·B + C` without packing, for a scratch too small to hold
 --  one sliver of each operand: each element of `c` a dot product.
@@ -856,8 +768,13 @@ public multiply: (item: type is math.floating, into: matrix(item),
                     mut ir: usize = 0
                     while ir < mb do
                         height := lesser(register_rows, mb - ir)
-                        kernel(scratch, ir * kb, at_b, kb, alpha, into,
-                               ic + ir, jc + jr, height, width)
+                        if chunk_steps > 0 and kb >= block_depth then
+                            kernel_blocks(scratch, ir * kb, at_b, kb, alpha, into,
+                                          ic + ir, jc + jr, height, width)
+                        else
+                            kernel(scratch, ir * kb, at_b, kb, alpha, into,
+                                   ic + ir, jc + jr, height, width)
+                        end if
                         ir += register_rows
                     end while
                     jr += register_columns

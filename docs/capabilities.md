@@ -1294,8 +1294,8 @@ buffer, as `core`'s is.
   ratio under their threshold of 16 at both widths on every hosted target
   and on the Cortex-M7 and Xtensa emulators; past 32 KiB, they are image
   limits on Cortex-M0 and RV32. The product's kernel runs eight steps at
-  a time as a straight-line assembly block, SSE2 at the x86-64 baseline,
-  AVX from `x86-64-v3` and NEON on arm64, with the ordinary loop's
+  a time as a straight-line assembly block, SSE2 at the x86-64 baseline
+  and AVX from `x86-64-v3`, with the ordinary loop's
   arithmetic exactly, so the product's bits are the same on every target,
   until refine's own vector code replaces it;
   `--option=assembly_kernels=false` builds it from its ordinary Landin
