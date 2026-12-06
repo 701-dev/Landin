@@ -7413,9 +7413,18 @@ grammar's corpus and the gate's lane table. Code is unchanged: an image
 differs only in its symbol names, its digest of the caller files and,
 on a hosted target, its source paths, three bytes longer each, so the
 `library-linalg`, `library-methods` and `library-numbers` workloads'
-`.rodata` grew, recorded for Linux and Windows; firmware images keep
-their sizes, and Darwin's and FreeBSD's figures are the batch gate's to
-record.
+strings grew on every hosted target, recorded; firmware images keep
+their sizes.
+
+Gated alone, as a batch of one, since it changes `.github/`, `flake.nix`
+and the boards' bundle, on gate 47604601457 and boards 47604611015. Its
+first gate, 47592981987, failed on the dap suite's relayed source map,
+which named three roots; its second, 47597379963, on the Windows debugger
+and Microsoft-link bundles, which carry `scripts/lane_refine.py` without
+the checkout it had been made to read the roots from; that gate's size
+jobs gave Darwin's and FreeBSD's figures, the same three workloads'
+strings. Both misses are merged into `SR-2337`, `--base` selecting
+neither the dap suite nor a bundled lane for a change to the roots.
 
 ### R24.50 — Unicode, encodings, locales and patterns leave `core/*`
 
