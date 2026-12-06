@@ -41,6 +41,23 @@ package body Landin.Commands.Tracing is
         (Program, Arguments, Environment, Result, Capture);
    end Run_In_Environment;
 
+   overriding procedure Run_With_Settings
+     (Host : Runner; Program : String;
+      Arguments : Landin.Platform.Path_List;
+      Settings : Landin.Platform.Path_List;
+      Result : out Landin.Platform.Tool_Result;
+      Capture : Landin.Platform.Capture_Mode := Landin.Platform.Merged)
+   is
+   begin
+      US.Append (Host.Transcript.all, "run [" & Landin.Json.Quoted (Program));
+      for Argument of Arguments loop
+         US.Append (Host.Transcript.all, "," & Landin.Json.Quoted (Argument));
+      end loop;
+      US.Append (Host.Transcript.all, "]" & ASCII.LF);
+      Host.Original.Run_With_Settings
+        (Program, Arguments, Settings, Result, Capture);
+   end Run_With_Settings;
+
    overriding procedure Run_Within
      (Host : Runner; Program : String;
       Arguments : Landin.Platform.Path_List;

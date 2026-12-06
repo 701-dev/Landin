@@ -2016,7 +2016,7 @@ is all ones. SR-2756 keeps the partial-products completion, for R16.66.
 
 ### R16.56 — refine's static links without the Nix wrapper's rpath scan
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 Inside the pinned environment `ld` is Nix's wrapper, which scans every
@@ -2037,6 +2037,23 @@ Exit evidence: the four compiles timed before and after on a quiet
 core; a static image byte for byte the base's and a dynamic program
 built in the environment still finding its libraries; no other
 combination over its own.
+
+Done: the toolchain adapter, not the flake, since the lanes, the harness
+and `benchmarks.py` run the shell's own build of `refine`, which a wrapper
+around the packaged one does not reach (D4680). `Link_Settings` gives a
+static Linux link `NIX_DONT_SET_RPATH_MACHINE_unknown_linux_gnu=1`, and
+the driver runs the link through the tool runner's new
+`Run_With_Settings`, the caller's environment with the settings over it;
+a `--link=libc` link and the shell keep the wrapper's run paths. On
+83740e082's release compiler against this one, 7 interleaved rounds on
+one pinned core of a host at load 40 to 44 of 32 threads, not a quiet
+one: fasta 0.731 to 0.520 CPU seconds (28.9%), `math-sqrt` 0.452 to 0.243
+(46.2%), `dense-blas-level-1` 1.241 to 1.039 (16.3%) and regex-redux 3.652
+to 3.430 (6.1%), each image the same bytes; with children, 0.25G fewer
+instructions in each, refine's own unchanged. A `--link=libc` program
+built in the shell keeps its run path to glibc and runs. Closing met a
+false activation, SR-1979's builtin `compiler` read as the directory;
+the row was restated and the tool's reading filed as SR-3040.
 
 ### R16.57 — The IR verified once a pipeline
 
