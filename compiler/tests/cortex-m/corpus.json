@@ -1801,6 +1801,11 @@
       "profile_limit": "selected-image",
       "reason": "At none/off core/big's inverse and power modulo a modulus, over its multiplication and division take the image to 50,864 bytes of flash, over the 32 KiB profile by 18,096: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
+    "runtime/big-integer-power-modulo": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off core/big's power modulo a modulus, over its multiplication and division, and the program's own drawing of operands take the image to 54,428 bytes of flash, over the 32 KiB profile by 21,660: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+    },
     "runtime/big-integer-powers": {
       "mode": "execute"
     },

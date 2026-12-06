@@ -1167,7 +1167,9 @@ injector as arguments, as providers.
   firmware, and division Knuth's Algorithm D, with Burnikel and Ziegler's
   recursion above 16 limbs on hosted targets, where decimal text of 20
   limbs or more is written by halves over it (D2601, D4152, D4400); the
-  greatest common divisor is Lehmer's (D4151); the integers add powers,
+  greatest common divisor is Lehmer's (D4151), and a power modulo an odd
+  modulus of two limbs or more is taken in Montgomery's form over a
+  sliding window on hosted targets (D4860); the integers add powers,
   roots, the greatest common divisor, modular inverse and power, two's
   complement bit operations (D2599) and decimal and hex text. A mistake in the program, as a zero divisor is, stops it,
   and what a caller can foresee fails (D2597). A conversion to a float
