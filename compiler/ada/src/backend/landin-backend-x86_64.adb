@@ -1793,6 +1793,10 @@ package body Landin.Backend.X86_64 is
          --  and the condition code that holds it.
          Fused_Choice : Landin.IR.Value_Id := Landin.IR.No_Value;
          Choice_Flags : Unbounded.Unbounded_String;
+         --  D4500: an addition that cannot trap whose addend is a choice
+         --  of one or zero right before it, on a condition the carry flag
+         --  alone holds, which that choice made as one sbb or adc.
+         Fused_Increment : Landin.IR.Value_Id := Landin.IR.No_Value;
          --  An element address whose one use is the next instruction's
          --  indirect access is not formed: that access reads through the
          --  memory operand Folded_Address instead.
@@ -4604,6 +4608,7 @@ package body Landin.Backend.X86_64 is
             end Packed_Atom;
          begin
             if Value = Skipped_Store or else Value = Skipped_Load
+              or else Value = Fused_Increment
               or else (Optimized and then Carrying (Positive (Value)) > 0)
             then
                return;
@@ -7648,7 +7653,95 @@ package body Landin.Backend.X86_64 is
                        Is_Number (If_True, 1) and then Is_Number (If_False, 0);
                      Counts_Down : constant Boolean :=
                        Is_Number (If_True, 0) and then Is_Number (If_False, 1);
+
+                     --  D4500: the condition under which the choice is one.
+                     Holds : constant String :=
+                       (if Counts_Up then Flags
+                        else Inverse_Condition (Flags));
+                     --  The addition right after a fused choice of one or
+                     --  zero that is its one use, when that addition cannot
+                     --  trap, has a word or doubleword register to live in,
+                     --  and its other addend is no constant; No_Value
+                     --  otherwise.
+                     function Increment return Landin.IR.Value_Id;
+
+                     function Increment return Landin.IR.Value_Id is
+                        Sum : constant Landin.IR.Value_Id := Next_Instruction;
+                     begin
+                        if not Optimized or else not Fused
+                          or else not (Counts_Up or else Counts_Down)
+                          or else Holds not in "ae" | "b"
+                          or else Uses (Positive (Value)) /= 1
+                          or else Sum = Landin.IR.No_Value
+                        then
+                           return Landin.IR.No_Value;
+                        end if;
+                        if not (Landin.IR.Op_Of (Of_Unit, Item, Sum)
+                                  = Landin.IR.Wrapping_Add
+                                or else
+                                  (Landin.IR.Op_Of (Of_Unit, Item, Sum)
+                                     = Landin.IR.Add
+                                   and then Landin.IR.Is_Unchecked
+                                     (Of_Unit, Item, Sum)))
+                          or else
+                            (Landin.IR.Nth_Operand (Of_Unit, Item, Sum, 1)
+                               = Value)
+                            = (Landin.IR.Nth_Operand (Of_Unit, Item, Sum, 2)
+                                 = Value)
+                          or else Size_Of_Value (Sum)
+                            not in Landin.Targets.Byte_4
+                                 | Landin.Targets.Byte_8
+                          or else Allocation_Plan.Value (Positive (Sum)).Kind
+                            /= Allocation.GP
+                        then
+                           return Landin.IR.No_Value;
+                        end if;
+                        declare
+                           Other : constant Landin.IR.Value_Id :=
+                             Landin.IR.Nth_Operand
+                               (Of_Unit, Item, Sum,
+                                (if Landin.IR.Nth_Operand
+                                      (Of_Unit, Item, Sum, 1) = Value
+                                 then 2 else 1));
+                        begin
+                           return
+                             (if Landin.IR.Op_Of (Of_Unit, Item, Other)
+                                   = Landin.IR.Number
+                                or else Allocation_Plan.Value
+                                  (Positive (Other)).Kind
+                                  not in Allocation.GP | Allocation.Stack
+                              then Landin.IR.No_Value else Sum);
+                        end;
+                     end Increment;
+
+                     Sum : constant Landin.IR.Value_Id := Increment;
                   begin
+                     if Sum /= Landin.IR.No_Value then
+                        --  D4500: the sum is the other addend plus one less
+                        --  the carry, `sbb $-1`, when the choice is one on
+                        --  a clear carry, and plus the carry, `adc $0`,
+                        --  when it is one on a set carry.  The move that
+                        --  first carries the addend into the sum's register
+                        --  leaves the flags as they were.
+                        declare
+                           Width : constant Held_Size := Size_Of_Value (Sum);
+                           Other : constant Landin.IR.Value_Id :=
+                             Landin.IR.Nth_Operand
+                               (Of_Unit, Item, Sum,
+                                (if Landin.IR.Nth_Operand
+                                      (Of_Unit, Item, Sum, 1) = Value
+                                 then 2 else 1));
+                           Into : constant String := Value_Operand (Sum);
+                        begin
+                           Carry (Width, Source_Operand (Other), Into);
+                           Emit ((if Holds = "ae" then "sbb" else "adc")
+                                 & Suffix (Width)
+                                 & (if Holds = "ae" then " $-1, " else " $0, ")
+                                 & Into);
+                        end;
+                        Fused_Increment := Sum;
+                        return;
+                     end if;
                      if Optimized and then (Counts_Up or else Counts_Down)
                      then
                         declare
