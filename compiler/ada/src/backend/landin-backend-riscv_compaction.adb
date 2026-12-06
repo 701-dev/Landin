@@ -404,9 +404,14 @@ package body Landin.Backend.RiscV_Compaction is
       Lines : Parsed_Vectors.Vector;
    end record;
 
+   --  Read, not referenced: a reference is a controlled object, which a
+   --  million lines would finalize a million times.
+   function Line_At (Work : Routine; Index : Positive) return Parsed
+     is (Parsed_Vectors.Element (Work.Lines, Index));
+
    function Line_Of (Work : Routine; Index : Positive) return String;
    function Line_Of (Work : Routine; Index : Positive) return String is
-      At_Index : Place renames Work.Places.Constant_Reference (Index);
+      At_Index : constant Place := Place_Vectors.Element (Work.Places, Index);
    begin
       if At_Index.Replaced = 0 then
          return Work.Buffer (At_Index.First .. At_Index.Last);
@@ -478,7 +483,7 @@ package body Landin.Backend.RiscV_Compaction is
    begin
       for Next in From .. Last (Work) loop
          declare
-            Line : Parsed renames Work.Lines.Constant_Reference (Next);
+            Line : constant Parsed := Line_At (Work, Next);
          begin
             case Line.Kind is
                when Blank | Directive =>
@@ -511,7 +516,7 @@ package body Landin.Backend.RiscV_Compaction is
    begin
       while Index <= Last (Work) loop
          declare
-            First : constant Parsed := Work.Lines (Index);
+            First : constant Parsed := Line_At (Work, Index);
             T : constant Integer := First.Dest;
             B : constant Integer := First.Source;
             Sum : Integer := First.Addend;
@@ -525,8 +530,7 @@ package body Landin.Backend.RiscV_Compaction is
             then
                while Next <= Last (Work) loop
                   declare
-                     Step : Parsed renames
-                       Work.Lines.Constant_Reference (Next);
+                     Step : constant Parsed := Line_At (Work, Next);
                   begin
                      exit when not (Step.Kind = Plain and then Step.Adds
                                     and then Step.Dest = T
@@ -541,7 +545,7 @@ package body Landin.Backend.RiscV_Compaction is
                Find_Use :
                for Use_At in Next .. Natural'Min (Next + 8, Last (Work)) loop
                   declare
-                     Use_Line : constant Parsed := Work.Lines (Use_At);
+                     Use_Line : constant Parsed := Line_At (Work, Use_At);
                   begin
                      if Use_Line.Kind in Load | Store
                        and then Use_Line.Base = T
@@ -585,7 +589,7 @@ package body Landin.Backend.RiscV_Compaction is
    begin
       for Index in 1 .. Last (Work) loop
          declare
-            Line : Parsed renames Work.Lines.Constant_Reference (Index);
+            Line : constant Parsed := Line_At (Work, Index);
             Mnemonic : constant String := Word (Line);
          begin
             Dropped (Index) :=
@@ -730,7 +734,7 @@ package body Landin.Backend.RiscV_Compaction is
       end loop;
       for Index in 1 .. Last (Work) loop
          declare
-            Line : constant Parsed := Work.Lines (Index);
+            Line : constant Parsed := Line_At (Work, Index);
             Mnemonic : constant String := Word (Line);
          begin
             case Line.Kind is
@@ -887,6 +891,10 @@ package body Landin.Backend.RiscV_Compaction is
    package State_Vectors is new Ada.Containers.Vectors
      (Positive, Frame_State);
 
+   function State_At
+     (States : State_Vectors.Vector; Index : Positive) return Frame_State
+     renames State_Vectors.Element;
+
    --  The state before each line, or False where the routine's labels
    --  cannot all be followed.
    function Follow
@@ -894,43 +902,61 @@ package body Landin.Backend.RiscV_Compaction is
    function Follow
      (Work : Routine; States : out State_Vectors.Vector) return Boolean
    is
-      package State_Maps is new Ada.Containers.Indefinite_Hashed_Maps
-        (String, Frame_State, Ada.Strings.Hash, "=");
-      At_Label : State_Maps.Map;
+      package Number_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+        (String, Positive, Ada.Strings.Hash, "=");
+      package Number_Vectors is new Ada.Containers.Vectors
+        (Positive, Natural);
+      --  Each label's number, and for each line the number of the label it
+      --  is or the one it branches or jumps to, zero for any other.
+      Numbers : Number_Maps.Map;
+      Label_At : Number_Vectors.Vector;
+      At_Label : State_Vectors.Vector;
       Changed : Boolean := True;
       Rounds : Natural := 0;
-
-      function Name (Index : Positive) return String;
-      function Name (Index : Positive) return String is
-         Line : constant String := Line_Of (Work, Index);
-      begin
-         return Line (Line'First .. Line'Last - 1);
-      end Name;
-      function Target (Index : Positive) return String is
-        (Part (Line_Of (Work, Index), Work.Lines (Index).Target));
    begin
       States.Clear;
       --  One at a time: appending Count at once builds them on the stack.
       States.Reserve_Capacity (Ada.Containers.Count_Type (Last (Work)));
+      Label_At.Reserve_Capacity (Ada.Containers.Count_Type (Last (Work)));
       for Index in 1 .. Last (Work) loop
          States.Append (Unknown);
-      end loop;
-      for Index in 1 .. Last (Work) loop
-         if Work.Lines (Index).Kind = Label then
-            At_Label.Include (Name (Index), (others => <>));
+         Label_At.Append (Natural'(0));
+         if Line_At (Work, Index).Kind = Label then
+            declare
+               Line : constant String := Line_Of (Work, Index);
+               Name : constant String := Line (Line'First .. Line'Last - 1);
+            begin
+               if not Numbers.Contains (Name) then
+                  At_Label.Append (Frame_State'(others => <>));
+                  Numbers.Insert (Name, At_Label.Last_Index);
+               end if;
+               Label_At.Replace_Element (Index, Numbers (Name));
+            end;
          end if;
       end loop;
-      --  An address taken of a label, or a jump through a register, is a
-      --  way in this cannot follow.
       for Index in 1 .. Last (Work) loop
          declare
-            Line : Parsed renames Work.Lines.Constant_Reference (Index);
+            Line : constant Parsed :=
+              Line_At (Work, Index);
          begin
-            if Line.Kind = Indirect
-              or else (Line.Kind = Plain and then Line.Target.Last /= 0
-                       and then At_Label.Contains (Target (Index)))
-            then
+            --  A jump through a register, or an address taken of a label,
+            --  is a way in this cannot follow.
+            if Line.Kind = Indirect then
                return False;
+            elsif Line.Target.Last /= 0
+              and then Line.Kind in Plain | Branch | Leave
+            then
+               declare
+                  Target : constant String :=
+                    Part (Line_Of (Work, Index), Line.Target);
+               begin
+                  if Numbers.Contains (Target) then
+                     if Line.Kind = Plain then
+                        return False;
+                     end if;
+                     Label_At.Replace_Element (Index, Numbers (Target));
+                  end if;
+               end;
             end if;
          end;
       end loop;
@@ -946,25 +972,27 @@ package body Landin.Backend.RiscV_Compaction is
          begin
             for Index in 1 .. Last (Work) loop
                declare
-                  Line : Parsed renames Work.Lines.Constant_Reference (Index);
+                  Line : constant Parsed :=
+                    Line_At (Work, Index);
+                  Number : constant Natural :=
+                    Number_Vectors.Element (Label_At, Index);
                begin
                   if Line.Kind = Label then
                      Current :=
                        Meet ((if Falls then Current else (others => <>)),
-                             At_Label (Name (Index)));
+                             State_Vectors.Element (At_Label, Number));
                      Falls := True;
                   end if;
                   States.Replace_Element (Index, Current);
-                  if Line.Kind in Branch | Leave
-                    and then Line.Target.Last /= 0
-                    and then At_Label.Contains (Target (Index))
-                  then
+                  if Line.Kind in Branch | Leave and then Number /= 0 then
                      declare
+                        Before : constant Frame_State :=
+                          State_Vectors.Element (At_Label, Number);
                         Merged : constant Frame_State :=
-                          Meet (At_Label (Target (Index)), Current);
+                          Meet (Before, Current);
                      begin
-                        if Merged /= At_Label (Target (Index)) then
-                           At_Label.Replace (Target (Index), Merged);
+                        if Merged /= Before then
+                           At_Label.Replace_Element (Number, Merged);
                            Changed := True;
                         end if;
                      end;
@@ -1010,7 +1038,7 @@ package body Landin.Backend.RiscV_Compaction is
       begin
          for Index in 1 .. Last (Work) loop
             declare
-               Line : Parsed renames Work.Lines.Constant_Reference (Index);
+               Line : constant Parsed := Line_At (Work, Index);
                Moves_Frame : constant Boolean :=
                  Line.Kind = Plain and then Line.Adds
                  and then Line.Dest in Frame_Pointer | Stack_Pointer
@@ -1022,7 +1050,7 @@ package body Landin.Backend.RiscV_Compaction is
                   when Store =>
                      if Line.Value = Stack_Pointer
                        or else (Line.Value = Frame_Pointer
-                                and then States (Index).Ours)
+                                and then State_At (States, Index).Ours)
                      then
                         return True;
                      end if;
@@ -1045,26 +1073,26 @@ package body Landin.Backend.RiscV_Compaction is
       end if;
       for Index in 1 .. Last (Work) loop
          declare
-            Line : Parsed renames Work.Lines.Constant_Reference (Index);
+            Line : constant Parsed := Line_At (Work, Index);
          begin
             if Line.Kind = Load and then Line.Base = Frame_Pointer then
                Mark (Line.Offset, Line.Width);
             elsif Line.Kind = Load and then Line.Base = Stack_Pointer then
-               if not States (Index).Known then
+               if not State_At (States, Index).Known then
                   Free (Dropped_Marks);
                   return;
                end if;
-               Mark (Line.Offset - States (Index).Depth, Line.Width);
+               Mark (Line.Offset - State_At (States, Index).Depth, Line.Width);
             end if;
          end;
       end loop;
       for Index in 1 .. Last (Work) loop
          declare
-            Line : Parsed renames Work.Lines.Constant_Reference (Index);
+            Line : constant Parsed := Line_At (Work, Index);
          begin
             Dropped (Index) :=
               Line.Kind = Store and then Line.Base = Frame_Pointer
-              and then States (Index).Ours
+              and then State_At (States, Index).Ours
               and then Line.Offset >= Lowest
               and then Line.Offset + Line.Width <= -16
               and then (for all Byte in Line.Offset
@@ -1084,8 +1112,8 @@ package body Landin.Backend.RiscV_Compaction is
    begin
       for Index in 1 .. Last (Work) loop
          declare
-            Line : constant Parsed := Work.Lines (Index);
-            State : constant Frame_State := States (Index);
+            Line : constant Parsed := Line_At (Work, Index);
+            State : constant Frame_State := State_At (States, Index);
             Mnemonic : constant String := Word (Line);
             Offset : constant Integer := State.Depth + Line.Offset;
          begin
