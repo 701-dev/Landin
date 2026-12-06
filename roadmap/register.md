@@ -84,6 +84,7 @@ Open:
 | [Q-768 — Does `numeric/dense` use several threads?](questions/Q-768.md) | `numeric/dense` stays single-threaded in this roadmap, the comparison stays on one core, and threaded forms are left to the Broader standard library family. | nothing in the round's items. |
 | [Q-805 — Raise the RV32 lanes' object-disassembly limit, or make the step cheaper?](questions/Q-805.md) | the job is re-run when only the disassembly limit failed, citing `SR-2892`, as batches 14 and 18 and R22.38 did. | nothing; each gate that meets it costs a re-run of `cortex-m-rv32`. |
 | [Q-835 — Does R16.65 close with four small instruction increases on x86-64 at speed?](questions/Q-835.md) | R16.65 is complete on its branch and goes into a batch as it is, with the four rises named. | whether a batch takes R16.65 now or after a further change. |
+| [Q-880 — Do `numeric/dense`'s public triangular solves take a scratch, to solve by blocks?](questions/Q-880.md) | the four public solves keep their signatures and substitute a column at a time; only the factorization solves by blocks. | nothing in R22.95; option 2 would be an item of its own. |
 
 Answered:
 
