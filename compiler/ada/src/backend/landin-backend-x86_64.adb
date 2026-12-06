@@ -414,6 +414,18 @@ package body Landin.Backend.X86_64 is
       --  shift at 32 or 64 bits needs neither %cl nor its operand loaded.
       Has_BMI2 : constant Boolean :=
         Landin.Targets.Levels.Has (Level, Landin.Targets.Levels.Bmi2);
+      --  D4560: x86-64-v3's AVX2 holds a 32-byte array in a YMM register
+      --  and writes every vector operation in its three-operand form.
+      Has_AVX2 : constant Boolean :=
+        Landin.Targets.Levels.Has (Level, Landin.Targets.Levels.Avx2);
+      --  Whether the routine being emitted has written a YMM register's
+      --  upper half since its entry: each call and return then clears the
+      --  upper halves first, so code that uses the older SSE forms, the
+      --  routine's own or another's, pays no transition for them.  No YMM
+      --  value lives across a call, which saves no XMM register.
+      Upper_Written : Boolean := False;
+      --  Which of D4560's sign masks, f32 and f64, a negation read.
+      Sign_Mask_Used : array (Boolean) of Boolean := [others => False];
       --  Synthetic widths remain a Linux assembly-text layout probe.
       Link_Facts : constant Landin.Targets.Target_Facts :=
         (if Facts = Landin.Targets.Synthetic_32
@@ -630,6 +642,17 @@ package body Landin.Backend.X86_64 is
       begin
          if Selected'Length = 0 then
             return;
+         end if;
+         if Upper_Written
+           and then (Selected = "ret"
+                     or else (Selected'Length > 5
+                              and then Selected
+                                (Selected'First .. Selected'First + 4)
+                                = "call "))
+         then
+            Upper_Written := False;
+            Emit ("vzeroupper");
+            Upper_Written := True;
          end if;
          if Selected (Selected'First) /= '.' then
             if Capturing /= Landin.IR.No_Item then
@@ -901,6 +924,10 @@ package body Landin.Backend.X86_64 is
       --  The pool entry holding Pattern, as a RIP-relative memory operand.
       function Pool_Operand
         (Single : Boolean; Pattern : Landin.Types.Magnitude) return String;
+
+      function Sign_Mask_Label (Single : Boolean) return String
+        is (Local_Prefix & "landin_vector_sign_"
+            & (if Single then "f32" else "f64"));
 
       function Pool_Operand
         (Single : Boolean; Pattern : Landin.Types.Magnitude) return String
@@ -3703,6 +3730,543 @@ package body Landin.Backend.X86_64 is
                 (Positive (Landin.IR.Slot_Of (Of_Unit, Item, Before))));
          end Status_In_R10;
 
+         procedure Emit_Vector (Value : Landin.IR.Value_Id);
+
+         --  D4560: the instructions a vector is part of.  A 16-byte
+         --  array is held in an XMM register at every level and a
+         --  32-byte one in a YMM register from x86-64-v3, whose AVX2
+         --  forms take three operands and read an unaligned memory
+         --  operand; at v3 every vector operation is written in those
+         --  forms, so no SSE2 form meets a written upper half.  Below v3
+         --  the SSE2 forms are written, and every memory operand their
+         --  arithmetic reads is a value's own home, which the frame
+         --  aligns to 16 bytes, or a sign mask aligned to 32; a slot's
+         --  cell, aligned only as its elements are, is read and written
+         --  by moves that need no alignment.  XMM0, which the allocator
+         --  never offers, is the scratch register throughout, and each
+         --  lane is computed as the scalar operation computes it, so the
+         --  result is [0590]'s element loop's to the bit.
+         procedure Emit_Vector (Value : Landin.IR.Value_Id) is
+            Op : constant Landin.IR.Opcode :=
+              Landin.IR.Op_Of (Of_Unit, Item, Value);
+            Lane : constant Landin.Types.Scalar_Name :=
+              Landin.IR.Lane_Type_Of (Of_Unit, Item, Value);
+            Lanes : constant Positive :=
+              Landin.IR.Lanes_Of (Of_Unit, Item, Value);
+            Lane_Bytes : constant Positive :=
+              Landin.Targets.Bytes (Size_Of (Lane, Facts));
+            Wide : constant Boolean := Lanes * Lane_Bytes = 32;
+            Single : constant Boolean := Lane = Landin.Types.F32;
+            Float : constant Boolean := Lane in Landin.Types.Float_Name;
+            V : constant String := (if Has_AVX2 then "v" else "");
+            Scratch : constant String :=
+              (if Wide then "%ymm0" else "%xmm0");
+            Suffix : constant String :=
+              (case Lane_Bytes is
+                  when 1 => "b",
+                  when 2 => "w",
+                  when 4 => "d",
+                  when others => "q");
+            --  A scalar float's move, at its own width.
+            Scalar_Move : constant String :=
+              V & (if Single then "movss " else "movsd ");
+
+            function Nth (Index : Positive) return Landin.IR.Value_Id
+              is (Landin.IR.Nth_Operand (Of_Unit, Item, Value, Index));
+
+            function Image (Number : Natural) return String
+              is (Trimmed (Natural'Image (Number)));
+
+            function Register_Name
+              (Place : Allocation.Location; Narrow : Boolean := False)
+               return String
+              is ((if Wide and then not Narrow then "%ymm" else "%xmm")
+                  & Image (Allocation.Number (Place.Float_Register)));
+
+            function In_Register (Text : String) return Boolean
+              is (Text'Length > 4
+                  and then
+                    (Text (Text'First .. Text'First + 3) = "%xmm"
+                     or else Text (Text'First .. Text'First + 3) = "%ymm"));
+
+            function Operand (Of_Value : Landin.IR.Value_Id) return String;
+            function Slot_Operand (Slot : Landin.IR.Slot_Id) return String;
+            procedure Move (From, To : String);
+            function Target return String;
+            procedure Deliver (Computed : String);
+
+            --  Where a vector value is: its register, or its home.
+            function Operand (Of_Value : Landin.IR.Value_Id) return String
+            is
+               Place : Allocation.Location renames
+                 Allocation_Plan.Value (Positive (Of_Value));
+            begin
+               if Place.Kind = Allocation.SSE then
+                  return Register_Name (Place);
+               elsif Place.Kind = Allocation.Stack then
+                  return Cell (Value_Offset (Layout, Of_Value));
+               end if;
+               raise Landin.Compiler_Defect with
+                 "a vector value has no location";
+            end Operand;
+
+            function Slot_Operand (Slot : Landin.IR.Slot_Id) return String
+            is
+               Place : Allocation.Location renames
+                 Allocation_Plan.Slot (Positive (Slot));
+            begin
+               if Place.Kind = Allocation.SSE then
+                  return Register_Name (Place);
+               end if;
+               return Cell (Slot_Offset (Layout, Slot));
+            end Slot_Operand;
+
+            --  A whole vector moved.  Between registers the aligned move
+            --  copies the register; a memory side takes the unaligned one.
+            procedure Move (From, To : String) is
+            begin
+               if From = To then
+                  return;
+               elsif In_Register (From) and then In_Register (To) then
+                  Emit (V & "movapd " & From & ", " & To);
+               elsif In_Register (From) or else In_Register (To) then
+                  Emit (V & "movupd " & From & ", " & To);
+               else
+                  Emit (V & "movupd " & From & ", " & Scratch);
+                  Emit (V & "movupd " & Scratch & ", " & To);
+               end if;
+            end Move;
+
+            --  The register a defined vector is computed in: its own, or
+            --  the scratch when it lives in its home, which Deliver then
+            --  writes.
+            function Target return String is
+               Place : Allocation.Location renames
+                 Allocation_Plan.Value (Positive (Value));
+            begin
+               return (if Place.Kind = Allocation.SSE
+                       then Register_Name (Place) else Scratch);
+            end Target;
+
+            procedure Deliver (Computed : String) is
+            begin
+               Move (Computed, Operand (Value));
+            end Deliver;
+
+            procedure Broadcast;
+            procedure Lanewise;
+            procedure Extract;
+            procedure Insert;
+
+            procedure Broadcast is
+               Scalar : constant Landin.IR.Value_Id := Nth (1);
+               Into : constant String := Target;
+            begin
+               if Float then
+                  declare
+                     --  A register or memory, which every form here
+                     --  reads with no alignment.
+                     Source : constant String := Value_Operand (Scalar);
+                  begin
+                     if Has_AVX2 then
+                        Emit ((if Single then "vbroadcastss "
+                               elsif Wide then "vbroadcastsd "
+                               else "vmovddup ")
+                              & Source & ", " & Into);
+                     elsif not Single
+                       and then Landin.Targets.Levels.Has
+                         (Level, Landin.Targets.Levels.Sse3)
+                     then
+                        Emit ("movddup " & Source & ", " & Into);
+                     else
+                        if not In_Register (Source) then
+                           Emit (Scalar_Move & Source & ", " & Into);
+                        elsif Source /= Into then
+                           Emit ("movapd " & Source & ", " & Into);
+                        end if;
+                        Emit ((if Single then "shufps $0, " else "unpcklpd ")
+                              & Into & ", " & Into);
+                     end if;
+                  end;
+               else
+                  Load_Value (Scalar);
+                  Emit (V & (if Lane_Bytes = 8 then "movq %rax"
+                             else "movd %eax") & ", %xmm0");
+                  if Has_AVX2 then
+                     Emit ("vpbroadcast" & Suffix & " %xmm0, " & Into);
+                  else
+                     case Lane_Bytes is
+                        when 8 =>
+                           Emit ("pshufd $0x44, %xmm0, " & Into);
+                        when 4 =>
+                           Emit ("pshufd $0, %xmm0, " & Into);
+                        when 2 =>
+                           Emit ("pshuflw $0, %xmm0, %xmm0");
+                           Emit ("pshufd $0, %xmm0, " & Into);
+                        when others =>
+                           Emit ("punpcklbw %xmm0, %xmm0");
+                           Emit ("pshuflw $0, %xmm0, %xmm0");
+                           Emit ("pshufd $0, %xmm0, " & Into);
+                     end case;
+                  end if;
+               end if;
+               Deliver (Into);
+            end Broadcast;
+
+            procedure Lanewise is
+               Lane_Op : constant Landin.IR.Opcode :=
+                 Landin.IR.Lane_Op_Of (Of_Unit, Item, Value);
+               Mnemonic : constant String :=
+                 (if Float then
+                    (case Lane_Op is
+                        when Landin.IR.Add => "addp",
+                        when Landin.IR.Subtract => "subp",
+                        when Landin.IR.Multiply => "mulp",
+                        when Landin.IR.Divide => "divp",
+                        when Landin.IR.Negation => "xorp",
+                        when others => "")
+                    & (if Single then "s" else "d")
+                  else
+                    (case Lane_Op is
+                        when Landin.IR.Wrapping_Add => "padd" & Suffix,
+                        when Landin.IR.Wrapping_Subtract =>
+                          "psub" & Suffix,
+                        when Landin.IR.Wrapping_Multiply =>
+                          (if Lane_Bytes = 2 then "pmullw" else "pmulld"),
+                        when others => ""));
+               Left : constant String := Operand (Nth (1));
+               --  A negation flips each lane's sign bit, as the scalar
+               --  one does.
+               Right : constant String :=
+                 (if Lane_Op = Landin.IR.Negation
+                  then Sign_Mask_Label (Single) & "(%rip)"
+                  else Operand (Nth (2)));
+            begin
+               if Mnemonic'Length < 4 then
+                  raise Landin.Compiler_Defect with
+                    "a lanewise operation x86-64 has no instruction for";
+               end if;
+               if Lane_Op = Landin.IR.Negation then
+                  Sign_Mask_Used (Single) := True;
+               end if;
+               if Has_AVX2 then
+                  declare
+                     Into : constant String := Target;
+                     Held_Left : constant String :=
+                       (if In_Register (Left) then Left else Scratch);
+                  begin
+                     Move (Left, Held_Left);
+                     Emit ("v" & Mnemonic & " " & Right & ", "
+                           & Held_Left & ", " & Into);
+                     Deliver (Into);
+                  end;
+               else
+                  declare
+                     --  The two-operand form overwrites its destination,
+                     --  which must not be the right operand's register.
+                     Into : constant String :=
+                       (if Target /= Right then Target else Scratch);
+                  begin
+                     Move (Left, Into);
+                     Emit (Mnemonic & " " & Right & ", " & Into);
+                     Deliver (Into);
+                  end;
+               end if;
+            end Lanewise;
+
+            procedure Extract is
+               Vector : constant Landin.IR.Value_Id := Nth (1);
+               Source : constant String := Operand (Vector);
+               Index : constant Natural :=
+                 Landin.IR.Lane_Index_Of (Of_Unit, Item, Value);
+               Per_Half : constant Positive := 16 / Lane_Bytes;
+               Within : constant Natural := Index mod Per_Half;
+               Held : constant Held_Size := Size_Of_Value (Value);
+               Into : constant String := Value_Operand (Value);
+            begin
+               if not In_Register (Source) then
+                  --  The lane read from its home where it sits.
+                  declare
+                     Element : constant String :=
+                       Cell (Value_Offset (Layout, Vector)
+                             - Landin.Targets.Byte_Count
+                                 (Index * Lane_Bytes));
+                  begin
+                     if not Float then
+                        Emit (Move (Held, Element, Accumulator (Held)));
+                        Store_Value (Value, Accumulator (Held));
+                     elsif In_Register (Into) then
+                        Emit (Scalar_Move & Element & ", " & Into);
+                     else
+                        Emit (Scalar_Move & Element & ", %xmm0");
+                        Emit (Scalar_Move & "%xmm0, " & Into);
+                     end if;
+                  end;
+                  return;
+               end if;
+               declare
+                  Narrow : constant String := Register_Name
+                    (Allocation_Plan.Value (Positive (Vector)),
+                     Narrow => True);
+                  Half : constant String :=
+                    (if Index >= Per_Half then "%xmm0" else Narrow);
+                  Element : constant String :=
+                    (if Within = 0 then Half else "%xmm0");
+                  --  The lane's doubleword or quadword moved to the low
+                  --  one.
+                  Shuffle : constant String :=
+                    V & "pshufd $"
+                    & (if Lane_Bytes = 8 then "0xee" else Image (Within))
+                    & ", " & Half & ", %xmm0";
+               begin
+                  if Index >= Per_Half then
+                     Emit ("vextractf128 $1, " & Source & ", %xmm0");
+                  end if;
+                  if Float then
+                     if Within /= 0 then
+                        Emit (Shuffle);
+                     end if;
+                     if In_Register (Into) then
+                        Emit (V & "movapd " & Element & ", " & Into);
+                     else
+                        Emit (Scalar_Move & Element & ", " & Into);
+                     end if;
+                     return;
+                  end if;
+                  case Lane_Bytes is
+                     when 8 | 4 =>
+                        if Within /= 0 then
+                           Emit (Shuffle);
+                        end if;
+                        Emit (V & (if Lane_Bytes = 8 then "movq " & Element
+                                   & ", %rax"
+                                   else "movd " & Element & ", %eax"));
+                     when 2 =>
+                        Emit (V & "pextrw $" & Image (Within) & ", "
+                              & Half & ", %eax");
+                     when others =>
+                        Emit (V & "pextrw $" & Image (Within / 2) & ", "
+                              & Half & ", %eax");
+                        if Within mod 2 = 1 then
+                           Emit ("shrl $8, %eax");
+                        end if;
+                  end case;
+                  Store_Value (Value, Accumulator (Held));
+               end;
+            end Extract;
+            --  A lane replaced.  Where the result has a register, the
+            --  lane is written in it, or at v3 in the half XMM0 holds of
+            --  a YMM one; where it lives in its home, the vector is moved
+            --  there and the lane written in memory.
+            procedure Insert is
+               Scalar : constant Landin.IR.Value_Id := Nth (2);
+               Index : constant Natural :=
+                 Landin.IR.Lane_Index_Of (Of_Unit, Item, Value);
+               Per_Half : constant Positive := 16 / Lane_Bytes;
+               Within : constant Natural := Index mod Per_Half;
+               Place : Allocation.Location renames
+                 Allocation_Plan.Value (Positive (Value));
+               SSE4 : constant Boolean :=
+                 Landin.Targets.Levels.Has
+                   (Level, Landin.Targets.Levels.Sse4_1);
+               Given : constant String :=
+                 (if Float then Value_Operand (Scalar) else "");
+               --  The scalar may hold the register the result is made in,
+               --  which moving the vector there overwrites: it is read
+               --  first, into XMM0, or at v3, where XMM0 holds the half
+               --  being written, as its bits into the accumulator.
+               Clash : constant Boolean :=
+                 Float and then Place.Kind = Allocation.SSE
+                 and then Given = Register_Name (Place, Narrow => True);
+               Source : constant String :=
+                 (if Clash and then not Wide then "%xmm0" else Given);
+               Through_Accumulator : Boolean := not Float;
+               --  The position, scaled to the lane's place in an
+               --  insertps immediate.
+               Position : constant String := Image (Within * 16);
+
+               --  The lane written into the register Held, an XMM one,
+               --  whose other lanes stay.
+               procedure Into_Register (Held : String);
+               procedure Into_Register (Held : String) is
+                  VEX : constant Boolean := Has_AVX2;
+                  function Three (Mnemonic, From : String) return String
+                    is (if VEX then "v" & Mnemonic & " " & From & ", "
+                                    & Held & ", " & Held
+                        else Mnemonic & " " & From & ", " & Held);
+               begin
+                  if Through_Accumulator then
+                     null;
+                  elsif not Single then
+                     Emit (Three
+                       ((if In_Register (Source)
+                         then (if Within = 0 then "movsd" else "unpcklpd")
+                         else (if Within = 0 then "movlpd" else "movhpd")),
+                        Source));
+                     return;
+                  elsif Within = 0 and then In_Register (Source) then
+                     Emit (Three ("movss", Source));
+                     return;
+                  elsif SSE4 then
+                     Emit (V & "insertps $" & Position & ", " & Source
+                           & ", " & (if VEX then Held & ", " else "")
+                           & Held);
+                     return;
+                  else
+                     --  The lane's bits in the accumulator.
+                     Emit ((if In_Register (Source) then "movd "
+                            else "movl ") & Source & ", %eax");
+                  end if;
+                  if Lane_Bytes = 2 then
+                     Emit (V & "pinsrw $" & Image (Within) & ", %eax, "
+                           & (if VEX then Held & ", " else "") & Held);
+                  elsif SSE4 then
+                     Emit (V & "pinsr" & Suffix & " $" & Image (Within)
+                           & ", " & (if Lane_Bytes = 8 then "%rax"
+                                      else "%eax")
+                           & ", " & (if VEX then Held & ", " else "")
+                           & Held);
+                  elsif Lane_Bytes = 1 then
+                     --  The byte merged into its word.
+                     Emit ("movzbl %al, %eax");
+                     Emit ("pextrw $" & Image (Within / 2) & ", " & Held
+                           & ", %ecx");
+                     if Within mod 2 = 1 then
+                        Emit ("shll $8, %eax");
+                        Emit ("andl $255, %ecx");
+                     else
+                        Emit ("andl $65280, %ecx");
+                     end if;
+                     Emit ("orl %ecx, %eax");
+                     Emit ("pinsrw $" & Image (Within / 2) & ", %eax, "
+                           & Held);
+                  else
+                     --  SSE2 has no 32- or 64-bit insertion: the lane
+                     --  moved to the low one, replaced and moved back.
+                     Emit ((if Lane_Bytes = 8 then "movq %rax"
+                            else "movd %eax") & ", %xmm0");
+                     if Lane_Bytes = 8 then
+                        Emit ((if Within = 0 then "movsd %xmm0, "
+                               else "punpcklqdq %xmm0, ") & Held);
+                     elsif Within = 0 then
+                        Emit ("movss %xmm0, " & Held);
+                     else
+                        declare
+                           Swap : constant String :=
+                             (case Within is
+                                 when 1 => "$0xe1",
+                                 when 2 => "$0xc6",
+                                 when others => "$0x27");
+                        begin
+                           Emit ("pshufd " & Swap & ", " & Held & ", "
+                                 & Held);
+                           Emit ("movss %xmm0, " & Held);
+                           Emit ("pshufd " & Swap & ", " & Held & ", "
+                                 & Held);
+                        end;
+                     end if;
+                  end if;
+               end Into_Register;
+            begin
+               if not Float then
+                  Load_Value (Scalar);
+               elsif Clash and then Wide then
+                  Emit ("vmov" & (if Single then "d " else "q ") & Given
+                        & (if Single then ", %eax" else ", %rax"));
+                  Through_Accumulator := True;
+               elsif Clash then
+                  Emit (V & "movapd " & Given & ", %xmm0");
+               end if;
+               if Place.Kind /= Allocation.SSE then
+                  --  In the result's home.
+                  declare
+                     Lane_Cell : constant String :=
+                       Cell (Value_Offset (Layout, Value)
+                             - Landin.Targets.Byte_Count
+                                 (Index * Lane_Bytes));
+                  begin
+                     Move (Operand (Nth (1)), Operand (Value));
+                     if Float and then In_Register (Source) then
+                        Emit (Scalar_Move & Source & ", " & Lane_Cell);
+                     else
+                        if Float then
+                           Emit ((if Single then "movl " else "movq ")
+                                 & Source & ", "
+                                 & (if Single then "%eax" else "%rax"));
+                        end if;
+                        Emit ((case Lane_Bytes is
+                                  when 1 => "movb %al, ",
+                                  when 2 => "movw %ax, ",
+                                  when 4 => "movl %eax, ",
+                                  when others => "movq %rax, ")
+                              & Lane_Cell);
+                     end if;
+                  end;
+               elsif Wide and then Float and then not Through_Accumulator
+               then
+                  --  The scalar in every lane of YMM0, and the one lane
+                  --  blended in.
+                  declare
+                     Held : constant String := Register_Name (Place);
+                  begin
+                     Move (Operand (Nth (1)), Held);
+                     Emit ((if Single then "vbroadcastss "
+                            else "vbroadcastsd ")
+                           & Source & ", %ymm0");
+                     Emit ((if Single then "vblendps $" else "vblendpd $")
+                           & Image (2 ** Index) & ", %ymm0, " & Held & ", "
+                           & Held);
+                  end;
+               elsif Wide then
+                  declare
+                     Held : constant String := Register_Name (Place);
+                     Which : constant String :=
+                       (if Index >= Per_Half then "$1" else "$0");
+                  begin
+                     Move (Operand (Nth (1)), Held);
+                     Emit ("vextractf128 " & Which & ", " & Held
+                           & ", %xmm0");
+                     Into_Register ("%xmm0");
+                     Emit ("vinsertf128 " & Which & ", %xmm0, " & Held
+                           & ", " & Held);
+                  end;
+               else
+                  Move (Operand (Nth (1)), Register_Name (Place));
+                  Into_Register (Register_Name (Place));
+               end if;
+            end Insert;
+         begin
+            if Wide then
+               if not Has_AVX2 then
+                  raise Landin.Compiler_Defect with
+                    "a 32-byte vector below x86-64-v3";
+               end if;
+               Upper_Written := True;
+            end if;
+            case Op is
+               when Landin.IR.Load =>
+                  Move (Slot_Operand
+                          (Landin.IR.Slot_Of (Of_Unit, Item, Value)),
+                        Operand (Value));
+               when Landin.IR.Store =>
+                  Move (Operand (Nth (1)),
+                        Slot_Operand
+                          (Landin.IR.Slot_Of (Of_Unit, Item, Value)));
+               when Landin.IR.Broadcast =>
+                  Broadcast;
+               when Landin.IR.Lanewise =>
+                  Lanewise;
+               when Landin.IR.Extract_Lane =>
+                  Extract;
+               when Landin.IR.Insert_Lane =>
+                  Insert;
+               when others =>
+                  raise Landin.Compiler_Defect with
+                    "a vector operation x86-64 does not select";
+            end case;
+         end Emit_Vector;
+
+
          procedure Emit_Instruction (Value : Landin.IR.Value_Id) is
             Op : constant Landin.IR.Opcode :=
               Landin.IR.Op_Of (Of_Unit, Item, Value);
@@ -4607,6 +5171,10 @@ package body Landin.Backend.X86_64 is
                Put (Done & ":");
             end Packed_Atom;
          begin
+            if Landin.IR.Is_Vector (Of_Unit, Item, Value) then
+               Emit_Vector (Value);
+               return;
+            end if;
             if Value = Skipped_Store or else Value = Skipped_Load
               or else Value = Fused_Increment
               or else (Optimized and then Carrying (Positive (Value)) > 0)
@@ -4637,6 +5205,10 @@ package body Landin.Backend.X86_64 is
                return;
             end if;
             case Op is
+               when Landin.IR.Broadcast | Landin.IR.Lanewise
+                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                  raise Landin.Compiler_Defect with
+                    "a vector reached the x86-64 backend (D4560)";
                when Landin.IR.Assembly =>
                   Emit_Assembly (Value);
                when Landin.IR.Number =>
@@ -8976,6 +9548,10 @@ package body Landin.Backend.X86_64 is
                     Landin.IR.Op_Of (Of_Unit, Item, Value);
                begin
                   case Op is
+                     when Landin.IR.Broadcast | Landin.IR.Lanewise
+                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                        raise Landin.Compiler_Defect with
+                          "a vector reached a datum (D4560)";
                      when Landin.IR.Number =>
                         --  [1880]'s minus is carried apart from [1770]'s
                         --  magnitude, and this is where the two meet.
@@ -10271,7 +10847,9 @@ package body Landin.Backend.X86_64 is
                      Layout : constant Frame := Allocation.Frame_For
                        (Of_Unit, Item, Facts, Plan, Options);
                   begin
+                     Upper_Written := False;
                      Emit_Routine (Item, Plan, Layout);
+                     Upper_Written := False;
                   end;
                else
                   Saved.Plans (Index) := new Allocation.Plan'
@@ -10724,6 +11302,22 @@ package body Landin.Backend.X86_64 is
          Emit (".p2align 3");
          Put (Pool_Label (False, Pattern) & ":");
          Emit (".quad " & Trimmed (Landin.Types.Magnitude'Image (Pattern)));
+      end loop;
+      --  D4560: the sign bit of every lane of a YMM register, which a
+      --  vector negation flips, as the scalar one does.
+      for Single in Sign_Mask_Used'Range loop
+         if Sign_Mask_Used (Single) then
+            Put (Character'Val (9) & Section
+                 (".rodata.cst32.landin_vector_sign_"
+                  & (if Single then "f32" else "f64"),
+                  """aM"",@progbits,32"));
+            Emit (".p2align 5");
+            Put (Sign_Mask_Label (Single) & ":");
+            for Lane in 1 .. (if Single then 8 else 4) loop
+               Emit ((if Single then ".long 0x80000000"
+                      else ".quad 0x8000000000000000"));
+            end loop;
+         end if;
       end loop;
 
       --  D161: read-only images sit in `.rodata`, so a write through a

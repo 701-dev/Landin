@@ -7,6 +7,7 @@ package body Landin.IR.Effects is
             | Wrapping_Add | Wrapping_Subtract | Bitwise_And | Bitwise_Xor
             | Bitwise_Or | Rotate_Left | Equal_To | Not_Equal_To | Less_Than
             | Less_Or_Equal | Greater_Than | Greater_Or_Equal | Choose
+            | Broadcast | Lanewise | Extract_Lane | Insert_Lane
             | Failure_Test
             | Function_Address | Code_Address | Evidence_Address =>
             return (others => False);

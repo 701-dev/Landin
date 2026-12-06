@@ -8,6 +8,7 @@ package body Landin.Backend.X86_64.Dwarf is
    use type Allocation.Location_Kind;
    use type Allocation.Register_Id;
    use type Allocation.SSE_Register;
+   use type Landin.Targets.Scalar_Size;
    function N (Value : Natural) return String is
      (Ada.Strings.Fixed.Trim (Natural'Image (Value), Ada.Strings.Both));
 
@@ -71,9 +72,16 @@ package body Landin.Backend.X86_64.Dwarf is
       then
          return Register_Location (Place.Register, Indirect);
       elsif Place.Kind = Allocation.SSE
+        and then Place.Size = Landin.Targets.Byte_32
+      then
+         --  D4560: DWARF numbers no YMM register, so an array held in one
+         --  is described nowhere while it is held there.
+         return "";
+      elsif Place.Kind = Allocation.SSE
         and then not Indirect and then not Address_Only
       then
-         --  DWARF's x86-64 register numbers 17..32 name XMM0..XMM15.
+         --  DWARF's x86-64 register numbers 17..32 name XMM0..XMM15; a
+         --  16-byte array held in one is the whole register.
          return HT & ".byte " & N (16#50# + 17
            + Allocation.Number (Place.Float_Register)) & LF;
       elsif Has_Slot_Home (Layout, Slot) then

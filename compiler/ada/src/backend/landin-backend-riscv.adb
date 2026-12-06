@@ -7374,6 +7374,10 @@ package body Landin.Backend.RiscV is
                end;
             end if;
             case Op is
+               when Landin.IR.Broadcast | Landin.IR.Lanewise
+                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                  raise Landin.Compiler_Defect with
+                    "a vector reached the RISC-V backend (D4560)";
                when Landin.IR.Assembly =>
                   Assembly_Block (Value);
                when Landin.IR.Number =>
@@ -9465,6 +9469,10 @@ package body Landin.Backend.RiscV is
                     Landin.IR.Op_Of (Of_Unit, Item, Value);
                begin
                   case Op is
+                     when Landin.IR.Broadcast | Landin.IR.Lanewise
+                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                        raise Landin.Compiler_Defect with
+                          "a vector reached a datum (D4560)";
                      when Landin.IR.Number =>
                         --  [1880]'s minus is carried apart from [1770]'s
                         --  magnitude, and this is where the two meet.

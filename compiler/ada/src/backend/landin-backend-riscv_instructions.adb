@@ -41,7 +41,7 @@ package body Landin.Backend.RiscV_Instructions is
               (if Store then "sw" elsif Signed or Width = 32
                then "lw" else "lwu"),
             when Landin.Targets.Byte_8 => (if Store then "sd" else "ld"),
-            when Landin.Targets.Byte_16 =>
+            when Landin.Targets.Byte_16 | Landin.Targets.Byte_32 =>
               raise Compiler_Defect with "RISC-V scalar exceeds XLEN");
    begin
       --  Keep release builds honest even when contract checking is disabled.

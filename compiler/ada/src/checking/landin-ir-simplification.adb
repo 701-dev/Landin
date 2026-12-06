@@ -1349,8 +1349,11 @@ package body Landin.IR.Simplification is
                --  keeps its exact bits, NaN payload and signed zero, and a
                --  pointer its pointee, which the verifier already held to
                --  agree with the slot's when the value was stored.
+               --  D4560: a vector slot read and written only whole is
+               --  one value too.
                Eligible (S) :=
-                 not Slot.Aggregate and then not Slot.Array_Shape
+                 not Slot.Aggregate
+                 and then (not Slot.Array_Shape or else Slot.Vector)
                  and then not Slot.Addressed
                  and then Slot.Signature = No_Signature
                  and then Slot.Atom_Set = No_Atom_Set;

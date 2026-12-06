@@ -10,7 +10,7 @@ package body Landin.Targets.Capabilities is
    begin
       if Op in Landin.Memory.Stack_Operation then
          return Stack_Switching (Facts);
-      elsif Op = No_Operation or else Width = Byte_16 then
+      elsif Op = No_Operation or else Width in Byte_16 | Byte_32 then
          return False;
       end if;
       case Architecture_Of (Facts) is

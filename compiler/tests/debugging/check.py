@@ -561,11 +561,12 @@ def register_gdb_script(start_commands: list[str],
         scope = f"register-{stop}"
         emit_section(lines, scope + "-line", ["frame", "info line"])
         emit_section(lines, scope + "-pc", ["output/x $pc", 'printf "\\n"'])
-        for name in expected["registers"]:
+        for name in lane_expects(expected, "registers"):
             emit_section(lines, f"{scope}-{name}-address",
                          [f"info address {name}"])
         emit_values(lines, scope,
-                    tuple((name, name) for name in expected["values"]))
+                    tuple((name, name)
+                          for name in lane_expects(expected, "values")))
         if "caller" in expected:
             lines.append("up")
             emit_section(lines, scope + "-caller", ["frame"])
@@ -602,12 +603,12 @@ def check_register_transcript(transcript: str,
         pc_text = marker_section(transcript, scope + "-pc").strip()
         require(re.fullmatch(r"0x[0-9a-f]+", pc_text) is not None,
                 f"{scope} did not report its pc: {pc_text!r}")
-        for name in expected["registers"]:
+        for name in lane_expects(expected, "registers"):
             address = marker_section(transcript, f"{scope}-{name}-address")
             require(register_at(address, int(pc_text, 16)),
                     f"{scope}: {name} is not in a register at {pc_text}:"
                     f" {address!r}")
-        for name, value in expected["values"].items():
+        for name, value in lane_expects(expected, "values").items():
             expect_value(transcript, f"{scope}.{name}", value)
         if "caller" in expected:
             caller = marker_section(transcript, scope + "-caller")
@@ -1498,6 +1499,15 @@ REGISTER_STOPS = {
                      "caller_values": {"halfway": 4},
                      "backtrace": ["nested_leaf", "nested_middle",
                                    "nested_outer", "main"]},
+    #  D4560: a [2]f64 held in an XMM register past its last use, which
+    #  the x86-64 lane alone holds there and reads (`x86_64`).  GDB's
+    #  `output/d` of a double gives its bits: 3.0 and 6.0.
+    "lanes-ready": {"function": "register_lanes",
+                    "values": {"seed": 1},
+                    "registers": [],
+                    "x86_64": {"registers": ["sums"],
+                               "values": {"sums[0]": 0x4008000000000000,
+                                          "sums[1]": 0x4018000000000000}}},
 }
 REGISTER_LINES = {
     "pick-ready": source_line(REGISTER_SOURCE,
@@ -1507,7 +1517,19 @@ REGISTER_LINES = {
     "nested-ready": source_line(REGISTER_SOURCE, "tripled = scaled - 1"),
     "slice-ready": source_line(REGISTER_SOURCE,
                                "if values[at] < limit"),
+    "lanes-ready": source_line(REGISTER_SOURCE,
+                               "result = i32(sums[0] + sums[1])"),
 }
+
+
+def lane_expects(expected: dict, key: str) -> list[str] | dict[str, int]:
+    """A stop's registers or values, with what only this lane's backend
+    holds there (D4560's vectors on x86-64)."""
+    extra = (expected.get("x86_64", {}).get(key)
+             if LANE["target"] == "linux-x86-64" else None)
+    if isinstance(expected[key], dict):
+        return {**expected[key], **(extra or {})}
+    return [*expected[key], *(extra or [])]
 CALLER_LINE = source_line(ODD_TEMPLATE, "code = debug_outer(")
 CALLER_COLUMN = next(line.index("debug_outer") + 1 for line in
                      ODD_TEMPLATE.read_text().splitlines()
