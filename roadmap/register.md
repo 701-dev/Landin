@@ -80,6 +80,7 @@ Open:
 | --- | --- | --- |
 | [Q-750 — How small a measured gain does R16 still plan an item for?](questions/Q-750.md) | plan an item only for a measured gain of at least 5% on some recorded workload or size baseline of some target and profile, and leave smaller measured gains in the planning notes. | nothing of R16.53 to R16.71; only which candidates the next round may plan. |
 | [Q-766 — What does explicit vector code add to the arrays D240 made Landin's vector type?](questions/Q-766.md) | D240's arrays stay the one vector type, with no new syntax: the library adds a fused multiply-add element by element over arrays and routines that load and store an array from a slice at an offset, each an ordinary generic routine whose plain loop is its meaning, and declares its lanes per level by `fixed if`; the backends lower these and [0590]'s operators to vector registers. | R22.97, which adds the routines and writes `core/dense`'s product on them once R16.53 keeps D240's arrays in vector registers; R16.53 itself and the round's other items do not wait. |
+| [Q-835 — Does R16.65 close with four small instruction increases on x86-64 at speed?](questions/Q-835.md) | R16.65 is complete on its branch and goes into a batch as it is, with the four rises named. | whether a batch takes R16.65 now or after a further change. |
 
 Answered:
 
