@@ -1,6 +1,6 @@
-# core/sparse against the SuiteSparse Matrix Collection
+# numeric/sparse against the SuiteSparse Matrix Collection
 
-`core/sparse`'s evidence is of three kinds: its iterative solvers on
+`numeric/sparse`'s evidence is of three kinds: its iterative solvers on
 matrices of the SuiteSparse Matrix Collection, on every hosted target and
 on the Cortex-M7 and Xtensa emulators; a small Poisson problem on
 Cortex-M0; and the iterations and times each case takes, which the

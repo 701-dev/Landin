@@ -1,6 +1,6 @@
 --  LAPACK's test of the symmetric eigenproblem's drivers,
 --  TESTING/EIG/ddrvst.f of Reference-LAPACK v3.12.1 with its test ratios
---  dsyt21 and dstt21, translated for core/dense, with the parameters of
+--  dsyt21 and dstt21, translated for numeric/dense, with the parameters of
 --  TESTING/sep.in: N in 0 1 2 3 5 20, its seventeen matrix types (all of
 --  ddrvst's 18 but type 9), its five parameter sets and its seed, read
 --  as dchkee reads it, ISEED (0, 0, 0, 1) running on through each set's
@@ -30,7 +30,7 @@
 --  not to read filled with NaN.
 --
 --  Where this departs from ddrvst:
---  1. NB is LAPACK's tuning; core/dense's block is its scratch.  For
+--  1. NB is LAPACK's tuning; numeric/dense's block is its scratch.  For
 --     DSYEV, NB 1 runs with the drivers' minimum, the off-diagonal and
 --     the scales, so the reduction and Q's forming work a reflector at
 --     a time; NB 3 adds the scratch of panels of 3; NB 10 the scratch
@@ -51,11 +51,11 @@
 --     dense.symmetric_eigenvalues.  DSTEV and DSTEVD are their
 --     tridiagonal routines, called directly; DSTEV's scaling of the
 --     tridiagonal matrix is the routines' own.
---  3. Left out, as core/dense has no such routines: DSTEVX and DSTEVR
+--  3. Left out, as numeric/dense has no such routines: DSTEVX and DSTEVR
 --     (results 4 to 15 and 19 to 24), DSYEVX, DSPEV, DSPEVX, DSBEV,
 --     DSBEVX, DSPEVD, DSBEVD and DSYEVR (28 to 60 and 64 to 78, and
 --     their upper triangle's).
---  4. No error exits: a misused core/dense routine stops the program.  A
+--  4. No error exits: a misused numeric/dense routine stops the program.  A
 --     driver that fails with dense.not_converged fails its result, as
 --     ddrvst's ULPINV would.
 --  5. Firmware runs sep.in's first parameter set at orders up to 5 and
@@ -75,7 +75,7 @@
 --  out by rows.
 import compiler/tests/lapack/generate
 import compiler/tests/lapack/symmetric
-import core/dense
+import numeric/dense
 import core/math
 
 --  The width this program checks.

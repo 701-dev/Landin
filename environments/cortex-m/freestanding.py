@@ -18,21 +18,25 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
+#  The library modules every target serves: `core` and the subject
+#  namespaces available wherever it is (D4238), `numeric` the first (D4340).
+EVERYWHERE = ('core/', 'numeric/')
 MODULES = tuple('core/'+name for name in
-                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'calculus', 'cmp', 'complex', 'dense', 'diag', 'distribution', 'encoding', 'fault', 'filter',
-                 'fibre', 'fourier', 'fractional', 'geometry',
-                 'interpolation', 'io', 'iter', 'learn', 'line', 'locale', 'map', 'math', 'mem', 'net', 'optimize', 'panic',
-                 'ode', 'pde', 'polynomial', 'pool', 'random',
-                 'regex', 'region', 'sort', 'sparse', 'special', 'spill', 'statistics', 'text', 'time', 'tree', 'unicode',
-                 'vec', 'zone')) + ('platform/cortex_m',)
-#  A core module whose smallest consumer is past the reference profile's
+                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'cmp', 'diag', 'encoding', 'fault',
+                 'fibre', 'io', 'iter', 'line', 'locale', 'map', 'math', 'mem', 'net', 'panic',
+                 'pool', 'random', 'regex', 'region', 'sort', 'spill', 'text', 'time', 'tree', 'unicode',
+                 'vec', 'zone')) + tuple('numeric/'+name for name in
+                ('calculus', 'complex', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
+                 'interpolation', 'learn', 'ode', 'optimize', 'pde', 'polynomial', 'sparse', 'special',
+                 'statistics')) + ('platform/cortex_m',)
+#  A library module whose smallest consumer is past the reference profile's
 #  32 KiB of flash: its library-shared fixture runs on the M7 corpus lane
 #  instead, whose map has room, as its corpus row records (D2680, D3097).
 #  core/locale's is past it at none/off, where writing any number links
 #  the shortest float writer and the pattern reader unoptimized (D3256).
-#  core/pde's, the grid and conjugate gradients at f32, is past it at
+#  numeric/pde's, the grid and conjugate gradients at f32, is past it at
 #  none/off alone, 44,948 bytes, as core/args's is (D3923).
-OUTSIZED = {'core/args', 'core/locale', 'core/pde', 'core/regex'}
+OUTSIZED = {'core/args', 'core/locale', 'numeric/pde', 'core/regex'}
 
 
 def imports(program):
@@ -42,7 +46,7 @@ def imports(program):
         if not line.startswith('import '):
             continue
         #  A submodule, `core/io/fake`, is staged with the module it is in.
-        match = re.fullmatch(r'import ((?:core|platform)/\w+)((?:/\w+)*)', line)
+        match = re.fullmatch(r'import ((?:core|numeric|platform)/\w+)((?:/\w+)*)', line)
         require(match is not None and match[1] in MODULES,
                 'undeclared freestanding module: '+line)
         result.add(match[1] + match[2])
@@ -343,7 +347,7 @@ mut observed: u32 = 0
 start: () -> none = observed = u32(main()) end start
 '''
     for module in MODULES:
-        if not module.startswith('core/') or module in OUTSIZED:
+        if not module.startswith(EVERYWHERE) or module in OUTSIZED:
             continue
         name = 'library-shared-'+module.split('/')[1]
         fixture = ROOT / 'compiler/tests/fixtures/runtime' / name

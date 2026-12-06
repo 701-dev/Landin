@@ -24,6 +24,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 import lane_refine  # noqa: E402
+import noise  # noqa: E402
 
 
 #  Darwin's struct kinfo_proc, from sysctl's KERN_PROC_PID, begins with its
@@ -95,6 +96,12 @@ def catches(pid, number):
     return bool(mask >> (int(number) - 1) & 1)
 
 
+class HandlerRace(AssertionError):
+    """refine ended before the control saw its handlers installed: the
+    race the gate met on a loaded Darwin runner (45992651220), which the
+    control runs again rather than fail the job for (D4396)."""
+
+
 def await_handlers(process, number, ready=lambda: True, limit=60):
     """Wait until PROCESS has installed its handler for NUMBER and READY.
 
@@ -103,12 +110,32 @@ def await_handlers(process, number, ready=lambda: True, limit=60):
     deadline = time.monotonic() + limit
     while not (catches(process.pid, number) and ready()):
         if process.poll() is not None:
-            raise AssertionError('refine ended before it installed its '
-                                 'handlers: exit %d' % process.returncode)
+            raise HandlerRace('refine ended before it installed its '
+                              'handlers: exit %d' % process.returncode)
         if time.monotonic() > deadline:
             raise TimeoutError('refine did not install its handler for %s '
                                'within %d seconds' % (number.name, limit))
         time.sleep(0.002)
+
+
+def retried(part, attempt):
+    """ATTEMPT(), a whole case, run again when it met HandlerRace, at most
+    as often as scripts/noise.py allows in this job, and recorded there
+    under the job's lane, $LANDIN_NOISE_LANE.  Any other failure, and a
+    race on every attempt, fails as before."""
+    def guarded():
+        try:
+            return attempt()
+        except HandlerRace as race:
+            return race
+
+    result = noise.retry(
+        os.environ.get('LANDIN_NOISE_LANE', 'tool-cancellation'), part, guarded,
+        lambda outcome: isinstance(outcome, HandlerRace),
+        lambda outcome: str(outcome) if isinstance(outcome, HandlerRace) else 'signal delivered')
+    if isinstance(result, HandlerRace):
+        raise result
+    return result
 
 
 def delayed(refine, root):
@@ -332,17 +359,25 @@ def unheld_commands(refine, output):
     launcher = delayed(refine, root)
     for number, start in ((signal.SIGINT, refine), (signal.SIGTERM, refine),
                           (signal.SIGHUP, refine), (signal.SIGTERM, launcher)):
-        process = subprocess.Popen([str(start), 'check', str(source)], cwd=root,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        await_handlers(process, number)
-        sent = time.monotonic()
-        process.send_signal(number)
-        try:
-            stdout, stderr = process.communicate(timeout=300)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            stdout, stderr = process.communicate()
-        took = time.monotonic() - sent
+        def signalled(start=start, number=number):
+            process = subprocess.Popen([str(start), 'check', str(source)], cwd=root,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                await_handlers(process, number)
+            except HandlerRace:
+                process.communicate()
+                raise
+            sent = time.monotonic()
+            process.send_signal(number)
+            try:
+                stdout, stderr = process.communicate(timeout=300)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                stdout, stderr = process.communicate()
+            return process, stdout, stderr, time.monotonic() - sent
+        process, stdout, stderr, took = retried(
+            'test_tool_cancellation unheld-check-' + number.name
+            + ('-delayed' if start == launcher else ''), signalled)
         # Reported and ended, long before the check would have ended, and
         # with nothing else said: no diagnostic of the unfinished check.
         passed = (process.returncode == 128 + number
@@ -373,18 +408,32 @@ def unheld_commands(refine, output):
     # handlers are installed: the signal then always finds what it tests.
     for number, start in ((signal.SIGTERM, refine), (signal.SIGHUP, refine),
                           (signal.SIGTERM, launcher)):
-        process = subprocess.Popen(
-            [str(start), 'run', '--toolchain=' + str(wrapper), str(source)],
-            cwd=root, env=dict(os.environ, TMPDIR=str(temporary)),
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        await_handlers(process, number,
-                       ready=lambda: any(temporary.iterdir()))
-        process.send_signal(number)
-        try:
-            stdout, stderr = process.communicate(timeout=300)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            stdout, stderr = process.communicate()
+        def signalled(start=start, number=number):
+            #  A raced attempt may have run the tool; the next starts clean.
+            if started.exists():
+                started.unlink()
+            for path in temporary.iterdir():
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+            process = subprocess.Popen(
+                [str(start), 'run', '--toolchain=' + str(wrapper), str(source)],
+                cwd=root, env=dict(os.environ, TMPDIR=str(temporary)),
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                await_handlers(process, number,
+                               ready=lambda: any(temporary.iterdir()))
+            except HandlerRace:
+                process.communicate()
+                raise
+            process.send_signal(number)
+            try:
+                stdout, stderr = process.communicate(timeout=300)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                stdout, stderr = process.communicate()
+            return process, stdout, stderr
+        process, stdout, stderr = retried(
+            'test_tool_cancellation held-run-' + number.name
+            + ('-delayed' if start == launcher else ''), signalled)
         left = sorted(path.name for path in temporary.iterdir())
         passed = (process.returncode == 128 + number and not started.exists()
                   and not left and not stdout

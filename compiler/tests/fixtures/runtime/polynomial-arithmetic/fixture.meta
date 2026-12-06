@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/polynomial's degree, evaluation, sums, products, long division, derivative and antiderivative give the exact results on small integer polynomials at f64 and f32
+summary: numeric/polynomial's degree, evaluation, sums, products, long division, derivative and antiderivative give the exact results on small integer polynomials at f64 and f32
 program: main.ldn
 root: ../../../../..
 status: 42

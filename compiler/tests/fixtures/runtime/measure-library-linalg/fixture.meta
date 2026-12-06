@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: a timing workload of the library's linear algebra, measured against reference C libraries: core/dense's products, LU, Cholesky, QR, least squares, symmetric and general eigenvalues and singular values, core/sparse's product, conjugate gradients and GMRES, and core/geometry's 4×4 products, inverses and rotations, on splitmix64 inputs, each once at its small size with no argument or an operation's reps at its stated size, printing a sum both it and compiler/tests/measure/library/linalg.c compute
+summary: a timing workload of the library's linear algebra, measured against reference C libraries: numeric/dense's products, LU, Cholesky, QR, least squares, symmetric and general eigenvalues and singular values, numeric/sparse's product, conjugate gradients and GMRES, and numeric/geometry's 4×4 products, inverses and rotations, on splitmix64 inputs, each once at its small size with no argument or an operation's reps at its stated size, printing a sum both it and compiler/tests/measure/library/linalg.c compute
 program: main.ldn
 root: ../../../../..
 run_expect: output.txt

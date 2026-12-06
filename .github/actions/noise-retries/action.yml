@@ -1,0 +1,31 @@
+#  The noise this job retried, reported and kept (scripts/noise.py).
+#
+#  A check that meets known noise retries the one part on a branch or batch
+#  push and records it under RUNNER_TEMP; this writes the job's summary and
+#  one annotation per retried part, and uploads the record, which the
+#  `gate` job counts by lane against each lane's noise rate.  Run it last,
+#  with `if: always()`; a job that retried nothing uploads nothing.
+
+name: Noise retried
+description: Report the parts this job retried and keep their record for the gate job.
+
+inputs:
+  leg:
+    description: the job's leg, unique in the run, which names its artifact
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: The noise this job retried
+      shell: bash
+      run: |
+        if command -v python3 > /dev/null; then python3 scripts/noise.py report
+        else python scripts/noise.py report; fi
+    - name: Keep the noise this job retried
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: noise-retries-${{ inputs.leg }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/noise-retries/retries.jsonl
+        if-no-files-found: ignore
+        retention-days: 90

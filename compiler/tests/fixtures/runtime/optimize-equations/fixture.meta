@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/optimize's Newton and Powell hybrid methods on the fourteen square Moré–Garbow–Hillstrom problems as systems of equations at f64, each run's outcome, the minimum it reached and its evaluations held as recorded
+summary: numeric/optimize's Newton and Powell hybrid methods on the fourteen square Moré–Garbow–Hillstrom problems as systems of equations at f64, each run's outcome, the minimum it reached and its evaluations held as recorded
 program: main.ldn
 root: ../../../../..
 status: 42

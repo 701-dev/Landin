@@ -306,7 +306,7 @@ def main(argv=None) -> int:
     built.add_argument("--fixture", action="append", default=[])
     built.add_argument("--output", required=True)
     built.add_argument("--library", type=lambda text: str(Path(text).resolve()),
-                       help="the directory holding core, hosted and platform that"
+                       help="the directory holding the library's roots that"
                        " refine compiles against, a checkout's root: a refine copied"
                        " out of its checkout finds no library of its own, and so no"
                        " firmware reference profile")

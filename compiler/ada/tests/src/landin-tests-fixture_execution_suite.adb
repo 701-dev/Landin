@@ -6,6 +6,8 @@ with Ada.Strings;
 --  is executed here through the real tool adapter, and its bytes and exit
 --  status are compared with what it claims.
 
+with Ada.Calendar;
+with Ada.Calendar.Formatting;
 with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Vectors;
@@ -29,6 +31,7 @@ with Landin.Targets.Selection;
 with Landin.Testing.Fakes;
 with Landin.Testing.Fixtures;
 with Landin.Testing.Lanes;
+with Landin.Testing.Limits;
 with Landin.Testing.Reports;
 
 --  This suite runs the real `refine` against the real fixture tree through
@@ -670,6 +673,187 @@ package body Landin.Tests.Fixture_Execution_Suite is
          "cleanup reaching exit cannot satisfy a no-unwind trap fixture");
    end A_Timeout_Cannot_Satisfy_A_Trap;
 
+   --  D4384: on an emulated lane a program that met its limit runs again,
+   --  at most the retries allowed and none past the job's limit; it passes
+   --  on a retry that ends in time and fails when every attempt meets the
+   --  limit, and either way it is recorded in noise.py's record.  A fake
+   --  runner answers for the program and a fake host keeps the record.
+   procedure A_Program_At_Its_Limit_Is_Run_Again
+     (Item : in out Landin.Testing.Context);
+
+   procedure A_Program_At_Its_Limit_Is_Run_Again
+     (Item : in out Landin.Testing.Context)
+   is
+      package Limits renames Landin.Testing.Limits;
+      Record_At : constant String := "/runner/noise-retries/retries.jsonl";
+      Part      : constant String := "runtime/slow [none/off]";
+
+      procedure Attempt
+        (Answers   : Natural;
+         Retries   : Natural;
+         Time_Left : Duration;
+         Tried     : out Limits.Attempt_Vectors.Vector;
+         Verdict   : out Natural;
+         Recorded  : out Unbounded.Unbounded_String);
+
+      --  The program meets its limit ANSWERS times, then exits 0.
+      procedure Attempt
+        (Answers   : Natural;
+         Retries   : Natural;
+         Time_Left : Duration;
+         Tried     : out Limits.Attempt_Vectors.Vector;
+         Verdict   : out Natural;
+         Recorded  : out Unbounded.Unbounded_String)
+      is
+         Runner : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Host   : Landin.Testing.Fakes.Fake_Filesystem;
+         Local  : Landin.Testing.Context;
+         Read   : Landin.Platform.Read_Status;
+
+         procedure Run_Once
+           (Outcome : out Landin.Platform.Tool_Result;
+            Into    : in out Landin.Testing.Context);
+
+         procedure Run_Once
+           (Outcome : out Landin.Platform.Tool_Result;
+            Into    : in out Landin.Testing.Context) is
+         begin
+            Runner.Run
+              ("slow", Landin.Platform.No_Arguments, Outcome,
+               Landin.Platform.Merged);
+            Landin.Testing.Check
+              (Into, Outcome.Ended /= Landin.Platform.Timed_Out,
+               Part & ": the program ended within its limit");
+         end Run_Once;
+
+         procedure Run is new Limits.Retried (Run_Once);
+      begin
+         Host.Add_File ("/runner/noise-retries/.keep", "");
+         for Count in 1 .. Answers loop
+            Runner.Add_Result
+              (Exit_Code => 0, Output => "",
+               Ended => Landin.Platform.Timed_Out);
+         end loop;
+         Runner.Add_Result (Exit_Code => 0, Output => "42");
+         Run (Host, "rv64-qemu", Part, Retries, Time_Left, Record_At,
+              False, Tried, Local);
+         Verdict := Landin.Testing.Failures (Local);
+         Host.Read_File (Record_At, Recorded, Read);
+         if Read /= Landin.Platform.Read_Ok then
+            Recorded := Unbounded.Null_Unbounded_String;
+         end if;
+      end Attempt;
+
+      function Has (Text, Wanted : String) return Boolean is
+        (Ada.Strings.Fixed.Index (Text, Wanted) /= 0);
+
+      Tried    : Limits.Attempt_Vectors.Vector;
+      Verdict  : Natural;
+      Recorded : Unbounded.Unbounded_String;
+   begin
+      --  Once at its limit: run again, passed, and recorded.
+      Attempt (1, 2, Duration'Last, Tried, Verdict, Recorded);
+      Landin.Testing.Check_Equal
+        (Item, Natural (Tried.Length), 2, "a program at its limit ran again");
+      Landin.Testing.Check_Equal
+        (Item, Verdict, 0, "a program passing on its retry passes");
+      Landin.Testing.Check
+        (Item, Has (Unbounded.To_String (Recorded),
+                    "{""first"": ""timed out after ")
+         and then Has (Unbounded.To_String (Recorded),
+                       """lane"": ""rv64-qemu"", ""part"": "
+                       & """runtime/slow [none/off]"", ""passed"": true,"
+                       & " ""retries"": [""exited 0 after ")
+         and then Ada.Strings.Fixed.Count
+                    (Unbounded.To_String (Recorded), "" & ASCII.LF) = 1,
+         "the retry that passed is recorded, its first result named");
+
+      --  At its limit every time: two retries, failed, and recorded.
+      Attempt (3, 2, Duration'Last, Tried, Verdict, Recorded);
+      Landin.Testing.Check_Equal
+        (Item, Natural (Tried.Length), 3,
+         "a program at its limit every time ran at most twice again");
+      Landin.Testing.Check_Equal
+        (Item, Verdict, 1, "a program at its limit every time fails");
+      Landin.Testing.Check
+        (Item, Has (Unbounded.To_String (Recorded), """passed"": false")
+         and then Has (Unbounded.To_String (Recorded),
+                       """retries"": [""timed out after "),
+         "the program that failed every retry is recorded");
+
+      --  A native lane allows none, and a retry past the job's limit
+      --  does not start: one attempt, failed, and nothing recorded.
+      for Case_Index in 1 .. 2 loop
+         Attempt (1, (if Case_Index = 1 then 0 else 2),
+                  (if Case_Index = 1 then Duration'Last else -1.0),
+                  Tried, Verdict, Recorded);
+         Landin.Testing.Check
+           (Item, Natural (Tried.Length) = 1 and then Verdict = 1
+            and then Unbounded.Length (Recorded) = 0,
+            (if Case_Index = 1 then "no retry where none is allowed"
+             else "no retry that would end past the job's limit"));
+      end loop;
+
+      Landin.Testing.Check
+        (Item, Tried.First_Element.Outcome.Ended = Landin.Platform.Timed_Out,
+         "the attempt kept is the one that met the limit");
+      Landin.Testing.Check_Equal
+        (Item,
+         Limits.Noise_Line ("rv64-qemu", "runtime/slow [none/off]",
+           [(Outcome => (Ended => Landin.Platform.Timed_Out, others => <>),
+             Seconds => 120.0),
+            (Outcome => (others => <>), Seconds => 70.5)]),
+         "noise: rv64-qemu, runtime/slow [none/off]: first timed out after"
+         & " 120.000 s; retried exited 0 after 70.500 s; passed on retry 1",
+         "the log names the retried program as noise.py does");
+      Landin.Testing.Check_Equal
+        (Item, Limits.Retries_From ("") + Limits.Retries_From ("x")
+         + Limits.Retries_From ("-1"), 0,
+         "an empty or unreadable retry count allows none");
+      Landin.Testing.Check_Equal
+        (Item, Limits.Retries_From ("1") * 10 + Limits.Retries_From ("9"),
+         12, "a retry count is taken up to two");
+   end A_Program_At_Its_Limit_Is_Run_Again;
+
+   --  D4384: every program's wall time is kept beside its result, and a
+   --  program past half its limit is named.
+   procedure A_Program_Past_Half_Its_Limit_Is_Named
+     (Item : in out Landin.Testing.Context);
+
+   procedure A_Program_Past_Half_Its_Limit_Is_Named
+     (Item : in out Landin.Testing.Context)
+   is
+      package Limits renames Landin.Testing.Limits;
+      Exited : constant Landin.Platform.Tool_Result :=
+        (Exit_Code => 42, others => <>);
+   begin
+      Landin.Testing.Check
+        (Item, not Limits.Past_Half (60.0, 120.0)
+         and then Limits.Past_Half (60.001, 120.0),
+         "past half is more than half the limit");
+      Landin.Testing.Check_Equal
+        (Item, Limits.Limit_Line ("runtime/slow [none/off]", 71.2, 120.0),
+         "program: runtime/slow [none/off]: 71.200 s of its 120 s limit,"
+         & " past half",
+         "the line naming a program past half its limit");
+      Landin.Testing.Check_Equal
+        (Item,
+         Limits.Time_Record ("runtime/slow [none/off]", 1, Exited, 71.2,
+                             120.0),
+         "{""attempt"": 1, ""limit"": 120, ""past_half"": true,"
+         & " ""program"": ""runtime/slow [none/off]"","
+         & " ""result"": ""exited 42 after 71.200 s"", ""seconds"": 71.200}",
+         "a program's time is kept beside its result");
+      Landin.Testing.Check_Equal
+        (Item,
+         Limits.Time_Record ("runtime/quick [none/off]", 2, Exited, 0.25,
+                             120.0),
+         "{""attempt"": 2, ""limit"": 120, ""past_half"": false,"
+         & " ""program"": ""runtime/quick [none/off]"","
+         & " ""result"": ""exited 42 after 0.250 s"", ""seconds"": 0.250}",
+         "a quick program's time is kept and not named");
+   end A_Program_Past_Half_Its_Limit_Is_Named;
+
    Error_Mark   : aliased constant String := "error[";
    Warning_Mark : aliased constant String := "warning[";
    Levels : constant array (1 .. 2) of access constant String :=
@@ -867,6 +1051,129 @@ package body Landin.Tests.Fixture_Execution_Suite is
             Label & ": standard error is empty");
       end if;
    end Run_With_Stream;
+
+   --  The noise a program meeting its limit can be (D4384).  A
+   --  lane under emulation runs a program several times slower than its
+   --  host, and a slow runner has taken a program past Outcome_Limit that
+   --  passed on the next run; a native program meeting it is a hang far
+   --  more often than a slow host, so a native lane never runs it again.
+   --  LANDIN_NOISE_RETRIES, which the gate sets off main alone, says how
+   --  often; LANDIN_JOB_DEADLINE, the second since 1970 the job's step
+   --  must end by, stops a retry that would end past it; each retried
+   --  program is added to LANDIN_NOISE_RECORD under LANDIN_NOISE_LANE,
+   --  scripts/noise.py's record, and every program's wall time to
+   --  LANDIN_PROGRAM_TIMES, the lane's evidence.
+   function Value_Of (Name : String) return String is
+     (if Environment.Exists (Name) then Environment.Value (Name) else "");
+
+   function Program_Retries return Natural is
+     (if Lanes.Runner = "" then 0
+      else Landin.Testing.Limits.Retries_From
+             (Value_Of ("LANDIN_NOISE_RETRIES")));
+
+   function Job_Time_Left return Duration;
+
+   function Job_Time_Left return Duration is
+      use type Ada.Calendar.Time;
+      Deadline : constant String := Value_Of ("LANDIN_JOB_DEADLINE");
+      Epoch    : constant Ada.Calendar.Time :=
+        Ada.Calendar.Formatting.Time_Of (1970, 1, 1, 0.0, Time_Zone => 0);
+   begin
+      if Deadline = "" then
+         return Duration'Last;
+      end if;
+      return Duration (Long_Long_Integer'Value (Deadline))
+        - (Ada.Calendar.Clock - Epoch);
+   exception
+      when Constraint_Error =>
+         return Duration'Last;
+   end Job_Time_Left;
+
+   function Noise_Lane return String is
+     (if Value_Of ("LANDIN_NOISE_LANE") /= ""
+      then Value_Of ("LANDIN_NOISE_LANE")
+      else Lanes.Target_Name & " under " & Lanes.Runner);
+
+   --  Run a compiled program under its limit, which the caller has given
+   --  the runner, as Run_With_Stream runs it; again on an emulated lane
+   --  when it met that limit; and keep each attempt's wall time.
+   procedure Run_Limited
+     (Case_Item : Fixture;
+      Label     : String;
+      Host      : Landin.Platform.Filesystem'Class;
+      Runner    : Landin.Platform.Tool_Runner'Class;
+      Program   : String;
+      Arguments : Landin.Platform.Path_List;
+      Outcome   : out Landin.Platform.Tool_Result;
+      Item      : in out Landin.Testing.Context);
+
+   procedure Run_Limited
+     (Case_Item : Fixture;
+      Label     : String;
+      Host      : Landin.Platform.Filesystem'Class;
+      Runner    : Landin.Platform.Tool_Runner'Class;
+      Program   : String;
+      Arguments : Landin.Platform.Path_List;
+      Outcome   : out Landin.Platform.Tool_Result;
+      Item      : in out Landin.Testing.Context)
+   is
+      procedure Run_Once
+        (Result : out Landin.Platform.Tool_Result;
+         Into   : in out Landin.Testing.Context);
+
+      procedure Run_Once
+        (Result : out Landin.Platform.Tool_Result;
+         Into   : in out Landin.Testing.Context) is
+      begin
+         Run_With_Stream
+           (Case_Item, Label, Runner, Program, Arguments, Result, Into,
+            Compiled => True);
+      end Run_Once;
+
+      procedure Run is new Landin.Testing.Limits.Retried (Run_Once);
+
+      Tried : Landin.Testing.Limits.Attempt_Vectors.Vector;
+   begin
+      Run (Host, Noise_Lane, Label, Program_Retries, Job_Time_Left,
+           Value_Of ("LANDIN_NOISE_RECORD"), True, Tried, Item);
+      Outcome := Tried.Last_Element.Outcome;
+      for Index in Tried.First_Index .. Tried.Last_Index loop
+         Landin.Testing.Limits.Keep_Time
+           (Landin.Testing.Limits.Time_Record
+              (Label, Index, Tried (Index).Outcome, Tried (Index).Seconds,
+               Outcome_Limit));
+         if Landin.Testing.Limits.Past_Half
+             (Tried (Index).Seconds, Outcome_Limit)
+           and then Environment.Exists ("LANDIN_TEST_TIMINGS")
+         then
+            Ada.Text_IO.Put_Line
+              (Ada.Text_IO.Standard_Error,
+               Landin.Testing.Limits.Limit_Line
+                 (Label, Tried (Index).Seconds, Outcome_Limit));
+            Ada.Text_IO.Flush (Ada.Text_IO.Standard_Error);
+         end if;
+      end loop;
+   end Run_Limited;
+
+   --  The run's program times so far added to LANDIN_PROGRAM_TIMES.
+   procedure Keep_Program_Times
+     (Host : Landin.Platform.Filesystem'Class;
+      Item : in out Landin.Testing.Context);
+
+   procedure Keep_Program_Times
+     (Host : Landin.Platform.Filesystem'Class;
+      Item : in out Landin.Testing.Context)
+   is
+      Problem : Unbounded.Unbounded_String;
+   begin
+      Landin.Testing.Limits.Flush
+        (Host, Value_Of ("LANDIN_PROGRAM_TIMES"), Problem);
+      if Unbounded.Length (Problem) /= 0 then
+         Landin.Testing.Fail
+           (Item, "the programs' times could not be kept: "
+            & Unbounded.To_String (Problem));
+      end if;
+   end Keep_Program_Times;
 
    procedure Check_Output
      (Case_Item : Fixture;
@@ -3279,9 +3586,9 @@ package body Landin.Tests.Fixture_Execution_Suite is
          Feed_Standard_Input
            (Runner, Case_Item, Fixture_Root & "/runtime/" & Name (Case_Item));
          Landin.Platform.Native.Tools.Set_Limit (Runner, Outcome_Limit);
-         Run_With_Stream
-           (Case_Item, Label, Runner, Built, Runtime_Arguments, Outcome, Item,
-            Compiled => True);
+         Run_Limited
+           (Case_Item, Label, Host, Runner, Built, Runtime_Arguments, Outcome,
+            Item);
          Landin.Platform.Native.Tools.Set_Limit
            (Runner, Landin.Platform.Native.Tools.Default_Limit);
 
@@ -3518,9 +3825,9 @@ package body Landin.Tests.Fixture_Execution_Suite is
          end;
          Feed_Standard_Input (Runner, Case_Item, Directory);
          Landin.Platform.Native.Tools.Set_Limit (Runner, Outcome_Limit);
-         Run_With_Stream
-           (Case_Item, Label, Runner, Built, Runtime_Arguments, Outcome, Item,
-            Compiled => True);
+         Run_Limited
+           (Case_Item, Label, Host, Runner, Built, Runtime_Arguments, Outcome,
+            Item);
          Landin.Platform.Native.Tools.Set_Limit
            (Runner, Landin.Platform.Native.Tools.Default_Limit);
 
@@ -4195,6 +4502,7 @@ package body Landin.Tests.Fixture_Execution_Suite is
          end;
          Load_Host_Failures (Host, Item);
          Run_Each (Work (1 .. Last), Item, "runtime fixtures execute");
+         Keep_Program_Times (Host, Item);
          for Index in Expected_Seen'Range loop
             if Expected_Seen (Index) /= 0 then
                Say_Expected (Host_Failures.Element (Expected_Seen (Index)));
@@ -4361,6 +4669,7 @@ package body Landin.Tests.Fixture_Execution_Suite is
       for Wanted of Selected loop
          Execute (Wanted);
       end loop;
+      Keep_Program_Times (Host, Item);
    end Selected_Fixtures_Execute;
 
    --  Exercise the shared verdict against fake metadata and outcomes.
@@ -5356,6 +5665,14 @@ package body Landin.Tests.Fixture_Execution_Suite is
       Landin.Testing.Register
         (Into, "fixture execution", "a timeout cannot satisfy a trap",
          A_Timeout_Cannot_Satisfy_A_Trap'Access);
+      Landin.Testing.Register
+        (Into, "fixture execution",
+         "a program at its limit is run again",
+         A_Program_At_Its_Limit_Is_Run_Again'Access);
+      Landin.Testing.Register
+        (Into, "fixture execution",
+         "a program past half its limit is named",
+         A_Program_Past_Half_Its_Limit_Is_Named'Access);
       Landin.Testing.Register
         (Into, "fixture execution", "recorded expectations hold",
          Recorded_Expectations_Hold'Access);
