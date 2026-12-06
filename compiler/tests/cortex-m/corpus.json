@@ -3249,6 +3249,9 @@
     "runtime/distinct-ordering": {
       "mode": "execute"
     },
+    "runtime/distinct-scalar-transport": {
+      "mode": "execute"
+    },
     "runtime/distinct-zero-images": {
       "mode": "execute"
     },

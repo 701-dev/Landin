@@ -2628,7 +2628,7 @@ boards' fourier-q31 cycles come from the batch's boards.
 
 ### R16.70 — A distinct scalar passed as its base
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 `SR-2340`: a `distinct` scalar crosses every call as an aggregate,
@@ -2642,6 +2642,37 @@ base, its C transport and debug description unchanged.
 Exit evidence: `fractional.multiply` of two q15 values costing what
 `i16` arithmetic does, fourier-q15 and fractional-q15 counted on both
 Cortex-M levels; no other combination over its own.
+
+Done: a `distinct` type over a plain scalar crosses a Landin call as its
+base (D4840). `Landin.IR.Distinct_Scalars`, the pipeline's first pass at
+every objective, rewrites each signature that names one, has each caller
+read the value and store a returned one, carries the routine's parameter
+and result in the scalar, describing the declared slot by that scalar as
+its one piece, and makes a whole copy or clear of the value one load and
+store (at `speed`, only a copy out of a frame slot, so D4760 still reads a
+local filled from memory in place). An erased receiver, a C, external,
+linked, machine-convention or variadic signature, and a result that can
+fail keep their transport; `runtime/distinct-scalar-transport` holds each.
+`multiply_q15` is now the routine written on `i16`, instruction for
+instruction, and a call of `fractional.multiply` on two q15 values on the
+Cortex-M0 at `speed/auto` 131 instructions, from 212; the rest is the
+generic routine's evidence call. Counted by `measure.py instructions`
+against the item's base, fourier-q15 runs 11.8% fewer at armv6-m
+`speed-auto`, 18.3% at `size-auto`, 15.3% and 22.5% at armv7-m;
+fractional-q15 3.9% and 15.8%, 5.2% and 20.3%; the other q15 and q31
+workloads 1.2% to 11.1% fewer, and every other Cortex-M configuration
+unchanged, none over its own. RV64 runs fewer instructions in all 612
+configurations, k-nucleotide 2.4% to 4.5% fewer, the rest under 0.2%.
+The inliner renumbers a copied slot's piece, which only scalar
+replacement had named before. The debug description is unchanged: a
+moved parameter is still a formal parameter of its distinct type, and
+DWARF and CodeView find it through its piece, available from entry; at
+`size` and `speed` it is `<optimized out>` once its register is reused,
+as a scalar parameter's is. `SR-2340` is settled and deleted; its other
+half, `map.at_or_insert` dearer than `map.at` and `insert` with the
+crossing gone, is merged into SR-3070, the same lookup's row.
+Measuring met SR-2880 again (a relative `measure_count.py --output`, no
+`--library` for `measure.py instructions`), recorded there.
 
 ### R16.71 — Counted loops over slices vectorized
 

@@ -931,11 +931,15 @@ package body Landin.Backend.Codeview is
         (Positive, Inlinee);
       Inlinees : Inlinee_Vectors.Vector;
 
+      --  D4840: a parameter whose value arrives as its base scalar is
+      --  declared by a slot that scalar is the one piece of.
       function Is_Parameter_Of (Item : Item_Id; Slot : Slot_Id)
          return Boolean is
         (Slot /= No_Slot
          and then (for some Index in 1 .. Parameter_Count (Of_Unit, Item) =>
-                     Nth_Parameter (Of_Unit, Item, Index) = Slot));
+                     Nth_Parameter (Of_Unit, Item, Index) = Slot
+                     or else First_Piece (Of_Unit, Item, Slot)
+                       = Nth_Parameter (Of_Unit, Item, Index)));
 
       package Index_Vectors is new Ada.Containers.Vectors
         (Positive, Positive);
@@ -1071,7 +1075,9 @@ package body Landin.Backend.Codeview is
 
          function Is_Parameter (Slot : Slot_Id) return Boolean is
            (for some Index in 1 .. Parameter_Count (Of_Unit, Item) =>
-              Nth_Parameter (Of_Unit, Item, Index) = Slot);
+              Nth_Parameter (Of_Unit, Item, Index) = Slot
+              or else First_Piece (Of_Unit, Item, Slot)
+                = Nth_Parameter (Of_Unit, Item, Index));
 
          --  The label one byte into Value's first instruction, so that a
          --  range ending there covers the address a debugger stops at.

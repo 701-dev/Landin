@@ -598,6 +598,30 @@ check that they are rejected. Recorded lowering and executable fixtures test
 different things: what the compiler produced, and how the emitted program
 actually behaved.
 
+Before anything else, at every objective, `Landin.IR.Distinct_Scalars`
+gives a `distinct` type over a plain scalar its base's transport (D4840).
+Lowering keeps such a value as a one-field nominal record, which would go to
+a call as an address and come back through a hidden result address. The
+pass rewrites the signatures that name the type so the parameter or result
+is the base scalar; each caller reads the value where its address pointed
+and stores a returned one where the hidden address pointed, and the routine
+carries the parameter or result in the scalar. Where only the declared
+slot's own field loads and stores name it, those become loads and stores of
+the scalar, and the slot, which keeps the nominal, is described by the
+scalar as its one piece (`First_Piece`), so a debugger still sees a formal
+parameter of the distinct type; otherwise the routine stores the incoming
+value into the slot on entry. The inliner renumbers a copied slot's piece
+with the slot. A whole copy or clear of the type becomes one
+load and one store, through the frame slot an address slot only ever holds
+where there is one, and the address temporaries this leaves unread are
+dropped, so scalar replacement can split the slot. At `speed` a copy out
+of memory stays a copy, which `Landin.IR.In_Place` then reads where the
+bytes lie. A type keeps the aggregate convention when an erased table
+represents it, or when an import, a link name, a machine convention or a
+variadic signature names it, since something outside the program may rely
+on that transport; a C signature already passes the base. A result that
+can fail keeps its hidden address.
+
 Specialization currently proves incoming static evidence where it can and
 replaces eligible indirect dispatch with direct calls. It retains existing
 instance entries and the working indirect fallback for unknown or exposed
