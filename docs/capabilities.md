@@ -1781,7 +1781,13 @@ buffer, as `core`'s is.
   it, split into registers (D3215, D3217); a copy's own calls of small
   routines are copied in turn, up to three deep, each shown as an inlined
   frame inside its caller's copy (D4540), and an argument reached through
-  an `inout` parameter is read where it is (D4542); at size a call of a
+  an `inout` parameter is read where it is (D4542); a local aggregate only
+  filled by copies, such as a copied call's result or a copied body's
+  parameter, is read where its copy read from while nothing can write
+  those bytes (D4760), and a by-value aggregate parameter is read where its
+  caller keeps it when no write of any of its calls can reach that storage,
+  which a whole-program analysis of where arguments lie answers (D4761);
+  at size a call of a
   routine that only forwards to another is a call of that one (D3218);
   the build report's `copies` names every call considered, the rule
   that copied or kept it and the copy it stands in (D4541);

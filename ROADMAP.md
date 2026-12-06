@@ -2380,7 +2380,7 @@ runtime fixtures `ranged-sum-past-its-bounds-traps`,
 
 ### R16.64 — An aggregate read where it lies
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 A copied call's aggregate result is copied out before it is read, and a
@@ -2399,6 +2399,46 @@ Exit evidence: k-nucleotide and regex-redux counted on x86-64 and arm64
 and timed on both hosts against the base; a fixture whose callee writes
 through another path to its argument's origin, still correct; no other
 combination over its own.
+
+Done: at `speed` a local aggregate only ever filled by whole copies and
+otherwise only read is read where its copy read from while no write that
+could reach those bytes comes between, on every path (D4760): the
+bucket `core/map`'s probe copied twice and its key copied for each
+comparison, and the 2,152-byte `regex` `next_match`'s copy of
+`found_span` copied to read one field, are now read in place. A by-value
+parameter is read where its caller keeps it, whatever its routine
+writes, when `Landin.IR.Origins`, a whole-program analysis of where each
+argument may lie, finds every call's argument in private frame slots
+that no `inout` argument or result destination of the same call may
+reach (D4761), so `expand`'s entry no longer copies the `regex`. On
+x86-64 k-nucleotide falls from 6,638.1 to 4,711.3 million instructions
+(−29.0%) and regex-redux from 4,420.2 to 4,345.5 million (−1.7%, each
+2,152-byte `rep movsb` one instruction); on arm64 under QEMU
+k-nucleotide from 683.9 to 580.1 million (−15.2%) and regex-redux from
+5,942.5 to 4,266.9 million (−28.2%). Cycles on the arm64 host, on one
+of its fast cores: k-nucleotide at the 2,500,000-line input 8.50 to 6.22
+billion (−26.8%), regex-redux 1.25 to 0.83 billion (−34.0%), spread at
+most 4.1%; on the loaded x86-64 host k-nucleotide −33% to −37% (spread
+up to 61%) and regex-redux −26% to −29% (spread at most 4.4%). Of RV64's
+612 instruction counts the 204 at `speed` fall, k-nucleotide by 49.4%,
+and none rises; of Cortex-M0's 648 the 96 at `speed` fall, by 2.2% to
+18.2%, and none rises. Every image at `speed` shrinks, x86-64's text by
+0.9% to 6.0%, arm64's by 0.3% to 3.4%, Cortex-M0's, RV32's and Xtensa's
+where they change by up to 4.8%, 4.3% and 36.3%; nothing at `none` or
+`size` moves, and every board image is the same bytes, so no hardware
+record moves. Compiling at `speed` takes 4% to 6% more instructions.
+`runtime/aggregates-read-in-place-keep-their-bytes` holds the copies'
+bytes against writes through an `inout` place, a pointer, places passed
+on, an element store, a writing call and a callee writing the storage its
+argument was copied from. A review found three cases the first version
+did not guard, none of them reached by a program here: a local read in
+place passed to a parameter the analysis had fenced on the local's own
+storage, an indexed address formed through a view, and a call's result
+destination; each is guarded. `SR-2543`'s part about a copied body's
+argument is taken for aggregates; n-body's scalar square-root operand
+stays with R16.65. `dfa_forward`, reached through the engine table,
+still copies its `literal_set`, its callers unknown. Filed: `SR-3080`,
+a run's summary naming no failed case.
 
 ### R16.65 — Values kept out of the frame on the hosted backends
 

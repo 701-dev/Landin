@@ -324,6 +324,13 @@ difference. That holds when:
   frame: no store through an address or to a module datum, atomic access,
   assembly block, indirect call, call to an import, or direct call to a
   routine that may do any of those, which a whole-unit summary answers;
+  or, at speed, nothing it writes can reach the argument at all, which
+  `Landin.IR.Origins` answers for the whole program (D4761): every call
+  of the routine is a direct call whose argument lies only in private
+  frame slots, slots whose address goes only to calls that read it by
+  value, write their result there or take it as an `inout` place they do
+  not retain, and no `inout` argument or result destination of the same
+  call may lie in them;
 - for a parameter two words wide or narrower, a slice among them, the read
   is outside loops, where its copy costs more than reading through a carrier
   that may sit in memory.
@@ -339,6 +346,22 @@ parameter addresses it. The same pass gives a call the storage of a slice or
 `any` argument directly, instead of lowering's fresh copy, when nothing
 between that copy and the call can write memory. `--optimize none` keeps
 every copy.
+
+At speed the same pass reads a local aggregate where its copy read from
+(D4760). A local filled only by whole copies and otherwise only read, by
+field and element loads, copies out, variant reads, its address passed by
+value, except to a parameter `Landin.IR.Origins` fenced, or kept in an
+address slot only read through, becomes an address slot holding the
+source's address, and each copy into it stores that
+address, when no write that could reach the source comes between a copy
+and a read it reaches on any path: anything but a scalar store, a copy
+into another such local, or a write to a frame slot no such copy reads and
+whose address goes only to calls that read it or write their result
+there. Address slots that only ever hold one frame slot's whole address are
+read as that slot, and the forward walk checks every such local at once,
+dropping those that fail until the rest hold. This is how a copied call's
+aggregate result, the binding it initializes and a copied body's
+aggregate parameter are read where the bytes lie.
 
 Variant selection retains the selected case identity. Each backend derives
 its padded payload extent, clears that payload and writes the tag; a bare
