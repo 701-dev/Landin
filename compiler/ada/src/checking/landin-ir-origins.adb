@@ -666,8 +666,11 @@ package body Landin.IR.Origins is
                                    or else
                                      (for some B in 1 .. Code.Args =>
                                         B /= A
-                                        and then Part_Of (Code, B).Convention
-                                                   = Inout_Place
+                                        and then
+                                          (Part_Of (Code, B).Convention
+                                             = Inout_Place
+                                           or else B <= Hidden_Count
+                                             (Code.Signature))
                                         and then Meets
                                           (Values (Positive
                                              (Operand (Code, B))),

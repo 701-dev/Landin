@@ -548,6 +548,14 @@ package body Landin.IR.In_Place is
       --  reach (Landin.IR.Origins): one is read in place whatever its
       --  routine writes.
       Fenced : Origins.Flag_Vectors.Vector;
+      --  The chosen parameters Fenced let through: by item and slot.
+      Fenced_Items : Count_Vectors.Vector;
+      Fenced_Slots : Count_Vectors.Vector;
+
+      function Was_Fenced (Item : Item_Id; Slot : Slot_Id) return Boolean
+        is (for some F in 1 .. Natural (Fenced_Items.Length) =>
+              Fenced_Items (F) = Natural (Item)
+              and then Fenced_Slots (F) = Natural (Slot));
 
       --  Whether Forward gave any call its argument's own storage, and
       --  whether any local is read where its copies read.
@@ -1384,11 +1392,10 @@ package body Landin.IR.In_Place is
          --  The candidate an address is taken of: its own storage, or
          --  storage within it through a view.
          function Address_Of (Code : Instruction) return Natural
-           is (if Code.Op not in Storage_Address | Place_Address
-                 or else Code.Indexed_Address
-               then 0
+           is (if Code.Op not in Storage_Address | Place_Address then 0
                elsif Through (Code) /= No_Slot
                then View_Of (Positive (Through (Code)))
+               elsif Code.Indexed_Address then 0
                else Candidate (Code.Destination));
 
          --  The view an instruction reads through, or No_Slot.
@@ -1751,9 +1758,27 @@ package body Landin.IR.In_Place is
                           Stored
                           and then Slot /= No_Slot
                           and then Carried (Reader.Slot) = Slot;
+                        --  A parameter Origins fenced is read in place for
+                        --  the whole call, across its writes, on the proof
+                        --  that this local's storage is its own: once the
+                        --  local reads its source instead, that proof is
+                        --  gone, so it keeps its copy.
+                        To_Fenced : constant Boolean :=
+                          Passed
+                          and then Has_Body (Reader.Named)
+                          and then User_Index (V)
+                                     <= Into.Items.Element
+                                          (Positive (Reader.Named))
+                                          .Parameters.Count
+                          and then Was_Fenced
+                            (Reader.Named,
+                             Into.Parameters.Element
+                               (Into.Items.Element (Positive (Reader.Named))
+                                  .Parameters.First + User_Index (V)));
                         Allowed : constant Boolean :=
                           (Passed
-                           and then By_Value (Into, Reader, User_Index (V)))
+                           and then By_Value (Into, Reader, User_Index (V))
+                           and then not To_Fenced)
                           or else Viewed
                           or else Carrying;
                      begin
@@ -2157,6 +2182,16 @@ package body Landin.IR.In_Place is
             Choose (Item_Id (I));
          end if;
       end loop;
+      if not Fenced.Is_Empty then
+         for C in 1 .. Natural (Chosen_Items.Length) loop
+            if Fenced (Into.Items.Element (Chosen_Items (C)).Slots.First
+                       + Chosen_Slots (C))
+            then
+               Fenced_Items.Append (Chosen_Items (C));
+               Fenced_Slots.Append (Chosen_Slots (C));
+            end if;
+         end loop;
+      end if;
       if not Chosen_Items.Is_Empty then
          declare
             First : Positive := 1;

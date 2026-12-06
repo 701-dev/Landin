@@ -65,6 +65,18 @@ write_through: (value: block, target: ptr mut block) -> (result: u32) =
 end write_through
 
 --  The same one call further in, its two places given by its caller.
+--  Writes row from given: given must still hold what it was given when
+--  row is the storage its caller copied it from.
+swap_in: (inout row: block, given: block) -> (result: u32) =
+    mixed: u32 = mix(given)
+    row.values[0] = given.values[1]
+    row.values[1] = given.values[0]
+    result = row.values[0] * 10 + row.values[1] + (mix(given) - mixed)
+             + (mix(given) - mixed) + (mix(given) - mixed)
+             + (mix(given) - mixed) + (mix(given) - mixed)
+             + (mix(given) - mixed) + (mix(given) - mixed)
+end swap_in
+
 pass_on: (inout left: block, inout right: block) -> (result: u32) =
     result = touch(left, right)
 end pass_on
@@ -112,6 +124,14 @@ public main: () -> (code: i32) =
     poke(addr table, 2)
     if picked.values[0] == 1 and table[2].values[0] == 100 then
         code = code + 16
+    end if
+
+    mut pairs: [2]block = [filled(5), filled(5)]
+    --  Zero, known only when the program runs.
+    at: usize = usize(mix(pairs[1]) % 1)
+    snapshot: block = pairs[at]
+    if swap_in(pairs[at], snapshot) == 25 then
+        code = code + 64
     end if
 
     apart: block = filled(1)
