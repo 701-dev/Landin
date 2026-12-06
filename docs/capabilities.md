@@ -1747,7 +1747,11 @@ buffer, as `core`'s is.
   routine's text, emitted once with every value in a home, does not write
   over their intervals, checking its second emission against the plan; RV32
   holds eight-byte values in register pairs (D1503), and RV64 floats in the
-  float registers the convention does not preserve (D3696). Cortex-M does the same
+  float registers the convention does not preserve (D3696). RV32 then folds
+  a scratch address into its access, forwards a reloaded home from the
+  register it was stored from, drops stores no load reads, reaches a home
+  from sp where the compressed forms take it (D4660), and lets the linker
+  relax its calls and addresses (D4661). Cortex-M does the same
   over r4-r7, r3 and r1 at every level, eight-byte values keeping their
   homes (D1567), with r12, r8 and r10 at the Thumb-2 levels' speed (D1772)
   and, with a float unit, floats in d0-d15 (D1771); it makes a word constant

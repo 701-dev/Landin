@@ -26464,6 +26464,71 @@ stack depth at every instruction and is left to a later item.
 inside a profile's 1 MiB regions are JAL's own and whose saves are
 sp-relative, and by the RV32 lanes' corpus fitting the reference's 32 KiB.
 
+### D4660 — RV32's text is made denser after selection, its homes reached from sp
+
+**The tour said** nothing. D678 left every frame home a negative offset
+from x8, which no compressed load or store takes, and named sp-relative
+homes as needing the stack's depth at every instruction. Selection also
+forms an address in a scratch register for one access, and passes a
+64-bit value through the fixed registers of its pair templates and their
+scratch homes, so RV32's `.text` over the eighteen firmware workloads was
+1.68 times Cortex-M0's at `size/auto`.
+
+**Chosen:** at XLEN 32, once a routine is written, `Landin.Backend.
+RiscV_Compaction` rewrites its text, keeping what every executed
+instruction computes. An address formed by `mv T, B` or `addi T, B, K`,
+and `addi T, T, K` after it, folds into the one access that reads it, a
+few lines that leave T and B alone between, when T is written again
+before it is read. Within a straight run a copy into a register already
+equal to its source goes, and a word reloaded from an x8 home the run
+last stored from a register still holding it becomes a move from that
+register, and a register write of an instruction that does nothing
+else goes when the register is written again before it is read. Unless
+debug output describes the homes, a store to a home no
+load of the routine reads goes, where neither x8 nor sp is read as a
+value, so no other code can reach the home. And a home's access is made
+from sp wherever sp's distance below x8 is the same on every way to it,
+found by following the routine's labels to a fixed point; the
+compressed forms then take offsets up to 252. A routine with an assembly
+block keeps its text; one with an address taken of a label or a jump
+through a register keeps its homes on x8. Over the eighteen firmware
+workloads RV32's `.text` falls 11.9% at `size/auto`, 9.1% at
+`speed/auto` and 27.7% at `none/off`, D4661's share included, every
+image returning its oracle's value, and the ratio to Cortex-M0's goes
+from 1.68 to 1.48 at `size/auto`; `geometry-matrices-f32`'s `inverse4`
+from 1.84 times Thumb's to 1.28.
+
+**The alternatives:** sp-relative homes in selection, which would track
+the depth through every label as the pass does afterwards, in each of
+the emitter's frame sites; 64-bit values held in register pairs, which
+would remove the pair templates' copies at their source and is a larger
+change of the allocator, left to a later item; and the same rewrites on
+RV64, whose images the item does not measure.
+
+**Pinned by** `backend/RV32 text is compacted` and the RV32 lanes'
+corpora.
+
+### D4661 — RV32's calls and addresses are relaxed
+
+**The tour said** nothing. The RISC-V emitter wrote `.option norelax`
+from its first form, with no recorded reason, so every call was
+`auipc` and `jalr`, eight bytes, where the linker could make it `jal` or
+`c.jal`.
+
+**Chosen:** at XLEN 32 the emitter writes `.option relax`, and the linker
+shortens a call, a tail call and an address it can reach in fewer
+bytes. Firmware's entry and vector words keep their own `norelax`
+(D680), and nothing in Landin's firmware defines `__global_pointer$`, so
+no access becomes gp-relative. Debug output under relaxation is line
+rows and CFI, which the assembler relocates. Alone it takes 2.2% of the
+workloads' `.text` at `size/auto`. RV64 keeps `norelax`.
+
+**The alternatives:** keeping `norelax`, the measured cost; and relaxing
+RV64 as well, whose hosted images link with the C library's start files
+and were not measured.
+
+**Pinned by** `backend/rv32 lowering is RV64's at XLEN 32`.
+
 ### D1405 — RV64 jumps near within a routine whose text is provably within JAL's reach
 
 **The tour said** nothing. D678 gave RV32's firmware near jumps from its

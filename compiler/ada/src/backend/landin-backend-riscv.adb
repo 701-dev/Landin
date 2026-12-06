@@ -19,6 +19,7 @@ with Ada.Strings.Fixed;
 with Landin.Targets.Capabilities;
 with Landin.Backend.RiscV_ABI;
 with Landin.Backend.RiscV_Instructions;
+with Landin.Backend.RiscV_Compaction;
 with Landin.Backend.ELF;
 with Landin.Backend.Entry_Point;
 with Landin.Backend.Site_Counts;
@@ -4513,6 +4514,26 @@ package body Landin.Backend.RiscV is
                   & Text (Start .. Text'Last));
             end if;
          end Align_Loop_Heads;
+
+         --  D4660: at XLEN 32, whose levels all compress, the routine's
+         --  final text is made denser, homes from sp included, unless an
+         --  assembly block's text, which is its author's, is in it.  A
+         --  store to a home stays where debug output describes the homes.
+         procedure Compact_Text;
+         procedure Compact_Text is
+         begin
+            if not Pairs
+              or else (for some Index in
+                         1 .. Landin.IR.Value_Count (Of_Unit, Item)
+                       => Landin.IR.Op_Of
+                            (Of_Unit, Item, Landin.IR.Value_Id (Index))
+                              = Landin.IR.Assembly)
+            then
+               return;
+            end if;
+            RiscV_Compaction.Compact
+              (Output, Routine_Start, Keep_Stores => Debug /= null);
+         end Compact_Text;
 
          --  The jumps Emit wrote near while Settling stay near where the
          --  routine has no assembly block, whose text is its author's, and
@@ -9360,6 +9381,7 @@ package body Landin.Backend.RiscV is
          Settle_Jumps;
          Prune_Saves;
          Align_Loop_Heads;
+         Compact_Text;
          Append_Statistics
            ((Item => Item, Frame_Bytes => Extent (Layout),
              Spill_Bytes => Spill_Bytes (Layout),
@@ -10765,7 +10787,11 @@ package body Landin.Backend.RiscV is
       --  -march says, and the attribute replaces what -march selected.
       Emit (".attribute arch, """ & Landin.Targets.Levels.Name (Level)
         & (if Pairs then "_zicsr_zifencei" else "") & """");
-      Emit (".option norelax");
+      --  D4661: at XLEN 32 the linker shortens a call, a tail call and
+      --  an address it can reach in fewer bytes; firmware's entry and
+      --  vector words keep their own `norelax` (D680).  RV64 keeps every
+      --  sequence as written.
+      Emit (if Pairs then ".option relax" else ".option norelax");
       --  Firmware is linked at its addresses, so only RV64 is PIC.
       if not Pairs then
          Emit (".option pic");
