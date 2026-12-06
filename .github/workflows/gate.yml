@@ -65,6 +65,13 @@ on:
 permissions:
   contents: read
 
+#  A check that meets known noise retries the one part that met it, at most
+#  twice, on branch and batch pushes and a dispatch off main; on main's push
+#  and the schedule the first failure fails the job (D4395).  scripts/noise.py
+#  records each retry and the gate job counts them by lane.
+env:
+  LANDIN_NOISE_RETRIES: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'schedule') && '0' || '2' }}
+
 #  Superseded candidates on one branch must not occupy the native hosts.
 #  A manual dispatch, a push to main and the schedule each get a group of
 #  their own, so nothing cancels them: a shared group would still cancel
@@ -106,6 +113,12 @@ jobs:
       timing-reuse: ${{ steps.physical.outputs.timing-reuse }}
       timing-from: ${{ steps.physical.outputs.timing-from }}
       scope: ${{ steps.scope.outputs.scope }}
+      #  The jobs kept across a fix push (D4318): passed on an ancestor
+      #  run of this branch with no input of their lanes changed since.
+      #  Each job's `if` reads `kept`; the aggregate covers each by the
+      #  run `kept-from` names.
+      kept: ${{ steps.keep.outputs.kept }}
+      kept-from: ${{ steps.keep.outputs.kept-from }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Whether this event runs the software lanes and the physical boards
@@ -146,6 +159,19 @@ jobs:
             'determinism / manifest (x86_64-linux 3)' \
             'determinism / manifest (x86_64-linux 4)' gate \
             >> "$GITHUB_OUTPUT"
+      #  Which jobs passed on an earlier push of this branch whose commit
+      #  is an ancestor, with no path their lanes' inputs in
+      #  .github/gate-lanes.json name changed since: those are kept, not
+      #  run.  Never on main, a dispatch, a pull request or a head that
+      #  declares `Gate: complete`; any doubt keeps nothing.
+      - name: The jobs an earlier run of this branch passed, kept across a fix push
+        id: keep
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE: ${{ steps.reuse.outputs.reuse }}
+          SOFTWARE: ${{ steps.scope.outputs.software }}
+        run: python3 scripts/gate_inputs.py keep gate.yml >> "$GITHUB_OUTPUT"
       - name: Whether main's boards, a dispatch's timing or the schedule's were already passed
         id: physical
         env:
@@ -208,6 +234,11 @@ jobs:
           python3 compiler/tests/test_determinism_controls.py
           python3 compiler/tests/quality/test_check.py
           python3 compiler/tests/debugging/test_check.py
+      #  The noise this job retried, its summary and its record (D4395).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  Compile the debug executables once on Linux x86-64 for the debug suite,
   #  build-modes and determinism.  A job cannot wait on another job's step, so
@@ -216,7 +247,7 @@ jobs:
   #  Four units at once on the hosted runner's four CPUs.
   linux-debug-build:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'linux-debug-build')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -251,7 +282,7 @@ jobs:
   compiler:
     name: compiler-${{ matrix.shard }}
     needs: [inputs, linux-debug-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'compiler')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -299,7 +330,7 @@ jobs:
   #  shards rather than after one of them.
   compiler-checks:
     needs: [inputs, linux-debug-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'compiler-checks')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -351,7 +382,7 @@ jobs:
           python3 compiler/tests/test_runtime_owned.py
           python3 compiler/tests/test_native_registry_threads.py
           python3 compiler/tests/test_compile_publication.py --refine "$refine"
-          python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
+          LANDIN_NOISE_LANE=compiler-checks python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
           python3 compiler/tests/test_formatter_write_safety.py --refine "$refine" --scratch /dev/shm/landin-loop
           LANDIN_REFINE="$refine" python3 -m unittest scripts.tests.test_cli_native
           python3 compiler/tests/server/native_session.py --refine "$refine"
@@ -380,6 +411,11 @@ jobs:
           refine="$PWD/compiler/ada/build/linux-amd64/debug/bin/refine"
           python3 scripts/records.py --refine "$refine" check --github
           LANDIN_REFINE="$refine" python3 -m unittest scripts.tests.test_records_native
+      #  The noise this job retried, its summary and its record (D4395).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  The Linux x86-64 release executables are built twice.  This job
   #  builds them over the object tree an earlier run left in the cache,
@@ -405,7 +441,7 @@ jobs:
   #  ref, so it saves none.
   linux-release-build:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'linux-release-build')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -479,7 +515,7 @@ jobs:
   #  build, the same files, as Darwin's release lanes do.
   linux-release-clean:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'linux-release-clean')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -509,7 +545,7 @@ jobs:
   #  says what differs when they are not.
   linux-release-compare:
     needs: [inputs, linux-release-build, linux-release-clean]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'linux-release-compare')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -573,7 +609,7 @@ jobs:
   #  Measured: corpus 251 s, quality 26 s, GDB 36 s.
   release:
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'release')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -628,7 +664,7 @@ jobs:
           python3 compiler/tests/test_runtime_owned.py
           python3 compiler/tests/test_native_registry_threads.py
           python3 compiler/tests/test_compile_publication.py --refine "$refine"
-          python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
+          LANDIN_NOISE_LANE=release python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
           python3 compiler/tests/test_formatter_write_safety.py --refine "$refine" --scratch /dev/shm/landin-loop
           LANDIN_REFINE="$refine" python3 -m unittest scripts.tests.test_cli_native
           python3 compiler/tests/server/native_session.py --refine "$refine"
@@ -703,6 +739,11 @@ jobs:
           python3 compiler/tests/dap/session.py --debugger=gdb \
             --refine="$PWD/compiler/ada/build/linux-amd64/release/bin/refine" \
             --output="$RUNNER_TEMP/dap"
+      #  The noise this job retried, its summary and its record (D4395).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  D364: the same outside user on a stock Ubuntu, with the release
   #  compiler as a downloaded archive and only the image's own GCC, its
@@ -711,7 +752,7 @@ jobs:
   #  nothing a stock system can do.
   outside-user-stock:
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'outside-user-stock')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -797,7 +838,7 @@ jobs:
   build-modes:
     name: build-modes-${{ matrix.shard }}
     needs: [inputs, linux-debug-build, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'build-modes')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -844,7 +885,7 @@ jobs:
   #  including the byte-for-byte regeneration of the committed fixture.
   bindings:
     needs: [inputs, linux-debug-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'bindings')
     runs-on: ubuntu-24.04
     env:
       LANDIN_BUILD_REUSE: 'yes'
@@ -884,7 +925,7 @@ jobs:
   #  Regenerating the parser must reproduce the committed one.  10 s.
   editor-grammar:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'editor-grammar')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1006,7 +1047,7 @@ jobs:
   #  beside its lanes, each by the same script.
   measure-size:
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'measure-size')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -1092,12 +1133,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {target: linux-x86-64, runner: ubuntu-24.04, platform: x86_64-linux}
-          - {target: linux-arm64, runner: ubuntu-24.04-arm, platform: aarch64-linux}
-          - {target: darwin-arm64, runner: macos-26, platform: aarch64-darwin}
+          #  `counter`: the pinned QEMU user emulation that counts a pair's
+          #  instructions to tell code placement from a slower candidate
+          #  (D4382).  The nix-packages cache holds it for x86_64-linux
+          #  alone; macOS has no user emulation of its own programs.
+          - {target: linux-x86-64, runner: ubuntu-24.04, platform: x86_64-linux, counter: qemu-user}
+          - {target: linux-arm64, runner: ubuntu-24.04-arm, platform: aarch64-linux, counter: none}
+          - {target: darwin-arm64, runner: macos-26, platform: aarch64-darwin, counter: none}
     env:
       LANDIN_RUNNER_LABEL: ${{ matrix.runner }}
     steps:
+      #  No retry of a timed pair may end past the job's 180 minutes
+      #  (D4380): measure.py stops retrying at 160, leaving the count of a
+      #  pair still over its tolerance and the uploads their time.
+      - name: The job's deadline
+        run: echo "LANDIN_MEASURE_DEADLINE=$(( $(date +%s) + 160 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -1105,6 +1155,11 @@ jobs:
         uses: ./.github/actions/pinned-toolchain
         with:
           platform: ${{ matrix.platform }}
+      - name: Install the pinned QEMU user emulation, which counts a pair's instructions
+        if: matrix.counter != 'none'
+        uses: ./.github/actions/nix-tools
+        with:
+          packages: ${{ matrix.counter }}
       - name: Build the candidate's compiler and its base's
         run: |
           set -eu
@@ -1128,6 +1183,11 @@ jobs:
           name: measure-time-${{ matrix.target }}
           path: ${{ runner.temp }}/measure-time/time.json
           retention-days: 90
+      #  The noise this job retried, its summary and its record (D4395).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  QEMU and GDB on the locked tools, with the release compiler.
   #  Four workers, each with its own shared GDB.  Every lane in one job took
@@ -1143,7 +1203,7 @@ jobs:
   cortex-m:
     name: cortex-m-${{ matrix.part }}
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'cortex-m')
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.part == 'rv32' && 90 || 60 }}
     strategy:
@@ -1250,6 +1310,17 @@ jobs:
             --refine "$PWD/compiler/ada/build/linux-amd64/release/bin/refine" \
             --output "$RUNNER_TEMP/cortex-m-evidence"
 
+      #  D4388: each corpus lane's every step with its time and limit, and
+      #  the steps past half their limit, kept whether the lane passed or not.
+      - name: Keep the corpus lanes' step times
+        if: always() && matrix.part != 'programs'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cortex-m-times-${{ matrix.part }}
+          path: ${{ runner.temp }}/cortex-m-evidence/*/corpus/times.json
+          if-no-files-found: ignore
+          retention-days: 30
+
       #  D470's retained-profile measurement: the stack-switch consumer's
       #  flash, static RAM with its fibre backing, main-stack reservation,
       #  each fibre's backing and painted peak, and the fit verdict, at
@@ -1301,7 +1372,7 @@ jobs:
   xtensa:
     name: xtensa-${{ matrix.chip }}-${{ matrix.shard }}
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'xtensa')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -1382,7 +1453,7 @@ jobs:
   #  misses; the log gives the runner's load beside each row.
   scaling:
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'scaling')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -1430,7 +1501,7 @@ jobs:
   #  darwin-release-main-cache saves main's entry.
   darwin-release-build:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-release-build')
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -1505,7 +1576,7 @@ jobs:
   #  darwin-release-compare alone; no lane waits for it.
   darwin-release-clean:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-release-clean')
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -1537,7 +1608,7 @@ jobs:
   #  The comparison reads files alone, so it takes no macOS runner.
   darwin-release-compare:
     needs: [inputs, darwin-release-build, darwin-release-clean]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-release-compare')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -1709,7 +1780,7 @@ jobs:
   #  determinism, which then need not wait for the suite.
   darwin-debug-build:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-debug-build')
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -1756,7 +1827,7 @@ jobs:
   darwin-host:
     name: darwin-host-${{ matrix.shard }}
     needs: [inputs, darwin-debug-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-host')
     runs-on: macos-26
     timeout-minutes: 60
     strategy:
@@ -1830,8 +1901,13 @@ jobs:
           set -eu
           refine="$PWD/compiler/ada/build/darwin-arm64/$LANDIN_BUILD_MODE/bin/refine"
           python3 compiler/tests/test_compile_publication.py --refine "$refine"
-          python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
+          LANDIN_NOISE_LANE=darwin-host python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
           python3 compiler/tests/server/native_session.py --refine "$refine"
+      #  The noise this job retried, its summary and its record (D4395).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  The same native host checks with the release compiler, using the
   #  checked artifact from this revision's Darwin release build, in two
@@ -1848,7 +1924,7 @@ jobs:
   darwin-host-release:
     name: darwin-host-release-${{ matrix.shard }}
     needs: [inputs, darwin-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-host-release')
     runs-on: macos-26
     timeout-minutes: 60
     strategy:
@@ -1950,7 +2026,7 @@ jobs:
           set -eu
           refine="$PWD/compiler/ada/build/darwin-arm64/$LANDIN_BUILD_MODE/bin/refine"
           python3 compiler/tests/test_compile_publication.py --refine "$refine"
-          python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
+          LANDIN_NOISE_LANE=darwin-host-release python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
           python3 compiler/tests/server/native_session.py --refine "$refine"
 
       #  The release toolchain installed as the README says, then used from
@@ -2003,16 +2079,29 @@ jobs:
       #  images and dSYMs say why.  They go in one archive, since a source
       #  the sessions read is named with a double quote, which an artifact's
       #  file may not be.
+      #  Only when the sessions ran: a failure before them has no
+      #  transcripts, and a second failed step would read as LLDB's.
       - name: Archive a failed LLDB session's transcripts
         if: failure() && matrix.shard == 2
-        run: tar -czf "$RUNNER_TEMP/lldb-evidence.tar.gz" -C "$RUNNER_TEMP" lldb
+        run: |
+          if [ -d "$RUNNER_TEMP/lldb" ]; then
+            tar -czf "$RUNNER_TEMP/lldb-evidence.tar.gz" -C "$RUNNER_TEMP" lldb
+          else
+            echo "No LLDB session ran before the failure; nothing to archive."
+          fi
       - name: Keep a failed LLDB session's transcripts
         if: failure() && matrix.shard == 2
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: darwin-lldb-evidence
           path: ${{ runner.temp }}/lldb-evidence.tar.gz
+          if-no-files-found: ignore
           retention-days: 14
+      #  The noise this job retried, its summary and its record (D4395).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  The shared hosted corpus executed natively, every source verdict with
   #  Darwin selected, end-to-end fixtures among them, and the regenerated
@@ -2032,7 +2121,7 @@ jobs:
   darwin-parity:
     name: darwin-parity-${{ matrix.shard }}
     needs: [inputs, darwin-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-parity')
     runs-on: macos-26
     timeout-minutes: 90
     strategy:
@@ -2068,7 +2157,7 @@ jobs:
       #  since its paths read differently on macOS (/var is /private/var).
       - name: The parity harness's own tests
         if: matrix.shard == 1
-        run: python3 scripts/script_tests.py test_darwin_assembly
+        run: LANDIN_NOISE_LANE=darwin-parity python3 scripts/script_tests.py test_darwin_assembly
 
       - name: Hosted parity, shard ${{ matrix.shard }} of 2
         run: |
@@ -2090,12 +2179,17 @@ jobs:
           python3 compiler/tests/darwin/bindings.py --parity \
             --refine "$PWD/compiler/ada/build/darwin-arm64/release/bin/refine" \
             --output "$RUNNER_TEMP/bindings"
+      #  The noise this job retried, its summary and its record (D4395).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  Compile the Linux arm64 debug executables once for arm64-compiler and
   #  determinism, which then need not wait for the suite.
   arm64-debug-build:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-debug-build')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -2126,7 +2220,7 @@ jobs:
   arm64-compiler:
     name: arm64-compiler-${{ matrix.shard }}
     needs: [inputs, arm64-debug-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-compiler')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     strategy:
@@ -2164,7 +2258,7 @@ jobs:
   #  as `compiler-checks` on the other architecture.
   arm64-compiler-checks:
     needs: [inputs, arm64-debug-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-compiler-checks')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
@@ -2218,16 +2312,21 @@ jobs:
           python3 compiler/tests/test_runtime_owned.py
           python3 compiler/tests/test_native_registry_threads.py
           python3 compiler/tests/test_compile_publication.py --refine "$refine"
-          python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
+          LANDIN_NOISE_LANE=arm64-compiler-checks python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
           python3 compiler/tests/test_formatter_write_safety.py --refine "$refine" --scratch /dev/shm/landin-loop
           python3 compiler/tests/server/native_session.py --refine "$refine"
+      #  The noise this job retried, its summary and its record (D4395).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  Compile the Linux arm64 release executables, from clean, once for
   #  arm64-release and arm64-release-checks.  As one job of build, corpus
   #  and checks this took 18 minutes, the gate's longest Linux job.
   arm64-release-build:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-release-build')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     env:
@@ -2258,7 +2357,7 @@ jobs:
   #  need no corpus run beside it in arm64-release-checks.
   arm64-release:
     needs: [inputs, arm64-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-release')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
@@ -2310,7 +2409,7 @@ jobs:
   #  arm64 build.
   arm64-release-checks:
     needs: [inputs, arm64-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-release-checks')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
@@ -2346,7 +2445,7 @@ jobs:
           python3 compiler/tests/test_runtime_owned.py
           python3 compiler/tests/test_native_registry_threads.py
           python3 compiler/tests/test_compile_publication.py --refine "$refine"
-          python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
+          LANDIN_NOISE_LANE=arm64-release-checks python3 compiler/tests/test_tool_cancellation.py --refine "$refine"
           python3 compiler/tests/test_formatter_write_safety.py --refine "$refine" --scratch /dev/shm/landin-loop
           python3 compiler/tests/server/native_session.py --refine "$refine"
 
@@ -2434,6 +2533,11 @@ jobs:
           PATH="$LANDIN_GNAT_HOME/bin:$PATH" python3 compiler/tests/linux-arm64/bindings.py \
             --refine "$PWD/compiler/ada/build/linux-arm64/release/bin/refine" \
             --clang clang-19 --output "$RUNNER_TEMP/bindings"
+      #  The noise this job retried, its summary and its record (D4395).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  Emit and inspect on Linux x86-64, then boot a fresh VM from the locked
   #  official FreeBSD image and execute there, all in one hosted job per
@@ -2450,7 +2554,7 @@ jobs:
   freebsd:
     name: freebsd-${{ matrix.arch }}-${{ matrix.kind }}${{ matrix.part && format('-{0}', matrix.part) || '' }}
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'freebsd')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -2471,6 +2575,10 @@ jobs:
       LANDIN_BUILD_REUSE: 'yes'
       LANDIN_FREEBSD_JOBS: '4'
     steps:
+      #  D4385: a retry ends before this, ten minutes inside the job's
+      #  timeout-minutes, which leave the evidence and noise steps time.
+      - name: The deadline a retried program keeps to
+        run: echo "LANDIN_JOB_DEADLINE=$(( $(date +%s) + (60 - 10) * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -2532,6 +2640,11 @@ jobs:
             ${{ runner.temp }}/freebsd-evidence/measure/size.json
             ${{ runner.temp }}/freebsd-evidence/measure/moves.json
           retention-days: 30
+      #  The noise this job retried, its summary and its record (D4395).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   #  refine built on FreeBSD x86-64 and tested there.  GNAT-FSF-builds
   #  publishes no FreeBSD GNAT, so the freebsd-toolchain action restores
@@ -2541,7 +2654,7 @@ jobs:
   #  takes a minute.  The build's log is kept when it ran.
   freebsd-toolchain:
     needs: [inputs]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'freebsd-toolchain')
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     outputs:
@@ -2582,7 +2695,7 @@ jobs:
   freebsd-host:
     name: freebsd-host-${{ matrix.part }}
     needs: [inputs, freebsd-toolchain]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'freebsd-host')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -2641,7 +2754,7 @@ jobs:
   #  each outcome to its fixture (compiler/tests/windows/README.md).
   windows-emit:
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-emit')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -2748,7 +2861,7 @@ jobs:
 
   windows-runtime:
     needs: [inputs, windows-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-runtime')
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -2814,7 +2927,7 @@ jobs:
   #  installs; an image that lacks either fails the job, naming what it has.
   windows-microsoft:
     needs: [inputs, windows-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-microsoft')
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -2855,6 +2968,23 @@ jobs:
             ${{ runner.temp }}/windows-microsoft-evidence/bundle/*.status
             ${{ runner.temp }}/windows-microsoft-evidence/failed
           retention-days: 14
+      #  The noise this job retried, its summary and its record (D4395),
+      #  as ./.github/actions/noise-retries does, with the bundle's own
+      #  noise.py: this job checks nothing out.
+      - name: The noise this job retried
+        if: always()
+        shell: bash
+        run: |
+          noise="$RUNNER_TEMP/windows-microsoft-prepared/lane/scripts/noise.py"
+          if [ -f "$noise" ]; then python "$noise" report; fi
+      - name: Keep the noise this job retried
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: noise-retries-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/noise-retries/retries.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
 
   #  D2292: the Windows debugger, LLDB as llvm-mingw ships it for Windows,
   #  over the CodeView and PDB of windows-emit's images: its batch session
@@ -2863,7 +2993,7 @@ jobs:
   #  a Windows user runs refine (compiler/tests/windows/README.md).
   windows-debugger:
     needs: [inputs, linux-release-build, windows-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-debugger')
     runs-on: windows-2025
     timeout-minutes: 30
     env:
@@ -2923,6 +3053,23 @@ jobs:
             ${{ runner.temp }}/windows-debugger/*/*.jsonl
             ${{ runner.temp }}/windows-debugger/*/*.log
           retention-days: 14
+      #  The noise this job retried, its summary and its record (D4395),
+      #  as ./.github/actions/noise-retries does, with the bundle's own
+      #  noise.py: this job checks nothing out.
+      - name: The noise this job retried
+        if: always()
+        shell: bash
+        run: |
+          noise="$RUNNER_TEMP/windows-debug/lane/scripts/noise.py"
+          if [ -f "$noise" ]; then python "$noise" report; fi
+      - name: Keep the noise this job retried
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: noise-retries-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/noise-retries/retries.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
 
   #  Windows arm64 (D2348): the same corpus and sessions as the x86-64
   #  jobs above, emitted on Linux with the import libraries of the pinned
@@ -2930,7 +3077,7 @@ jobs:
   #  GitHub's Windows 11 arm64 runner.
   windows-arm64-emit:
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-emit')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -3031,7 +3178,7 @@ jobs:
 
   windows-arm64-runtime:
     needs: [inputs, windows-arm64-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-runtime')
     runs-on: windows-11-arm
     timeout-minutes: 30
     steps:
@@ -3096,7 +3243,7 @@ jobs:
   #  the toolset and SDK D2969 names.
   windows-arm64-microsoft:
     needs: [inputs, windows-arm64-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-microsoft')
     runs-on: windows-11-arm
     timeout-minutes: 45
     steps:
@@ -3137,6 +3284,23 @@ jobs:
             ${{ runner.temp }}/windows-microsoft-evidence/bundle/*.status
             ${{ runner.temp }}/windows-microsoft-evidence/failed
           retention-days: 14
+      #  The noise this job retried, its summary and its record (D4395),
+      #  as ./.github/actions/noise-retries does, with the bundle's own
+      #  noise.py: this job checks nothing out.
+      - name: The noise this job retried
+        if: always()
+        shell: bash
+        run: |
+          noise="$RUNNER_TEMP/windows-microsoft-prepared/lane/scripts/noise.py"
+          if [ -f "$noise" ]; then python "$noise" report; fi
+      - name: Keep the noise this job retried
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: noise-retries-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/noise-retries/retries.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
 
   #  D2348: as windows-debugger, on the arm64 runner with llvm-mingw's
   #  arm64 LLDB.  The DAP session's refine is Linux arm64's, in WSL 1: the
@@ -3145,7 +3309,7 @@ jobs:
   #  system, imported from its pinned archive.
   windows-arm64-debugger:
     needs: [inputs, arm64-release-build, windows-arm64-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-debugger')
     runs-on: windows-11-arm
     timeout-minutes: 30
     env:
@@ -3215,6 +3379,23 @@ jobs:
             ${{ runner.temp }}/windows-debugger/*/*.jsonl
             ${{ runner.temp }}/windows-debugger/*/*.log
           retention-days: 14
+      #  The noise this job retried, its summary and its record (D4395),
+      #  as ./.github/actions/noise-retries does, with the bundle's own
+      #  noise.py: this job checks nothing out.
+      - name: The noise this job retried
+        if: always()
+        shell: bash
+        run: |
+          noise="$RUNNER_TEMP/windows-debug/lane/scripts/noise.py"
+          if [ -f "$noise" ]; then python "$noise" report; fi
+      - name: Keep the noise this job retried
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: noise-retries-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/noise-retries/retries.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
 
   #  The RV64 Linux lane under QEMU's user emulation: the release compiler's
   #  whole test program with linux-rv64 as its lane, every executable linked
@@ -3232,7 +3413,7 @@ jobs:
   rv64-qemu:
     name: rv64-qemu-${{ matrix.shard }}
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'rv64-qemu')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -3243,6 +3424,10 @@ jobs:
       LANDIN_BUILD_MODE: release
       LANDIN_BUILD_REUSE: 'yes'
     steps:
+      #  D4385: a retry ends before this, ten minutes inside the job's
+      #  timeout-minutes, which leave the evidence and noise steps time.
+      - name: The deadline a retried program keeps to
+        run: echo "LANDIN_JOB_DEADLINE=$(( $(date +%s) + (60 - 10) * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install the pinned toolchain
@@ -3313,13 +3498,31 @@ jobs:
           cat "$handlers/qemu-riscv64"
 
       #  The cross driver's executables ask for its glibc's loader by its
-      #  store path, which QEMU opens as it is.
+      #  store path, which QEMU opens as it is.  Each program's wall time
+      #  goes to the lane's evidence and one past half its limit is named
+      #  in the log; a program that met its limit runs again, off main,
+      #  and is recorded for the noise report (D4384, D4395), never past
+      #  the job's deadline (D4385).
       - name: The test program on the RV64 lane, shard ${{ matrix.shard }} of 2
-        run: >-
-          QEMU_CPU=max,xtheadba=true
-          LANDIN_TEST_JOBS=8 LANDIN_TEST_TIMINGS=1
-          ./scripts/test.sh --target=linux-rv64 --runner=qemu-riscv64
-          --shard=${{ matrix.shard }}/2
+        env:
+          LANDIN_NOISE_LANE: rv64-qemu
+          LANDIN_NOISE_RECORD: ${{ runner.temp }}/noise-retries/retries.jsonl
+          LANDIN_PROGRAM_TIMES: ${{ runner.temp }}/rv64-times/program-times.jsonl
+        run: |
+          mkdir -p "$RUNNER_TEMP/noise-retries" "$RUNNER_TEMP/rv64-times"
+          QEMU_CPU=max,xtheadba=true \
+          LANDIN_TEST_JOBS=8 LANDIN_TEST_TIMINGS=1 \
+            ./scripts/test.sh --target=linux-rv64 --runner=qemu-riscv64 \
+            --shard=${{ matrix.shard }}/2
+
+      - name: Keep each program's wall time
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rv64-qemu-times-${{ matrix.shard }}
+          path: ${{ runner.temp }}/rv64-times/program-times.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
 
       #  The RV64 GDB sessions, the stack switch's backtraces among them
       #  (D469), through the same emulator's GDB stub rather than on the
@@ -3345,6 +3548,11 @@ jobs:
           --debugger-path=gdb=gdb-multiarch
           --refine="$PWD/compiler/ada/build/linux-amd64/release/bin/refine"
           --output="$RUNNER_TEMP/dap"
+      #  The noise this job retried, its summary and its record (D4395).
+      - if: always()
+        uses: ./.github/actions/noise-retries
+        with:
+          leg: ${{ github.job }}-${{ strategy.job-index }}
 
   # Checked Linux compiler cross-emits; RISE runs the transferred payloads on
   # physical RV64. ISA execution probes hardware before extended code runs.
@@ -3481,7 +3689,8 @@ jobs:
       !cancelled() && needs.inputs.result == 'success'
       && !contains(needs.*.result, 'failure')
       && (needs.inputs.outputs.boards == 'true'
-      || needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true')
+      || needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+      && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'determinism'))
     uses: ./.github/workflows/determinism.yml
     with:
       debug-artifacts: ${{ needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' }}
@@ -3765,8 +3974,9 @@ jobs:
           path: ${{ runner.temp }}/board-evidence
           run-id: ${{ needs.board-bundles.outputs.legs-run }}
           github-token: ${{ github.token }}
-      - name: Every job succeeded, or was skipped for a verified reused pass or this event's scope
+      - name: Every job succeeded, or was skipped for a verified reused pass, a kept job or this event's scope
         env:
+          GH_TOKEN: ${{ github.token }}
           NEEDS: ${{ toJSON(needs) }}
           LEGS_RUN: ${{ needs.board-bundles.outputs.legs-run }}
         run: >-
@@ -3831,6 +4041,20 @@ jobs:
         run: >-
           python3 scripts/gate_inputs.py moves
           "$RUNNER_TEMP/measure-figures" "$RUNNER_TEMP/measure-cycles"
+      #  Every part a job retried for known noise (scripts/noise.py), counted
+      #  by lane in one annotation, which scripts/gate_history.py records;
+      #  a lane that retried more parts than its noise rate allows fails
+      #  the gate as a regression.
+      - name: The noise the jobs retried
+        if: always() && needs.inputs.outputs.reuse != 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: noise-retries-*
+          path: ${{ runner.temp }}/noise-retries
+      - name: The retries by lane, against each lane's noise rate
+        if: always()
+        run: python3 scripts/noise.py aggregate "$RUNNER_TEMP/noise-retries"
       #  Each failed job's outside signature, matched in its log and
       #  recorded on the run, which scripts/gate_history.py reads back.
       #  It never fails the gate.

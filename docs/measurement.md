@@ -221,6 +221,31 @@ its time; the tolerances, in
 `instructions` class's study found no spread, so it is held exactly, as
 size is.
 
+That timing and re-timing are a pair's first attempt. Once every pair is
+timed, a pair still past its tolerance is handled in three steps:
+
+- **Retried** where the gate allows a retry (`scripts/noise.py`, off
+  `main` and the schedule): timed again on a fresh interleave of three
+  times the samples, at most twice, and judged on its last attempt. No
+  retry starts that would end past `--deadline`, which the job sets 160
+  minutes after its start in `LANDIN_MEASURE_DEADLINE`. `time.json` keeps
+  the first attempt and each retry, and the job's summary names the pair
+  with each ratio.
+- **Its base held to itself**: a base whose median moved against its own
+  earlier timing in the run, or whose own runs spread, by more than the
+  tolerance, is the runner moving, since the base's image is the same
+  bytes wherever it runs. The pair is reported as `NOISE`, naming how the
+  base moved, apart from a `SLOWER` candidate, and still fails.
+- **Counted**: both images' instructions at the timing run's own
+  arguments and input, under QEMU's user emulation as `measure.py count`
+  counts them. The same count on both sides is `PLACEMENT`, the time moved
+  by where the code lies, and fails nothing; differing counts are named
+  beside the failure. At most four pairs a run are counted. Only the
+  `linux-x86-64` job installs the pinned `qemu-user`: the nix-packages
+  cache has none for `aarch64-linux`, so `linux-arm64` reports such a pair
+  uncounted, and macOS has no user emulation of its own programs, nor
+  processor counters a hosted runner's program may read.
+
 The same counter answers a contributor's question about one routine.
 `scripts/measure.py count` (or `scripts/measure_count.py count`) runs a
 firmware or RV64 program under its

@@ -109,8 +109,10 @@ holds the library's baselines in the same way. The complete gate belongs
 to a batch, a phase gate or the day, not to an item. An item is complete
 when its exit evidence exists: the complete gate and boards of the batch
 that lands it passed on the batch's merged tree, which holds the
-completing commit, the target's gate following on it, and, for a claim
-about a host the gate does not run, a named run recorded in the item. It
+completing commit, a job its fix push kept counting by the earlier run
+of the batch's branch it was kept from (D4318), the target's gate
+following on it, and, for a claim about a host the gate does not run, a
+named run recorded in the item. It
 then gets a short `Done:` paragraph naming the batch's runs; the reasoning
 goes in the commits and in `spec.md`'s register of decisions.
 A check too long for any gate is a record under `compiler/tests/records/`
@@ -5714,7 +5716,7 @@ batch's boards dispatch, a phase gate and a daily gate, named runs.
 
 ### R22.48 — Passed jobs kept across a fix push
 
-Status: planned
+Status: complete
 Depends on: none
 Promotion: maintainer
 
@@ -5759,9 +5761,30 @@ it reaches, keeps nothing from a run that kept it, and that `main` keeps
 nothing; the job minutes kept over the first week, named runs;
 process.md's gate reference saying the rule.
 
+Done: `gate_inputs.py keep`, a step of the `inputs` job, keeps on a
+branch push each workflow job that passed on an earlier push of the
+branch whose lanes' inputs nothing since changed, and every keepable
+job's `if` reads its `kept` output; the aggregate reads each kept job's
+run again and covers it by that result, and the run's summary and a
+`kept jobs` annotation name the jobs, runs and minutes (D4318). Lanes
+name their workflow `job`; `citations.txt` left `@library` for
+`@citations` and `@corpus` leaves out the target directories under
+`compiler/tests/` by a list's own `!GLOB` (D4319). The replay over the
+200 pairs since 2026-09-21 kept 20,602 of 128,550 re-run job-minutes,
+and its one kept job that failed on the next tree was `SR-2233`'s FreeBSD
+time limit, passed by the same commit
+(`roadmap/inputs/kept-jobs-replay-2026-12-04.md`). Controls:
+`test_gate_inputs.py`'s `Keep`, `KeptVerdict` and `KeptWorkflow`.
+process.md's "Reusing a pass" says the rule and Mechanics' completion
+rule counts a kept job. The `flake` job is never kept, so R22.38's
+flake-hash commit, which runs it alone, is untouched. The first week's
+kept minutes are owed as SR-2859.
+Gated alone on gate 47526168884 and boards 47526176687, its first
+push, whose `keep` step kept nothing, as the branch had no earlier run.
+
 ### R22.49 — Noise retried inside its job, and reported
 
-Status: planned
+Status: complete
 Depends on: none
 Promotion: maintainer
 
@@ -5788,14 +5811,14 @@ is named a regression rather than passed. A time-limited program also
 records its wall time, and the lane names programs past half their
 limit, which takes `SR-2233`, and `compiler/tests/README.md` states each
 firmware lane's per-run and image size limits from the lanes' own
-configuration and what a fixture past one is told, which takes SR-2146
+configuration and what a fixture past one is told, which takes `SR-2146`
 (the register sweep of 2026-11-28b). The Microsoft links of
 `windows-microsoft` and `windows-arm64-microsoft` are a fifth part:
 gate 45932328693 lost one, "the link exited 1" with nothing from the
 linker, and passed on its rerun, SR-2062; the lane keeps a failed link's
 whole output and status, retries the one link, and the record names
 its cause or an outside signature with the evidence that it is the
-runner's. The timed pair's retry takes SR-2339 (the register sweep of
+runner's. The timed pair's retry takes `SR-2339` (the register sweep of
 2026-11-29): `speed-off/k-nucleotide` failed `measure-time-linux-x86-64`
 twice when the base's own image moved against its earlier figure, so a
 pair over the tolerance whose base side moved against its own earlier
@@ -5803,14 +5826,14 @@ figure or the run's median is timed again on a fresh interleave, or
 reported as the runner's noise, with a test fed batch 5's figures.
 A pair whose two images execute the same instruction count, its time
 moved by code placement alone, is reported as placement rather than
-failing the job, as batch 7's arm64 pidigits pair was (SR-2339, the
+failing the job, as batch 7's arm64 pidigits pair was (`SR-2339`, the
 register sweep of 2026-11-30). The Cortex-M and RV32 lanes find a
 finished guest without a GDB breakpoint on a page it runs, which QEMU
 translates an instruction at a time, or measure that their QEMU does
-not slow it, the slowdown batch 7 met on Xtensa (SR-2533); and the `links`
+not slow it, the slowdown batch 7 met on Xtensa (`SR-2533`); and the `links`
 workflow tells a wrong link from a host briefly answering 5xx, retrying
 over a longer window and naming the hosts it could not reach apart from
-the broken links, SR-2338 (the same sweep).
+the broken links, `SR-2338` (the same sweep).
 A retry runs on branch and batch pushes
 only, the maintainer's answer to `Q-513`: on `main`'s gate and the
 scheduled complete gate the first failure fails the job, as today.
@@ -5824,9 +5847,48 @@ fails the job, and that the count past its noise rate is reported as a
 regression; the measured noise rate each lane keeps; every emulated
 program's wall time in its lane's evidence; the firmware limits in
 `compiler/tests/README.md`; a failed Microsoft link's output kept;
-SR-2339's, SR-2533's and SR-2338's completions; the re-run job minutes over
+`SR-2339`'s, `SR-2533`'s and `SR-2338`'s completions; the re-run job minutes over
 the first week, named runs; process.md's gate reference saying the
 retries.
+
+Done: `scripts/noise.py` retries a part at most twice, on branch and batch
+pushes and a dispatch off `main` alone (`Q-513`), records it, names it in
+its job's summary through `.github/actions/noise-retries`, and the
+aggregate counts the run's retries by lane in a `noise-retries`
+annotation, failing a lane past what its noise rate allows, which
+`gate_history.py` records as `noise` causes and holds over the history
+to the rate's bound (D4395). The lane table keeps each retrying lane's
+rate, measured over 2026-11-01 to 2026-12-04. The parts: a script test's
+one failed case and `test_tool_cancellation.py`'s handler race (D4396);
+`measure-time`'s pair on a fresh interleave, a moved base reported as
+noise, equal instruction counts as placement on x86-64 (D4380-D4382,
+`SR-2339`; arm64's count owed as SR-2895); a FreeBSD or RV64 program at
+its limit, both lanes keeping every program's wall time and naming those
+past half (D4383-D4385, `SR-2233`); the Windows arm64 session, D2970's
+retry now recorded (D4391), and a failed Microsoft link, its commands run
+by the lane, each output and status kept and the link retried
+(D4392-D4393; SR-2062 keeps the emulated `link.exe` crash it found). The
+Cortex-M corpus finds a finished guest by its pc, after a breakpoint's
+page was measured 20 to 40 times slower (D4387, `SR-2533`), each corpus
+step keeps its time and names those past half (D4388), and
+`compiler/tests/README.md` states the firmware limits, held by a test
+(D4389, `SR-2146`); the RV32 stack guard's slowdown is SR-2892. `links`
+asks a failing host again and names it apart from broken links (D4397,
+`SR-2338`). Fixed on the way: `darwin-host-release`'s archive step failed
+a second time when no LLDB session ran (`SR-2216`), and the gate's matrix
+reader now says what to write for a value it refuses. Controls:
+`test_noise.py`, `test_script_tests.py`, `test_measure.py`,
+`test_freebsd_lanes.py`, `test_windows_lane.py`, `test_links_check.py`,
+`environments/cortex-m/test.py` and the test program's limits cases.
+The first week's re-run minutes are owed as SR-2894. Its own gate found
+two defects of the pc polling, fixed before it passed: a look's interrupted
+frame, a routine named for an error, read by the session's oracle as GDB's
+own error, and a look that swallowed the stack guard's watchpoint hit,
+after which the guard's paint is now read (D4387); the RV32 controls lane
+then passed 30 runs of 30. Gated alone on gate 47565307657, its
+`cortex-m-rv32` job re-run once for the runner's speed, every step 1.35 to
+2.4 times slower and the base's and the head's lane code timed alike on a
+host (SR-2892), and boards 47565358560.
 
 ### R22.50 — Locale formatting
 

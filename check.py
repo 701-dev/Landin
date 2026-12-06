@@ -11321,8 +11321,11 @@ PROCESS_SECTION_BUDGETS = {
     #  again when the compiler shards' row named D3555's library-wide
     #  check; and again when cross-host determinism moved to the events
     #  that run the boards, with the study that says why (D4178); and
-    #  again when a release's flake-hash commit reused a pass (D4339).
-    "The mechanical gate": 67200,
+    #  again when a release's flake-hash commit reused a pass (D4339), and
+    #  when a fix push learned to keep the jobs it does not reach (D4318);
+    #  and again when the noise checks retry inside their jobs and the
+    #  links check tells a host down from a broken link (D4395-D4397).
+    "The mechanical gate": 72000,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and

@@ -24,6 +24,8 @@ import fixture_meta
 sys.path.insert(0, str(ROOT / 'compiler/tests/debugging'))
 import switch_frames  # noqa: E402
 import lldb_batch  # noqa: E402
+sys.path.insert(0, str(ROOT / 'scripts'))
+import noise  # noqa: E402
 sys.path.insert(0, str(ROOT / 'compiler/tests/dap'))
 import session as dap_session  # noqa: E402
 
@@ -45,6 +47,43 @@ class OutcomeFailures(ValueError):
 #  What one outcome's failure can be: a verdict refused, a file the guest
 #  never wrote, or a session that did not finish.
 OUTCOME_ERRORS = (ValueError, OSError, subprocess.TimeoutExpired)
+
+
+#  How long the guest gives one program, timeout(1)'s limit; a program
+#  past half of it is named (D4383).  A retried program's own script and
+#  its results' archive take a little more than the program.
+PROGRAM_LIMIT = 60
+RETRY_OVERHEAD = 60
+
+
+def wall_seconds(path):
+    """The seconds between the two clock readings the guest script wrote
+    to PATH around one program, or None.  The guest's date(1) writes
+    nanoseconds after the point; one that cannot is read to the second."""
+    try:
+        readings = path.read_text().split()
+    except OSError:
+        return None
+    if len(readings) != 2:
+        return None
+    try:
+        start, end = (float(reading) for reading in readings)
+    except ValueError:
+        try:
+            start, end = (float(reading.split('.')[0]) for reading in readings)
+        except ValueError:
+            return None
+    return round(end - start, 3)
+
+
+def job_deadline(environ=None):
+    """The second since 1970 by which a retry must have ended, the job's
+    LANDIN_JOB_DEADLINE (D4385); none outside the gate."""
+    environ = os.environ if environ is None else environ
+    try:
+        return float(environ['LANDIN_JOB_DEADLINE'])
+    except (KeyError, ValueError):
+        return float('inf')
 
 
 def first_line(error):
@@ -313,7 +352,7 @@ class Lane:
                       + 'rm -rf ' + shlex.quote(self.remote_prefix) + '; rm -f '
                       + shlex.join([self.remote_prefix + suffix for suffix in
                                     ('-payload.tar.gz', '-processor', '-results.tar.gz', '-results.list',
-                                     '-execute.sh')]))
+                                     '-results.sh', '-retry.tar.gz', '-retry.list', '-retry.sh')]))
 
     def native_host_controls(self, guest):
         root = self.source_root
@@ -423,43 +462,111 @@ class Lane:
         return Path(fixture_meta.as_metadata(result['meta'], result['case']).standard_input(
             self.source_root / 'compiler/tests/fixtures' / result['case']))
 
-    def execute(self, guest, results):
+    def program_lines(self, result):
+        """The guest script's lines that run one program under its limit,
+        keep its status, and keep the guest's clock on each side of it in
+        LABEL.time (D4383)."""
+        label = result['label']
+        meta = fixture_meta.as_metadata(result['meta'], result['case'])
+        path = self.remote_bundle / label
+        #  The guest's copy of the fixture, which the payload carries
+        #  with compiler/tests, holds its `run_files`.
+        guest_base = self.source_root / 'compiler/tests/fixtures' / result['case']
+        command = shlex.join(meta.program_arguments(
+            guest_base, [path, *[self.remote_bundle / name for name in result.get('shared', [])]]))
+        out, err, status, clock = (shlex.quote(str(path) + suffix)
+                                   for suffix in ('.stdout', '.stderr', '.status', '.time'))
+        redirection = '2>&1' if meta.get('stream', 'merged') == 'merged' else '2>' + err
+        given = shlex.quote(str(self.standard_input(result)))
+        leader = shlex.quote(str(self.remote_bundle / 'group_leader'))
+        return [f'date +%s.%N >{clock}',
+                f'timeout {PROGRAM_LIMIT} {leader} {command} <{given} >{out} {redirection}',
+                f'echo $? >{status}',
+                f'date +%s.%N >>{clock}']
+
+    def run_script(self, guest, results, name, timeout):
+        """Run RESULTS' programs in the guest in one script and bring back
+        their result files, which tar reads from a list, since a command
+        line of every fixture's names outgrows the guest's argument limit
+        as the corpus grows; return the script's transcript."""
         script = ['#!/bin/sh', 'ulimit -c 0', 'ulimit -d unlimited',
                   'cd ' + shlex.quote(str(self.source_root / 'compiler/ada'))]
         for result in results:
-            label = result['label']
-            meta = fixture_meta.as_metadata(result['meta'], result['case'])
-            path = self.remote_bundle / label
-            #  The guest's copy of the fixture, which the payload carries
-            #  with compiler/tests, holds its `run_files`.
-            guest_base = self.source_root / 'compiler/tests/fixtures' / result['case']
-            command = shlex.join(meta.program_arguments(
-                guest_base, [path, *[self.remote_bundle / name for name in result.get('shared', [])]]))
-            out, err, status = (str(path) + suffix for suffix in ('.stdout', '.stderr', '.status'))
-            redirection = '2>&1' if meta.get('stream', 'merged') == 'merged' else '2>' + shlex.quote(err)
-            given = shlex.quote(str(self.standard_input(result)))
-            leader = shlex.quote(str(self.remote_bundle / 'group_leader'))
-            script += [f'timeout 60 {leader} {command} <{given} >{shlex.quote(out)} {redirection}',
-                       f'echo $? >{shlex.quote(status)}']
-        remote_results = self.remote_prefix + '-results.tar.gz'
-        remote_script = self.remote_prefix + '-execute.sh'
-        #  The result files are named in a list that tar reads, since a
-        #  command line of every fixture's names outgrows the guest's
-        #  argument limit as the corpus grows.
-        remote_list = self.remote_prefix + '-results.list'
+            script += self.program_lines(result)
+        remote_results = self.remote_prefix + '-' + name + '.tar.gz'
+        remote_script = self.remote_prefix + '-' + name + '.sh'
+        remote_list = self.remote_prefix + '-' + name + '.list'
         names = [r['label'] + ext for r in results for ext in
-                 (('.stdout', '.status') if r['meta'].get('stream', 'merged') == 'merged'
-                  else ('.stdout', '.stderr', '.status'))]
+                 (('.stdout', '.status', '.time') if r['meta'].get('stream', 'merged') == 'merged'
+                  else ('.stdout', '.stderr', '.status', '.time'))]
         script += ['tar -czf ' + shlex.quote(remote_results) + ' -C ' + shlex.quote(str(self.remote_bundle))
                    + ' -T ' + shlex.quote(remote_list)]
         guest.checked('cat > ' + shlex.quote(remote_script), input=('\n'.join(script) + '\n').encode())
         guest.checked('cat > ' + shlex.quote(remote_list), input=('\n'.join(names) + '\n').encode())
-        transcript = guest.checked('sh ' + shlex.quote(remote_script), timeout=max(900, 90 * len(results)))
-        (self.output / 'guest-execute.log').write_bytes(transcript)
-        archive = self.output / 'results.tar.gz'
+        transcript = guest.checked('sh ' + shlex.quote(remote_script), timeout=timeout)
+        archive = self.output / (name + '.tar.gz')
         archive.write_bytes(guest.checked('cat ' + shlex.quote(remote_results)))
         with tarfile.open(archive) as tar:
             tar.extractall(self.bundle, filter='data')
+        return transcript
+
+    def guest_status(self, result):
+        """The program's status as the guest kept it, or None."""
+        try:
+            return int(Path(str(self.bundle / result['label']) + '.status').read_text())
+        except (OSError, ValueError):
+            return None
+
+    def keep_time(self, result):
+        """The program's wall time from the guest's clock, kept beside its
+        status in the lane's summary; None when the guest kept none."""
+        seconds = wall_seconds(Path(str(self.bundle / result['label']) + '.time'))
+        if seconds is not None:
+            result['seconds'] = seconds
+        result['guest_status'] = self.guest_status(result)
+        return seconds
+
+    def retry_timed_out(self, guest, result, deadline, clock=time.time):
+        """Run one program that met its limit again, alone, at most
+        noise.retries_allowed() times and none that would end past
+        DEADLINE, a CLOCK value (D4383, D4395), and record it through
+        scripts/noise.py with the guest's own times.  The result's files
+        are the last attempt's, which its verdict reads."""
+        def said():
+            seconds = result.get('seconds')
+            return 'guest status %s%s' % (
+                result['guest_status'], '' if seconds is None else ' after %.3f s' % seconds)
+        lane = 'freebsd-%s-%s' % (self.args.arch, self.args.kind)
+        first, retried, seconds = said(), [], [result.get('seconds') or PROGRAM_LIMIT]
+        while len(retried) < noise.retries_allowed():
+            if clock() + PROGRAM_LIMIT + RETRY_OVERHEAD > deadline:
+                print('noise: %s %s: no retry, it would end past the job\'s limit'
+                      % (lane, result['label']), flush=True)
+                break
+            self.run_script(guest, [result], 'retry', PROGRAM_LIMIT + RETRY_OVERHEAD)
+            self.keep_time(result)
+            retried.append(said())
+            seconds.append(result.get('seconds') or 0.0)
+            if result['guest_status'] != 124:
+                break
+        if retried:
+            noise.record(lane, result['label'], first, retried,
+                         result['guest_status'] != 124, seconds, log=sys.stdout)
+        result['attempts'] = 1 + len(retried)
+
+    def execute(self, guest, results):
+        transcript = self.run_script(guest, results, 'results', max(900, 90 * len(results)))
+        (self.output / 'guest-execute.log').write_bytes(transcript)
+        for result in results:
+            self.keep_time(result)
+        deadline = job_deadline()
+        for result in results:
+            if result['guest_status'] == 124 and noise.retries_allowed():
+                self.retry_timed_out(guest, result, deadline)
+        for result in results:
+            if result.get('seconds') is not None and 2 * result['seconds'] > PROGRAM_LIMIT:
+                print('%s: %s took %.3f s of its %d s limit, past half'
+                      % (self.target, result['label'], result['seconds'], PROGRAM_LIMIT), flush=True)
         #  Every outcome gets its verdict before the lane reports, so one
         #  failure neither hides the rest nor stands for them.
         failures = []
@@ -963,6 +1070,13 @@ def main():
               f" {args.output}, the verdicts in {args.output / 'summary.json'}", file=sys.stderr)
         sys.exit(1)
     finally:
+        #  D4383: the programs past half their limit, each program's
+        #  seconds being beside its status in the results.
+        if args.kind in ('runtime', 'abi'):
+            summary['program_limit'] = PROGRAM_LIMIT
+            summary['past_half'] = sorted(
+                r['label'] for r in summary['results']
+                if r.get('seconds') is not None and 2 * r['seconds'] > PROGRAM_LIMIT)
         (args.output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     print(f"FreeBSD {args.arch} {args.kind}: {len(summary['results'])} {summary['scope']} outcomes passed")
 

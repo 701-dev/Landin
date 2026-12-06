@@ -925,7 +925,7 @@ class ProbeFailures(unittest.TestCase):
                 plugin, out = backend_corpus.counting(run, elf, 'armv7-m')
             self.assertEqual(built.call_args.args[0][0], str(run.bin / 'qemu-system-arm'))
             self.assertEqual(plugin, ('-plugin', '/plugins/count-api4.so,lo=0x100,hi=0x180,'
-                                      'out=%s,from=0x120' % out))
+                                      'out=%s,from=0x120,to=0x170' % out))
             self.assertEqual(out, Path(directory) / 'count.txt')
 
     def test_a_level_repeats_and_needs_a_program(self):
@@ -1128,12 +1128,16 @@ class ProbeFailures(unittest.TestCase):
     def test_a_session_interrupts_a_program_still_running_and_names_its_pc(self):
         import backend
         from backend import SESSION_GRACE, SESSION_LIMIT, still_running, watched_continue
-        watched = '\n'.join(watched_continue())
-        self.assertIn('threading.Timer(%d, lambda: gdb.post_event(interrupt_late))'
-                      % SESSION_LIMIT, watched)
-        self.assertIn('gdb.execute("interrupt")', watched)
-        #  The timer is cancelled and disarmed however the continue ends.
-        self.assertRegex(watched, r'finally:\n    watchdog\.cancel\(\)\n    armed\.clear\(\)')
+        with tempfile.TemporaryDirectory() as directory:
+            run = Run(Path(directory), Path(directory))
+            watched = '\n'.join(watched_continue(run))
+            #  D4387: the result loops are found by the pc, not stopped at
+            #  by breakpoints, and the program's run is written beside its limit.
+            self.assertIn('from parked import parked_continue', watched)
+            self.assertIn('("&backend_done", "&backend_fault_done")}, %d, guard=None)'
+                          % SESSION_LIMIT, watched)
+            self.assertIn(str(Path(directory) / 'ran.json'), watched)
+            self.assertNotIn('break', watched)
         said = '\n'.join(still_running('value("$ra")'))
         self.assertIn('if late:', said)
         self.assertIn('still running after %d s' % SESSION_LIMIT, said)
@@ -1152,19 +1156,249 @@ class ProbeFailures(unittest.TestCase):
             self.assertEqual(bool(seen), bool(late))
         self.assertIn('its last pc is 0x10553234, called from 0x2e0, with sp 0x203fffc8',
                       seen['what'])
-        #  Both sessions continue under the watchdog and ask before taking
-        #  the stop for the stack guard's; the outer limit is the backstop.
+        #  Both sessions continue under the watched loop, with no breakpoint at
+        #  either result loop, and ask before taking the stop for the stack
+        #  guard's; the outer limit is the backstop.
         profile = {'stack_top': 0x20004000, 'stack_reserved': 4096,
                    'regions': [], 'device': 'x'}
         with tempfile.TemporaryDirectory() as directory:
             run = Run(Path(directory), Path(directory))
             for script in (backend.session(run, 1, 0, False, profile=profile),
                            backend.rv32_session(run, 1, 0, False, profile=profile)):
-                self.assertIn(watched, script)
+                self.assertIn('\n'.join(watched_continue(run, (0x20003000, 16))), script)
+                self.assertNotIn('break backend_done', script)
+                self.assertNotIn('break backend_fault_done', script)
                 self.assertLess(script.index('if late:'),
                                 script.index('stopped by the write watchpoint'))
                 self.assertNotIn("'continue',\n'python'", script)
         self.assertGreater(SESSION_GRACE, 0)
+
+    def test_a_parked_guest_is_found_by_its_pc(self):
+        """D4387: parked_continue looks at a running guest until its pc is in
+        a result loop, takes any stop of its own, and gives up at its limit."""
+        from parked import FIRST_LOOK, PARK_POLL, parked_continue
+
+        class Gdb:
+            class error(Exception):
+                pass
+
+            class SignalEvent:
+                def __init__(self, signal):
+                    self.stop_signal = signal
+
+            class BreakpointEvent:
+                pass
+
+            def __init__(self, pcs, now, stop=None):
+                #  PCS: the pc each `continue` stops at; STOP: the event of a
+                #  stop the guest makes itself, for the last of them.
+                self.pcs, self.now, self.stop = list(pcs), now, stop
+                self.handlers, self.posted, self.waits = [], [], []
+                self.pc, self.executed, self.written = None, [], []
+                outer = self
+
+                class Registry:
+                    def connect(self, handler):
+                        outer.handlers.append(handler)
+
+                    def disconnect(self, handler):
+                        outer.handlers.remove(handler)
+                self.events = type('Events', (), {'stop': Registry()})()
+
+            def post_event(self, call):
+                self.posted.append(call)
+
+            def write(self, text):
+                self.written.append(text)
+
+            def execute(self, command, to_string=False):
+                self.executed.append(command)
+                if command == 'interrupt':
+                    return
+                #  A continue: the look's timer fires and its event is served.
+                self.now[0] += self.waits[-1]
+                for call in self.posted:
+                    call()
+                self.posted.clear()
+                self.pc = self.pcs.pop(0)
+                event = (self.stop if not self.pcs and self.stop is not None
+                         else self.SignalEvent('SIGINT'))
+                for handler in self.handlers:
+                    handler(event)
+                said = ('Hardware watchpoint 2: guard\n' if event is self.stop else
+                        'Program received signal SIGINT, Interrupt.\n0x%x in make_error ()\n'
+                        % self.pc)
+                assert to_string, 'a look printed what GDB said of its stop'
+                return said
+
+            def parse_and_eval(self, expression):
+                assert expression == '$pc'
+                return self.pc
+
+        def timer_for(gdb):
+            class Timer:
+                def __init__(self, wait, call):
+                    gdb.waits.append(wait)
+                    self.call, self.daemon = call, False
+
+                def start(self):
+                    self.call()
+
+                def cancel(self):
+                    pass
+            return Timer
+
+        parks = {0x116, 0x144}
+        now = [0.0]
+        gdb = Gdb([0x17c, 0x180, 0x117], now)
+        late, seconds, looks = parked_continue(gdb, parks, 20, clock=lambda: now[0],
+                                               timer=timer_for(gdb))
+        #  A Thumb pc in a loop is in it; two looks found the guest running,
+        #  each wait twice the one before.
+        self.assertEqual((late, looks), (False, 2))
+        self.assertEqual(gdb.waits, [FIRST_LOOK, 2 * FIRST_LOOK, 4 * FIRST_LOOK])
+        self.assertAlmostEqual(seconds, 7 * FIRST_LOOK)
+        self.assertEqual(gdb.executed.count('interrupt'), 3)
+        self.assertEqual(gdb.handlers, [], 'the stop handler outlived the session')
+        #  The looks' interrupted frames, `make_error` among them, are not
+        #  printed for the session's oracle to read as an error.
+        self.assertEqual(gdb.written, [])
+        #  The stack guard's watchpoint stops the guest outside both loops.
+        now = [0.0]
+        gdb = Gdb([0x17c, 0x200], now, stop=Gdb.BreakpointEvent())
+        late, _, looks = parked_continue(gdb, parks, 20, clock=lambda: now[0],
+                                         timer=timer_for(gdb))
+        self.assertEqual((late, looks, gdb.pc), (False, 1, 0x200))
+        self.assertEqual(gdb.written, ['Hardware watchpoint 2: guard\n'])
+        #  A guest still running at the limit is late, and no wait passes it.
+        now = [0.0]
+        gdb = Gdb([0x17c] * 1000, now)
+        late, seconds, looks = parked_continue(gdb, parks, 1, clock=lambda: now[0],
+                                               timer=timer_for(gdb))
+        self.assertTrue(late)
+        self.assertAlmostEqual(seconds, 1.0)
+        self.assertLessEqual(max(gdb.waits), PARK_POLL)
+        self.assertEqual(looks, len(gdb.waits) - 1)
+        #  A look's interrupt that swallowed the guard's watchpoint hit: the
+        #  stop is SIGINT, but the guard's paint is gone, so the wait ends
+        #  there as the watchpoint's would, not at the limit.
+        from parked import PAINT
+        now = [0.0]
+        gdb = Gdb([0x17c, 0x184] + [0x188] * 1000, now)
+        memory = [PAINT.to_bytes(4, 'little') * 4, PAINT.to_bytes(4, 'little') * 3 + b'\0' * 4]
+
+        class Inferior:
+            def read_memory(self, address, size):
+                assert (address, size) == (0x20003000, 16)
+                return memory.pop(0) if len(memory) > 1 else memory[0]
+        gdb.selected_inferior = lambda: Inferior()
+        late, _, looks = parked_continue(gdb, parks, 20, clock=lambda: now[0],
+                                         timer=timer_for(gdb), guard=(0x20003000, 16))
+        self.assertEqual((late, looks, gdb.pc), (False, 1, 0x184))
+
+    def test_each_step_is_timed_and_one_past_half_its_limit_is_named(self):
+        """D4388: a corpus run records each step's time beside its limit and
+        names the steps past half of it, in its log and in times.json."""
+        import contextlib
+        import io
+        from backend_corpus import HALF, past_half, step_times, write_times
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            run = Run(out, out)
+            run.commands = [
+                {'name': 'compile', 'seconds': 3.004, 'timeout_seconds': 60},
+                {'name': 'object-disassembly', 'seconds': 71.25, 'timeout_seconds': 120},
+                {'name': 'qemu-backend', 'seconds': 12.5, 'timeout_seconds': 25},
+                {'name': 'gdb-backend', 'seconds': 12.4, 'timeout_seconds': 30}]
+            (out / 'ran.json').write_text(json.dumps(
+                {'seconds': 11.9, 'limit_seconds': 20, 'looks': 240, 'late': False}))
+            steps = step_times(run)
+            self.assertEqual(steps, [['compile', 3.0, 60], ['object-disassembly', 71.25, 120],
+                                     ['gdb-backend', 12.4, 30], ['program', 11.9, 20]])
+            self.assertEqual(past_half(steps), ['object-disassembly 71.2 s of 120',
+                                                'program 11.9 s of 20'])
+            #  Exactly half is not past it.
+            self.assertEqual(past_half([['compile', 30.0, 60]]), [])
+            self.assertEqual(HALF, 0.5)
+            results = [
+                {'fixture': 'runtime/a', 'optimize': 'none', 'specialize': 'off',
+                 'level': 'rv32imc', 'status': 'passed', 'steps': steps,
+                 'past_half_limit': past_half(steps)},
+                {'fixture': 'runtime/b', 'optimize': 'size', 'specialize': 'auto',
+                 'status': 'failed', 'steps': [['program', 20.0, 20]],
+                 'past_half_limit': ['program 20.0 s of 20']},
+                {'fixture': 'runtime/c', 'optimize': 'none', 'specialize': 'off',
+                 'status': 'passed', 'steps': [['compile', 1.0, 60]]}]
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                named = write_times(out, 'esp32c3', results)
+            self.assertEqual(named, [
+                'runtime/a none/off rv32imc: object-disassembly 71.2 s of 120,'
+                ' program 11.9 s of 20',
+                'runtime/b size/auto: program 20.0 s of 20'])
+            self.assertEqual(printed.getvalue().splitlines(),
+                             ['cortex corpus: past half a limit: ' + line for line in named])
+            times = json.loads((out / 'times.json').read_text())
+            self.assertEqual(times['lane'], 'esp32c3')
+            self.assertEqual(times['past_half_limit'], named)
+            self.assertEqual([one['run'] for one in times['runs']],
+                             ['runtime/a none/off rv32imc', 'runtime/b size/auto',
+                              'runtime/c none/off'])
+            self.assertEqual(times['runs'][1], {'run': 'runtime/b size/auto',
+                                                'status': 'failed',
+                                                'steps': [['program', 20.0, 20]]})
+
+    def test_the_fixture_guide_states_each_firmware_lanes_limits(self):
+        """compiler/tests/README.md's table of the firmware lanes' limits is
+        the lanes' own configuration: each corpus lane's machine, level and
+        map, the session's limit, the host steps' limits, and the Xtensa
+        corpus's gate memory profile and guest limit."""
+        import inspect
+        import backend
+        from backend import (COMPILE_LIMIT, DISASSEMBLY_LIMIT, LEVELS, PROFILES,
+                             SESSION_LIMIT)
+        from backend_corpus import LANES as CORPUS_LANES
+        sys.path.insert(0, str(HERE.parent.parent))
+        from environments.xtensa import corpus as xtensa_corpus, remote
+        from environments.xtensa.backend import configuration
+        guide = (HERE.parent.parent / 'compiler/tests/README.md').read_text()
+        steps = ' '.join(guide.split())
+
+        def states(text, where):
+            self.assertTrue(text in where, 'compiler/tests/README.md\'s firmware limits'
+                            ' no longer state: ' + text)
+
+        def size(count):
+            return ('%d MiB' % (count >> 20) if count % (1 << 20) == 0
+                    else '%d KiB' % (count >> 10))
+
+        def placed(profile, part):
+            name = profile['placed'][part]
+            return next(r['length'] for r in profile['regions'] if r['name'] == name)
+
+        for lane, level in [('backend', 'armv6-m')] + sorted(CORPUS_LANES.items(),
+                                                             key=lambda one: list(LEVELS).index(one[1])):
+            profile = PROFILES[LEVELS[level]['profile']]
+            row = '| `%s` | `%s` at `%s` | %d s | %s | %s | %s |' % (
+                lane, LEVELS[level]['machine'], level, SESSION_LIMIT, size(placed(profile, 'text')),
+                size(placed(profile, 'data')), size(profile['stack_reserved']))
+            states(row, guide)
+        chips = [configuration(chip, xtensa_corpus.GATE_MEMORY_PROFILE)
+                 for chip in ('esp32', 'esp32s3')]
+        self.assertEqual(chips[0]['regions'], chips[1]['regions'])
+        self.assertEqual(chips[0]['stack_bytes'], chips[1]['stack_bytes'])
+        guest = inspect.signature(remote.observe).parameters['timeout'].default
+        states('| Xtensa `esp32` and `esp32s3` | `%s` | %d s of guest time | %s | %s | %s |'
+               % (chips[0]['machine'], guest, size(chips[0]['regions']['IRAM']['bytes']),
+                  size(chips[0]['regions']['DRAM']['bytes']), size(chips[0]['stack_bytes'])),
+               guide)
+        tool = inspect.signature(Run.command).parameters['timeout'].default
+        states("refine's compile %d seconds, each `objdump` disassembly of the program's"
+               " object or image %d, and each other tool %d."
+               % (COMPILE_LIMIT, DISASSEMBLY_LIMIT, tool), steps)
+        states('A program has %d seconds under the emulator' % SESSION_LIMIT, steps)
+        self.assertIn('still running after %d s' % SESSION_LIMIT,
+                      '\n'.join(backend.still_running('x')))
 
     def test_the_inventory_names_the_row_to_write(self):
         import shutil

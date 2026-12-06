@@ -52,15 +52,29 @@ RULE_KEYS = {"when", "test", "script_tests", "commands", "spaces"}
 
 
 def expand(globs, sets):
-    """GLOBS with each `@set` replaced by the table's set of that name, as
-    gate_history.expand does."""
-    out = []
+    """GLOBS with each `@set` replaced by the table's set of that name, and
+    a list's `!GLOB` left out of its own globs, as gate_history.expand does."""
+    out, own, excepted = [], [], []
     for glob in globs:
         if glob.startswith("@"):
             out.extend(expand(sets[glob[1:]], sets))
+        elif glob.startswith("!"):
+            excepted.append(glob[1:])
         else:
-            out.append(glob)
-    return out
+            own.append(glob)
+    return ["!".join([glob] + excepted) for glob in own] + out
+
+
+def matches(path, glob):
+    """Whether PATH is one of GLOB's, by the gate's own rule
+    (gate_history.matches)."""
+    glob, *excepted = glob.split("!")
+
+    def one(pattern):
+        return fnmatch.fnmatchcase(path, pattern) or (
+            pattern.endswith("/**") and path.startswith(pattern[:-2]))
+
+    return one(glob) and not any(one(pattern) for pattern in excepted)
 
 
 def reaches(paths, globs):
@@ -68,8 +82,7 @@ def reaches(paths, globs):
     rule (gate_history.reaches)."""
     for path in paths:
         for glob in globs:
-            if fnmatch.fnmatchcase(path, glob) or (
-                    glob.endswith("/**") and path.startswith(glob[:-2])):
+            if matches(path, glob):
                 return path
     return None
 
@@ -97,8 +110,8 @@ def pattern(glob):
 def captured(path, globs):
     """The captures of the first glob of GLOBS that PATH matches, or None."""
     for glob in globs:
-        found = pattern(glob).match(path)
-        if found:
+        found = pattern(glob.split("!")[0]).match(path)
+        if found and matches(path, glob):
             return found.groups()
     return None
 
@@ -298,7 +311,7 @@ def check_table(table, known_suites):
                         problems.append("%s: no scripts/tests/%s.py" % (where, module))
                 inputs = expand(row.get("inputs", []), sets)
                 for glob in globs:
-                    probe = glob.replace("**", "x").replace("*", "x").replace("?", "x")
+                    probe = glob.split("!")[0].replace("**", "x").replace("*", "x").replace("?", "x")
                     if not reaches([probe], inputs):
                         problems.append("%s: %s is not among the lane's inputs, so"
                                         " no change it matches reaches the lane"
