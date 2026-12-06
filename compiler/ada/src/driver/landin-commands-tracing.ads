@@ -22,6 +22,12 @@ package Landin.Commands.Tracing is
       Environment : Landin.Platform.Path_List;
       Result : out Landin.Platform.Tool_Result;
       Capture : Landin.Platform.Capture_Mode := Landin.Platform.Merged);
+   overriding procedure Run_With_Settings
+     (Host : Runner; Program : String;
+      Arguments : Landin.Platform.Path_List;
+      Settings : Landin.Platform.Path_List;
+      Result : out Landin.Platform.Tool_Result;
+      Capture : Landin.Platform.Capture_Mode := Landin.Platform.Merged);
    overriding procedure Run_Within
      (Host : Runner; Program : String;
       Arguments : Landin.Platform.Path_List;

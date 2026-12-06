@@ -97,7 +97,9 @@ what a successor needs is never only in the conversation.
    `item.py queue --wait NAME` rather than merging twice. Promotion takes
    the token too, and main's gate verdict or `finish` gives it up. A
    batch with a member that says `Promotion: maintainer` stops at the
-   passed candidate: report it, and the maintainer promotes it.
+   passed candidate: report it, and the maintainer promotes it, or its
+   integrator does, `promote --maintainer`, on the maintainer's own word
+   for that candidate relayed verbatim.
 7. **Follow main**: `item.py gate NAME --main --watch`, to its verdict,
    the aggregate `gate` job; the cache jobs after it are no evidence.
    Main's push takes the boards of the candidate's passed dispatch, so its

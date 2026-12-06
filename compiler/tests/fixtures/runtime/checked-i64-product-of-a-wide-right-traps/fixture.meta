@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D4600 a checked i64 product of -1, a sign-extended word, and the least i64 traps
+program: main.ldn
+traps: yes
+constructs: 0290, 0300, 1950, 1960
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
+levels: armv7-m, armv8-m.main

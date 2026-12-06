@@ -4314,6 +4314,21 @@ package Landin.IR is
    function Alias_Names_Pieces
      (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean;
 
+   --  D4702: whether the alias names a whole scalar frame slot, as a
+   --  copied scalar parameter read in its caller's slot does (D4701), so
+   --  that a debugger describes it through the slot's own location, a
+   --  register over the slot's interval where allocation holds one there.
+   function Names_Scalar_Slot
+     (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean;
+
+   --  D4718: whether the alias is reached through an address slot and is
+   --  not initialized on entry, as a `for` element of a slice is, whose
+   --  carrier each iteration fills.  No location describes such an alias
+   --  (Landin.Backend.Debug_Locations: the carrier must have been refilled
+   --  where the debugger stops), so its carrier need hold no home.
+   function Carried_Each_Time
+     (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean;
+
    ------------------------------------------------------------------
    --  Inlined copies
    ------------------------------------------------------------------

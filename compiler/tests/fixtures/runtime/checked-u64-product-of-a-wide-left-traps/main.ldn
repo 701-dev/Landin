@@ -1,0 +1,12 @@
+--  D4600: a checked u64 product whose left operand 0xFFFF_FFFF_8000_0000
+--  has its low word's sign in its high word, and right operand is 2,
+--  overflows and traps; Cortex-M's test of the operands' high words sends
+--  it to the division rather than straight to the product.  Both operands
+--  are module values, so the product is not folded.
+mut left: u64 = 18446744071562067968
+mut right: u64 = 2
+
+public main: () -> (code: i32) =
+    _ = left * right
+    code = 42
+end main

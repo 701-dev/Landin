@@ -130,7 +130,9 @@ as one tree on its own gate and boards (`docs/process.md`, "A batch"). A
 change to the toolchain, CI or the rig gates alone, as a batch of one,
 which its own agent may push and promote. An item opts out with one line,
 `Promotion: maintainer`, which returns promotion of any batch holding it
-to the maintainer; `check.py` refuses any other spelling. Releases and
+to the maintainer, whose own word for that candidate, relayed verbatim,
+lets its integrator run `item.py promote --maintainer`; `check.py`
+refuses any other spelling. Releases and
 versions are never covered.
 
 **The register.** A row is only for what outlives the item that met it
@@ -1953,7 +1955,7 @@ it ran on; it drops each once hashed. arm64's half is R16.72.
 
 ### R16.54 — Copies and clearing by the reached shape's alignment
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 The RISC-V backend copies every record and array a byte at a time, six
@@ -1978,9 +1980,43 @@ fourier-q31 on both Cortex-M levels; a runtime fixture copying and
 clearing records of each alignment, odd sizes included, on RV64, RV32
 and Cortex-M; no other combination over its own.
 
+Done: a copy or a clear moves by the alignment of the part it reaches,
+in every storage, a runtime address included, D410's byte-packed record
+and everything inside it at alignment one (D4460). RISC-V takes, of a
+unit the alignment allows with the remainder in narrower units, unrolled
+or in a loop, and the byte loop, the shortest form, or at `speed` the
+fastest no longer than the byte loop; Cortex-M copies a runtime address's
+words by `ldmia`/`stmia` and clears them by words. On both, a slot's
+array or record home of at least a word starts on a word and a whole
+home moves by the alignment its offset gives it (D4461); the shared frame
+layout takes that as a parameter the other backends leave at one, so
+their images do not move. Cortex-M's `Clear_Alignment` comment and
+docs/ir.md now say the same. At rv64gc `speed-auto` k-nucleotide runs
+94,817,053 instructions, from 261,526,870 (-63.7%), regex-redux
+64,451,504 from 143,992,886 (-55.2%), library-data 80,643,806 from
+152,757,099 (-47.2%), binary-trees 55,083,611 from 80,658,008 (-31.7%)
+and reverse-complement 730,793 from 1,198,293 (-39.0%); fourier-q31
+6,192,800 from 7,187,307 on armv6-m (-13.8%) and 2,408,496 from
+3,401,464 on armv7-m (-29.2%), and fannkuch-redux 13.5% and 15.6% fewer
+there, its byte arrays now in word-aligned homes. All 612
+RV64 counts fell, 348 of 648 Cortex-M counts fell and none rose; every
+RV64 `.text` fell (612), RV32's 246 of 324 and Cortex-M's 276 of 648, and
+none rose. Unrolling up to four units whatever their length ran
+k-nucleotide in 68.5% fewer instructions but grew 28 RV64 and 48 RV32
+images, so the length rule was kept. `runtime/copies-and-clears-by-alignment` copies and
+clears records of alignment one to eight, odd extents included, through
+pointers, into array elements beside neighbours, as arguments, results
+and variant payloads, and a packed record through an odd address, on
+every target and the Cortex-M0, M33, M7, ESP32-C3 and SiFive E corpus
+lanes; `backend/copies move by the
+reached alignment` holds the RV64, RV32 and Cortex-M text, since QEMU's
+user emulation hides a misaligned RV64 access. A variant payload is now
+cleared at the alignment its offset leaves on Cortex-M too, where a word
+clear at a payload offset that is no multiple of four could have faulted.
+
 ### R16.55 — A checked 64-bit product on Cortex-M without a division
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 `SR-2756`'s Cortex-M part (its merged `SR-2342`): a checked `u64` or
@@ -1999,9 +2035,23 @@ below the base; a runtime fixture that traps on each overflowing case,
 signed and unsigned, and multiplies the fast path's edge cases; no other
 combination over its own.
 
+Done: before D605's division, a checked `i64` product of two
+sign-extended words, or a checked `u64` product of two zero high words,
+goes straight to its product, `smull` or `umull` at a Thumb-2 level and
+`__aeabi_lmul` at `armv6-m`; every other operand reaches the division
+as before (D4600). fourier-q31 at `speed/auto` runs 2,565,755
+instructions on `armv6-m`, from 6,192,800 at R16.54 (-58.6%), and
+1,772,274 on `armv7-m`, from 2,408,496 (-26.4%), down at every level and
+profile; of the 648 Cortex-M counts only fourier-q31's 36 moved, and none
+rose. `runtime/checked-wide-products-of-words` holds products at the
+edges of the case and just past it and traps one overflow to the panic
+handler; four `traps` fixtures overflow with an operand past a word on
+either side, signed and unsigned, one an unsigned operand whose high word
+is all ones. SR-2756 keeps the partial-products completion, for R16.66.
+
 ### R16.56 — refine's static links without the Nix wrapper's rpath scan
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 Inside the pinned environment `ld` is Nix's wrapper, which scans every
@@ -2022,6 +2072,23 @@ Exit evidence: the four compiles timed before and after on a quiet
 core; a static image byte for byte the base's and a dynamic program
 built in the environment still finding its libraries; no other
 combination over its own.
+
+Done: the toolchain adapter, not the flake, since the lanes, the harness
+and `benchmarks.py` run the shell's own build of `refine`, which a wrapper
+around the packaged one does not reach (D4680). `Link_Settings` gives a
+static Linux link `NIX_DONT_SET_RPATH_MACHINE_unknown_linux_gnu=1`, and
+the driver runs the link through the tool runner's new
+`Run_With_Settings`, the caller's environment with the settings over it;
+a `--link=libc` link and the shell keep the wrapper's run paths. On
+83740e082's release compiler against this one, 7 interleaved rounds on
+one pinned core of a host at load 40 to 44 of 32 threads, not a quiet
+one: fasta 0.731 to 0.520 CPU seconds (28.9%), `math-sqrt` 0.452 to 0.243
+(46.2%), `dense-blas-level-1` 1.241 to 1.039 (16.3%) and regex-redux 3.652
+to 3.430 (6.1%), each image the same bytes; with children, 0.25G fewer
+instructions in each, refine's own unchanged. A `--link=libc` program
+built in the shell keeps its run path to glibc and runs. Closing met a
+false activation, SR-1979's builtin `compiler` read as the directory;
+the row was restated and the tool's reading filed as SR-3040.
 
 ### R16.57 — The IR verified once a pipeline
 
@@ -2059,7 +2126,7 @@ figure.
 
 ### R16.58 — A static image without the C library's start-up
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 `platform/posix`'s `system_adopt_start`, which only a program linked
@@ -2077,9 +2144,26 @@ Exit evidence: every static Linux image's `.text` and `.rodata` below
 the base by about those bytes, x86-64, arm64 and RV64 measured; a
 `--link=libc` program still starting; no other combination over its own.
 
+Done: `platform/posix`'s Linux `system_adopt_start` calls `adopt_start`
+only when `compiler.c_runtime` is true and is empty otherwise (D4620), so
+a static Linux image links neither. Measured with `measure.py size` on
+x86-64, arm64 and RV64 Linux, every workload and profile, on the item's
+base and its head, every static image's
+`.text` and `.rodata` fell and no section of any image rose: at
+`size/auto` 1,516 and 980 bytes on x86-64 (fasta's `.text` 7.0%,
+fannkuch-redux's 4.6%), 1,488 and 980 on arm64 and 2,040 and 980 on RV64,
+fibre and thread a little more, and the unoptimized profiles 6,048 to
+10,332 bytes of `.text`. `runtime/linux-process-entry-libc` and
+`abi/auxiliary-from-c` still start under `--link=libc` with the tables
+adopted. The Darwin, FreeBSD and Windows branches are untouched, firmware
+does not import `platform/posix`, and no board image moves. `SR-2248` stays open: a size rule that copies a
+routine called once would give every such routine at `size` a copy's
+debugger description, beside R16.61's inliner, for 78 bytes of one image;
+its row says why.
+
 ### R16.59 — x86-64 counts a comparison into a register
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 fasta's `select_symbol` counts the probabilities below a draw with a
@@ -2091,9 +2175,20 @@ cycles on x86-64.
 Exit evidence: fasta's x86-64 instructions and cycles before and after;
 no other combination over its own.
 
+Done: a choice of one or zero that a comparison's carry alone decides,
+whose one use is an addition that cannot trap right after it, is that
+addition as one `sbb $-1` or `adc $0` into the sum's register on x86-64
+(D4500), as arm64's `cinc`; a float `>=` or `<=` and an unsigned `<` or
+`>=` qualify, every other condition keeps D2574's `set` and extension.
+fasta 2500000 at speed, built by the starting compiler and by this one on
+the same host: 2,187.1 M to 1,902.1 M instructions (-13.0%), 739.5 M to
+629.0 M cycles (-14.9%, median of seven interleaved runs, spread 1.0%),
+output identical; the instruction sequence it replaces is strictly
+longer, so no other program's count grows.
+
 ### R16.60 — arm64 reaches a field from its base
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 D4097 and D4098 took the offset into the access and let an address slot
@@ -2109,6 +2204,39 @@ Exit evidence: `advance`'s arm64 instructions read before and after, and
 arm64 n-body and spectral-norm counted and timed on the arm64 host
 against the base; a GDB stop in `advance` showing a field read at its
 offset; no other combination over its own.
+
+Done: at `size` and `speed` arm64 reads and writes a field of the
+element an address slot holds at its offset from the slot's register,
+`ldr d19, [x2, #8]`, rather than forming the field's address, when the
+register holds through the last access and the offset fits the scaled
+immediate; and at `speed` a slot of one block stored once from a value
+that outlives it takes the value's register at the store (D4520, D4097's
+and D4098's arm64 form). `advance` at `speed` falls from 178
+instructions to 110 and its register `mov` from 50 to none; the
+prototype's 42.3% was this and two cleanups outside the item, a
+constant built twice and float copies around the square root. n-body at
+`armv8-a` `speed` runs 833,024,121 instructions for a million steps,
+from 1,395,024,417 (-40.3%), spectral-norm at 1000 961,019,086 from
+961,055,270 (no change: its loops reach no field through an address
+slot). Timed on the arm64 host, one Cortex-X925 core, five
+interleaved runs each, perf's user-space counters: n-body at
+50,000,000 steps from 10,680,798,993 cycles to 8,308,171,432 (-22.2%,
+2.744 s to 2.134 s, spread under 0.05%) and from 69.75 G instructions
+to 41.65 G; spectral-norm at 5500 6.451 G cycles at the base and 6.453 G
+with the change, within the runs' 0.2% spread. On an Apple M-series Mac,
+informative only, n-body fell from 2.87 s to 2.71 s and spectral-norm
+stayed 1.91 s. Of the 17 hosted workloads'
+`size` and `speed` arm64 counts at their fixtures' own arguments all 34
+fell and none rose, binary-trees 7.4% and the fibre and thread switches
+8.1% at `speed`. Of the 306 Linux and the 306 Windows arm64 images'
+`.text` 204 fell, every one at `size` or `speed`, and none rose: 0.36%
+and 0.38% over all of them; at `none` the assembly is unchanged and no
+section moved. The arm64 size baselines move and are recorded from the
+batch's gate. An LLDB stop in `advance` at
+`main.ldn:97` is `ldr d19, [x2, #0x8]` reading `bodies[0].y` with x2
+`&bodies[0]`, the same variables visible as at the base; the GDB
+sessions of `scripts/debug.sh --target=linux-arm64` passed. arm64's
+images at `none` emit what they did.
 
 ### R16.61 — A copy's own leaf calls copied too
 
@@ -2204,7 +2332,7 @@ combination over its own.
 
 ### R16.65 — Values kept out of the frame on the hosted backends
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 The rest of `SR-2543` and the copies the hosted allocators leave:
@@ -2223,6 +2351,41 @@ measured. Takes `SR-2543`.
 Exit evidence: spectral-norm, n-body, fasta and pidigits counted on
 x86-64 and arm64 and timed on both hosts against the base; n-body's
 `sqrtsd` reading its register; no other combination over its own.
+
+Done: a copy reads a scalar argument it only reads in its caller's
+slot, looking through lowering's temporaries, and an unchanged variable
+is loaded again after a copy rather than carried in a slot (D4700,
+D4701, D4709); the copied parameter's alias is described through that
+slot's register (D4702), and a `for` element's carrier may hold one
+(D4718). x86-64 makes a float quotient in its own register and its
+square root reads its operand's (D4706, D4710), gives floats D2654's
+and D2157's registers (D4712), holds a short-lived slot of several
+blocks over a span (D4703), lets a rewrite chain pass a commutative
+right operand and end at a store read after (D4716), narrows and widens
+in place (D4705, D4714, D4715), converts a register-held integer where
+it is (D4707) and divides by a power of two in place (D4708); arm64
+makes a float in a dying operand's register (D4711); hosted
+simplification narrows `x & mask` without the mask and forwards a store
+through an address to the next load (D4704, D4717), and hoisting moves
+widening conversions (D4713). Instructions at speed, base 369fdbe13 with
+R16.60 merged: spectral-norm 1000 1,441.1 M to 1,121.1 M on x86-64
+(-22.2%) and 961.0 M to 801.0 M on arm64 (-16.6%); n-body 1,000,000
+892.0 M to 772.0 M (-13.5%) and 833.0 M to 773.0 M (-7.2%); fasta
+2,500,000 1,902.1 M to 1,818.7 M (-4.4%) and 1,979.4 M to 1,917.5 M
+(-3.1%); pidigits 2,290.5 M to 1,915.6 M at 2000 (-16.4%) and 453.0 M to
+420.3 M at 1000 (-7.2%). Cycles, medians of interleaved runs on one
+core: on a Cortex-X925 spectral-norm 3000 -41.5%, n-body 5,000,000
+-8.3%, fasta 10,000,000 -3.2% and pidigits 4000 +0.7% (spreads at most
+0.4%); on an EPYC 7302 at load 40, spectral-norm -19.2%, n-body -20.0%,
+fasta -8.5% and pidigits -9.6% (spreads up to 6%). n-body's `sqrtsd`
+reads `%xmm12`. Every output is identical. Of the other hosted
+workloads' 60 counts at size and speed on both targets, all fall or
+hold but four x86-64 `speed` ones: k-nucleotide +0.3%, `library-text`
++0.3% and the fibre and thread switch counts +0.4%. Left of `SR-2543`:
+loads through a reference parameter moved before a loop, a field the
+loop updates kept in a register, `core/regex`'s DFA locals,
+`text-parse-f64` at two placements, and a `for` element described
+through its carrier.
 
 ### R16.66 — The high half of a product as one instruction
 
@@ -2288,7 +2451,7 @@ cycles against the base; no other combination over its own.
 
 ### R16.69 — Xtensa places a routine whose scratch finds no register
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 At `speed` the Xtensa backend gives up placement for a whole routine
@@ -2302,6 +2465,19 @@ instructions.
 
 Exit evidence: fourier-q31's ESP32 and ESP32-S3 cycles from the batch's
 boards against the base; no other combination over its own.
+
+Done: at every profile Xtensa's placement keeps a scratch word's web
+that finds no register in a home laid out for it, where it gave up the
+whole routine (D4640). `firmware-fourier-q31`'s `passes_q31` is placed at
+`none` and `speed` too, 1,238 lines at xtensa-esp32 `speed-auto` where it
+was 3,983. Over the measured set only fourier-q31's twelve Xtensa
+configurations change, `.text` 31% to 41% smaller (16,936 to 11,112 bytes
+at xtensa-esp32 `speed-auto`, 18,612 to 12,788 at xtensa-esp32s3). The
+refusal was commoner than the workloads showed: 114 runtime fixtures hold
+a routine now placed, mostly at `none`, among them `core/line`'s
+`divisor`, which the boards' serial ports call, so the ESP32 and ESP32-S3
+board images move and their hardware records are to be recorded again. The
+boards' fourier-q31 cycles come from the batch's boards.
 
 ### R16.70 — A distinct scalar passed as its base
 
@@ -7324,22 +7500,39 @@ fixtures, and no other workload over its own.
 
 ### R22.92 — `big`'s decimal text
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Split off by R22.90: `big-decimal`, the decimal text of a 65,536-bit
 integer, is 35 times GMP's `mpz_get_str` on x86-64 and 69 on arm64, being
 quadratic, a pass dividing by 10^9 for every nine digits, where a
-divide-and-conquer conversion is subquadratic. It takes SR-1928 (the
+divide-and-conquer conversion is subquadratic. It takes `SR-1928` (the
 register sweep of 2026-12-03): the conversion stands on a subquadratic division,
 Burnikel and Ziegler's or Newton's reciprocal, each above a threshold
 timed as the multiplication's were, with the `big-limbs-products`
 fixture's shapes extended past the new thresholds.
 
-Exit evidence: SR-1928's completion; `big-decimal` measured lower than its R22.80 baseline,
+Exit evidence: `SR-1928`'s completion; `big-decimal` measured lower than its R22.80 baseline,
 its text unchanged against `scripts/big_oracle.py`, the `core/big`
 fixtures still fitting Cortex-M0 where R22.90 left them, and no other
 workload over its own.
+
+Done: on hosted targets `limbs.divide` takes Burnikel and Ziegler's
+recursion where the divisor and the quotient reach 16 limbs, and decimal
+text of 20 limbs or more is written by halves over it, dividing by
+10^(9 2^j) squared into the caller's scratch, whose length the new
+`limbs.decimal_scratch` states (D4400); firmware keeps Algorithm D and the
+nine-digit passes. Measured as R22.80's costs, `big-decimal` went from
+34.8 to 9.7 times GMP on a rented CCX33 and from 68.7 to 10.2 on the arm64
+workstation's Cortex-X925, its digits agreeing with GMP's; `big-divide`
+went from 22.7 to 8.6 and from 23.4 to 8.2, and no other operation of the
+numbers part took longer than its R22.80 time. The
+thresholds were timed on an x86-64 host and an Apple arm64 laptop.
+`runtime/big-limbs-products`, generated by `scripts/big_oracle.py`, now
+holds quotients on either side of 16 limbs and decimal texts of 19 to 160
+limbs; it and every other `core/big` fixture still fit Cortex-M0 where
+R22.90 left them, the division fixtures' images unchanged and the text
+fixtures' within 104 bytes, from the source lines their checks name.
 
 ### The library's continuous items
 

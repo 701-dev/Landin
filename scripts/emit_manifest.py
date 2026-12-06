@@ -133,9 +133,9 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -448,8 +448,8 @@ def compile_one(job):
             return key, "refused:%d" % result.returncode, first_diagnostic(result)
         return key, hashlib.sha256(asm.read_bytes()).hexdigest(), None
     finally:
-        #  Each entry's assembly is hashed and gone: kept to the end, the
-        #  corpus's 335,000 entries' texts filled a 128 GiB disk.
+        #  Hashed, the request's output and its sidecars are spent: a run
+        #  that kept them wrote 15 GB before it ended.
         shutil.rmtree(asm.parent, ignore_errors=True)
 
 
@@ -726,7 +726,9 @@ def emit_both(job):
                 hashlib.sha256(result.stdout + result.stderr).hexdigest()))
         else:
             results.append(hashlib.sha256(asm.read_bytes()).hexdigest())
-        asm.unlink(missing_ok=True)
+    #  The request's directory holds the assembly and every sidecar refine
+    #  writes beside it; kept to the run's end they filled a disk.
+    shutil.rmtree(tmp, ignore_errors=True)
     return key, results
 
 

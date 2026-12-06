@@ -875,6 +875,40 @@ package body Landin.Tests.Platform_Suite is
         (Item, Missed, "a missing executable is a host failure");
    end Native_Arguments_And_Capture_Are_Preserved;
 
+   --  Deliberate native-host test of D4680: a run with settings keeps the
+   --  caller's environment, PATH among it, and each setting takes the
+   --  place of a variable of its name.
+   procedure Native_Settings_Join_The_Callers_Environment
+     (Item : in out Landin.Testing.Context);
+
+   procedure Native_Settings_Join_The_Callers_Environment
+     (Item : in out Landin.Testing.Context)
+   is
+      Runner   : Landin.Platform.Native.Tools.Native_Tool_Runner;
+      Result   : Landin.Platform.Tool_Result;
+      Args     : Landin.Platform.Path_List := Landin.Platform.Arguments ("-c");
+      Settings : Landin.Platform.Path_List;
+   begin
+      Ada.Environment_Variables.Set ("LANDIN_TEST_KEPT", "kept");
+      Ada.Environment_Variables.Set ("LANDIN_TEST_REPLACED", "caller's");
+      Landin.Platform.Add
+        (Args, "printf '%s|%s|%s' ""$LANDIN_TEST_KEPT"""
+           & " ""$LANDIN_TEST_REPLACED"" ""$LANDIN_TEST_ADDED""");
+      Settings.Append ("LANDIN_TEST_REPLACED=set");
+      Settings.Append ("LANDIN_TEST_ADDED=a=b");
+      Runner.Run_With_Settings ("sh", Args, Settings, Result);
+      Ada.Environment_Variables.Clear ("LANDIN_TEST_KEPT");
+      Ada.Environment_Variables.Clear ("LANDIN_TEST_REPLACED");
+      Landin.Testing.Check_Equal
+        (Item, Unbounded.To_String (Result.Output), "kept|set|a=b",
+         "the caller's variables stay and a setting replaces its name's");
+      Runner.Run_With_Settings
+        ("sh", Args, Landin.Platform.No_Arguments, Result);
+      Landin.Testing.Check_Equal
+        (Item, Unbounded.To_String (Result.Output), "||",
+         "no settings is the caller's environment as it is");
+   end Native_Settings_Join_The_Callers_Environment;
+
    --  Deliberate native-host test: a file's bytes reach a real tool's
    --  standard input, every one of them, once Set_Input names it; /dev/null
    --  is an input that ends at once; an input that cannot be opened is the
@@ -2340,6 +2374,9 @@ package body Landin.Tests.Platform_Suite is
       Landin.Testing.Register
         (Into, "platform", "publication protects actual direntries",
          Publication_Uses_Actual_Entries'Access);
+      Landin.Testing.Register
+        (Into, "platform", "native settings join the caller's environment",
+         Native_Settings_Join_The_Callers_Environment'Access);
       Landin.Testing.Register
         (Into, "platform", "native host names its executable directory",
          Native_Names_Its_Executable_Directory'Access);

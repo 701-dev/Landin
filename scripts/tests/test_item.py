@@ -839,6 +839,7 @@ class MergeMain(Clone):
         status, out = self.item("merge-main", FIRST)
         self.assertEqual(status, 2, out)
         self.assertIn("%s holds the promotion token" % SECOND, out)
+        self.assertIn("`item.py merge-main %s --no-queue`" % FIRST, out)
         self.assertEqual(git(self.worktree, "rev-parse", "HEAD"), head)
 
     def test_boards_refuse_a_head_main_is_not_an_ancestor_of(self):

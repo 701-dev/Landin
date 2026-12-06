@@ -1791,13 +1791,16 @@ package body Landin.Backend.Xtensa_Machine is
                            Victim_At := Held;
                         end if;
                      end loop;
+                     --  With no such victim the web itself stays in the
+                     --  frame: the low part lays out a home for any word
+                     --  a web keeps there, a scratch word's too, so one
+                     --  web is spilled rather than the routine selected
+                     --  word by word (D4640).
                      if Victim /= 0 then
                         Choice := Register_Of (Victim);
                         Register_Of (Victim) := 0;
                         Active.Delete (Victim_At);
                         Open (Choice) := True;
-                     elsif not Has_Home (Node_Word (Web)) then
-                        raise Not_Placed;
                      end if;
                   end;
                end if;

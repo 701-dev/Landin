@@ -371,6 +371,18 @@ package Landin.Platform is
       Result      : out Tool_Result;
       Capture     : Capture_Mode := Merged) is abstract;
 
+   --  Run as Run does, with the caller's environment and each item of
+   --  Settings, `NAME=VALUE`, in it in place of any variable of that name
+   --  the caller has.  A static link runs so, with what tells a Nix
+   --  linker wrapper to skip its run-path search (D4680).
+   procedure Run_With_Settings
+     (Host      : Tool_Runner;
+      Program   : String;
+      Arguments : Path_List;
+      Settings  : Path_List;
+      Result    : out Tool_Result;
+      Capture   : Capture_Mode := Merged) is abstract;
+
    --  D526: how a program `refine run` started ended.  Unlike a tool's,
    --  this carries the signal, because refine says which one ended the
    --  program and exits as a shell reports it, with 128 and its number.
