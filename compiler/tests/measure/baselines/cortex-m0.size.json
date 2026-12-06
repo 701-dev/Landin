@@ -20,7 +20,7 @@
   "armv6-m/none-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1864,
+    ".text": 1852,
     ".rodata": 12,
     ".bss": 8
    }
@@ -36,7 +36,7 @@
   "armv6-m/none-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12932,
+    ".text": 12736,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -53,7 +53,7 @@
   "armv6-m/none-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6380,
+    ".text": 6396,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -62,7 +62,7 @@
   "armv6-m/none-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6268,
+    ".text": 6256,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -88,7 +88,7 @@
   "armv6-m/none-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17668,
+    ".text": 17464,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -105,7 +105,7 @@
   "armv6-m/none-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3912,
+    ".text": 3896,
     ".rodata": 148,
     ".bss": 8
    }
@@ -113,7 +113,7 @@
   "armv6-m/none-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17020,
+    ".text": 17012,
     ".rodata": 248,
     ".bss": 296
    }
@@ -144,7 +144,7 @@
   "armv6-m/none-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1864,
+    ".text": 1860,
     ".bss": 4
    }
   },
@@ -166,7 +166,7 @@
   "armv6-m/none-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1864,
+    ".text": 1852,
     ".rodata": 12,
     ".bss": 8
    }
@@ -182,7 +182,7 @@
   "armv6-m/none-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12932,
+    ".text": 12736,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -199,7 +199,7 @@
   "armv6-m/none-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6380,
+    ".text": 6396,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -208,7 +208,7 @@
   "armv6-m/none-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6268,
+    ".text": 6256,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -234,7 +234,7 @@
   "armv6-m/none-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17668,
+    ".text": 17464,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -251,7 +251,7 @@
   "armv6-m/none-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3912,
+    ".text": 3896,
     ".rodata": 148,
     ".bss": 8
    }
@@ -259,7 +259,7 @@
   "armv6-m/none-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17020,
+    ".text": 17012,
     ".rodata": 248,
     ".bss": 296
    }
@@ -290,7 +290,7 @@
   "armv6-m/none-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1864,
+    ".text": 1860,
     ".bss": 4
    }
   },
@@ -312,7 +312,7 @@
   "armv6-m/none-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1864,
+    ".text": 1852,
     ".rodata": 12,
     ".bss": 8
    }
@@ -328,7 +328,7 @@
   "armv6-m/none-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12912,
+    ".text": 12720,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -345,7 +345,7 @@
   "armv6-m/none-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6376,
+    ".text": 6392,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -354,7 +354,7 @@
   "armv6-m/none-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6268,
+    ".text": 6256,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -380,7 +380,7 @@
   "armv6-m/none-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17648,
+    ".text": 17440,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -397,7 +397,7 @@
   "armv6-m/none-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3908,
+    ".text": 3892,
     ".rodata": 148,
     ".bss": 8
    }
@@ -405,7 +405,7 @@
   "armv6-m/none-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17008,
+    ".text": 17000,
     ".rodata": 248,
     ".bss": 296
    }
@@ -436,7 +436,7 @@
   "armv6-m/none-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1864,
+    ".text": 1860,
     ".bss": 4
    }
   },
@@ -450,7 +450,7 @@
   "armv6-m/size-all/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3004,
+    ".text": 2996,
     ".rodata": 552,
     ".bss": 4
    }
@@ -458,14 +458,14 @@
   "armv6-m/size-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 936,
+    ".text": 932,
     ".bss": 8
    }
   },
   "armv6-m/size-all/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6752,
+    ".text": 6620,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -473,7 +473,7 @@
   "armv6-m/size-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7380,
+    ".text": 6672,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -482,7 +482,7 @@
   "armv6-m/size-all/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6956,
+    ".text": 6932,
     ".rodata": 280,
     ".bss": 8
    }
@@ -490,7 +490,7 @@
   "armv6-m/size-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3372,
+    ".text": 3368,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -499,7 +499,7 @@
   "armv6-m/size-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3196,
+    ".text": 3160,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -508,7 +508,7 @@
   "armv6-m/size-all/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9856,
+    ".text": 9820,
     ".rodata": 244,
     ".bss": 584
    }
@@ -516,7 +516,7 @@
   "armv6-m/size-all/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8912,
+    ".text": 8844,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -525,7 +525,7 @@
   "armv6-m/size-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8764,
+    ".text": 8484,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -534,7 +534,7 @@
   "armv6-m/size-all/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2040,
+    ".text": 1996,
     ".rodata": 140,
     ".bss": 8
    }
@@ -542,7 +542,7 @@
   "armv6-m/size-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1916,
+    ".text": 1852,
     ".rodata": 140,
     ".bss": 8
    }
@@ -550,7 +550,7 @@
   "armv6-m/size-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 10512,
+    ".text": 10468,
     ".rodata": 244,
     ".bss": 296
    }
@@ -558,7 +558,7 @@
   "armv6-m/size-all/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7524,
+    ".text": 7496,
     ".rodata": 96,
     ".bss": 328
    }
@@ -566,7 +566,7 @@
   "armv6-m/size-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9836,
+    ".text": 9832,
     ".rodata": 24,
     ".bss": 8
    }
@@ -581,7 +581,7 @@
   "armv6-m/size-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1188,
+    ".text": 1184,
     ".bss": 4
    }
   },
@@ -595,7 +595,7 @@
   "armv6-m/size-auto/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2992,
+    ".text": 2984,
     ".rodata": 552,
     ".bss": 4
    }
@@ -603,14 +603,14 @@
   "armv6-m/size-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 936,
+    ".text": 932,
     ".bss": 8
    }
   },
   "armv6-m/size-auto/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6752,
+    ".text": 6620,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -618,7 +618,7 @@
   "armv6-m/size-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7380,
+    ".text": 6672,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -627,7 +627,7 @@
   "armv6-m/size-auto/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6956,
+    ".text": 6932,
     ".rodata": 280,
     ".bss": 8
    }
@@ -635,7 +635,7 @@
   "armv6-m/size-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3372,
+    ".text": 3368,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -644,7 +644,7 @@
   "armv6-m/size-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3196,
+    ".text": 3160,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -653,7 +653,7 @@
   "armv6-m/size-auto/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9856,
+    ".text": 9820,
     ".rodata": 244,
     ".bss": 584
    }
@@ -661,7 +661,7 @@
   "armv6-m/size-auto/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8912,
+    ".text": 8844,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -670,7 +670,7 @@
   "armv6-m/size-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8764,
+    ".text": 8484,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -679,7 +679,7 @@
   "armv6-m/size-auto/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2040,
+    ".text": 1996,
     ".rodata": 140,
     ".bss": 8
    }
@@ -687,7 +687,7 @@
   "armv6-m/size-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1916,
+    ".text": 1852,
     ".rodata": 140,
     ".bss": 8
    }
@@ -695,7 +695,7 @@
   "armv6-m/size-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 10512,
+    ".text": 10468,
     ".rodata": 244,
     ".bss": 296
    }
@@ -703,7 +703,7 @@
   "armv6-m/size-auto/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7516,
+    ".text": 7488,
     ".rodata": 96,
     ".bss": 328
    }
@@ -711,7 +711,7 @@
   "armv6-m/size-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9836,
+    ".text": 9832,
     ".rodata": 24,
     ".bss": 8
    }
@@ -726,7 +726,7 @@
   "armv6-m/size-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1188,
+    ".text": 1184,
     ".bss": 4
    }
   },
@@ -740,7 +740,7 @@
   "armv6-m/size-off/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2992,
+    ".text": 2984,
     ".rodata": 552,
     ".bss": 4
    }
@@ -748,14 +748,14 @@
   "armv6-m/size-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 936,
+    ".text": 932,
     ".bss": 8
    }
   },
   "armv6-m/size-off/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6740,
+    ".text": 6612,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -763,7 +763,7 @@
   "armv6-m/size-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7376,
+    ".text": 6676,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -772,7 +772,7 @@
   "armv6-m/size-off/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6952,
+    ".text": 6928,
     ".rodata": 280,
     ".bss": 8
    }
@@ -780,7 +780,7 @@
   "armv6-m/size-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3368,
+    ".text": 3364,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -789,7 +789,7 @@
   "armv6-m/size-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3192,
+    ".text": 3156,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -798,7 +798,7 @@
   "armv6-m/size-off/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9832,
+    ".text": 9796,
     ".rodata": 244,
     ".bss": 584
    }
@@ -806,7 +806,7 @@
   "armv6-m/size-off/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8896,
+    ".text": 8828,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -815,7 +815,7 @@
   "armv6-m/size-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8760,
+    ".text": 8476,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -824,7 +824,7 @@
   "armv6-m/size-off/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2036,
+    ".text": 1992,
     ".rodata": 140,
     ".bss": 8
    }
@@ -832,7 +832,7 @@
   "armv6-m/size-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1916,
+    ".text": 1852,
     ".rodata": 140,
     ".bss": 8
    }
@@ -840,7 +840,7 @@
   "armv6-m/size-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 10492,
+    ".text": 10448,
     ".rodata": 244,
     ".bss": 296
    }
@@ -848,7 +848,7 @@
   "armv6-m/size-off/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7488,
+    ".text": 7460,
     ".rodata": 96,
     ".bss": 328
    }
@@ -856,7 +856,7 @@
   "armv6-m/size-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9836,
+    ".text": 9832,
     ".rodata": 24,
     ".bss": 8
    }
@@ -871,7 +871,7 @@
   "armv6-m/size-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1188,
+    ".text": 1184,
     ".bss": 4
    }
   },
@@ -885,7 +885,7 @@
   "armv6-m/speed-all/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3024,
+    ".text": 3016,
     ".rodata": 552,
     ".bss": 4
    }
@@ -893,14 +893,14 @@
   "armv6-m/speed-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 932,
+    ".text": 924,
     ".bss": 8
    }
   },
   "armv6-m/speed-all/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6708,
+    ".text": 6288,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -908,7 +908,7 @@
   "armv6-m/speed-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7372,
+    ".text": 6564,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -917,7 +917,7 @@
   "armv6-m/speed-all/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6940,
+    ".text": 6920,
     ".rodata": 280,
     ".bss": 8
    }
@@ -925,7 +925,7 @@
   "armv6-m/speed-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3340,
+    ".text": 3280,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -934,7 +934,7 @@
   "armv6-m/speed-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3196,
+    ".text": 3148,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -943,7 +943,7 @@
   "armv6-m/speed-all/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9808,
+    ".text": 9776,
     ".rodata": 244,
     ".bss": 584
    }
@@ -951,7 +951,7 @@
   "armv6-m/speed-all/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8888,
+    ".text": 8564,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -960,7 +960,7 @@
   "armv6-m/speed-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8804,
+    ".text": 8436,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -969,7 +969,7 @@
   "armv6-m/speed-all/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1984,
+    ".text": 1908,
     ".rodata": 140,
     ".bss": 8
    }
@@ -977,7 +977,7 @@
   "armv6-m/speed-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1876,
+    ".text": 1812,
     ".rodata": 140,
     ".bss": 8
    }
@@ -985,7 +985,7 @@
   "armv6-m/speed-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 10452,
+    ".text": 10416,
     ".rodata": 244,
     ".bss": 296
    }
@@ -993,7 +993,7 @@
   "armv6-m/speed-all/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7356,
+    ".text": 7332,
     ".rodata": 96,
     ".bss": 328
    }
@@ -1001,7 +1001,7 @@
   "armv6-m/speed-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9856,
+    ".text": 9852,
     ".rodata": 24,
     ".bss": 8
    }
@@ -1016,7 +1016,7 @@
   "armv6-m/speed-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1100,
+    ".text": 1088,
     ".bss": 4
    }
   },
@@ -1030,7 +1030,7 @@
   "armv6-m/speed-auto/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3024,
+    ".text": 3016,
     ".rodata": 552,
     ".bss": 4
    }
@@ -1038,14 +1038,14 @@
   "armv6-m/speed-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 932,
+    ".text": 924,
     ".bss": 8
    }
   },
   "armv6-m/speed-auto/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6708,
+    ".text": 6288,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -1053,7 +1053,7 @@
   "armv6-m/speed-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7372,
+    ".text": 6564,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -1062,7 +1062,7 @@
   "armv6-m/speed-auto/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6940,
+    ".text": 6920,
     ".rodata": 280,
     ".bss": 8
    }
@@ -1070,7 +1070,7 @@
   "armv6-m/speed-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3340,
+    ".text": 3280,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1079,7 +1079,7 @@
   "armv6-m/speed-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3196,
+    ".text": 3148,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1088,7 +1088,7 @@
   "armv6-m/speed-auto/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9808,
+    ".text": 9776,
     ".rodata": 244,
     ".bss": 584
    }
@@ -1096,7 +1096,7 @@
   "armv6-m/speed-auto/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8888,
+    ".text": 8564,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -1105,7 +1105,7 @@
   "armv6-m/speed-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8804,
+    ".text": 8436,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -1114,7 +1114,7 @@
   "armv6-m/speed-auto/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1984,
+    ".text": 1908,
     ".rodata": 140,
     ".bss": 8
    }
@@ -1122,7 +1122,7 @@
   "armv6-m/speed-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1876,
+    ".text": 1812,
     ".rodata": 140,
     ".bss": 8
    }
@@ -1130,7 +1130,7 @@
   "armv6-m/speed-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 10452,
+    ".text": 10416,
     ".rodata": 244,
     ".bss": 296
    }
@@ -1138,7 +1138,7 @@
   "armv6-m/speed-auto/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7356,
+    ".text": 7332,
     ".rodata": 96,
     ".bss": 328
    }
@@ -1146,7 +1146,7 @@
   "armv6-m/speed-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9856,
+    ".text": 9852,
     ".rodata": 24,
     ".bss": 8
    }
@@ -1161,7 +1161,7 @@
   "armv6-m/speed-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1100,
+    ".text": 1088,
     ".bss": 4
    }
   },
@@ -1175,7 +1175,7 @@
   "armv6-m/speed-off/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3012,
+    ".text": 3004,
     ".rodata": 552,
     ".bss": 4
    }
@@ -1183,14 +1183,14 @@
   "armv6-m/speed-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 932,
+    ".text": 924,
     ".bss": 8
    }
   },
   "armv6-m/speed-off/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6696,
+    ".text": 6280,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -1198,7 +1198,7 @@
   "armv6-m/speed-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7368,
+    ".text": 6568,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -1207,7 +1207,7 @@
   "armv6-m/speed-off/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6936,
+    ".text": 6916,
     ".rodata": 280,
     ".bss": 8
    }
@@ -1215,7 +1215,7 @@
   "armv6-m/speed-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3336,
+    ".text": 3276,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1224,7 +1224,7 @@
   "armv6-m/speed-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3192,
+    ".text": 3144,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1233,7 +1233,7 @@
   "armv6-m/speed-off/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9784,
+    ".text": 9752,
     ".rodata": 244,
     ".bss": 584
    }
@@ -1241,7 +1241,7 @@
   "armv6-m/speed-off/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8876,
+    ".text": 8552,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -1250,7 +1250,7 @@
   "armv6-m/speed-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8800,
+    ".text": 8428,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -1259,7 +1259,7 @@
   "armv6-m/speed-off/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1980,
+    ".text": 1904,
     ".rodata": 140,
     ".bss": 8
    }
@@ -1267,7 +1267,7 @@
   "armv6-m/speed-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1876,
+    ".text": 1812,
     ".rodata": 140,
     ".bss": 8
    }
@@ -1275,7 +1275,7 @@
   "armv6-m/speed-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 10428,
+    ".text": 10392,
     ".rodata": 244,
     ".bss": 296
    }
@@ -1283,7 +1283,7 @@
   "armv6-m/speed-off/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7316,
+    ".text": 7292,
     ".rodata": 96,
     ".bss": 328
    }
@@ -1291,7 +1291,7 @@
   "armv6-m/speed-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 9856,
+    ".text": 9852,
     ".rodata": 24,
     ".bss": 8
    }
@@ -1306,7 +1306,7 @@
   "armv6-m/speed-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1100,
+    ".text": 1088,
     ".bss": 4
    }
   },
@@ -1328,7 +1328,7 @@
   "armv7-m/none-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1792,
+    ".text": 1784,
     ".rodata": 12,
     ".bss": 8
    }
@@ -1344,7 +1344,7 @@
   "armv7-m/none-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12120,
+    ".text": 11940,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -1361,7 +1361,7 @@
   "armv7-m/none-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6496,
+    ".text": 6516,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1370,7 +1370,7 @@
   "armv7-m/none-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6408,
+    ".text": 6396,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1396,7 +1396,7 @@
   "armv7-m/none-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17196,
+    ".text": 16996,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -1413,7 +1413,7 @@
   "armv7-m/none-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3736,
+    ".text": 3712,
     ".rodata": 148,
     ".bss": 8
    }
@@ -1421,7 +1421,7 @@
   "armv7-m/none-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 13840,
+    ".text": 13828,
     ".rodata": 208,
     ".bss": 296
    }
@@ -1452,7 +1452,7 @@
   "armv7-m/none-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1432,
+    ".text": 1428,
     ".bss": 4
    }
   },
@@ -1474,7 +1474,7 @@
   "armv7-m/none-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1792,
+    ".text": 1784,
     ".rodata": 12,
     ".bss": 8
    }
@@ -1490,7 +1490,7 @@
   "armv7-m/none-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12120,
+    ".text": 11940,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -1507,7 +1507,7 @@
   "armv7-m/none-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6496,
+    ".text": 6516,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1516,7 +1516,7 @@
   "armv7-m/none-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6408,
+    ".text": 6396,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1542,7 +1542,7 @@
   "armv7-m/none-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17196,
+    ".text": 16996,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -1559,7 +1559,7 @@
   "armv7-m/none-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3736,
+    ".text": 3712,
     ".rodata": 148,
     ".bss": 8
    }
@@ -1567,7 +1567,7 @@
   "armv7-m/none-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 13840,
+    ".text": 13828,
     ".rodata": 208,
     ".bss": 296
    }
@@ -1598,7 +1598,7 @@
   "armv7-m/none-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1432,
+    ".text": 1428,
     ".bss": 4
    }
   },
@@ -1620,7 +1620,7 @@
   "armv7-m/none-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1792,
+    ".text": 1784,
     ".rodata": 12,
     ".bss": 8
    }
@@ -1636,7 +1636,7 @@
   "armv7-m/none-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12104,
+    ".text": 11924,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -1653,7 +1653,7 @@
   "armv7-m/none-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6492,
+    ".text": 6512,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1662,7 +1662,7 @@
   "armv7-m/none-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6404,
+    ".text": 6392,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1688,7 +1688,7 @@
   "armv7-m/none-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17180,
+    ".text": 16976,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -1705,7 +1705,7 @@
   "armv7-m/none-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3730,
+    ".text": 3708,
     ".rodata": 148,
     ".bss": 8
    }
@@ -1713,7 +1713,7 @@
   "armv7-m/none-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 13828,
+    ".text": 13816,
     ".rodata": 208,
     ".bss": 296
    }
@@ -1744,7 +1744,7 @@
   "armv7-m/none-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1432,
+    ".text": 1428,
     ".bss": 4
    }
   },
@@ -1758,7 +1758,7 @@
   "armv7-m/size-all/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2980,
+    ".text": 2972,
     ".rodata": 552,
     ".bss": 4
    }
@@ -1766,14 +1766,14 @@
   "armv7-m/size-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 856,
+    ".text": 848,
     ".bss": 8
    }
   },
   "armv7-m/size-all/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5534,
+    ".text": 5430,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -1781,7 +1781,7 @@
   "armv7-m/size-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6612,
+    ".text": 5896,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -1790,7 +1790,7 @@
   "armv7-m/size-all/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4156,
+    ".text": 4136,
     ".rodata": 240,
     ".bss": 8
    }
@@ -1798,7 +1798,7 @@
   "armv7-m/size-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3536,
+    ".text": 3532,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1807,7 +1807,7 @@
   "armv7-m/size-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3376,
+    ".text": 3336,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1816,7 +1816,7 @@
   "armv7-m/size-all/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6272,
+    ".text": 6244,
     ".rodata": 204,
     ".bss": 584
    }
@@ -1824,7 +1824,7 @@
   "armv7-m/size-all/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8380,
+    ".text": 8344,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -1833,7 +1833,7 @@
   "armv7-m/size-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8296,
+    ".text": 8060,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -1842,7 +1842,7 @@
   "armv7-m/size-all/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1832,
+    ".text": 1800,
     ".rodata": 140,
     ".bss": 8
    }
@@ -1850,7 +1850,7 @@
   "armv7-m/size-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1716,
+    ".text": 1664,
     ".rodata": 140,
     ".bss": 8
    }
@@ -1858,7 +1858,7 @@
   "armv7-m/size-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7376,
+    ".text": 7340,
     ".rodata": 204,
     ".bss": 296
    }
@@ -1866,7 +1866,7 @@
   "armv7-m/size-all/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6980,
+    ".text": 6952,
     ".rodata": 96,
     ".bss": 328
    }
@@ -1874,7 +1874,7 @@
   "armv7-m/size-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3684,
+    ".text": 3680,
     ".bss": 8
    }
   },
@@ -1888,7 +1888,7 @@
   "armv7-m/size-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 752,
+    ".text": 748,
     ".bss": 4
    }
   },
@@ -1902,7 +1902,7 @@
   "armv7-m/size-auto/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2968,
+    ".text": 2960,
     ".rodata": 552,
     ".bss": 4
    }
@@ -1910,14 +1910,14 @@
   "armv7-m/size-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 856,
+    ".text": 848,
     ".bss": 8
    }
   },
   "armv7-m/size-auto/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5534,
+    ".text": 5430,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -1925,7 +1925,7 @@
   "armv7-m/size-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6612,
+    ".text": 5896,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -1934,7 +1934,7 @@
   "armv7-m/size-auto/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4156,
+    ".text": 4136,
     ".rodata": 240,
     ".bss": 8
    }
@@ -1942,7 +1942,7 @@
   "armv7-m/size-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3536,
+    ".text": 3532,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1951,7 +1951,7 @@
   "armv7-m/size-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3376,
+    ".text": 3336,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -1960,7 +1960,7 @@
   "armv7-m/size-auto/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6272,
+    ".text": 6244,
     ".rodata": 204,
     ".bss": 584
    }
@@ -1968,7 +1968,7 @@
   "armv7-m/size-auto/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8380,
+    ".text": 8344,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -1977,7 +1977,7 @@
   "armv7-m/size-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8296,
+    ".text": 8060,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -1986,7 +1986,7 @@
   "armv7-m/size-auto/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1832,
+    ".text": 1800,
     ".rodata": 140,
     ".bss": 8
    }
@@ -1994,7 +1994,7 @@
   "armv7-m/size-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1716,
+    ".text": 1664,
     ".rodata": 140,
     ".bss": 8
    }
@@ -2002,7 +2002,7 @@
   "armv7-m/size-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7376,
+    ".text": 7340,
     ".rodata": 204,
     ".bss": 296
    }
@@ -2010,7 +2010,7 @@
   "armv7-m/size-auto/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6970,
+    ".text": 6942,
     ".rodata": 96,
     ".bss": 328
    }
@@ -2018,7 +2018,7 @@
   "armv7-m/size-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3684,
+    ".text": 3680,
     ".bss": 8
    }
   },
@@ -2032,7 +2032,7 @@
   "armv7-m/size-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 752,
+    ".text": 748,
     ".bss": 4
    }
   },
@@ -2046,7 +2046,7 @@
   "armv7-m/size-off/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2968,
+    ".text": 2960,
     ".rodata": 552,
     ".bss": 4
    }
@@ -2054,14 +2054,14 @@
   "armv7-m/size-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 856,
+    ".text": 848,
     ".bss": 8
    }
   },
   "armv7-m/size-off/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5524,
+    ".text": 5424,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -2069,7 +2069,7 @@
   "armv7-m/size-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6608,
+    ".text": 5900,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -2078,7 +2078,7 @@
   "armv7-m/size-off/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4152,
+    ".text": 4132,
     ".rodata": 240,
     ".bss": 8
    }
@@ -2086,7 +2086,7 @@
   "armv7-m/size-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3532,
+    ".text": 3528,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2095,7 +2095,7 @@
   "armv7-m/size-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3368,
+    ".text": 3332,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2104,7 +2104,7 @@
   "armv7-m/size-off/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6248,
+    ".text": 6220,
     ".rodata": 204,
     ".bss": 584
    }
@@ -2112,7 +2112,7 @@
   "armv7-m/size-off/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8364,
+    ".text": 8328,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -2121,7 +2121,7 @@
   "armv7-m/size-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8296,
+    ".text": 8056,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -2130,7 +2130,7 @@
   "armv7-m/size-off/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1826,
+    ".text": 1794,
     ".rodata": 140,
     ".bss": 8
    }
@@ -2138,7 +2138,7 @@
   "armv7-m/size-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1716,
+    ".text": 1662,
     ".rodata": 140,
     ".bss": 8
    }
@@ -2146,7 +2146,7 @@
   "armv7-m/size-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7352,
+    ".text": 7316,
     ".rodata": 204,
     ".bss": 296
    }
@@ -2154,7 +2154,7 @@
   "armv7-m/size-off/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6940,
+    ".text": 6912,
     ".rodata": 96,
     ".bss": 328
    }
@@ -2162,7 +2162,7 @@
   "armv7-m/size-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3684,
+    ".text": 3680,
     ".bss": 8
    }
   },
@@ -2176,7 +2176,7 @@
   "armv7-m/size-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 752,
+    ".text": 748,
     ".bss": 4
    }
   },
@@ -2190,7 +2190,7 @@
   "armv7-m/speed-all/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2992,
+    ".text": 2984,
     ".rodata": 552,
     ".bss": 4
    }
@@ -2198,14 +2198,14 @@
   "armv7-m/speed-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 868,
+    ".text": 864,
     ".bss": 8
    }
   },
   "armv7-m/speed-all/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5648,
+    ".text": 5280,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -2213,7 +2213,7 @@
   "armv7-m/speed-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6752,
+    ".text": 5940,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -2222,7 +2222,7 @@
   "armv7-m/speed-all/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4088,
+    ".text": 4072,
     ".rodata": 240,
     ".bss": 8
    }
@@ -2230,7 +2230,7 @@
   "armv7-m/speed-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3556,
+    ".text": 3496,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2239,7 +2239,7 @@
   "armv7-m/speed-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3444,
+    ".text": 3376,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2248,7 +2248,7 @@
   "armv7-m/speed-all/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6228,
+    ".text": 6204,
     ".rodata": 204,
     ".bss": 584
    }
@@ -2256,7 +2256,7 @@
   "armv7-m/speed-all/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8512,
+    ".text": 8280,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -2265,7 +2265,7 @@
   "armv7-m/speed-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8520,
+    ".text": 8168,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -2274,7 +2274,7 @@
   "armv7-m/speed-all/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1848,
+    ".text": 1780,
     ".rodata": 140,
     ".bss": 8
    }
@@ -2282,7 +2282,7 @@
   "armv7-m/speed-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1756,
+    ".text": 1692,
     ".rodata": 140,
     ".bss": 8
    }
@@ -2290,7 +2290,7 @@
   "armv7-m/speed-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7328,
+    ".text": 7300,
     ".rodata": 204,
     ".bss": 296
    }
@@ -2298,7 +2298,7 @@
   "armv7-m/speed-all/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7008,
+    ".text": 6984,
     ".rodata": 96,
     ".bss": 328
    }
@@ -2306,7 +2306,7 @@
   "armv7-m/speed-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3732,
+    ".text": 3728,
     ".bss": 8
    }
   },
@@ -2320,7 +2320,7 @@
   "armv7-m/speed-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 680,
+    ".text": 672,
     ".bss": 4
    }
   },
@@ -2334,7 +2334,7 @@
   "armv7-m/speed-auto/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2992,
+    ".text": 2984,
     ".rodata": 552,
     ".bss": 4
    }
@@ -2342,14 +2342,14 @@
   "armv7-m/speed-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 868,
+    ".text": 864,
     ".bss": 8
    }
   },
   "armv7-m/speed-auto/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5648,
+    ".text": 5280,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -2357,7 +2357,7 @@
   "armv7-m/speed-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6752,
+    ".text": 5940,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -2366,7 +2366,7 @@
   "armv7-m/speed-auto/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4088,
+    ".text": 4072,
     ".rodata": 240,
     ".bss": 8
    }
@@ -2374,7 +2374,7 @@
   "armv7-m/speed-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3556,
+    ".text": 3496,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2383,7 +2383,7 @@
   "armv7-m/speed-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3444,
+    ".text": 3376,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2392,7 +2392,7 @@
   "armv7-m/speed-auto/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6228,
+    ".text": 6204,
     ".rodata": 204,
     ".bss": 584
    }
@@ -2400,7 +2400,7 @@
   "armv7-m/speed-auto/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8512,
+    ".text": 8280,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -2409,7 +2409,7 @@
   "armv7-m/speed-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8520,
+    ".text": 8168,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -2418,7 +2418,7 @@
   "armv7-m/speed-auto/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1848,
+    ".text": 1780,
     ".rodata": 140,
     ".bss": 8
    }
@@ -2426,7 +2426,7 @@
   "armv7-m/speed-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1756,
+    ".text": 1692,
     ".rodata": 140,
     ".bss": 8
    }
@@ -2434,7 +2434,7 @@
   "armv7-m/speed-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7328,
+    ".text": 7300,
     ".rodata": 204,
     ".bss": 296
    }
@@ -2442,7 +2442,7 @@
   "armv7-m/speed-auto/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7008,
+    ".text": 6984,
     ".rodata": 96,
     ".bss": 328
    }
@@ -2450,7 +2450,7 @@
   "armv7-m/speed-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3732,
+    ".text": 3728,
     ".bss": 8
    }
   },
@@ -2464,7 +2464,7 @@
   "armv7-m/speed-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 680,
+    ".text": 672,
     ".bss": 4
    }
   },
@@ -2478,7 +2478,7 @@
   "armv7-m/speed-off/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2980,
+    ".text": 2972,
     ".rodata": 552,
     ".bss": 4
    }
@@ -2486,14 +2486,14 @@
   "armv7-m/speed-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 868,
+    ".text": 864,
     ".bss": 8
    }
   },
   "armv7-m/speed-off/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5636,
+    ".text": 5272,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -2501,7 +2501,7 @@
   "armv7-m/speed-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6748,
+    ".text": 5940,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -2510,7 +2510,7 @@
   "armv7-m/speed-off/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4084,
+    ".text": 4068,
     ".rodata": 240,
     ".bss": 8
    }
@@ -2518,7 +2518,7 @@
   "armv7-m/speed-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3568,
+    ".text": 3512,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2527,7 +2527,7 @@
   "armv7-m/speed-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3460,
+    ".text": 3388,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2536,7 +2536,7 @@
   "armv7-m/speed-off/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6204,
+    ".text": 6180,
     ".rodata": 204,
     ".bss": 584
    }
@@ -2544,7 +2544,7 @@
   "armv7-m/speed-off/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8500,
+    ".text": 8268,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -2553,7 +2553,7 @@
   "armv7-m/speed-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8520,
+    ".text": 8164,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -2562,7 +2562,7 @@
   "armv7-m/speed-off/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1844,
+    ".text": 1774,
     ".rodata": 140,
     ".bss": 8
    }
@@ -2570,7 +2570,7 @@
   "armv7-m/speed-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1756,
+    ".text": 1690,
     ".rodata": 140,
     ".bss": 8
    }
@@ -2578,7 +2578,7 @@
   "armv7-m/speed-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7304,
+    ".text": 7276,
     ".rodata": 204,
     ".bss": 296
    }
@@ -2586,7 +2586,7 @@
   "armv7-m/speed-off/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6970,
+    ".text": 6946,
     ".rodata": 96,
     ".bss": 328
    }
@@ -2594,7 +2594,7 @@
   "armv7-m/speed-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3732,
+    ".text": 3728,
     ".bss": 8
    }
   },
@@ -2608,7 +2608,7 @@
   "armv7-m/speed-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 680,
+    ".text": 672,
     ".bss": 4
    }
   },
@@ -2630,7 +2630,7 @@
   "armv7e-m/none-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1792,
+    ".text": 1784,
     ".rodata": 12,
     ".bss": 8
    }
@@ -2646,7 +2646,7 @@
   "armv7e-m/none-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12108,
+    ".text": 11928,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -2663,7 +2663,7 @@
   "armv7e-m/none-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6484,
+    ".text": 6504,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2672,7 +2672,7 @@
   "armv7e-m/none-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6396,
+    ".text": 6384,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2698,7 +2698,7 @@
   "armv7e-m/none-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17184,
+    ".text": 16984,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -2715,7 +2715,7 @@
   "armv7e-m/none-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3736,
+    ".text": 3712,
     ".rodata": 148,
     ".bss": 8
    }
@@ -2723,7 +2723,7 @@
   "armv7e-m/none-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 13840,
+    ".text": 13828,
     ".rodata": 208,
     ".bss": 296
    }
@@ -2754,7 +2754,7 @@
   "armv7e-m/none-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1432,
+    ".text": 1428,
     ".bss": 4
    }
   },
@@ -2776,7 +2776,7 @@
   "armv7e-m/none-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1792,
+    ".text": 1784,
     ".rodata": 12,
     ".bss": 8
    }
@@ -2792,7 +2792,7 @@
   "armv7e-m/none-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12108,
+    ".text": 11928,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -2809,7 +2809,7 @@
   "armv7e-m/none-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6484,
+    ".text": 6504,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2818,7 +2818,7 @@
   "armv7e-m/none-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6396,
+    ".text": 6384,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2844,7 +2844,7 @@
   "armv7e-m/none-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17184,
+    ".text": 16984,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -2861,7 +2861,7 @@
   "armv7e-m/none-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3736,
+    ".text": 3712,
     ".rodata": 148,
     ".bss": 8
    }
@@ -2869,7 +2869,7 @@
   "armv7e-m/none-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 13840,
+    ".text": 13828,
     ".rodata": 208,
     ".bss": 296
    }
@@ -2900,7 +2900,7 @@
   "armv7e-m/none-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1432,
+    ".text": 1428,
     ".bss": 4
    }
   },
@@ -2922,7 +2922,7 @@
   "armv7e-m/none-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1792,
+    ".text": 1784,
     ".rodata": 12,
     ".bss": 8
    }
@@ -2938,7 +2938,7 @@
   "armv7e-m/none-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12092,
+    ".text": 11912,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -2955,7 +2955,7 @@
   "armv7e-m/none-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6480,
+    ".text": 6500,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2964,7 +2964,7 @@
   "armv7e-m/none-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6392,
+    ".text": 6380,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -2990,7 +2990,7 @@
   "armv7e-m/none-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17168,
+    ".text": 16964,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -3007,7 +3007,7 @@
   "armv7e-m/none-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3730,
+    ".text": 3708,
     ".rodata": 148,
     ".bss": 8
    }
@@ -3015,7 +3015,7 @@
   "armv7e-m/none-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 13828,
+    ".text": 13816,
     ".rodata": 208,
     ".bss": 296
    }
@@ -3046,7 +3046,7 @@
   "armv7e-m/none-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1432,
+    ".text": 1428,
     ".bss": 4
    }
   },
@@ -3060,7 +3060,7 @@
   "armv7e-m/size-all/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2980,
+    ".text": 2972,
     ".rodata": 552,
     ".bss": 4
    }
@@ -3068,14 +3068,14 @@
   "armv7e-m/size-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 856,
+    ".text": 848,
     ".bss": 8
    }
   },
   "armv7e-m/size-all/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5534,
+    ".text": 5430,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -3083,7 +3083,7 @@
   "armv7e-m/size-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6600,
+    ".text": 5884,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -3092,7 +3092,7 @@
   "armv7e-m/size-all/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4156,
+    ".text": 4136,
     ".rodata": 240,
     ".bss": 8
    }
@@ -3100,7 +3100,7 @@
   "armv7e-m/size-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3524,
+    ".text": 3520,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3109,7 +3109,7 @@
   "armv7e-m/size-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3364,
+    ".text": 3324,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3118,7 +3118,7 @@
   "armv7e-m/size-all/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6272,
+    ".text": 6244,
     ".rodata": 204,
     ".bss": 584
    }
@@ -3126,7 +3126,7 @@
   "armv7e-m/size-all/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8368,
+    ".text": 8332,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -3135,7 +3135,7 @@
   "armv7e-m/size-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8284,
+    ".text": 8048,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -3144,7 +3144,7 @@
   "armv7e-m/size-all/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1832,
+    ".text": 1800,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3152,7 +3152,7 @@
   "armv7e-m/size-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1716,
+    ".text": 1664,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3160,7 +3160,7 @@
   "armv7e-m/size-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7376,
+    ".text": 7340,
     ".rodata": 204,
     ".bss": 296
    }
@@ -3168,7 +3168,7 @@
   "armv7e-m/size-all/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6980,
+    ".text": 6952,
     ".rodata": 96,
     ".bss": 328
    }
@@ -3176,7 +3176,7 @@
   "armv7e-m/size-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3684,
+    ".text": 3680,
     ".bss": 8
    }
   },
@@ -3190,7 +3190,7 @@
   "armv7e-m/size-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 752,
+    ".text": 748,
     ".bss": 4
    }
   },
@@ -3204,7 +3204,7 @@
   "armv7e-m/size-auto/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2968,
+    ".text": 2960,
     ".rodata": 552,
     ".bss": 4
    }
@@ -3212,14 +3212,14 @@
   "armv7e-m/size-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 856,
+    ".text": 848,
     ".bss": 8
    }
   },
   "armv7e-m/size-auto/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5534,
+    ".text": 5430,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -3227,7 +3227,7 @@
   "armv7e-m/size-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6600,
+    ".text": 5884,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -3236,7 +3236,7 @@
   "armv7e-m/size-auto/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4156,
+    ".text": 4136,
     ".rodata": 240,
     ".bss": 8
    }
@@ -3244,7 +3244,7 @@
   "armv7e-m/size-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3524,
+    ".text": 3520,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3253,7 +3253,7 @@
   "armv7e-m/size-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3364,
+    ".text": 3324,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3262,7 +3262,7 @@
   "armv7e-m/size-auto/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6272,
+    ".text": 6244,
     ".rodata": 204,
     ".bss": 584
    }
@@ -3270,7 +3270,7 @@
   "armv7e-m/size-auto/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8368,
+    ".text": 8332,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -3279,7 +3279,7 @@
   "armv7e-m/size-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8284,
+    ".text": 8048,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -3288,7 +3288,7 @@
   "armv7e-m/size-auto/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1832,
+    ".text": 1800,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3296,7 +3296,7 @@
   "armv7e-m/size-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1716,
+    ".text": 1664,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3304,7 +3304,7 @@
   "armv7e-m/size-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7376,
+    ".text": 7340,
     ".rodata": 204,
     ".bss": 296
    }
@@ -3312,7 +3312,7 @@
   "armv7e-m/size-auto/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6970,
+    ".text": 6942,
     ".rodata": 96,
     ".bss": 328
    }
@@ -3320,7 +3320,7 @@
   "armv7e-m/size-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3684,
+    ".text": 3680,
     ".bss": 8
    }
   },
@@ -3334,7 +3334,7 @@
   "armv7e-m/size-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 752,
+    ".text": 748,
     ".bss": 4
    }
   },
@@ -3348,7 +3348,7 @@
   "armv7e-m/size-off/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2968,
+    ".text": 2960,
     ".rodata": 552,
     ".bss": 4
    }
@@ -3356,14 +3356,14 @@
   "armv7e-m/size-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 856,
+    ".text": 848,
     ".bss": 8
    }
   },
   "armv7e-m/size-off/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5524,
+    ".text": 5424,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -3371,7 +3371,7 @@
   "armv7e-m/size-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6596,
+    ".text": 5888,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -3380,7 +3380,7 @@
   "armv7e-m/size-off/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4152,
+    ".text": 4132,
     ".rodata": 240,
     ".bss": 8
    }
@@ -3388,7 +3388,7 @@
   "armv7e-m/size-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3520,
+    ".text": 3516,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3397,7 +3397,7 @@
   "armv7e-m/size-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3356,
+    ".text": 3320,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3406,7 +3406,7 @@
   "armv7e-m/size-off/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6248,
+    ".text": 6220,
     ".rodata": 204,
     ".bss": 584
    }
@@ -3414,7 +3414,7 @@
   "armv7e-m/size-off/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8352,
+    ".text": 8316,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -3423,7 +3423,7 @@
   "armv7e-m/size-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8284,
+    ".text": 8044,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -3432,7 +3432,7 @@
   "armv7e-m/size-off/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1826,
+    ".text": 1794,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3440,7 +3440,7 @@
   "armv7e-m/size-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1716,
+    ".text": 1662,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3448,7 +3448,7 @@
   "armv7e-m/size-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7352,
+    ".text": 7316,
     ".rodata": 204,
     ".bss": 296
    }
@@ -3456,7 +3456,7 @@
   "armv7e-m/size-off/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6940,
+    ".text": 6912,
     ".rodata": 96,
     ".bss": 328
    }
@@ -3464,7 +3464,7 @@
   "armv7e-m/size-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3684,
+    ".text": 3680,
     ".bss": 8
    }
   },
@@ -3478,7 +3478,7 @@
   "armv7e-m/size-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 752,
+    ".text": 748,
     ".bss": 4
    }
   },
@@ -3492,7 +3492,7 @@
   "armv7e-m/speed-all/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2992,
+    ".text": 2984,
     ".rodata": 552,
     ".bss": 4
    }
@@ -3500,14 +3500,14 @@
   "armv7e-m/speed-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 868,
+    ".text": 864,
     ".bss": 8
    }
   },
   "armv7e-m/speed-all/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5648,
+    ".text": 5280,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -3515,7 +3515,7 @@
   "armv7e-m/speed-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6740,
+    ".text": 5928,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -3524,7 +3524,7 @@
   "armv7e-m/speed-all/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4088,
+    ".text": 4072,
     ".rodata": 240,
     ".bss": 8
    }
@@ -3532,7 +3532,7 @@
   "armv7e-m/speed-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3544,
+    ".text": 3484,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3541,7 +3541,7 @@
   "armv7e-m/speed-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3432,
+    ".text": 3364,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3550,7 +3550,7 @@
   "armv7e-m/speed-all/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6228,
+    ".text": 6204,
     ".rodata": 204,
     ".bss": 584
    }
@@ -3558,7 +3558,7 @@
   "armv7e-m/speed-all/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8500,
+    ".text": 8268,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -3567,7 +3567,7 @@
   "armv7e-m/speed-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8508,
+    ".text": 8156,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -3576,7 +3576,7 @@
   "armv7e-m/speed-all/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1848,
+    ".text": 1780,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3584,7 +3584,7 @@
   "armv7e-m/speed-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1756,
+    ".text": 1692,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3592,7 +3592,7 @@
   "armv7e-m/speed-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7328,
+    ".text": 7300,
     ".rodata": 204,
     ".bss": 296
    }
@@ -3600,7 +3600,7 @@
   "armv7e-m/speed-all/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7008,
+    ".text": 6984,
     ".rodata": 96,
     ".bss": 328
    }
@@ -3608,7 +3608,7 @@
   "armv7e-m/speed-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3732,
+    ".text": 3728,
     ".bss": 8
    }
   },
@@ -3622,7 +3622,7 @@
   "armv7e-m/speed-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 680,
+    ".text": 672,
     ".bss": 4
    }
   },
@@ -3636,7 +3636,7 @@
   "armv7e-m/speed-auto/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2992,
+    ".text": 2984,
     ".rodata": 552,
     ".bss": 4
    }
@@ -3644,14 +3644,14 @@
   "armv7e-m/speed-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 868,
+    ".text": 864,
     ".bss": 8
    }
   },
   "armv7e-m/speed-auto/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5648,
+    ".text": 5280,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -3659,7 +3659,7 @@
   "armv7e-m/speed-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6740,
+    ".text": 5928,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -3668,7 +3668,7 @@
   "armv7e-m/speed-auto/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4088,
+    ".text": 4072,
     ".rodata": 240,
     ".bss": 8
    }
@@ -3676,7 +3676,7 @@
   "armv7e-m/speed-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3544,
+    ".text": 3484,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3685,7 +3685,7 @@
   "armv7e-m/speed-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3432,
+    ".text": 3364,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3694,7 +3694,7 @@
   "armv7e-m/speed-auto/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6228,
+    ".text": 6204,
     ".rodata": 204,
     ".bss": 584
    }
@@ -3702,7 +3702,7 @@
   "armv7e-m/speed-auto/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8500,
+    ".text": 8268,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -3711,7 +3711,7 @@
   "armv7e-m/speed-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8508,
+    ".text": 8156,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -3720,7 +3720,7 @@
   "armv7e-m/speed-auto/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1848,
+    ".text": 1780,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3728,7 +3728,7 @@
   "armv7e-m/speed-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1756,
+    ".text": 1692,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3736,7 +3736,7 @@
   "armv7e-m/speed-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7328,
+    ".text": 7300,
     ".rodata": 204,
     ".bss": 296
    }
@@ -3744,7 +3744,7 @@
   "armv7e-m/speed-auto/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7008,
+    ".text": 6984,
     ".rodata": 96,
     ".bss": 328
    }
@@ -3752,7 +3752,7 @@
   "armv7e-m/speed-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3732,
+    ".text": 3728,
     ".bss": 8
    }
   },
@@ -3766,7 +3766,7 @@
   "armv7e-m/speed-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 680,
+    ".text": 672,
     ".bss": 4
    }
   },
@@ -3780,7 +3780,7 @@
   "armv7e-m/speed-off/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2980,
+    ".text": 2972,
     ".rodata": 552,
     ".bss": 4
    }
@@ -3788,14 +3788,14 @@
   "armv7e-m/speed-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 868,
+    ".text": 864,
     ".bss": 8
    }
   },
   "armv7e-m/speed-off/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5636,
+    ".text": 5272,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -3803,7 +3803,7 @@
   "armv7e-m/speed-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6736,
+    ".text": 5928,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -3812,7 +3812,7 @@
   "armv7e-m/speed-off/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4084,
+    ".text": 4068,
     ".rodata": 240,
     ".bss": 8
    }
@@ -3820,7 +3820,7 @@
   "armv7e-m/speed-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3556,
+    ".text": 3500,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3829,7 +3829,7 @@
   "armv7e-m/speed-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3448,
+    ".text": 3376,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3838,7 +3838,7 @@
   "armv7e-m/speed-off/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6204,
+    ".text": 6180,
     ".rodata": 204,
     ".bss": 584
    }
@@ -3846,7 +3846,7 @@
   "armv7e-m/speed-off/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8488,
+    ".text": 8256,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -3855,7 +3855,7 @@
   "armv7e-m/speed-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8508,
+    ".text": 8152,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -3864,7 +3864,7 @@
   "armv7e-m/speed-off/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1844,
+    ".text": 1774,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3872,7 +3872,7 @@
   "armv7e-m/speed-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1756,
+    ".text": 1690,
     ".rodata": 140,
     ".bss": 8
    }
@@ -3880,7 +3880,7 @@
   "armv7e-m/speed-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7304,
+    ".text": 7276,
     ".rodata": 204,
     ".bss": 296
    }
@@ -3888,7 +3888,7 @@
   "armv7e-m/speed-off/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6970,
+    ".text": 6946,
     ".rodata": 96,
     ".bss": 328
    }
@@ -3896,7 +3896,7 @@
   "armv7e-m/speed-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3732,
+    ".text": 3728,
     ".bss": 8
    }
   },
@@ -3910,7 +3910,7 @@
   "armv7e-m/speed-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 680,
+    ".text": 672,
     ".bss": 4
    }
   },
@@ -3932,7 +3932,7 @@
   "armv8-m.main/none-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1792,
+    ".text": 1784,
     ".rodata": 12,
     ".bss": 8
    }
@@ -3948,7 +3948,7 @@
   "armv8-m.main/none-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12144,
+    ".text": 11964,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -3965,7 +3965,7 @@
   "armv8-m.main/none-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6520,
+    ".text": 6540,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -3974,7 +3974,7 @@
   "armv8-m.main/none-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6432,
+    ".text": 6420,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4000,7 +4000,7 @@
   "armv8-m.main/none-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17220,
+    ".text": 17020,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -4017,7 +4017,7 @@
   "armv8-m.main/none-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3736,
+    ".text": 3712,
     ".rodata": 148,
     ".bss": 8
    }
@@ -4025,7 +4025,7 @@
   "armv8-m.main/none-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 13840,
+    ".text": 13828,
     ".rodata": 208,
     ".bss": 296
    }
@@ -4056,7 +4056,7 @@
   "armv8-m.main/none-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1432,
+    ".text": 1428,
     ".bss": 4
    }
   },
@@ -4078,7 +4078,7 @@
   "armv8-m.main/none-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1792,
+    ".text": 1784,
     ".rodata": 12,
     ".bss": 8
    }
@@ -4094,7 +4094,7 @@
   "armv8-m.main/none-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12144,
+    ".text": 11964,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -4111,7 +4111,7 @@
   "armv8-m.main/none-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6520,
+    ".text": 6540,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4120,7 +4120,7 @@
   "armv8-m.main/none-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6432,
+    ".text": 6420,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4146,7 +4146,7 @@
   "armv8-m.main/none-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17220,
+    ".text": 17020,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -4163,7 +4163,7 @@
   "armv8-m.main/none-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3736,
+    ".text": 3712,
     ".rodata": 148,
     ".bss": 8
    }
@@ -4171,7 +4171,7 @@
   "armv8-m.main/none-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 13840,
+    ".text": 13828,
     ".rodata": 208,
     ".bss": 296
    }
@@ -4202,7 +4202,7 @@
   "armv8-m.main/none-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1432,
+    ".text": 1428,
     ".bss": 4
    }
   },
@@ -4224,7 +4224,7 @@
   "armv8-m.main/none-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1792,
+    ".text": 1784,
     ".rodata": 12,
     ".bss": 8
    }
@@ -4240,7 +4240,7 @@
   "armv8-m.main/none-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 12128,
+    ".text": 11948,
     ".rodata": 164,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -4257,7 +4257,7 @@
   "armv8-m.main/none-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6516,
+    ".text": 6536,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4266,7 +4266,7 @@
   "armv8-m.main/none-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6428,
+    ".text": 6416,
     ".rodata": 160,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4292,7 +4292,7 @@
   "armv8-m.main/none-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 17204,
+    ".text": 17000,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -4309,7 +4309,7 @@
   "armv8-m.main/none-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3730,
+    ".text": 3708,
     ".rodata": 148,
     ".bss": 8
    }
@@ -4317,7 +4317,7 @@
   "armv8-m.main/none-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 13828,
+    ".text": 13816,
     ".rodata": 208,
     ".bss": 296
    }
@@ -4348,7 +4348,7 @@
   "armv8-m.main/none-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1432,
+    ".text": 1428,
     ".bss": 4
    }
   },
@@ -4362,7 +4362,7 @@
   "armv8-m.main/size-all/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2980,
+    ".text": 2972,
     ".rodata": 552,
     ".bss": 4
    }
@@ -4370,14 +4370,14 @@
   "armv8-m.main/size-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 856,
+    ".text": 848,
     ".bss": 8
    }
   },
   "armv8-m.main/size-all/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5534,
+    ".text": 5430,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -4385,7 +4385,7 @@
   "armv8-m.main/size-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6636,
+    ".text": 5920,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -4394,7 +4394,7 @@
   "armv8-m.main/size-all/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4156,
+    ".text": 4136,
     ".rodata": 240,
     ".bss": 8
    }
@@ -4402,7 +4402,7 @@
   "armv8-m.main/size-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3560,
+    ".text": 3556,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4411,7 +4411,7 @@
   "armv8-m.main/size-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3400,
+    ".text": 3360,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4420,7 +4420,7 @@
   "armv8-m.main/size-all/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6272,
+    ".text": 6244,
     ".rodata": 204,
     ".bss": 584
    }
@@ -4428,7 +4428,7 @@
   "armv8-m.main/size-all/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8404,
+    ".text": 8368,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -4437,7 +4437,7 @@
   "armv8-m.main/size-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8320,
+    ".text": 8084,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -4446,7 +4446,7 @@
   "armv8-m.main/size-all/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1832,
+    ".text": 1800,
     ".rodata": 140,
     ".bss": 8
    }
@@ -4454,7 +4454,7 @@
   "armv8-m.main/size-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1716,
+    ".text": 1664,
     ".rodata": 140,
     ".bss": 8
    }
@@ -4462,7 +4462,7 @@
   "armv8-m.main/size-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7376,
+    ".text": 7340,
     ".rodata": 204,
     ".bss": 296
    }
@@ -4470,7 +4470,7 @@
   "armv8-m.main/size-all/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6980,
+    ".text": 6952,
     ".rodata": 96,
     ".bss": 328
    }
@@ -4478,7 +4478,7 @@
   "armv8-m.main/size-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3684,
+    ".text": 3680,
     ".bss": 8
    }
   },
@@ -4492,7 +4492,7 @@
   "armv8-m.main/size-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 752,
+    ".text": 748,
     ".bss": 4
    }
   },
@@ -4506,7 +4506,7 @@
   "armv8-m.main/size-auto/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2968,
+    ".text": 2960,
     ".rodata": 552,
     ".bss": 4
    }
@@ -4514,14 +4514,14 @@
   "armv8-m.main/size-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 856,
+    ".text": 848,
     ".bss": 8
    }
   },
   "armv8-m.main/size-auto/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5534,
+    ".text": 5430,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -4529,7 +4529,7 @@
   "armv8-m.main/size-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6636,
+    ".text": 5920,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -4538,7 +4538,7 @@
   "armv8-m.main/size-auto/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4156,
+    ".text": 4136,
     ".rodata": 240,
     ".bss": 8
    }
@@ -4546,7 +4546,7 @@
   "armv8-m.main/size-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3560,
+    ".text": 3556,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4555,7 +4555,7 @@
   "armv8-m.main/size-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3400,
+    ".text": 3360,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4564,7 +4564,7 @@
   "armv8-m.main/size-auto/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6272,
+    ".text": 6244,
     ".rodata": 204,
     ".bss": 584
    }
@@ -4572,7 +4572,7 @@
   "armv8-m.main/size-auto/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8404,
+    ".text": 8368,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -4581,7 +4581,7 @@
   "armv8-m.main/size-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8320,
+    ".text": 8084,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -4590,7 +4590,7 @@
   "armv8-m.main/size-auto/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1832,
+    ".text": 1800,
     ".rodata": 140,
     ".bss": 8
    }
@@ -4598,7 +4598,7 @@
   "armv8-m.main/size-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1716,
+    ".text": 1664,
     ".rodata": 140,
     ".bss": 8
    }
@@ -4606,7 +4606,7 @@
   "armv8-m.main/size-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7376,
+    ".text": 7340,
     ".rodata": 204,
     ".bss": 296
    }
@@ -4614,7 +4614,7 @@
   "armv8-m.main/size-auto/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6970,
+    ".text": 6942,
     ".rodata": 96,
     ".bss": 328
    }
@@ -4622,7 +4622,7 @@
   "armv8-m.main/size-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3684,
+    ".text": 3680,
     ".bss": 8
    }
   },
@@ -4636,7 +4636,7 @@
   "armv8-m.main/size-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 752,
+    ".text": 748,
     ".bss": 4
    }
   },
@@ -4650,7 +4650,7 @@
   "armv8-m.main/size-off/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2968,
+    ".text": 2960,
     ".rodata": 552,
     ".bss": 4
    }
@@ -4658,14 +4658,14 @@
   "armv8-m.main/size-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 856,
+    ".text": 848,
     ".bss": 8
    }
   },
   "armv8-m.main/size-off/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5524,
+    ".text": 5424,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -4673,7 +4673,7 @@
   "armv8-m.main/size-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6632,
+    ".text": 5924,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -4682,7 +4682,7 @@
   "armv8-m.main/size-off/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4152,
+    ".text": 4132,
     ".rodata": 240,
     ".bss": 8
    }
@@ -4690,7 +4690,7 @@
   "armv8-m.main/size-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3556,
+    ".text": 3552,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4699,7 +4699,7 @@
   "armv8-m.main/size-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3392,
+    ".text": 3356,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4708,7 +4708,7 @@
   "armv8-m.main/size-off/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6248,
+    ".text": 6220,
     ".rodata": 204,
     ".bss": 584
    }
@@ -4716,7 +4716,7 @@
   "armv8-m.main/size-off/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8388,
+    ".text": 8352,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -4725,7 +4725,7 @@
   "armv8-m.main/size-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8320,
+    ".text": 8080,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -4734,7 +4734,7 @@
   "armv8-m.main/size-off/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1826,
+    ".text": 1794,
     ".rodata": 140,
     ".bss": 8
    }
@@ -4742,7 +4742,7 @@
   "armv8-m.main/size-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1716,
+    ".text": 1662,
     ".rodata": 140,
     ".bss": 8
    }
@@ -4750,7 +4750,7 @@
   "armv8-m.main/size-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7352,
+    ".text": 7316,
     ".rodata": 204,
     ".bss": 296
    }
@@ -4758,7 +4758,7 @@
   "armv8-m.main/size-off/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6940,
+    ".text": 6912,
     ".rodata": 96,
     ".bss": 328
    }
@@ -4766,7 +4766,7 @@
   "armv8-m.main/size-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3684,
+    ".text": 3680,
     ".bss": 8
    }
   },
@@ -4780,7 +4780,7 @@
   "armv8-m.main/size-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 752,
+    ".text": 748,
     ".bss": 4
    }
   },
@@ -4794,7 +4794,7 @@
   "armv8-m.main/speed-all/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2992,
+    ".text": 2984,
     ".rodata": 552,
     ".bss": 4
    }
@@ -4802,14 +4802,14 @@
   "armv8-m.main/speed-all/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 868,
+    ".text": 864,
     ".bss": 8
    }
   },
   "armv8-m.main/speed-all/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5648,
+    ".text": 5280,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -4817,7 +4817,7 @@
   "armv8-m.main/speed-all/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6776,
+    ".text": 5964,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -4826,7 +4826,7 @@
   "armv8-m.main/speed-all/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4088,
+    ".text": 4072,
     ".rodata": 240,
     ".bss": 8
    }
@@ -4834,7 +4834,7 @@
   "armv8-m.main/speed-all/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3580,
+    ".text": 3520,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4843,7 +4843,7 @@
   "armv8-m.main/speed-all/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3468,
+    ".text": 3400,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4852,7 +4852,7 @@
   "armv8-m.main/speed-all/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6228,
+    ".text": 6204,
     ".rodata": 204,
     ".bss": 584
    }
@@ -4860,7 +4860,7 @@
   "armv8-m.main/speed-all/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8536,
+    ".text": 8304,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -4869,7 +4869,7 @@
   "armv8-m.main/speed-all/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8544,
+    ".text": 8192,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -4878,7 +4878,7 @@
   "armv8-m.main/speed-all/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1848,
+    ".text": 1780,
     ".rodata": 140,
     ".bss": 8
    }
@@ -4886,7 +4886,7 @@
   "armv8-m.main/speed-all/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1756,
+    ".text": 1692,
     ".rodata": 140,
     ".bss": 8
    }
@@ -4894,7 +4894,7 @@
   "armv8-m.main/speed-all/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7328,
+    ".text": 7300,
     ".rodata": 204,
     ".bss": 296
    }
@@ -4902,7 +4902,7 @@
   "armv8-m.main/speed-all/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7008,
+    ".text": 6984,
     ".rodata": 96,
     ".bss": 328
    }
@@ -4910,7 +4910,7 @@
   "armv8-m.main/speed-all/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3732,
+    ".text": 3728,
     ".bss": 8
    }
   },
@@ -4924,7 +4924,7 @@
   "armv8-m.main/speed-all/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 680,
+    ".text": 672,
     ".bss": 4
    }
   },
@@ -4938,7 +4938,7 @@
   "armv8-m.main/speed-auto/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2992,
+    ".text": 2984,
     ".rodata": 552,
     ".bss": 4
    }
@@ -4946,14 +4946,14 @@
   "armv8-m.main/speed-auto/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 868,
+    ".text": 864,
     ".bss": 8
    }
   },
   "armv8-m.main/speed-auto/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5648,
+    ".text": 5280,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -4961,7 +4961,7 @@
   "armv8-m.main/speed-auto/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6776,
+    ".text": 5964,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -4970,7 +4970,7 @@
   "armv8-m.main/speed-auto/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4088,
+    ".text": 4072,
     ".rodata": 240,
     ".bss": 8
    }
@@ -4978,7 +4978,7 @@
   "armv8-m.main/speed-auto/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3580,
+    ".text": 3520,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4987,7 +4987,7 @@
   "armv8-m.main/speed-auto/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3468,
+    ".text": 3400,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -4996,7 +4996,7 @@
   "armv8-m.main/speed-auto/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6228,
+    ".text": 6204,
     ".rodata": 204,
     ".bss": 584
    }
@@ -5004,7 +5004,7 @@
   "armv8-m.main/speed-auto/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8536,
+    ".text": 8304,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -5013,7 +5013,7 @@
   "armv8-m.main/speed-auto/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8544,
+    ".text": 8192,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -5022,7 +5022,7 @@
   "armv8-m.main/speed-auto/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1848,
+    ".text": 1780,
     ".rodata": 140,
     ".bss": 8
    }
@@ -5030,7 +5030,7 @@
   "armv8-m.main/speed-auto/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1756,
+    ".text": 1692,
     ".rodata": 140,
     ".bss": 8
    }
@@ -5038,7 +5038,7 @@
   "armv8-m.main/speed-auto/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7328,
+    ".text": 7300,
     ".rodata": 204,
     ".bss": 296
    }
@@ -5046,7 +5046,7 @@
   "armv8-m.main/speed-auto/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7008,
+    ".text": 6984,
     ".rodata": 96,
     ".bss": 328
    }
@@ -5054,7 +5054,7 @@
   "armv8-m.main/speed-auto/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3732,
+    ".text": 3728,
     ".bss": 8
    }
   },
@@ -5068,7 +5068,7 @@
   "armv8-m.main/speed-auto/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 680,
+    ".text": 672,
     ".bss": 4
    }
   },
@@ -5082,7 +5082,7 @@
   "armv8-m.main/speed-off/cmp-siphash-vectors": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 2980,
+    ".text": 2972,
     ".rodata": 552,
     ".bss": 4
    }
@@ -5090,14 +5090,14 @@
   "armv8-m.main/speed-off/fannkuch-redux": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 868,
+    ".text": 864,
     ".bss": 8
    }
   },
   "armv8-m.main/speed-off/fourier-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 5636,
+    ".text": 5272,
     ".rodata": 156,
     ".bss": 1544
    }
@@ -5105,7 +5105,7 @@
   "armv8-m.main/speed-off/fourier-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6772,
+    ".text": 5964,
     ".rodata": 156,
     ".ARM.exidx": 8,
     ".bss": 3080
@@ -5114,7 +5114,7 @@
   "armv8-m.main/speed-off/fractional-angle-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 4084,
+    ".text": 4068,
     ".rodata": 240,
     ".bss": 8
    }
@@ -5122,7 +5122,7 @@
   "armv8-m.main/speed-off/fractional-angle-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3592,
+    ".text": 3536,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -5131,7 +5131,7 @@
   "armv8-m.main/speed-off/fractional-angle-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3484,
+    ".text": 3412,
     ".rodata": 152,
     ".ARM.exidx": 8,
     ".bss": 8
@@ -5140,7 +5140,7 @@
   "armv8-m.main/speed-off/fractional-f32": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6204,
+    ".text": 6180,
     ".rodata": 204,
     ".bss": 584
    }
@@ -5148,7 +5148,7 @@
   "armv8-m.main/speed-off/fractional-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8524,
+    ".text": 8292,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 328
@@ -5157,7 +5157,7 @@
   "armv8-m.main/speed-off/fractional-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 8544,
+    ".text": 8188,
     ".rodata": 148,
     ".ARM.exidx": 8,
     ".bss": 644
@@ -5166,7 +5166,7 @@
   "armv8-m.main/speed-off/fractional-sine-q15": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1844,
+    ".text": 1774,
     ".rodata": 140,
     ".bss": 8
    }
@@ -5174,7 +5174,7 @@
   "armv8-m.main/speed-off/fractional-sine-q31": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 1756,
+    ".text": 1690,
     ".rodata": 140,
     ".bss": 8
    }
@@ -5182,7 +5182,7 @@
   "armv8-m.main/speed-off/library-float": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 7304,
+    ".text": 7276,
     ".rodata": 204,
     ".bss": 296
    }
@@ -5190,7 +5190,7 @@
   "armv8-m.main/speed-off/library-integer": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 6970,
+    ".text": 6946,
     ".rodata": 96,
     ".bss": 328
    }
@@ -5198,7 +5198,7 @@
   "armv8-m.main/speed-off/mandelbrot": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 3732,
+    ".text": 3728,
     ".bss": 8
    }
   },
@@ -5212,7 +5212,7 @@
   "armv8-m.main/speed-off/sieve-of-eratosthenes": {
    "sections": {
     ".isr_vector": 192,
-    ".text": 680,
+    ".text": 672,
     ".bss": 4
    }
   }
