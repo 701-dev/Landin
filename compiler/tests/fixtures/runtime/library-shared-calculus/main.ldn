@@ -1,6 +1,6 @@
-import core/calculus
+import numeric/calculus
 
---  core/calculus at f32 with no function of core/math's: Brent's root of
+--  numeric/calculus at f32 with no function of core/math's: Brent's root of
 --  x² - 2 within its stopping width, a bracket without a sign change
 --  refused, and the 15-point Kronrod rule integrating x⁴ exactly on one
 --  interval.

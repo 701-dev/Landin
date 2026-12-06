@@ -1,7 +1,7 @@
 import core/sort
-import core/statistics
+import numeric/statistics
 
---  core/statistics at f32: eight readings near 1000, their mean and
+--  numeric/statistics at f32: eight readings near 1000, their mean and
 --  variance streamed and in two passes, their lower quartile once sorted,
 --  and a histogram of four bins with one reading above its range.  The
 --  program exits 42 when every check holds, and otherwise with the number

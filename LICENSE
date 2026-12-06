@@ -29,11 +29,11 @@ notices when copying the corresponding material:
   * The routines of core/math ported from FreeBSD's msun: Sun
     Microsystems' notice, which asks only that it stay with the source;
     preserved in core/math/math.ldn, whose files name the msun files
-    they port, and in core/special/special.ldn for the sine and cosine
+    they port, and in numeric/special/special.ldn for the sine and cosine
     kernels it copies.
-  * The routines of core/special ported from Boost.Math: the Boost
+  * The routines of numeric/special ported from Boost.Math: the Boost
     Software License 1.0, which asks only that the notice stay with the
-    source; in core/special/LICENSE.boost, each file naming the Boost
+    source; in numeric/special/LICENSE.boost, each file naming the Boost
     sources it ports and keeping their copyright lines.
   * The tables of core/unicode, generated from the Unicode Character
     Database: Unicode License V3; notice in core/unicode/LICENSE.unicode,
@@ -51,20 +51,20 @@ notices when copying the corresponding material:
     from the reference BLAS's BLAS/TESTING of Reference-LAPACK 3.12.1:
     LAPACK's modified BSD licence; notice in each fixture's NOTICE under
     compiler/tests/fixtures/runtime/. They are tests, linked into no
-    program; core/dense ports nothing.
+    program; numeric/dense ports nothing.
   * The test programs of the dense-lapack-* runtime fixtures and the
     test-support modules compiler/tests/lapack/generate and
     compiler/tests/lapack/orthogonal, translated from TESTING/LIN and
     TESTING/MATGEN of Reference-LAPACK 3.12.1: LAPACK's modified BSD
     licence; notice in each fixture's NOTICE under
     compiler/tests/fixtures/runtime/ and in each module's directory. They
-    are tests, linked into no program; core/dense ports nothing.
+    are tests, linked into no program; numeric/dense ports nothing.
   * The matrices of the SuiteSparse Matrix Collection under
     compiler/tests/sparse/collection/, which scripts/sparse_matrices.py
     writes as test-support modules from the archives it pins by hash:
     the Creative Commons Attribution 4.0 International licence; notice
     and citations in compiler/tests/sparse/collection/NOTICE. They are
-    tests, linked into no program; core/sparse ports nothing.
+    tests, linked into no program; numeric/sparse ports nothing.
   * The datasets of the UCI Machine Learning Repository under
     compiler/tests/learn/datasets/, Iris, Wine, Airfoil Self-Noise and
     Zoo, which scripts/learn_datasets.py writes as test-support modules

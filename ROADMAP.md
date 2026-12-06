@@ -4081,8 +4081,10 @@ what it leaves out, and a part left out waits for a consumer. C's
 breadth, not interfaces to copy; nothing is bound from them and no
 C-callable BLAS or LAPACK names are offered.
 
-Every mathematical module is freestanding in `core/*`: storage is the
-caller's, scratch comes from a passed allocator or a caller buffer whose
+Every mathematical module is freestanding, available on every target:
+`core/math`, `core/big`, `core/bits` and `core/random` in `core/*`, and
+since R24.40 the numerical methods and the complex and fixed-point numbers
+they use in `numeric/*`. Storage is the caller's, scratch comes from a passed allocator or a caller buffer whose
 size the routine states, and nothing keeps global state. Each
 floating-point routine comes in `f32` and `f64` on every target, through soft float where there
 is no unit; whether it is written once over a concept both meet is R20's
@@ -6212,7 +6214,7 @@ name their workflow `job`; `citations.txt` left `@library` for
 `@citations` and `@corpus` leaves out the target directories under
 `compiler/tests/` by a list's own `!GLOB` (D4319). The replay over the
 200 pairs since 2026-09-21 kept 20,602 of 128,550 re-run job-minutes,
-and its one kept job that failed on the next tree was SR-2233's FreeBSD
+and its one kept job that failed on the next tree was `SR-2233`'s FreeBSD
 time limit, passed by the same commit
 (`roadmap/inputs/kept-jobs-replay-2026-12-04.md`). Controls:
 `test_gate_inputs.py`'s `Keep`, `KeptVerdict` and `KeptWorkflow`.
@@ -6225,7 +6227,7 @@ push, whose `keep` step kept nothing, as the branch had no earlier run.
 
 ### R22.49 — Noise retried inside its job, and reported
 
-Status: planned
+Status: complete
 Depends on: none
 Promotion: maintainer
 
@@ -6252,14 +6254,14 @@ is named a regression rather than passed. A time-limited program also
 records its wall time, and the lane names programs past half their
 limit, which takes `SR-2233`, and `compiler/tests/README.md` states each
 firmware lane's per-run and image size limits from the lanes' own
-configuration and what a fixture past one is told, which takes SR-2146
+configuration and what a fixture past one is told, which takes `SR-2146`
 (the register sweep of 2026-11-28b). The Microsoft links of
 `windows-microsoft` and `windows-arm64-microsoft` are a fifth part:
 gate 45932328693 lost one, "the link exited 1" with nothing from the
 linker, and passed on its rerun, SR-2062; the lane keeps a failed link's
 whole output and status, retries the one link, and the record names
 its cause or an outside signature with the evidence that it is the
-runner's. The timed pair's retry takes SR-2339 (the register sweep of
+runner's. The timed pair's retry takes `SR-2339` (the register sweep of
 2026-11-29): `speed-off/k-nucleotide` failed `measure-time-linux-x86-64`
 twice when the base's own image moved against its earlier figure, so a
 pair over the tolerance whose base side moved against its own earlier
@@ -6267,14 +6269,14 @@ figure or the run's median is timed again on a fresh interleave, or
 reported as the runner's noise, with a test fed batch 5's figures.
 A pair whose two images execute the same instruction count, its time
 moved by code placement alone, is reported as placement rather than
-failing the job, as batch 7's arm64 pidigits pair was (SR-2339, the
+failing the job, as batch 7's arm64 pidigits pair was (`SR-2339`, the
 register sweep of 2026-11-30). The Cortex-M and RV32 lanes find a
 finished guest without a GDB breakpoint on a page it runs, which QEMU
 translates an instruction at a time, or measure that their QEMU does
-not slow it, the slowdown batch 7 met on Xtensa (SR-2533); and the `links`
+not slow it, the slowdown batch 7 met on Xtensa (`SR-2533`); and the `links`
 workflow tells a wrong link from a host briefly answering 5xx, retrying
 over a longer window and naming the hosts it could not reach apart from
-the broken links, SR-2338 (the same sweep).
+the broken links, `SR-2338` (the same sweep).
 A retry runs on branch and batch pushes
 only, the maintainer's answer to `Q-513`: on `main`'s gate and the
 scheduled complete gate the first failure fails the job, as today.
@@ -6288,9 +6290,48 @@ fails the job, and that the count past its noise rate is reported as a
 regression; the measured noise rate each lane keeps; every emulated
 program's wall time in its lane's evidence; the firmware limits in
 `compiler/tests/README.md`; a failed Microsoft link's output kept;
-SR-2339's, SR-2533's and SR-2338's completions; the re-run job minutes over
+`SR-2339`'s, `SR-2533`'s and `SR-2338`'s completions; the re-run job minutes over
 the first week, named runs; process.md's gate reference saying the
 retries.
+
+Done: `scripts/noise.py` retries a part at most twice, on branch and batch
+pushes and a dispatch off `main` alone (`Q-513`), records it, names it in
+its job's summary through `.github/actions/noise-retries`, and the
+aggregate counts the run's retries by lane in a `noise-retries`
+annotation, failing a lane past what its noise rate allows, which
+`gate_history.py` records as `noise` causes and holds over the history
+to the rate's bound (D4395). The lane table keeps each retrying lane's
+rate, measured over 2026-11-01 to 2026-12-04. The parts: a script test's
+one failed case and `test_tool_cancellation.py`'s handler race (D4396);
+`measure-time`'s pair on a fresh interleave, a moved base reported as
+noise, equal instruction counts as placement on x86-64 (D4380-D4382,
+`SR-2339`; arm64's count owed as SR-2895); a FreeBSD or RV64 program at
+its limit, both lanes keeping every program's wall time and naming those
+past half (D4383-D4385, `SR-2233`); the Windows arm64 session, D2970's
+retry now recorded (D4391), and a failed Microsoft link, its commands run
+by the lane, each output and status kept and the link retried
+(D4392-D4393; SR-2062 keeps the emulated `link.exe` crash it found). The
+Cortex-M corpus finds a finished guest by its pc, after a breakpoint's
+page was measured 20 to 40 times slower (D4387, `SR-2533`), each corpus
+step keeps its time and names those past half (D4388), and
+`compiler/tests/README.md` states the firmware limits, held by a test
+(D4389, `SR-2146`); the RV32 stack guard's slowdown is SR-2892. `links`
+asks a failing host again and names it apart from broken links (D4397,
+`SR-2338`). Fixed on the way: `darwin-host-release`'s archive step failed
+a second time when no LLDB session ran (`SR-2216`), and the gate's matrix
+reader now says what to write for a value it refuses. Controls:
+`test_noise.py`, `test_script_tests.py`, `test_measure.py`,
+`test_freebsd_lanes.py`, `test_windows_lane.py`, `test_links_check.py`,
+`environments/cortex-m/test.py` and the test program's limits cases.
+The first week's re-run minutes are owed as SR-2894. Its own gate found
+two defects of the pc polling, fixed before it passed: a look's interrupted
+frame, a routine named for an error, read by the session's oracle as GDB's
+own error, and a look that swallowed the stack guard's watchpoint hit,
+after which the guard's paint is now read (D4387); the RV32 controls lane
+then passed 30 runs of 30. Gated alone on gate 47565307657, its
+`cortex-m-rv32` job re-run once for the runner's speed, every step 1.35 to
+2.4 times slower and the base's and the head's lane code timed alike on a
+host (SR-2892), and boards 47565358560.
 
 ### R22.50 — Locale formatting
 
@@ -7247,7 +7288,7 @@ Status: planned
 Depends on: R22.80
 
 Planned by the round of 2026-12-05, which timed `core/big` against GMP and
-`core/dense` against OpenBLAS again and each candidate fix beside them
+`numeric/dense` against OpenBLAS again and each candidate fix beside them
 (`compiler/tests/measure/library-costs.md`, its section of that day).
 `big-power-modulo`, a 1,024-bit power modulo a 1,024-bit odd modulus, is
 13.7 times GMP's `mpz_powm` on x86-64 and 16.6 on arm64.
@@ -7269,12 +7310,12 @@ records for even moduli and for exponents at each window width's edges,
 the `core/big` fixtures still fitting Cortex-M0 where R22.90 left them,
 and no other workload over its own.
 
-### R22.94 — `core/dense`'s matrix-vector loops
+### R22.94 — `numeric/dense`'s matrix-vector loops
 
 Status: planned
 Depends on: R22.80
 
-Planned by the round of 2026-12-05. `core/dense`'s reductions spend their
+Planned by the round of 2026-12-05. `numeric/dense`'s reductions spend their
 time in its level-2 loops rather than its product: `dense.multiply_vector`
 is 67% of `dense-singular-values-f64`'s instructions, the matrix-vector
 products 66% of `dense-symmetric-eigenvalues-f64`'s and 46% of
@@ -7297,7 +7338,7 @@ their R22.80 baselines on both hosts, the `dense-lapack-*` and
 `dense-blas-level-2` fixtures passing on every target their namespace
 admits, and no other workload over its own.
 
-### R22.95 — `core/dense`'s triangular solves by blocks
+### R22.95 — `numeric/dense`'s triangular solves by blocks
 
 Status: planned
 Depends on: R22.80
@@ -7318,7 +7359,7 @@ lower than their R22.80 baselines on both hosts, the `dense-lapack-*` LU
 and triangular fixtures and `dense-blas-level-3-f32` and `-f64` passing on
 every target their namespace admits, and no other workload over its own.
 
-### R22.96 — `core/dense`'s kernel in vector blocks for each level
+### R22.96 — `numeric/dense`'s kernel in vector blocks for each level
 
 Status: planned
 Depends on: R22.80
@@ -7351,7 +7392,7 @@ with `scripts/dense_timing.py`; the `dense-blas-level-3-*` and
 and on the targets that keep the ordinary kernel; and no other workload
 over its own.
 
-### R22.97 — `core/dense`'s product on vector arrays
+### R22.97 — `numeric/dense`'s product on vector arrays
 
 Status: blocked
 Blocked because: R16.53, which keeps D240's arrays of a register's size in vector registers, is not complete.
@@ -7418,7 +7459,7 @@ when an item or a round of measurement splits it off, as the round of
 2026-12-05 planned R22.93 to R22.98, with its own status and a dependency
 on R22.80. By measured gain for its effort that round ranks R22.93 first,
 then R22.96, R22.95 and R22.94, which touch different files of `core/big`
-and `core/dense` and may run side by side; R22.97 replaces R22.96's
+and `numeric/dense` and may run side by side; R22.97 replaces R22.96's
 blocks, and R22.97 and R22.98 wait on R16's items. Each takes one cost from R22.80's ranked list, in any part of the
 library. Exit evidence: the cost measured lower against its R22.80
 baseline, and no other workload over its own.
@@ -7944,7 +7985,7 @@ the unit closures `test_unit_closure` pins.
 
 ### R24.40 — The numerical libraries leave `core/*`
 
-Status: planned
+Status: complete
 Depends on: R24.20, R24.30
 
 The numerical methods move to `numeric/*` (Q-714): `dense`, `sparse`,
@@ -7962,6 +8003,45 @@ serves, each with the oracle and the accuracy it had; no import from
 `core/*` into it, held by a check; every moved path a row `refine fix`
 applies, exercised on the repository's own examples; the library's
 measured costs and size baselines unchanged but for their names.
+
+Done: seventeen modules moved whole and unchanged to `numeric/*`, a row
+of `Landin.Library_Roots` available everywhere (D4340): `dense`, `sparse`,
+`calculus`, `ode`, `pde`, `optimize`, `interpolation`, `polynomial`,
+`fourier`, `filter`, `statistics`, `distribution`, `learn`, `special`,
+`geometry`, `complex` and `fractional`. Each is a row of D4239's table of
+moved modules, so `import core/dense` is L0696 naming `numeric/dense` and
+`refine fix` writes it, pinned for all seventeen by
+`negative/numeric-modules-moved`; `refine fix` applied to the base
+commit's 242 fixture directories that imported a moved module wrote
+every import exactly as the item's tree has it. `check.py` refuses an
+import of a subject namespace from a module of `core`, and holds each
+`numeric` module, as each `core` one, to its probe fixture, its Cortex-M
+corpus row and its section of the guide. The fixtures, oracles, timing
+scripts, measured workloads, the guide, the reference, the tour's table
+of namespaces and the capabilities follow, and R22's sentence is
+rewritten. The places R24.30's one table missed, which still named three
+roots, now read it or name the fourth: the formatting case, the census
+and the commands suite's library walk, `check.py`'s library walks, the
+site's library page, `add_fixture.py`, `lane_refine.py`, the Cortex-M
+freestanding probe's import reader, which would have refused every
+`numeric` import, the package archive and the flake's install, the
+boards' bundle and checkout, the FreeBSD and RV64 payloads, the editor
+grammar's corpus and the gate's lane table. Code is unchanged: an image
+differs only in its symbol names, its digest of the caller files and,
+on a hosted target, its source paths, three bytes longer each, so the
+`library-linalg`, `library-methods` and `library-numbers` workloads'
+strings grew on every hosted target, recorded; firmware images keep
+their sizes.
+
+Gated alone, as a batch of one, since it changes `.github/`, `flake.nix`
+and the boards' bundle, on gate 47604601457 and boards 47604611015. Its
+first gate, 47592981987, failed on the dap suite's relayed source map,
+which named three roots; its second, 47597379963, on the Windows debugger
+and Microsoft-link bundles, which carry `scripts/lane_refine.py` without
+the checkout it had been made to read the roots from; that gate's size
+jobs gave Darwin's and FreeBSD's figures, the same three workloads'
+strings. Both misses are merged into `SR-2337`, `--base` selecting
+neither the dap suite nor a bundled lane for a change to the roots.
 
 ### R24.50 — Unicode, encodings, locales and patterns leave `core/*`
 

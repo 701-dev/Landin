@@ -1,14 +1,14 @@
 --  LAPACK's test of the factorization of symmetric positive definite
 --  tridiagonal matrices, TESTING/LIN/dchkpt.f of Reference-LAPACK v3.12.1
 --  with its test ratios dptt01, dptt02, dget04 and dget06 and its matrix
---  product dlaptm, translated for core/dense, with the parameters of
+--  product dlaptm, translated for numeric/dense, with the parameters of
 --  TESTING/dtest.in: N in 0 1 2 3 5 10 50, NRHS in 1 2 15, the twelve
 --  matrix kinds of the DPT path and dchkpt's seed 0 0 0 1.  The NOTICE
 --  beside this file carries LAPACK's licence.  The matrices come from
 --  compiler/tests/lapack/generate, the translation of LAPACK's own
 --  generator, so each case is the matrix dchkpt draws.
 --
---  The routines map to core/dense as
+--  The routines map to numeric/dense as
 --      DPTTRF  dense.factor_tridiagonal_definite
 --      DPTTRS  dense.solve_tridiagonal_definite
 --      DPTCON  dense.condition_tridiagonal_definite
@@ -31,7 +31,7 @@
 --     dchkpt expects INFO > 0, at that index.  DPTTRS and DPTCON return
 --     no INFO.
 --  3. Iterative refinement, DPTRFS with its test ratios 4 to 6 (dget04
---     after it and dptt05), is not in core/dense and is not translated;
+--     after it and dptt05), is not in numeric/dense and is not translated;
 --     it draws nothing.  Nor are the error exits (DERRGT).
 --  4. Firmware runs N to 10: the firmware corpora give a run 20 seconds
 --     of an emulator.
@@ -42,7 +42,7 @@
 --  dget06, and 9 for a factorization that failed when it should not
 --  have, or did not when it should, or at another element.
 import compiler/tests/lapack/generate
-import core/dense
+import numeric/dense
 import core/math
 
 --  The largest order, and the list of N.

@@ -1,6 +1,6 @@
 --  LAPACK's test of the LU factorization of general matrices,
 --  TESTING/LIN/dchkge.f of Reference-LAPACK v3.12.1 with its test ratios
---  dget01, dget02, dget03, dget04 and dget06, translated for core/dense,
+--  dget01, dget02, dget03, dget04 and dget06, translated for numeric/dense,
 --  with the parameters of TESTING/dtest.in: M and N in 0 1 2 3 5 10 50,
 --  NRHS in 1 2 15, the eleven matrix kinds of the DGE path and the seed
 --  1988 1989 1990 1991.  The NOTICE beside this file carries LAPACK's
@@ -8,7 +8,7 @@
 --  translation of LAPACK's own generator, so each case is the matrix
 --  dchkge draws.
 --
---  The routines map to core/dense as
+--  The routines map to numeric/dense as
 --      DGETRF  dense.factor_lu
 --      DGETRS  dense.solve_lu, TRANS 'T' and 'C' dense.solve_lu_transposed
 --      DGETRI  dense.invert_lu
@@ -33,7 +33,7 @@
 --
 --  Where this departs from dchkge:
 --  1. The threshold is 20, not dtest.in's 30.
---  2. NB and NX: core/dense's block is a module constant, 64 columns, so
+--  2. NB and NX: numeric/dense's block is a module constant, 64 columns, so
 --     dchkge's loop over NB, which draws nothing, runs once.  Its cases
 --     stop at 50, inside one block, so on hosted targets four more run
 --     after them that cross it, 65 by 65, 130 by 130, 130 by 70 and 70
@@ -44,7 +44,7 @@
 --     when dchkge expects INFO > 0, with that index.  DGETRI, DGETRS and
 --     DGECON return no INFO.
 --  4. Iterative refinement, DGERFS with its test ratios 5 to 7 (dget04
---     after it and dget07), is not in core/dense and is not translated;
+--     after it and dget07), is not in numeric/dense and is not translated;
 --     it draws nothing.  Nor are the error exits (DERRGE).
 --  5. TRANS 'C' is 'T' for a real matrix and runs as it.
 --  6. Firmware runs M and N to 10, every 4th matrix of each width, and
@@ -59,7 +59,7 @@
 --  when it should not have, or did not when it should, or at another
 --  pivot.
 import compiler/tests/lapack/generate
-import core/dense
+import numeric/dense
 import core/math
 
 --  The layout this program checks every case in: 1 by rows, 0 by

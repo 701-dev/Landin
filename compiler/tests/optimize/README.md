@@ -1,6 +1,6 @@
-# core/optimize: test problems and what each method spends on them
+# numeric/optimize: test problems and what each method spends on them
 
-`core/optimize`'s methods are held to the 35 test problems of Moré,
+`numeric/optimize`'s methods are held to the 35 test problems of Moré,
 Garbow and Hillstrom, to four problems with bounds whose minima are
 closed forms, and to eleven small linear programs. Every method uses only
 IEEE arithmetic and `core/math`, so every target computes the same bits:

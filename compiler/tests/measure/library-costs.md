@@ -41,8 +41,8 @@ reference:
 | numbers (`core/math`, `complex`, `special`, `big`, `polynomial`) | 21 | 9.78 | 7.54 |
 | text (`core/text`, `unicode`, `encoding`, `regex`, `locale`) | 32 | 5.00 | 4.59 |
 | data (containers, `sort`, `cmp`, `bits`, `random`, allocators) | 25 | 4.72 | 4.00 |
-| linear algebra (`core/dense`, `sparse`, `geometry`) | 19 | 4.65 | 3.82 |
-| methods (`core/fourier` to `core/learn`) | 25 | 3.53 | 2.12 |
+| linear algebra (`numeric/dense`, `sparse`, `geometry`) | 19 | 4.65 | 3.82 |
+| methods (`numeric/fourier` to `numeric/learn`) | 25 | 3.53 | 2.12 |
 
 ## The leading costs and whose they are
 
@@ -93,7 +93,7 @@ reduction is in f64; `complex.multiply` 24,500 and
 `polynomial.roots` 29,196 on RV32; `core/map` 31,148; and `core/big`
 32 KiB past it. Each is timed in its hosted workload.
 
-## `core/big` and `core/dense` measured again, 2026-12-05
+## `core/big` and `numeric/dense` measured again, 2026-12-05
 
 The round planning of 2026-12-05 timed the `numbers` and `linalg` parts
 again at `994044ea4ffd` and, beside them, images built from that tree
@@ -138,10 +138,10 @@ with the unchanged image's by the operation's comparison.
 | Montgomery's reduction, a sliding window and a squaring routine in `big.power_modulo` | library | `big-power-modulo` 0.43, 0.44 on arm64; the reduction and the window without the squaring routine 0.52 on x86-64 |
 | the three limb kernels over 64-bit words with `mulx` and `adc`, hand-patched | assembly | `big-divide` 0.27, `big-power-modulo` 0.42, `big-multiply` 0.67, `big-gcd` 0.53, x86-64 only; with the row above, `big-power-modulo` 0.23 |
 | eight limbs of the add-multiply as one straight-line `assembler.block` | library | `big-multiply` 0.98 at `x86-64-v1`, `big-divide` 1.03 |
-| eight steps of `core/dense`'s kernel as one straight-line block for each level | library | `dense-multiply-f64` 0.80 at `x86-64-v1`, 0.63 at `x86-64-v3`, 0.86 on arm64; `-f32` 0.65, 0.58, 0.76; LU, Cholesky and QR 0.95 to 0.97, 0.90 to 0.92, 0.96 to 0.98 |
+| eight steps of `numeric/dense`'s kernel as one straight-line block for each level | library | `dense-multiply-f64` 0.80 at `x86-64-v1`, 0.63 at `x86-64-v3`, 0.86 on arm64; `-f32` 0.65, 0.58, 0.76; LU, Cholesky and QR 0.95 to 0.97, 0.90 to 0.92, 0.96 to 0.98 |
 | LU's triangular solves by blocks of 16 through the product | library | `dense-lu-solve-f64` 0.84, 0.83 on arm64; `-f32` 0.89, 0.87 |
 | `dense.multiply_vector`'s loops `unchecked` | library | `dense-singular-values-f64` 0.88, 0.97 on arm64; `dense-cholesky-f64` 0.87, 0.98; `dense-symmetric-eigenvalues-f64` 0.92, 0.99 |
-| the three `core/dense` candidates together | library | x86-64 at `x86-64-v3`: `dense-multiply-f64` 0.63, `-f32` 0.58, `dense-lu-solve-f64` 0.76, `dense-cholesky-f64` 0.78, `dense-singular-values-f64` 0.85; arm64: 0.85, 0.75, 0.82, 0.95, 0.97 |
+| the three `numeric/dense` candidates together | library | x86-64 at `x86-64-v3`: `dense-multiply-f64` 0.63, `-f32` 0.58, `dense-lu-solve-f64` 0.76, `dense-cholesky-f64` 0.78, `dense-singular-values-f64` 0.85; arm64: 0.85, 0.75, 0.82, 0.95, 0.97 |
 
 ## Every operation
 

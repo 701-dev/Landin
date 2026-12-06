@@ -1,6 +1,6 @@
-# core/dense against LAPACK's test programs
+# numeric/dense against LAPACK's test programs
 
-`core/dense`'s factorizations and solvers are checked by LAPACK's own
+`numeric/dense`'s factorizations and solvers are checked by LAPACK's own
 test programs for the linear-equation and least-squares routines,
 `TESTING/LIN` of Reference-LAPACK 3.12.1, and its eigenvalue and
 singular value routines by those of `TESTING/EIG`, translated into the
@@ -33,7 +33,7 @@ carries LAPACK's licence. It holds:
 | `eigenvalue_matrix` | `dlatme`, `dlarge` | the general matrix of given eigenvalues: `dlatm1`'s values on the diagonal, with mode 5 pairs of them made 2 by 2 blocks of complex eigenvalues, random elements above it (`UPPER` 'T'), then `X·A·X⁻¹` with `X = U·S·V`, `U` and `V` random orthogonal and `S` diagonal of `dlatm1`'s `DS` (`SIM` 'T'), scaled to `ANORM`; without `EI`'s list of eigenvalue kinds and the reduction to a band, as no caller asks |
 | `matrix_kind` | `dlatb4` | each kind's band, condition, scale, mode and distribution for the paths DGE, DGT, DPO, DPT, DSY and DQR |
 | `epsilon`, `precision`, `safe_minimum` | `dlamch` 'E', 'P', 'S' | 2^-53, 2^-52 and 2^-1022 at `f64`; 2^-24, 2^-23 and 2^-126 at `f32` |
-| `general_norm`, `symmetric_norm` | `dlange`, `dlansy` | the max, 1-, ∞- and Frobenius norms; `dlange`'s are `core/dense`'s own |
+| `general_norm`, `symmetric_norm` | `dlange`, `dlansy` | the max, 1-, ∞- and Frobenius norms; `dlange`'s are `numeric/dense`'s own |
 | `solution_error`, `condition_ratio` | `dget04`, `dget06` | the solution-error and condition-estimate ratios every family uses |
 | `set_matrix` | `dlaset` | a matrix set to one value off its diagonal and another on it |
 
@@ -127,13 +127,13 @@ a case's matrix is LAPACK's; the cases a fixture leaves out still draw.
 Every header lists its departures. Those every fixture shares: LAPACK's
 `NB` becomes a scratch length, no scratch for an `NB` of 1, the blocks
 of that width for 3 and 20, and the fastest length beside them (D3457);
-the routines left out of `core/dense` are not translated, though the
+the routines left out of `numeric/dense` are not translated, though the
 cases that run them still draw: refinement, `dgerfs`, `dgtrfs`, `dptrfs`,
 `dporfs` and `dsyrfs` with their ratios, and in the eigenvalue
 programs `stebz`, `stein`, `stemr`, `pteqr`, packed storage, `hsein`,
 `bdsdc`, `bdsvdx` and every driver but DSYEV, DSYEVD, DSTEV, DSTEVD,
 DGESVD, DGEEV and DGEES unsorted; the error exits are not translated, a
-mistaken call stopping the program (D2698); and `INFO`, where `core/dense` fails instead
+mistaken call stopping the program (D2698); and `INFO`, where `numeric/dense` fails instead
 (D3456), is recovered from the factors where it can be, the first zero
 of `U`'s diagonal, and otherwise checked as the failure itself. The
 QR checks and `ddrvls`'s generators, `dqrt13`, `dqrt15` and `dlaror`,
@@ -183,7 +183,7 @@ On 30 November 2026, on one idle core of an AMD EPYC 7302 (Zen 2) under
 NixOS, its load average near 3 of its 32 threads, refine at the
 x86-64-v1 baseline and OpenBLAS 0.3.33, the median of five runs:
 
-| routine | core/dense | LAPACK | multiple |
+| routine | numeric/dense | LAPACK | multiple |
 |---|---|---|---|
 | LU, `getrf` | 0.178 s | 0.021 s | 8.5 |
 | Cholesky, `potrf` | 0.106 s | 0.010 s | 10.7 |
@@ -207,7 +207,7 @@ work in matrix-vector products, `dense.multiply_symmetric_vector` and
 the eigenvalue and singular value drivers lose most: 63 per cent of the
 tridiagonal reduction's time is its `symv`. The singular vectors are
 closest, for `gesvd`'s bidiagonal QR spends its time applying rotations,
-as core/dense's does; the symmetric eigenvectors come by divide and
+as numeric/dense's does; the symmetric eigenvectors come by divide and
 conquer, three times as fast as the QL iteration's 4.4 seconds; and the
 general eigenproblem takes the multishift QR with aggressive early
 deflation.

@@ -1,4 +1,4 @@
---  core/filter's fractional cascades at q15: three Butterworth designs'
+--  numeric/filter's fractional cascades at q15: three Butterworth designs'
 --  sections, quantized by references.py as filter.to_fractional does,
 --  each run in direct form I over a signal that starts with a full-scale
 --  step the lowpass overshoots and saturates on, every output exactly
@@ -9,8 +9,8 @@
 --  filter-fractional-quantize holds to_fractional itself.  The program
 --  exits 42 when every check holds and otherwise with the number of the
 --  first that did not, from 1.
-import core/filter
-import core/fractional
+import numeric/filter
+import numeric/fractional
 
 --  The sections of a lowpass of order 4 at 0.25, a bandpass of 2 from 0.2
 --  to 0.5 and a highpass of 3 at 0.6: each section's five coefficients

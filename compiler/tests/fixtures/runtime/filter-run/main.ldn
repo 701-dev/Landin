@@ -1,4 +1,4 @@
---  core/filter's FIR filter and cascade of sections run over a signal at
+--  numeric/filter's FIR filter and cascade of sections run over a signal at
 --  both widths: the Hamming lowpass of 21 taps against scipy.signal.
 --  lfilter, and the Butterworth lowpass of order 5 and bandpass of order 3
 --  against scipy.signal.sosfilt, every output within 2^-48 at f64 and
@@ -9,7 +9,7 @@
 --  are compiler/tests/filter/references.py's.  The program exits 42 when
 --  every check holds and otherwise with the number of the first that did
 --  not, from 1.
-import core/filter
+import numeric/filter
 import core/math
 
 --  The input, 40 multiples of 2^-10 from numpy's generator at seed 73.

@@ -19,7 +19,7 @@ import compiler/tests/sparse/cases
 import compiler/tests/sparse/collection/bai_pde900
 import compiler/tests/sparse/collection/hb_saylr1
 import compiler/tests/sparse/collection/hb_sherman4
-import core/sparse
+import numeric/sparse
 
 --  Firmware runs saylr1's cases alone, which its 20 seconds hold.
 fixed if compiler.os == freestanding then

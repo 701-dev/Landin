@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/learn's standard, min-max, max-abs and robust scalings on wine and airfoil at f64 and f32 against scikit-learn 1.8.0's scalers, fitted, applied and undone; KFold and StratifiedKFold folds on iris, wine and zoo exactly; train_test_split's counts and a drawn permutation; accuracy, confusion counts, mean squared error and R^2; and the edges: constant and NaN features, constant targets, no samples
+summary: numeric/learn's standard, min-max, max-abs and robust scalings on wine and airfoil at f64 and f32 against scikit-learn 1.8.0's scalers, fitted, applied and undone; KFold and StratifiedKFold folds on iris, wine and zoo exactly; train_test_split's counts and a drawn permutation; accuracy, confusion counts, mean squared error and R^2; and the edges: constant and NaN features, constant targets, no samples
 program: main.ldn
 root: ../../../../..
 status: 42

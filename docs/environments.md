@@ -398,7 +398,7 @@ x86-64 ones are built there (D585); the aarch64-linux shell is not yet built
 on arm64 hardware. That job is the whole of Nix CI.
 
 Both packages install the standard library beside the compiler, as
-`lib/landin/{core,hosted,platform}` next to `bin/refine`, and `refine` finds
+`lib/landin/{core,hosted,platform,numeric}` next to `bin/refine`, and `refine` finds
 it there from its own executable, so a program anywhere imports it with no
 option. `.#refine-bin` fetches 0.2.11. Archives hold the library from 0.2.8
 on; an archive from 0.2.7 or earlier holds `refine` alone.

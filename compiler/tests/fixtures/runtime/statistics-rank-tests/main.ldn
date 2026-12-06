@@ -1,4 +1,4 @@
---  core/statistics's ranks and rank tests at f64 and f32, against the
+--  numeric/statistics's ranks and rank tests at f64 and f32, against the
 --  values SciPy 1.17.1 defines: `ranks` as rankdata's average ranks with
 --  the tie sum, on data with ties; Mann and Whitney's U test as
 --  mannwhitneyu with method='asymptotic' and, without ties and with one,
@@ -15,7 +15,7 @@
 --  prints.  The program exits 42 when every check holds and otherwise
 --  with the number of the first that did not, from 1.
 import core/math
-import core/statistics
+import numeric/statistics
 
 --  answers_tests.py: rank
 rank_pool: [38]f64 = [3.0, 1.0, 4.0,
