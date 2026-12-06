@@ -29489,6 +29489,55 @@ their intervals overlap.
 **Pinned by** `backend/RISC-V address slots hold their register` and the
 RV64 and RV32 baselines under `compiler/tests/measure/baselines/`.
 
+### D4520 — arm64 reaches a field from its base, and an address slot stored once holds its value's register
+
+**The tour said** nothing. D4097 and D4098 were RISC-V's and x86-64's;
+arm64 still formed each field's address from the element address the
+lowering stores in an address slot: n-body's `bodies[i].vx` was the
+element address copied into the slot's own register, copied into a
+second register, the offset added there and the access made through
+it, so 50 of `advance`'s 178 instructions at `speed` were `mov` between
+general registers.
+
+**Chosen:** at `size` and `speed`, arm64 does not form an address slot's
+address plus a constant offset, a `Place_Address` or an unindexed
+`Storage_Address`, whose every use is an indirect access later in its
+block, directly or through temporaries carrying it
+(`Landin.Backend.Reach_Of`), when the slot is held in a general register
+that nothing writes up to the last access and every access's offset is
+a multiple of its width within the scaled 12-bit immediate. Each access
+reads or writes at the offset from the slot's register, `ldr d19, [x2,
+#8]`, and the temporaries' stores and loads move nothing, as an indexed
+element address already reached its accesses (D2573's arm64 form). The
+placement, reading the IR alone, makes the slot's interval reach its last
+such access; selection still checks that the register holds and forms
+the address where it does not. A store from the register its slot is
+held in is not counted as writing it. At `speed` a slot of one block
+stored once, whose value outlives it or is stored once into another such
+slot too, is not placed over its interval first: the scan gives it the
+stored value's register at the store while the value, or only the value
+and other such slots of it, hold that register through the slot's last
+use, and offers the value first the registers clear through those
+slots' last uses, as D4098 does on RISC-V. arm64 `advance` falls from
+178 instructions to 110 at `speed` and its register `mov` from 50 to
+none, the field offsets alone taking it to 132; n-body at `armv8-a`
+`speed` runs 833,024,121 instructions for a million steps, from
+1,395,024,417, 40.3% fewer, and on a Cortex-X925 core at 50,000,000
+steps 22.2% fewer cycles; spectral-norm 961,019,086, from 961,055,270,
+its time unchanged.
+
+**The alternatives:** a field past the immediate's reach, which keeps
+its formed address rather than adding the offset at each access; an
+unscaled `ldur` for an offset that is not a multiple of the width, which
+nothing measured needed; and deferring every slot stored once, float
+slots among them, which D4098 measured on RISC-V as raising fasta's
+count, and which this leaves to the general registers that carry
+addresses.
+
+**Pinned by** `arm64 selection/a field is reached at its offset`, the
+runtime fixture `field-updated-at-its-offset` on every arm64 target and
+the arm64 size baselines under `compiler/tests/measure/baselines/`.
+
 ### D2092 — x86-64 reads float constants from a read-only pool
 
 **The tour said** nothing. x86-64 has no load-immediate into an XMM

@@ -84,6 +84,8 @@ package body Landin.Tests.Arm64_Selection_Suite is
    procedure Counted_Flag_Adds (Item : in out Landin.Testing.Context);
    procedure Addresses_Reach_Accesses
      (Item : in out Landin.Testing.Context);
+   procedure Fields_Reached_At_Offsets
+     (Item : in out Landin.Testing.Context);
    procedure Choices_Select_Conditionally
      (Item : in out Landin.Testing.Context);
 
@@ -1310,6 +1312,52 @@ package body Landin.Tests.Arm64_Selection_Suite is
       end loop;
    end Addresses_Reach_Accesses;
 
+   --  D4520: at size and speed a field of an element, whose address the
+   --  lowering stores in an address slot, is read and written at its
+   --  offset from the slot's register rather than through an address
+   --  formed for it; one past the scaled immediate's reach is still
+   --  formed.  At speed the slot holds the element address's own
+   --  register, so no move copies it.
+   procedure Fields_Reached_At_Offsets
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "body: type = struct x: f64 vx: f64 pad: [40000]u8 far: u64 "
+        & "end body "
+        & "public kick: (inout b: [4]body, dt: f64) -> none = "
+        & "first: usize = 0 n: usize = 4 "
+        & "for i in first..<n do b[i].vx -= dt * b[i].x b[i].far += 1 "
+        & "end for end kick";
+   begin
+      for Objective in Opt.Size .. Opt.Speed loop
+         declare
+            Text : constant String := Converted (Item, Source, Objective);
+            Kick : constant String := Routine (Text, "kick");
+            Where : constant String :=
+              " at " & Opt.Objective'Image (Objective);
+         begin
+            Landin.Testing.Check
+              (Item, Count (Kick, "ldr d") = 2
+                     and then Count (Kick, ", #8]") = 2
+                     and then Count (Kick, "str d") = 1
+                     and then not Contains (Kick, "add x5, x5, #8")
+                     and then not Contains (Kick, ", #8" & LF),
+               "a field is read and written at its offset from its "
+               & "element's register" & Where);
+            Landin.Testing.Check
+              (Item, Contains (Kick, "#40016"),
+               "a field past the immediate's reach is formed" & Where);
+            if Objective = Opt.Speed then
+               Landin.Testing.Check
+                 (Item, Count (Kick, HT & "mov x")
+                          - Count (Kick, HT & "mov x29, sp") = 1,
+                  "the address slots hold the element's register, and "
+                  & "only the far field's address is copied" & Where);
+            end if;
+         end;
+      end loop;
+   end Fields_Reached_At_Offsets;
+
    --  D338: a choice is csel or fcsel on the flags of the comparison right
    --  before it, or on a stored bool; fcmp leaves an unordered pair's
    --  flags so that `mi` is false for it, choosing the second value.
@@ -1477,6 +1525,9 @@ package body Landin.Tests.Arm64_Selection_Suite is
       Landin.Testing.Register
         (Into, "arm64 selection", "an address reaches every access",
          Addresses_Reach_Accesses'Access);
+      Landin.Testing.Register
+        (Into, "arm64 selection", "a field is reached at its offset",
+         Fields_Reached_At_Offsets'Access);
       Landin.Testing.Register
         (Into, "arm64 selection", "a choice is a conditional move",
          Choices_Select_Conditionally'Access);

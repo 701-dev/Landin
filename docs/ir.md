@@ -962,7 +962,14 @@ already holding a register is made in that register when nothing reads
 the slot's old contents first (D2164), so a loop's `a = t +% c` adds into
 a's register rather than moving the sum there; a value read again after
 its store is made there too when the slot holds the register over the
-value's whole span or opens it at the store (D2714). Declared assembly registers remain excluded, addressable
+value's whole span or opens it at the store (D2714). At size and speed a
+field at a constant offset from the address an address slot holds, every
+use of whose address is an access later in its block, is loaded and
+stored at that offset from the slot's register while nothing writes it,
+and the slot's interval reaches the last access; at speed a slot of one
+block stored once, whose value outlives it or is stored into another such
+slot too, takes the value's register at the store, so `bodies[i]`'s
+address is never copied (D4520). Declared assembly registers remain excluded, addressable
 values stay in storage, and CFI describes the saved registers. Native Landin
 calls use integer bit carriers, address-based aggregate copies and a
 separate w8 failure carrier. The Darwin C planner maps the same verified
