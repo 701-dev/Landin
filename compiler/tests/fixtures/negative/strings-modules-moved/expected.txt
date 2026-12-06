@@ -1,0 +1,35 @@
+error[L0696]: module `core/encoding` moved to `strings/encoding`
+  --> ../tests/fixtures/negative/strings-modules-moved/main.ldn:4:8
+  |
+4 | import core/encoding
+  |        ^^^^^^^^^^^^^
+  = note: D4800: `core/encoding` is `strings/encoding`; Unicode, encodings, locales and patterns are a subject of their own, `strings`, available wherever `core` is
+  = help: write `strings/encoding`
+error[L0696]: module `core/encoding/japanese` moved to `strings/encoding/japanese`
+  --> ../tests/fixtures/negative/strings-modules-moved/main.ldn:5:8
+  |
+5 | import core/encoding/japanese
+  |        ^^^^^^^^^^^^^^^^^^^^^^
+  = note: D4800: `core/encoding` is `strings/encoding`; Unicode, encodings, locales and patterns are a subject of their own, `strings`, available wherever `core` is
+  = help: write `strings/encoding/japanese`
+error[L0696]: module `core/locale` moved to `strings/locale`
+  --> ../tests/fixtures/negative/strings-modules-moved/main.ldn:6:8
+  |
+6 | import core/locale
+  |        ^^^^^^^^^^^
+  = note: D4800: `core/locale` is `strings/locale`; Unicode, encodings, locales and patterns are a subject of their own, `strings`, available wherever `core` is
+  = help: write `strings/locale`
+error[L0696]: module `core/regex` moved to `strings/regex`
+  --> ../tests/fixtures/negative/strings-modules-moved/main.ldn:7:8
+  |
+7 | import core/regex
+  |        ^^^^^^^^^^
+  = note: D4800: `core/regex` is `strings/regex`; Unicode, encodings, locales and patterns are a subject of their own, `strings`, available wherever `core` is
+  = help: write `strings/regex`
+error[L0696]: module `core/unicode` moved to `strings/unicode`
+  --> ../tests/fixtures/negative/strings-modules-moved/main.ldn:8:8
+  |
+8 | import core/unicode
+  |        ^^^^^^^^^^^^
+  = note: D4800: `core/unicode` is `strings/unicode`; Unicode, encodings, locales and patterns are a subject of their own, `strings`, available wherever `core` is
+  = help: write `strings/unicode`

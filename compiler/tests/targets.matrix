@@ -1462,6 +1462,7 @@ negative/static-origin-writable-from | linux-x86-64, linux-arm64, darwin-arm64, 
 negative/stray-end-after-an-open-operator | linux-x86-64, linux-arm64, freebsd-x86-64, freebsd-arm64
 negative/stray-end-before-the-first-statement | linux-x86-64, linux-arm64, freebsd-x86-64, freebsd-arm64
 negative/stray-end-in-a-statement-is-removed | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
+negative/strings-modules-moved | linux-x86-64
 negative/struct-argument-unassigned | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/struct-array-field-clear-keeps-fields-separate | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/struct-array-field-clear-not-on-every-path | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
