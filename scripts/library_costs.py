@@ -91,7 +91,10 @@ def build_landin(refine, part: dict, out: Path) -> Path:
     fixture = FIXTURES / part["fixture"]
     meta = fixture_meta.read(fixture)
     image = out / f"landin-{part['part']}"
-    command = [str(refine), "compile", "--optimize=speed", *meta.library_arguments(fixture),
+    #  The library is this checkout's, whatever checkout `refine` was built
+    #  in, so a before-and-after pair from one compiler times the two trees.
+    command = [str(refine), "compile", "--optimize=speed", "--library", str(ROOT),
+               *meta.library_arguments(fixture),
                *meta.source_arguments(fixture), "-o", str(image)]
     done = subprocess.run(command, capture_output=True, text=True,
                           cwd=ROOT / "compiler/ada")

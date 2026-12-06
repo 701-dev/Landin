@@ -532,6 +532,167 @@ package body Landin.IR.Inlining is
          return Result;
       end Whole_Holders;
 
+      --  Whether two scalar slots hold the same kind of value, as every
+      --  consumer of a load of either asks it.
+      function Same_Scalar (Left, Right : Slot_Record) return Boolean is
+        (Left.Of_Type = Right.Of_Type
+         and then Left.Signature = Right.Signature
+         and then Left.Atom_Set = Right.Atom_Set
+         and then Left.Pointee = Right.Pointee
+         and then Left.Slice_Element = Right.Slice_Element
+         and then Left.Sealed = Right.Sealed
+         and then Left.Unaligned = Right.Unaligned
+         and then Left.Concrete_Evidence = Right.Concrete_Evidence);
+
+      --  For each of the caller's slots, whether it is a scalar only
+      --  loaded and stored: no address of it is formed, nothing copies
+      --  into or out of it as storage, and no call writes a status into
+      --  it.  Nothing then writes it but its own stores, so neither a copy
+      --  nor a call the copy makes can change it, and a load of it reads
+      --  what the last store before it wrote.
+      function Plain_Slots
+        (Caller : Item_Id) return Boolean_Vectors.Vector;
+      function Plain_Slots
+        (Caller : Item_Id) return Boolean_Vectors.Vector
+      is
+         Own : constant Item_Record := Held (Caller);
+         Result : Boolean_Vectors.Vector := Boolean_Vectors.To_Vector
+           (True, Ada.Containers.Count_Type (Own.Slots.Count));
+
+         procedure Exclude (Place : Storage);
+         procedure Exclude (Place : Storage) is
+         begin
+            if Place.Kind = Frame_Slot and then Place.Slot /= No_Slot then
+               Result.Replace_Element (Positive (Place.Slot), False);
+            end if;
+         end Exclude;
+      begin
+         for S in 1 .. Own.Slots.Count loop
+            declare
+               Shaped : constant Slot_Record :=
+                 Slot_Record_Of (Caller, Slot_Id (S));
+            begin
+               if Shaped.Aggregate or else Shaped.Array_Shape
+                 or else Shaped.Addressed
+               then
+                  Result.Replace_Element (S, False);
+               end if;
+            end;
+         end loop;
+         for V in 1 .. Own.Values.Count loop
+            declare
+               User : constant Instruction :=
+                 Into.Code.Element (Own.Values.First + V);
+            begin
+               if User.Slot /= No_Slot and then User.Op not in Load | Store
+               then
+                  Result.Replace_Element (Positive (User.Slot), False);
+               end if;
+               Exclude (User.Source);
+               Exclude (User.Destination);
+            end;
+         end loop;
+         return Result;
+      end Plain_Slots;
+
+      --  D4709: for each of the caller's loads, the slot it may read
+      --  instead: lowering keeps a value a call's evaluation would
+      --  otherwise outlive in a temporary, `sum += f(i)` loading `sum`
+      --  and `i` into slots of their own before the call.  Within one
+      --  block, a plain slot T stored from a load of a plain slot S of the
+      --  same kind, with no store of S between that load and the store,
+      --  holds what S holds until T or S is stored again there, so a
+      --  load of T in between reads S.  Else No_Slot.
+      function Copy_Reads
+        (Caller : Item_Id; Plain : Boolean_Vectors.Vector)
+         return Slot_Ref_Vectors.Vector;
+      function Copy_Reads
+        (Caller : Item_Id; Plain : Boolean_Vectors.Vector)
+         return Slot_Ref_Vectors.Vector
+      is
+         Own : constant Item_Record := Held (Caller);
+         Result : Slot_Ref_Vectors.Vector := Slot_Ref_Vectors.To_Vector
+           (No_Slot, Ada.Containers.Count_Type (Own.Values.Count));
+         --  Per slot: the slot it holds a copy of in this block, the
+         --  block that is true in, and the position of its last store in
+         --  the block with that stamp.
+         Source : Slot_Ref_Vectors.Vector := Slot_Ref_Vectors.To_Vector
+           (No_Slot, Ada.Containers.Count_Type (Own.Slots.Count));
+         Stamp, Stored_At : Natural_Vectors.Vector :=
+           Natural_Vectors.To_Vector
+             (0, Ada.Containers.Count_Type (Own.Slots.Count));
+         Holders : Natural_Vectors.Vector;
+
+         function Holds (Slot : Slot_Id; Block : Natural) return Slot_Id is
+           (if Stamp.Element (Positive (Slot)) = Block
+            then Source.Element (Positive (Slot)) else No_Slot);
+      begin
+         for B in 1 .. Own.Blocks.Count loop
+            declare
+               Block : constant Block_Record :=
+                 Into.Blocks.Element (Own.Blocks.First + B);
+            begin
+               Holders.Clear;
+               for P in 1 .. Block.Values loop
+                  declare
+                     V : constant Value_Id :=
+                       Value_Id (Block.First_Value + P - Own.Values.First);
+                     Code : constant Instruction := Code_At (Caller, V);
+                  begin
+                     if Code.Op = Load and then Code.Slot /= No_Slot then
+                        Result.Replace_Element
+                          (Positive (V), Holds (Code.Slot, B));
+                     elsif Code.Op = Store and then Code.Slot /= No_Slot
+                       and then Plain.Element (Positive (Code.Slot))
+                     then
+                        --  T and every copy of T stop holding anything.
+                        for H of Holders loop
+                           if Holds (Slot_Id (H), B) = Code.Slot then
+                              Source.Replace_Element (H, No_Slot);
+                           end if;
+                        end loop;
+                        Source.Replace_Element
+                          (Positive (Code.Slot), No_Slot);
+                        Stamp.Replace_Element (Positive (Code.Slot), B);
+                        Stored_At.Replace_Element (Positive (Code.Slot), P);
+                        declare
+                           Given : constant Value_Id := Operand (Code, 1);
+                           Producer : constant Instruction :=
+                             Code_At (Caller, Given);
+                           From : Slot_Id := No_Slot;
+                        begin
+                           if Producer.Op = Load
+                             and then Producer.In_Block = Code.In_Block
+                             and then Producer.Slot /= No_Slot
+                           then
+                              From := Result.Element (Positive (Given));
+                              if From = No_Slot then
+                                 From := Producer.Slot;
+                              end if;
+                           end if;
+                           if From /= No_Slot and then From /= Code.Slot
+                             and then Plain.Element (Positive (From))
+                             and then Same_Scalar
+                               (Slot_Record_Of (Caller, From),
+                                Slot_Record_Of (Caller, Code.Slot))
+                             and then
+                               (Stamp.Element (Positive (From)) /= B
+                                or else Stored_At.Element (Positive (From))
+                                  < P - Natural (V - Given))
+                           then
+                              Source.Replace_Element
+                                (Positive (Code.Slot), From);
+                              Holders.Append (Positive (Code.Slot));
+                           end if;
+                        end;
+                     end if;
+                  end;
+               end loop;
+            end;
+         end loop;
+         return Result;
+      end Copy_Reads;
+
       procedure Measure (Callee : Item_Id);
       procedure Measure (Callee : Item_Id) is
          Body_Of : constant Item_Record := Held (Callee);
@@ -1101,6 +1262,15 @@ package body Landin.IR.Inlining is
          Escapes : constant Boolean_Vectors.Vector := Escaping (Caller);
          Holding : constant Natural_Vectors.Vector := Holders (Caller);
          Whole : constant Boolean_Vectors.Vector := Whole_Holders (Caller);
+         Plain_Slot : constant Boolean_Vectors.Vector := Plain_Slots (Caller);
+         Reads : constant Slot_Ref_Vectors.Vector :=
+           Copy_Reads (Caller, Plain_Slot);
+
+         --  The slot a caller load reads, looking through Copy_Reads.
+         function Read_Slot (Value : Value_Id) return Slot_Id is
+           (if Reads.Element (Positive (Value)) /= No_Slot
+            then Reads.Element (Positive (Value))
+            else Code_At (Caller, Value).Slot);
 
          function Holds_Place_Of (Address, Slot : Slot_Id) return Boolean is
            (Holding.Element (Positive (Address)) in Natural (Slot) | Many);
@@ -1152,6 +1322,29 @@ package body Landin.IR.Inlining is
             Given : constant Value_Id := Operand (Code, A);
             Producer : constant Instruction := Code_At (Caller, Given);
          begin
+            --  D4701: a scalar the routine only reads, given as a load of
+            --  a caller slot nothing but its own stores writes and none
+            --  writes between that load and the call, is read in that
+            --  slot: the copy cannot write it, so every read of the
+            --  parameter sees what the routine's own entry would have
+            --  stored, and no copy of it is made.
+            if not (Shaped.Aggregate or else Shaped.Array_Shape)
+              and then not Shaped.Addressed
+              and then not (A = 1 and then Stores_Result (Code.Named))
+              and then Read_Only (Code.Named, Parameter)
+              and then Producer.Op = Load
+              and then Producer.In_Block = Code.In_Block
+              and then Plain_Slot.Element (Positive (Read_Slot (Given)))
+              and then Same_Scalar
+                (Slot_Record_Of (Caller, Read_Slot (Given)), Shaped)
+              and then
+                (for all V in Given + 1 .. Call - 1 =>
+                   not (Code_At (Caller, V).Op = Store
+                        and then Code_At (Caller, V).Slot
+                          = Read_Slot (Given)))
+            then
+               return Read_Slot (Given);
+            end if;
             if not (Shaped.Aggregate or else Shaped.Array_Shape)
               or else Shaped.Addressed
               or else (A = 1 and then Stores_Result (Code.Named))
@@ -1387,6 +1580,9 @@ package body Landin.IR.Inlining is
                declare
                   Again : Instruction := Code_At (Caller, Value);
                begin
+                  if Again.Op = Load then
+                     Again.Slot := Read_Slot (Value);
+                  end if;
                   Again.Site := Site;
                   Made := Put (Again, []);
                end;
@@ -1416,10 +1612,34 @@ package body Landin.IR.Inlining is
             return Result;
          end Resolved;
 
+         --  Whether Value, a load in the caller's block whose position P
+         --  holds value Base + P, reads a slot nothing but its own stores
+         --  writes (Plain_Slots), none of which lies after the load up to
+         --  the value's last use there: a copy cannot write the slot
+         --  either, so loading it again after the copy reads the same.
+         function Reloads
+           (Value : Value_Id; Base : Value_Id) return Boolean;
+         function Reloads
+           (Value : Value_Id; Base : Value_Id) return Boolean
+         is
+            Code : constant Instruction := Code_At (Caller, Value);
+         begin
+            return Code.Op = Load
+              and then Plain_Slot.Element (Positive (Read_Slot (Value)))
+              and then
+                (for all W in Value + 1
+                   .. Base + Value_Id (Last_Use.Element (Positive (Value)))
+                 =>
+                   not (Code_At (Caller, W).Op = Store
+                        and then Code_At (Caller, W).Slot
+                          = Read_Slot (Value)));
+         end Reloads;
+
          --  The values above a copy that are used below it wait in a slot,
-         --  or are made again when they are constants.
-         procedure Carry_Across (Position : Positive);
-         procedure Carry_Across (Position : Positive) is
+         --  or are made again when they are constants or
+         --  loads Reloads allows.
+         procedure Carry_Across (Position : Positive; Base : Value_Id);
+         procedure Carry_Across (Position : Positive; Base : Value_Id) is
          begin
             for Value of Open_Values loop
                declare
@@ -1433,7 +1653,11 @@ package body Landin.IR.Inlining is
                      declare
                         Code : constant Instruction := Code_At (Caller, Value);
                      begin
-                        if Is_Constant (Code) then
+                        --  D4700: a load of a slot nothing writes across
+                        --  the copy is made again after it, as a constant
+                        --  is, rather than waiting in a slot of its own.
+                        if Is_Constant (Code) or else Reloads (Value, Base)
+                        then
                            Remade.Replace_Element (Index, True);
                         else
                            Waits.Replace_Element
@@ -1831,7 +2055,8 @@ package body Landin.IR.Inlining is
             end loop;
 
             if Kind = Plain then
-               Carry_Across (Position);
+               Carry_Across
+                 (Position, Call - Value_Id (Position));
                Continuation :=
                  Block_Id (First_Copy + Body_Of.Blocks.Count + 1);
                if Last_Use.Element (Positive (Call)) > Position then
@@ -2110,6 +2335,9 @@ package body Landin.IR.Inlining is
                            Made : Instruction := Code;
                            Defined : Value_Id;
                         begin
+                           if Code.Op = Load then
+                              Made.Slot := Read_Slot (V);
+                           end if;
                            if Code.Op in Jump | Branch then
                               Made.Target := New_Id (Code.Target);
                               if Code.Op = Branch then

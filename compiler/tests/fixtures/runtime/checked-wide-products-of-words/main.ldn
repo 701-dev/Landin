@@ -1,0 +1,87 @@
+--  D4600: a checked i64 product of two sign-extended words, and a checked
+--  u64 product of two zero high words, cannot overflow, and Cortex-M
+--  multiplies them without the division that bounds every other one.
+--  Each check holds a product at the edges of that case, or of operands
+--  just past it, to its exact value; the u64 operand 0xFFFF_FFFF_8000_0000
+--  has its low word's sign in its high word, which would pass a signed
+--  test.  Then 2^32 times 2^31, two operands past a word whose product is
+--  one past the largest i64, is multiplied on a stack of its own, so the
+--  panic handler receives its overflow and resumes main, which finds the
+--  product unwritten.  The four checked-*-product-of-a-wide-* fixtures
+--  trap on the other overflowing operands, one each.  Every operand is a
+--  module value, so no product is folded.  It imports only core/panic, so
+--  firmware runs the same source.  Each check that fails returns its own
+--  code.
+import core/panic
+
+mut backing: [2048]u8 = zeroed
+mut main_saved: usize = 0
+mut fibre_saved: usize = 0
+mut seen: i32 = 6
+mut product: i64 = 0
+
+mut i64_least_word: i64 = -2147483648
+mut i64_largest_word: i64 = 2147483647
+mut i64_past_word: i64 = 2147483648
+mut i64_minus: i64 = -1
+mut i64_zero: i64 = 0
+mut i64_two_words: i64 = 4294967296
+mut i64_least: i64 = -9223372036854775807 - 1
+mut u64_largest_word: u64 = 4294967295
+mut u64_two_words: u64 = 4294967296
+mut u64_signed_word: u64 = 18446744071562067968
+mut u64_one: u64 = 1
+mut u64_zero: u64 = 0
+
+public panic_handler: (kind: panic.panic_kind, site: u32) -> noreturn =
+    seen = match kind
+        panic.overflow: if site <> 0 then 42 else 5 end if
+        panic.out_of_range: 1
+        panic.bad_conversion: 3
+        panic.unreachable: 4
+        panic.stack_exhausted: 2
+    end match
+    compiler.stack_switch(addr fibre_saved, main_saved)
+    loop do
+    end loop
+end panic_handler
+
+overflowing: (argument: usize) -> noreturn =
+    _ = argument
+    product = i64_two_words * i64_past_word
+    seen = 7
+    compiler.stack_switch(addr fibre_saved, main_saved)
+    compiler.unreachable()
+end overflowing
+
+public main: () -> (code: i32) =
+    code = 0
+    if i64_least_word * i64_least_word <> 4611686018427387904 then
+        code = 10
+    elsif i64_largest_word * i64_least_word <> -4611686016279904256 then
+        code = 11
+    elsif i64_largest_word * i64_largest_word <> 4611686014132420609 then
+        code = 12
+    elsif i64_minus * i64_least_word <> 2147483648 then
+        code = 13
+    elsif i64_zero * i64_least <> 0 or i64_least * i64_zero <> 0 then
+        code = 14
+    elsif i64_past_word * i64_least_word <> -4611686018427387904 then
+        code = 15
+    elsif i64_two_words * i64_least_word <> -9223372036854775807 - 1 then
+        code = 16
+    elsif u64_largest_word * u64_largest_word <> 18446744065119617025 then
+        code = 17
+    elsif u64_signed_word * u64_one <> 18446744071562067968 then
+        code = 18
+    elsif u64_zero * u64_signed_word <> 0 then
+        code = 19
+    elsif u64_largest_word * u64_two_words <> 18446744069414584320 then
+        code = 20
+    end if
+    if code == 0 then
+        fibre_saved = compiler.stack_prepare(backing[0..<2048], overflowing, 0)
+        compiler.stack_switch(addr main_saved, fibre_saved)
+        code = if product == 0 then seen else 8 end if
+    end if
+end main

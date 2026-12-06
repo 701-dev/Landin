@@ -1,0 +1,12 @@
+--  D4600: a checked i64 product whose left operand is -1, a sign-extended
+--  word, and right operand the least i64 overflows and traps; Cortex-M's
+--  test of the operands' high words sends it to the division rather than
+--  straight to the product.  Both operands are module values, so the
+--  product is not folded.
+mut left: i64 = -1
+mut right: i64 = -9223372036854775807 - 1
+
+public main: () -> (code: i32) =
+    _ = left * right
+    code = 42
+end main

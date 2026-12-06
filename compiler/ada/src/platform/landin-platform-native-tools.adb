@@ -922,6 +922,46 @@ package body Landin.Platform.Native.Tools is
                 Capture, Host.Limit);
    end Run_In_Environment;
 
+   overriding procedure Run_With_Settings
+     (Host      : Native_Tool_Runner;
+      Program   : String;
+      Arguments : Path_List;
+      Settings  : Path_List;
+      Result    : out Tool_Result;
+      Capture   : Capture_Mode := Merged)
+   is
+      Environment : Path_List;
+
+      function Name_Of (Item : String) return String is
+        (Item (Item'First .. Ada.Strings.Fixed.Index (Item, "=") - 1));
+
+      procedure Keep (Name, Value : String);
+
+      procedure Keep (Name, Value : String) is
+      begin
+         for Setting of Settings loop
+            if Name_Of (Setting) = Name then
+               return;
+            end if;
+         end loop;
+         Environment.Append (Name & "=" & Value);
+      end Keep;
+   begin
+      if Settings.Is_Empty then
+         Run (Host, Program, Arguments, Result, Capture);
+         return;
+      end if;
+      for Setting of Settings loop
+         if Ada.Strings.Fixed.Index (Setting, "=") <= Setting'First then
+            raise Compiler_Defect with "a setting that is not NAME=VALUE";
+         end if;
+      end loop;
+      Ada.Environment_Variables.Iterate (Keep'Access);
+      Environment.Append (Settings);
+      Run_Tool (Host, Program, Arguments, Environment, True, Result,
+                Capture, Host.Limit);
+   end Run_With_Settings;
+
    overriding procedure Run_Within
      (Host      : Native_Tool_Runner;
       Program   : String;
