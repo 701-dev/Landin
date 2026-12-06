@@ -21,6 +21,12 @@ The cause of a failed job, the study's mechanical rule:
   - `pending` while the branch has no next push, or its branch is not
     known, and `unresolved` when it pushed the same tree again.
 
+Beside them, `noise`, by `retry`: a lane whose jobs retried a part for
+known noise inside the job (scripts/noise.py), as the aggregate recorded
+it, one row per lane and attempt with the parts.  `table` sets each such
+lane's retries per run against the noise rate its `noise` entry measured
+before the retries existed, and names a lane above it a regression.
+
 A run's branch is GraphQL's while the branch exists; a batch's branch is
 deleted when it lands, so `fetch` takes REST's `head_branch` for a run
 GraphQL names none of, cached runs included.
@@ -38,7 +44,9 @@ history the causes file was written from.
     fetch [--since DATE]       cache the gate's runs and jobs by GraphQL
     causes                     print each failed job's cause
     table [--write]            the causes by kind, from the cached
-                               history; with --write the causes file
+                               history, and each lane's noise retries
+                               per run against its noise rate; with
+                               --write the causes file
     finish                     (gate job) each failed job's outside
                                signature, recorded on the run
     rerun RUN                  (gate-rerun.yml) re-run a branch run's
@@ -69,8 +77,11 @@ CAUSES = ROOT / ".github/gate-causes.jsonl"
 #  gate.yml's node, from `gh api repos/OWNER/REPO/actions/workflows/gate.yml`.
 WORKFLOW_NODE = "W_kwDOUHUaks4Vq8xu"
 FAILED = ("FAILURE", "TIMED_OUT", "STARTUP_FAILURE")
-#  The annotation title the `gate` job writes.
+#  The annotation titles the `gate` job writes: the failed jobs' outside
+#  signatures, and the parts its jobs retried for known noise
+#  (scripts/noise.py's NOTE).
 CAUSE_NOTE = "gate-causes"
+RETRY_NOTE = "noise-retries"
 #  Logs read in one run: a run with more failed jobs is past one cause.
 MAX_LOGS = 12
 
@@ -279,7 +290,7 @@ def notes(graphql, ids):
             if node:
                 found[node["id"]] = {row["title"]: row["message"]
                                      for row in node["annotations"]["nodes"]
-                                     if row["title"] == CAUSE_NOTE}
+                                     if row["title"] in (CAUSE_NOTE, RETRY_NOTE)}
     return found
 
 
@@ -433,7 +444,60 @@ def causes(runs, seeded=None):
                 rows.append({"run": run["run"], "attempt": number, "job": name,
                              "date": run["created"][:10], "branch": run["branch"],
                              "cause": cause, "by": by})
+        rows += retried(run)
     return rows
+
+
+def retried(run):
+    """One row per lane of each attempt whose aggregate recorded parts its
+    jobs retried for known noise (scripts/noise.py): cause `noise`, by
+    `retry`, beside the re-runs, with the parts and how many passed."""
+    rows = []
+    for number, (_, notes) in enumerate(run.get("gates", []), 1):
+        try:
+            lanes = json.loads(notes.get(RETRY_NOTE) or "{}")
+        except ValueError:
+            continue
+        for lane, entry in sorted(lanes.items()):
+            rows.append({"run": run["run"], "attempt": number, "job": lane,
+                         "date": run["created"][:10], "branch": run["branch"],
+                         "cause": "noise", "by": "retry", "parts": entry.get("parts", []),
+                         "passed": entry.get("passed", 0), "failed": entry.get("failed", 0)})
+    return rows
+
+
+def retry_rates(runs, rows, table):
+    """Each lane that retried: its retried parts that passed per run of the
+    lane, against the noise rate its table entry measured before the
+    retries existed; a lane whose count passes retry_bound's is named a
+    regression."""
+    ran, index = {}, lane_index(table)
+    for run in runs:
+        for name in {job[1] for job in run["jobs"]}:
+            ran.setdefault(lane_of(name, index), set()).add(run["run"])
+    found = {}
+    for row in rows:
+        if row["cause"] == "noise":
+            found[row["job"]] = found.get(row["job"], 0) + row["passed"]
+    rates = {}
+    for lane, passed in sorted(found.items()):
+        runs_of = len(ran.get(lane, ())) or 1
+        noise = table["lanes"].get(lane, {}).get("noise") or {}
+        rate = noise.get("rate")
+        bound = retry_bound(rate, runs_of) if rate is not None else None
+        rates[lane] = {"retried": passed, "runs": runs_of, "per_run": round(passed / runs_of, 4),
+                       "noise_rate": rate, "bound": bound,
+                       "regression": bound is not None and passed > bound}
+    return rates
+
+
+def retry_bound(rate, runs):
+    """The retried parts RUNS runs of a lane may need at its noise RATE
+    before the count is a regression: the expected count with three
+    standard deviations of a Poisson count and one besides, so that a
+    lane measured at no noise may meet it once."""
+    expected = rate * runs
+    return int(expected + 3 * expected ** 0.5) + 1
 
 
 def update_table(table, runs, rows, today):
@@ -603,7 +667,8 @@ def main(argv):
             kinds = {}
             for row in rows:
                 kinds[row["cause"]] = kinds.get(row["cause"], 0) + 1
-            json.dump({"history": table["history"], "causes": kinds}, sys.stdout, indent=1)
+            json.dump({"history": table["history"], "causes": kinds,
+                       "retries": retry_rates(runs, rows, table)}, sys.stdout, indent=1)
             print()
         return 0
     if argv == ["finish"]:

@@ -1,4 +1,4 @@
---  core/optimize's methods at f32 on the 35 problems of Moré, Garbow
+--  numeric/optimize's methods at f32 on the 35 problems of Moré, Garbow
 --  and Hillstrom from their standard starts, derivatives given, to a
 --  gradient of 10⁻⁴ and at most 3000 evaluations.  Each run is held to:
 --  how it ended, the minimum of compiler/tests/optimize/runs it
@@ -9,9 +9,9 @@
 --  failed, from 1.
 import compiler/tests/optimize/problems
 import compiler/tests/optimize/runs
-import core/dense
+import numeric/dense
 import core/math
-import core/optimize
+import numeric/optimize
 
 --  The objective's work space and the methods' scratch, in the module's
 --  storage rather than on a firmware lane's stack.

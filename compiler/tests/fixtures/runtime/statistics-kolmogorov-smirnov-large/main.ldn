@@ -1,4 +1,4 @@
---  core/statistics's Kolmogorov-Smirnov distributions and two-sample
+--  numeric/statistics's Kolmogorov-Smirnov distributions and two-sample
 --  test at sizes the firmware targets do not hold, against SciPy 1.17.1
 --  (NumPy 2.4.4), whose values compiler/tests/statistics/answers_smirnov.py
 --  printed with `large`.  At f64 and f32: `kolmogorov_above` and
@@ -16,7 +16,7 @@
 --  fixture holds the same routines at sizes firmware runs, and the hosted
 --  targets check every point here.
 import core/math
-import core/statistics
+import numeric/statistics
 
 fixed if compiler.os == freestanding then
     hosted: bool = false

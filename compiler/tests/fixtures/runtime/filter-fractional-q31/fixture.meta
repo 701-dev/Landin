@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/filter's cascades at q31 filter a signal to exactly the integers an exact simulation gives, in one block or several, and saturate a full-scale sum at the largest shift
+summary: numeric/filter's cascades at q31 filter a signal to exactly the integers an exact simulation gives, in one block or several, and saturate a full-scale sum at the largest shift
 program: main.ldn
 root: ../../../../..
 status: 42

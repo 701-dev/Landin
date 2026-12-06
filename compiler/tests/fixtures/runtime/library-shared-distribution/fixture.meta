@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/distribution consumer: the uniform distribution's functions at points where they are exact, its quantiles undoing them, and draws from a fixed seed inside its support, at f32
+summary: Small shared numeric/distribution consumer: the uniform distribution's functions at points where they are exact, its quantiles undoing them, and draws from a fixed seed inside its support, at f32
 program: main.ldn
 root: ../../../../..
 status: 42

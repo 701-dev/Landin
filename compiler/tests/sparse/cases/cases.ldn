@@ -5,8 +5,8 @@
 --  to a true residual `‖b − A·x‖₂ / ‖b‖₂` of at most 1e-8, by one solver
 --  and one preconditioner.  A test-support module, imported from the
 --  repository's root; compiler/tests/sparse/README.md describes it.
-import core/dense
-import core/sparse
+import numeric/dense
+import numeric/sparse
 
 --- Which solver a case runs: conjugate gradients, BiCGSTAB or GMRES
 --- restarted every 30 iterations.

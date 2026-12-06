@@ -1,14 +1,14 @@
 --  The f32 operations of the library measurement's numbers part that
 --  fit 32 KiB together on RV32 at every profile, as firmware, in software
 --  where there is no float unit: core/math's exponential and logarithm of
---  32 values, core/polynomial's value of a degree-7 polynomial at them and
---  core/complex's magnitude of 16 numbers.  The inputs are drawn from one
+--  32 values, numeric/polynomial's value of a degree-7 polynomial at them and
+--  numeric/complex's magnitude of 16 numbers.  The inputs are drawn from one
 --  linear congruential generator.  Every result is folded into a 32-bit
 --  FNV-1a hash left in `checksum` for a debugger to read after the run,
 --  and the status says whether it is the one the host computes.
-import core/complex
+import numeric/complex
 import core/math
-import core/polynomial
+import numeric/polynomial
 
 --- The hash of every result, which a debugger reads by its symbol.
 mut checksum: u32 = 0

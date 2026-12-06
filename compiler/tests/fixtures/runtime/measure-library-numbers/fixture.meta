@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: a timing workload of the library measurement: the operations a user of core/math, core/complex, core/special, core/polynomial and core/big calls most, each once at its small size on splitmix64 inputs, printing each one's sum of result magnitudes or FNV-1a hash of its integers, the lines compiler/tests/measure/library/numbers.c prints through openlibm, GSL and GMP
+summary: a timing workload of the library measurement: the operations a user of core/math, numeric/complex, numeric/special, numeric/polynomial and core/big calls most, each once at its small size on splitmix64 inputs, printing each one's sum of result magnitudes or FNV-1a hash of its integers, the lines compiler/tests/measure/library/numbers.c prints through openlibm, GSL and GMP
 constructs: 0150, 0170, 0290, 1030
 program: main.ldn
 root: ../../../../..

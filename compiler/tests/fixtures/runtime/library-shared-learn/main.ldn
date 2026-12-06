@@ -1,7 +1,7 @@
-import core/dense
-import core/learn
+import numeric/dense
+import numeric/learn
 
---  core/learn at f32: eight points in two groups, scaled to zero mean and
+--  numeric/learn at f32: eight points in two groups, scaled to zero mean and
 --  unit deviation, clustered by k-means from two of them, and a new point
 --  given the class of its three nearest neighbours.  The program exits 42
 --  when every check holds, and otherwise with the number of the first

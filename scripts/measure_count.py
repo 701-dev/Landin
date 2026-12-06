@@ -778,7 +778,7 @@ def add_commands(commands) -> None:
                      help="the specialization a built program is compiled at")
     import lane_refine  # the --refine every lane takes
     lane_refine.argument(one, required=False, environment=True)
-    lane_refine.library_argument(one, help="where core, hosted and platform are, for a"
+    lane_refine.library_argument(one, help="where the library's roots are, for a"
                                            " --refine copied out of its build directory")
     one.set_defaults(arguments=[])
     one.add_argument("--stdin", type=Path, help="a hosted program's standard input")

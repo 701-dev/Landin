@@ -6,7 +6,7 @@
 #
 #  The archive holds bin/refine, libexec/landin/refine-NAME for each split
 #  command compiler/ada/split-commands.json lists (the directory even when
-#  it lists none), lib/landin/{core,hosted,platform}, the
+#  it lists none), lib/landin/{core,hosted,platform,numeric}, the
 #  lib/landin/citations.txt `refine explain` reads a construct or a
 #  decision from (D1240), and the licences, which is what a consumer
 #  receives.  Each split command is taken from where the build published
@@ -216,7 +216,7 @@ for name in $splits; do
     chmod 755 "$stage/libexec/landin/refine-$name"
     executables="$executables libexec/landin/refine-$name"
 done
-for namespace in core hosted platform; do
+for namespace in core hosted platform numeric; do
     cp -R "$root/$namespace" "$stage/lib/landin/$namespace"
 done
 #  D1240: the citations ship in the library, and an archive without them

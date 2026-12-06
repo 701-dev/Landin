@@ -1,7 +1,7 @@
 --  LAPACK's tests of balancing and of its undoing,
 --  TESTING/EIG/dchkbl.f and dchkbk.f of Reference-LAPACK v3.12.1 with
 --  their data files dbal.in and dbak.in, and schkbl.f and schkbk.f with
---  sbal.in and sbak.in, translated for core/dense's dense.balance and
+--  sbal.in and sbak.in, translated for numeric/dense's dense.balance and
 --  dense.undo_balance.  The data files' matrices, and what LAPACK's
 --  dgebal and dgebak make of them, are transcribed below as they are
 --  written there.  The NOTICE beside this file carries LAPACK's licence.
@@ -41,7 +41,7 @@
 --  f64, or 50 + k at f32, for dbal.in's case k (from 1) whose bounds
 --  differ, 23 + k (63 + k) for one whose matrix or record does, and
 --  36 + k (76 + k) for dbak.in's case k.
-import core/dense
+import numeric/dense
 import core/math
 
 threshold: f64 = 20.0

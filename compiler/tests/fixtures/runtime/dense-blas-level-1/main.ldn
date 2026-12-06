@@ -1,6 +1,6 @@
 --  The cases of the reference BLAS's level 1 test programs, translated
 --  from BLAS/TESTING/dblat1.f (and sblat1.f for the f32 width) of
---  Reference-LAPACK v3.12.1 into core/dense: DROTG and DROTMG (CHECK0),
+--  Reference-LAPACK v3.12.1 into numeric/dense: DROTG and DROTMG (CHECK0),
 --  DNRM2, DASUM, DSCAL and IDAMAX (CHECK1, with DB1NRM2, the nrm2 test of
 --  special values and its own threshold), DDOT, DAXPY, DCOPY, DSWAP and
 --  DROTM (CHECK2) and DROT (CHECK3, with the MWPC/MWPS cases), at f64 and
@@ -19,7 +19,7 @@
 --  DB1NRM2 draws are a fixed xorshift sequence, the program's
 --  RANDOM_NUMBER being the compiler's.
 --
---  The mapping to core/dense: DROTG is dense.rotation, DROTMG
+--  The mapping to numeric/dense: DROTG is dense.rotation, DROTMG
 --  dense.modified_rotation, with the BLAS's DPARAM read from the result's
 --  `form` (the flag: identity -2, general -1, unit_diagonal 0,
 --  unit_antidiagonal 1) and only the entries the flag stores compared, the
@@ -41,9 +41,9 @@
 --  against an index-by-index reference loop written here (the
 --  "magnitude" cases), compared by STEST's rule with the reference's
 --  results as the true values and their magnitudes as sizes.  DB1NRM2's
---  INCX = 0 is a step of 0, which core/dense accepts; its N = 0 calls
+--  INCX = 0 is a step of 0, which numeric/dense accepts; its N = 0 calls
 --  return at once in the program and are not made here.
---  2. DSDOT, the program's case 13, is not translated: core/dense leaves
+--  2. DSDOT, the program's case 13, is not translated: numeric/dense leaves
 --  extended-precision accumulation out.
 --  3. Of the tables of CHECK2 and CHECK3 only the entries for INCX = INCY
 --  = 1 are kept, the one pair of steps with none negative: 28 of the 112
@@ -60,7 +60,7 @@
 --   15 DB1NRM2
 --   16 DDOT, 17 DAXPY, 18 DCOPY, 19 DSWAP, 20 DROT and 21 DROTM, in the
 --      magnitude cases.
-import core/dense
+import numeric/dense
 import core/math
 
 --  The code of the first failed case, 0 while none has, and the amount

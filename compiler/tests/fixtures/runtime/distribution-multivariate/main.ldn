@@ -1,4 +1,4 @@
---  core/distribution's multivariate normal in three dimensions, at f64
+--  numeric/distribution's multivariate normal in three dimensions, at f64
 --  and f32.  The covariance factors, and the logarithm of the density
 --  at three points, the mean among them and one far in the tail, is
 --  within 64 units of the f64 epsilon, or 16 of the f32 one, relative
@@ -15,8 +15,8 @@
 --  method shows.  The program exits 42 when every check holds and
 --  otherwise with the number of the first that did not, 1 to 8 at f64
 --  and 11 to 18 at f32.
-import core/dense
-import core/distribution
+import numeric/dense
+import numeric/distribution
 import core/math
 import core/random
 
