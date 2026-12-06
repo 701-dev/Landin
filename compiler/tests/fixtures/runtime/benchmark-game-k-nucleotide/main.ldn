@@ -71,18 +71,6 @@ codes: () -> (table: [256]u8) =
     end for
 end codes
 
---- Append all of standard input to `whole`, a read at a time.
-read_all: (host: blocking.host, inout whole: text.builder)
-          -> none ! io.io_failed | mem.out_of_memory =
-    input: io.file = io.input(host)
-    mut chunk: [65536]u8 = zeroed
-    loop do
-        got: usize = try io.read(host, input, chunk)
-        break when got == 0
-        try text.append(whole, chunk[0..<got])
-    end loop
-end read_all
-
 --- Whether the line at `at` of `input` begins with `wanted`.
 begins: (input: []u8, at: usize, wanted: []u8) -> (yes: bool) =
     yes = false
@@ -217,7 +205,7 @@ knucleotide: (host: blocking.host, memory: memory_of)
     mut out := io.buffered_over(host, io.out(host), storage)
     mut whole := text.growing(any(addr memory))
     defer text.release(whole)
-    try read_all(host, whole)
+    try io.read_all(host, io.input(host), whole)
     mut sequence := text.growing(any(addr memory))
     defer text.release(sequence)
     try sequence_of(text.used(whole), sequence)

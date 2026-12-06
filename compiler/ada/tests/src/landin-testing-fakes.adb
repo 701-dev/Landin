@@ -2057,6 +2057,25 @@ package body Landin.Testing.Fakes is
       end;
    end Run_In_Environment;
 
+   overriding procedure Run_With_Settings
+     (Host      : Fake_Tool_Runner;
+      Program   : String;
+      Arguments : Landin.Platform.Path_List;
+      Settings  : Landin.Platform.Path_List;
+      Result    : out Landin.Platform.Tool_Result;
+      Capture   : Landin.Platform.Capture_Mode := Landin.Platform.Merged)
+   is
+   begin
+      Fake_Tool_Runner'Class (Host).Run (Program, Arguments, Result, Capture);
+      declare
+         Last : Tool_Call := Host.State.Data.Calls.Last_Element;
+      begin
+         Last.Environment := Settings;
+         Host.State.Data.Calls.Replace_Element
+           (Host.State.Data.Calls.Last_Index, Last);
+      end;
+   end Run_With_Settings;
+
    overriding function Resolve_Program
      (Host : Fake_Tool_Runner; Program : String) return String is
    begin

@@ -51,8 +51,9 @@ package Landin.Targets is
 
    --  The scalar sizes a backend has to lay out.  Sizes, not types: a
    --  four-byte scalar aligns the same way whether a program called it an
-   --  integer, a float or a pointer.
-   type Scalar_Size is (Byte_1, Byte_2, Byte_4, Byte_8, Byte_16);
+   --  integer, a float or a pointer.  Byte_32 is no scalar's: it is a
+   --  32-byte vector register's value (D4560), which a backend spills.
+   type Scalar_Size is (Byte_1, Byte_2, Byte_4, Byte_8, Byte_16, Byte_32);
 
    function Bytes (Size : Scalar_Size) return Positive
      is (case Size is
@@ -60,7 +61,8 @@ package Landin.Targets is
             when Byte_2  => 2,
             when Byte_4  => 4,
             when Byte_8  => 8,
-            when Byte_16 => 16);
+            when Byte_16 => 16,
+            when Byte_32 => 32);
 
    type Target_Facts is private;
 

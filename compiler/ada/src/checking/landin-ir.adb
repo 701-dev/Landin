@@ -2055,6 +2055,30 @@ package body Landin.IR is
           /= No_Slot;
    end Alias_Names_Pieces;
 
+   function Names_Scalar_Slot
+     (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean
+   is
+      Held : constant Stored_Source_Alias := Of_Unit.Aliases.Element
+        (Element (Of_Unit, Item).Aliases.First + Index);
+   begin
+      return Held.Info.Place.Kind = Frame_Slot
+        and then Held.Info.Place.Slot /= No_Slot
+        and then Held.Info.Field = 0
+        and then Held.Path.Count = 0
+        and then not Is_Aggregate (Of_Unit, Item, Held.Info.Place.Slot)
+        and then not Is_Array (Of_Unit, Item, Held.Info.Place.Slot);
+   end Names_Scalar_Slot;
+
+   function Carried_Each_Time
+     (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean
+   is
+      Held : constant Stored_Source_Alias := Of_Unit.Aliases.Element
+        (Element (Of_Unit, Item).Aliases.First + Index);
+   begin
+      return Held.Info.Place.Kind = Runtime_Address
+        and then not Held.Info.Initialized_On_Entry;
+   end Carried_Each_Time;
+
    function Inline_Site_Count (Of_Unit : Unit; Item : Item_Id) return Natural
      is (Element (Of_Unit, Item).Inlines.Count);
 
@@ -2879,6 +2903,20 @@ package body Landin.IR is
      (Of_Unit : Unit; Item : Item_Id; Slot : Slot_Id) return Boolean
      is (Of_Unit.Slots.Element (Slot_At (Of_Unit, Item, Slot)).Array_Shape);
 
+   function Is_Vector_Slot
+     (Of_Unit : Unit; Item : Item_Id; Slot : Slot_Id) return Boolean
+     is (Of_Unit.Slots.Element (Slot_At (Of_Unit, Item, Slot)).Vector);
+
+   procedure Mark_Vector_Slot
+     (Into : in out Unit; Item : Item_Id; Slot : Slot_Id)
+   is
+      Where : constant Positive := Slot_At (Into, Item, Slot);
+      Held  : Slot_Record := Into.Slots (Where);
+   begin
+      Held.Vector := True;
+      Into.Slots (Where) := Held;
+   end Mark_Vector_Slot;
+
    function Slot_Array_Element
      (Of_Unit : Unit; Item : Item_Id; Slot : Slot_Id)
       return Landin.Types.Scalar_Name
@@ -3295,6 +3333,23 @@ package body Landin.IR is
    function Op_Of (Of_Unit : Unit; Item : Item_Id; Value : Value_Id)
      return Opcode
      is (Held (Of_Unit, Item, Value).Op);
+
+   function Lanes_Of
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Natural
+     is (Held (Of_Unit, Item, Value).Lanes);
+
+   function Lane_Type_Of
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id)
+      return Landin.Types.Scalar_Name
+     is (Held (Of_Unit, Item, Value).Lane_Type);
+
+   function Lane_Op_Of
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Opcode
+     is (Held (Of_Unit, Item, Value).Lane_Op);
+
+   function Lane_Index_Of
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Natural
+     is (Natural (Held (Of_Unit, Item, Value).Number));
 
    function Result_Of (Of_Unit : Unit; Item : Item_Id; Value : Value_Id)
      return Landin.Types.Type_Kind
@@ -4268,12 +4323,110 @@ package body Landin.IR is
                      others => <>);
       Where : Value_Id;
    begin
+      --  D4560: a vector stored whole says which, as its value does.
+      if Held (Into, Item, Value).Result = Landin.Types.Fixed_Array
+        and then Held (Into, Item, Value).Lanes > 0
+      then
+         Made.Lanes := Held (Into, Item, Value).Lanes;
+         Made.Lane_Type := Held (Into, Item, Value).Lane_Type;
+      end if;
       Made.First_Arg := Natural (Into.Operands.Length);
       Made.Args := 1;
       Into.Operands.Append (Value);
       Where := Append (Into, Item, Made);
       pragma Assert (Where /= No_Value);
    end Emit_Store;
+
+   function Emit_Vector_Load
+     (Into : in out Unit;
+      Item : Item_Id;
+      Slot : Slot_Id;
+      Site : Landin.Provenance.Origin) return Value_Id
+     is (Append
+           (Into, Item,
+            Instruction'(Op        => Load,
+                         Result    => Landin.Types.Fixed_Array,
+                         Site      => Site,
+                         Slot      => Slot,
+                         Lanes     => Natural
+                           (Slot_Array_Length (Into, Item, Slot)),
+                         Lane_Type => Slot_Array_Element (Into, Item, Slot),
+                         others    => <>)));
+
+   function Emit_Broadcast
+     (Into   : in out Unit;
+      Item   : Item_Id;
+      Scalar : Value_Id;
+      Lanes  : Positive;
+      Site   : Landin.Provenance.Origin) return Value_Id
+   is
+      Scalar_Type : constant Landin.Types.Type_Kind :=
+        Result_Of (Into, Item, Scalar);
+      Made : Instruction :=
+        Instruction'(Op        => Broadcast,
+                     Result    => Landin.Types.Fixed_Array,
+                     Site      => Site,
+                     Lanes     => Lanes,
+                     Lane_Type =>
+                       (if Scalar_Type in Landin.Types.Scalar_Name
+                        then Scalar_Type else Landin.Types.Bool),
+                     others    => <>);
+   begin
+      Made.First_Arg := Natural (Into.Operands.Length);
+      Made.Args := 1;
+      Into.Operands.Append (Scalar);
+      return Append (Into, Item, Made);
+   end Emit_Broadcast;
+
+   function Emit_Lanewise
+     (Into  : in out Unit;
+      Item  : Item_Id;
+      Op    : Lane_Operation;
+      Left  : Value_Id;
+      Right : Value_Id;
+      Site  : Landin.Provenance.Origin) return Value_Id
+   is
+      From : constant Instruction := Held (Into, Item, Left);
+      Made : Instruction :=
+        Instruction'(Op        => Lanewise,
+                     Result    => Landin.Types.Fixed_Array,
+                     Site      => Site,
+                     Lanes     => From.Lanes,
+                     Lane_Type => From.Lane_Type,
+                     Lane_Op   => Op,
+                     others    => <>);
+   begin
+      Made.First_Arg := Natural (Into.Operands.Length);
+      Made.Args := (if Right = No_Value then 1 else 2);
+      Into.Operands.Append (Left);
+      if Right /= No_Value then
+         Into.Operands.Append (Right);
+      end if;
+      return Append (Into, Item, Made);
+   end Emit_Lanewise;
+
+   function Emit_Extract_Lane
+     (Into   : in out Unit;
+      Item   : Item_Id;
+      Vector : Value_Id;
+      Lane   : Natural;
+      Site   : Landin.Provenance.Origin) return Value_Id
+   is
+      From : constant Instruction := Held (Into, Item, Vector);
+      Made : Instruction :=
+        Instruction'(Op        => Extract_Lane,
+                     Result    => From.Lane_Type,
+                     Site      => Site,
+                     Lanes     => From.Lanes,
+                     Lane_Type => From.Lane_Type,
+                     Number    => Landin.Types.Magnitude (Lane),
+                     others    => <>);
+   begin
+      Made.First_Arg := Natural (Into.Operands.Length);
+      Made.Args := 1;
+      Into.Operands.Append (Vector);
+      return Append (Into, Item, Made);
+   end Emit_Extract_Lane;
 
    function Emit_Pointer_Address
      (Into  : in out Unit;

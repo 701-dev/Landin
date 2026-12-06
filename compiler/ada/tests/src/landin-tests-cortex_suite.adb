@@ -608,16 +608,18 @@ package body Landin.Tests.Cortex_Suite is
                           & " word stores");
                   end;
                end loop;
-               Landin.Testing.Check
-                 (Item, Contains (Loop_Body (5),
-                    "strb r5, [r0]" & LF & HT & "adds r0, #1"),
-                  "five-byte clear stays bytewise");
+               --  D4461: the five-byte home starts on a word, so its clear
+               --  is one word and a byte, never a store past its extent.
                Landin.Testing.Check_Equal
-                 (Item, Occurrences ("str r5, [r0]"), 2,
-                  "only aligned clears use word stores");
+                 (Item, Occurrences ("str r5, [r0]"), 3,
+                  "each clear's whole words use word stores");
                Landin.Testing.Check_Equal
                  (Item, Occurrences ("strb r5, [r0]"), 1,
-                  "five-byte clear is the only byte loop");
+                  "the five-byte clear's last byte is the only byte store");
+               Landin.Testing.Check_Equal
+                 (Item, Occurrences
+                    ("strb r5, [r0]" & LF & HT & "adds r0, #1"), 0,
+                  "no clear is a byte loop");
                Landin.Testing.Check_Equal
                  (Item, Tools.Run_Count, 0,
                   "assembly inspection invokes no target tools");

@@ -15,6 +15,7 @@ with Landin.IR.Hoisting;
 with Landin.IR.If_Conversion;
 with Landin.IR.In_Place;
 with Landin.IR.Liveness;
+with Landin.IR.Pipeline;
 with Landin.IR.Scalar_Replacement;
 with Landin.IR.Simplification;
 with Landin.IR.Specialization;
@@ -115,6 +116,7 @@ package body Landin.Tests.IR_Optimization_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Constant_Slots (Item : in out Landin.Testing.Context);
    procedure Loop_Invariants (Item : in out Landin.Testing.Context);
+   procedure Counted_Loop_Vectors (Item : in out Landin.Testing.Context);
 
    --  Source lowered, simplified and if-converted at Objective: the
    --  branches and choices left, and how many choices take two constants.
@@ -3797,12 +3799,106 @@ package body Landin.Tests.IR_Optimization_Suite is
          "RV64 measured no better holding an array's address");
    end Loop_Invariants;
 
+   --  D4780: at speed, on a hosted x86-64 or arm64 target, a counted loop
+   --  over slices gets a vector copy in front of it: lanewise operations,
+   --  and for a search a test of its lanes.  A reduction, a load an
+   --  earlier lane's store could reach, the other objectives and the
+   --  other targets keep the scalar loop alone.
+   procedure Counted_Loop_Vectors (Item : in out Landin.Testing.Context) is
+      function Made
+        (Facts : Landin.Targets.Target_Facts; Source : String;
+         Objective : Opt.Objective; Op : IR.Opcode) return Natural;
+
+      function Made
+        (Facts : Landin.Targets.Target_Facts; Source : String;
+         Objective : Opt.Objective; Op : IR.Opcode) return Natural
+      is
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Evidence : Landin.Build_Reports.Report;
+      begin
+         Lower (Item, Work, Source);
+         IR.Pipeline.Run_On_Verified
+           (Landin.Stages.Code (Work).all, Facts,
+            (Opt.Default_Options with delta Optimize => Objective),
+            Evidence);
+         return Count (Landin.Stages.Code (Work).all, Op);
+      end Made;
+
+      Axpy : constant String :=
+        "public f: (y: []mut f64, a: f64, x: []f64) -> none = "
+        & "for i in 0..<lenof y do y[i] = y[i] + a * x[i] end for end f";
+      Counted : constant String :=
+        "public f: (s: []mut u32) -> none = "
+        & "for i in 0..<lenof s do s[i] = s[i] +% 1 end for end f";
+      Summed : constant String :=
+        "public f: (x: []f64) -> (t: f64) = t = 0.0 "
+        & "for i in 0..<lenof x do t = t + x[i] end for end f";
+      Search : constant String :=
+        "public f: (s: []u8, b: u8) -> (at: usize) = at = 0 "
+        & "while at < lenof s do return when s[at] == b inc at end while "
+        & "end f";
+      Behind : constant String :=
+        "public f: (s: []mut u32) -> none = unchecked begin "
+        & "for i in usize(1)..<lenof s do s[i] = s[i - 1] end for "
+        & "end unchecked end f";
+      Ahead : constant String :=
+        "public f: (s: []mut u32) -> none = unchecked begin "
+        & "for i in usize(1)..<lenof s do s[i - 1] = s[i] end for "
+        & "end unchecked end f";
+   begin
+      Landin.Testing.Check
+        (Item, Made (Landin.Targets.Linux_X86_64, Axpy, Opt.Speed,
+                     IR.Lanewise) > 0,
+         "an axpy runs on lanes at speed on x86-64");
+      Landin.Testing.Check
+        (Item, Made (Landin.Targets.Linux_Arm64, Axpy, Opt.Speed,
+                     IR.Lanewise) > 0,
+         "and on arm64");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_X86_64, Axpy, Opt.Size,
+                     IR.Lanewise), 0, "size keeps the loop scalar");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_X86_64, Axpy, Opt.None,
+                     IR.Lanewise), 0, "and so does none");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_RV64, Counted, Opt.Speed,
+                     IR.Lanewise), 0, "RV64 holds no vector");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Cortex_M, Counted, Opt.Speed,
+                     IR.Lanewise), 0, "nor does Cortex-M");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_X86_64, Summed, Opt.Speed,
+                     IR.Lanewise), 0,
+         "a sum carried from one iteration to the next is not reordered");
+      Landin.Testing.Check
+        (Item, Made (Landin.Targets.Linux_X86_64, Search, Opt.Speed,
+                     IR.Any_Lane) > 0,
+         "a search tests its lanes for the first match");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_X86_64, Behind, Opt.Speed,
+                     IR.Load_Indirect),
+         Made (Landin.Targets.Linux_X86_64, Behind, Opt.Size,
+               IR.Load_Indirect),
+         "a load one element behind the store reads what the lane "
+         & "before stored: the loop stays scalar");
+      Landin.Testing.Check
+        (Item, Made (Landin.Targets.Linux_X86_64, Ahead, Opt.Speed,
+                     IR.Load_Indirect)
+         > Made (Landin.Targets.Linux_X86_64, Ahead, Opt.Size,
+                 IR.Load_Indirect),
+         "a load one element ahead of the store reads before any lane "
+         & "writes it: the loop has a vector copy");
+   end Counted_Loop_Vectors;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
       Landin.Testing.Register
         (Into, "ir opt", "constant slots", Constant_Slots'Access);
       Landin.Testing.Register
         (Into, "ir opt", "loop invariants", Loop_Invariants'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "counted loops run on vector lanes",
+         Counted_Loop_Vectors'Access);
       Landin.Testing.Register
         (Into, "ir opt", "memory events", Memory_Events'Access);
       Landin.Testing.Register

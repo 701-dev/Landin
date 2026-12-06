@@ -360,6 +360,28 @@ public append: (inout into: builder, bytes: []u8) -> none ! mem.out_of_memory =
     into.used = ends
 end append
 
+--- Lend the room past the bytes written, at least `extra` bytes of it.
+--- When there are fewer, it makes room as an append does: a growing builder
+--- grows, and one `over` a buffer reports `mem.out_of_memory`.  A read
+--- fills this room, `io.read(host, file, spare)`, and `extend_bytes` then
+--- counts what was written; `vec.spare_bytes` lends a list's room the same
+--- way, and `io.read_all` reads this way.  The room's bytes are whatever
+--- the buffer held.  End uses of the view before the builder next changes.
+public spare_bytes: (inout into: builder, extra: usize)
+                    -> (spare: []mut u8 from into) ! mem.out_of_memory =
+    try room(into, extra)
+    spare = into.buffer[into.used..<lenof into.buffer]
+end spare_bytes
+
+--- Count as appended the first `count` bytes of the room `spare_bytes`
+--- lent, which the caller has written.  Reports `mem.out_of_bounds`,
+--- changing nothing, when fewer than `count` bytes are spare.
+public extend_bytes: (inout into: builder, count: usize)
+                     -> none ! mem.out_of_bounds =
+    fail mem.out_of_bounds when count > lenof into.buffer - into.used
+    into.used += count
+end extend_bytes
+
 --- Append one byte.
 public append_byte: (inout into: builder, value: u8)
                     -> none ! mem.out_of_memory =

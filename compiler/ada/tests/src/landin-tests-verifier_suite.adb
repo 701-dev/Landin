@@ -2071,6 +2071,100 @@ package body Landin.Tests.Verifier_Suite is
       end loop;
    end Choices_Are_Held_To_Operands;
 
+   --  D4560: a vector is a vector slot's whole array of 16 or 32 bytes,
+   --  its lanes are read and written inside it, a lanewise operation is
+   --  one [0590] lifts and rounds or wraps as its scalar does, and no other
+   --  instruction reads a vector.
+   procedure Vectors_Are_Held_To_Their_Lanes
+     (Item : in out Landin.Testing.Context);
+
+   procedure Vectors_Are_Held_To_Their_Lanes
+     (Item : in out Landin.Testing.Context)
+   is
+      type Damage is
+        (Sound, Unmarked_Slot, Checked_Lanes, Lane_Outside, Odd_Size,
+         Scalar_Operation);
+
+      function Built
+        (Unit : in out IR.Unit;
+         Site : Landin.Provenance.Origin;
+         Harm : Damage) return V.Fault;
+
+      function Built
+        (Unit : in out IR.Unit;
+         Site : Landin.Provenance.Origin;
+         Harm : Damage) return V.Fault
+      is
+         Lane : constant Landin.Types.Scalar_Name :=
+           (if Harm = Checked_Lanes then Landin.Types.U32
+            else Landin.Types.F64);
+         Lanes : constant Positive :=
+           (if Harm = Checked_Lanes then 4 else 2);
+         Routine : constant IR.Item_Id :=
+           IR.Add_Item (Unit, IR.Routine, 1, Lane, Site);
+         Result : constant IR.Slot_Id :=
+           IR.Add_Slot (Unit, Routine, Lane, 1, Site);
+         Held : constant IR.Slot_Id :=
+           IR.Add_Array_Slot
+             (Unit, Routine, Lane, IR.Element_Total (Lanes),
+              IR.No_Declaration, Site);
+         Block : IR.Block_Id;
+         One, Every, Sum, Read : IR.Value_Id;
+      begin
+         IR.Set_Result_Slot (Unit, Routine, Result);
+         if Harm /= Unmarked_Slot then
+            IR.Mark_Vector_Slot (Unit, Routine, Held);
+         end if;
+         Block := IR.Add_Block
+           (Unit, Routine, Landin.Resolution.Program_Scope, Site);
+         IR.Enter (Unit, Routine, Block);
+         One :=
+           (if Lane = Landin.Types.F64
+            then IR.Emit_Float
+              (Unit, Routine, Landin.Types.F64, 16#3FF0_0000_0000_0000#,
+               Site)
+            else IR.Emit_Number (Unit, Routine, Lane, 1, False, Site));
+         Every := IR.Emit_Broadcast
+           (Unit, Routine, One, (if Harm = Odd_Size then 3 else Lanes),
+            Site);
+         Sum :=
+           (if Harm = Scalar_Operation
+            then IR.Emit_Binary
+              (Unit, Routine, IR.Add, Every, Every, Lane, Site)
+            else IR.Emit_Lanewise
+              (Unit, Routine, IR.Add, Every, Every, Site));
+         if Harm /= Scalar_Operation then
+            IR.Emit_Store (Unit, Routine, Held, Sum, Site);
+            Sum := IR.Emit_Vector_Load (Unit, Routine, Held, Site);
+         end if;
+         Read := IR.Emit_Extract_Lane
+           (Unit, Routine, (if Harm = Scalar_Operation then Every else Sum),
+            (if Harm = Lane_Outside then Lanes else Lanes - 1), Site);
+         IR.Emit_Store (Unit, Routine, Result, Read, Site);
+         IR.Emit_Leave (Unit, Routine, Read, Site);
+         IR.Leave_Block (Unit, Routine);
+         return V.Check (Unit);
+      end Built;
+   begin
+      for Harm in Damage loop
+         declare
+            Work : Landin.Stages.Compilation :=
+              Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+            Site : Landin.Provenance.Origin;
+            Unit : IR.Unit;
+         begin
+            Ready (Work, Site);
+            IR.Prepare (Unit, Landin.Stages.Meanings (Work).all);
+            Expect
+              (Item, Built (Unit, Site, Harm),
+               (if Harm = Sound then V.Nothing_Wrong
+                else V.Vector_Malformed),
+               Damage'Image (Harm) & " is "
+               & (if Harm = Sound then "accepted" else "rejected"));
+         end;
+      end loop;
+   end Vectors_Are_Held_To_Their_Lanes;
+
    --  D76's release checks walk storage, field, case and payload in that
    --  order.  Each malformed identity is constructible through the public
    --  builder and must be refused before the next accessor is used.
@@ -8897,6 +8991,9 @@ package body Landin.Tests.Verifier_Suite is
       Landin.Testing.Register
         (Into, "verifier", "a choice is held to its operands",
          Choices_Are_Held_To_Operands'Access);
+      Landin.Testing.Register
+        (Into, "verifier", "vectors are held to their lanes",
+         Vectors_Are_Held_To_Their_Lanes'Access);
       Landin.Testing.Register
         (Into, "verifier", "malformed image values are rejected",
          Malformed_Image_Values_Are_Rejected'Access);

@@ -75,6 +75,19 @@ slice_outer: (values: []i32) -> (total: i32) =
     end for
 end slice_outer
 
+--  D4560: an array of a vector register's size is held in one, an XMM
+--  register at x86-64's default level and a V register on arm64 (D4720),
+--  across the loop and past its last use, where those lanes' stops read
+--  it.  Every other lane keeps it in its frame cell.
+register_lanes: (seed: i32) -> (result: i32) =
+    mut sums: [2]f64 = zeroed
+    for k in 0..<3 do
+        step: [2]f64 = [f64(seed), f64(seed) * 2.0]
+        sums = sums + step
+    end for
+    result = i32(sums[0] + sums[1])
+end register_lanes
+
 --  Through function values: D339 copies no call made through one, so the
 --  routines called here keep their own frames and the stops above stay
 --  where they were.
@@ -84,7 +97,8 @@ public main: () -> (code: i32) =
     outer := inline_outer
     nested := nested_outer
     slices := slice_outer
+    lanes := register_lanes
     numbers: [3]i32 = [5, 1, 3]
     code = pick(40) + outer(1) - inner(1) + slices(numbers[0..<3]) - 3
-           + nested(1) - 13
+           + nested(1) - 13 + lanes(1) - 9
 end main

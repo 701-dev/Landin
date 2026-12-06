@@ -1790,11 +1790,11 @@
       "lanes": {
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48656 of this lane's 32 KiB, over by 15888."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 48672 of this lane's 32 KiB, over by 15904."
         },
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 49184 of this lane's 32 KiB, over by 16416."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 49200 of this lane's 32 KiB, over by 16432."
         }
       }
     },
@@ -1847,23 +1847,23 @@
     "runtime/big-integer-text": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off core/big's text and core/text's builder take the image to 37,348 bytes of flash, over the 32 KiB profile by 4,580: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+      "reason": "At none/off core/big's text and core/text's builder take the image to 37,432 bytes of flash, over the 32 KiB profile by 4,664: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/big-limbs": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off the limb layer's routines and the fixture's dispatcher take the image to 42,556 bytes of flash, over the 32 KiB profile by 9,788: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+      "reason": "At none/off the limb layer's routines and the fixture's dispatcher take the image to 42,568 bytes of flash, over the 32 KiB profile by 9,800: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/big-limbs-products": {
       "mode": "execute",
       "lanes": {
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 41240 of this lane's 32 KiB, over by 8472."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 49672 of this lane's 32 KiB, over by 16904."
         },
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 41768 of this lane's 32 KiB, over by 9000."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 50192 of this lane's 32 KiB, over by 17424."
         }
       }
     },
@@ -1900,7 +1900,7 @@
     "runtime/big-rational-text": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off core/big's rationals' text, over the greatest common divisor, multiplication, division and core/text's builder take the image to 56,120 bytes of flash, over the 32 KiB profile by 23,352: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+      "reason": "At none/off core/big's rationals' text, over the greatest common divisor, multiplication, division and core/text's builder take the image to 56,200 bytes of flash, over the 32 KiB profile by 23,432: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/binary-search": {
       "mode": "execute"
@@ -2072,6 +2072,12 @@
     "runtime/character-literal-codepoints": {
       "mode": "execute"
     },
+    "runtime/checked-i64-product-of-a-wide-left-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-i64-product-of-a-wide-right-traps": {
+      "mode": "execute"
+    },
     "runtime/checked-multiplication-traps": {
       "mode": "execute"
     },
@@ -2120,6 +2126,12 @@
     "runtime/checked-subtraction-traps": {
       "mode": "execute"
     },
+    "runtime/checked-u64-product-of-a-wide-left-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-u64-product-of-a-wide-right-traps": {
+      "mode": "execute"
+    },
     "runtime/checked-unsigned-product-overflow-traps": {
       "mode": "execute",
       "selects": {
@@ -2149,6 +2161,9 @@
         },
         "routine": "main"
       }
+    },
+    "runtime/checked-wide-products-of-words": {
+      "mode": "execute"
     },
     "runtime/checks-return-after-the-region": {
       "mode": "execute"
@@ -2424,6 +2439,9 @@
     "runtime/control-expression-function-values": {
       "mode": "execute"
     },
+    "runtime/copies-and-clears-by-alignment": {
+      "mode": "execute"
+    },
     "runtime/copy-before-sink-remains-live": {
       "mode": "execute"
     },
@@ -2448,6 +2466,14 @@
     },
     "runtime/core-io-line-reader": {
       "mode": "execute"
+    },
+    "runtime/core-io-read-all": {
+      "mode": "execute"
+    },
+    "runtime/core-map-at-or-insert": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "A populated map counted through map.at_or_insert and rebuilt, its entries appended to a list and ranked by sort.sort_by, beside a failure injector over an arena, is 55 to 57 KB of flash at none/off on Cortex-M0 and the M33 and 45 to 100 KB on the RV32 maps, where the selected profile has 32 KiB; Cortex-M0's size and speed images, 32.0 KB, and the M33's, 30.1 to 30.9 KB, fit and execute, and the M7 lane executes every profile. Each profile still attempts execution; runtime/library-shared-map runs the seeded empty map on Cortex-M0 and RV32; this image limit is not runtime evidence."
     },
     "runtime/core-mem-allocators": {
       "mode": "execute"
@@ -2750,6 +2776,11 @@
     },
     "runtime/core-zone-blocks": {
       "mode": "execute"
+    },
+    "runtime/counted-loops-on-lanes": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the many loops and their scalar references take the image to 47,272 bytes of flash, over the 32 KiB profile by 14,504: the Cortex-M0 backend at none gives every IR slot a frame home of its own. On RV32's lane none/off needs 101,836 bytes and size/off and size/auto 36,492. Each profile still attempts execution; on Cortex-M0 size/off, size/auto and speed/auto, and on RV32 speed/auto, fit and execute the whole fixture, its results checked; this image limit is not runtime evidence. The fixture is about D4780's hosted vector lanes, which no firmware target has."
     },
     "runtime/cstring-conversion-truncated-traps": {
       "mode": "restriction",
@@ -3660,6 +3691,13 @@
         "L0015"
       ],
       "mode": "refuse"
+    },
+    "runtime/example-correct-a-word": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse",
+      "reason": "Firmware has no standard input. runtime/core-io-read-all executes io.read_all over core/io.memory here."
     },
     "runtime/example-dice-and-cards": {
       "codes": [
@@ -8120,6 +8158,9 @@
       "mode": "execute"
     },
     "runtime/variant-zeroed-storage-is-distinct": {
+      "mode": "execute"
+    },
+    "runtime/vector-lanes-in-registers": {
       "mode": "execute"
     },
     "runtime/view-taken-again-through-inout": {

@@ -1,0 +1,11 @@
+--  D4600: a checked u64 product whose left operand is 2 and right operand
+--  2^63, past a word, overflows and traps; Cortex-M's test of the operands'
+--  high words sends it to the division rather than straight to the product.
+--  Both operands are module values, so the product is not folded.
+mut left: u64 = 2
+mut right: u64 = 9223372036854775808
+
+public main: () -> (code: i32) =
+    _ = left * right
+    code = 42
+end main

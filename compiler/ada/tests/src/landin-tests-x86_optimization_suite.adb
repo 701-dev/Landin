@@ -200,6 +200,8 @@ package body Landin.Tests.X86_Optimization_Suite is
    procedure C_Entry_Saves (Item : in out Landin.Testing.Context);
    procedure Final_Folding (Item : in out Landin.Testing.Context);
    procedure Level_Selects_Shifts (Item : in out Landin.Testing.Context);
+   procedure Arrays_In_Vector_Registers
+     (Item : in out Landin.Testing.Context);
    procedure Speed_Unrolls_Transfers (Item : in out Landin.Testing.Context);
    procedure Slice_Elements_Check_Once
      (Item : in out Landin.Testing.Context);
@@ -232,6 +234,7 @@ package body Landin.Tests.X86_Optimization_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Speed_Places_Code (Item : in out Landin.Testing.Context);
    procedure Failures_Show_Assembly (Item : in out Landin.Testing.Context);
+   procedure Values_Out_Of_Frame (Item : in out Landin.Testing.Context);
 
    --  Source lowered, simplified and if-converted at Objective, as the
    --  driver does, then emitted; and the text of one routine in it.
@@ -1104,6 +1107,102 @@ package body Landin.Tests.X86_Optimization_Suite is
    --  shifts by any register, and at the baseline it is the legacy shift by
    --  %cl.  The 8- and 16-bit shifts BMI2 has no form for stay legacy at
    --  both, and every guard [0320] and [1950] ask for is kept at both.
+   --  D4560: an array of a vector register's size is held in one, its
+   --  element-wise float and wrapping arithmetic one instruction a lane
+   --  operation: 16-byte arrays in XMM registers at x86-64-v1 in the SSE2
+   --  forms, and 32-byte ones in YMM registers at x86-64-v3 in the VEX
+   --  forms, each call and return then clearing the upper halves.  A
+   --  32-byte array below v3, and a checked integer operation at any
+   --  level, keep D209's element loop.  The kernel's sums stay in their
+   --  registers across its loop, at size and speed.
+   procedure Arrays_In_Vector_Registers
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "public lanes: (a: [2]f64, b: [4]f32, c: [16]u8, d: [4]f64,"
+        & " e: [4]i32) -> (r: f64) =" & LF
+        & "    f := a * 2.0 + a" & LF
+        & "    g := -b - b" & LF
+        & "    h := c +% c" & LF
+        & "    k := d * d" & LF
+        & "    m := e + e" & LF
+        & "    r = f[1] + f64(g[3]) + f64(h[15]) + k[2] + f64(m[0])" & LF
+        & "end lanes" & LF
+        & "public sums: (a: []f64, n: usize) -> (r: f64) =" & LF
+        & "    mut s: [2]f64 = zeroed" & LF
+        & "    for p in 0..<n do" & LF
+        & "        s = s + a[p]" & LF
+        & "    end for" & LF
+        & "    r = s[0] + s[1]" & LF
+        & "end sums" & LF;
+      Facts : constant Landin.Targets.Target_Facts :=
+        Landin.Targets.Linux_X86_64;
+
+      function At_Level
+        (Name : String; Objective : Opt.Objective) return String;
+
+      function At_Level
+        (Name : String; Objective : Opt.Objective) return String
+      is
+         Level : constant Landin.Targets.Levels.Feature_Level :=
+           Landin.Targets.Levels.Level_Named (Facts, Name);
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Facts, Level);
+         Assembly : US.Unbounded_String;
+         Report : Reports.Report;
+      begin
+         Lower (Item, Work, Source, (Objective, Opt.Off));
+         X86.Emit
+           (Landin.Stages.Code (Work).all,
+            Landin.Stages.Meanings (Work).all,
+            Landin.Stages.Identities (Work).all, Facts,
+            (Objective, Opt.Off), Assembly, Report, Level => Level);
+         return US.To_String (Assembly);
+      end At_Level;
+
+      function Routine (Text, Name : String) return String
+        is (Text (Ada.Strings.Fixed.Index (Text, Name & ":")
+                  .. Ada.Strings.Fixed.Index (Text, ".size " & Name)));
+   begin
+      for Objective in Opt.Size .. Opt.Speed loop
+         declare
+            Base : constant String := At_Level ("x86-64-v1", Objective);
+            Three : constant String := At_Level ("x86-64-v3", Objective);
+            Base_Lanes : constant String := Routine (Base, "lanes");
+            Three_Lanes : constant String := Routine (Three, "lanes");
+            Base_Sums : constant String := Routine (Base, "sums");
+         begin
+            Check_Assembly
+              (Item, Base_Lanes,
+               Contains (Base_Lanes, "mulpd ")
+               and then Contains (Base_Lanes, "addpd ")
+               and then Contains (Base_Lanes, "subps ")
+               and then Contains (Base_Lanes, "xorps ")
+               and then Contains (Base_Lanes, "paddb ")
+               and then not Contains (Base_Lanes, "%ymm")
+               and then not Contains (Base_Lanes, "vzeroupper"),
+               "x86-64-v1 holds 16-byte arrays in XMM registers");
+            Check_Assembly
+              (Item, Three_Lanes,
+               Contains (Three_Lanes, "vmulpd %ymm")
+               and then Contains (Three_Lanes, "vmulpd ")
+               and then Contains (Three_Lanes, "vpaddb ")
+               and then Contains (Three_Lanes, "vzeroupper"),
+               "x86-64-v3 holds 32-byte arrays in YMM registers");
+            Check_Assembly
+              (Item, Base_Lanes & Three_Lanes,
+               not Contains (Base_Lanes, "paddd ")
+               and then not Contains (Three_Lanes, "vpaddd "),
+               "a checked integer operation keeps its element loop");
+            Check_Assembly
+              (Item, Base_Sums,
+               Contains (Base_Sums, "addpd %xmm")
+               and then not Contains (Base_Sums, "movupd -"),
+               "a loop's sums stay in a register");
+         end;
+      end loop;
+   end Arrays_In_Vector_Registers;
+
    procedure Level_Selects_Shifts (Item : in out Landin.Testing.Context) is
       Source : constant String :=
         "public shifts: (a: u32, b: i64, c: u64, d: u8, e: i16)"
@@ -2707,7 +2806,9 @@ package body Landin.Tests.X86_Optimization_Suite is
    --  never passes its `usize` loop's counter, so its overflow check is
    --  proved and gone (D2817); a `u32` count keeps its own.  D2574: the
    --  float element only the comparison reads is compared where it
-   --  lies, with no `movsd`.
+   --  lies, with no `movsd`.  D4500: an addition that cannot trap takes
+   --  a flag the carry alone holds as one `sbb $-1` or `adc $0`; the
+   --  signed count's flag is not the carry and keeps its `setl`.
    procedure Counted_Flag_Adds (Item : in out Landin.Testing.Context) is
       HT : constant Character := Character'Val (9);
       Source : constant String :=
@@ -2718,13 +2819,18 @@ package body Landin.Tests.X86_Optimization_Suite is
         & "public signed: (t: []i32, v: i32) -> (n: u32) = "
         & "mut k: u32 = 0 first: usize = 0 "
         & "for i in first..<lenof t do if t[i] < v then inc k end if "
-        & "end for n = k end signed";
+        & "end for n = k end signed "
+        & "public unsigned: (t: []u32, v: u32) -> (n: usize) = "
+        & "mut k: usize = 0 first: usize = 0 "
+        & "for i in first..<lenof t do if t[i] < v then inc k end if "
+        & "end for n = k end unsigned";
    begin
       for Objective in Opt.Size .. Opt.Speed loop
          declare
             Text : constant String := Converted (Item, Source, Objective);
             Floats : constant String := Routine (Text, "floats");
             Signed : constant String := Routine (Text, "signed");
+            Unsigned : constant String := Routine (Text, "unsigned");
             Where : constant String :=
               " at " & Opt.Objective'Image (Objective);
          begin
@@ -2732,14 +2838,20 @@ package body Landin.Tests.X86_Optimization_Suite is
               (Item, Floats,
                Contains (Floats, "ucomisd (%")
                      and then not Contains (Floats, "movsd")
-                     and then Contains
-                       (Floats, LF & HT & "setae %al" & LF & HT
-                                & "movzbl %al, %")
-                     and then not Contains (Floats, "movzbl %al, %eax")
+                     and then Contains (Floats, LF & HT & "sbbq $-1, %")
+                     and then not Contains (Floats, "setae")
+                     and then not Contains (Floats, "movzbl")
                      and then not Contains (Floats, "cmpb $0,")
                      and then not Contains (Floats, "jc "),
-               "a float count adds setae's flag, comparing the element"
-               & " where it lies" & Where);
+               "a float count subtracts the carry from one more,"
+               & " comparing the element where it lies" & Where);
+            Check_Assembly
+              (Item, Unsigned,
+               Contains (Unsigned, LF & HT & "adcq $0, %")
+                     and then not Contains (Unsigned, "setb")
+                     and then not Contains (Unsigned, "movzbl")
+                     and then not Contains (Unsigned, "jc "),
+               "an unsigned count adds the carry" & Where);
             Check_Assembly
               (Item, Signed,
                Contains
@@ -2945,8 +3057,114 @@ package body Landin.Tests.X86_Optimization_Suite is
         (Item, Operand_Of (Text, "jne"), "", "and is nothing when absent");
    end Shapes_Match;
 
+   --  The rules that keep values out of the frame at speed (D4701,
+   --  D4704, D4706, D4708, D4710), one source each.
+   procedure Values_Out_Of_Frame (Item : in out Landin.Testing.Context) is
+      use type IR.Item_Kind;
+      use type IR.Item_Id;
+      HT : constant Character := Character'Val (9);
+      Copies : constant String :=
+        "pair: (i: usize, j: usize) -> (v: usize) = v = i * 3 +% j "
+        & "end pair "
+        & "public walk: (n: usize) -> (s: usize) = mut acc: usize = 0 "
+        & "first: usize = 0 for i in first..<n do "
+        & "acc = acc +% pair(i, n) end for s = acc end walk";
+      Source : constant String :=
+        "root: (x: f64) -> (r: f64) = r = compiler.square_root(x) "
+        & "end root "
+        & "public spread: (t: []f64) -> (s: f64) = mut acc: f64 = 0.0 "
+        & "first: usize = 0 for i in first..<lenof t do "
+        & "d: f64 = t[i] * t[i] + 1.0 acc = acc + 1.0 / (d * root(d)) "
+        & "end for s = acc end spread "
+        & "public quarter: (t: []u64) -> (s: u64) = mut acc: u64 = 0 "
+        & "first: usize = 0 for i in first..<lenof t do "
+        & "acc = acc +% t[i] / 4 end for s = acc end quarter "
+        & "public low: (into: []mut u32, x: []u64) -> none = "
+        & "first: usize = 0 unchecked begin "
+        & "for at in first..<lenof x do "
+        & "into[at] = u32(x[at] & 0xffffffff) end for end unchecked "
+        & "end low";
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+   begin
+      --  D4701: the copy of `pair` reads `i` and `n` in walk's own slots,
+      --  so no copied parameter is stored.
+      Lower (Item, Work, Copies, (Opt.Speed, Opt.Auto));
+      declare
+         Code : IR.Unit renames Landin.Stages.Code (Work).all;
+         Walk : IR.Item_Id := IR.No_Item;
+         Stored_Copies : Natural := 0;
+         Copied : Boolean := False;
+      begin
+         for Index in 1 .. IR.Item_Count (Code) loop
+            if IR.Kind_Of (Code, IR.Item_Id (Index)) = IR.Routine
+              and then IR.Inline_Site_Count (Code, IR.Item_Id (Index)) > 0
+            then
+               Walk := IR.Item_Id (Index);
+            end if;
+         end loop;
+         if Walk /= IR.No_Item then
+            for V in 1 .. IR.Value_Count (Code, Walk) loop
+               if IR.Op_Of (Code, Walk, IR.Value_Id (V)) = IR.Store
+                 and then IR.Inlined_At
+                   (Code, Walk, IR.Slot_Of (Code, Walk, IR.Value_Id (V)))
+                   /= 0
+               then
+                  Stored_Copies := Stored_Copies + 1;
+               end if;
+               if IR.Op_Of (Code, Walk, IR.Value_Id (V)) = IR.Load
+                 and then IR.Inlined_At
+                   (Code, Walk, IR.Block_Of (Code, Walk, IR.Value_Id (V)))
+                   /= 0
+               then
+                  Copied := True;
+               end if;
+            end loop;
+         end if;
+         --  The copy stores its result, and nothing else of its own.
+         Landin.Testing.Check
+           (Item, Walk /= IR.No_Item and then Copied
+                  and then Stored_Copies = 1,
+            "a copy reads its scalar arguments in its caller's slots");
+      end;
+      declare
+         Text : constant String := Converted (Item, Source, Opt.Speed);
+         Spread : constant String := Routine (Text, "spread");
+         Quarter : constant String := Routine (Text, "quarter");
+         Low : constant String := Routine (Text, "low");
+      begin
+         --  D4710: the square root reads its operand in a register.
+         Check_Assembly
+           (Item, Spread,
+            Contains (Spread, "sqrtsd %xmm")
+              and then not Contains (Spread, "sqrtsd -"),
+            "a square root reads its operand's register");
+         --  D4706: the quotient is made in its own register.
+         Check_Assembly
+           (Item, Spread,
+            Contains (Spread, "divsd ")
+              and then not Contains (Spread, ", %xmm0" & LF & HT & "divsd"),
+            "a float quotient is made in its own register");
+         --  D4708: an unsigned division by four is a shift in place.
+         Check_Assembly
+           (Item, Quarter,
+            Contains (Quarter, "shrq $2, %")
+              and then not Contains (Quarter, "$4,"),
+            "an unsigned division by a power of two shifts in place");
+         --  D4704: the low half is stored without its mask.
+         Check_Assembly
+           (Item, Low,
+            not Contains (Low, "4294967295")
+              and then Contains (Low, "movl %"),
+            "a truncating store needs no mask of what it drops");
+      end;
+   end Values_Out_Of_Frame;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
+      Landin.Testing.Register
+        (Into, "x86 opt", "values kept out of the frame",
+         Values_Out_Of_Frame'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "failed judgements show their assembly",
          Failures_Show_Assembly'Access);
@@ -2981,6 +3199,9 @@ package body Landin.Tests.X86_Optimization_Suite is
       Landin.Testing.Register
         (Into, "x86 opt", "a level selects its shifts",
          Level_Selects_Shifts'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "arrays in vector registers",
+         Arrays_In_Vector_Registers'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "speed unrolls small transfers",
          Speed_Unrolls_Transfers'Access);
