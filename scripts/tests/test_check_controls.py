@@ -557,6 +557,25 @@ class LibraryConventions(unittest.TestCase):
         self.assertIn("no longer departs", said[0][2])
 
 
+class CoreBelowSubjects(unittest.TestCase):
+    """D4340: no core module imports a subject namespace."""
+
+    def test_a_subject_over_core_passes(self):
+        self.assertEqual(faults(checker.check_core_below_subjects,
+                                written={"core/math/math.ldn": "x: i32 = 1\n",
+                                         "numeric/dense/dense.ldn":
+                                             "import core/math\n"}), [])
+
+    def test_a_core_import_of_a_subject_is_named(self):
+        said = reasons(checker.check_core_below_subjects,
+                       written={"numeric/dense/dense.ldn": "x: i32 = 1\n",
+                                "core/random/random.ldn":
+                                    "import core/math\nimport numeric/dense\n",
+                                "core/math/math.ldn": "x: i32 = 1\n"})
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("core/random imports numeric/dense", said[0])
+
+
 class PlatformBelowProtocols(unittest.TestCase):
     """D1951: no platform module reaches core/io or core/net."""
 
@@ -1205,7 +1224,7 @@ QUALITY = ["compiler/tests/quality", "scripts/quality.sh",
            "compiler/ada/refine.gpr", "compiler/tests",
            #  The quality checker reads the derived programs' own sources
            #  for routine evidence, so its reach is most of the tree.
-           "examples", "core", "hosted", "platform", "compiler/ada"]
+           "examples", "core", "hosted", "platform", "numeric", "compiler/ada"]
 
 
 class SplitSubjects(unittest.TestCase):
@@ -1261,7 +1280,7 @@ class SplitSubjects(unittest.TestCase):
         from check_controls import tree
         with tree(copied=["scripts", "devices", "environments", "check.py",
                           "ROADMAP.md", "spec.md", "tour.md", "compiler",
-                          "core", "hosted", "platform", "examples", "highlight", "assets",
+                          "core", "hosted", "platform", "numeric", "examples", "highlight", "assets",
                           "bindings"] + list(checker.LIVE_DOCS)) as root:
             broken = root / "devices/test.py"
             broken.write_text("import sys\nsys.exit(3)\n")
@@ -3346,7 +3365,7 @@ REGISTERS = ["spec.md", "tour.md", "ROADMAP.md",
              "prototype-5-server.md",
              "compiler/tests", "compiler/ada/src", "compiler/ada/tests",
              "scripts", "check.py", "environments", "devices",
-             "examples", "core", "hosted", "platform", "bindings", "highlight"]
+             "examples", "core", "hosted", "platform", "numeric", "bindings", "highlight"]
 
 
 #  A question number past any the queue will reach, so it names nothing.

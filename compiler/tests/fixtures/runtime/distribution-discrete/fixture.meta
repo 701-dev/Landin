@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/distribution's binomial, Poisson, geometric and negative binomial masses, log masses and both tails at 28 cases, far tails included, are within their stated tolerance of mpmath's 40-digit values at f64 and f32, 80 quantiles from below and above are the least counts an exact search finds, and the domains' edges give NaN, no_count or the certain outcome
+summary: numeric/distribution's binomial, Poisson, geometric and negative binomial masses, log masses and both tails at 28 cases, far tails included, are within their stated tolerance of mpmath's 40-digit values at f64 and f32, 80 quantiles from below and above are the least counts an exact search finds, and the domains' edges give NaN, no_count or the certain outcome
 program: main.ldn
 root: ../../../../..
 status: 42

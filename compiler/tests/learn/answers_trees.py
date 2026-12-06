@@ -9,7 +9,7 @@ Run with scikit-learn 1.8.0, NumPy 2.4.4, SciPy 1.17.1 and mpmath 1.4.1:
 The datasets are read through scripts/learn_datasets.py from its cache,
 verified by hash.  For each tree the fixture grows, scikit-learn's
 DecisionTreeClassifier or DecisionTreeRegressor is fitted with the first
-`random_state` from 0 whose tree is the one core/learn's rule grows: at
+`random_state` from 0 whose tree is the one numeric/learn's rule grows: at
 every inner node, the split whose impurity reduction is greatest in exact
 arithmetic (fractions for Gini's and the squared error's, mpmath at 50
 digits for the entropy's), the first in order of feature and then of

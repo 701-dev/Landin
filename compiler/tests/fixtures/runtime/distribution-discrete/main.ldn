@@ -1,4 +1,4 @@
---  core/distribution's discrete families at f64 and f32: the mass, its
+--  numeric/distribution's discrete families at f64 and f32: the mass, its
 --  logarithm and both distribution functions of the binomial, Poisson,
 --  geometric and negative binomial distributions at 28 cases, far tails
 --  among them, against values computed to 40 digits with mpmath and
@@ -17,7 +17,7 @@
 --  number of the first that did not: an edge 1 to 19 at f64 and 21 to
 --  39 at f32, a case 50 + its index at f64 and 80 + its index at f32,
 --  and a quantile 110 + its law's index at f64 and 130 + it at f32.
-import core/distribution
+import numeric/distribution
 import core/math
 
 --  Each case: the family (0 binomial, 1 Poisson, 2 geometric, 3

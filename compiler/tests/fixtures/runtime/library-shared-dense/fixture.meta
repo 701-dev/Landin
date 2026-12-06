@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/dense consumer gives exact f32 results for a dot product, a sum of magnitudes, a transposed matrix-vector product, the packed matrix product with a short scratch and with none, and a triangular solve
+summary: Small shared numeric/dense consumer gives exact f32 results for a dot product, a sum of magnitudes, a transposed matrix-vector product, the packed matrix product with a short scratch and with none, and a triangular solve
 program: main.ldn
 root: ../../../../..
 status: 42

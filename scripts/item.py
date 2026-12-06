@@ -1633,7 +1633,7 @@ def register_problem(worktree, since=None):
 
 #  The pre-push checks: what made whole gates fail in minutes on
 #  2026-11-24 and 11-25, each selected by the paths the push changes.
-LIBRARY_ROOTS = ("core/", "hosted/", "platform/")
+LIBRARY_ROOTS = ("core/", "hosted/", "platform/", "numeric/")
 COMPILER_ROOTS = ("compiler/",) + LIBRARY_ROOTS
 FORMAT_CASE = "formatting/core and the examples are formatted"
 #  A fixture's sources are held to `refine fmt`'s layout; a push that

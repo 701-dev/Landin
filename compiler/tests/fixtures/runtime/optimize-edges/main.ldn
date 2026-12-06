@@ -1,4 +1,4 @@
---  core/optimize at the edges a review of the routines found them
+--  numeric/optimize at the edges a review of the routines found them
 --  mishandling, at f64:
 --  1. Nelder–Mead from a point where the function is NaN, defined only
 --     for x₀ ≥ 0 as (x₀ − 2)² + (x₁ − 2)²: a NaN ranks as +∞, so the
@@ -17,9 +17,9 @@
 --  compiler/tests/optimize/README.md, the same on every target.  The
 --  program exits 42 when every check holds and otherwise with the number
 --  of the first that did not, from 1.
-import core/dense
+import numeric/dense
 import core/math
-import core/optimize
+import numeric/optimize
 
 half_plane: (by: usize, x: []f64, gradient: []mut f64) -> (value: f64) =
     value = math.nan(item: f64)

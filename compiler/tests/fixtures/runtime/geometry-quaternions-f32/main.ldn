@@ -1,7 +1,7 @@
-import core/geometry
+import numeric/geometry
 import core/math
 
---  The identities of core/geometry's rotations as quaternions and
+--  The identities of numeric/geometry's rotations as quaternions and
 --  matrices at f32, over random rotations, each a random
 --  quaternion normalized, and random vectors with elements in [-1, 1):
 --  a rotation's matrix is orthonormal with determinant 1 and its inverse

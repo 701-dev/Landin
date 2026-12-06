@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: The transform timing workload as firmware prepares a 256-point plan and takes the forward and inverse transforms of 256 samples in q15 through core/fourier, folds every result into an FNV-1a hash left in a module-level word, and returns 42 when it is the host's
+summary: The transform timing workload as firmware prepares a 256-point plan and takes the forward and inverse transforms of 256 samples in q15 through numeric/fourier, folds every result into an FNV-1a hash left in a module-level word, and returns 42 when it is the host's
 program: main.ldn
 root: ../../../../..
 status: 42

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/ode's solve_until stops at the first event the way asked, falling, rising or either, forward and backward, explicit and stiff, within twenty times the tolerance of its known time, or finishes when there is none, at f64 and f32, with the steps and evaluations recorded
+summary: numeric/ode's solve_until stops at the first event the way asked, falling, rising or either, forward and backward, explicit and stiff, within twenty times the tolerance of its known time, or finishes when there is none, at f64 and f32, with the steps and evaluations recorded
 program: main.ldn
 root: ../../../../..
 status: 42

@@ -27,11 +27,12 @@ end Landin.Library_Roots;
 
 
 class LibraryRootsTest(unittest.TestCase):
-    def test_the_compiler_table_gives_the_three_roots(self):
+    def test_the_compiler_table_gives_the_four_roots(self):
         self.assertEqual(library_roots.rows(),
                          [("core", "Everywhere"), ("hosted", "Hosted"),
-                          ("platform", "Scoped")])
-        self.assertEqual(library_roots.ROOTS, ("core", "hosted", "platform"))
+                          ("platform", "Scoped"), ("numeric", "Everywhere")])
+        self.assertEqual(library_roots.ROOTS,
+                         ("core", "hosted", "platform", "numeric"))
 
     def test_a_fourth_root_is_one_row(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -52,10 +53,17 @@ class LibraryRootsTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Numeric_Name"):
                 library_roots.rows(table)
 
+    def test_the_lane_scripts_name_the_same_roots(self):
+        #  A lane bundle carries lane_refine.py without the compiler's
+        #  table, so it names the roots itself.
+        import lane_refine
+        self.assertEqual(lane_refine.ROOTS, library_roots.listed())
+
     def test_the_prose_list_matches_the_compiler_messages(self):
-        self.assertEqual(library_roots.listed(), "core, hosted and platform")
+        self.assertEqual(library_roots.listed(),
+                         "core, hosted, platform and numeric")
         self.assertEqual(library_roots.listed("or"),
-                         "core, hosted or platform")
+                         "core, hosted, platform or numeric")
 
 
 if __name__ == "__main__":

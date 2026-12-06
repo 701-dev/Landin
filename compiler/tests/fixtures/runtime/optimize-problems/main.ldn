@@ -22,7 +22,7 @@
 --  f64, 50 more for S1, 100 more for S2 and 150 more for F at f32, so
 --  no failure is 42.
 import compiler/tests/optimize/problems
-import core/dense
+import numeric/dense
 import core/math
 
 --  F(x0), S1 and S2 of each problem, from problem 1, to 40 digits

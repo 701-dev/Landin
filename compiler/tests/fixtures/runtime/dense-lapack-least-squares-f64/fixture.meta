@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the full-rank cases of LAPACK's least-squares driver test program, ddrvls, for core/dense's least-squares solve, DGELS, at f64 over dqrt13's matrices at three scales, transposed problems as transposed views, laid out by columns and by rows, every dqrt14, dqrt16 and dqrt17 ratio below 20
+summary: the full-rank cases of LAPACK's least-squares driver test program, ddrvls, for numeric/dense's least-squares solve, DGELS, at f64 over dqrt13's matrices at three scales, transposed problems as transposed views, laid out by columns and by rows, every dqrt14, dqrt16 and dqrt17 ratio below 20
 program: main.ldn
 root: ../../../../..
 status: 42

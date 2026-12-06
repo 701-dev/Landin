@@ -1,7 +1,7 @@
-import core/filter
-import core/fractional
+import numeric/filter
+import numeric/fractional
 
---  core/filter at f32 and q15 with no function of core/math's: a two-tap
+--  numeric/filter at f32 and q15 with no function of core/math's: a two-tap
 --  average carrying its state across two blocks, a one-pole section's
 --  impulse response, and the same section at q15, its output the exact
 --  powers of a half.

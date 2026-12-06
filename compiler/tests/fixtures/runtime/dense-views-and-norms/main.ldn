@@ -1,9 +1,9 @@
---  core/dense's views, element-wise operations, reductions and matrix
+--  numeric/dense's views, element-wise operations, reductions and matrix
 --  norms on small matrices of integers, whose every result is exact, so
 --  each is compared for equality.  Run at f64 and at f32, the program
 --  exits 42 when every check holds, and otherwise with the number of the
 --  first that did not, plus 50 at f32.
-import core/dense
+import numeric/dense
 import core/math
 
 mut storage_a: [24]f64 = zeroed

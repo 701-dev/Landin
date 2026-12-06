@@ -1,4 +1,4 @@
---  core/polynomial's Chebyshev series at f64 and f32.  The fit of x³ on
+--  numeric/polynomial's Chebyshev series at f64 and f32.  The fit of x³ on
 --  [-1, 1] by four terms is (3T₁ + T₃)/4 to within four ε; the fit of
 --  e^x on [0, 2] by sixteen terms, its derivative and its integral from
 --  0 are within the bounds below of e^x, e and e² - 1 computed to 40
@@ -8,7 +8,7 @@
 --  program exits 42 when every check holds and otherwise with the number
 --  of the first that did not, from 1.
 import core/math
-import core/polynomial
+import numeric/polynomial
 
 --  Each function, generic over the width.
 problem: (item: type is math.floating, which: usize, x: item) -> (value: item) =

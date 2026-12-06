@@ -1,7 +1,7 @@
-import core/geometry
+import numeric/geometry
 import core/math
 
---  The identities of core/geometry's matrices at f64, over
+--  The identities of numeric/geometry's matrices at f64, over
 --  random matrices with entries in [-1, 1): the determinant of a product
 --  is the product of the determinants, counted against the power of the
 --  factors' Frobenius norms that bounds them; a matrix times its inverse

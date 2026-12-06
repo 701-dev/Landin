@@ -19,7 +19,7 @@ import compiler/tests/sparse/collection/hb_bcsstk05
 import compiler/tests/sparse/collection/hb_gr_30_30
 import compiler/tests/sparse/collection/hb_nos4
 import compiler/tests/sparse/collection/hb_nos6
-import core/sparse
+import numeric/sparse
 
 --  Firmware runs the first matrices' cases alone, which its 20 seconds
 --  hold.

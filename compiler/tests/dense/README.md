@@ -1,6 +1,6 @@
-# core/dense against the reference BLAS and OpenBLAS
+# numeric/dense against the reference BLAS and OpenBLAS
 
-`core/dense`'s evidence is of two kinds: the reference BLAS's own test
+`numeric/dense`'s evidence is of two kinds: the reference BLAS's own test
 programs, translated into runtime fixtures that run on every hosted
 target and on the Cortex-M7 and Xtensa emulators, and
 the time its `f64` matrix product takes beside OpenBLAS's on one core.
@@ -23,11 +23,11 @@ computed result's error over the error bound a correct routine meets,
 `|computed - expected| / (ε · scale)`, which the BLAS's tests hold under
 16; each fixture runs every case at `f64` and at `f32`, each with its own
 ε, and exits 42 when every ratio is under 16 and every check holds.
-They depart from the originals where `core/dense` differs from the BLAS,
+They depart from the originals where `numeric/dense` differs from the BLAS,
 and each header says how: a negative increment runs at its magnitude
 (D2696), an empty dimension is checked against the mathematical result
 rather than against an untouched output (D2699), the error exits and the
-routines `core/dense` leaves out are not translated, and every matrix is
+routines `numeric/dense` leaves out are not translated, and every matrix is
 also run laid out by rows.
 
 The factorizations and solvers are checked the same way by LAPACK's own
@@ -58,10 +58,10 @@ median of five runs:
 
 | product | time | rate |
 |---|---|---|
-| `core/dense` `multiply` | 0.41 s | 4.9 GFLOP/s |
+| `numeric/dense` `multiply` | 0.41 s | 4.9 GFLOP/s |
 | OpenBLAS `cblas_dgemm` | 0.049 s | 41 GFLOP/s |
 
-`core/dense` takes 8.2 times OpenBLAS's time (D2703). OpenBLAS's kernel
+`numeric/dense` takes 8.2 times OpenBLAS's time (D2703). OpenBLAS's kernel
 does eight flops an instruction with AVX2's fused multiply-add; refine
 emits scalar SSE2, two, at any `--level`, and the register records
 what the scalar kernel's loop still carries.
