@@ -119,7 +119,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1201392,
-    ".rodata": 288455,
+    ".rodata": 294704,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3496,
@@ -169,7 +169,7 @@
   "rv64gc/none-all/regex-redux": {
    "sections": {
     ".text": 760504,
-    ".rodata": 144358,
+    ".rodata": 148984,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2192,
@@ -332,7 +332,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1201432,
-    ".rodata": 288455,
+    ".rodata": 294704,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3488,
@@ -382,7 +382,7 @@
   "rv64gc/none-auto/regex-redux": {
    "sections": {
     ".text": 760504,
-    ".rodata": 144358,
+    ".rodata": 148984,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2192,
@@ -545,7 +545,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1201484,
-    ".rodata": 288455,
+    ".rodata": 294704,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3400,
@@ -595,7 +595,7 @@
   "rv64gc/none-off/regex-redux": {
    "sections": {
     ".text": 760540,
-    ".rodata": 144358,
+    ".rodata": 148984,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2112,
@@ -758,7 +758,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 560568,
-    ".rodata": 234858,
+    ".rodata": 238962,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 1960,
@@ -808,7 +808,7 @@
   "rv64gc/size-all/regex-redux": {
    "sections": {
     ".text": 348784,
-    ".rodata": 110664,
+    ".rodata": 113694,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1208,
@@ -971,7 +971,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 560628,
-    ".rodata": 234858,
+    ".rodata": 238962,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 1952,
@@ -1021,7 +1021,7 @@
   "rv64gc/size-auto/regex-redux": {
    "sections": {
     ".text": 348784,
-    ".rodata": 110664,
+    ".rodata": 113694,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1208,
@@ -1184,7 +1184,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 560980,
-    ".rodata": 234858,
+    ".rodata": 238962,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 1880,
@@ -1234,7 +1234,7 @@
   "rv64gc/size-off/regex-redux": {
    "sections": {
     ".text": 348896,
-    ".rodata": 110664,
+    ".rodata": 113694,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1128,
@@ -1397,7 +1397,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 648036,
-    ".rodata": 233727,
+    ".rodata": 237798,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 1960,
@@ -1447,7 +1447,7 @@
   "rv64gc/speed-all/regex-redux": {
    "sections": {
     ".text": 404068,
-    ".rodata": 109963,
+    ".rodata": 112966,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1208,
@@ -1610,7 +1610,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 648036,
-    ".rodata": 233727,
+    ".rodata": 237798,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 1960,
@@ -1660,7 +1660,7 @@
   "rv64gc/speed-auto/regex-redux": {
    "sections": {
     ".text": 404068,
-    ".rodata": 109963,
+    ".rodata": 112966,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1208,
@@ -1823,7 +1823,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 644744,
-    ".rodata": 233776,
+    ".rodata": 237847,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 1880,
@@ -1873,7 +1873,7 @@
   "rv64gc/speed-off/regex-redux": {
    "sections": {
     ".text": 403852,
-    ".rodata": 109963,
+    ".rodata": 112966,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1128,
@@ -2036,7 +2036,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1201288,
-    ".rodata": 288455,
+    ".rodata": 294704,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3496,
@@ -2086,7 +2086,7 @@
   "rv64gc_xtheadba/none-all/regex-redux": {
    "sections": {
     ".text": 760432,
-    ".rodata": 144358,
+    ".rodata": 148984,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2192,
@@ -2249,7 +2249,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1201328,
-    ".rodata": 288455,
+    ".rodata": 294704,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3488,
@@ -2299,7 +2299,7 @@
   "rv64gc_xtheadba/none-auto/regex-redux": {
    "sections": {
     ".text": 760432,
-    ".rodata": 144358,
+    ".rodata": 148984,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2192,
@@ -2462,7 +2462,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1201380,
-    ".rodata": 288455,
+    ".rodata": 294704,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3400,
@@ -2512,7 +2512,7 @@
   "rv64gc_xtheadba/none-off/regex-redux": {
    "sections": {
     ".text": 760468,
-    ".rodata": 144358,
+    ".rodata": 148984,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2112,
@@ -2675,7 +2675,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 560452,
-    ".rodata": 234858,
+    ".rodata": 238962,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 1960,
@@ -2725,7 +2725,7 @@
   "rv64gc_xtheadba/size-all/regex-redux": {
    "sections": {
     ".text": 348712,
-    ".rodata": 110664,
+    ".rodata": 113694,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1208,
@@ -2888,7 +2888,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 560512,
-    ".rodata": 234858,
+    ".rodata": 238962,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 1952,
@@ -2938,7 +2938,7 @@
   "rv64gc_xtheadba/size-auto/regex-redux": {
    "sections": {
     ".text": 348712,
-    ".rodata": 110664,
+    ".rodata": 113694,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1208,
@@ -3101,7 +3101,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 560864,
-    ".rodata": 234858,
+    ".rodata": 238962,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 1880,
@@ -3151,7 +3151,7 @@
   "rv64gc_xtheadba/size-off/regex-redux": {
    "sections": {
     ".text": 348824,
-    ".rodata": 110664,
+    ".rodata": 113694,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1128,
@@ -3314,7 +3314,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 647904,
-    ".rodata": 233727,
+    ".rodata": 237798,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 1960,
@@ -3364,7 +3364,7 @@
   "rv64gc_xtheadba/speed-all/regex-redux": {
    "sections": {
     ".text": 403976,
-    ".rodata": 109963,
+    ".rodata": 112966,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1208,
@@ -3527,7 +3527,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 647904,
-    ".rodata": 233727,
+    ".rodata": 237798,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 1960,
@@ -3577,7 +3577,7 @@
   "rv64gc_xtheadba/speed-auto/regex-redux": {
    "sections": {
     ".text": 403976,
-    ".rodata": 109963,
+    ".rodata": 112966,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1208,
@@ -3740,7 +3740,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 644612,
-    ".rodata": 233776,
+    ".rodata": 237847,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 1880,
@@ -3790,7 +3790,7 @@
   "rv64gc_xtheadba/speed-off/regex-redux": {
    "sections": {
     ".text": 403760,
-    ".rodata": 109963,
+    ".rodata": 112966,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1128,
@@ -3953,7 +3953,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1203492,
-    ".rodata": 288970,
+    ".rodata": 295219,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3552,
@@ -4003,7 +4003,7 @@
   "rv64gc_zba/none-all/regex-redux": {
    "sections": {
     ".text": 762636,
-    ".rodata": 144873,
+    ".rodata": 149499,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2248,
@@ -4166,7 +4166,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1203532,
-    ".rodata": 288970,
+    ".rodata": 295219,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3544,
@@ -4216,7 +4216,7 @@
   "rv64gc_zba/none-auto/regex-redux": {
    "sections": {
     ".text": 762636,
-    ".rodata": 144873,
+    ".rodata": 149499,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2248,
@@ -4379,7 +4379,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1203584,
-    ".rodata": 288970,
+    ".rodata": 295219,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3456,
@@ -4429,7 +4429,7 @@
   "rv64gc_zba/none-off/regex-redux": {
    "sections": {
     ".text": 762672,
-    ".rodata": 144873,
+    ".rodata": 149499,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2168,
@@ -4592,7 +4592,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 561928,
-    ".rodata": 235357,
+    ".rodata": 239461,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 2000,
@@ -4642,7 +4642,7 @@
   "rv64gc_zba/size-all/regex-redux": {
    "sections": {
     ".text": 350188,
-    ".rodata": 111163,
+    ".rodata": 114193,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1248,
@@ -4805,7 +4805,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 561988,
-    ".rodata": 235357,
+    ".rodata": 239461,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 1992,
@@ -4855,7 +4855,7 @@
   "rv64gc_zba/size-auto/regex-redux": {
    "sections": {
     ".text": 350188,
-    ".rodata": 111163,
+    ".rodata": 114193,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1248,
@@ -5018,7 +5018,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 562340,
-    ".rodata": 235357,
+    ".rodata": 239461,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 1920,
@@ -5068,7 +5068,7 @@
   "rv64gc_zba/size-off/regex-redux": {
    "sections": {
     ".text": 350300,
-    ".rodata": 111163,
+    ".rodata": 114193,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1168,
@@ -5231,7 +5231,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 649592,
-    ".rodata": 234172,
+    ".rodata": 238243,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 2000,
@@ -5281,7 +5281,7 @@
   "rv64gc_zba/speed-all/regex-redux": {
    "sections": {
     ".text": 405664,
-    ".rodata": 110408,
+    ".rodata": 113411,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1248,
@@ -5444,7 +5444,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 649592,
-    ".rodata": 234172,
+    ".rodata": 238243,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 2000,
@@ -5494,7 +5494,7 @@
   "rv64gc_zba/speed-auto/regex-redux": {
    "sections": {
     ".text": 405664,
-    ".rodata": 110408,
+    ".rodata": 113411,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1248,
@@ -5657,7 +5657,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 646300,
-    ".rodata": 234221,
+    ".rodata": 238292,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 1920,
@@ -5707,7 +5707,7 @@
   "rv64gc_zba/speed-off/regex-redux": {
    "sections": {
     ".text": 405448,
-    ".rodata": 110408,
+    ".rodata": 113411,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1168,
@@ -5870,7 +5870,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1203492,
-    ".rodata": 288979,
+    ".rodata": 295228,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3552,
@@ -5920,7 +5920,7 @@
   "rv64gc_zba_xtheadba/none-all/regex-redux": {
    "sections": {
     ".text": 762636,
-    ".rodata": 144882,
+    ".rodata": 149508,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2248,
@@ -6083,7 +6083,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1203532,
-    ".rodata": 288979,
+    ".rodata": 295228,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3544,
@@ -6133,7 +6133,7 @@
   "rv64gc_zba_xtheadba/none-auto/regex-redux": {
    "sections": {
     ".text": 762636,
-    ".rodata": 144882,
+    ".rodata": 149508,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2248,
@@ -6296,7 +6296,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 1203584,
-    ".rodata": 288979,
+    ".rodata": 295228,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 3456,
@@ -6346,7 +6346,7 @@
   "rv64gc_zba_xtheadba/none-off/regex-redux": {
    "sections": {
     ".text": 762672,
-    ".rodata": 144882,
+    ".rodata": 149508,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 2168,
@@ -6509,7 +6509,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 561928,
-    ".rodata": 235366,
+    ".rodata": 239470,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 2000,
@@ -6559,7 +6559,7 @@
   "rv64gc_zba_xtheadba/size-all/regex-redux": {
    "sections": {
     ".text": 350188,
-    ".rodata": 111172,
+    ".rodata": 114202,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1248,
@@ -6722,7 +6722,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 561988,
-    ".rodata": 235366,
+    ".rodata": 239470,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 1992,
@@ -6772,7 +6772,7 @@
   "rv64gc_zba_xtheadba/size-auto/regex-redux": {
    "sections": {
     ".text": 350188,
-    ".rodata": 111172,
+    ".rodata": 114202,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1248,
@@ -6935,7 +6935,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 562340,
-    ".rodata": 235366,
+    ".rodata": 239470,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 1920,
@@ -6985,7 +6985,7 @@
   "rv64gc_zba_xtheadba/size-off/regex-redux": {
    "sections": {
     ".text": 350300,
-    ".rodata": 111172,
+    ".rodata": 114202,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1168,
@@ -7148,7 +7148,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 649592,
-    ".rodata": 234181,
+    ".rodata": 238252,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 2000,
@@ -7198,7 +7198,7 @@
   "rv64gc_zba_xtheadba/speed-all/regex-redux": {
    "sections": {
     ".text": 405664,
-    ".rodata": 110417,
+    ".rodata": 113420,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1248,
@@ -7361,7 +7361,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 649592,
-    ".rodata": 234181,
+    ".rodata": 238252,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".got": 2000,
@@ -7411,7 +7411,7 @@
   "rv64gc_zba_xtheadba/speed-auto/regex-redux": {
    "sections": {
     ".text": 405664,
-    ".rodata": 110417,
+    ".rodata": 113420,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1248,
@@ -7574,7 +7574,7 @@
    "sections": {
     ".note.gnu.build-id": 48,
     ".text": 646300,
-    ".rodata": 234230,
+    ".rodata": 238301,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".got": 1920,
@@ -7624,7 +7624,7 @@
   "rv64gc_zba_xtheadba/speed-off/regex-redux": {
    "sections": {
     ".text": 405448,
-    ".rodata": 110417,
+    ".rodata": 113420,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".got": 1168,
