@@ -1,4 +1,4 @@
---  The second program scripts/lapack_timing.py times: core/dense's
+--  The second program scripts/lapack_timing.py times: numeric/dense's
 --  eigenvalue and singular value drivers on 1000 by 1000 f64 matrices
 --  laid out by columns, each with the scratch it is fastest with, and for
 --  each one line,
@@ -11,8 +11,8 @@
 --  `‖A·Z - Z·Λ‖₁ / (n·ε·‖A‖₁)`, or `‖A - U·Σ·Vᵀ‖₁ / (n·ε·‖A‖₁)`.
 --  eigen_timing.c runs LAPACK's drivers on the same matrices, drawn by
 --  timing.ldn's generator, and prints the same lines.
-import core/complex
-import core/dense
+import numeric/complex
+import numeric/dense
 import core/io
 import core/math
 import core/text

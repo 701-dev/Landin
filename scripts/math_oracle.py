@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""core/math against MPFR and core/complex against MPC: the fixtures'
+"""core/math against MPFR and numeric/complex against MPC: the fixtures'
 tables, and the larger runs.
 
     python3 scripts/math_oracle.py fixtures [NAME...]
@@ -85,7 +85,7 @@ ARITY = {
     'bessel_j': 2, 'bessel_y': 2, 'bessel_i': 2, 'bessel_k': 2,
 }
 
-#  The functions core/special holds; the rest of ARITY are core/math's.
+#  The functions numeric/special holds; the rest of ARITY are core/math's.
 SPECIAL = ('log_beta', 'gamma_lower', 'gamma_upper', 'gamma_lower_inverse',
            'gamma_upper_inverse', 'beta_lower', 'beta_upper', 'beta_lower_inverse',
            'beta_upper_inverse', 'digamma', 'inverse_erf', 'inverse_erfc',
@@ -105,7 +105,7 @@ def qualified(fn):
 #  result, which the oracle works out from the table's bound.
 ENVELOPED = ('bessel_j', 'bessel_y', 'bessel_i', 'digamma')
 
-#  core/complex's functions, by their shape: `z` a complex argument or
+#  numeric/complex's functions, by their shape: `z` a complex argument or
 #  result, two floats, the real part first, and `r` a real one.
 COMPLEX = {
     'complex.add': ('zz', 'z'), 'complex.subtract': ('zz', 'z'),
@@ -619,19 +619,19 @@ def fixture_program(name, fixture, oracle):
     if complex_tables:
         opening = '''\
 --  Each table holds inputs and MPC's correctly rounded result for them;
---  the program exits 42 when each part of every result core/complex
+--  the program exits 42 when each part of every result numeric/complex
 --  gives is within the table's bound of that part, counted in floats,
 --  and otherwise with the number of the first table that was not, from 1.
-import core/complex
+import numeric/complex
 import core/math
 '''
     elif any(t['fn'] in SPECIAL for t in tables):
         opening = '''\
 --  Each table holds inputs and the correctly rounded result for them, of
---  Arb or MPFR; the program exits 42 when every result core/special gives
+--  Arb or MPFR; the program exits 42 when every result numeric/special gives
 --  is within the table's bound of it, counted in floats, and otherwise
 --  with the number of the first table that was not, from 1.
-import core/special
+import numeric/special
 '''
     else:
         opening = '''\
@@ -762,10 +762,10 @@ def evaluate_program():
 --  and imaginary parts;  `evaluate FUNCTION 32 FIRST COUNT` writes the
 --  records of COUNT f32 inputs, every bit pattern from FIRST up, without
 --  reading any.
-import core/complex
+import numeric/complex
 import core/io
 import core/math
-import core/special
+import numeric/special
 import core/text
 import hosted/blocking
 

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/calculus's golden section search and Brent's method find five test problems' known minima within their stated tolerance at f64 and f32, at full precision and to 2^-10, with the evaluations recorded
+summary: numeric/calculus's golden section search and Brent's method find five test problems' known minima within their stated tolerance at f64 and f32, at full precision and to 2^-10, with the evaluations recorded
 program: main.ldn
 root: ../../../../..
 status: 42

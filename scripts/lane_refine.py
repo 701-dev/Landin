@@ -47,6 +47,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import refine_revision  # noqa: E402
 
+#  The library's roots as prose names them.  A lane bundle carries this
+#  file without the checkout, so it cannot read them from the compiler's
+#  table through library_roots.py; test_library_roots holds this to it.
+ROOTS = 'core, hosted, platform and numeric'
+
 #  The variable a lane taking `environment=True` reads without --refine.
 ENVIRONMENT = 'LANDIN_REFINE'
 
@@ -134,8 +139,8 @@ def _library(text):
     path = Path(text).absolute()
     if not path.is_dir():
         raise argparse.ArgumentTypeError('%s is no directory: --library names the'
-                                         ' directory holding core, hosted and platform'
-                                         % text)
+                                         ' directory holding %s'
+                                         % (text, ROOTS))
     return path
 
 
@@ -145,9 +150,9 @@ def library_argument(parser, help=None):
     Returns the argparse action."""
     return parser.add_argument(
         '--library', type=_library, metavar='DIR',
-        help=help or 'the directory holding core, hosted and platform, passed to'
+        help=help or 'the directory holding %s, passed to'
                      ' refine compile; refine finds its own unless it was copied'
-                     ' out of its build directory')
+                     ' out of its build directory' % ROOTS)
 
 
 def compile_command(refine, library=None):
@@ -167,7 +172,8 @@ def missing_library(log, option='--library DIR'):
     if found:
         return ('refine found no library, looking in %s: a refine copied out of its build'
                 ' directory looks for ../lib/landin beside itself; name the directory'
-                ' holding core, hosted and platform with %s' % (found.group(1).strip(), option))
+                ' holding %s with %s' % (found.group(1).strip(), ROOTS,
+                                          option))
     if 'error[L0518]' in log:
         return ('refine\'s library holds no platform/cortex_m/reference, the profile a'
                 ' program importing no description is given (L0518): name a library that'

@@ -1,0 +1,24 @@
+--  D4340: the numerical libraries left `core` for `numeric`, and an
+--  import of an old path is refused naming the new one, which the fix
+--  writes.  Every moved module is imported once here.
+import numeric/calculus
+import numeric/complex
+import numeric/dense
+import numeric/distribution
+import numeric/filter
+import numeric/fourier
+import numeric/fractional
+import numeric/geometry
+import numeric/interpolation
+import numeric/learn
+import numeric/ode
+import numeric/optimize
+import numeric/pde
+import numeric/polynomial
+import numeric/sparse
+import numeric/special
+import numeric/statistics
+
+public main: () -> (code: i32) =
+    code = 0
+end main

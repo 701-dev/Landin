@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/fractional's saturating and rounding arithmetic, widening and narrowing give the exact result, rounded once with a tie upward and saturated, for each table's ends of the range and random operands, at q15 and q31
+summary: numeric/fractional's saturating and rounding arithmetic, widening and narrowing give the exact result, rounded once with a tie upward and saturated, for each table's ends of the range and random operands, at q15 and q31
 program: main.ldn
 root: ../../../../..
 status: 42

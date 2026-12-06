@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/dense's LU factorization of square and rectangular matrices, its solves, determinant, inverse and condition estimate, the triangular inverse, and the general and definite tridiagonal factorizations, solves and condition numbers give the known answers on small integer matrices at f64 and f32, laid out by columns and by rows, with the failures a singular or indefinite matrix gives and the storage they leave
+summary: numeric/dense's LU factorization of square and rectangular matrices, its solves, determinant, inverse and condition estimate, the triangular inverse, and the general and definite tridiagonal factorizations, solves and condition numbers give the known answers on small integer matrices at f64 and f32, laid out by columns and by rows, with the failures a singular or indefinite matrix gives and the storage they leave
 program: main.ldn
 root: ../../../../..
 status: 42

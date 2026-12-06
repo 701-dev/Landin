@@ -1,4 +1,4 @@
---  core/learn's nearest-neighbour routines against values computed
+--  numeric/learn's nearest-neighbour routines against values computed
 --  outside the program by compiler/tests/learn/answers_neighbours.py
 --  (scikit-learn 1.8.0, NumPy 2.4.4, SciPy 1.17.1), which repeats the
 --  program's arithmetic at each width bit for bit, on UCI datasets
@@ -38,8 +38,8 @@
 import compiler/tests/learn/datasets/airfoil
 import compiler/tests/learn/datasets/iris
 import compiler/tests/learn/datasets/wine
-import core/dense
-import core/learn
+import numeric/dense
+import numeric/learn
 import core/math
 
 --  The airfoil queries, the neighbours sought, the queries whose
@@ -161,7 +161,7 @@ agrees: (item: type is math.floating, s: storage(item), tree: learn.kd_tree(item
 end agrees
 
 --  The squared distance from row `row` of `data` to `point`, the
---  squares of the differences added in feature order, as core/learn
+--  squares of the differences added in feature order, as numeric/learn
 --  adds them.
 square: (item: type is math.floating, data: dense.matrix(item), row: usize, point: []item)
         -> (sum: item) =

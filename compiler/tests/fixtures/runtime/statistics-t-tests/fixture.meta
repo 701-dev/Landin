@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/statistics's one-sample, paired, pooled and Welch t-tests hold SciPy 1.17.1's statistics, p-values and degrees of freedom for each alternative at f64 and f32
+summary: numeric/statistics's one-sample, paired, pooled and Welch t-tests hold SciPy 1.17.1's statistics, p-values and degrees of freedom for each alternative at f64 and f32
 program: main.ldn
 root: ../../../../..
 status: 42

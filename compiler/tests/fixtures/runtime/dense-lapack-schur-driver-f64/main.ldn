@@ -1,6 +1,6 @@
 --  LAPACK's test of the real Schur form driver DGEES,
 --  TESTING/EIG/ddrves.f of Reference-LAPACK v3.12.1, its runs without
---  sorting, translated for core/dense's dense.schur_decomposition, with
+--  sorting, translated for numeric/dense's dense.schur_decomposition, with
 --  the parameters of ded.in's DES: N in 0 1 2 3 5 10 20, its 21 matrix
 --  kinds, the seed 2518 3899 995 397, and the threshold 20.  The NOTICE
 --  beside this file carries LAPACK's licence.
@@ -20,7 +20,7 @@
 --  dimension, NMAX, and laid out by rows with NMAX + 1, from the same A.
 --
 --  Where this departs from ddrves:
---  1. The runs with SORT 'S', results 7 to 13, are left out: core/dense
+--  1. The runs with SORT 'S', results 7 to 13, are left out: numeric/dense
 --     does not reorder a Schur form.  They draw no random numbers.
 --  2. Results 5 and 6 compare DGEES's T and eigenvalues with and without
 --     VS; dense.schur_decomposition always forms VS, so they are left out.
@@ -32,7 +32,7 @@
 --     order from which dense.schur takes many shifts at once, every
 --     seventh kind, the others drawn and not run, with the fastest
 --     scratch only, the seed going on.
---  5. No error exits (DERRED): a misused core/dense routine stops the
+--  5. No error exits (DERRED): a misused numeric/dense routine stops the
 --     program.  A routine that fails with dense.not_converged fails
 --     result 1.
 --  6. Firmware runs N up to 10, every third matrix, with every matrix
@@ -40,14 +40,14 @@
 --     corpora give a run 20 seconds of an emulator.
 --
 --  The exit code is 42 when every ratio is under 20, and 9 when the
---  scratch core/dense is fastest with passes the arrays.  Otherwise it is
+--  scratch numeric/dense is fastest with passes the arrays.  Otherwise it is
 --  10 + r at f64, or 60 + r at f32, for result r (1 to 4) laid out by
 --  columns, and 4 more laid out by rows, and 8 more with the second work
 --  space.
 import compiler/tests/lapack/generate
 import compiler/tests/lapack/nonsymmetric
-import core/complex
-import core/dense
+import numeric/complex
+import numeric/dense
 import core/math
 
 fixed if compiler.os == freestanding then

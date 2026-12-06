@@ -1,4 +1,4 @@
---  The program scripts/lapack_timing.py times: core/dense's
+--  The program scripts/lapack_timing.py times: numeric/dense's
 --  factorizations of 1000 by 1000 f64 matrices laid out by columns, each
 --  with the scratch it is fastest with, and for each one line,
 --      NAME nanoseconds T residual R
@@ -7,7 +7,7 @@
 --  ‖A·x - b‖₁ / (‖A‖₁·‖x‖₁·n·ε).  timing.c factors the same matrices,
 --  drawn by the same generator, with LAPACK's routines and prints the
 --  same lines.
-import core/dense
+import numeric/dense
 import core/io
 import core/math
 import core/text
