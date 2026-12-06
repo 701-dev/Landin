@@ -152,6 +152,21 @@ package body Landin.Targets.Levels is
    function Name (Level : Feature_Level) return String
      is (Spelled (Level.Id));
 
+   function Vector_Bytes (Level : Feature_Level) return Natural
+     is (case Level.Id is
+            when X86_64_V1 | X86_64_V2 => 16,
+            when X86_64_V3 | X86_64_V4 => 32,
+            when Armv8_A | Armv8_1_A => 16,
+            when others => 0);
+
+   function Multiplies_Lanes
+     (Level : Feature_Level; Bytes : Positive) return Boolean
+     is (case Level.Id is
+            when X86_64_V1 => Bytes = 2,
+            when X86_64_V2 .. X86_64_V4 => Bytes in 2 | 4,
+            when Armv8_A | Armv8_1_A => Bytes in 1 | 2 | 4,
+            when others => False);
+
    function Has (Level : Feature_Level; Wanted : Feature) return Boolean is
    begin
       case Wanted is

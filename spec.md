@@ -7451,6 +7451,127 @@ refuse an unowned promise.
 `runtime/r450-array-arithmetic-composition`, `negative/r630-m0-rmw` and
 `runtime/r630-memory-scalars`.
 
+
+### D4560 — An array of a vector register's size is one value in a vector register
+
+**The tour said** at [0590] that fixed arrays are the vector type and that
+vector instructions are an optimisation, never needed for a correct
+result; D209 chose compact scalar loops and D240 withdrew the vector
+intrinsics in favour of [0590]'s operators. No backend held an array in a
+vector register: `--level x86-64-v3` was accepted and changed no
+instruction, though `refine compile --help` said the level chose the
+instructions used. The maintainer decided on 2026-12-05 that the backends
+vectorize and that the language has an explicit form, whose design is
+still open; [0590]'s operators on arrays are the form that exists.
+
+**Chosen:** where the target and level hold an array of its size in one
+vector register (`Landin.Targets.Levels.Vector_Bytes`: on x86-64 16 bytes
+at every level and 32 bytes from x86-64-v3, which has AVX2; on arm64 16
+bytes, D4720; no other family yet), [0590]'s arithmetic on an array of 2 to 32 unpacked lanes of
+one fixed-width integer type (`u8` to `i64`) or float is lowered as vector
+values rather than D209's loop: a whole load of each array operand from a
+vector slot, a broadcast of a scalar operand, one lanewise operation and a
+whole store of the answer. A lanewise operation is a float `+`, `-`, `*`,
+`/` or unary `-`, or a `+%`, `-%` or `*%` of integers whose lanes the level
+multiplies (16-bit at every x86-64 level, 32-bit from SSE4.1, which
+x86-64-v2 has). Every lane is the scalar operation on its elements,
+rounded or wrapped as the scalar one is, so the answer is the loop's to
+the bit, signed zeros and NaNs included; a negation flips each lane's sign
+bit as the scalar negation does. A checked integer operation keeps the
+loop and its traps in element order, and so does every other array and
+every other target. At `size` and `speed` `Landin.IR.Vector_Slots` then
+says a vector slot's other whole uses whole, a copy as a load and a store
+(and marks the slot it copies with), a clear and a fill as a store of a
+broadcast, a read or write of an element at a constant position as a whole
+load and a lane extracted or replaced, and an array literal written whole
+as its elements put in the lanes of a broadcast of the first, stored once.
+A vector slot that nothing else names is then held in an XMM or YMM
+register over its live interval, across blocks but, as a float slot is,
+not across a call, so a loop's sums need no frame cell. Selection writes
+the SSE2 forms below x86-64-v3, whose arithmetic reads memory only from a
+value's 16-byte-aligned home or the read-only sign masks, and the VEX
+forms throughout at x86-64-v3, where each call and return in a routine
+that wrote a YMM register first clears the upper halves (`vzeroupper`). A
+16-byte array in an XMM register is described to the debugger as that
+register; DWARF and CodeView number no YMM register, so a 32-byte one is
+described nowhere while it is held there. Measured on the 4 by 2 kernel of
+`core/dense`'s product written with `[2]f64` sums, each lane added in the
+scalar kernel's order, 20,000 rounds of 1,000 steps (QEMU's instruction
+count, refine's own code, `--optimize speed`): 721.6 M instructions for
+the scalar kernel at either level, 641.8 M (−11.1%) at x86-64-v1 and
+501.7 M (−30.5%) at x86-64-v3; with `[4]f64` column sums, 521.8 M
+(−27.7%) at x86-64-v3, its four-element literal costing more to assemble
+than the loads it replaces; every checksum the scalar one's.
+
+**The alternatives:** vectorizing D209's scalar loops after lowering,
+which must first prove what lowering knew; holding a 32-byte array in two
+XMM registers below x86-64-v3, which doubles every selection for a level
+that has no wider register; SSE2 memory operands on a slot's cell, which
+is aligned only as its elements are; contracting `a * b + c` into a fused
+multiply-add, which changes the bits [0590] and the float rules fix; and
+a vector type or operations of the language's own, which D240 refused and
+whose design is still open.
+
+**Pinned by** the runtime fixture `vector-lanes-in-registers` at the
+default level, x86-64-v2 and x86-64-v3 and on every hosted target,
+`x86 opt/arrays in vector registers`, `verifier/vectors are held to their
+lanes`, the recorded lowering of `positive/r450-array-arithmetic-source`,
+and the GDB stop `lanes-ready` in `compiler/tests/debugging/registers.ldn`,
+which reads a `[2]f64` from its XMM register.
+
+### D4720 — arm64 holds a 16-byte array in a V register
+
+**The tour said** nothing. D4560 held an array of a vector register's
+size in XMM and YMM registers on x86-64 alone; arm64 kept D209's element
+loop, though every Armv8-A level has NEON's 32 V registers of 16 bytes.
+The explicit vector form D4560 names is still open, and nothing here
+presumes its design.
+
+**Chosen:** `Landin.Targets.Levels.Vector_Bytes` is 16 at `armv8-a` and
+`armv8.1-a`, so D4560's lowering and `Landin.IR.Vector_Slots` apply on
+every arm64 target, and which wrapping multiplies a level has is
+`Landin.Targets.Levels.Multiplies_Lanes`'s: arm64 multiplies 8-, 16- and
+32-bit lanes and, as x86-64, no 64-bit ones, whose multiply keeps the
+loop. The backend holds a vector value or slot whole in one of v18-v31
+over its live interval, as a float, but never across a call or an
+assembly block, and never in v8-v15: AAPCS64 keeps only their low halves
+across a call. A vector given no register has a 16-byte frame home, and
+a vector slot its cell, aligned only as its elements are; `ldr q` and
+`str q`, which need no alignment, move it, through v16 and v17,
+selection's float scratch. Selection writes `dup` for a broadcast, from
+a float's register or a scalar's bits in a general register; `fadd`,
+`fsub`, `fmul`, `fdiv` and `fneg` on `.2d` and `.4s`, and `add`, `sub`
+and `mul` on `.2d`, `.4s`, `.8h` and `.16b`, `mul` never on `.2d`, for a
+lanewise operation; for a lane read, `mov` of the element into a float's
+register, `umov` into a general one, zero-extended as a load of the
+element leaves it, or a load of the lane from the vector's home; and
+`mov` of the element (`ins`) for a lane written. Every one reads its
+operands before it writes its result, so a lanewise operation or a lane
+written may take over the register of a vector operand that dies there,
+which keeps an array literal's insertions in one register. DWARF's
+registers 64-95 are v0-v31 whole, so a vector slot held in one is
+described as that register, as a float in its low half already was, and
+GDB reads a `[2]f64` from it; CodeView numbers it from 180, q0. Measured
+on D4560's 4 by 2 kernel of `core/dense`'s product with `[2]f64` sums,
+20,000 rounds of 1,000 steps at `armv8-a` (QEMU's instruction count,
+refine's own code): 4,521.5 M instructions with D209's loops at `speed`
+and 581.4 M with V registers (−87.1%), 9,922.6 M and 981.7 M (−90.1%) at
+`size`, 6.4% under the scalar kernel's 621.4 M at `speed`; the `[4]f64`
+kernel, 32 bytes, is unchanged at 4,021.6 M; every checksum the same.
+
+**The alternatives:** v8-v15 for a vector across a call, its upper half
+saved around each call, which nothing measured needed; a 32-byte array
+in a pair of V registers, which doubles every selection, as D4560
+declined below x86-64-v3; `fmla`, which rounds once where [0590]'s `*`
+and `+` round twice; and `fmul` by element, folding a broadcast into the
+multiply that reads it, which keeps the bits and is left to a later item.
+
+**Pinned by** the runtime fixture `vector-lanes-in-registers` on
+linux-arm64, darwin-arm64, freebsd-arm64 and windows-arm64,
+`arm64 selection/arrays are held in V registers`, and the stop
+`lanes-ready` in `compiler/tests/debugging/registers.ldn`, which GDB on
+linux-arm64 and LLDB on darwin-arm64 read a `[2]f64` from its V register
+at, its values written as floats.
 ### D438 — An immutable module integer is an array bound
 
 **The tour said** at [0520] that an array's length is part of its type, and
@@ -29217,6 +29338,55 @@ their intervals overlap.
 
 **Pinned by** `backend/RISC-V address slots hold their register` and the
 RV64 and RV32 baselines under `compiler/tests/measure/baselines/`.
+
+### D4520 — arm64 reaches a field from its base, and an address slot stored once holds its value's register
+
+**The tour said** nothing. D4097 and D4098 were RISC-V's and x86-64's;
+arm64 still formed each field's address from the element address the
+lowering stores in an address slot: n-body's `bodies[i].vx` was the
+element address copied into the slot's own register, copied into a
+second register, the offset added there and the access made through
+it, so 50 of `advance`'s 178 instructions at `speed` were `mov` between
+general registers.
+
+**Chosen:** at `size` and `speed`, arm64 does not form an address slot's
+address plus a constant offset, a `Place_Address` or an unindexed
+`Storage_Address`, whose every use is an indirect access later in its
+block, directly or through temporaries carrying it
+(`Landin.Backend.Reach_Of`), when the slot is held in a general register
+that nothing writes up to the last access and every access's offset is
+a multiple of its width within the scaled 12-bit immediate. Each access
+reads or writes at the offset from the slot's register, `ldr d19, [x2,
+#8]`, and the temporaries' stores and loads move nothing, as an indexed
+element address already reached its accesses (D2573's arm64 form). The
+placement, reading the IR alone, makes the slot's interval reach its last
+such access; selection still checks that the register holds and forms
+the address where it does not. A store from the register its slot is
+held in is not counted as writing it. At `speed` a slot of one block
+stored once, whose value outlives it or is stored once into another such
+slot too, is not placed over its interval first: the scan gives it the
+stored value's register at the store while the value, or only the value
+and other such slots of it, hold that register through the slot's last
+use, and offers the value first the registers clear through those
+slots' last uses, as D4098 does on RISC-V. arm64 `advance` falls from
+178 instructions to 110 at `speed` and its register `mov` from 50 to
+none, the field offsets alone taking it to 132; n-body at `armv8-a`
+`speed` runs 833,024,121 instructions for a million steps, from
+1,395,024,417, 40.3% fewer, and on a Cortex-X925 core at 50,000,000
+steps 22.2% fewer cycles; spectral-norm 961,019,086, from 961,055,270,
+its time unchanged.
+
+**The alternatives:** a field past the immediate's reach, which keeps
+its formed address rather than adding the offset at each access; an
+unscaled `ldur` for an offset that is not a multiple of the width, which
+nothing measured needed; and deferring every slot stored once, float
+slots among them, which D4098 measured on RISC-V as raising fasta's
+count, and which this leaves to the general registers that carry
+addresses.
+
+**Pinned by** `arm64 selection/a field is reached at its offset`, the
+runtime fixture `field-updated-at-its-offset` on every arm64 target and
+the arm64 size baselines under `compiler/tests/measure/baselines/`.
 
 ### D2092 — x86-64 reads float constants from a read-only pool
 

@@ -270,6 +270,15 @@ what each selects.
   image is read for the instructions its level selects. A description's
   float unit is not a level and does change the ABI; `compiler.feature.fp`
   and `compiler.feature.fp_dp` read it (D615).
+- An array whose size is a vector register's, of one fixed-width integer
+  or float type, is held in that register, and its element-wise float
+  arithmetic and wrapping integer arithmetic are one vector instruction
+  each, lane for lane the element loop's results; checked integer
+  arithmetic and a 64-bit lane's wrapping multiply keep the loop. On
+  x86-64 that is 16 bytes in an XMM register at every level and 32 in a
+  YMM register from `x86-64-v3`, which writes them in the AVX2 forms
+  (D4560); on arm64, 16 bytes in a NEON V register, never held across a
+  call (D4720). Every other target keeps the loop.
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).

@@ -426,6 +426,40 @@ An entry left out is a zero word in its place, so every offset D144 and
 D147 give stays put, and the routine it named is linked only if something
 else reaches it.
 
+An array is storage, read and written element by element, with one
+exception (D4560). Where the target and level hold an array of its size in
+one vector register, which `Landin.Targets.Levels.Vector_Bytes` answers
+(on x86-64 16 bytes at every level and 32 from `x86-64-v3`, on arm64 16
+bytes, D4720; no other family yet), lowering gives [0590]'s element-wise
+arithmetic on an array of fixed-width integer or float lanes as vector
+values: a `Load` of a vector slot reads the whole array as one value
+whose type is `Fixed_Array`, a `Broadcast` makes every lane a scalar
+operand, a
+`Lanewise` applies one scalar operation to every lane, and a `Store`
+writes the whole answer back. Each of these carries its lane count and
+lane type. A lanewise operation is a float add, subtract, multiply, divide
+or negation, or a wrapping add, subtract or multiply of integers, a
+multiply only of lanes the level multiplies
+(`Landin.Targets.Levels.Multiplies_Lanes`); a checked integer operation
+keeps D209's loop, and so does every array whose size fills no vector
+register. Lanes are independent and round as the
+scalar operation rounds, so the values are the loop's to the bit. The
+verifier holds every vector operation to agreeing lane counts and types
+and keeps vectors out of every other instruction.
+
+`Landin.IR.Vector_Slots` then says the other whole uses of a vector slot
+as whole loads and stores, at `size` and `speed`: a whole copy between two
+slots of one vector shape, a clear and a fill, and spreads the mark across
+the copies; a read of an element at a constant position becomes a whole
+load and an `Extract_Lane`, a write of one a whole load, an `Insert_Lane`
+and a whole store, and an array literal written whole the first element's
+`Broadcast` with each other element inserted, stored once. A slot that
+nothing else names is then held in a vector register like a float slot,
+across blocks though not across a call, so a loop's sums need no frame
+cell. One element read at a run-time index or a taken address keeps the
+slot in its frame cell, which the whole loads and stores still read and
+write.
+
 ## Calls, evidence and failure
 
 A function value needs more than an address. Its signature descriptor
@@ -998,7 +1032,14 @@ already holding a register is made in that register when nothing reads
 the slot's old contents first (D2164), so a loop's `a = t +% c` adds into
 a's register rather than moving the sum there; a value read again after
 its store is made there too when the slot holds the register over the
-value's whole span or opens it at the store (D2714). Declared assembly registers remain excluded, addressable
+value's whole span or opens it at the store (D2714). At size and speed a
+field at a constant offset from the address an address slot holds, every
+use of whose address is an access later in its block, is loaded and
+stored at that offset from the slot's register while nothing writes it,
+and the slot's interval reaches the last access; at speed a slot of one
+block stored once, whose value outlives it or is stored into another such
+slot too, takes the value's register at the store, so `bodies[i]`'s
+address is never copied (D4520). Declared assembly registers remain excluded, addressable
 values stay in storage, and CFI describes the saved registers. Native Landin
 calls use integer bit carriers, address-based aggregate copies and a
 separate w8 failure carrier. The Darwin C planner maps the same verified

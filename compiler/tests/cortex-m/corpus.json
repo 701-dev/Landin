@@ -8110,6 +8110,9 @@
     "runtime/variant-zeroed-storage-is-distinct": {
       "mode": "execute"
     },
+    "runtime/vector-lanes-in-registers": {
+      "mode": "execute"
+    },
     "runtime/view-taken-again-through-inout": {
       "mode": "execute"
     },

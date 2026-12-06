@@ -50,6 +50,8 @@ package body Landin.Backend.X86_64.Codeview is
 
    --  As Landin.Backend.X86_64.Dwarf's Slot_Expression, in CodeView's
    --  terms: a frame home is below RBP, the frame register.
+   use type Landin.Targets.Scalar_Size;
+
    function Slot_Place
      (Plan : Allocation.Plan; Layout : Frame; Slot : Slot_Id;
       Indirect, Address_Only : Boolean) return CV.Place;
@@ -65,6 +67,11 @@ package body Landin.Backend.X86_64.Codeview is
          return (if Indirect
                  then (CV.In_Memory, Register_Code (Where.Register), 0)
                  else (CV.In_Register, Register_Code (Where.Register), 0));
+      elsif Where.Kind = Allocation.SSE
+        and then Where.Size = Landin.Targets.Byte_32
+      then
+         --  D4560: an array a YMM register holds is described nowhere.
+         return (others => <>);
       elsif Where.Kind = Allocation.SSE
         and then not Indirect and then not Address_Only
       then

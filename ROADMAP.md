@@ -1878,7 +1878,7 @@ RV32 boards' cycle figures at `speed` from the boards (842a31c8d), none up.
 
 ### R16.53 — Register-sized arrays in vector registers
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 The maintainer decided on 2026-12-05 that the backends vectorize
@@ -1915,6 +1915,41 @@ runtime fixtures of the element-wise operations at both x86-64 levels
 and on arm64, and a GDB stop showing an array held in a vector
 register; every other target's emission byte for byte the base's; no
 other combination over its own.
+
+Done: on x86-64 an array of 2 to 32 lanes of one fixed-width integer or
+float type whose size is a vector register's, 16 bytes at every level and
+32 from x86-64-v3, is one IR value of its own (D4560): lowering gives
+[0590]'s float arithmetic and its `+%`, `-%` and `*%` on it as whole loads
+of vector slots, broadcasts, one lanewise operation and a whole store,
+checked integer operations keeping D209's loop; `Landin.IR.Vector_Slots`
+says a vector slot's copies, clears, fills, constant-position elements and
+whole literals whole; the verifier holds every vector to its lanes; the
+allocator holds vector values and slots in XMM and YMM registers as it
+holds floats, across blocks and not across calls; and selection writes the
+SSE2 forms below v3 and the VEX forms at v3, clearing the upper halves
+before each call and return. `--level` now changes x86-64's instructions,
+and `refine compile --help` says what it selects, which it had claimed
+before it was true. Every lane is the scalar loop's to the bit: the runtime
+fixture `vector-lanes-in-registers` returns 42 on every hosted target and
+at x86-64-v1, v2 and v3 at none, size and speed, and the GDB stop
+`lanes-ready` reads a `[2]f64` from its XMM register. Of the positive and
+runtime corpus's 111,780 emissions at `none-off`, `size-auto` and
+`speed-auto` in both build modes on every target, 36 changed, all on
+Linux, FreeBSD and Windows x86-64 and in two fixtures,
+`r450-array-arithmetic-source` and `runtime/r450-array-float-order`;
+every other target's are the base's byte for byte, and no section of any
+Linux x86-64 measurement workload moved at any level or profile. The
+debug and release compilers emit alike. The 4 by 2 kernel of
+`core/dense`'s product written with `[2]f64` sums runs 641.8 M
+instructions at x86-64-v1, from the scalar kernel's 721.6 M (11.1% fewer),
+and 501.7 M at x86-64-v3 (30.5% fewer), checksums equal; with `[4]f64`
+column sums, 521.8 M at v3, its four-element literal costing more to
+assemble than the loads would. `core/dense`'s own kernel keeps scalar
+sums, so its product is the base's and was not timed: R22's kernels are
+written on this, and `scripts/dense_timing.py` takes `--level` for them.
+`scripts/emit_manifest.py emit` kept every entry's assembly until the
+manifest was written, 17 GB at a third of the corpus, and filled the disk
+it ran on; it drops each once hashed. arm64's half is R16.72.
 
 ### R16.54 — Copies and clearing by the reached shape's alignment
 
@@ -2058,7 +2093,7 @@ no other combination over its own.
 
 ### R16.60 — arm64 reaches a field from its base
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 D4097 and D4098 took the offset into the access and let an address slot
@@ -2074,6 +2109,39 @@ Exit evidence: `advance`'s arm64 instructions read before and after, and
 arm64 n-body and spectral-norm counted and timed on the arm64 host
 against the base; a GDB stop in `advance` showing a field read at its
 offset; no other combination over its own.
+
+Done: at `size` and `speed` arm64 reads and writes a field of the
+element an address slot holds at its offset from the slot's register,
+`ldr d19, [x2, #8]`, rather than forming the field's address, when the
+register holds through the last access and the offset fits the scaled
+immediate; and at `speed` a slot of one block stored once from a value
+that outlives it takes the value's register at the store (D4520, D4097's
+and D4098's arm64 form). `advance` at `speed` falls from 178
+instructions to 110 and its register `mov` from 50 to none; the
+prototype's 42.3% was this and two cleanups outside the item, a
+constant built twice and float copies around the square root. n-body at
+`armv8-a` `speed` runs 833,024,121 instructions for a million steps,
+from 1,395,024,417 (-40.3%), spectral-norm at 1000 961,019,086 from
+961,055,270 (no change: its loops reach no field through an address
+slot). Timed on the arm64 host, one Cortex-X925 core, five
+interleaved runs each, perf's user-space counters: n-body at
+50,000,000 steps from 10,680,798,993 cycles to 8,308,171,432 (-22.2%,
+2.744 s to 2.134 s, spread under 0.05%) and from 69.75 G instructions
+to 41.65 G; spectral-norm at 5500 6.451 G cycles at the base and 6.453 G
+with the change, within the runs' 0.2% spread. On an Apple M-series Mac,
+informative only, n-body fell from 2.87 s to 2.71 s and spectral-norm
+stayed 1.91 s. Of the 17 hosted workloads'
+`size` and `speed` arm64 counts at their fixtures' own arguments all 34
+fell and none rose, binary-trees 7.4% and the fibre and thread switches
+8.1% at `speed`. Of the 306 Linux and the 306 Windows arm64 images'
+`.text` 204 fell, every one at `size` or `speed`, and none rose: 0.36%
+and 0.38% over all of them; at `none` the assembly is unchanged and no
+section moved. The arm64 size baselines move and are recorded from the
+batch's gate. An LLDB stop in `advance` at
+`main.ldn:97` is `ldr d19, [x2, #0x8]` reading `bodies[0].y` with x2
+`&bodies[0]`, the same variables visible as at the base; the GDB
+sessions of `scripts/debug.sh --target=linux-arm64` passed. arm64's
+images at `none` emit what they did.
 
 ### R16.61 — A copy's own leaf calls copied too
 
@@ -2379,6 +2447,67 @@ Exit evidence: pidigits and a `core/dense` matrix-vector product timed
 at both x86-64 levels and on arm64 against the base; runtime fixtures of
 overlapping slices, tails and early exits; no other combination over
 its own.
+
+
+### R16.72 — arm64 holds register-sized arrays in V registers
+
+Status: complete
+Depends on: R16.53
+
+R16.53 held an array of a vector register's size in XMM and YMM registers
+on x86-64 (D4560); arm64 keeps D209's element loop, though every arm64
+level has NEON's 32 V registers of 16 bytes. `Landin.Targets.Levels`'
+vector size for `armv8-a` and `armv8.1-a` becomes 16 bytes, and the arm64
+backend takes D4560's vector values and slots: Q-register moves, loads and
+stores, `dup` for a broadcast, `ins` and `umov` or `mov` for a lane, and
+`fadd`, `fsub`, `fmul`, `fdiv`, `fneg`, `add`, `sub` and `mul` on `.2d`,
+`.4s`, `.8h` and `.16b` arrangements, a 64-bit lane's wrapping multiply
+keeping the loop. AAPCS64 keeps only the low halves of v8 to v15 across a
+call, so no vector interval crosses one in a V register. Measured by hand
+on `core/dense`'s 4 by 2 kernel under QEMU, NEON with multiply and add
+took 51% fewer instructions.
+
+Exit evidence: `runtime/vector-lanes-in-registers` on linux-arm64,
+darwin-arm64, freebsd-arm64 and windows-arm64 with its vector
+instructions read from the image; the R16.53 kernel's arm64 instructions
+before and after; a GDB and an LLDB stop showing a `[2]f64` in a V
+register; no other combination over its own.
+
+Done: arm64 holds an array of 16 bytes, of one fixed-width integer or
+float type, whole in a NEON V register (D4720): `armv8-a` and
+`armv8.1-a` now have a vector size of 16 bytes, so D4560's lowering and
+`Landin.IR.Vector_Slots` apply on every arm64 target, and which lane
+multiplies a level has is `Landin.Targets.Levels.Multiplies_Lanes`'s,
+8- to 32-bit lanes on arm64. The allocator holds vector values and slots
+in v18 to v31 as it holds floats, never across a call or an assembly
+block and never in v8 to v15, whose upper halves AAPCS64 does not keep;
+a lanewise operation or a lane written takes over a vector operand that
+dies at it, which keeps an array literal's insertions in one register.
+Selection writes `ldr q` and `str q`, `dup`, the `.2d`, `.4s`, `.8h` and
+`.16b` forms of `fadd`, `fsub`, `fmul`, `fdiv`, `fneg`, `add`, `sub` and
+`mul`, `umov` and `mov` of an element, every lane the loop's to the bit:
+`runtime/vector-lanes-in-registers` returns 42 on linux-arm64 under QEMU
+at none, size and speed, and its linux-arm64 and windows-arm64 images,
+and the darwin-arm64 and freebsd-arm64 assembly, carry 47 NEON lane
+instructions at size and 49 at speed. The GDB stop `lanes-ready` reads
+the `[2]f64` from `$v18` on linux-arm64, as it does from `$xmm8` on
+x86-64, and the stop's values are now written as the floats 3.0 and 6.0
+and compared as the debugger prints them, which settles `SR-2980`; the
+darwin-arm64 LLDB session reads them from `v18` as well on a Mac
+(`registers-speed-auto`, 34 checks), and reads an indexed path.
+D4560's 4 by 2 kernel with `[2]f64` sums runs 581.4 M instructions at
+`armv8-a` `speed`, from 4,521.5 M with D209's loops (87.1% fewer), and
+981.7 M at `size`, from 9,922.6 M (90.1% fewer), 6.4% under the scalar
+kernel's 621.4 M; checksums equal. No size workload's image moved on
+linux-arm64 or windows-arm64 at any level or profile, and every board
+image matches its hardware record.
+Of the positive and runtime corpus's 111,852 emissions at `none-off`,
+`size-auto` and `speed-auto` in both build modes on every target, 72
+changed, all on the four arm64 targets and in three fixtures,
+`r450-array-arithmetic-source`, `runtime/r450-array-float-order` and
+`runtime/vector-lanes-in-registers`, both runtime ones returning their
+status on linux-arm64; every other target's are the base's byte for
+byte, and the debug and release compilers emit alike.
 
 ### The continuous items
 

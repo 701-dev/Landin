@@ -161,6 +161,7 @@ different responsibilities.
 | `Landin.IR.Simplification` | verified simplification under the selected objective: local rewrites, reads of immutable module values as their images, loads of a slot whose one store of a constant dominates them read as that constant (D2148), and checks a dominating comparison, a type's range, a counted index's first value (D2207), an index counted down from a length (D2491), a passed bounds check's length (D2816), a count's partner counter (D2817) or a passed check proves, with equal constants one class to block numbering and a constant operand of a commutative integer operation on the right (D2247, D2248) | reassociate floating arithmetic, create cross-block values, or infer a fact or alias from an unchecked region |
 | `Landin.IR.Specialization` | whole-program static-evidence devirtualization with retained instance entries and indirect fallbacks | create semantic instances or specialize exposed or unknown entries without proof |
 | `Landin.IR.Specialization_Policy` | bounded benefit and profitability estimates | claim assembled-byte costs or depend on host word width |
+| `Landin.IR.Vector_Slots` | D4560: a vector slot's whole copies, clears, fills, constant-position element reads and writes and whole array literals said as whole loads and stores of one vector, and the vector mark spread across whole copies, at size and speed | decide which arrays are vectors, which lowering does from the target and level, or change a read at a run-time index or an address taken |
 | `Landin.IR.Verifier` | release-build well-formedness of a completed Unit, including atom/error set membership, descriptor/carrier, multiple-result slot and static function-image agreement, call-failure slots and exits, valid neutral subobject paths and recursive image descriptors, plus target-aware fit of every static fold | diagnose source, repair malformed IR, or choose backend policy |
 | `Landin.IR.Dump` | canonical human-readable text for a Unit | be a stable interface, a reader, or a serialisation |
 | `Landin.Backend` | where a routine's cells live, an extent no frame a backend plans for a routine exceeds, which frame preflight answers from, the recursive target extent of one neutral field shape, where a scalar or fixed-array leaf at any path depth sits inside an aggregate datum or slot, how wide one element of an array of either is, the target-byte replay of scalar, fixed-array and unfolded variant runs, each atom's dense code, how many items hold each linker spelling, which indirect access an indexed address folds into, and D536's one form for a run in a static image | name a machine, choose a register, or ask the host a width |
@@ -368,7 +369,9 @@ backend `Text` callers explicitly retain none/off;
 the command-line default never inherits that reference convenience.
 `Landin.Optimization` owns typed controls; `Landin.IR.Specialization` owns
 incoming-evidence proof and profitability, `Landin.IR.Inlining` owns which
-calls are copied into their callers, `Landin.IR.Scalar_Replacement` owns
+calls are copied into their callers, `Landin.IR.Vector_Slots` owns which
+whole uses of a vector slot are whole loads and stores,
+`Landin.IR.Scalar_Replacement` owns
 which slots become one scalar slot per part, `Landin.IR.Simplification` owns
 conservative neutral rewrites, `Landin.IR.If_Conversion` owns which branches
 become choices, `Landin.IR.Hoisting` owns which values a loop makes once

@@ -276,11 +276,21 @@ def registers(debugger, config_path):
         checks.append(label)
 
     def read(f, scope, name, expected):
-        # A dotted name is a path into a variable, a slice's `len`.
-        v = (f.GetValueForVariablePath(name) if '.' in name
+        # A dotted or indexed name is a path into a variable, a slice's
+        # `len` or an array's element.
+        v = (f.GetValueForVariablePath(name) if '.' in name or '[' in name
              else f.FindVariable(name))
         error = lldb.SBError()
-        actual = integer(v, error) if v.IsValid() else 'missing'
+        if not v.IsValid():
+            actual = 'missing'
+        elif isinstance(expected, float):
+            # A float as LLDB prints it, `3` for 3.0.
+            try:
+                actual = float(v.GetValue())
+            except (TypeError, ValueError):
+                actual = repr(v.GetValue())
+        else:
+            actual = integer(v, error)
         print(scope + '.' + name, 'at', repr(v.GetLocation()))
         record(scope + '.' + name, actual if error.Success() else str(error), expected)
 
