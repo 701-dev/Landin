@@ -7428,7 +7428,7 @@ neither the dap suite nor a bundled lane for a change to the roots.
 
 ### R24.50 — Unicode, encodings, locales and patterns leave `core/*`
 
-Status: planned
+Status: active
 Depends on: R24.40
 
 `unicode`, `encoding`, `locale` and `regex` move to `strings/*` (Q-716).
