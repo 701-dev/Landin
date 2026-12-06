@@ -15,8 +15,9 @@ of evidence come from here:
   products, quotients and remainders are compared by a 64-bit FNV-1a
   digest of their limbs. An operation numbered from 0x100 in a table
   writes its result over its first operand, as D2595 allows.
-- **`time`**, a multiplication of two numbers of n limbs and a division of
-  2n limbs by n, timed on the host from one limb to a million bits.
+- **`time`**, a multiplication of two numbers of n limbs, a division of
+  2n limbs by n and the decimal text of n limbs, timed on the host from
+  one limb to a million bits.
 - **The Cortex-M0 sizes** of the layers, read from the firmware lane's
   images of the fixtures.
 
@@ -43,7 +44,7 @@ python3 scripts/big_oracle.py time [--most LIMBS] [--spend SECONDS]
 or the ones named; a new one is then made known with
 `scripts/add_fixture.py`. `time` compiles `timing.ldn` at `--optimize
 speed` and prints a line for each length: its bits, and the nanoseconds a
-multiplication and a division took.
+multiplication, a division and a decimal text took.
 
 ## The fixtures
 
@@ -56,8 +57,8 @@ there, and the `mps2-an500` lane, with 4 MiB, runs every profile.
 
 | fixture | what it checks | Cortex-M0 at `size/auto` |
 |---|---|---|
-| `big-limbs` | every routine of `core/big/limbs` but multiplication and division, results over an operand among them, decimal and hexadecimal text both ways, and text that is no number refused | 22,804 bytes; none/off over |
-| `big-limbs-products` | products and quotients of drawn operands from 1 to 320 limbs, on each side of the Karatsuba and Toom-3 thresholds, operands of all one bits among them | 12,864 bytes, every profile |
+| `big-limbs` | every routine of `core/big/limbs` but multiplication and division, results over an operand among them, decimal and hexadecimal text both ways, and text that is no number refused | 22,824 bytes; none/off over |
+| `big-limbs-products` | products, quotients and decimal text of drawn operands from 1 to 320 limbs, on each side of the Karatsuba, Toom-3, recursive division and decimal halving thresholds, operands of all one bits among them | 16,404 bytes, every profile |
 | `big-integer` | sums, differences, comparison, sign, negation, absolute value | 17,108 bytes, every profile |
 | `big-integer-products` | products, and products of drawn operands to 160 by 151 limbs | 16,344 bytes, every profile |
 | `big-integer-quotients` | both divisions, and those of drawn operands | 23,836 bytes; none/off over |
@@ -67,14 +68,14 @@ there, and the `mps2-an500` lane, with 4 MiB, runs every profile.
 | `big-integer-modular` | the inverse modulo a modulus, the power modulo one | 28,420 bytes; none/off over |
 | `big-integer-bits` | and, or, exclusive or, complement, shifts, single bits, bit lengths, of negative values among them | 24,528 bytes; none/off over |
 | `big-integer-conversion` | to and from `i64`, `u64`, `f64` and `f32`: the limits of each, ties to even, overflow to infinity | 21,240 bytes; none/off over |
-| `big-integer-text` | decimal and hexadecimal text written and read back, and refusals | 20,616 bytes; none/off over |
+| `big-integer-text` | decimal and hexadecimal text written and read back, and refusals | 20,688 bytes; none/off over |
 | `big-rational` | lowest terms, sums, differences, comparison, sign, negation | 29,692 bytes; none/off over |
 | `big-rational-products` | products and quotients | 25,660 bytes; none/off over |
 | `big-rational-powers` | powers | 26,448 bytes; none/off over |
 | `big-rational-rounding` | floor and truncation | 27,356 bytes; none/off over |
 | `big-rational-floats` | the nearest `f64` and `f32`: ties, quotients in the subnormal range, overflow | 31,136 bytes; none/off over |
 | `big-rational-from-floats` | the exact values of floats | 26,528 bytes; none/off over |
-| `big-rational-text` | text written, read back and refused | 30,808 bytes; none/off over |
+| `big-rational-text` | text written, read back and refused | 30,864 bytes; none/off over |
 
 `library-shared-big`, the module's small probe, is 9,916 bytes at
 `size/auto` and runs at every profile. A routine that loops keeps its
@@ -110,22 +111,24 @@ well. On RV32's lanes, whose code is larger, none of those fits 32 KiB.
 ## Timing
 
 `python3 scripts/big_oracle.py time` on Linux x86-64, one core of an AMD
-EPYC host shared with other work, 2026-11-26, at `--optimize speed`:
+EPYC host shared with other work, 2026-12-05, at `--optimize speed`:
 nanoseconds per call.
 
-| bits | multiply n by n | divide 2n by n |
-|---:|---:|---:|
-| 32 | 92 | 94 |
-| 256 | 206 | 492 |
-| 1,280 | 1,929 | 4,719 |
-| 4,320 | 15,917 | 43,586 |
-| 9,696 | 60,936 | 210,681 |
-| 32,672 | 365,811 | 2,287,690 |
-| 110,208 | 2,678,617 | 27,461,071 |
-| 371,936 | 13,507,173 | 292,073,599 |
-| 1,000,000 | 58,421,261 | 2,128,890,581 |
+| bits | multiply n by n | divide 2n by n | decimal text of n |
+|---:|---:|---:|---:|
+| 32 | 93 | 91 | 133 |
+| 256 | 209 | 559 | 646 |
+| 1,280 | 1,960 | 4,639 | 7,112 |
+| 4,320 | 15,601 | 30,751 | 44,134 |
+| 9,696 | 57,552 | 119,795 | 145,471 |
+| 32,672 | 366,847 | 795,617 | 1,021,023 |
+| 110,208 | 2,260,219 | 5,257,981 | 6,241,891 |
+| 371,936 | 13,601,714 | 33,299,053 | 46,508,372 |
+| 1,000,000 | 58,762,384 | 146,228,403 | 206,225,079 |
 
-Multiplication grows as Toom-3's n^1.47 above its threshold. Division is
-Algorithm D's schoolbook, whose work grows with the square of the length,
-and so is decimal text; divide-and-conquer methods for both wait for a
-consumer that needs them (D2601).
+Multiplication grows as Toom-3's n^1.47 above its threshold. Division,
+by Burnikel and Ziegler's recursion above 16 limbs, takes two to three
+multiplications' time from a few limbs up; on 2026-11-26, when it was
+Algorithm D alone, a division at a million bits took 2.13 s. Decimal text,
+by halves above 20 limbs over that division, takes one to one and a half
+divisions' time (D4400).
