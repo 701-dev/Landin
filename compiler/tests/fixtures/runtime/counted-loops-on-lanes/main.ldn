@@ -83,6 +83,25 @@ copy_down_carried: (into: []mut u32, source: []u32) -> (carry: u32) =
     end unchecked
 end copy_down_carried
 
+--  Counting down with its accesses checked.
+negate_down: (into: []mut u32, source: []u32) -> none =
+    mut at: usize = lenof source
+    while at > 0 do
+        into[at - 1] = ~source[at - 1]
+        dec at
+    end while
+end negate_down
+
+negate_down_carried: (into: []mut u32, source: []u32) -> (carry: u32) =
+    carry = 0
+    mut at: usize = lenof source
+    while at > 0 do
+        into[at - 1] = ~source[at - 1] +% (carry & 0)
+        carry = into[at - 1]
+        dec at
+    end while
+end negate_down_carried
+
 --  core/big's limb shifts, into a slice that may be the one read.
 shift_left: (into: []mut u32, value: []u32, count: u32) -> none =
     mut at: usize = lenof value
@@ -394,6 +413,15 @@ public main: () -> (code: i32) =
             _ = carry3
             if hash32(u32_a[0..<96]) <> hash32(u32_b[0..<96]) then
                 code = 5
+                return
+            end if
+            seed32(u32(distance * 64 + n + 4))
+            negate_down(u32_a[distance..<distance + n], u32_a[0..<n])
+            carry5 := negate_down_carried(u32_b[distance..<distance + n],
+                                          u32_b[0..<n])
+            _ = carry5
+            if hash32(u32_a[0..<96]) <> hash32(u32_b[0..<96]) then
+                code = 16
                 return
             end if
             seed32(u32(distance * 64 + n + 3))

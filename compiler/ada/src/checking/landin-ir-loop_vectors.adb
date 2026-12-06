@@ -371,26 +371,14 @@ package body Landin.IR.Loop_Vectors is
                   return False;
                end if;
             end;
-            --  The head: loads, constants and the one comparison.
+            --  The head's comparison, as the relation the loop runs on
+            --  while it holds.
             declare
                Compare : constant Value_Id := Operand (Terminator, 1);
                Code : constant Instruction := Code_At (Compare);
                Relation : Opcode := Code.Op;
                Left, Right : Value_Id;
             begin
-               for V in First_Of (Head) .. Terminator - 1 loop
-                  if Code_At (V).Op not in Load | Number
-                    and then V /= Compare
-                  then
-                     return False;
-                  end if;
-               end loop;
-               if Code.In_Block /= Head
-                 or else Relation not in Less_Than | Greater_Than
-                    | Less_Or_Equal | Greater_Or_Equal
-               then
-                  return False;
-               end if;
                Left := Operand (Compare, 1);
                Right := Operand (Compare, 2);
                if not Made.Continue_On then
@@ -411,14 +399,14 @@ package body Landin.IR.Loop_Vectors is
                     is (Code_At (V).Op = Load
                         and then Code_At (V).Result = Landin.Types.Usize
                         and then Scalar_Slot (Code_At (V).Slot));
-                  Swap : Boolean;
+                  Matched : Boolean;
                begin
                   --  Which side is the counter is learnt from the latch.
                   if not Counter_Side (Left) and then not Counter_Side (Right)
                   then
                      return False;
                   end if;
-                  Swap := False;
+                  Matched := False;
                   for Try in 1 .. 2 loop
                      declare
                         Counter_Value : constant Value_Id :=
@@ -497,15 +485,15 @@ package body Landin.IR.Loop_Vectors is
                                  Made.Counter := Slot;
                                  Made.Bound := Bound_Value;
                                  Made.Compare := Compare;
-                                 Swap := True;
+                                 Matched := True;
                                  Step_Values.Append (Stepped_Value);
                               end if;
                            end;
                         end if;
                      end;
-                     exit when Swap;
+                     exit when Matched;
                   end loop;
-                  if not Swap then
+                  if not Matched then
                      return False;
                   end if;
                end;
@@ -528,6 +516,10 @@ package body Landin.IR.Loop_Vectors is
                   end;
                end loop;
             end loop;
+            --  The latch's step is the one store to the counter.
+            if Stores_Of.Element (Positive (Made.Counter)) /= 1 then
+               return False;
+            end if;
             --  The bound is a constant or a slot the loop leaves alone.
             declare
                Bound : constant Instruction := Code_At (Made.Bound);
