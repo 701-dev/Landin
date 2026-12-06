@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Time core/dense's f64 matrix product at n=1000 against OpenBLAS's.
+"""Time numeric/dense's f64 matrix product at n=1000 against OpenBLAS's.
 
 compiler/tests/dense/README.md describes the method this carries out.
 refine builds compiler/tests/dense/timing.ldn at `--optimize speed`; the C
@@ -108,9 +108,9 @@ def report(results: dict) -> str:
     blas = results["openblas"]
     return "\n".join([
         f"f64 product, n={SIZE}, one core, median of {len(landin['runs'])} runs",
-        f"  core/dense  {landin['median_seconds']:.3f} s  {landin['gflops']:.2f} GFLOP/s",
+        f"  numeric/dense  {landin['median_seconds']:.3f} s  {landin['gflops']:.2f} GFLOP/s",
         f"  OpenBLAS    {blas['median_seconds']:.3f} s  {blas['gflops']:.2f} GFLOP/s",
-        f"  core/dense takes {results['multiple']:.1f} times OpenBLAS's time",
+        f"  numeric/dense takes {results['multiple']:.1f} times OpenBLAS's time",
     ])
 
 

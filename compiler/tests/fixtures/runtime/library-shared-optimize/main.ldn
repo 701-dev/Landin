@@ -1,7 +1,7 @@
-import core/dense
-import core/optimize
+import numeric/dense
+import numeric/optimize
 
---  core/optimize at f32: Nelder and Mead's simplex search finds the
+--  numeric/optimize at f32: Nelder and Mead's simplex search finds the
 --  least of a quadratic of two variables, and the simplex method the
 --  optimum of a linear program of two rows, (x, y) = (2, 6) for the
 --  Wyndor glass problem's last two rows.

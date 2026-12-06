@@ -1,4 +1,4 @@
---  core/optimize's Newton and Powell hybrid methods on the fourteen of
+--  numeric/optimize's Newton and Powell hybrid methods on the fourteen of
 --  Moré, Garbow and Hillstrom's problems with as many residuals as
 --  variables, as systems of equations, from their standard starts at
 --  f64, each Jacobian given, until no residual is above 10⁻¹⁰ or 3000
@@ -12,9 +12,9 @@
 --  otherwise with the number of the first check that failed, from 1.
 import compiler/tests/optimize/problems
 import compiler/tests/optimize/runs
-import core/dense
+import numeric/dense
 import core/math
-import core/optimize
+import numeric/optimize
 
 --  The objective's work space and the methods' scratch, in the module's
 --  storage rather than on a firmware lane's stack.

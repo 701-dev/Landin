@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/geometry's matrices at f32 over random matrices: the determinant of a product the product of the determinants at every size, a matrix times its inverse the identity and the inverse's inverse the matrix, the transpose of a product exactly the transposes' product reversed, and singular matrices refused, each within its bound in units of epsilon
+summary: numeric/geometry's matrices at f32 over random matrices: the determinant of a product the product of the determinants at every size, a matrix times its inverse the identity and the inverse's inverse the matrix, the transpose of a product exactly the transposes' product reversed, and singular matrices refused, each within its bound in units of epsilon
 program: main.ldn
 root: ../../../../..
 status: 42

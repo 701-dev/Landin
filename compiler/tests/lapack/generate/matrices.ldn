@@ -5,7 +5,7 @@
 --  operations dlagge and dlagsy call are written out here in the
 --  reference BLAS's order of operations, so a matrix is LAPACK's to the
 --  rounding of the elementary functions.
-import core/dense
+import numeric/dense
 import core/math
 
 --  Where a call was written, for a mistaken one to be reported there.
@@ -144,7 +144,7 @@ end diagonal_values
 --  of `n` elements from x[at] `step` apart, a matrix's element (i, j)
 --  at a[at + i + j·lda].
 
---  dnrm2, by core/dense's norm_two, which is its algorithm.
+--  dnrm2, by numeric/dense's norm_two, which is its algorithm.
 nrm2: (item: type is math.floating, x: []mut item, at: usize, n: usize,
        step: usize) -> (result: item) =
     result = item(0)

@@ -4,7 +4,7 @@
 --  between its own and keep LAPACK's sequence of random numbers, which
 --  runs on from one program to the next through dchkee.
 import compiler/tests/lapack/generate
-import core/dense
+import numeric/dense
 import core/math
 
 check_types: [21]i32 = [1, 2, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 8, 8, 8, 9, 9, 9, 9, 9, 10]

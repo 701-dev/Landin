@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/optimize's Nelder–Mead simplex search on problems 1 to 21 of the 35 Moré–Garbow–Hillstrom problems at f64, each run's outcome, the minimum it reached within 10⁻⁸ of F* and its evaluations held as recorded
+summary: numeric/optimize's Nelder–Mead simplex search on problems 1 to 21 of the 35 Moré–Garbow–Hillstrom problems at f64, each run's outcome, the minimum it reached within 10⁻⁸ of F* and its evaluations held as recorded
 program: main.ldn
 root: ../../../../..
 status: 42

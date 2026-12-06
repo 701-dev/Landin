@@ -1,6 +1,6 @@
 # Statistics and probability: values computed outside the program
 
-`core/distribution` and `core/statistics` are held to the error each
+`numeric/distribution` and `numeric/statistics` are held to the error each
 routine states by values computed outside the program, each fixture's by
 one of the reference programs here, which names the versions it used
 (SciPy 1.17.1, NumPy 2.4.4, mpmath 1.4.1, statsmodels 0.14.6) and prints

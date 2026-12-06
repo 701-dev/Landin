@@ -1,4 +1,4 @@
---  core/learn's naive Bayes classifiers against scikit-learn 1.8.0
+--  numeric/learn's naive Bayes classifiers against scikit-learn 1.8.0
 --  (NumPy 2.4.4, SciPy 1.17.1), whose answers
 --  compiler/tests/learn/answers_prepare.py prints with `bayes`.  At f64
 --  and f32: GaussianNB on iris and on wine, its means, variances, priors
@@ -18,8 +18,8 @@
 import compiler/tests/learn/datasets/iris
 import compiler/tests/learn/datasets/wine
 import compiler/tests/learn/datasets/zoo
-import core/dense
-import core/learn
+import numeric/dense
+import numeric/learn
 import core/math
 
 --  GaussianNB on iris: theta_, var_, class_prior_, epsilon_.

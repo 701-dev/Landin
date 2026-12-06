@@ -1,6 +1,6 @@
-# core/learn against scikit-learn
+# numeric/learn against scikit-learn
 
-`core/learn`'s evidence is four public datasets, fetched by hash, and one
+`numeric/learn`'s evidence is four public datasets, fetched by hash, and one
 reference program a part that runs scikit-learn on them: each fixture
 holds the values its program printed and exits 42 only when every check
 holds. Discrete results, which are labels, predictions, neighbours, folds
@@ -163,7 +163,7 @@ standardized.
 | bayes: every prediction, both widths | exact | exact | |
 
 The f64 scaling figure is scikit-learn's: its airfoil means are 1.3e-14
-from `math.fsum`'s, and core/learn's mean is compensated.
+from `math.fsum`'s, and numeric/learn's mean is compensated.
 
 ## Decision trees
 
@@ -209,7 +209,7 @@ learn-neighbours), natively and for linux-arm64 under qemu-aarch64.
 | fixture | `refine run` | run, native | run, qemu-aarch64 |
 |---|---|---|---|
 | learn-kmeans | 4.8 s | 0.03 s | 0.23 s |
-| learn-components | 8.4 s (`core/dense`'s SVD) | 0.01 s | 0.25 s |
+| learn-components | 8.4 s (`numeric/dense`'s SVD) | 0.01 s | 0.25 s |
 | learn-neighbours | 5.3 s | 0.58 s | |
 | learn-linear | 6.4 s compile | 0.03 s | 0.31 s |
 | learn-logistic | 5.0 s compile | 0.23 s | 1.20 s |

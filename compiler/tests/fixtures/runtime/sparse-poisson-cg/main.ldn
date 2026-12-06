@@ -9,8 +9,8 @@
 --  `checksum`, and the status says whether every solve converged and the
 --  hash is the one the host computes; compiler/tests/sparse/README.md
 --  gives the iterations and the instructions each takes on Cortex-M0.
-import core/dense
-import core/sparse
+import numeric/dense
+import numeric/sparse
 
 --- The hash of every result, which a debugger reads by its symbol.
 mut checksum: u32 = 0

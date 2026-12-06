@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/calculus's bisection, Brent's method and bracketed Newton find seven test problems' known roots within their stated widths at f64 and f32, at full precision and to 2^-20, with the evaluations recorded, and a bracket without a sign change fails with not_bracketed
+summary: numeric/calculus's bisection, Brent's method and bracketed Newton find seven test problems' known roots within their stated widths at f64 and f32, at full precision and to 2^-20, with the evaluations recorded, and a bracket without a sign change fails with not_bracketed
 program: main.ldn
 root: ../../../../..
 status: 42

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/distribution's uniform, normal and log-normal families: densities, their logarithms, both tails and both quantiles, and their round trips, within each routine's stated error of mpmath's 40-digit values at f64 and one float at f32
+summary: numeric/distribution's uniform, normal and log-normal families: densities, their logarithms, both tails and both quantiles, and their round trips, within each routine's stated error of mpmath's 40-digit values at f64 and one float at f32
 program: main.ldn
 root: ../../../../..
 status: 42

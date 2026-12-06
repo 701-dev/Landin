@@ -1,0 +1,495 @@
+--  Nearest neighbours: a k-d tree over the caller's data, the k nearest
+--  samples to a point through it or by brute force, the samples within
+--  a radius, and the k-nearest-neighbour vote and mean that classify a
+--  point and predict a value from the neighbours found.
+import numeric/dense
+import core/math
+
+--- A k-d tree over the rows of `data`, made by `learn.build_kd_tree`
+--- from the caller's arrays: `order`, the samples' indices arranged so
+--- that each node's samples are a contiguous run of it, and for each of
+--- the tree's internal nodes, in breadth-first order from the root at
+--- 0, the feature it splits on, `features`, and the value it splits at,
+--- `thresholds`.  Every leaf is `depth` levels below the root.  The tree
+--- reads `data` on every search, so the data must not change while the
+--- tree is used; nothing else of it is kept.
+public kd_tree: type (item: type is math.floating) = struct
+    data: dense.matrix(item)
+    order: []mut usize
+    features: []mut usize
+    thresholds: []mut item
+    depth: usize
+end kd_tree
+
+--- What a search through a k-d tree cost: `nodes`, the nodes it entered,
+--- leaves and internal nodes, and `points`, the samples whose distance
+--- to the point it computed, which a brute-force search computes for
+--- every sample.
+public search_cost: type = struct
+    nodes: usize
+    points: usize
+end search_cost
+
+--  The number of levels below the root a k-d tree of `samples` samples
+--  and leaves of at most `leaf_size` has: the fewest halvings after
+--  which every leaf holds at most `leaf_size`, a leaf of a node of m
+--  samples holding m / 2 or m - m / 2 of them.
+neighbours_depth: (samples: usize, leaf_size: usize) -> (depth: usize) =
+    depth = 0
+    mut largest := samples
+    while largest > leaf_size do
+        largest = largest - largest / 2
+        inc depth
+    end while
+end neighbours_depth
+
+--- The length of `features` and `thresholds` `learn.build_kd_tree`
+--- needs for `samples` samples and leaves of at most `leaf_size`
+--- samples, at least 1: the tree's internal nodes, 2^depth - 1, where
+--- depth is the fewest halvings of the samples after which no part
+--- exceeds `leaf_size`.  Zero when the samples fit in one leaf.
+public kd_tree_nodes: (samples: usize, leaf_size: usize, caller where: site)
+                      -> (count: usize) =
+    require(leaf_size >= 1, where: where)
+    count = 0
+    for level in 0..<neighbours_depth(samples, leaf_size) do
+        count = count * 2 + 1
+    end for
+end kd_tree_nodes
+
+--- The length of the scratch `learn.nearest` and `learn.within` need
+--- for data of `columns` features: one offset per feature.
+public kd_tree_scratch: (columns: usize) -> (length: usize) =
+    length = columns
+end kd_tree_scratch
+
+--  Element (row, column) of `data`, unchecked: the callers keep within
+--  it.
+neighbours_at: (item: type is math.floating, data: dense.matrix(item), row: usize, column: usize)
+               -> (value: item) =
+    value = data.values[row * data.row_step + column * data.column_step]
+end neighbours_at
+
+--  The squared Euclidean distance between row `row` of `data` and
+--  `point`: the squares of the differences added in the features'
+--  order from zero.  Every search computes it this one way, so that the
+--  tree and brute force compare the same numbers.
+neighbours_square: (item: type is math.floating, data: dense.matrix(item), row: usize,
+                    point: []item) -> (square: item) =
+    square = item(0)
+    for j in 0..<data.columns do
+        d := neighbours_at(data, row, j) - point[j]
+        square = square + d * d
+    end for
+end neighbours_square
+
+--  Arrange `order[first..<last]` so that the sample at `order[target]`
+--  has the value in column `column` it would have if the run were
+--  sorted by that column, none before it greater and none after it
+--  less: Hoare's selection ("Algorithm 65: find", Communications of the
+--  ACM 4, 1961) with a three-way partition about the median of the
+--  run's first, middle and last values, so that equal values end it
+--  rather than slow it.  A NaN compares neither less nor greater and is
+--  partitioned with the pivot.
+neighbours_select: (item: type is math.floating, data: dense.matrix(item), order: []mut usize,
+                    first: usize, last: usize, target: usize, column: usize) -> none =
+    mut low := first
+    mut high := last
+    while high - low > 1 do
+        a := neighbours_at(data, order[low], column)
+        b := neighbours_at(data, order[low + (high - low) / 2], column)
+        c := neighbours_at(data, order[high - 1], column)
+        mut pivot := b
+        if (a < b) == (b < c) then
+            pivot = b
+        elsif (b < a) == (a < c) then
+            pivot = a
+        else
+            pivot = c
+        end if
+        mut less := low
+        mut i := low
+        mut greater := high
+        while i < greater do
+            v := neighbours_at(data, order[i], column)
+            if v < pivot then
+                swap := order[less]
+                order[less] = order[i]
+                order[i] = swap
+                inc less
+                inc i
+            elsif pivot < v then
+                dec greater
+                swap := order[greater]
+                order[greater] = order[i]
+                order[i] = swap
+            else
+                inc i
+            end if
+        end while
+        if target < less then
+            high = less
+        elsif target >= greater then
+            low = greater
+        else
+            return
+        end if
+    end while
+end neighbours_select
+
+--  Split the samples `order[first..<last]` of node `node`, `levels`
+--  above the leaves, and below it to the leaves.
+neighbours_split: (item: type is math.floating, data: dense.matrix(item), order: []mut usize,
+                   features: []mut usize, thresholds: []mut item, node: usize, first: usize,
+                   last: usize, levels: usize) -> none =
+    if levels == 0 then
+        return
+    end if
+    mut column: usize = 0
+    mut widest := item(0)
+    if last > first then
+        for j in 0..<data.columns do
+            mut low := neighbours_at(data, order[first], j)
+            mut high := low
+            for i in first + 1..<last do
+                v := neighbours_at(data, order[i], j)
+                if v < low then
+                    low = v
+                end if
+                if v > high then
+                    high = v
+                end if
+            end for
+            if high - low > widest then
+                widest = high - low
+                column = j
+            end if
+        end for
+    end if
+    middle := first + (last - first) / 2
+    neighbours_select(data, order, first, last, middle, column)
+    features[node] = column
+    thresholds[node] = if middle < last then neighbours_at(data, order[middle], column)
+                       else item(0) end if
+    neighbours_split(data, order, features, thresholds, 2 * node + 1, first, middle, levels - 1)
+    neighbours_split(data, order, features, thresholds, 2 * node + 2, middle, last, levels - 1)
+end neighbours_split
+
+--- Build a k-d tree over the rows of `data`, `rows` samples by `columns`
+--- features, with leaves of at most `leaf_size` samples (Friedman,
+--- Bentley and Finkel, "An algorithm for finding best matches in
+--- logarithmic expected time", ACM Transactions on Mathematical
+--- Software 3, 1977): each internal node splits its samples on the
+--- feature of widest spread, the greatest maximum less minimum, the
+--- first such feature where several are as wide, at the median, the
+--- run of its samples halved so that the lower half holds the m / 2
+--- with the least values of that feature and the upper half the rest,
+--- the threshold the least value of the upper half.  Samples equal to
+--- the threshold may be on either side.  The tree is balanced: every
+--- leaf is at the same depth and holds floor or ceiling of n / 2^depth
+--- samples.  As scikit-learn's KDTree, it halves at the median of the
+--- widest feature; it keeps the splitting planes rather than each
+--- node's bounding box.  Writes `order`, `rows` long, and `features`
+--- and `thresholds`, `learn.kd_tree_nodes(rows, leaf_size)` long, and
+--- returns the tree over them.  O(n log n) expected time for n
+--- samples, the depth of recursion the tree's depth.  Empty data make a
+--- tree of one empty leaf.  Data holding NaN make a tree whose searches
+--- end but whose answers are unspecified.  Stops the program unless
+--- `leaf_size` is at least 1 and the lengths are as stated.
+public build_kd_tree: (item: type is math.floating, data: dense.matrix(item), leaf_size: usize,
+                       order: []mut usize, features: []mut usize, thresholds: []mut item,
+                       caller where: site)
+                      -> (tree: kd_tree(item) from data, order, features, thresholds) =
+    require(leaf_size >= 1, where: where)
+    depth := neighbours_depth(data.rows, leaf_size)
+    nodes := kd_tree_nodes(data.rows, leaf_size)
+    require(lenof order == data.rows and lenof features == nodes
+            and lenof thresholds == nodes, where: where)
+    for i in 0..<data.rows do
+        order[i] = i
+    end for
+    neighbours_split(data, order, features, thresholds, 0, 0, data.rows, depth)
+    tree = (data: data, order: order, features: features, thresholds: thresholds, depth: depth)
+end build_kd_tree
+
+--  Offer sample `index` at squared distance `square` to the `filled`
+--  nearest found so far, `found` and `squares` in ascending order of
+--  (square, index), at most `lenof found` kept.
+neighbours_offer: (item: type is math.floating, found: []mut usize, squares: []mut item,
+                   inout filled: usize, index: usize, square: item) -> none =
+    k := lenof found
+    if filled == k then
+        if k == 0 then
+            return
+        end if
+        if not (square < squares[k - 1] or (square == squares[k - 1] and index < found[k - 1]))
+        then
+            return
+        end if
+    else
+        inc filled
+    end if
+    mut at := filled - 1
+    while at > 0 and (square < squares[at - 1]
+                      or (square == squares[at - 1] and index < found[at - 1])) do
+        found[at] = found[at - 1]
+        squares[at] = squares[at - 1]
+        dec at
+    end while
+    found[at] = index
+    squares[at] = square
+end neighbours_offer
+
+--  The squared distance from a point to a cell: the squares of the
+--  offsets added in the features' order from zero, as
+--  `neighbours_square` adds the differences.  Each offset is at most
+--  the difference of any sample in the cell, and rounding keeps that
+--  order, so the sum is at most any such sample's computed square.
+neighbours_bound: (item: type is math.floating, offsets: []item) -> (square: item) =
+    square = item(0)
+    for j in 0..<lenof offsets do
+        square = square + offsets[j] * offsets[j]
+    end for
+end neighbours_bound
+
+--  Search node `node`, `levels` above the leaves, whose samples are
+--  `order[first..<last]`, for the nearest to `point`, offering them to
+--  `found` and `squares`.
+neighbours_descend: (item: type is math.floating, tree: kd_tree(item), node: usize,
+                     first: usize, last: usize, levels: usize, point: []item,
+                     offsets: []mut item, found: []mut usize, squares: []mut item,
+                     inout filled: usize, inout cost: search_cost) -> none =
+    inc cost.nodes
+    if levels == 0 then
+        for i in first..<last do
+            index := tree.order[i]
+            inc cost.points
+            neighbours_offer(found, squares, filled, index,
+                             neighbours_square(tree.data, index, point))
+        end for
+        return
+    end if
+    middle := first + (last - first) / 2
+    column := tree.features[node]
+    threshold := tree.thresholds[node]
+    lower := point[column] < threshold
+    near := if lower then 2 * node + 1 else 2 * node + 2 end if
+    far := if lower then 2 * node + 2 else 2 * node + 1 end if
+    near_first := if lower then first else middle end if
+    near_last := if lower then middle else last end if
+    far_first := if lower then middle else first end if
+    far_last := if lower then last else middle end if
+    neighbours_descend(tree, near, near_first, near_last, levels - 1, point, offsets, found,
+                       squares, filled, cost)
+    saved := offsets[column]
+    offsets[column] = threshold - point[column]
+    k := lenof found
+    if filled < k or (k > 0 and not (neighbours_bound(offsets) > squares[k - 1])) then
+        neighbours_descend(tree, far, far_first, far_last, levels - 1, point, offsets, found,
+                           squares, filled, cost)
+    end if
+    offsets[column] = saved
+end neighbours_descend
+
+--- Find the k nearest samples of `tree` to `point` by Euclidean
+--- distance, k the length of `indices`: writes their row numbers to
+--- `indices` and their distances to `distances`, nearest first, a tie
+--- in distance going to the smaller row number, so that the answer is
+--- exactly `learn.nearest_brute`'s, the same squared distances compared
+--- and the same square roots taken.  Returns what the search cost.
+--- The search descends to the leaf holding the point, then enters each
+--- other node only when the squared distance to its cell, which the
+--- offsets from the point to the splitting planes between them bound
+--- from below (Arya and Mount, "Algorithms for fast vector
+--- quantization", Data Compression Conference, 1993), is not greater
+--- than the k-th nearest squared distance found so far.  The bound is
+--- added in the order the distances are, so rounding cannot make it
+--- exceed a distance it bounds, and the search is exact.  On airfoil's
+--- 1503 standardized samples in 5 features, leaves of 16, the
+--- learn-neighbours fixture's 300 queries for 5 neighbours computed
+--- 31669 distances at f64, 7.0% of brute force's 450900, and found
+--- exactly its neighbours.  scikit-learn's KDTree and
+--- NearestNeighbors return the same neighbours except among ties in
+--- distance, which they order arbitrarily.  NaN in the point or the
+--- data gives unspecified neighbours.  Asked for no neighbours, it
+--- enters no node.  Stops the program unless
+--- `point` has a value for each feature, `distances` is as long as
+--- `indices`, k is at most the number of samples and `scratch` is at
+--- least `learn.kd_tree_scratch(columns)` long.
+public nearest: (item: type is math.floating, tree: kd_tree(item), point: []item,
+                 indices: []mut usize, distances: []mut item, scratch: []mut item,
+                 caller where: site) -> (cost: search_cost) =
+    columns := tree.data.columns
+    require(lenof point == columns and lenof distances == lenof indices
+            and lenof indices <= tree.data.rows and lenof scratch >= columns, where: where)
+    offsets := scratch[0..<columns]
+    for j in 0..<columns do
+        offsets[j] = item(0)
+    end for
+    cost = (nodes: 0, points: 0)
+    if lenof indices == 0 then
+        return
+    end if
+    mut filled: usize = 0
+    neighbours_descend(tree, 0, 0, tree.data.rows, tree.depth, point, offsets, indices,
+                       distances, filled, cost)
+    for i in 0..<lenof distances do
+        distances[i] = math.sqrt(distances[i])
+    end for
+end nearest
+
+--- Find the k nearest rows of `data` to `point` by Euclidean distance,
+--- k the length of `indices`, by computing the distance to every row:
+--- writes their row numbers to `indices` and their distances to
+--- `distances`, nearest first, a tie in distance going to the smaller
+--- row number.  The distance is the square root of the squares of the
+--- differences added in the features' order, as `learn.nearest`
+--- computes it, so that the two agree exactly.  scikit-learn's
+--- brute-force search computes |x|^2 - 2 x.y + |y|^2 instead, which can
+--- differ from the direct sum in the last bits and so order near ties
+--- differently, and orders exact ties arbitrarily.  O(n (d + k)) time.
+--- Stops the program unless `point` has a value for each column,
+--- `distances` is as long as `indices` and k is at most the number of
+--- rows.
+public nearest_brute: (item: type is math.floating, data: dense.matrix(item), point: []item,
+                       indices: []mut usize, distances: []mut item, caller where: site)
+                      -> none =
+    require(lenof point == data.columns and lenof distances == lenof indices
+            and lenof indices <= data.rows, where: where)
+    mut filled: usize = 0
+    for i in 0..<data.rows do
+        neighbours_offer(indices, distances, filled, i, neighbours_square(data, i, point))
+    end for
+    for i in 0..<lenof distances do
+        distances[i] = math.sqrt(distances[i])
+    end for
+end nearest_brute
+
+--  Offer row `index` to the `filled` smallest row numbers kept in
+--  `found`, ascending, at most `lenof found` of them.
+neighbours_keep: (found: []mut usize, inout filled: usize, index: usize) -> none =
+    k := lenof found
+    if filled == k then
+        if k == 0 or index > found[k - 1] then
+            return
+        end if
+    else
+        inc filled
+    end if
+    mut at := filled - 1
+    while at > 0 and index < found[at - 1] do
+        found[at] = found[at - 1]
+        dec at
+    end while
+    found[at] = index
+end neighbours_keep
+
+--  Count the samples of node `node` within `radius` of `point`, whose
+--  square is `limit`, keeping their row numbers in `found`.
+neighbours_gather: (item: type is math.floating, tree: kd_tree(item), node: usize,
+                    first: usize, last: usize, levels: usize, point: []item, radius: item,
+                    offsets: []mut item, found: []mut usize, inout filled: usize,
+                    inout count: usize) -> none =
+    if levels == 0 then
+        for i in first..<last do
+            index := tree.order[i]
+            if math.sqrt(neighbours_square(tree.data, index, point)) <= radius then
+                inc count
+                neighbours_keep(found, filled, index)
+            end if
+        end for
+        return
+    end if
+    middle := first + (last - first) / 2
+    column := tree.features[node]
+    threshold := tree.thresholds[node]
+    lower := point[column] < threshold
+    near := if lower then 2 * node + 1 else 2 * node + 2 end if
+    far := if lower then 2 * node + 2 else 2 * node + 1 end if
+    neighbours_gather(tree, near, if lower then first else middle end if,
+                      if lower then middle else last end if, levels - 1, point, radius,
+                      offsets, found, filled, count)
+    saved := offsets[column]
+    offsets[column] = threshold - point[column]
+    if math.sqrt(neighbours_bound(offsets)) <= radius then
+        neighbours_gather(tree, far, if lower then middle else first end if,
+                          if lower then last else middle end if, levels - 1, point, radius,
+                          offsets, found, filled, count)
+    end if
+    offsets[column] = saved
+end neighbours_gather
+
+--- Count the samples of `tree` within Euclidean distance `radius` of
+--- `point`, the distance computed as `learn.nearest` computes it and a
+--- sample at exactly `radius` counted, and write the smallest of their
+--- row numbers, ascending, to `indices`, as many as it holds; the
+--- count may exceed its length.  The tree is searched as
+--- `learn.nearest` searches it, entering a node only when the distance
+--- to its cell is at most `radius`.  scikit-learn's
+--- KDTree.query_radius also counts a sample at exactly the radius, and
+--- returns the row numbers unsorted.  A negative or NaN radius counts
+--- nothing.  Stops the program unless `point` has a value for each
+--- feature and `scratch` is at least `learn.kd_tree_scratch(columns)`
+--- long.
+public within: (item: type is math.floating, tree: kd_tree(item), point: []item, radius: item,
+                indices: []mut usize, scratch: []mut item, caller where: site)
+               -> (count: usize) =
+    columns := tree.data.columns
+    require(lenof point == columns and lenof scratch >= columns, where: where)
+    offsets := scratch[0..<columns]
+    for j in 0..<columns do
+        offsets[j] = item(0)
+    end for
+    count = 0
+    mut filled: usize = 0
+    neighbours_gather(tree, 0, 0, tree.data.rows, tree.depth, point, radius, offsets, indices,
+                      filled, count)
+end within
+
+--- The class most of the neighbours `neighbours`, row numbers of
+--- samples whose classes are `labels`, belong to, the smallest such
+--- class where several are as common: k-nearest-neighbour
+--- classification with uniform weights (Cover and Hart, "Nearest
+--- neighbor pattern classification", IEEE Transactions on Information
+--- Theory 13, 1967), as scikit-learn's KNeighborsClassifier with
+--- weights='uniform' decides it, the first greatest count.  `counts`,
+--- as long as the number of classes, is the work space and is left
+--- holding each class's count.  No neighbours give class 0.  Stops the
+--- program unless every neighbour is a row of `labels` and every label
+--- it reads is less than the length of `counts`.
+public nearest_class: (labels: []usize, neighbours: []usize, counts: []mut usize,
+                       caller where: site) -> (class: usize) =
+    for c in 0..<lenof counts do
+        counts[c] = 0
+    end for
+    for i in 0..<lenof neighbours do
+        require(neighbours[i] < lenof labels, where: where)
+        label := labels[neighbours[i]]
+        require(label < lenof counts, where: where)
+        inc counts[label]
+    end for
+    class = 0
+    for c in 1..<lenof counts do
+        if counts[c] > counts[class] then
+            class = c
+        end if
+    end for
+end nearest_class
+
+--- The mean of the targets `targets` of the neighbours `neighbours`,
+--- row numbers of `targets`: k-nearest-neighbour regression with
+--- uniform weights, as scikit-learn's KNeighborsRegressor with
+--- weights='uniform' predicts.  The targets are added in the order of
+--- `neighbours` and the sum divided by their number; scikit-learn's
+--- NumPy mean can add them in another order, which moves the last bit.
+--- No neighbours give NaN.  Stops the program unless every neighbour is
+--- a row of `targets`.
+public nearest_mean: (item: type is math.floating, targets: []item, neighbours: []usize,
+                      caller where: site) -> (value: item) =
+    mut sum := item(0)
+    for i in 0..<lenof neighbours do
+        require(neighbours[i] < lenof targets, where: where)
+        sum = sum + targets[neighbours[i]]
+    end for
+    value = sum / item.from_f64(f64(lenof neighbours))
+end nearest_mean
