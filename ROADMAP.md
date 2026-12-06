@@ -2053,7 +2053,7 @@ to 3.430 (6.1%), each image the same bytes; with children, 0.25G fewer
 instructions in each, refine's own unchanged. A `--link=libc` program
 built in the shell keeps its run path to glibc and runs. Closing met a
 false activation, SR-1979's builtin `compiler` read as the directory;
-the row was restated and the tool's reading filed as SR-3040.
+the row was restated and the tool's reading is SR-2950.
 
 ### R16.57 — The IR verified once a pipeline
 
