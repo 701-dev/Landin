@@ -2,12 +2,11 @@ with Ada.Containers.Vectors;
 with Landin.IR.Control_Flow;
 with Landin.IR.Effects;
 with Landin.IR.Liveness;
+with Landin.IR.Origins;
 with Landin.IR.Rewriting;
 with Landin.IR.Shape_Measurement;
 with Landin.IR.Verifier;
 with Landin.Machine;
-with Ada.Text_IO;
-with Ada.Environment_Variables;
 
 package body Landin.IR.In_Place is
    use type Landin.Optimization.Objective;
@@ -539,6 +538,11 @@ package body Landin.IR.In_Place is
       Outside : Flag_Vectors.Vector :=
         Flag_Vectors.To_Vector (False, Ada.Containers.Count_Type (Items));
 
+      --  At speed, the by-value parameters no write during their call can
+      --  reach (Landin.IR.Origins): one is read in place whatever its
+      --  routine writes.
+      Fenced : Origins.Flag_Vectors.Vector;
+
       --  Whether Forward gave any call its argument's own storage, and
       --  whether any local is read where its copies read.
       Forwarded : Boolean := False;
@@ -839,6 +843,13 @@ package body Landin.IR.In_Place is
             procedure Read
               (Slot : Slot_Id; Block : Positive; Position : Positive) is
             begin
+               if (not Fenced.Is_Empty
+                   and then Fenced (Held.Slots.First + Positive (Slot)))
+                 and then not (Narrow (Positive (Slot))
+                               and then Depths (Block) > 0)
+               then
+                  return;
+               end if;
                if Tainted (Block)
                  or else First_Hazard (Block) in 1 .. Position - 1
                  or else (Narrow (Positive (Slot))
@@ -1329,26 +1340,10 @@ package body Landin.IR.In_Place is
          function Live (C : Natural) return Boolean
            is (C /= 0 and then not Lost (C));
 
-         Trace : constant Boolean :=
-           Ada.Environment_Variables.Exists ("R1664_TRACE");
-         function Show (Place : Storage) return String
-           is (case Place.Kind is
-                 when Frame_Slot => Place.Slot'Image,
-                 when Runtime_Address => " @" & Place.Address'Image,
-                 when Module_Datum => " datum");
-         Where : Natural := 0;
          procedure Lose (C : Natural);
          procedure Lose (C : Natural) is
          begin
             if C /= 0 then
-               if Trace and then not Lost (C) then
-                  Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
-                    "item" & Item'Image & " lose slot"
-                    & Natural'Image (Chosen_Slot (C))
-                    & " at value"
-                    & Where'Image
-                    & " " & Code_At (Value_Id (Where)).Op'Image);
-               end if;
                Lost (C) := True;
             end if;
          end Lose;
@@ -1466,22 +1461,6 @@ package body Landin.IR.In_Place is
                end if;
             end;
          end loop;
-         if Trace then
-            for S in 1 .. Held.Slots.Count loop
-               declare
-                  Kept : constant Slot_Record :=
-                    Into.Slots.Element (Held.Slots.First + S);
-               begin
-                  if Kept.Aggregate or else Kept.Array_Shape then
-                     Ada.Text_IO.Put_Line
-                       (Ada.Text_IO.Standard_Error,
-                        "item" & Item'Image & " shaped" & S'Image
-                        & " fixed " & Boolean'Image (Fixed (S))
-                        & " index" & Natural'Image (Index_Of (S)));
-                  end if;
-               end;
-            end loop;
-         end if;
          if Count = 0 then
             return;
          end if;
@@ -1714,7 +1693,6 @@ package body Landin.IR.In_Place is
             declare
                Code : constant Instruction := Code_At (Value_Id (V));
             begin
-               Where := V;
                case Code.Op is
                   when Load_Field | Load_Element | Load | Store =>
                      --  A store into a carrier is its address's use, seen
@@ -1799,11 +1777,6 @@ package body Landin.IR.In_Place is
             end loop;
             for C in 1 .. Count loop
                if not Filled (C) then
-                  if Trace then
-                     Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
-                       "item" & Item'Image & " unfilled slot"
-                       & Natural'Image (Chosen_Slot (C)));
-                  end if;
                   Lost (C) := True;
                end if;
             end loop;
@@ -1862,19 +1835,10 @@ package body Landin.IR.In_Place is
                   Last_Fill : Count_Vectors.Vector :=
                     Count_Vectors.To_Vector
                       (0, Ada.Containers.Count_Type (Count));
-                  Now : Natural := 0;
 
                   procedure Fail (C : Natural);
                   procedure Fail (C : Natural) is
                   begin
-                     if Check and then Live (C) and then Trace then
-                        Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
-                          "item" & Item'Image & " fail slot"
-                          & Natural'Image (Chosen_Slot (C))
-                          & " block"
-                          & Block'Image & " value" & Now'Image
-                          & " state " & Boolean'Image (State (C)));
-                     end if;
                      if Check and then Live (C) then
                         Lost (C) := True;
                         Newly_Lost := True;
@@ -1924,7 +1888,6 @@ package body Landin.IR.In_Place is
                         Code : constant Instruction := Code_At (Value);
                         Filling : constant Natural := Fills (Code);
                      begin
-                        Now := Natural (Value);
                         Through_View (Read_View (Code));
                         case Code.Op is
                            when Load_Field | Load_Element =>
@@ -1970,20 +1933,6 @@ package body Landin.IR.In_Place is
                               end if;
                            end loop;
                         elsif Hazard (Code) then
-                           if Trace and then Check then
-                              Ada.Text_IO.Put_Line
-                                (Ada.Text_IO.Standard_Error,
-                                 "item" & Item'Image & " hazard block"
-                                 & Block'Image & " value" & Now'Image
-                                 & " " & Code.Op'Image & " fills"
-                                 & Filling'Image & " dst "
-                                 & Resolve (Code.Destination).Kind'Image
-                                 & " src "
-                                 & Resolve (Code.Source).Kind'Image
-                                 & " whole " & Whole (Code)'Image
-                                 & " d" & Show (Resolve (Code.Destination))
-                                 & " s" & Show (Resolve (Code.Source)));
-                           end if;
                            for C in 1 .. Count loop
                               State (C) := False;
                            end loop;
@@ -2166,6 +2115,9 @@ package body Landin.IR.In_Place is
          end if;
       end;
       Summarize;
+      if Objective = Landin.Optimization.Speed then
+         Fenced := Origins.Fenced (Into);
+      end if;
       for I in 1 .. Items loop
          if Has_Body (Item_Id (I)) then
             Choose (Item_Id (I));

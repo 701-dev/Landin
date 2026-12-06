@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: a by-value aggregate read where its caller keeps it, and a local read where its copy read from, still see the copied bytes when the callee or the routine writes that storage through an inout place, a pointer, a place passed on, an element store or a call
+constructs: 0430, 0520, 0670, 0900, 1150
+program: main.ldn
+status: 63
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
