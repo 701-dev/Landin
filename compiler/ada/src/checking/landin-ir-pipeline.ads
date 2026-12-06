@@ -11,7 +11,8 @@ with Landin.Targets;
 
 package Landin.IR.Pipeline is
 
-   --  Specialization, inlining, scalar replacement with simplification,
+   --  Specialization, inlining, D4560's vector slots made whole, scalar
+   --  replacement with simplification,
    --  if-conversion, loop-invariant hoisting, in-place parameter reads and
    --  block layout, each verifying its output.  Report receives
    --  specialization's evidence.

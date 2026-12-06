@@ -50,7 +50,9 @@ python3 scripts/dense_timing.py \
     --core 15 --output "$(mktemp -d)"
 ```
 
-Run it inside `nix develop`, alone on its host.
+Run it inside `nix develop`, alone on its host. `--level=x86-64-v3`
+builds `timing.ldn` at that level, where refine holds 32-byte arrays in
+YMM registers (D4560); without it refine builds at its baseline.
 
 On 5 December 2026, on vCPU 3 of a rented Hetzner CCX33 (AMD EPYC
 Milan, Debian 13) doing nothing else, with a release refine of `main` at

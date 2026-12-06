@@ -614,6 +614,16 @@ package body Landin.Backend.X86_64.Allocation is
          --  D3195: `sqrtss` and `sqrtsd` read their source where it is.
          when Landin.IR.Square_Root =>
             return Position = 1;
+         --  D4560: a float broadcast or a float lane inserted reads its
+         --  scalar from memory as well, with no alignment.
+         when Landin.IR.Broadcast =>
+            return Position = 1
+              and then Landin.IR.Lane_Type_Of (Of_Unit, Item, User)
+                in Landin.Types.Float_Name;
+         when Landin.IR.Insert_Lane =>
+            return Position = 2
+              and then Landin.IR.Lane_Type_Of (Of_Unit, Item, User)
+                in Landin.Types.Float_Name;
          when Landin.IR.Equal_To | Landin.IR.Not_Equal_To
             | Landin.IR.Less_Than | Landin.IR.Less_Or_Equal
             | Landin.IR.Greater_Than | Landin.IR.Greater_Or_Equal =>
@@ -710,6 +720,32 @@ package body Landin.Backend.X86_64.Allocation is
       end loop;
    end Omit_Immediates;
 
+   function Vector_Size
+     (Of_Unit : Landin.IR.Unit;
+      Item : Landin.IR.Item_Id;
+      Value : Landin.IR.Value_Id;
+      Facts : Landin.Targets.Target_Facts) return Landin.Targets.Scalar_Size
+     is (if Landin.IR.Lanes_Of (Of_Unit, Item, Value)
+              * Landin.Targets.Bytes (Size_Of (Landin.IR.Lane_Type_Of
+                  (Of_Unit, Item, Value), Facts)) = 32
+         then Landin.Targets.Byte_32 else Landin.Targets.Byte_16);
+
+   function Slot_Vector_Size
+     (Of_Unit : Landin.IR.Unit;
+      Item : Landin.IR.Item_Id;
+      Slot : Landin.IR.Slot_Id;
+      Facts : Landin.Targets.Target_Facts) return Landin.Targets.Scalar_Size
+     is (if Natural (Landin.IR.Slot_Array_Length (Of_Unit, Item, Slot))
+              * Landin.Targets.Bytes (Size_Of (Landin.IR.Slot_Array_Element
+                  (Of_Unit, Item, Slot), Facts)) = 32
+         then Landin.Targets.Byte_32 else Landin.Targets.Byte_16);
+
+   --  D4560: whether a value of Kind is held in the XMM registers' class:
+   --  a float, or a vector.
+   function Is_SSE (Kind : Landin.Types.Type_Kind) return Boolean
+     is (Kind in Landin.Types.Float_Name
+         or else Kind = Landin.Types.Fixed_Array);
+
    function Make
      (Of_Unit : Landin.IR.Unit;
       Item : Landin.IR.Item_Id;
@@ -750,6 +786,13 @@ package body Landin.Backend.X86_64.Allocation is
                   Result.Spill_Homes := Result.Spill_Homes + 1;
                   Result.Value (Index) :=
                     (Kind => Stack, Size => Size_Of (Kind, Facts),
+                     Home => Result.Spill_Homes, others => <>);
+               elsif Kind = Landin.Types.Fixed_Array then
+                  Result.Spill_Homes := Result.Spill_Homes + 1;
+                  Result.Value (Index) :=
+                    (Kind => Stack,
+                     Size => Vector_Size
+                       (Of_Unit, Item, Landin.IR.Value_Id (Index), Facts),
                      Home => Result.Spill_Homes, others => <>);
                end if;
             end;
@@ -817,7 +860,8 @@ package body Landin.Backend.X86_64.Allocation is
          Next_Release_Data, Free_Data : Count_Buffers.Buffer (Value_Count);
          Releases : Counts renames Release_Data.Data.all;
          Next_Release : Counts renames Next_Release_Data.Data.all;
-         Free_Homes : array (Width) of Natural := [others => 0];
+         Free_Homes : array (Landin.Targets.Scalar_Size) of Natural :=
+           [others => 0];
          Next_Free : Counts renames Free_Data.Data.all;
          Tick : Natural := 0;
          Traffic : Natural := 0;
@@ -1104,6 +1148,43 @@ package body Landin.Backend.X86_64.Allocation is
 
          --  At speed, whether a debugger describes Slot in its register
          --  until something writes over it: a source variable.
+         --  D4560: whether Register holds the second operand of the
+         --  lanewise operation or lane insertion Index, which SSE2's
+         --  two-operand forms would overwrite before reading it.
+         function Second_Operand_In
+           (Index : Positive; Register : SSE_Register) return Boolean;
+         function Second_Operand_In
+           (Index : Positive; Register : SSE_Register) return Boolean
+         is
+            Id : constant Landin.IR.Value_Id := Landin.IR.Value_Id (Index);
+         begin
+            if Landin.IR.Op_Of (Of_Unit, Item, Id)
+                 not in Landin.IR.Lanewise | Landin.IR.Insert_Lane
+              or else Landin.IR.Operand_Count (Of_Unit, Item, Id) < 2
+            then
+               return False;
+            end if;
+            declare
+               Second : Location renames Result.Value
+                 (Positive (Landin.IR.Nth_Operand (Of_Unit, Item, Id, 2)));
+            begin
+               return Second.Kind = SSE
+                 and then Second.Float_Register = Register;
+            end;
+         end Second_Operand_In;
+
+         --  Whether slot Slot belongs to the XMM registers' class: a
+         --  float, or D4560's vector slot.
+         function SSE_Slot (Slot : Positive) return Boolean is
+           (if Landin.IR.Is_Array (Of_Unit, Item, Landin.IR.Slot_Id (Slot))
+            then Landin.IR.Is_Vector_Slot
+              (Of_Unit, Item, Landin.IR.Slot_Id (Slot))
+            else not Landin.IR.Is_Aggregate
+                   (Of_Unit, Item, Landin.IR.Slot_Id (Slot))
+              and then Landin.IR.Type_Of
+                (Of_Unit, Item, Landin.IR.Slot_Id (Slot))
+                in Landin.Types.Float_Name);
+
          function Described (Slot : Positive) return Boolean is
            (Weighted
             and then Landin.IR.Declares
@@ -1239,8 +1320,8 @@ package body Landin.Backend.X86_64.Allocation is
                      if not Continues (User, Current)
                        or else Result.Value (Positive (User)).Kind /= Stack
                        or else Result.Value (Positive (User)).Address_Required
-                       or else Landin.IR.Result_Of (Of_Unit, Item, User)
-                         in Landin.Types.Float_Name
+                       or else Is_SSE
+                         (Landin.IR.Result_Of (Of_Unit, Item, User))
                      then
                         Next := 0;
                         exit;
@@ -2035,9 +2116,7 @@ package body Landin.Backend.X86_64.Allocation is
                    >= (if Parameter_Slot (Index) then 1 else 2)
                  and then not Landin.IR.Liveness.Is_Empty (Spans (Index))
                  and then
-                   (if Landin.IR.Type_Of
-                         (Of_Unit, Item, Landin.IR.Slot_Id (Index))
-                         in Landin.Types.Float_Name
+                   (if SSE_Slot (Index)
                     then Allocate_SSE
                       and then not Interval_Crosses_Call (Spans (Index))
                     else Allocate_GP)
@@ -2054,9 +2133,7 @@ package body Landin.Backend.X86_64.Allocation is
                     Spans (Index);
                   Slot : Location renames Result.Slot (Index);
                begin
-                  if Landin.IR.Type_Of
-                    (Of_Unit, Item, Landin.IR.Slot_Id (Index))
-                      in Landin.Types.Float_Name
+                  if SSE_Slot (Index)
                   then
                      for Register in XMM8 .. XMM13 loop
                         if not Meets (Placed_SSE (Register), Span) then
@@ -2184,6 +2261,14 @@ package body Landin.Backend.X86_64.Allocation is
                if Kind in Landin.Types.Scalar_Name then
                   Result.Slot (Index).Size := Size_Of (Kind, Facts);
                   Eligible (Index) := True;
+               elsif Landin.IR.Is_Vector_Slot (Of_Unit, Item, Slot)
+                 and then not Landin.IR.Is_Address (Of_Unit, Item, Slot)
+               then
+                  --  D4560: held whole in a register while only whole
+                  --  loads and stores name it.
+                  Result.Slot (Index).Size :=
+                    Slot_Vector_Size (Of_Unit, Item, Slot, Facts);
+                  Eligible (Index) := True;
                end if;
             end;
          end loop;
@@ -2193,6 +2278,12 @@ package body Landin.Backend.X86_64.Allocation is
                  (Landin.IR.Nth_Parameter (Of_Unit, Item, Index));
             begin
                Parameter_Slot (Slot) := True;
+               --  D4560: an array parameter arrives in its frame cell.
+               if Landin.IR.Is_Array
+                 (Of_Unit, Item, Landin.IR.Slot_Id (Slot))
+               then
+                  Eligible (Slot) := False;
+               end if;
                --  The internal convention's first, second, fifth and
                --  sixth argument registers; an aggregate's address
                --  arrives in one as well.
@@ -2214,6 +2305,13 @@ package body Landin.Backend.X86_64.Allocation is
                    /= Landin.IR.No_Slot;
             end;
          end loop;
+         if Landin.IR.Result_Slot (Of_Unit, Item) /= Landin.IR.No_Slot
+           and then Landin.IR.Is_Array
+             (Of_Unit, Item, Landin.IR.Result_Slot (Of_Unit, Item))
+         then
+            Eligible (Positive (Landin.IR.Result_Slot (Of_Unit, Item))) :=
+              False;
+         end if;
          --  C entry copies use addresses, including scalar entries.  Hidden
          --  destinations/results are implicit uses, never promoted; a
          --  scalar named result is a slot like any other.
@@ -2286,6 +2384,11 @@ package body Landin.Backend.X86_64.Allocation is
                         Result.Value (Index).Kind := Stack;
                         Result.Value (Index).Size := Size_Of (Kind, Facts);
                         Traffic := Traffic + 1;
+                     elsif Kind = Landin.Types.Fixed_Array then
+                        Result.Value (Index).Kind := Stack;
+                        Result.Value (Index).Size :=
+                          Vector_Size (Of_Unit, Item, Value, Facts);
+                        Traffic := Traffic + 1;
                      end if;
                   end;
                end loop;
@@ -2300,16 +2403,21 @@ package body Landin.Backend.X86_64.Allocation is
                  Landin.IR.Op_Of (Of_Unit, Item, Value);
             begin
                Float_Eligible (Index) :=
-                 Landin.IR.Result_Of (Of_Unit, Item, Value)
+                 (Landin.IR.Result_Of (Of_Unit, Item, Value)
+                    = Landin.Types.Fixed_Array
+                  and then Op in Landin.IR.Load | Landin.IR.Broadcast
+                    | Landin.IR.Lanewise | Landin.IR.Insert_Lane)
+                 or else
+                 (Landin.IR.Result_Of (Of_Unit, Item, Value)
                    in Landin.Types.Float_Name
                  and then Op in Landin.IR.Number | Landin.IR.Load
                    | Landin.IR.Load_Element | Landin.IR.Load_Field
                    | Landin.IR.Load_Indirect | Landin.IR.Load_Datum
                    | Landin.IR.Add | Landin.IR.Subtract
                    | Landin.IR.Multiply | Landin.IR.Divide
-                   | Landin.IR.Square_Root
+                   | Landin.IR.Square_Root | Landin.IR.Extract_Lane
                    | Landin.IR.Conversion | Landin.IR.Call
-                   | Landin.IR.Indirect_Call;
+                   | Landin.IR.Indirect_Call);
             end;
          end loop;
          for Index in 1 .. Value_Count loop
@@ -2346,6 +2454,8 @@ package body Landin.Backend.X86_64.Allocation is
                        | Landin.IR.Less_Than | Landin.IR.Less_Or_Equal
                        | Landin.IR.Greater_Than
                        | Landin.IR.Greater_Or_Equal
+                       | Landin.IR.Broadcast | Landin.IR.Lanewise
+                       | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
                        and then not Stores_Operand (Op, Position)
                      then
                         Float_Eligible (Operand) := False;
@@ -2666,9 +2776,7 @@ package body Landin.Backend.X86_64.Allocation is
                      Slot : Location renames Result.Slot (Opening (Position));
                      Last : constant Positive := Last_Use (Opening (Position));
                   begin
-                     if Landin.IR.Type_Of
-                       (Of_Unit, Item, Landin.IR.Slot_Id (Opening (Position)))
-                       in Landin.Types.Float_Name
+                     if SSE_Slot (Opening (Position))
                      then
                         if Allocate_SSE and then not Crosses_Call
                           (Position, Last)
@@ -2805,8 +2913,8 @@ package body Landin.Backend.X86_64.Allocation is
                   end if;
                   if Place.Kind = Stack
                     and then Allocate_GP and then not Place.Address_Required
-                    and then Landin.IR.Result_Of (Of_Unit, Item, Value)
-                      not in Landin.Types.Float_Name
+                    and then not Is_SSE
+                      (Landin.IR.Result_Of (Of_Unit, Item, Value))
                   then
                      if Chained (Index) /= 0
                        or else Rewrites (Index, Left) /= 0
@@ -2987,6 +3095,7 @@ package body Landin.Backend.X86_64.Allocation is
                      for Register in High_SSE loop
                         exit when Place.Kind = SSE;
                         if Clear (Register, Position, Lasts (Index))
+                          and then not Second_Operand_In (Index, Register)
                           and then not Holds_Right (Index, Register)
                         then
                            Place.Kind := SSE;
@@ -3006,6 +3115,7 @@ package body Landin.Backend.X86_64.Allocation is
                             /= (if Position = 1 then 0
                                 else Calls_Through (Position - 1));
                         if Clear (Register, Position, Lasts (Index))
+                          and then not Second_Operand_In (Index, Register)
                           and then not Holds_Right (Index, Register)
                         then
                            Place.Kind := SSE;

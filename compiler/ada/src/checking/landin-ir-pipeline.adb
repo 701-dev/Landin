@@ -5,6 +5,7 @@ with Landin.IR.Inlining;
 with Landin.IR.Layout;
 with Landin.IR.Simplification;
 with Landin.IR.Specialization;
+with Landin.IR.Vector_Slots;
 
 package body Landin.IR.Pipeline is
 
@@ -18,6 +19,7 @@ package body Landin.IR.Pipeline is
         (Into, Facts, Options, Report);
       Landin.IR.Inlining.Run_On_Verified
         (Into, Facts, Options.Optimize, Report);
+      Landin.IR.Vector_Slots.Run_On_Verified (Into, Facts, Options.Optimize);
       Landin.IR.Simplification.Run_On_Verified
         (Into, Facts, Options.Optimize);
       Landin.IR.If_Conversion.Run_On_Verified

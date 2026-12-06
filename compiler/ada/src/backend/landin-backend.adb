@@ -1007,12 +1007,16 @@ package body Landin.Backend is
                Built.Values.Append (0);
             else
                if Home > Spills'Length
-                 or else Held not in Landin.Types.Scalar_Name
+                 or else (Held not in Landin.Types.Scalar_Name
+                          and then Held /= Landin.Types.Fixed_Array)
                then
                   raise Compiler_Defect with "a value names no scalar spill";
                end if;
                declare
-                  Size : constant Targets.Scalar_Size := Size_Of (Held, Facts);
+                  --  D4560: a vector's home is at least 16 bytes.
+                  Size : constant Targets.Scalar_Size :=
+                    (if Held = Landin.Types.Fixed_Array then Targets.Byte_16
+                     else Size_Of (Held, Facts));
                begin
                   if Spills (Home).Size
                        < Targets.Byte_Count (Targets.Bytes (Size))
@@ -1126,6 +1130,12 @@ package body Landin.Backend is
                     (Targets.Byte_Count (Targets.Bytes (Size)),
                      Targets.Alignment_Of (Facts, Size));
                end;
+            elsif Held = Landin.Types.Fixed_Array then
+               --  D4560: a vector's home holds the widest one, 32 bytes.
+               Count := Count + 1;
+               Values (Index) := Count;
+               Spills (Count) :=
+                 (32, Targets.Alignment_Of (Facts, Targets.Byte_32));
             end if;
          end;
       end loop;
