@@ -28817,6 +28817,82 @@ measured need.
 **Pinned by** the RV32 lanes' corpus, the RV64 fixtures under QEMU and
 `compiler/tests/measure/baselines/`.
 
+### D4460 — A copy or a clear moves by the alignment of the part it reaches
+
+**The tour said** at [0430] that a pointer's alignment is the program's
+obligation, and D94 relied on it for a by-value parameter's transfer, but
+an ordinary copy or clear had no rule. RISC-V moved every record and array
+a byte at a time, six instructions a byte, at all four of its copy sites
+and in every clear, and Cortex-M did so whenever a runtime address was
+either end, its comment saying such an address "may be supplied with
+weaker alignment than its shape", which docs/ir.md contradicted. At
+`speed` the inliner copies a by-value aggregate argument into the copied
+body, so regex-redux copied 424 bytes a byte at a time on each of 1,841
+calls.
+
+**Chosen:** the part a copy or a clear reaches is aligned for its shape
+in every storage: frame and module storage by the target layout,
+including a reached field's offset, and storage reached through a
+pointer, slice, `any` or an internal carrier by [0430]. Both ends of a
+copy hold the same shape. D410's byte-packed record has alignment one,
+and so does every part reached inside it, and an address slot D410 marks
+unaligned reaches a part of alignment one. RISC-V moves the extent by a
+unit the alignment allows, a doubleword at XLEN 64 and a word at 32 at
+most, and any remainder by narrower units after it, the units unrolled
+or one a round in a loop: of those forms and the byte loop, the shortest,
+or at `speed` the one that runs fewest instructions of those no longer
+than the byte loop, so no copy or clear grows the text. Cortex-M moves a
+whole number of words by `ldmia`/`stmia` when both ends are word-aligned,
+a runtime address included, and clears by words. A variant payload is
+cleared at the alignment its offset in the variant leaves. A copy between ends that
+overlap other than wholly is the program's, as it was: both forms copy
+forward, and two parts of one shape lie a multiple of the unit apart.
+
+The C ABI's own copies on RISC-V, an indirect argument, its outgoing
+copy and an indirect result, take the C type's alignment, and an
+aggregate result copied to the caller's hidden address its shape's.
+
+**The alternatives:** testing the two addresses at run time, as arm64's
+copy does, which costs a test on every copy for an answer [0430] already
+gives; keeping bytes through runtime addresses only on Cortex-M, where an
+unaligned word access faults, which leaves the same rule answered twice;
+and unrolling up to four units whatever their length, which ran RV64
+k-nucleotide in 68.5% fewer instructions at `speed` where this rule's
+63.7% fewer, but grew `.text` in 28 RV64 and 48 RV32 configurations.
+
+**Pinned by** `runtime/copies-and-clears-by-alignment` on every target,
+the RV32 and Cortex-M corpus lanes among them, which fault on a
+misaligned word, the backend case `copies move by the reached alignment`,
+which holds the RV64, RV32 and Cortex-M text because QEMU's user
+emulation performs a misaligned RV64 access silently, and
+`compiler/tests/measure/baselines/`.
+
+### D4461 — RISC-V and Cortex-M lay a whole home out on a word
+
+**The tour said** nothing. A frame laid each array or record home at its
+shape's alignment, so a byte array landed at any offset and D4460 could
+move it only a byte at a time: RV64 reverse-complement cleared two 64 KiB
+buffers four instructions a byte, 44% of its run.
+
+**Chosen:** on RISC-V and Cortex-M a slot's array or record home of at
+least a word, XLEN's or four bytes, starts at a multiple of a word, in
+the reference frame the bound reads as in the planned one. A whole home
+then moves by the alignment its offset gives it: RISC-V takes the larger
+of its shape's alignment and its offset's below the sixteen-byte-aligned
+frame pointer, and Cortex-M takes a whole frame home at a word's offset
+as word-aligned whatever its shape. A part inside a home, and the
+other end of a copy, keep their shapes' alignment. The other backends
+lay homes out as before.
+
+**The alternatives:** laying byte arrays out at a word on every target,
+which moves every image of the targets that need no alignment for an
+ordinary access; and padding only arrays, which leaves byte records
+copied a byte at a time.
+
+**Pinned by** `runtime/copies-and-clears-by-alignment`, whose byte arrays
+of thirteen and sixty-four bytes move as whole homes beside guards, and
+`compiler/tests/measure/baselines/`.
+
 ### D1563 — Cortex-M reaches its homes from sp, and a value's home is a word
 
 **The tour said** nothing. Cortex-M formed every home's address in r6,

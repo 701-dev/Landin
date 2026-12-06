@@ -2424,6 +2424,9 @@
     "runtime/control-expression-function-values": {
       "mode": "execute"
     },
+    "runtime/copies-and-clears-by-alignment": {
+      "mode": "execute"
+    },
     "runtime/copy-before-sink-remains-live": {
       "mode": "execute"
     },

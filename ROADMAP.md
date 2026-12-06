@@ -1920,7 +1920,7 @@ other combination over its own.
 
 ### R16.54 — Copies and clearing by the reached shape's alignment
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 The RISC-V backend copies every record and array a byte at a time, six
@@ -1944,6 +1944,40 @@ Exit evidence: RV64 instruction counts and RV32, RV64 and Cortex-M
 fourier-q31 on both Cortex-M levels; a runtime fixture copying and
 clearing records of each alignment, odd sizes included, on RV64, RV32
 and Cortex-M; no other combination over its own.
+
+Done: a copy or a clear moves by the alignment of the part it reaches,
+in every storage, a runtime address included, D410's byte-packed record
+and everything inside it at alignment one (D4460). RISC-V takes, of a
+unit the alignment allows with the remainder in narrower units, unrolled
+or in a loop, and the byte loop, the shortest form, or at `speed` the
+fastest no longer than the byte loop; Cortex-M copies a runtime address's
+words by `ldmia`/`stmia` and clears them by words. On both, a slot's
+array or record home of at least a word starts on a word and a whole
+home moves by the alignment its offset gives it (D4461); the shared frame
+layout takes that as a parameter the other backends leave at one, so
+their images do not move. Cortex-M's `Clear_Alignment` comment and
+docs/ir.md now say the same. At rv64gc `speed-auto` k-nucleotide runs
+94,817,053 instructions, from 261,526,870 (-63.7%), regex-redux
+64,451,504 from 143,992,886 (-55.2%), library-data 80,643,806 from
+152,757,099 (-47.2%), binary-trees 55,083,611 from 80,658,008 (-31.7%)
+and reverse-complement 730,793 from 1,198,293 (-39.0%); fourier-q31
+6,192,800 from 7,187,307 on armv6-m (-13.8%) and 2,408,496 from
+3,401,464 on armv7-m (-29.2%), and fannkuch-redux 13.5% and 15.6% fewer
+there, its byte arrays now in word-aligned homes. All 612
+RV64 counts fell, 348 of 648 Cortex-M counts fell and none rose; every
+RV64 `.text` fell (612), RV32's 246 of 324 and Cortex-M's 276 of 648, and
+none rose. Unrolling up to four units whatever their length ran
+k-nucleotide in 68.5% fewer instructions but grew 28 RV64 and 48 RV32
+images, so the length rule was kept. `runtime/copies-and-clears-by-alignment` copies and
+clears records of alignment one to eight, odd extents included, through
+pointers, into array elements beside neighbours, as arguments, results
+and variant payloads, and a packed record through an odd address, on
+every target and the Cortex-M0, M33, M7, ESP32-C3 and SiFive E corpus
+lanes; `backend/copies move by the
+reached alignment` holds the RV64, RV32 and Cortex-M text, since QEMU's
+user emulation hides a misaligned RV64 access. A variant payload is now
+cleared at the alignment its offset leaves on Cortex-M too, where a word
+clear at a payload offset that is no multiple of four could have faulted.
 
 ### R16.55 — A checked 64-bit product on Cortex-M without a division
 
