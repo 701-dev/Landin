@@ -122,6 +122,23 @@ class ADiff(unittest.TestCase):
         self.assertEqual(named, expected)
         self.assertIn("documents", named)
 
+    def test_a_deleted_fixture_is_not_selected_by_name(self):
+        #  A batch's --base named a fixture a member deleted, and
+        #  the invocation it printed stopped at once on the unknown name.
+        gone = self.repo / "compiler/tests/fixtures/negative/gone-fixture"
+        gone.mkdir(parents=True)
+        (gone / "main.ldn").write_text("gone\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "fixture")
+        shutil.rmtree(gone)
+        said = self.run_base("compiler/tests/fixtures/runtime/add-exits-with-its-sum/main.ldn")
+        test = next(line for line in self.commands(said)
+                    if line.startswith("./scripts/dev-test.sh"))
+        self.assertNotIn("--fixture=negative/gone-fixture", test)
+        self.assertIn("--fixture=runtime/add-exits-with-its-sum", test)
+        self.assertIn("--suite=fixtures", test)
+        self.assertIn("negative/gone-fixture is deleted by the change", said)
+
     def test_a_change_no_local_selector_names_says_so(self):
         #  With the real table every change calls for check.py, which the
         #  documents lane names for any path; without it, a FreeBSD

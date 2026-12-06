@@ -130,7 +130,9 @@ as one tree on its own gate and boards (`docs/process.md`, "A batch"). A
 change to the toolchain, CI or the rig gates alone, as a batch of one,
 which its own agent may push and promote. An item opts out with one line,
 `Promotion: maintainer`, which returns promotion of any batch holding it
-to the maintainer; `check.py` refuses any other spelling. Releases and
+to the maintainer, whose own word for that candidate, relayed verbatim,
+lets its integrator run `item.py promote --maintainer`; `check.py`
+refuses any other spelling. Releases and
 versions are never covered.
 
 **The register.** A row is only for what outlives the item that met it
