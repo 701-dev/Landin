@@ -1467,8 +1467,11 @@ package body Landin.IR.In_Place is
                Kept : constant Slot_Record :=
                  Into.Slots.Element (Held.Slots.First + S);
             begin
+               --  A vector slot (Is_Vector_Slot) is loaded and stored whole
+               --  as one value, which an address slot cannot hold.
                if not Fixed (S)
                  and then not Kept.Addressed
+                 and then not Kept.Vector
                  and then Kept.Concrete_Evidence = No_Evidence
                  and then ((Kept.Aggregate and then Kept.Fields.Count > 0)
                            or else Kept.Array_Shape)
@@ -1714,10 +1717,13 @@ package body Landin.IR.In_Place is
                Code : constant Instruction := Code_At (Value_Id (V));
             begin
                case Code.Op is
-                  when Load_Field | Load_Element | Load | Store =>
-                     --  A store into a carrier is its address's use, seen
-                     --  where that address is taken.
+                  when Load_Field | Load_Element =>
                      null;
+                  when Load | Store =>
+                     --  A store into a carrier is its address's use, seen
+                     --  where that address is taken; a load or store of a
+                     --  candidate itself moves it whole as one value.
+                     Lose (Candidate (Code.Slot));
                   when Copy_Array =>
                      if Fills (Code) = 0 then
                         Lose (Candidate (Code.Destination));

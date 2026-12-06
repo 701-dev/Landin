@@ -29924,7 +29924,10 @@ path. The local becomes an address slot holding the source's address,
 each copy into it stores that address, and its declaration stays, so a
 debugger describes it through the address. A local passed to a parameter
 D4761 fenced keeps its copy: the callee reads that parameter across its
-own writes on the proof that the local's storage is the local's own. A write cannot reach the
+own writes on the proof that the local's storage is the local's own. A
+vector slot, loaded and stored whole as one value (D4560), is never read
+so: `acc += p` on a `[2]f64` copies `acc` into a temporary loaded as one
+vector, which an address slot cannot hold. A write cannot reach the
 source when it is a scalar slot's store, a copy into another such local,
 or a write to a frame slot that no such copy reads from and whose address
 goes only to a call that reads it by value or writes its result there;

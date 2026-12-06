@@ -19,6 +19,7 @@ with Landin.IR.Scalar_Replacement;
 with Landin.IR.Simplification;
 with Landin.IR.Specialization;
 with Landin.IR.Specialization_Policy;
+with Landin.IR.Vector_Slots;
 with Landin.IR.Verifier;
 with Landin.Optimization;
 with Landin.Provenance;
@@ -2330,12 +2331,19 @@ package body Landin.Tests.IR_Optimization_Suite is
         & "written: (rows: ptr mut [4]pair) -> (sum: u64) = "
         & "held: pair = rows.val[1] rows.val[1].left = 3 "
         & "sum = held.left end written "
+        --  `acc += p` copies a vector into a temporary that is then loaded
+        --  whole as one value: such a slot is never read through an
+        --  address.
+        & "lanes_kept: (index: usize) -> (x: f64) = "
+        & "p: [2]f64 = [1.5, -2.25] mut acc: [2]f64 = [0.25, 0.25] "
+        & "acc += p x = acc[index] end lanes_kept "
         & "public main: () -> (code: i32) = "
         & "mut a: pair = (left: 1, right: 2, rows: [0, 0, 0, 0, 0, 0]) "
         & "mut b: pair = a "
         & "mut table: [4]pair = [a, a, a, a] "
         & "code = i32(beside(a, b)) + i32(onto(a, a)) "
-        & "+ i32(first_of(addr table)) + i32(written(addr table)) end main";
+        & "+ i32(first_of(addr table)) + i32(written(addr table)) "
+        & "+ i32(lanes_kept(1)) end main";
 
       procedure One (Objective : Opt.Objective);
 
@@ -2346,6 +2354,9 @@ package body Landin.Tests.IR_Optimization_Suite is
          Speed : constant Boolean := Objective = Opt.Speed;
       begin
          Lower (Item, Work, Source);
+         IR.Vector_Slots.Run_On_Verified
+           (Landin.Stages.Code (Work).all, Landin.Stages.Target (Work),
+            Objective);
          IR.Simplification.Run
            (Landin.Stages.Code (Work).all, Landin.Stages.Target (Work),
             Objective);
@@ -2416,6 +2427,14 @@ package body Landin.Tests.IR_Optimization_Suite is
               (Item, Held_In_Place ("first_of") = Speed,
                Name & ": a local only read after its copy is read where"
                & " the copy read from at speed");
+            Landin.Testing.Check
+              (Item,
+               (for all Slot in 1 .. IR.Slot_Count (Code, Named ("lanes_kept"))
+                => not (IR.Is_Vector_Slot
+                          (Code, Named ("lanes_kept"), IR.Slot_Id (Slot))
+                        and then IR.Is_Address
+                          (Code, Named ("lanes_kept"), IR.Slot_Id (Slot)))),
+               Name & ": a vector slot is never read through an address");
             Landin.Testing.Check
               (Item, not Held_In_Place ("written"),
                Name & ": a store between the copy and a read keeps the"
