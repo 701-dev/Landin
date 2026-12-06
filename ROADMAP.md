@@ -7475,11 +7475,185 @@ limbs; it and every other `core/big` fixture still fit Cortex-M0 where
 R22.90 left them, the division fixtures' images unchanged and the text
 fixtures' within 104 bytes, from the source lines their checks name.
 
+### R22.93 — `core/big`'s power modulo by Montgomery's reduction
+
+Status: planned
+Depends on: R22.80
+
+Planned by the round of 2026-12-05, which timed `core/big` against GMP and
+`numeric/dense` against OpenBLAS again and each candidate fix beside them
+(`compiler/tests/measure/library-costs.md`, its section of that day).
+`big-power-modulo`, a 1,024-bit power modulo a 1,024-bit odd modulus, is
+13.7 times GMP's `mpz_powm` on x86-64 and 16.6 on arm64.
+`big.power_modulo` reduces every product by Knuth's division, squares
+through the general product and takes the exponent a bit at a time,
+where GMP reduces by Montgomery's REDC, squares by a routine of its own
+and slides a window over the exponent. The round's prototype of the three
+for an odd modulus, an even one keeping the division, took the
+operation's time 57% lower on x86-64, to 6.0 times GMP's, and 56% on
+arm64, to 7.3 times,
+its results unchanged; Montgomery's reduction and the window alone gave
+48%. With R22.98's kernels beside it the operation reached 3.1 times
+GMP's. Firmware keeps the division where the routines would not fit
+Cortex-M0, as D4152 keeps Euclid's gcd there.
+
+Exit evidence: `big-power-modulo` measured lower than its R22.80 baseline
+on both hosts, its results unchanged against `scripts/big_oracle.py` with
+records for even moduli and for exponents at each window width's edges,
+the `core/big` fixtures still fitting Cortex-M0 where R22.90 left them,
+and no other workload over its own.
+
+### R22.94 — `numeric/dense`'s matrix-vector loops
+
+Status: planned
+Depends on: R22.80
+
+Planned by the round of 2026-12-05. `numeric/dense`'s reductions spend their
+time in its level-2 loops rather than its product: `dense.multiply_vector`
+is 67% of `dense-singular-values-f64`'s instructions, the matrix-vector
+products 66% of `dense-symmetric-eigenvalues-f64`'s and 46% of
+`dense-cholesky-f64`'s, at 22 instructions a multiply-add, three of them
+range checks and two overflow checks of indices the views already bound.
+The round's prototype put `multiply_vector`'s two loops in `unchecked`:
+singular values 12% less time on x86-64, Cholesky 13%, the symmetric
+eigenvalues 8% and their vectors 6%, but on arm64 only 1% to 3%. The other level-2 loops,
+`multiply_symmetric_vector`, `multiply_triangular_vector`, `reflect_left`,
+`add_scaled` and `reflect_rows`, take the same and were not measured. It
+takes SR-2493: the products step several columns at a time and the
+symmetric rank-k updates are blocked over `dense.multiply`. What remains,
+about ten instructions a multiply-add with the steps kept in the frame,
+is R16.65's.
+
+Exit evidence: SR-2493's completion; `dense-singular-values-f64`,
+`dense-symmetric-eigenvalues-f64`, `dense-symmetric-eigen-f64`,
+`dense-cholesky-f64` and `dense-least-squares-f64` measured lower than
+their R22.80 baselines on both hosts, the `dense-lapack-*` and
+`dense-blas-level-2` fixtures passing on every target their namespace
+admits, and no other workload over its own.
+
+### R22.95 — `numeric/dense`'s triangular solves by blocks
+
+Status: planned
+Depends on: R22.80
+
+Planned by the round of 2026-12-05. LU's two triangular solves are 36% of
+`dense-lu-solve-f64`'s instructions and 35% of the `f32` one's: a column
+at a time, each a dot product along a row of the column-ordered factor.
+The round's prototype solved diagonal blocks of 16 by the existing solve
+and updated the rows below through `dense.multiply` with the scratch LU
+already holds: `dense-lu-solve-f64` 16% less time on x86-64 and the `f32`
+one 11%, and 17% beside R22.96's kernel; on arm64 17% and 13%. A solve by columns, the
+other order, took 13% more instructions and was dropped. The same blocked
+solve serves `dense.solve_triangular` on a matrix of right-hand sides and
+Cholesky's solve.
+
+Exit evidence: `dense-lu-solve-f64` and `dense-lu-solve-f32` measured
+lower than their R22.80 baselines on both hosts, the `dense-lapack-*` LU
+and triangular fixtures and `dense-blas-level-3-f32` and `-f64` passing on
+every target their namespace admits, and no other workload over its own.
+
+### R22.96 — `numeric/dense`'s kernel in vector blocks for each level
+
+Status: planned
+Depends on: R22.80
+
+Planned by the round of 2026-12-05 on Q-767's default, after the
+maintainer's word that the language uses vector instructions (Q-765).
+`dense-multiply-f64` is 5.3 times `cblas_dgemm` on x86-64 and
+`dense-multiply-f32` 9.6 times `cblas_sgemm`. The product is packed and
+blocked as OpenBLAS's is, and its 4 by 2 kernel is scalar, 37
+instructions for eight multiply-adds at every level, where OpenBLAS's
+does 48 in about 20 with AVX2's fused multiply-add. The round's prototype
+wrote eight of the kernel's steps as one straight-line `assembler.block`
+for each level, SSE2 at `x86-64-v1`, AVX2 and fused multiply-add at
+`x86-64-v3` and NEON on arm64, selected by `fixed if`, the loop staying in
+Landin and the ordinary kernel kept for every other target: the `f64`
+product's time 20% lower at the default level and 37% at `x86-64-v3`,
+4.2 and 3.3 times OpenBLAS's, the `f32` product's 35% and 42%, LU,
+Cholesky and QR 3% to 5% and 8% to 10% through it; on arm64 the `f64`
+product 14% and the `f32` 24% lower, 2.6 and 4.4 times OpenBLAS's. The singular values and the general eigenvalues
+ran 2% to 3% slower with it, at the edge of the run's noise, which the
+item measures again. `SR-1978`'s vector half is R16.53's; this item
+gives `scripts/library_costs.py` a `--level` that its results record, so
+a level's gain is measured as the default's is.
+
+Exit evidence: `dense-multiply-f64` and
+`dense-multiply-f32` measured lower than their R22.80 baselines at the
+default level and at `x86-64-v3` on x86-64 and on arm64, the product timed
+with `scripts/dense_timing.py`; the `dense-blas-level-3-*` and
+`dense-lapack-*` fixtures passing at `x86-64-v1` and `x86-64-v3`, on arm64
+and on the targets that keep the ordinary kernel; and no other workload
+over its own.
+
+### R22.97 — `numeric/dense`'s product on vector arrays
+
+Status: blocked
+Blocked because: R16.53, which keeps D240's arrays of a register's size in vector registers, is not complete.
+Depends on: R22.80
+
+Planned by the round of 2026-12-05 on Q-766's default. R22.96's blocks are
+straight-line, so the kernel's sums cross each block through memory,
+about 40% of what remains of the `x86-64-v3` product, and a 4 by 2 block
+of sums fills two of AVX2's registers where OpenBLAS keeps a 12 by 4
+block in twelve. Written on D240's arrays, `[4]f64` sums with the fused
+multiply-add and the loads Q-766 adds, the kernel is one ordinary Landin
+routine for every target, its shape chosen per level by `fixed if`, and
+R22.96's blocks leave as Q-767's default says. R16's round measured the
+bound by hand on refine's own product at n=1000: a 12 by 4 kernel with
+fused multiply-add at `x86-64-v3` took 0.057 s against OpenBLAS's 0.049 s,
+where the scalar one takes 0.325 s. A shape's `row_block` must be a
+multiple of its `register_rows`, or the unchecked packing writes past its
+block and the product is silently wrong, as a 12-row shape with a block
+of 128 was; the item derives the one from the other.
+
+Exit evidence: Q-766's routines with fixtures comparing them with their
+plain bodies on every target; `dense-multiply-f64` and `-f32` measured
+lower than R22.96's on both hosts at the default level and `x86-64-v3`;
+R22.96's blocks removed; and no other workload over its own.
+
+### R22.98 — `core/big`'s limb kernels over 64-bit words
+
+Status: blocked
+Blocked because: R16.66, the high half of a product as one instruction, and R16.65, which keeps `core/big`'s limb loops out of the frame, are not complete.
+Depends on: R22.80
+
+Planned by the round of 2026-12-05. Every `core/big` multiple but the
+decimal text's is mostly its three limb kernels, `add_multiply_limb`,
+`subtract_multiply_limb` and `multiply_limb`: 98% of `big-divide`'s time,
+77% of `big-power-modulo`'s and 58% of `big-multiply`'s. They take 32-bit
+limbs at 15 and 26 instructions a limb, where GMP's take 64-bit limbs at
+about four with `mulx`. The round patched the image with GMP-shaped
+kernels that read the same `u32` limbs as 64-bit words, which leaves
+`core/big`'s limbs and their public form as they are: on x86-64
+`big-divide`'s time 73% lower, 22.9 to 6.1 times GMP's, `big-power-modulo`
+58%, `big-multiply` 33% and `big-gcd` 47%; arm64's, `mul` and `umulh`
+with `adcs` as GMP's, were not built. Landin cannot hold
+such a kernel as a library routine (Q-767); from ordinary Landin it needs
+the compiler's 64-bit high product, which `bits.multiply_wide_u64` then
+reaches, and the kernels' loops without their frame traffic, R16.66's and
+R16.65's. A C model of the schoolbook product took 3.5 times fewer
+instructions with 64-bit limbs than with 32-bit. Multiplication's methods
+and thresholds already match GMP's at 65,536 bits; Toom-4, about 9% there
+by a model, and a gcd step two limbs wide come after this. R22.92's
+subquadratic division takes 1.24 times off GMP's own division at this
+size, and by the round's estimate up to 1.6 off `big-divide`'s, beside
+this item's 3.7.
+
+Exit evidence: `big-multiply`, `big-divide`, `big-power-modulo` and
+`big-gcd` measured lower than their R22.80 baselines on both hosts, results
+unchanged against `scripts/big_oracle.py` with records at odd lengths, the
+`core/big` fixtures fitting Cortex-M0 where R22.90 left them, and no other
+workload over its own.
+
 ### The library's continuous items
 
 Numbered on from R22.90, each is added when it is taken up, or planned
-when an item splits it off, with its own status and a dependency on
-R22.80. Each takes one cost from R22.80's ranked list, in any part of the
+when an item or a round of measurement splits it off, as the round of
+2026-12-05 planned R22.93 to R22.98, with its own status and a dependency
+on R22.80. By measured gain for its effort that round ranks R22.93 first,
+then R22.96, R22.95 and R22.94, which touch different files of `core/big`
+and `numeric/dense` and may run side by side; R22.97 replaces R22.96's
+blocks, and R22.97 and R22.98 wait on R16's items. Each takes one cost from R22.80's ranked list, in any part of the
 library. Exit evidence: the cost measured lower against its R22.80
 baseline, and no other workload over its own.
 
