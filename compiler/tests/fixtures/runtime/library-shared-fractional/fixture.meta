@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/fractional consumer gives exact q15 and q31 results for a product, a saturating sum, a square root, a sine, a cosine, an arctangent, e to the zero and a dot product
+summary: Small shared numeric/fractional consumer gives exact q15 and q31 results for a product, a saturating sum, a square root, a sine, a cosine, an arctangent, e to the zero and a dot product
 program: main.ldn
 root: ../../../../..
 status: 42

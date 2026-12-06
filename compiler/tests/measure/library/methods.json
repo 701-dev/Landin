@@ -24,7 +24,7 @@
  "operations": [
   {
    "name": "fourier-forward-f64",
-   "module": "core/fourier",
+   "module": "numeric/fourier",
    "routine": "fourier.forward (plan made once)",
    "stated": "complex transform of 65,536 f64 points, forward",
    "small": "64 points",
@@ -34,7 +34,7 @@
   },
   {
    "name": "fourier-forward-f32",
-   "module": "core/fourier",
+   "module": "numeric/fourier",
    "routine": "fourier.forward (plan made once)",
    "stated": "complex transform of 65,536 f32 points, forward",
    "small": "64 points",
@@ -44,7 +44,7 @@
   },
   {
    "name": "fourier-real-f64",
-   "module": "core/fourier",
+   "module": "numeric/fourier",
    "routine": "fourier.forward_real (plan made once)",
    "stated": "transform of 131,072 real f64 points",
    "small": "128 points",
@@ -54,7 +54,7 @@
   },
   {
    "name": "fourier-prepare-f64",
-   "module": "core/fourier",
+   "module": "numeric/fourier",
    "routine": "fourier.prepare",
    "stated": "plan of a complex transform of 65,536 f64 points",
    "small": "64 points",
@@ -64,7 +64,7 @@
   },
   {
    "name": "filter-fir-f64",
-   "module": "core/filter",
+   "module": "numeric/filter",
    "routine": "filter.fir",
    "stated": "64-tap FIR filter over 100,000 f64 samples",
    "small": "16 taps over 256 samples",
@@ -74,7 +74,7 @@
   },
   {
    "name": "filter-cascade-f64",
-   "module": "core/filter",
+   "module": "numeric/filter",
    "routine": "filter.cascade (sections by filter.butterworth_lowpass once)",
    "stated": "eighth-order Butterworth lowpass, cutoff 0.2, as 4 sections over 500,000 f64 samples",
    "small": "256 samples",
@@ -85,7 +85,7 @@
   },
   {
    "name": "statistics-variance-f64",
-   "module": "core/statistics",
+   "module": "numeric/statistics",
    "routine": "statistics.moments_of, statistics.variance",
    "stated": "sample variance of 1,000,000 f64",
    "small": "1,000",
@@ -96,7 +96,7 @@
   },
   {
    "name": "statistics-variance-f32",
-   "module": "core/statistics",
+   "module": "numeric/statistics",
    "routine": "statistics.moments_of, statistics.variance",
    "stated": "sample variance of 1,000,000 f32",
    "small": "1,000",
@@ -107,7 +107,7 @@
   },
   {
    "name": "statistics-regression-f64",
-   "module": "core/statistics",
+   "module": "numeric/statistics",
    "routine": "statistics.simple_regression",
    "stated": "least-squares line through 1,000,000 f64 points",
    "small": "1,000",
@@ -118,7 +118,7 @@
   },
   {
    "name": "distribution-normal-below-f64",
-   "module": "core/distribution",
+   "module": "numeric/distribution",
    "routine": "distribution.normal_below",
    "stated": "standard normal distribution function at 50,000 points",
    "small": "1,000",
@@ -128,7 +128,7 @@
   },
   {
    "name": "distribution-gamma-below-f64",
-   "module": "core/distribution",
+   "module": "numeric/distribution",
    "routine": "distribution.gamma_below",
    "stated": "gamma distribution function at 10,000 (x, shape) pairs",
    "small": "200",
@@ -138,7 +138,7 @@
   },
   {
    "name": "distribution-student-t-quantile-f64",
-   "module": "core/distribution",
+   "module": "numeric/distribution",
    "routine": "distribution.student_t_quantile",
    "stated": "Student's t quantile at 100 (p, degrees) pairs",
    "small": "20",
@@ -148,7 +148,7 @@
   },
   {
    "name": "ode-dormand-prince-f64",
-   "module": "core/ode",
+   "module": "numeric/ode",
    "routine": "ode.solve with ode.dormand_prince",
    "stated": "Van der Pol, mu 1, from (2, 0) over [0, 200] to relative 1e-10, absolute 1e-12",
    "small": "over [0, 2]",
@@ -159,7 +159,7 @@
   },
   {
    "name": "ode-rodas-f64",
-   "module": "core/ode",
+   "module": "numeric/ode",
    "routine": "ode.solve with ode.rodas (Jacobian by differences)",
    "stated": "Van der Pol, mu 1000, from (2, 0) over [0, 3000] to relative 1e-8, absolute 1e-10",
    "small": "over [0, 1]",
@@ -170,7 +170,7 @@
   },
   {
    "name": "optimize-bfgs-f64",
-   "module": "core/optimize",
+   "module": "numeric/optimize",
    "routine": "optimize.bfgs, gradient given",
    "stated": "extended Rosenbrock of 64 variables from (-1.2, 1, ...), gradient's largest element at most 1e-8",
    "small": "4 variables",
@@ -181,7 +181,7 @@
   },
   {
    "name": "optimize-nelder-mead-f64",
-   "module": "core/optimize",
+   "module": "numeric/optimize",
    "routine": "optimize.nelder_mead",
    "stated": "Nelder-Mead on Σ (i + 1)(x_i - 1)² in 16 variables from 0, steps 0.5, tolerance 1e-8",
    "small": "2 variables",
@@ -192,7 +192,7 @@
   },
   {
    "name": "calculus-integrate-f64",
-   "module": "core/calculus",
+   "module": "numeric/calculus",
    "routine": "calculus.integrate",
    "stated": "400 integrals of e^(-ax) cos(bx) over [0, 10] to relative 1e-10",
    "small": "2",
@@ -202,7 +202,7 @@
   },
   {
    "name": "calculus-root-f64",
-   "module": "core/calculus",
+   "module": "numeric/calculus",
    "routine": "calculus.root (Brent)",
    "stated": "10,000 roots of cos x = a x in [0, 2]",
    "small": "10",
@@ -212,7 +212,7 @@
   },
   {
    "name": "interpolation-natural-spline-f64",
-   "module": "core/interpolation",
+   "module": "numeric/interpolation",
    "routine": "interpolation.natural_spline (then interpolation.cubic at 16 points)",
    "stated": "natural cubic spline through 100,000 f64 nodes",
    "small": "64 nodes",
@@ -222,7 +222,7 @@
   },
   {
    "name": "interpolation-cubic-f64",
-   "module": "core/interpolation",
+   "module": "numeric/interpolation",
    "routine": "interpolation.cubic",
    "stated": "100,000 evaluations of a natural cubic spline through 100,000 nodes",
    "small": "64 evaluations of 64 nodes",
@@ -232,7 +232,7 @@
   },
   {
    "name": "pde-grid-diffusion-f64",
-   "module": "core/pde",
+   "module": "numeric/pde",
    "routine": "pde.clear_grid, pde.add_grid_diffusion (pattern by pde.grid_system once)",
    "stated": "assembly of diffusion on a 250×250 grid of the unit square",
    "small": "8×8",
@@ -242,7 +242,7 @@
   },
   {
    "name": "pde-rate-f64",
-   "module": "core/pde",
+   "module": "numeric/pde",
    "routine": "pde.rate",
    "stated": "(b - A·φ)/V of diffusion on a 400×400 grid",
    "small": "8×8",
@@ -252,7 +252,7 @@
   },
   {
    "name": "learn-kmeans-f64",
-   "module": "core/learn",
+   "module": "numeric/learn",
    "routine": "learn.kmeans",
    "stated": "k-means of 5,000 samples of 4 features into 8 clusters, at most 10 iterations",
    "small": "200 samples",
@@ -262,7 +262,7 @@
   },
   {
    "name": "learn-least-squares-f64",
-   "module": "core/learn",
+   "module": "numeric/learn",
    "routine": "learn.fit_least_squares",
    "stated": "least squares with intercept on 8,000 samples of 16 features",
    "small": "100 samples",
@@ -273,7 +273,7 @@
   },
   {
    "name": "learn-nearest-f64",
-   "module": "core/learn",
+   "module": "numeric/learn",
    "routine": "learn.nearest (k-d tree by learn.build_kd_tree once)",
    "stated": "5 nearest of 20,000 samples of 3 features for 300 points",
    "small": "200 samples, 10 points",

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/learn's fit_logistic, logistic_probabilities and predict_logistic on UCI's iris (versicolor against virginica) and standardized wine (3 classes) at f64 and f32 against scikit-learn 1.8.0's LogisticRegression, and NaN data, which leaves the fit unconverged
+summary: numeric/learn's fit_logistic, logistic_probabilities and predict_logistic on UCI's iris (versicolor against virginica) and standardized wine (3 classes) at f64 and f32 against scikit-learn 1.8.0's LogisticRegression, and NaN data, which leaves the fit unconverged
 program: main.ldn
 root: ../../../../..
 status: 42

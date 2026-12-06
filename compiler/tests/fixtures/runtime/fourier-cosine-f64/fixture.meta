@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/fourier's cosine transforms of types II and III at f64, within 2 units of the last place times log2 n in relative error of the direct sums to twice f64's precision, type III undoing type II but for 2n
+summary: numeric/fourier's cosine transforms of types II and III at f64, within 2 units of the last place times log2 n in relative error of the direct sums to twice f64's precision, type III undoing type II but for 2n
 program: main.ldn
 root: ../../../../..
 status: 42

@@ -1,4 +1,4 @@
---  core/dense's pseudo-inverse and numerical rank, on matrices made
+--  numeric/dense's pseudo-inverse and numerical rank, on matrices made
 --  with known singular values: dlatms, from
 --  compiler/tests/lapack/generate, given the values (its MODE 0) puts
 --  them between random orthogonal transformations, so a matrix built
@@ -28,10 +28,10 @@
 --  the routines, copied to one laid out by rows too.
 --
 --  The exit code is 42 when every check holds, and 9 when the scratch
---  core/dense is fastest with passes the arrays.  Otherwise it is 10 +
+--  numeric/dense is fastest with passes the arrays.  Otherwise it is 10 +
 --  c for check c (1 to 7) laid out by columns, and 20 + c by rows.
 import compiler/tests/lapack/generate
-import core/dense
+import numeric/dense
 import core/math
 
 fixed if compiler.os == freestanding then

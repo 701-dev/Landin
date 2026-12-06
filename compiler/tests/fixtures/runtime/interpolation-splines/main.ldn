@@ -1,4 +1,4 @@
---  core/interpolation's tables and piecewise cubics at f64 and f32.
+--  numeric/interpolation's tables and piecewise cubics at f64 and f32.
 --  Linear tables over uneven and even nodes give the exact values
 --  between and beyond their ends; `locate` the interval at each edge.
 --  The not-a-knot spline and the clamped spline with the true end slopes
@@ -10,7 +10,7 @@
 --  step's values and never falls, and reproduces a line.  The program
 --  exits 42 when every check holds and otherwise with the number of the
 --  first that did not, from 1.
-import core/interpolation
+import numeric/interpolation
 import core/math
 
 --  Whether `got` is within `bound` of `want`, relative where it is above 1.

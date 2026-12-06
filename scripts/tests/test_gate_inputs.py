@@ -843,7 +843,9 @@ def matrix_scalar(value):
         return value
     if re.fullmatch(r"'[^'\\]*'|\"[^\"\\]*\"", value):
         return value[1:-1]
-    raise ValueError("unsupported matrix scalar: " + value)
+    raise ValueError("unsupported matrix scalar: %s; the reader takes a plain word or"
+                     " a quoted string, so write a boolean, a null or an expression"
+                     " as a quoted string ('%s') or as a word naming it" % (value, value))
 
 
 #  What `matrix_rows` reads, said in each refusal of a matrix that mixes

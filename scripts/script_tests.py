@@ -47,6 +47,7 @@ import concurrent.futures
 import contextlib
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -277,16 +278,70 @@ def main(argv):
     return 1 if status else 0
 
 
+#  A unittest failure's heading, Python 3.11 and later: the case's method
+#  and its whole id.
+FAILED_CASE = re.compile(r"^(?:FAIL|ERROR): \S+ \((\S+)\)$", re.M)
+
+
+def one_failed_case(output):
+    """The one case a failed module's OUTPUT names, Class.method, or None
+    when it names none or several: a single failing test may be the noise
+    the scripts job retries (D4396), several are the change's."""
+    found = FAILED_CASE.findall(output)
+    if len(found) != 1 or not re.search(r"^FAILED \((failures|errors)=1\)$", output, re.M):
+        return None
+    return found[0].split(".", 1)[1] if "." in found[0] else None
+
+
+def retried_case(label, command, output, environment, runner=None):
+    """Run the one failed case of a module again, as scripts/noise.py
+    allows in this job (at most twice, off main and the schedule), and
+    record it under $LANDIN_NOISE_LANE or `scripts`.  True when its last
+    attempt passed; its outputs are printed."""
+    runner = runner or run
+    case = one_failed_case(output)
+    if case is None:
+        return False
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import noise
+    attempts = iter([(1, output, 0.0)])
+
+    def attempt():
+        for first in attempts:
+            return first
+        status, again, seconds = runner(command[:2] + [case], ROOT, environment)
+        print("== %s: %s retried: %.1f s" % (label, case, seconds))
+        sys.stdout.write(again)
+        return status, again, seconds
+
+    def described(result):
+        status, text, _ = result
+        if status == 0:
+            return "passed"
+        lines = [line for line in text.splitlines() if line.strip()]
+        return "failed: " + (lines[-1] if lines else "no output")
+
+    status, _, _ = noise.retry(
+        (environment or os.environ).get("LANDIN_NOISE_LANE", "scripts"),
+        "%s %s" % (os.path.basename(command[1]), case), attempt,
+        lambda result: result[0] != 0, described, environ=environment)
+    return status == 0
+
+
 def run_all(work, jobs, environment):
-    """Run WORK's processes, print each whole in order; the failed labels."""
+    """Run WORK's processes, print each whole in order; the failed labels.
+    A module whose one failed case passes when retried (retried_case) is
+    not failed; the retry is recorded and reported."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         futures = [pool.submit(run, command, ROOT, environment)
                    for _, command in work]
         failed = []
-        for (label, _), future in zip(work, futures):
+        for (label, command), future in zip(work, futures):
             status, output, seconds = future.result()
             print("== %s: %.1f s" % (label, seconds))
             sys.stdout.write(output)
+            if status != 0 and retried_case(label, command, output, environment):
+                continue
             if status != 0:
                 failed.append(label)
             elif "ResourceWarning" in output:

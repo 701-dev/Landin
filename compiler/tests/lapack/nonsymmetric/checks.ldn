@@ -1,6 +1,6 @@
 --  The test ratios of LAPACK's nonsymmetric eigenvalue tests,
 --  TESTING/EIG's dhst01, dort01 (by columns), dget10 and dget22,
---  translated for core/dense's views, with their s-routine twins
+--  translated for numeric/dense's views, with their s-routine twins
 --  written once.  The NOTICE beside this file carries LAPACK's licence.
 --
 --  Each takes its matrices as views, in any layout, and the storage its
@@ -11,8 +11,8 @@
 --  and TRANSW, 'N' with 'N' or 'T' (or 'C') with 'T' (or 'C'), are the
 --  one choice `left`.
 import compiler/tests/lapack/generate
-import core/complex
-import core/dense
+import numeric/complex
+import numeric/dense
 import core/math
 
 --- Two results of one check.

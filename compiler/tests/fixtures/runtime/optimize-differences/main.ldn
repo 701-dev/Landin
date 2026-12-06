@@ -1,4 +1,4 @@
---  core/optimize's limited-memory BFGS and Levenberg–Marquardt methods
+--  numeric/optimize's limited-memory BFGS and Levenberg–Marquardt methods
 --  on the 35 problems of Moré, Garbow and Hillstrom from their standard
 --  starts at f64 with no derivatives given, each gradient and Jacobian
 --  by forward and by central differences, to a gradient of 10⁻⁶ and at
@@ -11,9 +11,9 @@
 --  failed, from 1.
 import compiler/tests/optimize/problems
 import compiler/tests/optimize/runs
-import core/dense
+import numeric/dense
 import core/math
-import core/optimize
+import numeric/optimize
 
 --  The objective's work space and the methods' scratch, in the module's
 --  storage rather than on a firmware lane's stack.

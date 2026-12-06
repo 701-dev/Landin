@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/statistics's ranks, Mann-Whitney (asymptotic and exact), Wilcoxon signed-rank, Kruskal-Wallis and Spearman tests hold the statistics and p-values SciPy 1.17.1 defines, for each alternative, at f64 and f32
+summary: numeric/statistics's ranks, Mann-Whitney (asymptotic and exact), Wilcoxon signed-rank, Kruskal-Wallis and Spearman tests hold the statistics and p-values SciPy 1.17.1 defines, for each alternative, at f64 and f32
 program: main.ldn
 root: ../../../../..
 status: 42

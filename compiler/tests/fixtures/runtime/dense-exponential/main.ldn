@@ -1,4 +1,4 @@
---  core/dense's matrix exponential against exponentials known in closed
+--  numeric/dense's matrix exponential against exponentials known in closed
 --  form, and against the identity e^A·e^-A = I: the zero matrix, a
 --  diagonal one, a nilpotent Jordan block, an upper triangular one, the
 --  generator of a plane rotation at angles whose norms take each Padé
@@ -13,7 +13,7 @@
 --  by columns and by rows.  Run at f64 and at f32, the program exits 42
 --  when every check holds, and otherwise with the number of the first
 --  that did not, plus 20 laid out by rows, plus 50 at f32.
-import core/dense
+import numeric/dense
 import core/math
 
 order_limit: usize = 6
