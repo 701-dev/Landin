@@ -7821,7 +7821,7 @@ fixtures' within 104 bytes, from the source lines their checks name.
 
 ### R22.93 — `core/big`'s power modulo by Montgomery's reduction
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Planned by the round of 2026-12-05, which timed `core/big` against GMP and
