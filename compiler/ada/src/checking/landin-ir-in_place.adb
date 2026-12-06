@@ -1,4 +1,5 @@
 with Ada.Containers.Vectors;
+with Ada.Unchecked_Deallocation;
 with Landin.IR.Control_Flow;
 with Landin.IR.Effects;
 with Landin.IR.Liveness;
@@ -15,6 +16,11 @@ package body Landin.IR.In_Place is
 
    package Flag_Vectors is new Ada.Containers.Vectors (Positive, Boolean);
    package Count_Vectors is new Ada.Containers.Vectors (Positive, Natural);
+
+   type Flag_Array is array (Positive range <>) of Boolean;
+   type Flag_Access is access Flag_Array;
+   procedure Free is new Ada.Unchecked_Deallocation (Flag_Array, Flag_Access);
+   type Count_Array is array (Positive range <>) of Natural;
 
    function Code_Of
      (Into : Unit; Held : Item_Record; Value : Value_Id) return Instruction
@@ -1303,6 +1309,11 @@ package body Landin.IR.In_Place is
          Views : Count_Vectors.Vector;
          View_Index : Count_Vectors.Vector :=
            Count_Vectors.To_Vector (0, Slots);
+         --  The walk's state: its width, and each candidate's position in
+         --  it, or zero for one lost before the walk.
+         Width : Natural := 0;
+         Live_Count : Natural := 0;
+         Position_Of : Count_Vectors.Vector;
          --  A frame slot a live candidate's copies read.
          Root : Flag_Vectors.Vector := Flag_Vectors.To_Vector (False, Slots);
          --  An address only ever stored into a carrier of its slot.
@@ -1466,6 +1477,8 @@ package body Landin.IR.In_Place is
          end if;
          Lost := Flag_Vectors.To_Vector
            (False, Ada.Containers.Count_Type (Count));
+         Position_Of := Count_Vectors.To_Vector
+           (0, Ada.Containers.Count_Type (Count));
 
          --  Uses of values, and the user of a value used once.
          for V in 1 .. Held.Values.Count loop
@@ -1782,26 +1795,41 @@ package body Landin.IR.In_Place is
             end loop;
          end;
 
-         --  The views, numbered after the candidates in the walk's state.
+         --  The walk's state: a position for each candidate still live
+         --  and, after them, one for each view of one.
+         for C in 1 .. Count loop
+            if not Lost (C) then
+               Width := Width + 1;
+               Position_Of (C) := Width;
+            end if;
+         end loop;
+         if Width = 0 then
+            return;
+         end if;
+         Live_Count := Width;
          for S in 1 .. Held.Slots.Count loop
-            if View_Of (S) /= 0 then
+            if View_Of (S) /= 0 and then Live (View_Of (S)) then
                Views.Append (S);
-               View_Index (S) := Count + Natural (Views.Length);
+               Width := Width + 1;
+               View_Index (S) := Width;
+            else
+               View_Of (S) := 0;
             end if;
          end loop;
 
          loop
             declare
-               Width : constant Natural := Count + Natural (Views.Length);
                --  Each reachable block's state at its end: per candidate,
                --  whether it is clean, and per view, whether its candidate
                --  has been filled again since it was given its address.
-               Out_State : Flag_Vectors.Vector :=
-                 Flag_Vectors.To_Vector
-                   (True, Ada.Containers.Count_Type (Blocks * Width));
-               State : Flag_Vectors.Vector :=
-                 Flag_Vectors.To_Vector
-                   (False, Ada.Containers.Count_Type (Width));
+               Out_State : Flag_Access :=
+                 new Flag_Array'(1 .. Blocks * Width => True);
+               State : Flag_Array (1 .. Width) := [others => False];
+               --  The last copy into each candidate in the walk that
+               --  stamped it.
+               Last_Fill : Count_Array (1 .. Count) := [others => 0];
+               Stamp : Count_Array (1 .. Count) := [others => 0];
+               Walks : Natural := 0;
                Newly_Lost : Boolean := False;
                Moving : Boolean := True;
 
@@ -1810,31 +1838,33 @@ package body Landin.IR.In_Place is
                   Edge : Natural :=
                     Control_Flow.First_Predecessor (Graph, Block_Id (Block));
                begin
-                  for C in 1 .. Width loop
-                     State (C) := Block /= 1;
-                  end loop;
+                  State := [others => Block /= 1];
                   while Edge /= 0 loop
                      declare
-                        From : constant Positive := Positive
-                          (Control_Flow.Predecessor (Graph, Edge));
+                        From : constant Natural := (Positive
+                          (Control_Flow.Predecessor (Graph, Edge)) - 1)
+                          * Width;
                      begin
                         for C in 1 .. Width loop
                            State (C) := State (C)
-                             and then Out_State ((From - 1) * Width + C);
+                             and then Out_State (From + C);
                         end loop;
                      end;
                      Edge := Control_Flow.Next_Predecessor (Graph, Edge);
                   end loop;
                end Enter;
 
+               function Clean (C : Natural) return Boolean
+                 is (Position_Of (C) /= 0 and then State (Position_Of (C)));
+
+               function Filled_Since (C : Natural; Taken : Natural)
+                 return Boolean
+                 is (Stamp (C) = Walks and then Last_Fill (C) > Taken);
+
                --  One block walked from State; with Check, every read that
                --  is not clean loses its candidate.
                procedure Walk (Block : Positive; Check : Boolean);
                procedure Walk (Block : Positive; Check : Boolean) is
-                  --  The last copy into each candidate in this block.
-                  Last_Fill : Count_Vectors.Vector :=
-                    Count_Vectors.To_Vector
-                      (0, Ada.Containers.Count_Type (Count));
 
                   procedure Fail (C : Natural);
                   procedure Fail (C : Natural) is
@@ -1848,7 +1878,7 @@ package body Landin.IR.In_Place is
                   procedure Read (C : Natural);
                   procedure Read (C : Natural) is
                   begin
-                     if C /= 0 and then not State (C) then
+                     if C /= 0 and then not Clean (C) then
                         Fail (C);
                      end if;
                   end Read;
@@ -1860,7 +1890,7 @@ package body Landin.IR.In_Place is
                   begin
                      if C /= 0 then
                         Read (C);
-                        if Taken = 0 or else Last_Fill (C) > Taken then
+                        if Taken = 0 or else Filled_Since (C, Taken) then
                            Fail (C);
                         end if;
                      end if;
@@ -1880,6 +1910,7 @@ package body Landin.IR.In_Place is
                      end if;
                   end Through_View;
                begin
+                  Walks := Walks + 1;
                   for Position in 1 .. Length (Into, Item, Block_Id (Block))
                   loop
                      declare
@@ -1904,8 +1935,9 @@ package body Landin.IR.In_Place is
                               --  block, before any copy into its candidate.
                               if View_Of (Positive (Code.Slot)) /= 0 then
                                  State (View_Index (Positive (Code.Slot))) :=
-                                   Last_Fill (View_Of (Positive (Code.Slot)))
-                                     <= Natural (Operand (Into, Code, 1));
+                                   not Filled_Since
+                                     (View_Of (Positive (Code.Slot)),
+                                      Natural (Operand (Into, Code, 1)));
                               end if;
                            when Call =>
                               for Index in 1 .. Code.Args loop
@@ -1922,20 +1954,19 @@ package body Landin.IR.In_Place is
                               null;
                         end case;
                         if Live (Filling) then
-                           State (Filling) :=
+                           State (Position_Of (Filling)) :=
                              (if Live (Candidate (Code.Source))
-                              then State (Candidate (Code.Source))
+                              then Clean (Candidate (Code.Source))
                               else True);
                            Last_Fill (Filling) := Positive (Value);
+                           Stamp (Filling) := Walks;
                            for View of Views loop
                               if View_Of (View) = Filling then
                                  State (View_Index (View)) := False;
                               end if;
                            end loop;
                         elsif Hazard (Code) then
-                           for C in 1 .. Count loop
-                              State (C) := False;
-                           end loop;
+                           State (1 .. Live_Count) := [others => False];
                         end if;
                      end;
                   end loop;
@@ -1960,13 +1991,15 @@ package body Landin.IR.In_Place is
                      if Control_Flow.Is_Reachable (Graph, Block_Id (B)) then
                         Enter (B);
                         Walk (B, Check => False);
-                        for C in 1 .. Width loop
-                           if Out_State ((B - 1) * Width + C) /= State (C)
+                        declare
+                           Last : constant Natural := B * Width;
+                        begin
+                           if Out_State (Last - Width + 1 .. Last) /= State
                            then
-                              Out_State ((B - 1) * Width + C) := State (C);
+                              Out_State (Last - Width + 1 .. Last) := State;
                               Moving := True;
                            end if;
-                        end loop;
+                        end;
                      end if;
                   end loop;
                end loop;
@@ -1976,6 +2009,7 @@ package body Landin.IR.In_Place is
                      Walk (B, Check => True);
                   end if;
                end loop;
+               Free (Out_State);
                exit when not Newly_Lost;
             end;
          end loop;

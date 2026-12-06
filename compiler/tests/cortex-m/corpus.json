@@ -1397,6 +1397,9 @@
     "runtime/aggregate-results-across-early-exits": {
       "mode": "execute"
     },
+    "runtime/aggregates-read-in-place-keep-their-bytes": {
+      "mode": "execute"
+    },
     "runtime/allocator-vec-pressure": {
       "mode": "execute"
     },

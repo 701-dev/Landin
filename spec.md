@@ -29731,6 +29731,95 @@ the storage, which a leaf's copy needs no proof for.
 
 **Pinned by** `ir opt/inlined copies read through an inout's address`.
 
+### D4760 — A local filled by a copy is read where the copy read
+
+**The tour said** nothing. D94 copies an aggregate binding's value into
+its own storage, and lowering and D339's copies make many such copies
+that are only read afterwards: `record: bucket = mem.get(...)` in
+`core/map`'s probe copied the 32-byte bucket into the copy's result slot
+and again into `record`, its key twice more into `same_frame`'s
+parameters, every probe; `found_span`'s copy in `core/regex`'s
+`next_match` copied the 2,152-byte `regex` to read one field. Scalar
+replacement splits only slots no address reaches, and these copies are
+between addressed storage.
+
+**Chosen:** at `speed`, `Landin.IR.In_Place` reads a local aggregate
+where its copy read from when the local is only ever filled by whole
+copies and otherwise only read: through a field or element load, a copy
+out, a variant read, or its address passed by value to a call or kept
+in an address slot that is only read through (a view, so the field
+paths a copied body forms through it), and no write that could reach the
+copy's source comes between any copy and any read it reaches, on every
+path. The local becomes an address slot holding the source's address,
+each copy into it stores that address, and its declaration stays, so a
+debugger describes it through the address. A write cannot reach the
+source when it is a scalar slot's store, a copy into another such local,
+or a write to a frame slot that no such copy reads from and whose address
+goes only to a call that reads it by value or writes its result there;
+a direct call writes no more than that when its routine writes nothing
+outside its own frame. A local copied from another reads what that one
+reads, so that one must be unwritten where it is copied; a view stays
+valid until its local is filled again. Address slots that only ever hold
+one frame slot's whole address are read as that slot, and those of a
+local read in place go. The choice is the greatest set that holds: a
+local that fails makes its copies writes again and the rest are checked
+again. On x86-64 k-nucleotide falls from 6,638.1 to 4,709.3 million
+instructions (−29.1%), on arm64 under QEMU from 683.9 to 579.0 million
+(−15.3%).
+
+**The alternatives:** forwarding a copy into the copy that reads it,
+which removes one of the bucket's two copies and none of the reads; at
+`size` too, which would move every firmware image for a gain the item
+did not measure there; and splitting such locals into scalars, which
+scalar replacement refuses for storage an address reaches.
+
+**Pinned by** `ir opt/aggregates read where they lie` and
+`runtime/aggregates-read-in-place-keep-their-bytes`.
+
+### D4761 — A by-value parameter no write of its call can reach is read in place
+
+**The tour said** nothing. D211 lets the callee read an `in` aggregate
+where its caller keeps it only when nothing could tell, and
+`Landin.IR.In_Place` held to that by refusing any parameter read after
+its routine might write outside its own frame. `core/regex`'s `expand`
+appends to its builder between reads of `expression`, so its entry
+copied the 2,152-byte `regex` every call though no write it makes can
+reach that storage.
+
+**Chosen:** at `speed`, `Landin.IR.Origins` answers, across the whole
+program, where each address parameter's arguments may lie. A frame slot
+is private when its address goes only to a call that reads it by value,
+writes its result there, or takes it as an `inout` place that routine
+does not retain, and to address slots and arithmetic of the same routine
+that go no further. A routine retains an `inout` place when its address
+may reach a store into memory, a return, a pointer argument, an assembly
+block, an erased call or a function value whose possible routines (those
+whose address is taken with an agreeing signature) retain it, an
+external routine, or a place of a routine that retains it: the least
+answer closed under calls. No pointer loaded from memory can then reach
+a private slot. A routine every call of which is a direct call gets, for
+each address parameter, the private slots its arguments may lie in,
+through its callers' frames and their own parameters. A by-value
+aggregate parameter is fenced when every call's argument lies only in
+private slots, none a routine's own by-value parameter, and no `inout`
+argument of the same call may lie in any of them; `In_Place` then reads
+a fenced parameter in place whatever its routine writes. A recursive
+routine's slot is one identity for all its activations, so its own
+argument in the same slot is a conflict. On arm64 under QEMU
+regex-redux falls from 5,942.5 to 4,266.8 million instructions (−28.2%)
+with D4760, `expand`'s and `next_match`'s copies gone.
+
+**The alternatives:** relying on the types differing, which the
+language does not promise: an `inout` place may alias a by-value
+argument through pointers, and `runtime/inout-pointer-alias-is-unchecked`
+holds two places of one value; deciding at each call and passing a flag,
+which changes the convention D94 fixed; and fencing a parameter whose
+routine's address is taken, whose callers are unknown — `dfa_forward`,
+reached through the engine table, still copies its `literal_set`.
+
+**Pinned by** `ir opt/aggregates read where they lie` and
+`runtime/aggregates-read-in-place-keep-their-bytes`.
+
 ### D1767 — Cortex-M makes a word constant where an operation reads it
 
 **The tour said** nothing. Cortex-M gave every integer constant a value

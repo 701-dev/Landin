@@ -100,6 +100,7 @@ package body Landin.Tests.IR_Optimization_Suite is
    procedure Policy_Boundaries (Item : in out Landin.Testing.Context);
    procedure Cyclic_Islands (Item : in out Landin.Testing.Context);
    procedure In_Place_Parameters (Item : in out Landin.Testing.Context);
+   procedure Read_Where_They_Lie (Item : in out Landin.Testing.Context);
    procedure Module_Constants (Item : in out Landin.Testing.Context);
    procedure Proved_Checks (Item : in out Landin.Testing.Context);
    procedure Contradictory_Bounds (Item : in out Landin.Testing.Context);
@@ -2303,6 +2304,132 @@ package body Landin.Tests.IR_Optimization_Suite is
       Arm64 (Opt.Size);
       Arm64 (Opt.Speed);
    end In_Place_Parameters;
+
+   --  D4760: a local filled by a whole copy and then only read is read
+   --  where the copy read from, unless a write that may reach that storage
+   --  comes between.  D4761: a by-value parameter its routine writes
+   --  beside is read in place when no inout argument of any call of it
+   --  may lie in the same private slot as its argument.
+   procedure Read_Where_They_Lie (Item : in out Landin.Testing.Context) is
+      Source : constant String :=
+        "pair: type = struct left: u64 right: u64 rows: [6]u64 end pair "
+        --  Writes beside its parameter; its one call gives it apart
+        --  storage.
+        & "beside: (value: pair, inout other: pair) -> (seen: u64) = "
+        & "seen = value.left other.left = 1 seen = seen + value.left "
+        & "end beside "
+        --  The same, called once with the place it writes.
+        & "onto: (value: pair, inout other: pair) -> (seen: u64) = "
+        & "seen = value.left other.left = 1 seen = seen + value.left "
+        & "end onto "
+        --  A local copied out of what a pointer reaches, only read.
+        & "first_of: (rows: ptr [4]pair) -> (sum: u64) = "
+        & "held: pair = rows.val[1] sum = held.left + held.right "
+        & "end first_of "
+        --  The same with a store through the pointer between.
+        & "written: (rows: ptr mut [4]pair) -> (sum: u64) = "
+        & "held: pair = rows.val[1] rows.val[1].left = 3 "
+        & "sum = held.left end written "
+        & "public main: () -> (code: i32) = "
+        & "mut a: pair = (left: 1, right: 2, rows: [0, 0, 0, 0, 0, 0]) "
+        & "mut b: pair = a "
+        & "mut table: [4]pair = [a, a, a, a] "
+        & "code = i32(beside(a, b)) + i32(onto(a, a)) "
+        & "+ i32(first_of(addr table)) + i32(written(addr table)) end main";
+
+      procedure One (Objective : Opt.Objective);
+
+      procedure One (Objective : Opt.Objective) is
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+         Name : constant String := Opt.Objective'Image (Objective);
+         Speed : constant Boolean := Objective = Opt.Speed;
+      begin
+         Lower (Item, Work, Source);
+         IR.Simplification.Run
+           (Landin.Stages.Code (Work).all, Landin.Stages.Target (Work),
+            Objective);
+         IR.In_Place.Run
+           (Landin.Stages.Code (Work).all, Landin.Stages.Target (Work),
+            Objective);
+         declare
+            Code : IR.Unit renames Landin.Stages.Code (Work).all;
+
+            function Spelled
+              (Declaration : IR.Declaration_Id) return String
+              is (Landin.Source.Names.Spelling
+                    (Landin.Stages.Identities (Work).all,
+                     Landin.Resolution.Name_Of
+                       (Landin.Stages.Meanings (Work).all, Declaration)));
+
+            function Named (Spelling : String) return IR.Item_Id;
+            function Named (Spelling : String) return IR.Item_Id is
+            begin
+               for Which in 1 .. IR.Item_Count (Code) loop
+                  declare
+                     Id : constant IR.Item_Id := IR.Item_Id (Which);
+                  begin
+                     if IR.Declares (Code, Id) /= IR.No_Declaration
+                       and then Spelled (IR.Declares (Code, Id)) = Spelling
+                     then
+                        return Id;
+                     end if;
+                  end;
+               end loop;
+               raise Landin.Compiler_Defect with "missing item " & Spelling;
+            end Named;
+
+            function In_Place (Spelling : String) return Boolean
+              is (IR.In_Place_Home
+                    (Code, Named (Spelling),
+                     IR.Nth_Parameter (Code, Named (Spelling), 1))
+                  /= IR.No_Slot);
+
+            --  Whether the local `held` of a routine is an address slot.
+            function Held_In_Place (Spelling : String) return Boolean;
+            function Held_In_Place (Spelling : String) return Boolean is
+               Routine : constant IR.Item_Id := Named (Spelling);
+            begin
+               for Slot in 1 .. IR.Slot_Count (Code, Routine) loop
+                  if IR.Declares (Code, Routine, IR.Slot_Id (Slot))
+                       /= IR.No_Declaration
+                    and then Spelled
+                      (IR.Declares (Code, Routine, IR.Slot_Id (Slot)))
+                      = "held"
+                  then
+                     return IR.Is_Address
+                       (Code, Routine, IR.Slot_Id (Slot));
+                  end if;
+               end loop;
+               raise Landin.Compiler_Defect with "missing held";
+            end Held_In_Place;
+         begin
+            Landin.Testing.Check
+              (Item, In_Place ("beside") = Speed,
+               Name & ": a parameter no write of its call can reach is"
+               & " read in place at speed");
+            Landin.Testing.Check
+              (Item, not In_Place ("onto"),
+               Name & ": a parameter whose argument is also the call's"
+               & " inout place keeps its copy");
+            Landin.Testing.Check
+              (Item, Held_In_Place ("first_of") = Speed,
+               Name & ": a local only read after its copy is read where"
+               & " the copy read from at speed");
+            Landin.Testing.Check
+              (Item, not Held_In_Place ("written"),
+               Name & ": a store between the copy and a read keeps the"
+               & " local's copy");
+            Landin.Testing.Check
+              (Item, IR.Verifier.Check (Code).Kind = IR.Verifier.Nothing_Wrong,
+               Name & ": the rewritten unit verifies");
+         end;
+      end One;
+   begin
+      for Objective in Opt.Objective loop
+         One (Objective);
+      end loop;
+   end Read_Where_They_Lie;
    --  A module value that is not `mut` is its target's image wherever it
    --  is read, and what then becomes constant folds with it; a `mut` one,
    --  and every value under the reference profile, is still read.
@@ -3660,6 +3787,9 @@ package body Landin.Tests.IR_Optimization_Suite is
         (Into, "ir opt", "memory events", Memory_Events'Access);
       Landin.Testing.Register
         (Into, "ir opt", "in-place parameters", In_Place_Parameters'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "aggregates read where they lie",
+         Read_Where_They_Lie'Access);
       Landin.Testing.Register
         (Into, "ir opt", "exposure traversal keeps references",
          Exposure_Traversal_Keeps_References'Access);
