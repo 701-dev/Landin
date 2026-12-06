@@ -2259,8 +2259,8 @@ and compiling at `speed` takes 11% more instructions. GDB and LLDB stop
 inside `registers.ldn`'s `nested_leaf`, copied within `nested_middle`'s
 copy in `nested_outer`, and show all three frames with their variables.
 Found on the way: `activations.py` reading a backticked `compiler` as the
-directory, the defect `SR-2950` records, and, filed, `SR-2971`,
-`--emit ir` naming specialized routines `-`.
+directory, the defect `SR-2950` records, and `--emit ir` naming
+specialized routines `-`, merged into `SR-3051`.
 
 ### R16.62 — A trap site in a few bytes
 
