@@ -7877,7 +7877,7 @@ admits, and no other workload over its own.
 
 ### R22.95 — `numeric/dense`'s triangular solves by blocks
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Planned by the round of 2026-12-05. LU's two triangular solves are 36% of
