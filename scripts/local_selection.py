@@ -19,7 +19,8 @@ developer's host, its `local` entry:
     matches one path component and is `{1}`, `{2}`... in what it calls
     for, with `_` read as a space where the rule says `"spaces": true`;
     `**` matches any rest.  For each path the lane's first matching rule
-    is taken;
+    is taken, passing over a rule whose `--fixture` names a fixture the
+    change deletes, so that the fixture suite checks its removal;
   - or `{"none": WHY}` for a lane with no local work, such as one that
     runs on a Mac, under Windows or on the rig.
 
@@ -48,6 +49,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TABLE = ROOT / ".github/gate-lanes.json"
 TESTS = ROOT / "compiler/ada/tests/src/landin_tests.adb"
 SCRIPT_TESTS = ROOT / "scripts/tests"
+FIXTURES = ROOT / "compiler/tests/fixtures"
 RULE_KEYS = {"when", "test", "script_tests", "commands", "spaces"}
 
 
@@ -148,6 +150,14 @@ class Selection:
             target.append(value)
 
 
+def missing_fixtures(selectors):
+    """The fixtures `--fixture=CLASS/NAME` SELECTORS name that the working
+    tree no longer holds."""
+    return [selector.partition("=")[2] for selector in selectors
+            if selector.startswith("--fixture=")
+            and not (FIXTURES / selector.partition("=")[2]).is_dir()]
+
+
 def select(table, changed, known_suites=None):
     """What CHANGED calls for, lane by lane."""
     sets = table.get("sets", {})
@@ -169,6 +179,15 @@ def select(table, changed, known_suites=None):
                 if groups is None:
                     continue
                 spaces = rule.get("spaces", False)
+                gone = missing_fixtures([fill(selector, groups, spaces)
+                                         for selector in rule.get("test", [])])
+                if gone:
+                    #  A fixture the change deletes has no case to run; its
+                    #  path falls to the lane's next rule, the fixture
+                    #  suite, which checks the inventory without it.
+                    chosen.add("notes", "%s: %s is deleted by the change, so"
+                               " no --fixture names it" % (lane, ", ".join(gone)))
+                    continue
                 for selector in rule.get("test", []):
                     selector = fill(selector, groups, spaces)
                     suite = selector.partition("--suite=")[2]

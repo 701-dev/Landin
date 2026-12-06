@@ -15,6 +15,7 @@ with Landin.IR.Hoisting;
 with Landin.IR.If_Conversion;
 with Landin.IR.In_Place;
 with Landin.IR.Liveness;
+with Landin.IR.Pipeline;
 with Landin.IR.Scalar_Replacement;
 with Landin.IR.Simplification;
 with Landin.IR.Specialization;
@@ -104,6 +105,7 @@ package body Landin.Tests.IR_Optimization_Suite is
    procedure Read_Where_They_Lie (Item : in out Landin.Testing.Context);
    procedure Module_Constants (Item : in out Landin.Testing.Context);
    procedure Proved_Checks (Item : in out Landin.Testing.Context);
+   procedure Ranged_Checks (Item : in out Landin.Testing.Context);
    procedure Contradictory_Bounds (Item : in out Landin.Testing.Context);
    procedure Dominators (Item : in out Landin.Testing.Context);
    procedure Slot_Intervals (Item : in out Landin.Testing.Context);
@@ -116,6 +118,7 @@ package body Landin.Tests.IR_Optimization_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Constant_Slots (Item : in out Landin.Testing.Context);
    procedure Loop_Invariants (Item : in out Landin.Testing.Context);
+   procedure Counted_Loop_Vectors (Item : in out Landin.Testing.Context);
 
    --  Source lowered, simplified and if-converted at Objective: the
    --  branches and choices left, and how many choices take two constants.
@@ -2889,6 +2892,152 @@ package body Landin.Tests.IR_Optimization_Suite is
       end loop;
    end Proved_Checks;
 
+   --  D4740-D4745: checks the operands' bounds prove, each beside a control
+   --  one step past the edge, whose check stays.
+   procedure Ranged_Checks (Item : in out Landin.Testing.Context) is
+      type Objectives is array (Positive range <>) of Opt.Objective;
+
+      --  How many Op instructions the simplification marked: unchecked,
+      --  or for a shift, within its width.
+      procedure Check_Marked
+        (Source : String; Op : IR.Opcode; Expected : Natural; Why : String;
+         Objective : Opt.Objective);
+
+      procedure Check_Marked
+        (Source : String; Op : IR.Opcode; Expected : Natural; Why : String;
+         Objective : Opt.Objective)
+      is
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+         Total : Natural := 0;
+      begin
+         Lower (Item, Work, Source);
+         IR.Simplification.Run
+           (Landin.Stages.Code (Work).all, Landin.Targets.Linux_X86_64,
+            Objective);
+         declare
+            Code : IR.Unit renames Landin.Stages.Code (Work).all;
+         begin
+            for I in 1 .. IR.Item_Count (Code) loop
+               if IR.Kind_Of (Code, IR.Item_Id (I)) = IR.Routine then
+                  for V in 1 .. IR.Value_Count (Code, IR.Item_Id (I)) loop
+                     if IR.Op_Of (Code, IR.Item_Id (I), IR.Value_Id (V)) = Op
+                       and then
+                         (if Op in IR.Shift_Left | IR.Shift_Right
+                          then IR.Is_Within_Width
+                            (Code, IR.Item_Id (I), IR.Value_Id (V))
+                          else IR.Is_Unchecked
+                            (Code, IR.Item_Id (I), IR.Value_Id (V)))
+                     then
+                        Total := Total + 1;
+                     end if;
+                  end loop;
+               end if;
+            end loop;
+         end;
+         Landin.Testing.Check_Equal (Item, Total, Expected, Why);
+      end Check_Marked;
+
+      Requirement : constant String :=
+        "need: (holds: bool) -> none = "
+        & "if not holds then compiler.unreachable() end if end need ";
+   begin
+      for Objective of Objectives'[Opt.Size, Opt.Speed] loop
+         --  D4740: a slice's length times its element's size fits a usize.
+         Check_Marked
+           ("public f: (s: []u64, i: usize, j: usize) -> (r: usize) = "
+            & "r = 0 if i < lenof s and j < lenof s then "
+            & "r = i + j + usize(s[i] & 1) end if end f",
+            IR.Add, 2, "indices of a []u64 add without overflow",
+            Objective);
+         Check_Marked
+           ("public f: (s: []u8, i: usize, j: usize) -> (r: usize) = "
+            & "r = 0 if i < lenof s and j < lenof s then "
+            & "r = i + j + usize(s[i] & 1) end if end f",
+            IR.Add, 0, "indices of a []u8 may not", Objective);
+         --  Two varying operands within their bounds.
+         Check_Marked
+           ("public f: (a: u32, b: u32) -> (r: u32) = "
+            & "r = (a & 0xffff) + (b & 0xffff) end f",
+            IR.Add, 1, "two masked halves add", Objective);
+         Check_Marked
+           ("public f: (a: u32, b: u32) -> (r: u32) = "
+            & "r = (a & 0xffffffff) + (b & 1) end f",
+            IR.Add, 0, "a whole word and one may overflow", Objective);
+         --  D4742: a value less its own mask shifted right.
+         Check_Marked
+           ("public f: (x: u32) -> (r: u32) = "
+            & "r = x - ((x >> 1) & 0x55555555) end f",
+            IR.Subtract, 1, "x less a part of x shifted right", Objective);
+         Check_Marked
+           ("public f: (x: u32) -> (r: u32) = "
+            & "r = x - ((x << 1) & 0x55555555) end f",
+            IR.Subtract, 0, "x less x shifted left may be negative",
+            Objective);
+         --  D4743: a product of two words widened.
+         Check_Marked
+           ("public f: (a: i32, b: i32) -> (r: i64) = "
+            & "r = -i64(a) * i64(b) end f",
+            IR.Multiply, 1, "two words widened multiply", Objective);
+         Check_Marked
+           ("public f: (a: i32, b: i64) -> (r: i64) = "
+            & "r = i64(a) * b end f",
+            IR.Multiply, 0, "a word times a double word may not",
+            Objective);
+         --  D4741: an `if` expression's arms bound what it holds.
+         Check_Marked
+           ("public f: (a: i32, b: i32, flag: bool) -> (r: i64) = "
+            & "w: i64 = if flag then -i64(a) else i64(a) end if "
+            & "r = w * i64(b) end f",
+            IR.Multiply, 1, "either arm times a word", Objective);
+         Check_Marked
+           ("public f: (a: i32, b: i32, flag: bool) -> (r: i64) = "
+            & "w: i64 = if flag then i64(a) << 1 else i64(a) end if "
+            & "r = w * i64(b) end f",
+            IR.Multiply, 0, "an arm shifted left bounds nothing",
+            Objective);
+         --  D4743: a quotient by a constant.
+         Check_Marked
+           ("public f: (a: u32) -> (r: u32) = r = a / 2 + a / 2 end f",
+            IR.Add, 1, "two halves add", Objective);
+         Check_Marked
+           ("public f: (a: u32) -> (r: u32) = r = a / 2 + a end f",
+            IR.Add, 0, "a half and a whole may overflow", Objective);
+         --  D4745: a call that returns only when its argument holds.
+         Check_Marked
+           (Requirement & "public f: (n: u8) -> (r: u8) = "
+            & "need(n < 200) r = n + 56 end f",
+            IR.Add, 1, "a requirement bounds what follows", Objective);
+         Check_Marked
+           (Requirement & "public f: (n: u8) -> (r: u8) = "
+            & "need(n < 200) r = n + 57 end f",
+            IR.Add, 0, "one past the requirement", Objective);
+         Check_Marked
+           (Requirement & "public f: (n: u8, m: u8) -> (r: u8) = "
+            & "need(n < 200 and m > 3) r = n + 55 end f",
+            IR.Add, 1, "both sides of a required `and` hold", Objective);
+         Check_Marked
+           (Requirement & "public f: (n: u8, m: u8) -> (r: u8) = "
+            & "need(n < 200 or m > 3) r = n + 55 end f",
+            IR.Add, 0, "neither side of a required `or` need hold",
+            Objective);
+         --  D4744: a shift by an amount below the width.
+         Check_Marked
+           ("public f: (x: u32, n: u32) -> (r: u32) = r = 0 "
+            & "if n < 32 then r = x << n end if end f",
+            IR.Shift_Left, 1, "an amount below the width", Objective);
+         Check_Marked
+           ("public f: (x: u32, n: u32) -> (r: u32) = r = 0 "
+            & "if n <= 32 then r = x << n end if end f",
+            IR.Shift_Left, 0, "an amount that may be the width", Objective);
+         Check_Marked
+           ("public f: (x: i32, n: i32) -> (r: i32) = r = 0 "
+            & "if n < 32 then r = x >> n end if end f",
+            IR.Shift_Right, 0, "a signed amount that may be negative",
+            Objective);
+      end loop;
+   end Ranged_Checks;
+
    --  D211: impossible comparisons cannot make the proof arithmetic leave
    --  the operand's type, including the Folded boundary at u64'Last.
    --  Neighbouring, reachable comparisons still retain their trap edges.
@@ -3796,12 +3945,106 @@ package body Landin.Tests.IR_Optimization_Suite is
          "RV64 measured no better holding an array's address");
    end Loop_Invariants;
 
+   --  D4780: at speed, on a hosted x86-64 or arm64 target, a counted loop
+   --  over slices gets a vector copy in front of it: lanewise operations,
+   --  and for a search a test of its lanes.  A reduction, a load an
+   --  earlier lane's store could reach, the other objectives and the
+   --  other targets keep the scalar loop alone.
+   procedure Counted_Loop_Vectors (Item : in out Landin.Testing.Context) is
+      function Made
+        (Facts : Landin.Targets.Target_Facts; Source : String;
+         Objective : Opt.Objective; Op : IR.Opcode) return Natural;
+
+      function Made
+        (Facts : Landin.Targets.Target_Facts; Source : String;
+         Objective : Opt.Objective; Op : IR.Opcode) return Natural
+      is
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Evidence : Landin.Build_Reports.Report;
+      begin
+         Lower (Item, Work, Source);
+         IR.Pipeline.Run_On_Verified
+           (Landin.Stages.Code (Work).all, Facts,
+            (Opt.Default_Options with delta Optimize => Objective),
+            Evidence);
+         return Count (Landin.Stages.Code (Work).all, Op);
+      end Made;
+
+      Axpy : constant String :=
+        "public f: (y: []mut f64, a: f64, x: []f64) -> none = "
+        & "for i in 0..<lenof y do y[i] = y[i] + a * x[i] end for end f";
+      Counted : constant String :=
+        "public f: (s: []mut u32) -> none = "
+        & "for i in 0..<lenof s do s[i] = s[i] +% 1 end for end f";
+      Summed : constant String :=
+        "public f: (x: []f64) -> (t: f64) = t = 0.0 "
+        & "for i in 0..<lenof x do t = t + x[i] end for end f";
+      Search : constant String :=
+        "public f: (s: []u8, b: u8) -> (at: usize) = at = 0 "
+        & "while at < lenof s do return when s[at] == b inc at end while "
+        & "end f";
+      Behind : constant String :=
+        "public f: (s: []mut u32) -> none = unchecked begin "
+        & "for i in usize(1)..<lenof s do s[i] = s[i - 1] end for "
+        & "end unchecked end f";
+      Ahead : constant String :=
+        "public f: (s: []mut u32) -> none = unchecked begin "
+        & "for i in usize(1)..<lenof s do s[i - 1] = s[i] end for "
+        & "end unchecked end f";
+   begin
+      Landin.Testing.Check
+        (Item, Made (Landin.Targets.Linux_X86_64, Axpy, Opt.Speed,
+                     IR.Lanewise) > 0,
+         "an axpy runs on lanes at speed on x86-64");
+      Landin.Testing.Check
+        (Item, Made (Landin.Targets.Linux_Arm64, Axpy, Opt.Speed,
+                     IR.Lanewise) > 0,
+         "and on arm64");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_X86_64, Axpy, Opt.Size,
+                     IR.Lanewise), 0, "size keeps the loop scalar");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_X86_64, Axpy, Opt.None,
+                     IR.Lanewise), 0, "and so does none");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_RV64, Counted, Opt.Speed,
+                     IR.Lanewise), 0, "RV64 holds no vector");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Cortex_M, Counted, Opt.Speed,
+                     IR.Lanewise), 0, "nor does Cortex-M");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_X86_64, Summed, Opt.Speed,
+                     IR.Lanewise), 0,
+         "a sum carried from one iteration to the next is not reordered");
+      Landin.Testing.Check
+        (Item, Made (Landin.Targets.Linux_X86_64, Search, Opt.Speed,
+                     IR.Any_Lane) > 0,
+         "a search tests its lanes for the first match");
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_X86_64, Behind, Opt.Speed,
+                     IR.Load_Indirect),
+         Made (Landin.Targets.Linux_X86_64, Behind, Opt.Size,
+               IR.Load_Indirect),
+         "a load one element behind the store reads what the lane "
+         & "before stored: the loop stays scalar");
+      Landin.Testing.Check
+        (Item, Made (Landin.Targets.Linux_X86_64, Ahead, Opt.Speed,
+                     IR.Load_Indirect)
+         > Made (Landin.Targets.Linux_X86_64, Ahead, Opt.Size,
+                 IR.Load_Indirect),
+         "a load one element ahead of the store reads before any lane "
+         & "writes it: the loop has a vector copy");
+   end Counted_Loop_Vectors;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
       Landin.Testing.Register
         (Into, "ir opt", "constant slots", Constant_Slots'Access);
       Landin.Testing.Register
         (Into, "ir opt", "loop invariants", Loop_Invariants'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "counted loops run on vector lanes",
+         Counted_Loop_Vectors'Access);
       Landin.Testing.Register
         (Into, "ir opt", "memory events", Memory_Events'Access);
       Landin.Testing.Register
@@ -3872,6 +4115,8 @@ package body Landin.Tests.IR_Optimization_Suite is
         (Into, "ir opt", "module constants", Module_Constants'Access);
       Landin.Testing.Register
         (Into, "ir opt", "proved checks", Proved_Checks'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "checks proved by ranges", Ranged_Checks'Access);
       Landin.Testing.Register
         (Into, "ir opt", "contradictory bounds", Contradictory_Bounds'Access);
       Landin.Testing.Register

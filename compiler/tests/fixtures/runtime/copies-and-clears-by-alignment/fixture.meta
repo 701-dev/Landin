@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: D4460/D4461's copies and clears by the reached part's alignment: records of alignment one, two, four and eight with remainders and extents past the unrolled limit, copied and cleared between locals, through pointers, into array elements between neighbours, as arguments, results and variant payloads; whole byte arrays in frame slots; a byte-packed C record through an odd address
+program: main.ldn
+status: 42
+constructs: 0410, 0430, 0520, 0750, 0900
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64

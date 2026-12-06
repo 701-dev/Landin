@@ -385,10 +385,21 @@ package Landin.IR is
       --  Extract_Lane reads lane Lane_Index_Of of its operand as a scalar,
       --  and Insert_Lane gives back its first operand with that lane
       --  replaced by its second.  None of them can trap.
+      --
+      --  D4780: Landin.IR.Loop_Vectors also makes a Load_Indirect whose
+      --  Lanes are not zero, which reads that many adjacent elements at
+      --  its address as one vector, and a Store_Indirect of a vector,
+      --  which writes them; Lanewise's bitwise operations, complement,
+      --  unsigned shifts by one scalar amount, its second operand, and
+      --  Equal_To, whose lanes are all ones where the two lanes are equal
+      --  and zero elsewhere; and Any_Lane, a bool that is true when some
+      --  lane of its one operand, such a mask, is not zero.  Lowering
+      --  makes none of these.
       Broadcast,
       Lanewise,
       Extract_Lane,
       Insert_Lane,
+      Any_Lane,
       --  D338's branchless selection: its first operand, a bool, chooses
       --  the second when true and the third when false, both computed
       --  already.  Lowering never makes one; Landin.IR.If_Conversion
@@ -2657,6 +2668,13 @@ package Landin.IR is
      (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
      with Pre => Holds (Of_Unit, Item, Value);
 
+   --  D4744: a shift whose amount the simplifier proved at least zero and
+   --  below the width.  A backend may leave out the amount's tests; one
+   --  that keeps them is as right.
+   function Is_Within_Width
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
+     with Pre => Holds (Of_Unit, Item, Value);
+
    --  Whether this instruction is one whose check edge D187 makes
    --  removable, at the granularity the decision's membership rule
    --  actually holds: an opcode is not enough.  Add, Subtract, Multiply
@@ -3257,7 +3275,8 @@ package Landin.IR is
    subtype Lane_Operation is Opcode
      with Static_Predicate => Lane_Operation in
        Negation | Multiply | Divide | Wrapping_Multiply | Add | Subtract
-       | Wrapping_Add | Wrapping_Subtract;
+       | Wrapping_Add | Wrapping_Subtract | Complement | Bitwise_And
+       | Bitwise_Xor | Bitwise_Or | Shift_Left | Shift_Right | Equal_To;
 
    function Truth_Of
      (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
@@ -4314,6 +4333,21 @@ package Landin.IR is
    function Alias_Names_Pieces
      (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean;
 
+   --  D4702: whether the alias names a whole scalar frame slot, as a
+   --  copied scalar parameter read in its caller's slot does (D4701), so
+   --  that a debugger describes it through the slot's own location, a
+   --  register over the slot's interval where allocation holds one there.
+   function Names_Scalar_Slot
+     (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean;
+
+   --  D4718: whether the alias is reached through an address slot and is
+   --  not initialized on entry, as a `for` element of a slice is, whose
+   --  carrier each iteration fills.  No location describes such an alias
+   --  (Landin.Backend.Debug_Locations: the carrier must have been refilled
+   --  where the debugger stops), so its carrier need hold no home.
+   function Carried_Each_Time
+     (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean;
+
    ------------------------------------------------------------------
    --  Inlined copies
    ------------------------------------------------------------------
@@ -4472,6 +4506,10 @@ private
       --  D187: this instruction sits lexically inside [1120]'s region
       --  and the check edge its opcode would have carried is not emitted.
       Unchecked   : Boolean                   := False;
+      --  D4744: on a shift and nowhere else, the amount is proved at
+      --  least zero and below the width, so the width test [0320] asks
+      --  for is not emitted.
+      Within_Width : Boolean                  := False;
       Pointee     : Pointee_Id                 := No_Pointee;
       --  D4560: the vector an instruction defines, stores or reads a
       --  lane of, and a Lanewise operation's scalar operation.

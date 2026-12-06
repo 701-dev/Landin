@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: checks the operands' bounds prove are left out at size and speed, each proof here at the edge it allows: a SWAR sum of all ones, a shift by 31 under a requirement, an amount that may be the width giving zero at it, products of two widened words at 2^62, and sums of a []f64's indices (D4740-D4745)
+program: main.ldn
+status: 42
+constructs: 0290, 0300, 0320
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64

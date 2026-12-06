@@ -1,0 +1,55 @@
+--  Correct one misspelling on standard input: every "teh" becomes "the",
+--  and the last line says how many were corrected.  Input arrives as bytes;
+--  the program reads it whole, checks once that it is UTF-8, and from then
+--  on works on it with `core/text`'s calls for text.  Each corrected line is
+--  built in a buffer on the stack before it is written.
+import core/io
+import core/text
+import hosted/blocking
+import hosted/heap
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    memory := heap.new()
+    code = 1
+
+    --  All of standard input, in storage the heap grows as it arrives.
+    mut whole := text.growing(any(addr memory))
+    defer text.release(whole)
+    io.read_all(host, io.input(host), whole) else begin
+        io.write(host, io.err(host), "correct: the input could not be read\n")
+            else none
+        return
+    end
+
+    --  The bytes become text here, once, and stay where they are.
+    input: utf8 = text.from_bytes(text.used(whole)) else begin
+        io.write(host, io.err(host), "correct: the input is not UTF-8\n")
+            else none
+        return
+    end
+
+    mut corrected: usize = 0
+    mut buffer: [256]u8 = zeroed
+    for piece in text.lines(input) do
+        line: utf8 = text.part(input, piece)
+        corrected += text.occurrences(line, "teh")
+        --  A builder over the stack buffer: nothing is allocated, and a
+        --  line too long for it is refused rather than cut short.
+        mut out := text.over(buffer)
+        text.append_replaced(out, line, "teh", "the") else begin
+            io.write(host, io.err(host), "correct: a line is too long\n")
+                else none
+            return
+        end
+        text.append_byte(out, u8('\n')) else begin
+            io.write(host, io.err(host), "correct: a line is too long\n")
+                else none
+            return
+        end
+        io.write(host, io.out(host), text.used(out)) else none
+    end for
+    io.write_format(host, io.out(host), "{} corrected\n",
+                    [any(addr corrected)]) else none
+    code = 0
+end main

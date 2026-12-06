@@ -50,7 +50,8 @@ Each poll is one query to GitHub's GraphQL API, for the run's status and
 every attempt's check runs, which are its jobs; GraphQL's quota is apart
 from REST's, which the job listing's pages once spent in an hour for every
 watch on the host.  A server error, a rate limit, a hung request, an
-answer that is not JSON or a listing short of its count is asked again a
+answer that is not JSON, one missing a field this script reads, or a
+listing short of its count is asked again a
 bounded number of times, and a poll that still fails is tried again at the
 next interval; only four such polls in a row, or a refusal that is none of
 these, end the watch with status 3, naming the request and GitHub's answer.  Only the command that
@@ -98,10 +99,12 @@ TRIES = 4
 #  again as a server error is: one of them ended a watch with exit 3.
 #  A malformed or short answer is asked again too: "unexpected end of
 #  JSON input" from gh, and a check-run listing that ended short of its
-#  count, each once ended a watch while the run went on.
+#  count, each once ended a watch while the run went on.  So is an answer
+#  this script did not expect, a field missing from it.
 SERVER_ERROR = re.compile(r"HTTP (5\d\d|429)|timed? ?out|connection "
                           r"(reset|refused)|unexpected EOF|rate.?limit"
-                          r"|unexpected end of JSON|not JSON|ended at \d+ of",
+                          r"|unexpected end of JSON|not JSON|ended at \d+ of"
+                          r"|an answer this script did not expect",
                           re.IGNORECASE)
 #  Seconds before one request is called hung and asked again.
 REQUEST_LIMIT = 120
@@ -607,6 +610,20 @@ def stamp():
     return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def unexpected(error, runs, commits):
+    """What a poll of RUNS and COMMITS says when reading its answer raised
+    ERROR: the request, the error and the line that met it."""
+    import traceback
+    asked = ", ".join(["run %s" % run for run in runs]
+                      + ["commit %s" % commit[:12] for commit in commits])
+    where = traceback.extract_tb(error.__traceback__)
+    place = (" at %s, line %d: %s" % (where[-1].name, where[-1].lineno,
+                                       (where[-1].line or "").strip())
+             if where else "")
+    return ("an answer this script did not expect, to the poll of %s: %s: %s%s"
+            % (asked or "nothing", type(error).__name__, error, place))
+
+
 def poll(place, repo, runs, commits, steps, failures):
     """One query for REPO's followed RUNS and COMMITS, each answer written
     with the time it was asked; a failure is written beside the last
@@ -621,12 +638,13 @@ def poll(place, repo, runs, commits, steps, failures):
                 view["steps"] = {job["node"]: job["steps"]
                                  for job in jobs + replaced if job["steps"]}
     except Exception as error:  # noqa: BLE001 -- the poller outlives it
-        #  An answer this script did not expect is written as a refusal,
-        #  which ends the watches with its text, rather than ending the
-        #  poller: the watches would start it again, and each start would
-        #  ask GitHub once more.
+        #  An answer this script did not expect is written as a failed
+        #  poll, which the watches count as a server error's, ending once
+        #  TRIES polls in a row failed, rather than ending the poller: the
+        #  watches would start it again, and each start would ask GitHub
+        #  once more.  It names the request and the line that read it.
         if not isinstance(error, Unanswered):
-            error = Unanswered("%s: %s" % (type(error).__name__, error))
+            error = Unanswered(unexpected(error, runs, commits))
         print("%s %s: %s" % (stamp(), repo, error), flush=True)
         for kind, whats in (("run", runs), ("commit", commits)):
             for what in whats:

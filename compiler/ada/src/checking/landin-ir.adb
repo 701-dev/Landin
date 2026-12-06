@@ -2055,6 +2055,30 @@ package body Landin.IR is
           /= No_Slot;
    end Alias_Names_Pieces;
 
+   function Names_Scalar_Slot
+     (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean
+   is
+      Held : constant Stored_Source_Alias := Of_Unit.Aliases.Element
+        (Element (Of_Unit, Item).Aliases.First + Index);
+   begin
+      return Held.Info.Place.Kind = Frame_Slot
+        and then Held.Info.Place.Slot /= No_Slot
+        and then Held.Info.Field = 0
+        and then Held.Path.Count = 0
+        and then not Is_Aggregate (Of_Unit, Item, Held.Info.Place.Slot)
+        and then not Is_Array (Of_Unit, Item, Held.Info.Place.Slot);
+   end Names_Scalar_Slot;
+
+   function Carried_Each_Time
+     (Of_Unit : Unit; Item : Item_Id; Index : Positive) return Boolean
+   is
+      Held : constant Stored_Source_Alias := Of_Unit.Aliases.Element
+        (Element (Of_Unit, Item).Aliases.First + Index);
+   begin
+      return Held.Info.Place.Kind = Runtime_Address
+        and then not Held.Info.Initialized_On_Entry;
+   end Carried_Each_Time;
+
    function Inline_Site_Count (Of_Unit : Unit; Item : Item_Id) return Natural
      is (Element (Of_Unit, Item).Inlines.Count);
 
@@ -3955,6 +3979,10 @@ package body Landin.IR is
    function Is_Unchecked
      (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
      is (Held (Of_Unit, Item, Value).Unchecked);
+
+   function Is_Within_Width
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
+     is (Held (Of_Unit, Item, Value).Within_Width);
 
    --  D187's membership rule over one instruction, shared by Append,
    --  which asks before the instruction has a Value_Id of its own, and

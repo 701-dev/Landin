@@ -1820,6 +1820,10 @@ package body Landin.Backend.X86_64 is
          --  and the condition code that holds it.
          Fused_Choice : Landin.IR.Value_Id := Landin.IR.No_Value;
          Choice_Flags : Unbounded.Unbounded_String;
+         --  D4500: an addition that cannot trap whose addend is a choice
+         --  of one or zero right before it, on a condition the carry flag
+         --  alone holds, which that choice made as one sbb or adc.
+         Fused_Increment : Landin.IR.Value_Id := Landin.IR.No_Value;
          --  An element address whose one use is the next instruction's
          --  indirect access is not formed: that access reads through the
          --  memory operand Folded_Address instead.
@@ -3726,7 +3730,8 @@ package body Landin.Backend.X86_64 is
                 (Positive (Landin.IR.Slot_Of (Of_Unit, Item, Before))));
          end Status_In_R10;
 
-         procedure Emit_Vector (Value : Landin.IR.Value_Id);
+         procedure Emit_Vector
+           (Value : Landin.IR.Value_Id; Through : String := "");
 
          --  D4560: the instructions a vector is part of.  A 16-byte
          --  array is held in an XMM register at every level and a
@@ -3742,7 +3747,12 @@ package body Landin.Backend.X86_64 is
          --  never offers, is the scratch register throughout, and each
          --  lane is computed as the scalar operation computes it, so the
          --  result is [0590]'s element loop's to the bit.
-         procedure Emit_Vector (Value : Landin.IR.Value_Id) is
+         --  D4780: Through is the memory operand a vector Load_Indirect
+         --  reads or a vector Store_Indirect writes, which the caller's
+         --  address folding forms; a whole vector is moved there with no
+         --  alignment.
+         procedure Emit_Vector
+           (Value : Landin.IR.Value_Id; Through : String := "") is
             Op : constant Landin.IR.Opcode :=
               Landin.IR.Op_Of (Of_Unit, Item, Value);
             Lane : constant Landin.Types.Scalar_Name :=
@@ -3929,6 +3939,14 @@ package body Landin.Backend.X86_64 is
                           "psub" & Suffix,
                         when Landin.IR.Wrapping_Multiply =>
                           (if Lane_Bytes = 2 then "pmullw" else "pmulld"),
+                        --  D4780's bitwise operations and equality masks.
+                        when Landin.IR.Bitwise_And => "pand",
+                        when Landin.IR.Bitwise_Or => "por",
+                        when Landin.IR.Bitwise_Xor => "pxor",
+                        when Landin.IR.Equal_To => "pcmpeq" & Suffix,
+                        when Landin.IR.Shift_Left => "psll" & Suffix,
+                        when Landin.IR.Shift_Right => "psrl" & Suffix,
+                        when Landin.IR.Complement => "pxor",
                         when others => ""));
                Left : constant String := Operand (Nth (1));
                --  A negation flips each lane's sign bit, as the scalar
@@ -3936,11 +3954,63 @@ package body Landin.Backend.X86_64 is
                Right : constant String :=
                  (if Lane_Op = Landin.IR.Negation
                   then Sign_Mask_Label (Single) & "(%rip)"
+                  elsif Lane_Op in Landin.IR.Complement
+                    | Landin.IR.Shift_Left | Landin.IR.Shift_Right
+                  then ""
                   else Operand (Nth (2)));
             begin
-               if Mnemonic'Length < 4 then
+               if Mnemonic'Length < 3 then
                   raise Landin.Compiler_Defect with
                     "a lanewise operation x86-64 has no instruction for";
+               end if;
+               if Lane_Op = Landin.IR.Complement then
+                  --  D4780: every bit flipped, by an exclusive or with
+                  --  all ones, made in the scratch register; Left, a
+                  --  register or its home, aligned, is read as the source.
+                  Emit (V & "pcmpeqd " & Scratch & ", "
+                        & (if Has_AVX2 then Scratch & ", " else "")
+                        & Scratch);
+                  Emit (V & "pxor " & Left & ", "
+                        & (if Has_AVX2 then Scratch & ", " else "")
+                        & Scratch);
+                  Deliver (Scratch);
+                  return;
+               elsif Lane_Op in Landin.IR.Shift_Left | Landin.IR.Shift_Right
+               then
+                  --  D4780: each lane by the one scalar amount, an
+                  --  unsigned shift that gives zero at or past the lane's
+                  --  width as D13's does.  The amount goes to the low
+                  --  quadword of the scratch register, or, where the
+                  --  result lives in its home, of that home, which the
+                  --  scratch then computes the result in.
+                  Load_Value (Nth (2));
+                  declare
+                     Into : constant String := Target;
+                     Count : constant String :=
+                       (if Into = Scratch then Operand (Value)
+                        else "%xmm0");
+                  begin
+                     if Into = Scratch then
+                        Emit ("movq %rax, " & Count);
+                     else
+                        Emit (V & "movq %rax, %xmm0");
+                     end if;
+                     if Has_AVX2 then
+                        declare
+                           Held_Left : constant String :=
+                             (if In_Register (Left) then Left else Into);
+                        begin
+                           Move (Left, Held_Left);
+                           Emit ("v" & Mnemonic & " " & Count & ", "
+                                 & Held_Left & ", " & Into);
+                        end;
+                     else
+                        Move (Left, Into);
+                        Emit (Mnemonic & " " & Count & ", " & Into);
+                     end if;
+                     Deliver (Into);
+                  end;
+                  return;
                end if;
                if Lane_Op = Landin.IR.Negation then
                   Sign_Mask_Used (Single) := True;
@@ -4240,6 +4310,25 @@ package body Landin.Backend.X86_64 is
                Upper_Written := True;
             end if;
             case Op is
+               when Landin.IR.Load_Indirect =>
+                  Move (Through, Operand (Value));
+               when Landin.IR.Store_Indirect =>
+                  Move (Operand (Nth (2)), Through);
+               when Landin.IR.Any_Lane =>
+                  --  D4780: whether some lane of a mask is set, as a
+                  --  bool: the lanes' sign bits gathered, every byte's.
+                  declare
+                     Mask : constant String := Operand (Nth (1));
+                     Held : constant String :=
+                       (if In_Register (Mask) then Mask else Scratch);
+                  begin
+                     Move (Mask, Held);
+                     Emit (V & "pmovmskb " & Held & ", %eax");
+                     Emit ("testl %eax, %eax");
+                     Emit ("setne %al");
+                     Store_Value
+                       (Value, Accumulator (Size_Of_Value (Value)));
+                  end;
                when Landin.IR.Load =>
                   Move (Slot_Operand
                           (Landin.IR.Slot_Of (Of_Unit, Item, Value)),
@@ -5167,11 +5256,15 @@ package body Landin.Backend.X86_64 is
                Put (Done & ":");
             end Packed_Atom;
          begin
-            if Landin.IR.Is_Vector (Of_Unit, Item, Value) then
+            if Landin.IR.Is_Vector (Of_Unit, Item, Value)
+              and then Op not in Landin.IR.Load_Indirect
+                | Landin.IR.Store_Indirect
+            then
                Emit_Vector (Value);
                return;
             end if;
             if Value = Skipped_Store or else Value = Skipped_Load
+              or else Value = Fused_Increment
               or else (Optimized and then Carrying (Positive (Value)) > 0)
             then
                return;
@@ -5201,7 +5294,8 @@ package body Landin.Backend.X86_64 is
             end if;
             case Op is
                when Landin.IR.Broadcast | Landin.IR.Lanewise
-                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                   raise Landin.Compiler_Defect with
                     "a vector reached the x86-64 backend (D4560)";
                when Landin.IR.Assembly =>
@@ -5523,8 +5617,37 @@ package body Landin.Backend.X86_64 is
                            Add : constant String :=
                              (if Into_Type = Landin.Types.F32
                               then "addss" else "addsd");
+                           --  D4707: a quadword held in a general register
+                           --  is converted where it is; the unsigned half
+                           --  above 2**63 still works in %rax.
+                           --  So is a word a 32-bit load wrote, which
+                           --  that load zero-extended (D4705).
+                           Held_In : constant String :=
+                             (if not Optimized
+                                or else Allocation_Plan.Value
+                                  (Positive (Source)).Kind /= Allocation.GP
+                              then ""
+                              elsif From_Size = Landin.Targets.Byte_8
+                              then Value_Operand (Source)
+                              elsif From_Size = Landin.Targets.Byte_4
+                                and then not Landin.Types.Is_Signed (From)
+                                and then Landin.IR.Op_Of
+                                  (Of_Unit, Item, Source)
+                                  in Landin.IR.Load_Indirect
+                                   | Landin.IR.Load_Element
+                                and then not Allocation.Packed_Part
+                                  (Of_Unit, Item, Source)
+                              then Allocation.Name
+                                (Allocation_Plan.Value
+                                   (Positive (Source)).Register,
+                                 Landin.Targets.Byte_8)
+                              else "");
+                           Converts : constant String :=
+                             (if Held_In /= "" then Held_In else "%rax");
                         begin
-                           if Landin.Types.Is_Signed (From) then
+                           if Held_In /= "" then
+                              null;
+                           elsif Landin.Types.Is_Signed (From) then
                               Emit
                                 ((case From_Size is
                                     when Landin.Targets.Byte_1 => "movsbq ",
@@ -5543,11 +5666,14 @@ package body Landin.Backend.X86_64 is
                               --  half of u64, convert the sticky half and
                               --  double it; this is the same nearest-even
                               --  answer as converting the unsigned value.
-                              Emit ("testq %rax, %rax");
+                              Emit ("testq " & Converts & ", " & Converts);
                               Emit ("js " & High_Unsigned);
-                              Emit (Convert & " %rax, %xmm0");
+                              Emit (Convert & " " & Converts & ", %xmm0");
                               Emit ("jmp " & Converted);
                               Put (High_Unsigned & ":");
+                              if Held_In /= "" then
+                                 Emit ("movq " & Held_In & ", %rax");
+                              end if;
                               Emit ("movq %rax, %rdx");
                               Emit ("shrq $1, %rax");
                               Emit ("andq $1, %rdx");
@@ -5556,7 +5682,7 @@ package body Landin.Backend.X86_64 is
                               Emit (Add & " %xmm0, %xmm0");
                               Put (Converted & ":");
                            else
-                              Emit (Convert & " %rax, %xmm0");
+                              Emit (Convert & " " & Converts & ", %xmm0");
                            end if;
                            Emit
                              (Float_Move
@@ -5944,8 +6070,13 @@ package body Landin.Backend.X86_64 is
                                     when Landin.Targets.Byte_8 => "movq ")
                                  & Value_Operand (Source) & ", " & Work);
                            elsif Direct
-                             and then From_Size in Landin.Targets.Byte_1
-                               | Landin.Targets.Byte_2
+                             and then
+                               (From_Size in Landin.Targets.Byte_1
+                                  | Landin.Targets.Byte_2
+                                or else
+                                  (From_Size = Landin.Targets.Byte_4
+                                   and then not Allocation.Packed_Part
+                                     (Of_Unit, Item, Source)))
                              and then (Landin.IR.Op_Of (Of_Unit, Item, Source)
                                          in Landin.IR.Load_Indirect
                                           | Landin.IR.Load_Element
@@ -5971,7 +6102,9 @@ package body Landin.Backend.X86_64 is
                               --  extends to 64 bits, so widening it in
                               --  the same register moves nothing; so is
                               --  one read from a slot every store of
-                              --  which extends it (D2654).
+                              --  which extends it (D2654).  D4705: a word
+                              --  loaded with `movl` is extended the same
+                              --  way.
                               null;
                            elsif Direct then
                               Emit ((case From_Size is
@@ -6402,19 +6535,29 @@ package body Landin.Backend.X86_64 is
                   end;
 
                when Landin.IR.Load_Indirect =>
-                  declare
-                     Held : constant Held_Size := Size_Of_Value (Value);
-                  begin
-                     Deliver_Load (Held, Indirect_Operand);
-                  end;
+                  if Landin.IR.Is_Vector (Of_Unit, Item, Value) then
+                     Emit_Vector (Value, Indirect_Operand);
+                  else
+                     declare
+                        Held : constant Held_Size := Size_Of_Value (Value);
+                     begin
+                        Deliver_Load (Held, Indirect_Operand);
+                     end;
+                  end if;
 
                when Landin.IR.Store_Indirect =>
-                  declare
-                     Held : constant Held_Size := Size_Of_Value (Operand (2));
-                  begin
-                     Store_Through
-                       (Held, Source_Operand (Operand (2)), Indirect_Operand);
-                  end;
+                  if Landin.IR.Is_Vector (Of_Unit, Item, Value) then
+                     Emit_Vector (Value, Indirect_Operand);
+                  else
+                     declare
+                        Held : constant Held_Size :=
+                          Size_Of_Value (Operand (2));
+                     begin
+                        Store_Through
+                          (Held, Source_Operand (Operand (2)),
+                           Indirect_Operand);
+                     end;
+                  end if;
 
                when Landin.IR.Load =>
                   declare
@@ -6491,6 +6634,10 @@ package body Landin.Backend.X86_64 is
                        (if Op = Landin.IR.Shift_Left then "shl"
                         elsif Signed then "sar"
                         else "shr");
+                     Within_Width : constant Boolean :=
+                       Optimized
+                       and then Landin.IR.Is_Within_Width
+                         (Of_Unit, Item, Value);
                   begin
                      if Optimized and then Landin.IR.Op_Of
                        (Of_Unit, Item, Operand (2)) = Landin.IR.Number
@@ -6518,27 +6665,48 @@ package body Landin.Backend.X86_64 is
                            return;
                         end;
                      end if;
+                     --  D4744: an amount the simplifier proved at least
+                     --  zero and below the width needs neither test, and
+                     --  the shift is made where its result lives; %cl is
+                     --  no allocated register.
+                     if Within_Width
+                       and then not (Has_BMI2
+                                     and then Held in Landin.Targets.Byte_4
+                                                    | Landin.Targets.Byte_8)
+                     then
+                        Emit ("movb "
+                              & Value_Operand
+                                  (Operand (2), Landin.Targets.Byte_1)
+                              & ", %cl");
+                        Integer_Unary
+                          (Instruction & Suffix (Held) & " %cl, ",
+                           Check => "");
+                        return;
+                     end if;
                      Emit ("mov" & Suffix (Held) & " "
                            & Value_Operand (Operand (2)) & ", "
                            & Accumulator (Held));
 
-                     if Signed then
-                        Emit ("cmp" & Suffix (Held) & " $0, "
-                              & Accumulator (Held));
-                        Trap_On ("jl");
-                     end if;
+                     if not Within_Width then
+                        if Signed then
+                           Emit ("cmp" & Suffix (Held) & " $0, "
+                                 & Accumulator (Held));
+                           Trap_On ("jl");
+                        end if;
 
-                     --  Every remaining amount is at or above zero, so the
-                     --  width test is an unsigned one on both signednesses.
-                     Emit ("cmp" & Suffix (Held) & " $"
-                           & Trimmed
-                               (Landin.Targets.Bit_Width'Image (Bits))
-                           & ", " & Accumulator (Held));
-                     Emit ("jb " & In_Range);
-                     Emit ("mov" & Suffix (Held) & " $0, "
-                           & Value_Operand (Value));
-                     Emit ("jmp " & Done);
-                     Put (In_Range & ":");
+                        --  Every remaining amount is at or above zero, so
+                        --  the width test is an unsigned one on both
+                        --  signednesses.
+                        Emit ("cmp" & Suffix (Held) & " $"
+                              & Trimmed
+                                  (Landin.Targets.Bit_Width'Image (Bits))
+                              & ", " & Accumulator (Held));
+                        Emit ("jb " & In_Range);
+                        Emit ("mov" & Suffix (Held) & " $0, "
+                              & Value_Operand (Value));
+                        Emit ("jmp " & Done);
+                        Put (In_Range & ":");
+                     end if;
 
                      --  BMI2 takes the count from any register, here the
                      --  accumulator that already holds it, and the shifted
@@ -6553,7 +6721,9 @@ package body Landin.Backend.X86_64 is
                         Emit ("mov" & Suffix (Held) & " "
                               & Accumulator (Held) & ", "
                               & Value_Operand (Value));
-                        Put (Done & ":");
+                        if not Within_Width then
+                           Put (Done & ":");
+                        end if;
                         return;
                      end if;
 
@@ -6568,7 +6738,9 @@ package body Landin.Backend.X86_64 is
                      Emit ("mov" & Suffix (Held) & " "
                            & Accumulator (Held) & ", "
                            & Value_Operand (Value));
-                     Put (Done & ":");
+                     if not Within_Width then
+                        Put (Done & ":");
+                     end if;
                   end;
 
                when Landin.IR.Bitwise_And
@@ -7558,15 +7730,11 @@ package body Landin.Backend.X86_64 is
                            raise Compiler_Defect with
                              "float remainder passed IR verification";
                         end if;
-                        Emit (Float_Move
-                                (Kind = Landin.Types.F32,
-                                 Value_Operand (Operand (1)), "%xmm0"));
-                        Emit ((if Kind = Landin.Types.F32
-                               then "divss " else "divsd ")
-                              & Value_Operand (Operand (2)) & ", %xmm0");
-                        Emit (Float_Move
-                                (Kind = Landin.Types.F32,
-                                 "%xmm0", Value_Operand (Value)));
+                        --  D4706: in the quotient's own register, as an
+                        --  addition or a product is.
+                        Float_Binary
+                          (if Kind = Landin.Types.F32 then "divss"
+                           else "divsd");
                         return;
                      end if;
 
@@ -7619,6 +7787,40 @@ package body Landin.Backend.X86_64 is
                            then
                               Emit ("mov" & Suffix (Held) & " $0, "
                                     & Value_Operand (Value));
+                              return;
+                           end if;
+                           --  D4708: unsigned, in the result's own
+                           --  register, which allocation gives the
+                           --  dividend when it dies here.
+                           if not Signed and then Optimized
+                             and then Shift > 0
+                             and then Allocation_Plan.Value
+                               (Positive (Value)).Kind = Allocation.GP
+                             and then (Op = Landin.IR.Divide
+                                       or else Shift <= 31)
+                           then
+                              declare
+                                 Into : constant String :=
+                                   Value_Operand (Value);
+                                 Left : constant String :=
+                                   Value_Operand (Operand (1));
+                              begin
+                                 if Left /= Into then
+                                    Emit ("mov" & Suffix (Held) & " "
+                                          & Left & ", " & Into);
+                                 end if;
+                                 if Op = Landin.IR.Divide then
+                                    Emit ("shr" & Suffix (Held) & " $"
+                                          & Trimmed (Natural'Image (Shift))
+                                          & ", " & Into);
+                                 else
+                                    Emit ("and" & Suffix (Held) & " $"
+                                          & Trimmed
+                                              (Landin.Types.Magnitude'Image
+                                                 (Magnitude - 1))
+                                          & ", " & Into);
+                                 end if;
+                              end;
                               return;
                            end if;
                            Load_Value (Operand (1));
@@ -8220,7 +8422,95 @@ package body Landin.Backend.X86_64 is
                        Is_Number (If_True, 1) and then Is_Number (If_False, 0);
                      Counts_Down : constant Boolean :=
                        Is_Number (If_True, 0) and then Is_Number (If_False, 1);
+
+                     --  D4500: the condition under which the choice is one.
+                     Holds : constant String :=
+                       (if Counts_Up then Flags
+                        else Inverse_Condition (Flags));
+                     --  The addition right after a fused choice of one or
+                     --  zero that is its one use, when that addition cannot
+                     --  trap, has a word or doubleword register to live in,
+                     --  and its other addend is no constant; No_Value
+                     --  otherwise.
+                     function Increment return Landin.IR.Value_Id;
+
+                     function Increment return Landin.IR.Value_Id is
+                        Sum : constant Landin.IR.Value_Id := Next_Instruction;
+                     begin
+                        if not Optimized or else not Fused
+                          or else not (Counts_Up or else Counts_Down)
+                          or else Holds not in "ae" | "b"
+                          or else Uses (Positive (Value)) /= 1
+                          or else Sum = Landin.IR.No_Value
+                        then
+                           return Landin.IR.No_Value;
+                        end if;
+                        if not (Landin.IR.Op_Of (Of_Unit, Item, Sum)
+                                  = Landin.IR.Wrapping_Add
+                                or else
+                                  (Landin.IR.Op_Of (Of_Unit, Item, Sum)
+                                     = Landin.IR.Add
+                                   and then Landin.IR.Is_Unchecked
+                                     (Of_Unit, Item, Sum)))
+                          or else
+                            (Landin.IR.Nth_Operand (Of_Unit, Item, Sum, 1)
+                               = Value)
+                            = (Landin.IR.Nth_Operand (Of_Unit, Item, Sum, 2)
+                                 = Value)
+                          or else Size_Of_Value (Sum)
+                            not in Landin.Targets.Byte_4
+                                 | Landin.Targets.Byte_8
+                          or else Allocation_Plan.Value (Positive (Sum)).Kind
+                            /= Allocation.GP
+                        then
+                           return Landin.IR.No_Value;
+                        end if;
+                        declare
+                           Other : constant Landin.IR.Value_Id :=
+                             Landin.IR.Nth_Operand
+                               (Of_Unit, Item, Sum,
+                                (if Landin.IR.Nth_Operand
+                                      (Of_Unit, Item, Sum, 1) = Value
+                                 then 2 else 1));
+                        begin
+                           return
+                             (if Landin.IR.Op_Of (Of_Unit, Item, Other)
+                                   = Landin.IR.Number
+                                or else Allocation_Plan.Value
+                                  (Positive (Other)).Kind
+                                  not in Allocation.GP | Allocation.Stack
+                              then Landin.IR.No_Value else Sum);
+                        end;
+                     end Increment;
+
+                     Sum : constant Landin.IR.Value_Id := Increment;
                   begin
+                     if Sum /= Landin.IR.No_Value then
+                        --  D4500: the sum is the other addend plus one less
+                        --  the carry, `sbb $-1`, when the choice is one on
+                        --  a clear carry, and plus the carry, `adc $0`,
+                        --  when it is one on a set carry.  The move that
+                        --  first carries the addend into the sum's register
+                        --  leaves the flags as they were.
+                        declare
+                           Width : constant Held_Size := Size_Of_Value (Sum);
+                           Other : constant Landin.IR.Value_Id :=
+                             Landin.IR.Nth_Operand
+                               (Of_Unit, Item, Sum,
+                                (if Landin.IR.Nth_Operand
+                                      (Of_Unit, Item, Sum, 1) = Value
+                                 then 2 else 1));
+                           Into : constant String := Value_Operand (Sum);
+                        begin
+                           Carry (Width, Source_Operand (Other), Into);
+                           Emit ((if Holds = "ae" then "sbb" else "adc")
+                                 & Suffix (Width)
+                                 & (if Holds = "ae" then " $-1, " else " $0, ")
+                                 & Into);
+                        end;
+                        Fused_Increment := Sum;
+                        return;
+                     end if;
                      if Optimized and then (Counts_Up or else Counts_Down)
                      then
                         declare
@@ -9387,7 +9677,8 @@ package body Landin.Backend.X86_64 is
                begin
                   case Op is
                      when Landin.IR.Broadcast | Landin.IR.Lanewise
-                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                         raise Landin.Compiler_Defect with
                           "a vector reached a datum (D4560)";
                      when Landin.IR.Number =>

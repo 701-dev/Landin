@@ -49,7 +49,11 @@ several of the tasks together.
 | Give a shorter lifetime inside a region its own memory | `zone.over(space, parent)` over the region's parent, and `zone.reset(scratch)` after each round | [core/zone](../core/zone) |
 | Measure the program's own memory | `heap.in_use(memory)`, `heap.peak_in_use(memory)` and `heap.peak_resident(memory)` | [hosted/heap](../hosted/heap) |
 | Read a file line by line | `io.open_read(host, path)`, `io.lines_over(host, file, buffer)`, then `io.read_line(lines)` until `item.at_end`, and `io.close(host, file)` | [core/io](../core/io) |
-| Read a whole file into memory | `io.open_read(host, path)`, then `io.read(host, file, chunk)` until it gives 0, adding each piece to a builder with `text.append(whole, chunk[0..<got])`, and `io.close(host, file)`. The two kinds of builder are compared after this table | [core/io](../core/io), [core/text](../core/text) |
+| Read a whole file or standard input into memory | `io.read_all(host, file, whole)` appends it to a builder, made with `text.growing(any(addr memory))` or `text.over(buffer)`. Call it after `io.open_read(host, path)` and before `io.close(host, file)`, or pass `io.input(host)` as the file. `text.used(whole)` lends the bytes. The two kinds of builder are compared after this table | [core/io](../core/io), [core/text](../core/text) |
+| Work on input as text | `input := try text.from_bytes(bytes)` checks once that the bytes are UTF-8, and `text.lines`, `text.split`, `text.equal`, `text.append_replaced` and the rest take `input` | [core/text](../core/text) |
+| Compare bytes that need not be text | `text.equal_bytes(left, right)`; `cmp.compare(left, right)` orders them | [core/text](../core/text) |
+| Count things in a map | `slot := try map.at_or_insert(counts, memory, key, 0)`, then `slot.val += 1` | [core/map](../core/map) |
+| Sort a map's entries, by count or anything else | `map.append_entries(counts, memory, list)` into a `vec.list(map.entry(key, item))`, then `sort.sort_by(vec.used(list), context, less)` | [core/map](../core/map), [core/sort](../core/sort) |
 | Write straight to standard error | `io.write(host, io.err(host), bytes)` | [core/io](../core/io) |
 | Turn a failure into words for a person | `compiler.summary(problem)`, for the library's atoms, an errno from `platform/posix` and a program's own; `compiler` needs no import | [A failure in words](#a-failure-in-words) |
 | Right-align a number in a column | `io.format(out, "{:8}\n", [any(addr value)])`: a number goes to the right of its width, text to the left, and `{:<8}`, `{:>8}` and `{:^8}` say otherwise | [core/text](../core/text) |
@@ -77,9 +81,9 @@ reads a file both ways. Its runs over
 [a smaller one](../compiler/tests/fixtures/runtime/library-read-whole-file-fits/output.txt)
 and
 [a missing one](../compiler/tests/fixtures/runtime/library-read-whole-file-missing/output.txt)
-are the compiler's own tests. The `read_all` function of
-[reverse-complement](../examples.md#benchmarks-game-reverse-complement) is
-the same loop over standard input.
+are the compiler's own tests.
+[Reverse-complement](../examples.md#benchmarks-game-reverse-complement)
+reads its standard input with the same call.
 
 The next program does the common tasks of a small tool in one place. It
 numbers the lines of the file named on the command line, as `cat -n`
@@ -546,9 +550,11 @@ An insertion-ordered hash map with explicit entry walks.
 | `map.new` | Start an empty map that hashes its keys under a seed. |
 | `map.insert` | Add a key and its item, through the provider's handle. |
 | `map.get`, `map.at`, `map.contains` | Copy an item, lend a pointer to it, or ask whether a key is there. |
+| `map.at_or_insert` | Lend a pointer to a key's item. When the key is absent, first insert it with an item you give. |
 | `map.remove` | Remove a key. |
 | `map.entries`, `map.next_entry` | Walk the entries in insertion order. |
 | `for each in m` | The same walk through `core/iter`'s `iterable`, each entry a copy of its key and item. |
+| `map.append_entries` | Append a copy of every entry, in insertion order, to a list, to sort or index. |
 
 Keys are constrained on the `hashable` concept of `core/cmp`, whose table
 lists the types `hashable` ships for. An alternative policy uses a
@@ -583,6 +589,32 @@ share one probe chain and spread under another seed;
 draws its seed from the system's entropy, and
 [a firmware map](../compiler/tests/fixtures/runtime/map-firmware-seed/main.ldn)
 is given two words.
+
+Counting each key takes one call per key: `map.at_or_insert(counts, memory,
+key, 0)` lends the key's count, first inserting the key with 0 when it is
+absent, and `slot.val += 1` counts it. The pointer borrows the map until
+its last use, as `map.at`'s does.
+
+The only order a map has is insertion order. To rank its entries,
+`map.append_entries` appends them to a `vec.list(map.entry(key, item))`,
+and `vec.used` lends them as a slice for `sort.sort_by`. The comparison
+may ignore its context:
+
+```text
+more_often: (by: u8, left: map.entry(u64, u32),
+             right: map.entry(u64, u32)) -> (yes: bool) =
+    _ = by
+    yes = left.item > right.item
+end more_often
+
+    try map.append_entries(counts, memory, ranked)
+    sort.sort_by(vec.used(ranked), u8(0), more_often)
+```
+
+A program may instead give its entry type an order of its own,
+`map.entry(u64, u32) is cmp.ordered (less: before)`, and call `sort.sort`.
+[This program](../compiler/tests/fixtures/runtime/core-map-at-or-insert/main.ldn)
+counts keys and ranks them.
 
 There are two ways to walk a map. One starts at `map.entries()` and
 asks `map.at_end` before each `map.next_entry`, which never fails;
@@ -656,6 +688,7 @@ Byte cursors, validated UTF-8 views, positions and searches inside them, trimmin
 | `text.trim` and its kin | Take White_Space, or a scalar you name, off either end. |
 | `text.split`, `text.split_scalar`, `text.fields`, `text.lines` | Walk the parts between separators, the fields between spaces, or the lines, in a `for` loop. |
 | `text.find_byte`, `text.find_bytes` and their kin | Search bytes that need not be text. |
+| `text.equal`, `text.equal_bytes` | Say whether two texts, or two byte strings that need not be text, are the same bytes. |
 | `text.equal_ascii_caseless` and its kin | Compare with only A to Z folded, for an image that cannot carry `core/unicode`. |
 | `text.encode` | Write a scalar's UTF-8 bytes into your buffer. |
 | `text.utf8_over`, `text.utf8_growing` | Make a builder that only ever holds UTF-8, over your buffer or growing from an allocator. |
@@ -825,7 +858,14 @@ The edges:
 `[]u8`, which need not be UTF-8, as C's `memchr` and `memmem` do. Each has
 a `_from` form, and `find_last_byte` and `find_last_bytes` search from the
 end. A position over bytes is a byte offset, so every offset is a
-position.
+position. `equal_bytes(left, right)` says whether two `[]u8` are the same
+bytes, as `equal` does for text.
+
+Bytes read from a file or standard input are text once `from_bytes` has
+checked them: `input := try text.from_bytes(text.used(whole))` lends them
+as `utf8`, copying nothing, and every call for text then takes `input`.
+[Correcting a misspelling](../examples.md#correcting-a-misspelling) reads
+its input this way.
 
 ### Comparing without case over ASCII
 
@@ -879,6 +919,7 @@ caller passes `inout`.
 | `used` | Lend what the builder holds, until the builder next changes. |
 | `length` | The offset the next piece begins at. |
 | `clear`, `truncate` | Empty the builder, or cut it back. |
+| `spare_bytes`, `extend_bytes` | Lend the room past what the builder holds, making room as an append does, for a read to fill; then count what was written there as appended. |
 
 An append, and `format`, may be given the builder's own bytes,
 `text.used(line)` or a part of it. What is written is what they held when
@@ -1958,6 +1999,7 @@ The table below shows typical use, as in the tour's first program:
 | Write straight to a stream | `io.write(host, io.err(host), bytes)` writes all the bytes, or fails with `io_failed`. |
 | Get an argument | `path := try io.argument(host, 0)` lends the first argument after the program's name as an OS string, or fails with `mem.not_found`. `io.arguments_length(host)` counts the arguments. |
 | Read a file line by line | `file := try io.open_read(host, path)` opens it. `mut lines := io.lines_over(host, file, buffer)` makes a line reader over your buffer. `item := try io.read_line(lines)` gives each line in `item.bytes` until `item.at_end`. `try io.close(host, file)` closes the file. |
+| Read a whole file or standard input | `try io.read_all(host, io.input(host), whole)` appends everything left to read to the builder `whole`; `text.used(whole)` lends it. A growing builder grows as the input arrives; one over your buffer reports `mem.out_of_memory` when the input does not fit, holding what did. |
 
 ### Providers
 
@@ -4328,14 +4370,18 @@ divisor or denominator, an even root of a negative value, a root of degree
 0, a modulus that is not positive, a negative exponent for a modulus. A
 float is rounded once: `to_f32` never goes through an `f64`.
 
-Multiplication is schoolbook, Karatsuba and Toom-3 by size; division and
-decimal text are quadratic; the greatest common divisor takes Lehmer's
-steps, a limb's worth of Euclid's algorithm decided from the numbers' top
-bits and applied at once. On firmware every product is schoolbook and a
-greatest common divisor is Euclid's by division, which keeps the code
-small and gives the same results (D4152). On x86-64, a product of two million-bit
-numbers takes about 65 ms, and a division of two million bits by one
-million about 2.1 s;
+Multiplication is schoolbook, Karatsuba and Toom-3 by size; division is
+Algorithm D for short numbers and Burnikel and Ziegler's recursion over
+the multiplication for long ones, and decimal text of a long number is
+written by halves over that division (D4400); the greatest common divisor
+takes Lehmer's steps, a limb's worth of Euclid's algorithm decided from
+the numbers' top bits and applied at once. On firmware every product is
+schoolbook, every division Algorithm D, every decimal text written nine
+digits a pass, and a greatest common divisor is Euclid's by division,
+which keeps the code small and gives the same results (D4152). On x86-64,
+a product of two million-bit numbers takes about 60 ms, a division of two
+million bits by one million about 150 ms, and the decimal text of a
+million bits about 210 ms;
 [the measurements](../compiler/tests/big/README.md#timing) have the table. The
 module has no floating point of any precision, which the layers leave
 room for, no FFT or Toom variant above three, no primality test or
@@ -4373,15 +4419,17 @@ bits on every target, so a result is the same limbs everywhere.
 | `limbs.shift_left`, `limbs.shift_right` | A shift by a count below 32, returning the bits shifted out. |
 | `limbs.divide_limb`, `limbs.remainder_limb` | Division by one limb, returning the remainder, with or without the quotient. |
 | `limbs.multiply`, `limbs.multiply_scratch` | The product, of `lenof left + lenof right` limbs: schoolbook below 48 limbs, Karatsuba below 150 and Toom-3 above, and schoolbook at every length on firmware. `multiply_scratch` is the scratch length it needs, 0 on firmware. |
-| `limbs.divide`, `limbs.divide_scratch` | The quotient and remainder by Knuth's Algorithm D, for a divisor whose top limb is not zero and which is no longer than the numerator. `divide_scratch` is the scratch length it needs. |
-| `limbs.write_decimal`, `limbs.decimal_length`, `limbs.write_hex`, `limbs.hex_length` | Digits written to bytes, returning their count; the hex is lower case, with no leading zero, and `0` for zero. The lengths are what the bytes must hold: 10 a limb and one for decimal, 8 a limb and one for hex. |
+| `limbs.divide`, `limbs.divide_scratch` | The quotient and remainder, for a divisor whose top limb is not zero and which is no longer than the numerator: by Knuth's Algorithm D, and where the divisor and the quotient both reach 16 limbs on a hosted target by Burnikel and Ziegler's recursion. `divide_scratch` is the scratch length it needs. |
+| `limbs.write_decimal`, `limbs.decimal_length`, `limbs.decimal_scratch`, `limbs.write_hex`, `limbs.hex_length` | Digits written to bytes, returning their count; the hex is lower case, with no leading zero, and `0` for zero. The lengths are what the bytes must hold: 10 a limb and one for decimal, 8 a limb and one for hex. Decimal text of 20 limbs or more on a hosted target is written by halves, dividing by powers of ten; `decimal_scratch` is the scratch length it needs. |
 | `limbs.read_decimal`, `limbs.decimal_limbs`, `limbs.read_hex`, `limbs.hex_limbs` | Digits read into limbs, returning the limb count and failing `text.invalid_number`. The lengths are what the limbs must hold: for decimal, one limb for every nine digits and one more. |
 
 Each routine says how long its destination must be. `limbs.multiply`
 writes `lenof left + lenof right` limbs; `limbs.divide` writes a quotient
 of `lenof numerator - lenof divisor + 1` limbs and a remainder as long as
-the divisor, with scratch of the two lengths and one more;
-`limbs.write_decimal` takes scratch as long as the value. A requirement
+the divisor, with scratch of the two lengths and one more, and more where
+the recursion runs; `limbs.write_decimal` takes scratch as long as the
+value on firmware and below 20 limbs, and four to seven times as
+long above. A requirement
 not met stops the program, as `panic.require` does.
 
 A destination may be an operand's own slice for `add`, `add_limb`,
@@ -6445,7 +6493,9 @@ feature. The baseline checks nothing. `level`, `read_cpu_words` and
 When the C runtime started the program instead, under `--link=libc`,
 `adopt_start` takes the environment and the auxiliary vector from the
 `argc`, `argv` and `envp` C's `main` was given, which `platform/posix`'s
-argument initializer passes it.
+argument initializer passes it. A static program's initializer makes no
+such call, so its image does not hold `adopt_start` unless the program
+calls it itself.
 
 It takes them only when they are laid out as the kernel lays out the
 initial stack:

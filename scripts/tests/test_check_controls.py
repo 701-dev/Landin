@@ -235,6 +235,14 @@ class PortablePaths(unittest.TestCase):
             self.assertEqual(len(said), 1, (name, said))
             self.assertIn("write it at run time", said[0])
 
+    def test_a_path_under_a_home_directory_is_reported(self):
+        #  A lock path missing its leading `/` was committed.
+        said = reasons(checker.check_portable_paths, written={
+            "home/someone/src/Landin-x/compiler/ada/.build-locks/all": "x\n",
+            "docs/home/page.md": "x\n"})
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("home directory", said[0])
+
     def test_names_differing_only_in_case_are_reported(self):
         said = reasons(checker.check_portable_paths, written={
             "docs/Guide.md": "x\n", "docs/guide.md": "y\n"})

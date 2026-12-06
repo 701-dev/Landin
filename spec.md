@@ -7572,6 +7572,146 @@ linux-arm64, darwin-arm64, freebsd-arm64 and windows-arm64,
 `lanes-ready` in `compiler/tests/debugging/registers.ldn`, which GDB on
 linux-arm64 and LLDB on darwin-arm64 read a `[2]f64` from its V register
 at, its values written as floats.
+
+### D4780 — A counted loop over slices runs on a vector register's lanes
+
+**The tour said** at [0590] that vector instructions are an optimisation,
+never needed for a correct result, and that nothing is reassociated; D4560
+and D4720 hold an array of a vector register's size in one, but a loop
+over slices, an `axpy`, a fill, a copy, a byte search or `core/big`'s limb
+shifts, still ran one element at a time. The explicit vector form D4560
+names is still open, and nothing here presumes its design.
+
+**Chosen:** at `speed`, on a hosted x86-64 or arm64 target,
+`Landin.IR.Loop_Vectors` gives a counted loop a vector copy in front of it.
+The loop qualifies when its head compares one `usize` slot, the counter,
+with a constant or a slot the loop never writes, and its one latch steps
+the counter by one: up while it is below the bound, down while it is
+above. Its body is at most twelve blocks with no loop of their own and no
+way in but the head. Every value of the body is uniform, the same in every
+iteration a vector covers or differing only by an element's position, or
+holds one value per lane. Uniform values are constants, slots the loop
+never writes, the counter, other `usize` slots stepped by an amount the
+loop never changes, read before their step, and an element address of a
+slice at one of those plus or minus a constant. Lane values are read
+through such an address or computed from lane values and uniform ones by
+an operation each lane computes as the scalar one does: float `+`, `-`,
+`*`, `/` and negation, wrapping integer arithmetic and an unchecked one,
+which cannot trap, the bitwise operations, complement, and an unsigned
+shift of lanes of two bytes or more by an amount the loop never changes. A
+slot written with lane values is written before it is read in every
+iteration and read nowhere else; it becomes a vector slot. An equality of
+integer lanes is a mask, and its one use is a branch out of the loop: a
+search. A branch on a uniform condition inside the body stays a branch.
+Anything else keeps the loop scalar: a call, any other memory access, a
+conversion, a checked integer operation on lanes, a comparison other than
+equality, and above all a slot carried from one iteration to the next,
+such as a sum, so nothing is reordered and no product and sum are fused.
+At most one slice is written, a search writes none and steps nothing but
+its counter, and a loop that writes nothing and does not search is left
+alone.
+
+The copy runs only when guards before it pass, and otherwise the original
+loop runs every iteration: the loop runs at all; at least one vector's
+worth of iterations remain; every other stepped slot steps by exactly one;
+each checked element access is in bounds over every iteration the copy
+will run; the slice written does not start just above a slice read, going
+up, or just below it, going down, by less than a vector, where an
+iteration would read what an earlier one in the same vector wrote; and
+D4781's fields lie outside what is written. Where the slice read and the
+slice written are one slice indexed by one slot, the distance is known at
+compile time: a load an earlier lane's store could reach keeps the loop
+scalar, and no guard is made. Then the copy runs whole vectors of
+iterations, each block of the body one block of lanes, its loads before
+its store as each iteration's are, and steps the counter and every
+stepped slot by a vector. Going down, lane zero is the last iteration's
+element. It leaves the counter and every stepped slot where the original
+loop goes on, which runs the iterations that remain: the tail. A
+search's copy leaves for the original loop as soon as any lane matches,
+without stepping, and that loop leaves at the first element that does, as
+it would have. No trap moves: the copy's accesses were shown in bounds,
+its operations cannot trap, and the checks of the original loop are its
+own. A lane is as wide as the level's widest vector register: 16 bytes on
+x86-64 below `x86-64-v3` and on arm64, 32 bytes from `x86-64-v3`.
+
+Measured with `perf stat`'s user instructions, base `4234d9e41` against
+this, pidigits of 4,000 digits, its output the same: 9,733.8 M to 6,741.1
+M at `x86-64-v1` (−30.7%) and 9,221.7 M to 6,121.6 M at `x86-64-v3`
+(−33.6%), the limb shifts, copies, compares, differences and searches of
+`core/big` among the loops vectorized. `numeric/dense`'s `multiply_vector`
+of a 1,000 by 1,000 matrix laid out by columns, 2,000 times: 48,148.4 M
+to 20,452.5 M at `x86-64-v1` (−57.5%) and 9,943.0 M at `x86-64-v3`
+(−79.3%). A matrix laid out by rows takes the dot-product path, a sum
+carried across its loop, which stays scalar.
+
+**The alternatives:** reordering a reduction across lanes, which [0590]
+and D162 refuse, and contracting a product and a sum, which rounds once;
+a separate tail loop of its own, where the original loop already is one,
+and with it no code but the copy's; versioning on alignment, which
+x86-64's and arm64's unaligned moves make unnecessary; masked or gathered
+lanes for a branch on a lane condition, which neither SSE2 nor NEON has
+cheaply; a guard per store and load pair of a loop that writes two
+slices, left until a loop needs it; and loops of the RISC-V, Cortex-M and
+Xtensa targets, whose descriptions have no vector registers.
+
+**Pinned by** the runtime fixture `counted-loops-on-lanes`, run at every
+profile and at `x86-64-v2` and `x86-64-v3`, which checks every loop shape
+above against a loop that carries a value and so stays scalar, over every
+length around a vector's and slices of one array overlapping at every
+distance both ways, and `ir opt/counted loops run on vector lanes`.
+
+### D4781 — A field the loop reads, of storage whose address is taken, is guarded against its store
+
+**The tour said** nothing. D4780 reads a slot the loop never writes as
+invariant; but a slot whose address something takes, as a by-value
+parameter handed to a callee is, could be reached through that address by
+the loop's own store, and the original loop would then read the new value
+in the next iteration. `numeric/dense`'s vectors and matrices are such
+parameters, and the slices, steps and lengths their loops read are their
+fields.
+
+**Chosen:** such a read is invariant, and watched. For each one the copy's
+guards form the field's address and go on only when its bytes lie wholly
+below or wholly above the bytes the copy will store, so the store cannot
+reach it and every iteration reads what the first did. A search, which
+stores nothing, watches nothing.
+
+**The alternatives:** refusing the loop, which left `multiply_vector`
+scalar; and assuming that no slice reaches a parameter's own storage,
+which Landin does not promise.
+
+**Pinned by** the runtime fixture `counted-loops-on-lanes`, whose
+`add_strided` reads its steps from parameters as `numeric/dense` does.
+
+### D4782 — x86-64 and arm64 select D4780's lanes
+
+**The tour said** nothing.
+
+**Chosen:** a vector read or written through an address is one unaligned
+move of the whole register: `movupd`, or `vmovupd` at `x86-64-v3`,
+through whatever address operand the access is given; `ldr q` and `str q` on arm64, through a register, or through a
+base and an unscaled index for byte lanes, since a `q` access scales by
+sixteen only. x86-64 writes `pand`, `por`, `pxor` and `pcmpeq` for the
+bitwise operations and equality masks, complement as an exclusive or with
+all ones made in the scratch register, and `psll` and `psrl` with the
+amount in the low quadword of the scratch register, or of the result's own
+home where the result has no register, since the scratch then computes
+it; an amount at or past the lane's width gives zero, as D13's shift
+does. `pmovmskb` and a test give Any_Lane's bool. arm64 writes `and`,
+`orr`, `eor` and `mvn` on `.16b`, `cmeq` on the lanes' arrangement, and
+`ushl` by the amount at most the lane's width, broadcast and negated for a
+right shift, since `ushl` reads only each count's low byte; `umaxv` and a
+comparison give Any_Lane's bool.
+
+**The alternatives:** an all-ones constant in `.rodata` for complement, a
+load where `pcmpeqd` makes it in one instruction; a second scratch
+register, which the allocator would have to give up everywhere; and
+`ptest`, which needs SSE4.1.
+
+**Pinned by** the runtime fixture `counted-loops-on-lanes` at
+`x86-64-v1`, `x86-64-v2` and `x86-64-v3` and on every arm64 target it
+runs on.
+
 ### D438 — An immutable module integer is an array bound
 
 **The tour said** at [0520] that an array's length is part of its type, and
@@ -26324,6 +26464,71 @@ stack depth at every instruction and is left to a later item.
 inside a profile's 1 MiB regions are JAL's own and whose saves are
 sp-relative, and by the RV32 lanes' corpus fitting the reference's 32 KiB.
 
+### D4660 — RV32's text is made denser after selection, its homes reached from sp
+
+**The tour said** nothing. D678 left every frame home a negative offset
+from x8, which no compressed load or store takes, and named sp-relative
+homes as needing the stack's depth at every instruction. Selection also
+forms an address in a scratch register for one access, and passes a
+64-bit value through the fixed registers of its pair templates and their
+scratch homes, so RV32's `.text` over the eighteen firmware workloads was
+1.68 times Cortex-M0's at `size/auto`.
+
+**Chosen:** at XLEN 32, once a routine is written, `Landin.Backend.
+RiscV_Compaction` rewrites its text, keeping what every executed
+instruction computes. An address formed by `mv T, B` or `addi T, B, K`,
+and `addi T, T, K` after it, folds into the one access that reads it, a
+few lines that leave T and B alone between, when T is written again
+before it is read. Within a straight run a copy into a register already
+equal to its source goes, and a word reloaded from an x8 home the run
+last stored from a register still holding it becomes a move from that
+register, and a register write of an instruction that does nothing
+else goes when the register is written again before it is read. Unless
+debug output describes the homes, a store to a home no
+load of the routine reads goes, where neither x8 nor sp is read as a
+value, so no other code can reach the home. And a home's access is made
+from sp wherever sp's distance below x8 is the same on every way to it,
+found by following the routine's labels to a fixed point; the
+compressed forms then take offsets up to 252. A routine with an assembly
+block keeps its text; one with an address taken of a label or a jump
+through a register keeps its homes on x8. Over the eighteen firmware
+workloads RV32's `.text` falls 11.9% at `size/auto`, 9.1% at
+`speed/auto` and 27.7% at `none/off`, D4661's share included, every
+image returning its oracle's value, and the ratio to Cortex-M0's goes
+from 1.68 to 1.48 at `size/auto`; `geometry-matrices-f32`'s `inverse4`
+from 1.84 times Thumb's to 1.28.
+
+**The alternatives:** sp-relative homes in selection, which would track
+the depth through every label as the pass does afterwards, in each of
+the emitter's frame sites; 64-bit values held in register pairs, which
+would remove the pair templates' copies at their source and is a larger
+change of the allocator, left to a later item; and the same rewrites on
+RV64, whose images the item does not measure.
+
+**Pinned by** `backend/RV32 text is compacted` and the RV32 lanes'
+corpora.
+
+### D4661 — RV32's calls and addresses are relaxed
+
+**The tour said** nothing. The RISC-V emitter wrote `.option norelax`
+from its first form, with no recorded reason, so every call was
+`auipc` and `jalr`, eight bytes, where the linker could make it `jal` or
+`c.jal`.
+
+**Chosen:** at XLEN 32 the emitter writes `.option relax`, and the linker
+shortens a call, a tail call and an address it can reach in fewer
+bytes. Firmware's entry and vector words keep their own `norelax`
+(D680), and nothing in Landin's firmware defines `__global_pointer$`, so
+no access becomes gp-relative. Debug output under relaxation is line
+rows and CFI, which the assembler relocates. Alone it takes 2.2% of the
+workloads' `.text` at `size/auto`. RV64 keeps `norelax`.
+
+**The alternatives:** keeping `norelax`, the measured cost; and relaxing
+RV64 as well, whose hosted images link with the C library's start files
+and were not measured.
+
+**Pinned by** `backend/rv32 lowering is RV64's at XLEN 32`.
+
 ### D1405 — RV64 jumps near within a routine whose text is provably within JAL's reach
 
 **The tour said** nothing. D678 gave RV32's firmware near jumps from its
@@ -28723,6 +28928,24 @@ writes and so is left to the indirect load, whose emission was read.
 **Pinned by** `arm64 selection/a value read again is made in its slot`
 and `compiler/tests/measure/baselines/`.
 
+### D4711 — arm64 makes a float in the register of an operand dying there
+
+**The tour said** nothing. D2164 and D2714 make a value in its slot's
+register at its store, but only when nothing held that register through
+the value's own operation; an operand dying there still counted, though
+arm64's float operations read their operands before they write. n-body's
+`dx := b.x - c.x` subtracted into a register of its own and moved the
+difference into dx's, three times a pair.
+
+**Chosen:** a float addition, subtraction, product, quotient or square
+root may be made in a register busy through its own position when the
+only value holding it is an operand of it that dies there.
+
+**The alternatives:** letting every value take a register an operand frees at it, which a sequence of several instructions writing its result before its last read would break.
+
+**Pinned by** `arm64 selection/a result takes a dying operand's register`
+and n-body's count.
+
 ### D2165 — arm64 complements a 32-bit value in its 32-bit view
 
 **The tour said** nothing. `~x` of a `u32` or `i32` was `mvn` of the
@@ -28937,6 +29160,82 @@ by a reciprocal for every constant divisor, a larger change left to a
 measured need.
 
 **Pinned by** the RV32 lanes' corpus, the RV64 fixtures under QEMU and
+`compiler/tests/measure/baselines/`.
+
+### D4460 — A copy or a clear moves by the alignment of the part it reaches
+
+**The tour said** at [0430] that a pointer's alignment is the program's
+obligation, and D94 relied on it for a by-value parameter's transfer, but
+an ordinary copy or clear had no rule. RISC-V moved every record and array
+a byte at a time, six instructions a byte, at all four of its copy sites
+and in every clear, and Cortex-M did so whenever a runtime address was
+either end, its comment saying such an address "may be supplied with
+weaker alignment than its shape", which docs/ir.md contradicted. At
+`speed` the inliner copies a by-value aggregate argument into the copied
+body, so regex-redux copied 424 bytes a byte at a time on each of 1,841
+calls.
+
+**Chosen:** the part a copy or a clear reaches is aligned for its shape
+in every storage: frame and module storage by the target layout,
+including a reached field's offset, and storage reached through a
+pointer, slice, `any` or an internal carrier by [0430]. Both ends of a
+copy hold the same shape. D410's byte-packed record has alignment one,
+and so does every part reached inside it, and an address slot D410 marks
+unaligned reaches a part of alignment one. RISC-V moves the extent by a
+unit the alignment allows, a doubleword at XLEN 64 and a word at 32 at
+most, and any remainder by narrower units after it, the units unrolled
+or one a round in a loop: of those forms and the byte loop, the shortest,
+or at `speed` the one that runs fewest instructions of those no longer
+than the byte loop, so no copy or clear grows the text. Cortex-M moves a
+whole number of words by `ldmia`/`stmia` when both ends are word-aligned,
+a runtime address included, and clears by words. A variant payload is
+cleared at the alignment its offset in the variant leaves. A copy between ends that
+overlap other than wholly is the program's, as it was: both forms copy
+forward, and two parts of one shape lie a multiple of the unit apart.
+
+The C ABI's own copies on RISC-V, an indirect argument, its outgoing
+copy and an indirect result, take the C type's alignment, and an
+aggregate result copied to the caller's hidden address its shape's.
+
+**The alternatives:** testing the two addresses at run time, as arm64's
+copy does, which costs a test on every copy for an answer [0430] already
+gives; keeping bytes through runtime addresses only on Cortex-M, where an
+unaligned word access faults, which leaves the same rule answered twice;
+and unrolling up to four units whatever their length, which ran RV64
+k-nucleotide in 68.5% fewer instructions at `speed` where this rule's
+63.7% fewer, but grew `.text` in 28 RV64 and 48 RV32 configurations.
+
+**Pinned by** `runtime/copies-and-clears-by-alignment` on every target,
+the RV32 and Cortex-M corpus lanes among them, which fault on a
+misaligned word, the backend case `copies move by the reached alignment`,
+which holds the RV64, RV32 and Cortex-M text because QEMU's user
+emulation performs a misaligned RV64 access silently, and
+`compiler/tests/measure/baselines/`.
+
+### D4461 — RISC-V and Cortex-M lay a whole home out on a word
+
+**The tour said** nothing. A frame laid each array or record home at its
+shape's alignment, so a byte array landed at any offset and D4460 could
+move it only a byte at a time: RV64 reverse-complement cleared two 64 KiB
+buffers four instructions a byte, 44% of its run.
+
+**Chosen:** on RISC-V and Cortex-M a slot's array or record home of at
+least a word, XLEN's or four bytes, starts at a multiple of a word, in
+the reference frame the bound reads as in the planned one. A whole home
+then moves by the alignment its offset gives it: RISC-V takes the larger
+of its shape's alignment and its offset's below the sixteen-byte-aligned
+frame pointer, and Cortex-M takes a whole frame home at a word's offset
+as word-aligned whatever its shape. A part inside a home, and the
+other end of a copy, keep their shapes' alignment. The other backends
+lay homes out as before.
+
+**The alternatives:** laying byte arrays out at a word on every target,
+which moves every image of the targets that need no alignment for an
+ordinary access; and padding only arrays, which leaves byte records
+copied a byte at a time.
+
+**Pinned by** `runtime/copies-and-clears-by-alignment`, whose byte arrays
+of thirteen and sixty-four bytes move as whole homes beside guards, and
 `compiler/tests/measure/baselines/`.
 
 ### D1563 — Cortex-M reaches its homes from sp, and a value's home is a word
@@ -29337,6 +29636,143 @@ parts after their stores; and coalescing in a pass of its own.
 `compiler/tests/measure/baselines/` and
 `runtime/slot-register-keeps-an-earlier-store`, which gave 11 for 9 at
 `size` before the last condition was written.
+
+### D4703 — x86-64 holds a short-lived slot of several blocks over a span
+
+**The tour said** nothing. D3738 lets a slot of one block that stores it
+before reading it hold a register from that store through its last use, as
+a value does. A copied body's parameter is stored before the jump into the
+copy and read in the copy's first block, so it was two blocks' slot and
+competed for an interval with the loop's own slots; n-body's square root
+lost and read its operand from the frame.
+
+**Chosen:** at `speed` a slot used in several blocks whose live interval
+lies wholly between its first store and its last load, in the order the
+blocks are laid out, is treated as D3738 treats a slot of one block, unless
+some block of that span lies in a loop deeper than every reference to the
+slot. Every position at which the slot is live is inside the span the scan
+holds the register over, so no path reaches a load from outside it.
+
+**The alternatives:** a span of any length, which gave a cold variable a
+register across a nested loop it is never read in (`x86 opt/loop nesting`);
+a fixed bound on the span's length, which also took `core.big.limbs.add`'s
+slice base out of the register its loop reads it in.
+
+**Pinned by** `x86 opt/loop nesting`, `x86 opt/values kept out of the
+frame` and pidigits' count.
+
+### D4710 — x86-64's square root reads its operand's XMM register
+
+**The tour said** nothing. D3195 lets `sqrtsd` read its source in a
+register or in memory, but allocation offered an XMM register only to
+values whose every use was a store, a leave, a float addition,
+subtraction, product, quotient or comparison; a square root's operand was
+given a frame home, stored there and read back: n-body's
+`math.sqrt(distance_squared)`, `movsd %xmm13, -240(%rbp)` then `sqrtsd
+-240(%rbp), %xmm13`, on the step's latency chain.
+
+**Chosen:** a square root is one of those uses. n-body's `advance` reads
+`sqrtsd %xmm12, %xmm13`.
+
+**The alternatives:** a span for the square root's operand alone, which D4703 gives the copied parameter's slot but not a value.
+
+**Pinned by** `x86 opt/values kept out of the frame`.
+
+### D4706 — x86-64 makes a float quotient in its own register
+
+**The tour said** nothing. A float division moved its dividend into %xmm0,
+divided there and moved the quotient to its location, while addition,
+subtraction and multiplication computed in the result's own register; and
+allocation could give a float result its right operand's register, which
+sends Float_Binary through %xmm0 too.
+
+**Chosen:** a float division is selected as the other three are, its
+quotient may take its dividend's register when the dividend dies there,
+and no float operation's result is offered the register its right operand
+holds unless the left one holds it too.
+
+**The alternatives:** swapping the operands of a commutative operation whose result took the right one's register, which a division and a subtraction cannot do.
+
+**Pinned by** `x86 opt/values kept out of the frame`.
+
+### D4712 — x86-64 gives a float D2654's and D2157's register at a slot's opening and last read
+
+**The tour said** nothing. D2654 makes an integer whose store opens a slot's
+interval in that slot's register, and a load reading a slot for the last
+time may keep the slot's register; both were general registers' rules
+only. n-body's differences were made in one XMM register and copied into
+the slot's, and spectral-norm's copied quotient was loaded into another.
+
+**Chosen:** a float every use of which reads an XMM register takes the
+register of the slot its first store opens, under D2654's conditions on
+the XMM registers, and a float load reading a slot for the last time takes
+that slot's XMM register when it is clear through the load's last use.
+
+**The alternatives:** copying the value at the store, which is what was done.
+
+**Pinned by** `x86 opt/values kept out of the frame` and n-body's count.
+
+### D4716 — x86-64's rewrite chain passes a commutative right operand and ends at a store read after
+
+**The tour said** nothing. D2157's chain computes a slot's new value in
+the slot's register when each value of the chain is the next one's left
+operand and the last is stored back into the slot as its last use.
+pidigits' `product = u64(limb) * u64(factor) + (product >> 32)` takes the
+shifted product as the addition's right operand, and the new product is
+read again after its store to make the limb it writes, so the shift
+copied the product's register first.
+
+**Chosen:** a chain may continue through the right operand of an
+addition or a bitwise operation, which selection computes with the left
+operand into the right one's register, and may end at the slot's next
+store when the value stored is read after it, provided nothing loads the
+slot before that store, nothing loads or stores it from there to the
+value's last use, and no other slot's interval opens in the register
+before that use. The value then holds the register through its own last
+use. `multiply_limb`'s loop is five instructions: `movl`, `imulq`,
+`shrq $32`, `addq` and the limb's `movl`.
+
+**The alternatives:** letting the stored value outlive the slot's
+interval without the last condition, which gave the register to `i` in
+`reduce_log_f64` while `hx` still held it and broke `runtime/math-log2`.
+
+**Pinned by** `runtime/math-log2`, `runtime/math-log10`,
+`runtime/learn-trees` and pidigits' count.
+
+### D4714 — x86-64 narrows an unchecked integer in its operand's register
+
+**The tour said** nothing. D2369 narrows in place when the narrow value
+already lives in its operand's register, which it did only when the
+operand died there. `into[at] = u32(product)` reads the product again
+later, so the narrowing moved it into another register before the store.
+
+**Chosen:** an unchecked integer narrowing whose operand a general register
+holds is that register's low part when, up to the narrowing's last use a
+few operations on in its block, nothing stores a slot held there, no
+interval placed there opens and nothing uses it as scratch; the register
+counts as busy until that use.
+
+**The alternatives:** a narrowing in place only when its one use is the next operation, which leaves `into[at] = u32(product)`, whose element address is formed between, as it was.
+
+**Pinned by** `x86 opt/values kept out of the frame`.
+
+### D4715 — x86-64 widens a zero-extended four-byte parameter where it lies
+
+**The tour said** nothing. D2654 widens a byte or halfword slot every store
+of which zero-extends its register. pidigits' `u64(factor)`, `factor` a
+`u32` parameter, was widened with a `movl` on every limb.
+
+**Chosen:** a four-byte parameter slot held in a general register the entry
+moves it into with a 32-bit move, which zero-extends it, and stored nowhere
+in the routine, is zero-extended throughout its interval; an unsigned
+widening to eight bytes of a load of it, read in its register, is that
+register while the parameter holds it. A parameter left in the register it
+arrives in is not: a caller need not have extended it.
+
+**The alternatives:** moving the widening out of the loop, which hoisting
+does on arm64 (D4713) but x86-64's budget of four integer slots refuses.
+
+**Pinned by** pidigits' count and the runtime fixtures at `speed`.
 
 ### D2158 — An x86-64 add into a third register is one `lea`
 
@@ -29762,6 +30198,26 @@ allocation.
 
 **Pinned by** `ir opt/loop invariants`.
 
+### D4713 — A conversion that cannot trap is a loop invariant
+
+**The tour said** nothing. D2149 moved only operations that cannot trap out
+of a loop, and no conversion was among them, so `u64(factor)` in
+pidigits' limb loops was made on every limb.
+
+**Chosen:** a conversion of an integer to a float, of an f32 to an f64,
+or of an integer to a wider one that holds every value of its type,
+unsigned to wider unsigned or signed, signed to wider signed, may move as
+D2149's other invariants do. A conversion to an integer of the same width
+stays: it may make an address, which the verifier holds to what made it,
+as Windows' `read_start` showed when an unchecked one moved. arm64 moves
+`u64(factor)`; x86-64's budget of four integer slots leaves it, which D4715
+covers there.
+
+**The alternatives:** a conversion of any kind, some of which trap on a value out of range and cannot move ahead of the loop's test; and every unchecked conversion, which moved an address's making away from its use.
+
+**Pinned by** pidigits' arm64 count and the runtime fixtures at `speed`
+on linux-arm64.
+
 ### D2150 — A loop holds the address of an array it indexes
 
 **The tour said** nothing. arm64 formed a frame array's address
@@ -29969,6 +30425,122 @@ the slot whole for the debugger's sake, which is D3215 undone.
 
 **Pinned by** `ir opt/inlined copies read slices where they are kept` and
 the GDB sessions of `debugging/registers.ldn`.
+
+### D4700 — A copy's caller loads an unchanged slot again rather than carrying it
+
+**The tour said** nothing. D339 keeps a caller's value that crosses a
+copied call in a slot of its own, stored before the copy and loaded after
+it; only constants were made again. A load of a variable nothing else
+writes crossed that way too, so the variable lived in two places.
+
+**Chosen:** a value that crosses a copy and is a load of a caller slot
+nothing names but its own loads and stores, with no store of it from the
+load to the value's last use in the block, is loaded again after the copy
+where it is next used. The copy cannot write such a slot: no address of it
+exists.
+
+**The alternatives:** leaving the carried slot to allocation to coalesce
+with the variable's register, which needs both allocators to prove the two
+equal over the copy; and re-reading only in the copy's own blocks, which
+leaves the carry after it.
+
+**Pinned by** `x86 opt/values kept out of the frame` and the runtime
+fixtures at `speed`.
+
+### D4701 — A copy reads a scalar it only reads in its caller's slot
+
+**The tour said** nothing. D3215 lets a copy read an aggregate argument
+where its caller keeps it. A scalar argument was still stored into the
+copy's parameter, and allocation moved it from the caller's register into
+the parameter's: spectral-norm's `entry(i, j)` copied `i` and `j` on every
+element.
+
+**Chosen:** at `speed`, a scalar parameter the routine never stores or
+addresses, given as a load of a caller slot that only its own loads and
+stores name, of the same kind, with no store of that slot between the load
+and the call, is read in that slot: the copy's loads of the parameter load
+the caller's slot and nothing is stored for it. The copied parameter's
+source alias names the slot (D4702).
+
+**The alternatives:** coalescing the parameter's slot with the caller's in
+each allocator, which leaves the store and needs the same proof twice; and
+dropping the parameter's alias, which leaves a debugger stopped in the copy
+unable to show the parameter.
+
+**Pinned by** `x86 opt/values kept out of the frame`, the GDB sessions of
+`debugging/registers.ldn` (`inline_leaf`'s `base`) and the runtime fixtures
+at `speed`.
+
+### D4709 — A copy looks through lowering's temporaries
+
+**The tour said** nothing. Lowering keeps a value a call's evaluation would
+otherwise outlive in a temporary of its own: `sum += entry(i, j) * v[j]`
+loads `sum` and `i` into temporaries before the call. D4700 and D4701 saw
+loads of those temporaries, which the inliner itself did not fill, and
+left the copies.
+
+**Chosen:** within one block, a temporary or variable stored from a load
+of another slot of the same kind, both named by nothing but loads and
+stores, with no store of the source between that load and the store,
+holds the source's value until either is stored again there; a load of it
+in between reads the source, at the copy's call, in a carried value made
+again and in the caller's own code. A temporary nothing then loads loses
+its stores, as simplification already drops them.
+
+**The alternatives:** a copy propagation pass of its own before inlining,
+which would run on every routine rather than on the callers of copies.
+
+**Pinned by** `x86 opt/values kept out of the frame`. With it
+spectral-norm's x86-64 image runs 1,161 M instructions where it ran
+1,281 M without.
+
+### D4702 — A copied scalar parameter read in its caller's slot is described through that slot
+
+**The tour said** nothing. A source alias kept the storage it names in its
+frame home throughout the routine, since a debugger reads the alias
+there, and no alias named a whole scalar slot: DWARF refused one as a
+defect. D4701's parameters are such aliases, and pinning the caller's
+variable to the frame would undo D4701.
+
+**Chosen:** an alias that names a whole scalar frame slot does not keep
+the slot in its home. DWARF and CodeView describe it as they describe the
+slot's own variable: the slot's location, a register over its interval
+where allocation holds one there, available where the alias's analysis
+says it is and narrowed to the interval. A whole module datum alias of no
+array storage is still a defect.
+
+**The alternatives:** keeping the pin, which leaves every caller variable
+a copy reads in the frame; and describing the alias through the frame
+home, which holds nothing once the slot lives in a register.
+
+**Pinned by** `debugging/whole aliases require array storage`,
+`debugging/retained facts on failure` and the GDB sessions of
+`debugging/registers.ldn`.
+
+### D4718 — A `for` element's carrier need not keep a home
+
+**The tour said** nothing. The carrier a `for` element of a slice is
+reached through, the address slot each iteration fills, was kept in its
+frame home for the alias's sake, so every iteration stored the element's
+address to the frame and loaded it back for each access. Yet no location
+describes that alias: Landin.Backend.Debug_Locations makes an alias
+reached through a carrier not filled on entry unavailable everywhere,
+since the carrier must have been refilled where a debugger stops.
+
+**Chosen:** on a hosted target such a carrier may hold a register,
+and the reach of D4097 and D4520 may treat it as the temporary it is;
+so may any carrier an alias not initialized on entry is reached through,
+a parameter's among them, which no location describes either. The
+alias is described as before, with no location. Firmware keeps the home
+for now, since a firmware image changing is a board record's.
+
+**The alternatives:** describing the element through the carrier's
+register where each iteration fills it, which is a debugging change of
+its own and is left to a later item; and keeping a parameter's carrier
+in its home, which measured k-nucleotide's x86-64 image 0.8% worse.
+
+**Pinned by** the runtime fixtures at `speed` and the GDB sessions'
+`loop-element` stop, which reads an array's element and is unchanged.
 
 ### D3218 — At size a forwarder's call is a call of the routine it forwards to
 
@@ -30628,6 +31200,164 @@ counter, stepped further than it, stored twice, its counter first stored
 in another block, stepped again in an inner loop, and a counter whose
 step may wrap.
 
+### D4740 — A slice's length is at most the largest count of its elements, and two varying operands are bounded together
+
+**The tour said** nothing. spectral-norm's `entry(i, j)` computes `(i +
+j) * (i + j + 1) / 2 + i + 1` from two indices of `[]f64` slices, and
+every one of its four additions tested its carry: the simplifier bounded
+`x + k` only for a constant `k`, and it knew nothing of an index below a
+slice's length but that it was below some `usize`.
+
+**Chosen:** a slice's elements lie in the address space from a base above
+zero (D141), so its length times its element's size is at most the
+largest `usize`. What a slice address takes as its length is such a
+length: a part of a frozen slot that one takes is at most that bound
+everywhere in the routine, and so is an eligible slot that is no
+parameter, stored once, wherever its store has run. A fact `i < n` on
+such an `n` bounds `i` by it. Only scalar elements of two bytes or more
+are counted; a byte slice's bound says nothing. An addition, a
+subtraction or a multiplication of two varying operands, and a unary
+`-`, lies within its operands' bounds combined: checked and not trapped,
+or [1120]-waived where those bounds leave it no room to wrap, which is
+also when its check is proved. A least that rests on a counted slot's
+step (D2207) still waits for the step; a greatest never rests on one.
+spectral-norm 1000 executes 13.9% fewer x86-64 instructions at speed and
+16.6% fewer arm64 ones.
+
+**The alternatives:** a slice's element read from the carrier's
+description (`Slice_Element`), which says it describes and is not
+evidence; and a general range analysis with widening over loops, which
+D2207 declined and none of these programs needs.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`, a
+`[]u64`'s indices added and the same over a `[]u8` as the control, two
+masked halves added and a whole word and a bit; and
+`runtime/ranged-checks-at-their-edges` and
+`runtime/ranged-sum-past-its-bounds-traps`.
+
+### D4741 — A slot every store of which is bounded holds those bounds
+
+**The tour said** nothing. fourier's q31 butterfly takes `wi := if
+inverse then -i64(i32(w.imaginary)) else i64(i32(w.imaginary)) end if`,
+so `wi` is stored on two arms and read at their join, and its two
+products with a widened word kept Cortex-M's 64-bit overflow test, a
+call to `__aeabi_uldivmod` each.
+
+**Chosen:** an eligible slot that is no parameter and no result holds,
+wherever it is read, one of the values its stores wrote, the language's
+definite assignment leaving no read before one. Its bounds are those
+values' together: by what the walk knew at each store once it has seen
+them all, and in any case by what each stored value is made of alone, a
+few steps down through constants, conversions, negations and masks,
+which needs no walk and serves a join the walk reaches before an arm.
+
+**The alternatives:** a fixed point over the routine, which costs a walk
+per round for what one structural look already gives these programs.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`,
+either arm times a word and an arm shifted left as the control;
+`runtime/ranged-checks-at-their-edges` and
+`runtime/ranged-product-past-its-bounds-traps`.
+
+### D4742 — An unsigned value less a part of itself cannot be negative
+
+**The tour said** nothing. `bits.ones`' first step, `x - ((x >> 1) &
+0x55555555)`, tested its borrow on every call, although no interval
+proves it: both operands may be anywhere in their ranges.
+
+**Chosen:** an unsigned `y` is at most `x` when it is `x`, or `x` masked,
+shifted right, divided or reduced, to four steps, since none of these
+makes an unsigned value larger; then `x - y` cannot borrow and lies
+within zero and `x`'s greatest. The later sums of the same popcount fit
+by D4740's bounds, and `bits-ones-u64` executes 18.2% fewer x86-64
+instructions a repetition.
+
+**The alternatives:** bitwise reasoning over the mask's pairs of bits,
+which proves this one form and no other the library writes.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`, the
+shifted-left mask as the control; and
+`runtime/ranged-difference-past-its-bounds-traps`.
+
+### D4743 — A conversion, a negation and a division by a constant keep their operand's bounds
+
+**The tour said** nothing. D2367 proved a conversion from its operand's
+bounds, but the bounds a widened value kept were only an unsigned one's:
+`i64(i32(x))` was any `i64`, and a product of two of them could not be
+proved.
+
+**Chosen:** an integer converted from one whose bounds the result's type
+holds keeps them, signed as well as unsigned; a checked conversion that
+did not trap holds a value both ranges hold. A quotient by a constant
+above zero is its dividend's bounds divided, truncated toward zero as
+[0290]'s division is, and a negation is its operand's bounds negated.
+`|a|, |b| <= 2^31` then proves `a * b`, the four q31 products, on every
+target: fourier-q31 executes 53.7% fewer instructions at armv6-m and
+21.0% fewer at armv7-m.
+
+**The alternatives:** a fast path in Cortex-M's 64-bit multiply when
+both high words are the sign of the low ones, six instructions before
+the division that serve every product but prove nothing; it remains
+open for products no bound reaches.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`, two
+words widened and a word times a double word, two halves added and a
+half and a whole.
+
+### D4744 — A shift by an amount proved below the width has no width test
+
+**The tour said** that an amount at or past the width gives zero (D13),
+which every backend tests at runtime. `core/big`'s limb shifts require
+`count < 32` on entry and shift by `count` and `32 - count`, and every
+limb paid for two tests and branches, 19.4% of pidigits' x86-64
+instructions in a hand patch that also hoisted two invariants.
+
+**Chosen:** a shift whose amount's bounds are at least zero and below
+its type's width is marked so, and x86-64, arm64, RISC-V and Xtensa, and
+Cortex-M for a word, shift by it without testing it; a backend that
+tests it anyway is as right. A constant amount, which every backend
+already reads, is not marked. With D4745, pidigits 2000 executes 12.2%
+fewer x86-64 instructions at speed. The flag belongs to a shift and to nothing
+else, which the verifier holds.
+
+**The alternatives:** masking the amount in the library, `count & 31`,
+which says something the requirement already says and is routing round
+the compiler.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`, an
+amount below the width and two controls, one that may be the width and a
+signed one that may be negative; and
+`runtime/ranged-checks-at-their-edges`, whose amount that may be the
+width gives zero at it.
+
+### D4745 — After a call that returns only when its argument holds, the argument holds
+
+**The tour said** nothing. `panic.require(count < 32 and lenof into >=
+lenof value)` stops the program when its argument is false, but it is a
+call, too large to copy, and nothing after it knew `count < 32`.
+
+**Chosen:** a routine whose first block branches on one of its bool
+parameters, which nothing stores, or on that parameter's negation, and
+no way from whose false side reaches a `return` or a failure, returns
+only when that argument is true. After a call of it, an argument that is
+a comparison bounds its operands for the rest of the block. One that is
+a bool slot loaded before any store to it in the call's block says what
+the one way into that block that can leave it true says: `a and b`
+stores `a`'s answer, branches on it, and stores `b`'s only where `a`
+held, so the way past `a`'s false edge carries false and the other
+carries both. A fact whose terms each name one value through the
+routine, a constant or a part of a frozen slot, holds in the call's
+block's whole subtree.
+
+**The alternatives:** copying `require` into its callers, which its
+call-site dispatch makes larger than any copy is allowed to be; and
+recognising `core/panic` by name, which a program's own check routine
+would not share.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`: a
+requirement and one past it, a required `and` and a required `or` as the
+control; and `runtime/required-bound-past-its-edge-traps`.
+
 ### D2447 — An identity may make the instruction it needs
 
 **The tour said** nothing. SHA-256's majority `(a & b) ^ (a & c) ^ (b &
@@ -30874,6 +31604,39 @@ not need.
 **Pinned by** x86-64's `a counted comparison is a flag add` at size and
 speed, and fasta's output under the runtime suite.
 
+### D4500 — x86-64 adds a counted flag the carry holds as the carry
+
+**The tour said** nothing. D2574 left fasta's `select_symbol`, which counts
+the elements below a draw with `if random >= cumulative[at] then inc index
+end if`, as `ucomisd`, then `setae`, a zero extension and an addition: four
+instructions where the comparison's carry already says whether to count.
+arm64 makes the same count one `cinc` (D338).
+
+**Chosen:** at size and speed, a choice of one or zero whose condition a
+comparison right before it left in the flags, whose one use is the addition
+right after it, is made together with that addition when the addition cannot
+trap (a wrapping addition, or one whose check is proved), lives in a word or
+doubleword register, adds no constant, and the condition under which the
+choice is one is the carry clear or the carry set alone: an unsigned `<` or
+`>=`, or a float `>=` or `<=`, which `ucomis` reads as the carry with its
+operands swapped. The other addend is moved into the sum's register, which
+moves no flag, and `sbb $-1` adds one less the carry, `adc $0` the carry.
+For a float, an unordered pair sets the carry, so the count is the one
+`setae` made. fasta's x86-64 image runs 13.0% fewer instructions and 14.9%
+fewer cycles. Every other condition, a narrow sum and an addition that can
+trap keep D2574's form.
+
+**The alternatives:** D2574's rejected conditional `sbb` or `adc` for every
+counted addition, whose check would read the carry the borrow left rather
+than the addition's; and swapping an unsigned comparison's operands so that
+`>` and `<=` become a carry too, which no measured program needed. A float
+`<` or `>` cannot become one: `ucomis` sets the carry for an unordered pair,
+which those comparisons count as false.
+
+**Pinned by** x86-64's `a counted comparison is a flag add` at size and
+speed, a float count as `sbbq $-1` and an unsigned one as `adcq $0`, and
+fasta's output under the runtime suite.
+
 ### D2247 — A constant left operand of a commutative integer operation goes right
 
 **The tour said** nothing. Lowering keeps the source's order, so `4 * t`
@@ -30913,6 +31676,42 @@ would replace them and stretch one constant's interval over the block on
 targets where it needs a register.
 
 **Pinned by** the IR optimization suite's `block value numbering`.
+
+### D4704 — Narrowing `x & mask` narrows x when the mask keeps the narrow bits
+
+**The tour said** nothing. `core/big`'s limb loops write
+`u32(product & 0xffffffff)`, which formed the mask and the conjunction
+before a narrowing that keeps only those bits anyway: `movabsq` and `andq`
+on x86-64, `and` and a move on arm64.
+
+**Chosen:** on a hosted target, an unchecked integer narrowing to w bits,
+w at most 32, of a conjunction with a constant whose low w bits are all
+ones narrows the other operand; the conjunction goes when nothing else
+reads it. Firmware is left alone for now, since a firmware image changing
+is a board record's.
+
+**The alternatives:** a rule in each backend's selection of a narrowing store, which three backends would each need.
+
+**Pinned by** `x86 opt/values kept out of the frame`.
+
+### D4717 — A load right after a store through the same address reads the stored value
+
+**The tour said** nothing. fasta's `next_random` stores the seed through its
+`inout` parameter and its caller reads it straight back to make the
+random number: `movl %r8d, (%rsi)` then `movl (%rsi), %esi`.
+
+**Chosen:** on a hosted target, within a block, a load through an address
+slot after a store through it, from an address of the same class or a load
+of the same address slot with no store to it between, reaching the same
+part, with nothing between that writes memory or calls, is the stored
+value; a store to a slot nothing addresses does not count as writing
+memory. A load of an address slot that nothing uses then goes, as a
+load of a scalar slot already did.
+
+**The alternatives:** forwarding across stores to other storage, which
+needs to know the two places apart.
+
+**Pinned by** fasta's count and the runtime fixtures at `speed`.
 
 ### D2249 — x86-64 widens a loaded byte where it was loaded
 
@@ -30982,6 +31781,52 @@ which no reader of a narrow value needs and which would cost the move
 this saves.
 
 **Pinned by** the x86-64 optimization suite's `arithmetic shapes`.
+
+### D4705 — x86-64 widens a loaded word where it was loaded
+
+**The tour said** nothing. D2249 widens a byte or halfword loaded into a
+register in place, since `movzbl` and `movzwl` already zero-extended it. A
+word loaded with `movl` is zero-extended to 64 bits as well, yet its
+widening emitted `movl %esi, %esi`.
+
+**Chosen:** an unsigned word loaded through a pointer or as an element,
+not packed, is widened in the register it was loaded into with no move.
+
+**The alternatives:** widening every word in place, which a word narrowed in its register (D2369) would get wrong, since its upper half is the wide value's.
+
+**Pinned by** pidigits' count and the runtime fixtures at `speed`.
+
+### D4707 — x86-64 converts a register-held integer to a float where it is
+
+**The tour said** nothing. An integer-to-float conversion moved its operand
+into %rax first. For a quadword in a general register, or an unsigned word
+a 32-bit load zero-extended, that move copies what the conversion could
+read where it lies.
+
+**Chosen:** such an operand is converted in its own register; an unsigned
+quadword with its top bit set still halves in %rax.
+
+**The alternatives:** converting into the result's own XMM register as well, which writes only its low half and would wait for that register's last writer, a quotient in spectral-norm's loop.
+
+**Pinned by** the runtime fixtures at `speed` and spectral-norm's and
+fasta's counts.
+
+### D4708 — x86-64 divides an unsigned integer by a power of two in place
+
+**The tour said** nothing. A division by a power of two was already a
+shift, but made in the accumulator: the dividend was moved there, shifted
+and moved to its location, and the divisor kept a register of its own
+though nothing read it. spectral-norm's `/ 2` cost four instructions for
+one `shrq`.
+
+**Chosen:** an unsigned division by a constant power of two above one is
+`shr` of the immediate in the result's register, and its remainder `and`
+of the immediate below 2^31; the divisor takes no location, and the
+result may inherit the dividend's register when it dies there.
+
+**The alternatives:** rewriting the division as a shift in the IR, which needs a new constant value the passes after inlining do not make.
+
+**Pinned by** `x86 opt/values kept out of the frame`.
 
 ### D2250 — x86-64 compares and scales a slice edge where it lives
 
@@ -31345,6 +32190,44 @@ which would still call.
 **Pinned by** the Cortex-M corpus at every level, the firmware oracles
 and `compiler/tests/measure/baselines/`.
 
+### D4600 — A checked 64-bit product of operands within a word skips Cortex-M's division
+
+**The tour said** nothing. D605 held every checked `i64` or `u64` product
+on Cortex-M to the type's limit divided by the right operand, through
+`__aeabi_uldivmod`, before it multiplied, whatever the operands held:
+`numeric/fourier`'s Q31 butterfly, whose four checked products take
+sign-extended words, spent over half of `firmware-fourier-q31` on
+Cortex-M0 in that division.
+
+**Chosen:** before that bound, a checked `i64` product whose operands'
+high words are each the sign of its low word, or a checked `u64` product
+whose operands' high words are both zero, goes straight to its product,
+which cannot overflow: two values within 2^31 in magnitude multiply to at
+most 2^62, and two below 2^32 to below 2^64. A Thumb-2 level makes that
+product with one `smull` or `umull`, `armv6-m` with `__aeabi_lmul` as
+before. Every other operand still reaches the zero test and the division;
+an unsigned operand whose high word is all ones is not mistaken for a
+sign-extended one. D2121's checked unsigned product by a constant keeps
+its folded comparison. At `speed/auto` `firmware-fourier-q31` runs
+2,565,755 instructions on `armv6-m`, from 6,192,800 (-58.6%), and
+1,772,274 on `armv7-m`, from 2,408,496 (-26.4%); no other firmware
+workload's count moved.
+
+**The alternatives:** deciding the overflow from the partial products'
+high words, as RV32 does (D605's own alternative), which removes the
+division from every operand but needs a 64-bit product on `armv6-m`,
+and is left for a later item. And proving from the operands' ranges that
+a product cannot overflow, which removes the test too, and belongs to the
+IR rather than one backend.
+
+**Pinned by** `backend/a level selects its instructions`, which finds the
+test at every level and `smull` after it at the Thumb-2 levels,
+`runtime/checked-wide-products-of-words`, products at the edges of the
+case and just past it with one overflowing to the panic handler, and the
+four `runtime/checked-*-product-of-a-wide-*-traps`, each operand past a
+word on either side, signed and unsigned, executed at `armv6-m`,
+`armv7-m` and `armv8-m.main`, and `compiler/tests/measure/baselines/`.
+
 ### D2122 — Cortex-M reads a value from the registers that still hold it
 
 **The tour said** nothing. With every eight-byte value in its home
@@ -31393,7 +32276,7 @@ parameter was stored.
 
 ### D1627 — Xtensa places every word of a routine over the routine's own text
 
-**Partly superseded by D2116.** Its frame, kept as it was with the 80-byte bank and every value's and slot's home, is laid out after placement since D2116; the rest stands, and what follows is history.
+**Partly superseded by D2116 and D4640.** Its frame, kept as it was with the 80-byte bank and every value's and slot's home, is laid out after placement since D2116, and a scratch word's web that finds no register is spilled rather than the routine given up since D4640; the rest stands, and what follows is history.
 
 **The tour said** nothing. Xtensa's machine layer kept every RISC-V-form
 logical word but five in memory at a7 + 4×N and every value and slot in
@@ -31500,6 +32383,52 @@ frame.
 `xtensa backend/an outgoing area is part of the frame`, the prepared-stack
 case's check that every prologue's labels are its own, both chips' corpus
 lanes and native controls, and `compiler/tests/measure/baselines/`.
+
+### D4640 — An Xtensa scratch word that finds no register is spilled, not its routine
+
+**The tour said** nothing. D1627 gave the scratch words x5-x7, x9 and
+x18 no home, so when a web of one found no register, and every web
+holding a register it could take was shared or homeless too, placement
+gave up the whole routine, which D1627's fallback then selected word by
+word with every word in its home. Since D2116 the frame's low part is
+laid out after placement, a home for each word some web keeps in memory,
+so the reason for the refusal had gone. Of the firmware workloads at
+every profile on both chips only `firmware-fourier-q31`'s `passes_q31` at
+`none` and `speed` met it, and there 43% of its lines were home loads and
+stores; on the boards the workload took 12,707,355 cycles at ESP32
+`speed-auto` against 5,237,142 at `size-auto`, whose image differs only by
+that routine, and 11,467,540 against 4,680,827 on the ESP32-S3.
+
+**Chosen:** such a web stays in memory, as a web with a home does when no
+register is free and no cheaper web gives one up; the low part lays out
+a home for its word, and selection loads it into a8 or a9 where it is
+read. The other refusals stand: a web live at the routine's entry
+still needs a home of its own, and a routine whose text the analysis
+cannot follow is still selected word by word. `passes_q31` is now placed at
+every profile, 1,238 lines at xtensa-esp32 `speed-auto` where it was
+3,983. Over the measured set only fourier-q31's twelve Xtensa
+configurations change, `.text` 31% to 41% smaller (16,936 to 11,112
+bytes at xtensa-esp32 `speed-auto`, 18,612 to 12,788 at xtensa-esp32s3).
+The refusal was commoner than the workloads showed: of the runtime
+fixtures emitted for both chips at `none`, `size` and `speed`, 114 hold a
+routine now placed, 526 to 3,894 lines shorter, mostly at `none`
+(`numeric/dense`'s packing, `core/text`'s formatting, `numeric/sparse`'s
+checks), some at `size` and `speed` too (`core/line`'s `divisor`,
+`core/locale`'s plural operands, `core/regex`'s compiler, `core/bits`'
+wide product, `core/io`'s memory stream). The boards'
+serial ports call `core/line`'s `divisor`, so the ESP32 and ESP32-S3
+board images move with it.
+
+**The alternatives:** giving each scratch word a fixed emergency home,
+which every routine's frame would carry unread; placing again with less
+pressure from hoisting, which works around the refusal rather than
+removing it; and letting a scratch web evict another homeless one, which
+only moves the spill to a web whose cost the linear scan has not
+compared.
+
+**Pinned by** `xtensa backend/a homeless word with no register is
+spilled`, both chips' corpus lanes, `compiler/tests/measure/baselines/`
+and the ESP32 and ESP32-S3 boards' cycles.
 
 ### D1628 — On Xtensa a comparison only its branch reads is the branch
 
@@ -37754,6 +38683,49 @@ options, and `scripts/tests/test_cli_native.py`'s
 twice with llvm-mingw's drivers where they are on PATH and compares the
 images and PDBs.
 
+### D4680 — A static Linux link tells a Nix linker wrapper it needs no run path
+
+**The discrepancy:** in the pinned environment, and wherever the packaged
+`refine` runs with Nix's C compiler on its path, the linker is Nix's
+wrapper script, which resolves every library directory it is given and
+adds a run path for each that holds a shared library the link names. A
+static Linux link, `-nostdlib -static`, names no library and needs no run
+path, and the search still ran: 0.15 to 0.2 seconds of every compile to an
+executable in the shell, where the environment gives the wrapper 72
+directories, more than refine's own work on a small program, and paid in
+every lane, harness run and recorded compile time.
+
+**Chosen:** `Landin.Backend.Toolchain`'s `Link_Settings` names the
+settings a link runs with, and a static Linux link has one,
+`NIX_DONT_SET_RPATH_MACHINE_unknown_linux_gnu=1`: the variable Nix's
+wrappers read, under the suffix a wrapper for the target's machine has,
+`x86_64`, `aarch64` or `riscv64`. The driver runs the link through the tool
+runner's `Run_With_Settings`, which keeps the caller's environment and puts
+each setting in place of a variable of its name. A link through anything
+but a Nix wrapper ignores the variable. A dynamic link, `--link=libc`, has
+no settings, so a program linked against a shared library in the
+environment keeps the run path to it, and nothing else run in the shell,
+the C programs the benchmarks compile against GMP and PCRE2 among them,
+sees the variable. The image is the same bytes as before.
+
+**The alternatives:** setting the variable for the whole shell, which
+leaves every dynamic program built there unable to find its libraries; a
+wrapper the flake puts around the packaged `refine`, which reaches neither
+the shell's own build of `refine`, the one the lanes and the harness run,
+nor the shell, where the cost is; setting it in `refine`'s own process,
+which every later tool it starts, a dynamic link among them, would inherit;
+and running `as` and `ld` without the compiler driver for a static link,
+which saves the driver's time too but gives refine a second way to link
+for one target family.
+
+**Pinned by** `toolchain/only a static Linux link skips the run-path
+search`, which holds the setting for each Linux machine and none for a
+dynamic, FreeBSD or firmware link; `driver/a static link starts at
+platform/linux` and `driver/a named linker reaches the driver`, which hold
+that the driver passes it to a static link and not to a libc one; and
+`platform/native settings join the caller's environment`, which runs a
+real tool with settings.
+
 ### D2471 — An imported function's address on COFF is its `__imp_` pointer
 
 **From** D2190 and D2348.
@@ -41100,7 +42072,8 @@ native hosted `main` as the same symbol. It ends the process with
 `exit_group` and main's result. No C library initialisation runs and no
 thread-local storage exists. Under `--link=libc` (D280) the C runtime starts
 the program, and the argument initializer passes `platform/linux.adopt_start`
-the `argc`, `argv` and `envp` C's `main` was given (D311). It takes the
+the `argc`, `argv` and `envp` C's `main` was given (D311); a static image
+makes no such call and links none of it (D4620). It takes the
 environment and the auxiliary vector after `envp`'s null only when the tables
 have the initial stack's layout: `argv` above the calling frame, `envp`
 directly after `argv`'s null, at least one string and every string above the
@@ -44034,6 +45007,29 @@ the two-argument form failing at link time rather than at its check.
 **Pinned by** `abi/environment-from-c`, `runtime/environment-variables` and
 `runtime/environment-variables-libc`, and the `hosted-initializer-*`
 negatives, refusing every other signature with L0347.
+
+### D4620 — A static Linux image leaves out the C runtime's adoption
+
+**The tour said** nothing. `platform/posix`'s argument initializer called
+`platform/linux.adopt_start` on every Linux program, and in a static image
+`_landin_start` had already found the roots, so the call returned at once;
+its checks were still linked: 1,516 bytes of `.text` and 980 of `.rodata`
+in every static Linux image on x86-64, 7.0% of fasta's `.text` at
+`size/auto`.
+
+**Chosen:** the Linux `system_adopt_start` calls `adopt_start` only when
+`compiler.c_runtime` is true, under `--link=libc`, and is empty otherwise,
+so a static image links neither it nor its checks. `adopt_start` stays
+public, and a static program that calls it itself still links it.
+
+**The alternatives:** leaving the call, whose answer in a static image is
+always that the roots are already held; and testing `compiler.c_runtime`
+in the routine's body, which L0203 allows only through a module binding: a
+test at run time where a fixed condition makes the choice outright.
+
+**Pinned by** the `measure-size` baselines of every static Linux image,
+and `runtime/linux-process-entry-libc` and `abi/auxiliary-from-c`, whose
+C runtime still has the tables adopted.
 
 ### D312 — The environment is a read-only concept of its own
 
@@ -50193,6 +51189,16 @@ stands.
 
 **Pinned by** `runtime/big-rational-text`, `runtime/big-rational-products`, `runtime/big-rational-powers` and `runtime/big-rational-rounding`, which fit the reference at `size/auto` with these and not without them, and `runtime/big-integer-text`, which reads and writes both bases.
 
+### D4400 — On hosted targets `core/big` divides by Burnikel and Ziegler's recursion and writes decimal text by halves
+
+**The tour said** nothing; D2601 divided by Algorithm D and wrote decimal text a pass of 10^9 at a time, both quadratic, and left divide-and-conquer methods to a consumer that needed them, which the library's measured `big-decimal`, 35 times GMP's `mpz_get_str` on x86-64 and 69 on arm64, became.
+
+**Chosen:** where both the divisor and the quotient reach 16 limbs, `limbs.divide` takes the quotient a block as long as the divisor at a time from the top, each block by Burnikel and Ziegler's recursion: a block of k limbs is estimated by dividing the top 2k limbs of what remains by the top k of the divisor, which leaves it at most two too large, and its product with the divisor's other limbs is taken back through `multiply`, a block as long as the divisor being two such halves; below 16 limbs a block is Algorithm D's. A value of 20 limbs or more is written in decimal as exactly the digits a bound on its length allows: divided by 10^(9 2^j), the power with the most digits fewer than those, its quotient's digits come before its remainder's, zeros leading, each written the same way down to the nine-digit passes, and the zeros leading the whole are dropped. The powers are made by squaring 10^9 into the caller's scratch, and their lengths are known in advance from the bits of 9 log2(10)/32, so `decimal_scratch`, which joins the limb layer's public routines, states the room exactly; `divide_scratch` grows by the recursion's products where it runs. Both thresholds were timed by `scripts/big_oracle.py time`, which now times decimal text as well, on an x86-64 host shared with other work and on an Apple arm64 laptop: on x86-64 the division gained from about 16 limbs and was the same within the host's noise from 12 to 30, while on arm64 a threshold of 12 or 16 was up to 13 per cent quicker than 30 from 27 limbs up; the text was the same within 2 per cent from 16 to 30 on both. On the x86-64 host a division of 2n limbs by n at n = 1,000 went from 2.15 ms to 0.77. Measured as the library's costs are, `big-decimal` went from 34.8 to 9.7 times GMP's `mpz_get_str` on a rented CCX33 and from 68.7 to 10.2 on an arm64 workstation's Cortex-X925, and `big-divide` from 22.7 to 8.6 and from 23.4 to 8.2. On firmware, whose products are schoolbook, neither gains, and Algorithm D and the passes do every division and every text, as D4152 keeps the schoolbook product there.
+
+**The alternatives:** Newton's iteration for a reciprocal, which needs a product of the full length per step and pays at greater lengths than the recursion here; a conversion by a scaled remainder tree, multiplying by reciprocals of the powers rather than dividing, which is faster still at great lengths but takes a reciprocal routine and its error analysis that nothing else in the module needs; and dividing by the powers through Algorithm D alone, which wrote a value of 1,000 limbs 3.5 times as fast as the passes on that host but stays quadratic. All were declined.
+
+**Pinned by** `runtime/big-limbs-products`, whose drawn quotients sit on either side of the recursion's threshold, with shapes whose quotient is many blocks or a part block and operands of all one bits, and whose drawn decimal texts of 19 to 160 limbs, all ones and powers of two among them, sit on either side of the halving's, held to Python's digits by digest and count; and `runtime/measure-library-numbers`, whose `big-decimal` text is held to its digest.
+
 ### D2614 — `core/unicode`'s tables are generated from a pinned database into multi-stage tables a program links only in part
 
 **The tour said** nothing; the R22 phase requires a table derived from outside data to come from a generator with a pinned input, its output checked in and held by a check, and left to its Unicode item how a large constant table is laid out and what it costs a firmware image.
@@ -50332,6 +51338,46 @@ stands.
 **The alternatives:** comparing `append_folded`'s results, which needs a buffer as long as each folding; simple folding, which leaves "ß" apart from "ss"; a caseless `find`, which full folding makes a search over a text that is not the source's bytes, and which no measured caller needs beside `(?i)`; and the ASCII form as the only one, which Jan declined on 2026-11-27, since Landin's text is Unicode.
 
 **Pinned by** `runtime/unicode-caseless`, `runtime/unicode-caseless-scalars-1` to `runtime/unicode-caseless-scalars-4`, which between them hold every scalar's comparisons with its mappings and its neighbour to the database's folding by digest, and `runtime/unicode-caseless-sequences`, which holds the canonical match among every NormalizationTest line's forms to D145 over the database.
+
+### D4440 — `io.read_all` reads a stream to its end into the caller's builder, through a lent room `core/text` gives as `core/vec` does
+
+**The tour said** nothing; [0600] makes text UTF-8 and `core/text`'s builder the place text is written, D356 lets a container grow by its own allocator, and `vec.spare_bytes` and `vec.extend_bytes` already lend a list's spare capacity to a read and count what it wrote.
+
+**Chosen:** `io.read_all(host, opened, into)` reads `opened` until a read returns zero and appends every byte to the `text.builder` `into`, failing `io_failed` for a failed read and `mem.out_of_memory` for a builder that cannot hold the input, the bytes read before either kept. It returns nothing: `text.length` says how much was read. Each read fills the room the builder has, which `text.spare_bytes(into, extra)` lends, making room by the builder's own policy when fewer than `extra` bytes are spare, and `text.extend_bytes(into, count)` counts as appended, failing `mem.out_of_bounds` past the room, so no byte is copied twice and a growing builder's doublings set the size of each read. A full builder is probed with a one-byte read on the stack: zero is the end, so a buffer the input fills exactly succeeds, and otherwise the byte is appended, which grows a growing builder and is `mem.out_of_memory` for one `over` a buffer. The allocator is the builder's, as every append's is, so the call takes no capability beyond the reader's.
+
+**The alternatives:** a chunk on the stack copied into the builder, as the k-nucleotide port and the first programs a newcomer wrote did, which copies every byte and puts a fixed, unstated block on a firmware stack; a list of bytes, `vec.list(u8)`, which `core/text`'s calls and `text.used` do not take; a count returned, which every caller would discard; and a generic input concept in `core/text` beside its `outlet`, which adds a concept where two calls mirror `core/vec`'s.
+
+**Pinned by** `runtime/core-io-read-all`, and `runtime/benchmark-game-k-nucleotide`, which reads its input so.
+
+### D4441 — `map.at_or_insert` lends the slot of a key, inserting it with a given item when it is absent
+
+**The tour said** nothing; D2034 gives `at` one meaning, a writable slot, and `map.at` fails `mem.not_found` for an absent key, so updating a count took a failure handler that inserted.
+
+**Chosen:** `map.at_or_insert(value, memory, wanted, initial)` returns `ptr mut item from value`: the present key's item, `initial` unused, or the item of the key just inserted with `initial`, as `insert` inserts it, at the end of the insertion order. A present key is found by one probe of its chain; an absent one by that probe and `insert`'s own, after which the new entry is the last of the walk, so its slot is read from the walk's tail without a third probe. The only failure is `insert`'s, `mem.out_of_memory`, with the map as it was. The name is `at`'s with what it adds, as D1032 names a second way to make a value by `over` and what it adds; the slot borrows the map as `at`'s does [0800].
+
+**The alternatives:** Rust's `entry` value with `or_insert`, which needs a value that holds a borrowed map between two calls; Python's `setdefault` and Zig's `getOrPutValue`, whose names say nothing a Landin reader knows; and an item computed only when absent, which needs a function value and a context for what `initial` already gives.
+
+**Pinned by** `runtime/core-map-at-or-insert`. The k-nucleotide port keeps `map.at` with an `insert` where it fails: inlined, `at_or_insert` copies its key and the allocator's handle a byte at a time on every call, 4.7 to 5.7% more instructions on RV64.
+
+### D4442 — A map's entries are appended to the caller's list, and ranked by the sorts there are
+
+**The tour said** nothing; D1957 makes a map `iter.iterable`, each item a `map.entry`, and `sort.sort_by` already orders a slice by a comparison given a context.
+
+**Chosen:** `map.append_entries(value, memory, into)` appends a copy of every entry to a `vec.list(map.entry(key, item))` in insertion order, reserving room for all of them first, so a refused allocation appends nothing. `vec.used` then lends them as a slice to sort or index, and `core/map` imports `core/vec`, which imports neither. Ranking a map's counts needs nothing more: `sort.sort_by` with a context the comparison ignores, or a program's own `cmp.ordered` conformance for its `map.entry` instance, which `sort.sort` takes, each a few lines and both measured on a newcomer's program. `core/sort` gains no call.
+
+**The alternatives:** a sorted copy of the entries made by `core/map`, which chooses the order for the caller; a sort by a key function, which `sort_by` covers given the comparison; a generic collection of any `iterable` into a list in `core/vec`, which no second caller needs yet; and a `sort_by` without a context, a second name for what a context the comparison ignores does.
+
+**Pinned by** `runtime/core-map-at-or-insert`.
+
+### D4443 — Byte equality is `text.equal_bytes`, beside `text.equal`
+
+**The tour said** nothing; D3114 puts a byte form over `[]u8` beside each of `core/text`'s searches, named for the bytes (`find_bytes`), and D1953 gives one idea one name. `cmp.compare(left, right) == cmp.equal` compared bytes, under no name with `equal` in it, so a newcomer who searched for `equal_bytes`, `bytes_equal` and `same_bytes` found nothing and wrote it by hand.
+
+**Chosen:** `text.equal_bytes(left, right)` says whether two `[]u8` are the same bytes, and `text.equal` is it over the two texts' encoded bytes. `cmp.compare` stays the order of two byte strings, and `[]u8`'s `cmp.equatable` evidence keeps its own routine, which no program calls by name.
+
+**The alternatives:** no call, leaving `cmp.compare`, which answers a different question under the name a reader looks for; `mem.equal`, where `core/mem`'s byte calls copy and find a byte rather than compare; and a name of `cmp`'s, which holds the evidence and the order but no call a program makes by name.
+
+**Pinned by** `runtime/core-io-read-all`, which compares what it read with it.
 
 ### D3236 — `core/encoding` holds the Encoding Standard's encodings as schemes, with the Chinese, Japanese and Korean ones in submodules
 

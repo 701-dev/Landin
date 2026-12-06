@@ -193,7 +193,8 @@ package body Landin.Driver.Checking is
                end if;
             end;
          end loop;
-         Landin.IR.Pipeline.Run_On_Verified (Unit, Facts, Options, Evidence);
+         Landin.IR.Pipeline.Run_On_Verified
+           (Unit, Facts, Landin.Stages.Level (Context), Options, Evidence);
          Landin.Panics.Prepare (Context, Measured, Problem);
          if Unbounded.Length (Problem) /= 0 then
             raise Compiler_Defect with "panic plan changed after checking";

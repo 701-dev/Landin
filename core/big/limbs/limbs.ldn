@@ -10,7 +10,7 @@
 --  zero limbs included, and each routine says how long its destination
 --  must be and what it writes.  A routine that needs room beyond its
 --  destination takes a scratch slice whose length a companion routine
---  states, `multiply_scratch` and `divide_scratch`.  A destination may be
+--  states, `multiply_scratch`, `divide_scratch` and `decimal_scratch`.  A destination may be
 --  the very slice an operand is, where a routine says so, and may not
 --  otherwise overlap one.  A requirement a call does not meet stops the
 --  program, as `panic.require` does.

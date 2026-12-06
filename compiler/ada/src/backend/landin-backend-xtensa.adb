@@ -3736,7 +3736,8 @@ package body Landin.Backend.Xtensa is
             end if;
             case Op is
                when Landin.IR.Broadcast | Landin.IR.Lanewise
-                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                   raise Landin.Compiler_Defect with
                     "a vector reached the Xtensa backend (D4560)";
                when Landin.IR.Assembly =>
@@ -4513,17 +4514,23 @@ package body Landin.Backend.Xtensa is
                            when Landin.IR.Bitwise_Xor =>
                               Emit ("xor x5, x5, x6");
                            when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
-                              if Signed then
-                                 Extract ("x18", "x6",
-                                          Natural (Width) - 1, 1);
-                                 Emit ("bnez x18, " & Trap);
+                              --  D4744: an amount proved at least zero and
+                              --  below the width needs neither test.
+                              if not Landin.IR.Is_Within_Width
+                                (Of_Unit, Item, Value)
+                              then
+                                 if Signed then
+                                    Extract ("x18", "x6",
+                                             Natural (Width) - 1, 1);
+                                    Emit ("bnez x18, " & Trap);
+                                 end if;
+                                 Compare ("x6", Trimmed (Natural'Image
+                                   (Bits)), Literal => True);
+                                 Branch ("lo", Done & "_shift");
+                                 Emit ("li x5, 0");
+                                 Emit ("j " & Done);
+                                 Put (Done & "_shift:");
                               end if;
-                              Compare ("x6", Trimmed (Natural'Image
-                                (Bits)), Literal => True);
-                              Branch ("lo", Done & "_shift");
-                              Emit ("li x5, 0");
-                              Emit ("j " & Done);
-                              Put (Done & "_shift:");
                               Emit ((if Op = Landin.IR.Shift_Left then "sll "
                                 elsif Signed then "sra " else "srl ") &
                                   "x5, x5, x6");
@@ -5638,7 +5645,8 @@ package body Landin.Backend.Xtensa is
                begin
                   case Op is
                      when Landin.IR.Broadcast | Landin.IR.Lanewise
-                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                         raise Landin.Compiler_Defect with
                           "a vector reached a datum (D4560)";
                      when Landin.IR.Number =>

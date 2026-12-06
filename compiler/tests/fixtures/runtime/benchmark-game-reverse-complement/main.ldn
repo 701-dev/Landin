@@ -28,18 +28,6 @@ complements: () -> (table: [256]u8) =
     end for
 end complements
 
---- Append all of standard input to `whole`, a read at a time.
-read_all: (host: blocking.host, inout whole: text.builder)
-          -> none ! io.io_failed | mem.out_of_memory =
-    input: io.file = io.input(host)
-    mut chunk: [65536]u8 = zeroed
-    loop do
-        got: usize = try io.read(host, input, chunk)
-        break when got == 0
-        try text.append(whole, chunk[0..<got])
-    end loop
-end read_all
-
 --- Write `sequence` to `out` from its last base to its first, each
 --- replaced by its complement, leaving out its line breaks and breaking it
 --- again into lines of sixty.
@@ -97,7 +85,7 @@ public main: () -> (code: i32) =
     defer text.release(whole)
     code = 1
 
-    read_all(host, whole) else (problem)
+    io.read_all(host, io.input(host), whole) else (problem)
         if problem == mem.out_of_memory then
             io.write(host, io.err(host), "revcomp: out of memory\n") else none
         else

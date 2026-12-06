@@ -55,13 +55,17 @@ package Landin.Backend is
    --  Slots first, in slot order, then values, in value order.  Both are
    --  functions of the lowering order alone, so the same source yields
    --  the same frame on any host -- the property `Landin.IR` argues for
-   --  its own numbering, kept here rather than re-earned.
+   --  its own numbering, kept here rather than re-earned.  D4461: a
+   --  slot's array or record home of at least Words bytes starts at a
+   --  multiple of Words, which a backend that copies and clears whole
+   --  homes by machine words asks for; one gives the shape's alignment.
    function Laid_Out
      (Of_Unit : Landin.IR.Unit;
       Item    : Landin.IR.Item_Id;
       Facts   : Landin.Targets.Target_Facts;
       Maximum : Landin.Targets.Byte_Count :=
-        Landin.Targets.Byte_Count'Last) return Frame
+        Landin.Targets.Byte_Count'Last;
+      Words   : Landin.Targets.Byte_Alignment := 1) return Frame
      with Pre => Landin.IR.Holds (Of_Unit, Item);
 
    --  The same reference frame with Saves pointer-sized homes after it,
@@ -71,7 +75,8 @@ package Landin.Backend is
       Item    : Landin.IR.Item_Id;
       Facts   : Landin.Targets.Target_Facts;
       Maximum : Landin.Targets.Byte_Count;
-      Saves   : Positive) return Frame
+      Saves   : Positive;
+      Words   : Landin.Targets.Byte_Alignment := 1) return Frame
      with Pre => Landin.IR.Holds (Of_Unit, Item);
 
    --  Indexes are source slot/value positions, starting at one.  False
@@ -91,7 +96,8 @@ package Landin.Backend is
       Spills  : Landin.Targets.Layouts.Field_Extent_Array;
       Saves   : Landin.Targets.Layouts.Field_Extent_Array;
       Maximum : Landin.Targets.Byte_Count :=
-        Landin.Targets.Byte_Count'Last) return Frame;
+        Landin.Targets.Byte_Count'Last;
+      Words   : Landin.Targets.Byte_Alignment := 1) return Frame;
 
    --  An extent no frame a backend plans for Item can exceed, or a value
    --  above Largest when the reference frame cannot show one within it.
@@ -101,13 +107,16 @@ package Landin.Backend is
    --  padded to an alignment the stack's divides; then the frame's own
    --  rounding, counted as one more such cell.  So frame preflight can
    --  answer without planning the frame emission plans, and only a frame
-   --  this bound does not show addressable needs the exact answer.
+   --  this bound does not show addressable needs the exact answer.  Words
+   --  is the planned frame's own.
    function Frame_Bound
      (Of_Unit : Landin.IR.Unit;
       Item    : Landin.IR.Item_Id;
       Facts   : Landin.Targets.Target_Facts;
       Largest : Landin.Targets.Byte_Count;
-      Saves   : Natural) return Landin.Targets.Byte_Count
+      Saves   : Natural;
+      Words   : Landin.Targets.Byte_Alignment := 1)
+      return Landin.Targets.Byte_Count
      with Pre => Landin.IR.Holds (Of_Unit, Item);
 
    function Has_Slot_Home

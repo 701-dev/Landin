@@ -1,0 +1,11 @@
+class: runtime
+profiles: standard
+summary: the published misspelling corrector reads standard input whole with io.read_all, checks it is UTF-8 with text.from_bytes, walks its lines with text.lines, counts and replaces "teh" with text.occurrences and text.append_replaced into a builder over a stack buffer, inside words too and not in a capitalised one, and prints the count; the last line has no ending
+program: main.ldn
+root: ../../../../..
+stdin: input.txt
+run_expect: output.txt
+stream: output
+status: 0
+constructs: 0570, 0600, 0900, 0940, 1030, 1290
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

@@ -1,0 +1,14 @@
+--  D4740: a sum is proved only where its operands' bounds leave room.
+--  A whole word and a bit may overflow, so this sum keeps its check and
+--  traps at its own operation at every profile.
+mut word: u32 = 0xffffffff
+mut bit: u32 = 1
+
+sum: (a: u32, b: u32) -> (out: u32) =
+    out = (a & 0xffffffff) + (b & 1)
+end sum
+
+public main: () -> (code: i32) =
+    _ = sum(word, bit)
+    code = 42
+end main
