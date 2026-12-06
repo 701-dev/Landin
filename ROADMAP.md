@@ -7849,7 +7849,7 @@ and no other workload over its own.
 
 ### R22.94 — `numeric/dense`'s matrix-vector loops
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Planned by the round of 2026-12-05. `numeric/dense`'s reductions spend their
