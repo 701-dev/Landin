@@ -1,11 +1,11 @@
---  core/dense's linear systems as a program uses them: a 3 by 3 system
+--  numeric/dense's linear systems as a program uses them: a 3 by 3 system
 --  solved through its LU factorization, with its determinant and
 --  condition estimate, a symmetric positive definite one through
 --  Cholesky and an indefinite one through LDLᵀ, with their
 --  determinants, a singular one refused, and a straight line fitted to
 --  four points by least squares.  The answers are known; the program exits 42
 --  when each is within a few roundings of it.
-import core/dense
+import numeric/dense
 import core/math
 
 close: (x: f64, want: f64) -> (yes: bool) =

@@ -1,4 +1,4 @@
---  core/optimize's simplex method on eleven small linear programs, at
+--  numeric/optimize's simplex method on eleven small linear programs, at
 --  f64 and f32, whose optima compiler/tests/optimize/linear.py finds
 --  independently by enumerating every vertex in exact rational
 --  arithmetic: the Wyndor glass problem; two of rows at least their
@@ -13,9 +13,9 @@
 --  the ones recorded in compiler/tests/optimize/README.md, the same on
 --  every target.  The program exits 42 when every check holds and
 --  otherwise with the number of the first that did not, from 1.
-import core/dense
+import numeric/dense
 import core/math
-import core/optimize
+import numeric/optimize
 
 problems: usize = 11
 

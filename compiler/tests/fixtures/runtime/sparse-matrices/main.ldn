@@ -1,4 +1,4 @@
---  core/sparse's matrices and the edges of its solvers, each result
+--  numeric/sparse's matrices and the edges of its solvers, each result
 --  exact: small integers, and solves whose arithmetic rounds nothing.
 --  A 4 by 4 matrix is built from triplets in scrambled order with two
 --  duplicates and a stored zero, laid out by rows and by columns; its
@@ -11,8 +11,8 @@
 --  are given a zero right-hand side.  The program exits 42 when every
 --  check holds, and otherwise with the number of the first that does
 --  not.
-import core/dense
-import core/sparse
+import numeric/dense
+import numeric/sparse
 
 --  The matrix
 --      [ 4  1  0  2 ]

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/dense's eigenvalues, singular values and functions of a matrix as a program uses them, a symmetric matrix's eigenvalues and eigenvectors, singular values, a general matrix's complex pair, the exponential of a rotation's generator, a square root, a rank and a pseudo-inverse, each against its known answer
+summary: numeric/dense's eigenvalues, singular values and functions of a matrix as a program uses them, a symmetric matrix's eigenvalues and eigenvectors, singular values, a general matrix's complex pair, the exponential of a rotation's generator, a square root, a rank and a pseudo-inverse, each against its known answer
 program: main.ldn
 root: ../../../../..
 status: 42

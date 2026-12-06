@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/pde consumer at f32 solves a linear profile on a 5 by 5 grid by conjugate gradients, small enough for Cortex-M0 at every profile but none/off
+summary: Small shared numeric/pde consumer at f32 solves a linear profile on a 5 by 5 grid by conjugate gradients, small enough for Cortex-M0 at every profile but none/off
 program: main.ldn
 root: ../../../../..
 status: 42

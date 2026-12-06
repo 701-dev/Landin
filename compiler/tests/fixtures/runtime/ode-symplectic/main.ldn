@@ -1,4 +1,4 @@
---  core/ode's symplectic methods at f64 and f32.  `verlet` and
+--  numeric/ode's symplectic methods at f64 and f32.  `verlet` and
 --  `forest_ruth` integrate the harmonic oscillator, H = (p² + q²)/2, from
 --  (1, 0) for a hundred periods at fifty steps a period, one call a
 --  step: the energy's error stays within h^p, p the method's order,
@@ -15,7 +15,7 @@
 --  holds and otherwise with the number of the first that did not, from
 --  1.
 import core/math
-import core/ode
+import numeric/ode
 
 --  The rate of q, ∂T/∂p = p, for both problems.
 velocity: (item: type is math.floating, p: []item, rate: []mut item) -> none =

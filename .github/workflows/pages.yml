@@ -41,6 +41,7 @@ on:
       - 'core/README.md'
       - 'docs/library.md'
       - 'core/**/*.ldn'
+      - 'numeric/**/*.ldn'
       - 'hosted/**/*.ldn'
       - 'platform/**/*.ldn'
       - 'compiler/tests/fixtures/runtime/**/*.ldn'

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/statistics's chi-squared tests of fit and of independence, with and without Yates's correction, hold SciPy 1.17.1's statistics, p-values, degrees of freedom and expected counts at f64 and f32
+summary: numeric/statistics's chi-squared tests of fit and of independence, with and without Yates's correction, hold SciPy 1.17.1's statistics, p-values, degrees of freedom and expected counts at f64 and f32
 program: main.ldn
 root: ../../../../..
 status: 42

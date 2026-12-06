@@ -1,4 +1,4 @@
---  core/ode's stiff method at f64 and f32 on stiff problems with known
+--  numeric/ode's stiff method at f64 and f32 on stiff problems with known
 --  solutions: Robertson's chemical kinetics to t = 40 and to t = 10^11;
 --  van der Pol's oscillator at ε = 10^-6 from (2, -0.66) to t = 2, which
 --  at f32 stops `step_too_small` in its fast jump near t = 0.807, where
@@ -22,9 +22,9 @@
 --  stops at its step limit far short of t = 2.  The program exits 42 when
 --  every check holds and otherwise with the number of the first that did
 --  not, from 1.
-import core/dense
+import numeric/dense
 import core/math
-import core/ode
+import numeric/ode
 
 --  Each problem's system and its Jacobian, generic over the width.
 system: (item: type is math.floating, which: usize, t: item, y: []item, slope: []mut item)

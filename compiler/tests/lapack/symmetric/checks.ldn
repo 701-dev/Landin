@@ -1,17 +1,17 @@
 --  The test ratios of LAPACK's tests of the symmetric eigenproblem,
 --  TESTING/EIG's dsyt21, dstt21, dstech and dstect, translated for
---  core/dense's views, and the matrices dchkst and ddrvst draw, in
+--  numeric/dense's views, and the matrices dchkst and ddrvst draw, in
 --  matrices.ldn.  The NOTICE beside this file carries LAPACK's licence.
 --
 --  The reference matrices, the generator's, are laid out by columns; the
 --  views the routines under test wrote may be laid out either way.  A
 --  triangle is read through the lower triangle of a view, the upper one
---  being the lower of the transposed view, which is also how core/dense
+--  being the lower of the transposed view, which is also how numeric/dense
 --  stores the reflectors of an upper triangle: so dsyt21's checks of the
---  reduction read the reflectors core/dense's way, which for the upper
+--  reduction read the reflectors numeric/dense's way, which for the upper
 --  triangle is not LAPACK's.
 import compiler/tests/lapack/generate
-import core/dense
+import numeric/dense
 import core/math
 
 --- The two ratios a check gives, dsyt21's and dstt21's RESULT(1) and
@@ -96,7 +96,7 @@ public eigen_ratios: (item: type is math.floating, a: dense.matrix(item),
     p.second = orthogonality(u, r)
 end eigen_ratios
 
---- dsyt21 with ITYPE 2 and KBAND 1, for core/dense's reduction:
+--- dsyt21 with ITYPE 2 and KBAND 1, for numeric/dense's reduction:
 --- `‖V·S·Vᵀ - A‖₁ / (n·ulp·‖A‖₁)` for `S` the tridiagonal of diagonal
 --- `d` and off-diagonal `e` and `V` the product of the reflectors that
 --- `reflectors`'s lower triangle holds below its subdiagonal, their `τ`
@@ -153,7 +153,7 @@ public reduction_ratio: (item: type is math.floating, a: dense.matrix(item),
     ratio = error_ratio(lower_norm(w), norm, n)
 end reduction_ratio
 
---- dsyt21 with ITYPE 3, for core/dense's reduction: `‖U·Vᵀ - I‖₁ /
+--- dsyt21 with ITYPE 3, for numeric/dense's reduction: `‖U·Vᵀ - I‖₁ /
 --- (n·ulp)` for `U` the routine's formed `Q` and `V` the product of the
 --- reflectors in `reflectors`'s lower triangle, applied a reflector at
 --- a time from the right, dorm2r.
@@ -369,7 +369,7 @@ public sturm_ratio: (item: type is math.floating, a: dense.vector(item),
     end for
 end sturm_ratio
 
---- core/dense's own check of the products with the reduction's `Q`:
+--- numeric/dense's own check of the products with the reduction's `Q`:
 --- `‖Qᵀ·U - I‖₁ / (n·ulp)` from the left, or `‖U·Qᵀ - I‖₁ / (n·ulp)`
 --- from the right, for `U` the formed `Q` and `Qᵀ` applied by
 --- dense.multiply_tridiagonal_q_transposed from the reflectors in

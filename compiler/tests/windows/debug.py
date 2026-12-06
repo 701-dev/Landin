@@ -43,7 +43,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'compiler/tests/debugging'))
+sys.path.insert(0, str(ROOT / 'scripts'))
 import lldb_batch  # noqa: E402
+import noise  # noqa: E402
 import switch_frames  # noqa: E402
 
 #  The lane's target, which --target sets: windows-x86-64 or windows-arm64,
@@ -79,7 +81,7 @@ LANE = ('compiler/tests/windows/debug.py',
         'compiler/tests/dap/main.ldn',
         'scripts/lane_refine.py', 'scripts/refine_revision.py',
         'scripts/build_identity.py', 'scripts/build_lock.py',
-        'environments/pins.sh')
+        'scripts/noise.py', 'environments/pins.sh')
 
 
 class Refused(ValueError):
@@ -235,7 +237,62 @@ def verify(bundle, built):
             built['pdb'] + ': PDB checksum')
 
 
-def direct(bundle, manifest, lldb, output):
+#  The gate jobs that run the LLDB sessions, the lane table's keys.
+DEBUGGER_LANES = {'windows-x86-64': 'windows-debugger',
+                  'windows-arm64': 'windows-arm64-debugger'}
+
+
+def session(bundle, lldb, built, output, environ=None):
+    """One LLDB batch session over BUILT's image: its transcript, written
+    to LABEL.transcript.
+
+    D2970, D4391: on a target switch_frames.LOST_STEP_ATTEMPTS names, a
+    switch session in which LLDB lost a step, the exact fault
+    switch_frames.lldb_lost_step recognises, runs again, at most
+    noise.MAX_RETRIES times and that entry's attempts in all, on every
+    gate, main's and the schedule's included, as before D4395; each lost
+    attempt's transcript is kept as LABEL.lost-N.transcript and the session
+    is recorded through scripts/noise.py under the job's lane, so that the
+    gate counts it against the lane's noise rate.  Any other failure fails
+    at once.  Returns (text, lost steps)."""
+    label = built['label']
+    attempts = (switch_frames.LOST_STEP_ATTEMPTS.get(TARGET, 1)
+                if 'switch_instructions' in built else 1)
+    lost = []
+
+    def attempt():
+        try:
+            done = subprocess.run(
+                [*lldb, '--batch', '-s', label + '.lldb', built['image']],
+                cwd=bundle, stdin=subprocess.DEVNULL,
+                capture_output=True, timeout=300)
+        except subprocess.TimeoutExpired as late:
+            #  What it printed before then, which says where it stopped.
+            (output / (label + '.transcript')).write_bytes(
+                (late.stdout or b'') + (late.stderr or b''))
+            raise Refused(label + ': LLDB did not finish within 300'
+                          ' seconds')
+        text = (done.stdout + done.stderr).decode(errors='replace')
+        (output / (label + '.transcript')).write_text(text)
+        step = switch_frames.lldb_lost_step(text) if attempts > 1 else None
+        if step is not None:
+            lost.append(step)
+            (output / ('%s.lost-%d.transcript' % (label, len(lost)))
+             ).write_text(text)
+            print('%s: %s: LLDB lost a step, %s' % (TARGET, label, step),
+                  flush=True)
+        return text, step
+    environ = dict(os.environ if environ is None else environ)
+    environ[noise.RETRIES] = str(attempts - 1)
+    text, _ = noise.retry(DEBUGGER_LANES[TARGET], label, attempt,
+                          lambda result: result[1] is not None,
+                          lambda result: ('LLDB lost a step, ' + result[1]
+                                          if result[1] else 'no step lost'),
+                          environ=environ)
+    return text, lost
+
+
+def direct(bundle, manifest, lldb, output, environ=None):
     """LLDB's batch sessions over each debug.ldn image, each switch
     image and the copy image; the failures."""
     failures = []
@@ -244,35 +301,9 @@ def direct(bundle, manifest, lldb, output):
     for built in (manifest['sessions'] + manifest['switches']
                   + manifest['copies']):
         label = built['label']
-        #  D2970: a switch session in which LLDB lost a step runs again.
-        attempts = (switch_frames.LOST_STEP_ATTEMPTS.get(TARGET, 1)
-                    if 'switch_instructions' in built else 1)
-        lost = []
         try:
             verify(bundle, built)
-            for attempt in range(1, attempts + 1):
-                try:
-                    done = subprocess.run(
-                        [*lldb, '--batch', '-s', label + '.lldb', built['image']],
-                        cwd=bundle, stdin=subprocess.DEVNULL,
-                        capture_output=True, timeout=300)
-                except subprocess.TimeoutExpired as late:
-                    #  What it printed before then, which says where it stopped.
-                    (output / (label + '.transcript')).write_bytes(
-                        (late.stdout or b'') + (late.stderr or b''))
-                    raise Refused(label + ': LLDB did not finish within 300'
-                                  ' seconds')
-                text = (done.stdout + done.stderr).decode(errors='replace')
-                (output / (label + '.transcript')).write_text(text)
-                step = (switch_frames.lldb_lost_step(text)
-                        if attempts > 1 else None)
-                if step is None or attempt == attempts:
-                    break
-                lost.append(step)
-                (output / ('%s.lost-%d.transcript' % (label, attempt))
-                 ).write_text(text)
-                print('%s: %s: LLDB lost a step, %s; again' % (TARGET, label, step),
-                      flush=True)
+            text, lost = session(bundle, lldb, built, output, environ)
             try:
                 if 'switch_instructions' in built:
                     summary[label] = lldb_batch.check_switch(

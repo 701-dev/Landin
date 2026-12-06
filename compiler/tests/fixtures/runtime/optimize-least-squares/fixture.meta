@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/optimize's Gauss–Newton and Levenberg–Marquardt methods on the 35 Moré–Garbow–Hillstrom problems as least squares at f64, each run's outcome, the minimum it reached within 10⁻⁸ of F* and its evaluations held as recorded
+summary: numeric/optimize's Gauss–Newton and Levenberg–Marquardt methods on the 35 Moré–Garbow–Hillstrom problems as least squares at f64, each run's outcome, the minimum it reached within 10⁻⁸ of F* and its evaluations held as recorded
 program: main.ldn
 root: ../../../../..
 status: 42
