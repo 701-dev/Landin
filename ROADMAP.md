@@ -2120,7 +2120,9 @@ a loaded host), `random-next` from 175.0 to 69.0 million a rep (−60.6%,
 cycles −63%), `bits-ones-u64` from 128.0 to 88.0 million and the map
 operations by 9.5% to 15.1%; on arm64 under QEMU k-nucleotide from 884.9
 to 683.9 million (−22.7%), `random-next` from 212.0 to 118.0 million
-(−44.3%) and the map operations by 9.9% to 14.6%. Of RV64's 612
+(−44.3%) and the map operations by 9.9% to 14.6%; timed on one of an
+arm64 host's big cores, medians of seven interleaved runs, k-nucleotide's
+cycles at the 2,500,000-line input fall 16.0% and `random-next`'s 50.7%. Of RV64's 612
 instruction counts 204 fall and none rises; Cortex-M0's 648 and every
 firmware image are unchanged, as are every image at `none` and `size`, so
 no board's hardware record moves. Hosted images at `speed` grow, x86-64's
@@ -2128,9 +2130,9 @@ text by 3.3% for the library's data workloads and 4.5% for k-nucleotide,
 and compiling at `speed` takes 11% more instructions. GDB and LLDB stop
 inside `registers.ldn`'s `nested_leaf`, copied within `nested_middle`'s
 copy in `nested_outer`, and show all three frames with their variables.
-Found on the way and filed: `SR-2970`, `activations.py` reading a
-backticked `compiler` as the directory, and `SR-2971`, `--emit ir` naming
-specialized routines `-`.
+Found on the way: `activations.py` reading a backticked `compiler` as the
+directory, the defect `SR-2950` records, and, filed, `SR-2971`,
+`--emit ir` naming specialized routines `-`.
 
 ### R16.62 — A trap site in a few bytes
 

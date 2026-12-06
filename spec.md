@@ -29666,7 +29666,8 @@ x86-64 and from 212.0 to 118.0 million on arm64, `bits-ones-u64` from
 128.0 to 88.0 million and from 122.0 to 79.0 million, and the map
 operations of the library's data workloads by 9.5% to 15.1% and by 9.9%
 to 14.6%. Cycles on x86-64, as medians of interleaved runs on a loaded
-host, fall 13% to 15% for k-nucleotide and 63% for `random-next`. Text grows by
+host, fall 13% to 15% for k-nucleotide and 63% for `random-next`, and on one
+of an arm64 host's big cores 16.0% and 50.7%. Text grows by
 3.3% (the library's data workloads) and 4.5% (k-nucleotide) on x86-64,
 and compiling them at `speed` takes 11% more instructions.
 
