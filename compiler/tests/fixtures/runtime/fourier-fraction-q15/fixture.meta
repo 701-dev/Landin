@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/fourier's fixed-point transform and its inverse in q15, every power of two from 1 to 256, within 0.5 log2 n + 1 units of a direct transform divided by n in f64, a constant near one unsaturated
+summary: numeric/fourier's fixed-point transform and its inverse in q15, every power of two from 1 to 256, within 0.5 log2 n + 1 units of a direct transform divided by n in f64, a constant near one unsaturated
 program: main.ldn
 root: ../../../../..
 status: 42

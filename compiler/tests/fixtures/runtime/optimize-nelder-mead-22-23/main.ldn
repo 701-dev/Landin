@@ -1,4 +1,4 @@
---  core/optimize's Nelder–Mead simplex search on problems 22 and 23 of
+--  numeric/optimize's Nelder–Mead simplex search on problems 22 and 23 of
 --  the 35 of Moré, Garbow and Hillstrom from their standard starts at
 --  f64, the first simplex's steps 1/20 of each element or of 1, until
 --  the simplex is within 10⁻¹² in its points and values or 20000
@@ -12,9 +12,9 @@
 --  runtime/optimize-nelder-mead-24-35 hold the others.
 import compiler/tests/optimize/problems
 import compiler/tests/optimize/runs
-import core/dense
+import numeric/dense
 import core/math
-import core/optimize
+import numeric/optimize
 
 --  The objective's work space and the methods' scratch, in the module's
 --  storage rather than on a firmware lane's stack.

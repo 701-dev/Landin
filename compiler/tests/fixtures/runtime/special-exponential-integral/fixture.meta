@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/special's exponential_integral is within five floats of MPFR's correctly rounded result at f64 and one at f32, near its zero included, for each table's specials, random inputs and hardest-to-round inputs
+summary: numeric/special's exponential_integral is within five floats of MPFR's correctly rounded result at f64 and one at f32, near its zero included, for each table's specials, random inputs and hardest-to-round inputs
 program: main.ldn
 root: ../../../../..
 status: 42

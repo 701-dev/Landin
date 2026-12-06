@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure core/geometry's identities on this host, as its fixtures check them.
+"""Measure numeric/geometry's identities on this host, as its fixtures check them.
 
 Each `geometry-*` runtime fixture checks identities over random inputs and
 keeps, for each, the worst residual in units of epsilon times the magnitude

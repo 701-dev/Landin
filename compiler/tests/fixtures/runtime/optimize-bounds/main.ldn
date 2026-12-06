@@ -1,4 +1,4 @@
---  core/optimize's limited-memory BFGS with bounds on four problems
+--  numeric/optimize's limited-memory BFGS with bounds on four problems
 --  whose constrained minima are closed forms, at f64 and f32, with the
 --  gradient given and by forward and central differences:
 --  1. Σ (xᵢ − i)² over five variables within [0, 2.5], least at
@@ -16,7 +16,7 @@
 --  program exits 42 when every check holds and otherwise with the
 --  number of the first that did not, from 1.
 import core/math
-import core/optimize
+import numeric/optimize
 
 problems: usize = 4
 

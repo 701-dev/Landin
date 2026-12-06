@@ -1,7 +1,7 @@
 --  The pieces of the test ratios every linear-equation family shares:
 --  dlange's and dlansy's norms, the solution error dget04 and the
 --  condition ratio dget06, and dlaset.
-import core/dense
+import numeric/dense
 import core/math
 
 --- Which norm dlange or dlansy computes: `max_norm` 'M', the largest
@@ -18,7 +18,7 @@ public infinity_norm: atom
 --- The Frobenius norm: NORM 'F'.
 public frobenius_norm: atom
 
---- dlange: the norm `which` of the general matrix `a`, by core/dense's
+--- dlange: the norm `which` of the general matrix `a`, by numeric/dense's
 --- norms, which compute what dlange computes: a NaN element makes the
 --- result NaN, and 0 for an empty matrix.
 public general_norm: (item: type is math.floating, a: dense.matrix(item),
@@ -54,7 +54,7 @@ public symmetric_norm: (item: type is math.floating, a: dense.matrix(item),
         end for
     elsif which == frobenius_norm then
         --  The strict triangle counted twice, then the diagonal, each
-        --  sum of squares by core/dense's safely scaled norm_two.
+        --  sum of squares by numeric/dense's safely scaled norm_two.
         mut off := item(0)
         for j in 0..<n do
             first: usize = if part == dense.upper then 0 else j + 1 end if

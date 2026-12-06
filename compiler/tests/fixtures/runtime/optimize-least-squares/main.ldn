@@ -1,4 +1,4 @@
---  core/optimize's Gauss–Newton and Levenberg–Marquardt methods on the
+--  numeric/optimize's Gauss–Newton and Levenberg–Marquardt methods on the
 --  35 problems of Moré, Garbow and Hillstrom as least squares, from
 --  their standard starts at f64, each Jacobian given, to `Jᵀ·f` of
 --  10⁻¹⁰ and at most 3000 evaluations.  Each run is held to: how it
@@ -10,9 +10,9 @@
 --  failed, from 1.
 import compiler/tests/optimize/problems
 import compiler/tests/optimize/runs
-import core/dense
+import numeric/dense
 import core/math
-import core/optimize
+import numeric/optimize
 
 --  The objective's work space and the methods' scratch, in the module's
 --  storage rather than on a firmware lane's stack.

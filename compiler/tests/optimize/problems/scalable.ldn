@@ -1,7 +1,7 @@
 --  Problems 20 to 35, the paper's problems of variable n, at the sizes
 --  problems.ldn's header gives; each reads n and m from its residual
 --  counts, so its loops are written for any n.
-import core/dense
+import numeric/dense
 import core/math
 
 --  Watson (20), n = 6, m = 31: for i = 1 to 29, t_i = i/29 and

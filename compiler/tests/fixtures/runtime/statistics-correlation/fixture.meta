@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/statistics's covariance and Pearson correlation, streaming, in two passes and combined from halves, are within the bound b = 4 n ε κ (two passes 4 (n ε + (n ε κ)²)) of the exact values on five sets of pairs, one far from zero, and r of exactly correlated data is ±1 within ε, at f64 and f32, with the empty, single, constant, NaN and infinite cases defined
+summary: numeric/statistics's covariance and Pearson correlation, streaming, in two passes and combined from halves, are within the bound b = 4 n ε κ (two passes 4 (n ε + (n ε κ)²)) of the exact values on five sets of pairs, one far from zero, and r of exactly correlated data is ±1 within ε, at f64 and f32, with the empty, single, constant, NaN and infinite cases defined
 program: main.ldn
 root: ../../../../..
 status: 42

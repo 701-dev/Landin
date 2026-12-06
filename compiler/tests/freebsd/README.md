@@ -38,6 +38,11 @@ own before it starts, as the test program and Darwin's parity runner
 start every program; timeout(1) would otherwise lead the group, and
 `runtime/posix-kill-group`, which signals its own group only when it
 leads one, would stop with status 2.
+The guest reads its clock on each side of every program, and
+`summary.json` keeps each program's seconds and guest status, with those
+past half the limit under `past_half`, which the log names too. Where
+`LANDIN_NOISE_RETRIES` allows, a program that met the limit, status 124,
+runs again alone and is recorded through `scripts/noise.py` (D4383).
 The two I/O fixtures that use Linux `/sys` and `/dev/full` reuse the existing
 portable C fault-endpoint adapter with ELF interposition names; ordinary paths
 reach FreeBSD libc through its documented

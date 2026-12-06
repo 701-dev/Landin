@@ -89,7 +89,7 @@ class Lanes(unittest.TestCase):
     def test_no_lane_keeps_a_field_of_the_retired_selection(self):
         #  The selected gate was retired on 2026-12-03: nothing reads a
         #  lane's figures, emission targets or standing reasons.
-        allowed = {"jobs", "job", "inputs", "needs", "always", "note", "local"}
+        allowed = {"jobs", "job", "inputs", "needs", "always", "note", "local", "noise"}
         self.assertNotIn("rules", self.table)
         self.assertNotIn("shadow", self.table)
         for lane, row in self.table["lanes"].items():
