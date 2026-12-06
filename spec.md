@@ -28405,6 +28405,24 @@ writes and so is left to the indirect load, whose emission was read.
 **Pinned by** `arm64 selection/a value read again is made in its slot`
 and `compiler/tests/measure/baselines/`.
 
+### D4711 — arm64 makes a float in the register of an operand dying there
+
+**The tour said** nothing. D2164 and D2714 make a value in its slot's
+register at its store, but only when nothing held that register through
+the value's own operation; an operand dying there still counted, though
+arm64's float operations read their operands before they write. n-body's
+`dx := b.x - c.x` subtracted into a register of its own and moved the
+difference into dx's, three times a pair.
+
+**Chosen:** a float addition, subtraction, product, quotient or square
+root may be made in a register busy through its own position when the
+only value holding it is an operand of it that dies there.
+
+**The alternatives:** letting every value take a register an operand frees at it, which a sequence of several instructions writing its result before its last read would break.
+
+**Pinned by** `arm64 selection/a result takes a dying operand's register`
+and n-body's count.
+
 ### D2165 — arm64 complements a 32-bit value in its 32-bit view
 
 **The tour said** nothing. `~x` of a `u32` or `i32` was `mvn` of the
@@ -29020,6 +29038,143 @@ parts after their stores; and coalescing in a pass of its own.
 `runtime/slot-register-keeps-an-earlier-store`, which gave 11 for 9 at
 `size` before the last condition was written.
 
+### D4703 — x86-64 holds a short-lived slot of several blocks over a span
+
+**The tour said** nothing. D3738 lets a slot of one block that stores it
+before reading it hold a register from that store through its last use, as
+a value does. A copied body's parameter is stored before the jump into the
+copy and read in the copy's first block, so it was two blocks' slot and
+competed for an interval with the loop's own slots; n-body's square root
+lost and read its operand from the frame.
+
+**Chosen:** at `speed` a slot used in several blocks whose live interval
+lies wholly between its first store and its last load, in the order the
+blocks are laid out, is treated as D3738 treats a slot of one block, unless
+some block of that span lies in a loop deeper than every reference to the
+slot. Every position at which the slot is live is inside the span the scan
+holds the register over, so no path reaches a load from outside it.
+
+**The alternatives:** a span of any length, which gave a cold variable a
+register across a nested loop it is never read in (`x86 opt/loop nesting`);
+a fixed bound on the span's length, which also took `core.big.limbs.add`'s
+slice base out of the register its loop reads it in.
+
+**Pinned by** `x86 opt/loop nesting`, `x86 opt/values kept out of the
+frame` and pidigits' count.
+
+### D4710 — x86-64's square root reads its operand's XMM register
+
+**The tour said** nothing. D3195 lets `sqrtsd` read its source in a
+register or in memory, but allocation offered an XMM register only to
+values whose every use was a store, a leave, a float addition,
+subtraction, product, quotient or comparison; a square root's operand was
+given a frame home, stored there and read back: n-body's
+`math.sqrt(distance_squared)`, `movsd %xmm13, -240(%rbp)` then `sqrtsd
+-240(%rbp), %xmm13`, on the step's latency chain.
+
+**Chosen:** a square root is one of those uses. n-body's `advance` reads
+`sqrtsd %xmm12, %xmm13`.
+
+**The alternatives:** a span for the square root's operand alone, which D4703 gives the copied parameter's slot but not a value.
+
+**Pinned by** `x86 opt/values kept out of the frame`.
+
+### D4706 — x86-64 makes a float quotient in its own register
+
+**The tour said** nothing. A float division moved its dividend into %xmm0,
+divided there and moved the quotient to its location, while addition,
+subtraction and multiplication computed in the result's own register; and
+allocation could give a float result its right operand's register, which
+sends Float_Binary through %xmm0 too.
+
+**Chosen:** a float division is selected as the other three are, its
+quotient may take its dividend's register when the dividend dies there,
+and no float operation's result is offered the register its right operand
+holds unless the left one holds it too.
+
+**The alternatives:** swapping the operands of a commutative operation whose result took the right one's register, which a division and a subtraction cannot do.
+
+**Pinned by** `x86 opt/values kept out of the frame`.
+
+### D4712 — x86-64 gives a float D2654's and D2157's register at a slot's opening and last read
+
+**The tour said** nothing. D2654 makes an integer whose store opens a slot's
+interval in that slot's register, and a load reading a slot for the last
+time may keep the slot's register; both were general registers' rules
+only. n-body's differences were made in one XMM register and copied into
+the slot's, and spectral-norm's copied quotient was loaded into another.
+
+**Chosen:** a float every use of which reads an XMM register takes the
+register of the slot its first store opens, under D2654's conditions on
+the XMM registers, and a float load reading a slot for the last time takes
+that slot's XMM register when it is clear through the load's last use.
+
+**The alternatives:** copying the value at the store, which is what was done.
+
+**Pinned by** `x86 opt/values kept out of the frame` and n-body's count.
+
+### D4716 — x86-64's rewrite chain passes a commutative right operand and ends at a store read after
+
+**The tour said** nothing. D2157's chain computes a slot's new value in
+the slot's register when each value of the chain is the next one's left
+operand and the last is stored back into the slot as its last use.
+pidigits' `product = u64(limb) * u64(factor) + (product >> 32)` takes the
+shifted product as the addition's right operand, and the new product is
+read again after its store to make the limb it writes, so the shift
+copied the product's register first.
+
+**Chosen:** a chain may continue through the right operand of an
+addition or a bitwise operation, which selection computes with the left
+operand into the right one's register, and may end at the slot's next
+store when the value stored is read after it, provided nothing loads the
+slot before that store, nothing loads or stores it from there to the
+value's last use, and no other slot's interval opens in the register
+before that use. The value then holds the register through its own last
+use. `multiply_limb`'s loop is five instructions: `movl`, `imulq`,
+`shrq $32`, `addq` and the limb's `movl`.
+
+**The alternatives:** letting the stored value outlive the slot's
+interval without the last condition, which gave the register to `i` in
+`reduce_log_f64` while `hx` still held it and broke `runtime/math-log2`.
+
+**Pinned by** `runtime/math-log2`, `runtime/math-log10`,
+`runtime/learn-trees` and pidigits' count.
+
+### D4714 — x86-64 narrows an unchecked integer in its operand's register
+
+**The tour said** nothing. D2369 narrows in place when the narrow value
+already lives in its operand's register, which it did only when the
+operand died there. `into[at] = u32(product)` reads the product again
+later, so the narrowing moved it into another register before the store.
+
+**Chosen:** an unchecked integer narrowing whose operand a general register
+holds is that register's low part when, up to the narrowing's last use a
+few operations on in its block, nothing stores a slot held there, no
+interval placed there opens and nothing uses it as scratch; the register
+counts as busy until that use.
+
+**The alternatives:** a narrowing in place only when its one use is the next operation, which leaves `into[at] = u32(product)`, whose element address is formed between, as it was.
+
+**Pinned by** `x86 opt/values kept out of the frame`.
+
+### D4715 — x86-64 widens a zero-extended four-byte parameter where it lies
+
+**The tour said** nothing. D2654 widens a byte or halfword slot every store
+of which zero-extends its register. pidigits' `u64(factor)`, `factor` a
+`u32` parameter, was widened with a `movl` on every limb.
+
+**Chosen:** a four-byte parameter slot held in a general register the entry
+moves it into with a 32-bit move, which zero-extends it, and stored nowhere
+in the routine, is zero-extended throughout its interval; an unsigned
+widening to eight bytes of a load of it, read in its register, is that
+register while the parameter holds it. A parameter left in the register it
+arrives in is not: a caller need not have extended it.
+
+**The alternatives:** moving the widening out of the loop, which hoisting
+does on arm64 (D4713) but x86-64's budget of four integer slots refuses.
+
+**Pinned by** pidigits' count and the runtime fixtures at `speed`.
+
 ### D2158 — An x86-64 add into a third register is one `lea`
 
 **The tour said** nothing. An add into a register holding neither
@@ -29412,6 +29567,26 @@ allocation.
 
 **Pinned by** `ir opt/loop invariants`.
 
+### D4713 — A conversion that cannot trap is a loop invariant
+
+**The tour said** nothing. D2149 moved only operations that cannot trap out
+of a loop, and no conversion was among them, so `u64(factor)` in
+pidigits' limb loops was made on every limb.
+
+**Chosen:** a conversion of an integer to a float, of an f32 to an f64,
+or of an integer to a wider one that holds every value of its type,
+unsigned to wider unsigned or signed, signed to wider signed, may move as
+D2149's other invariants do. A conversion to an integer of the same width
+stays: it may make an address, which the verifier holds to what made it,
+as Windows' `read_start` showed when an unchecked one moved. arm64 moves
+`u64(factor)`; x86-64's budget of four integer slots leaves it, which D4715
+covers there.
+
+**The alternatives:** a conversion of any kind, some of which trap on a value out of range and cannot move ahead of the loop's test; and every unchecked conversion, which moved an address's making away from its use.
+
+**Pinned by** pidigits' arm64 count and the runtime fixtures at `speed`
+on linux-arm64.
+
 ### D2150 — A loop holds the address of an array it indexes
 
 **The tour said** nothing. arm64 formed a frame array's address
@@ -29619,6 +29794,122 @@ the slot whole for the debugger's sake, which is D3215 undone.
 
 **Pinned by** `ir opt/inlined copies read slices where they are kept` and
 the GDB sessions of `debugging/registers.ldn`.
+
+### D4700 — A copy's caller loads an unchanged slot again rather than carrying it
+
+**The tour said** nothing. D339 keeps a caller's value that crosses a
+copied call in a slot of its own, stored before the copy and loaded after
+it; only constants were made again. A load of a variable nothing else
+writes crossed that way too, so the variable lived in two places.
+
+**Chosen:** a value that crosses a copy and is a load of a caller slot
+nothing names but its own loads and stores, with no store of it from the
+load to the value's last use in the block, is loaded again after the copy
+where it is next used. The copy cannot write such a slot: no address of it
+exists.
+
+**The alternatives:** leaving the carried slot to allocation to coalesce
+with the variable's register, which needs both allocators to prove the two
+equal over the copy; and re-reading only in the copy's own blocks, which
+leaves the carry after it.
+
+**Pinned by** `x86 opt/values kept out of the frame` and the runtime
+fixtures at `speed`.
+
+### D4701 — A copy reads a scalar it only reads in its caller's slot
+
+**The tour said** nothing. D3215 lets a copy read an aggregate argument
+where its caller keeps it. A scalar argument was still stored into the
+copy's parameter, and allocation moved it from the caller's register into
+the parameter's: spectral-norm's `entry(i, j)` copied `i` and `j` on every
+element.
+
+**Chosen:** at `speed`, a scalar parameter the routine never stores or
+addresses, given as a load of a caller slot that only its own loads and
+stores name, of the same kind, with no store of that slot between the load
+and the call, is read in that slot: the copy's loads of the parameter load
+the caller's slot and nothing is stored for it. The copied parameter's
+source alias names the slot (D4702).
+
+**The alternatives:** coalescing the parameter's slot with the caller's in
+each allocator, which leaves the store and needs the same proof twice; and
+dropping the parameter's alias, which leaves a debugger stopped in the copy
+unable to show the parameter.
+
+**Pinned by** `x86 opt/values kept out of the frame`, the GDB sessions of
+`debugging/registers.ldn` (`inline_leaf`'s `base`) and the runtime fixtures
+at `speed`.
+
+### D4709 — A copy looks through lowering's temporaries
+
+**The tour said** nothing. Lowering keeps a value a call's evaluation would
+otherwise outlive in a temporary of its own: `sum += entry(i, j) * v[j]`
+loads `sum` and `i` into temporaries before the call. D4700 and D4701 saw
+loads of those temporaries, which the inliner itself did not fill, and
+left the copies.
+
+**Chosen:** within one block, a temporary or variable stored from a load
+of another slot of the same kind, both named by nothing but loads and
+stores, with no store of the source between that load and the store,
+holds the source's value until either is stored again there; a load of it
+in between reads the source, at the copy's call, in a carried value made
+again and in the caller's own code. A temporary nothing then loads loses
+its stores, as simplification already drops them.
+
+**The alternatives:** a copy propagation pass of its own before inlining,
+which would run on every routine rather than on the callers of copies.
+
+**Pinned by** `x86 opt/values kept out of the frame`. With it
+spectral-norm's x86-64 image runs 1,161 M instructions where it ran
+1,281 M without.
+
+### D4702 — A copied scalar parameter read in its caller's slot is described through that slot
+
+**The tour said** nothing. A source alias kept the storage it names in its
+frame home throughout the routine, since a debugger reads the alias
+there, and no alias named a whole scalar slot: DWARF refused one as a
+defect. D4701's parameters are such aliases, and pinning the caller's
+variable to the frame would undo D4701.
+
+**Chosen:** an alias that names a whole scalar frame slot does not keep
+the slot in its home. DWARF and CodeView describe it as they describe the
+slot's own variable: the slot's location, a register over its interval
+where allocation holds one there, available where the alias's analysis
+says it is and narrowed to the interval. A whole module datum alias of no
+array storage is still a defect.
+
+**The alternatives:** keeping the pin, which leaves every caller variable
+a copy reads in the frame; and describing the alias through the frame
+home, which holds nothing once the slot lives in a register.
+
+**Pinned by** `debugging/whole aliases require array storage`,
+`debugging/retained facts on failure` and the GDB sessions of
+`debugging/registers.ldn`.
+
+### D4718 — A `for` element's carrier need not keep a home
+
+**The tour said** nothing. The carrier a `for` element of a slice is
+reached through, the address slot each iteration fills, was kept in its
+frame home for the alias's sake, so every iteration stored the element's
+address to the frame and loaded it back for each access. Yet no location
+describes that alias: Landin.Backend.Debug_Locations makes an alias
+reached through a carrier not filled on entry unavailable everywhere,
+since the carrier must have been refilled where a debugger stops.
+
+**Chosen:** on a hosted target such a carrier may hold a register,
+and the reach of D4097 and D4520 may treat it as the temporary it is;
+so may any carrier an alias not initialized on entry is reached through,
+a parameter's among them, which no location describes either. The
+alias is described as before, with no location. Firmware keeps the home
+for now, since a firmware image changing is a board record's.
+
+**The alternatives:** describing the element through the carrier's
+register where each iteration fills it, which is a debugging change of
+its own and is left to a later item; and keeping a parameter's carrier
+in its home, which measured k-nucleotide's x86-64 image 0.8% worse.
+
+**Pinned by** the runtime fixtures at `speed` and the GDB sessions'
+`loop-element` stop, which reads an array's element and is unchanged.
 
 ### D3218 — At size a forwarder's call is a call of the routine it forwards to
 
@@ -30402,6 +30693,42 @@ targets where it needs a register.
 
 **Pinned by** the IR optimization suite's `block value numbering`.
 
+### D4704 — Narrowing `x & mask` narrows x when the mask keeps the narrow bits
+
+**The tour said** nothing. `core/big`'s limb loops write
+`u32(product & 0xffffffff)`, which formed the mask and the conjunction
+before a narrowing that keeps only those bits anyway: `movabsq` and `andq`
+on x86-64, `and` and a move on arm64.
+
+**Chosen:** on a hosted target, an unchecked integer narrowing to w bits,
+w at most 32, of a conjunction with a constant whose low w bits are all
+ones narrows the other operand; the conjunction goes when nothing else
+reads it. Firmware is left alone for now, since a firmware image changing
+is a board record's.
+
+**The alternatives:** a rule in each backend's selection of a narrowing store, which three backends would each need.
+
+**Pinned by** `x86 opt/values kept out of the frame`.
+
+### D4717 — A load right after a store through the same address reads the stored value
+
+**The tour said** nothing. fasta's `next_random` stores the seed through its
+`inout` parameter and its caller reads it straight back to make the
+random number: `movl %r8d, (%rsi)` then `movl (%rsi), %esi`.
+
+**Chosen:** on a hosted target, within a block, a load through an address
+slot after a store through it, from an address of the same class or a load
+of the same address slot with no store to it between, reaching the same
+part, with nothing between that writes memory or calls, is the stored
+value; a store to a slot nothing addresses does not count as writing
+memory. A load of an address slot that nothing uses then goes, as a
+load of a scalar slot already did.
+
+**The alternatives:** forwarding across stores to other storage, which
+needs to know the two places apart.
+
+**Pinned by** fasta's count and the runtime fixtures at `speed`.
+
 ### D2249 — x86-64 widens a loaded byte where it was loaded
 
 **The tour said** nothing. At size and speed a byte or halfword loaded
@@ -30470,6 +30797,52 @@ which no reader of a narrow value needs and which would cost the move
 this saves.
 
 **Pinned by** the x86-64 optimization suite's `arithmetic shapes`.
+
+### D4705 — x86-64 widens a loaded word where it was loaded
+
+**The tour said** nothing. D2249 widens a byte or halfword loaded into a
+register in place, since `movzbl` and `movzwl` already zero-extended it. A
+word loaded with `movl` is zero-extended to 64 bits as well, yet its
+widening emitted `movl %esi, %esi`.
+
+**Chosen:** an unsigned word loaded through a pointer or as an element,
+not packed, is widened in the register it was loaded into with no move.
+
+**The alternatives:** widening every word in place, which a word narrowed in its register (D2369) would get wrong, since its upper half is the wide value's.
+
+**Pinned by** pidigits' count and the runtime fixtures at `speed`.
+
+### D4707 — x86-64 converts a register-held integer to a float where it is
+
+**The tour said** nothing. An integer-to-float conversion moved its operand
+into %rax first. For a quadword in a general register, or an unsigned word
+a 32-bit load zero-extended, that move copies what the conversion could
+read where it lies.
+
+**Chosen:** such an operand is converted in its own register; an unsigned
+quadword with its top bit set still halves in %rax.
+
+**The alternatives:** converting into the result's own XMM register as well, which writes only its low half and would wait for that register's last writer, a quotient in spectral-norm's loop.
+
+**Pinned by** the runtime fixtures at `speed` and spectral-norm's and
+fasta's counts.
+
+### D4708 — x86-64 divides an unsigned integer by a power of two in place
+
+**The tour said** nothing. A division by a power of two was already a
+shift, but made in the accumulator: the dividend was moved there, shifted
+and moved to its location, and the divisor kept a register of its own
+though nothing read it. spectral-norm's `/ 2` cost four instructions for
+one `shrq`.
+
+**Chosen:** an unsigned division by a constant power of two above one is
+`shr` of the immediate in the result's register, and its remainder `and`
+of the immediate below 2^31; the divisor takes no location, and the
+result may inherit the dividend's register when it dies there.
+
+**The alternatives:** rewriting the division as a shift in the IR, which needs a new constant value the passes after inlining do not make.
+
+**Pinned by** `x86 opt/values kept out of the frame`.
 
 ### D2250 — x86-64 compares and scales a slice edge where it lives
 

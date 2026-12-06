@@ -4956,8 +4956,37 @@ package body Landin.Backend.X86_64 is
                            Add : constant String :=
                              (if Into_Type = Landin.Types.F32
                               then "addss" else "addsd");
+                           --  D4707: a quadword held in a general register
+                           --  is converted where it is; the unsigned half
+                           --  above 2**63 still works in %rax.
+                           --  So is a word a 32-bit load wrote, which
+                           --  that load zero-extended (D4705).
+                           Held_In : constant String :=
+                             (if not Optimized
+                                or else Allocation_Plan.Value
+                                  (Positive (Source)).Kind /= Allocation.GP
+                              then ""
+                              elsif From_Size = Landin.Targets.Byte_8
+                              then Value_Operand (Source)
+                              elsif From_Size = Landin.Targets.Byte_4
+                                and then not Landin.Types.Is_Signed (From)
+                                and then Landin.IR.Op_Of
+                                  (Of_Unit, Item, Source)
+                                  in Landin.IR.Load_Indirect
+                                   | Landin.IR.Load_Element
+                                and then not Allocation.Packed_Part
+                                  (Of_Unit, Item, Source)
+                              then Allocation.Name
+                                (Allocation_Plan.Value
+                                   (Positive (Source)).Register,
+                                 Landin.Targets.Byte_8)
+                              else "");
+                           Converts : constant String :=
+                             (if Held_In /= "" then Held_In else "%rax");
                         begin
-                           if Landin.Types.Is_Signed (From) then
+                           if Held_In /= "" then
+                              null;
+                           elsif Landin.Types.Is_Signed (From) then
                               Emit
                                 ((case From_Size is
                                     when Landin.Targets.Byte_1 => "movsbq ",
@@ -4976,11 +5005,14 @@ package body Landin.Backend.X86_64 is
                               --  half of u64, convert the sticky half and
                               --  double it; this is the same nearest-even
                               --  answer as converting the unsigned value.
-                              Emit ("testq %rax, %rax");
+                              Emit ("testq " & Converts & ", " & Converts);
                               Emit ("js " & High_Unsigned);
-                              Emit (Convert & " %rax, %xmm0");
+                              Emit (Convert & " " & Converts & ", %xmm0");
                               Emit ("jmp " & Converted);
                               Put (High_Unsigned & ":");
+                              if Held_In /= "" then
+                                 Emit ("movq " & Held_In & ", %rax");
+                              end if;
                               Emit ("movq %rax, %rdx");
                               Emit ("shrq $1, %rax");
                               Emit ("andq $1, %rdx");
@@ -4989,7 +5021,7 @@ package body Landin.Backend.X86_64 is
                               Emit (Add & " %xmm0, %xmm0");
                               Put (Converted & ":");
                            else
-                              Emit (Convert & " %rax, %xmm0");
+                              Emit (Convert & " " & Converts & ", %xmm0");
                            end if;
                            Emit
                              (Float_Move
@@ -5377,8 +5409,13 @@ package body Landin.Backend.X86_64 is
                                     when Landin.Targets.Byte_8 => "movq ")
                                  & Value_Operand (Source) & ", " & Work);
                            elsif Direct
-                             and then From_Size in Landin.Targets.Byte_1
-                               | Landin.Targets.Byte_2
+                             and then
+                               (From_Size in Landin.Targets.Byte_1
+                                  | Landin.Targets.Byte_2
+                                or else
+                                  (From_Size = Landin.Targets.Byte_4
+                                   and then not Allocation.Packed_Part
+                                     (Of_Unit, Item, Source)))
                              and then (Landin.IR.Op_Of (Of_Unit, Item, Source)
                                          in Landin.IR.Load_Indirect
                                           | Landin.IR.Load_Element
@@ -5404,7 +5441,9 @@ package body Landin.Backend.X86_64 is
                               --  extends to 64 bits, so widening it in
                               --  the same register moves nothing; so is
                               --  one read from a slot every store of
-                              --  which extends it (D2654).
+                              --  which extends it (D2654).  D4705: a word
+                              --  loaded with `movl` is extended the same
+                              --  way.
                               null;
                            elsif Direct then
                               Emit ((case From_Size is
@@ -6991,15 +7030,11 @@ package body Landin.Backend.X86_64 is
                            raise Compiler_Defect with
                              "float remainder passed IR verification";
                         end if;
-                        Emit (Float_Move
-                                (Kind = Landin.Types.F32,
-                                 Value_Operand (Operand (1)), "%xmm0"));
-                        Emit ((if Kind = Landin.Types.F32
-                               then "divss " else "divsd ")
-                              & Value_Operand (Operand (2)) & ", %xmm0");
-                        Emit (Float_Move
-                                (Kind = Landin.Types.F32,
-                                 "%xmm0", Value_Operand (Value)));
+                        --  D4706: in the quotient's own register, as an
+                        --  addition or a product is.
+                        Float_Binary
+                          (if Kind = Landin.Types.F32 then "divss"
+                           else "divsd");
                         return;
                      end if;
 
@@ -7052,6 +7087,40 @@ package body Landin.Backend.X86_64 is
                            then
                               Emit ("mov" & Suffix (Held) & " $0, "
                                     & Value_Operand (Value));
+                              return;
+                           end if;
+                           --  D4708: unsigned, in the result's own
+                           --  register, which allocation gives the
+                           --  dividend when it dies here.
+                           if not Signed and then Optimized
+                             and then Shift > 0
+                             and then Allocation_Plan.Value
+                               (Positive (Value)).Kind = Allocation.GP
+                             and then (Op = Landin.IR.Divide
+                                       or else Shift <= 31)
+                           then
+                              declare
+                                 Into : constant String :=
+                                   Value_Operand (Value);
+                                 Left : constant String :=
+                                   Value_Operand (Operand (1));
+                              begin
+                                 if Left /= Into then
+                                    Emit ("mov" & Suffix (Held) & " "
+                                          & Left & ", " & Into);
+                                 end if;
+                                 if Op = Landin.IR.Divide then
+                                    Emit ("shr" & Suffix (Held) & " $"
+                                          & Trimmed (Natural'Image (Shift))
+                                          & ", " & Into);
+                                 else
+                                    Emit ("and" & Suffix (Held) & " $"
+                                          & Trimmed
+                                              (Landin.Types.Magnitude'Image
+                                                 (Magnitude - 1))
+                                          & ", " & Into);
+                                 end if;
+                              end;
                               return;
                            end if;
                            Load_Value (Operand (1));

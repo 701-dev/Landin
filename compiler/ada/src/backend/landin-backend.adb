@@ -1740,6 +1740,8 @@ package body Landin.Backend is
             begin
                if Place.Kind = Landin.IR.Runtime_Address
                  and then Place.Address = Slot
+                 and then not Landin.IR.Carried_Each_Time
+                   (Of_Unit, Item, Index)
                then
                   return True;
                end if;

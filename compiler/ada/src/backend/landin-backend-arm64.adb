@@ -432,6 +432,9 @@ package body Landin.Backend.Arm64 is
             return Natural;
          function Widened_From (Value : Positive; Position : Natural)
             return Natural;
+         function Dies_Into
+           (Value : Positive; Number : Natural; Position : Natural)
+            return Boolean;
          function Stored_Into (Value : Positive; Position : Natural)
             return Natural;
          function Stored_Late (Value : Positive; Position : Natural)
@@ -757,6 +760,43 @@ package body Landin.Backend.Arm64 is
          --  store that last uses a value, which the value may hold from
          --  Position on, so that the store moves nothing; else
          --  No_Register.
+         --  D4711: whether Value is a float operation selection emits as
+         --  one instruction reading its operands before it writes, `fsub
+         --  d18, d18, d19`, and register Number, busy through Position, is
+         --  held there only by an operand of Value that dies at it: Value
+         --  may then be made in Number.
+         function Dies_Into
+           (Value : Positive; Number : Natural; Position : Natural)
+            return Boolean
+         is
+            Id : constant Landin.IR.Value_Id := Landin.IR.Value_Id (Value);
+         begin
+            if Number = No_Register
+              or else Busy_Until (Number) /= Position
+              or else Landin.IR.Op_Of (Of_Unit, Item, Id)
+                not in Landin.IR.Add | Landin.IR.Subtract
+                     | Landin.IR.Multiply | Landin.IR.Divide
+                     | Landin.IR.Square_Root
+              or else Landin.IR.Result_Of (Of_Unit, Item, Id)
+                not in Landin.Types.Float_Name
+            then
+               return False;
+            end if;
+            for Which in 1 .. Landin.IR.Operand_Count (Of_Unit, Item, Id) loop
+               declare
+                  Operand : constant Positive := Positive
+                    (Landin.IR.Nth_Operand (Of_Unit, Item, Id, Which));
+               begin
+                  if Result.Values (Operand).Register = Number
+                    and then Lasts (Operand) = Position
+                  then
+                     return True;
+                  end if;
+               end;
+            end loop;
+            return False;
+         end Dies_Into;
+
          function Stored_Into (Value : Positive; Position : Natural)
             return Natural
          is
@@ -773,7 +813,8 @@ package body Landin.Backend.Arm64 is
             begin
                if Interval_Slots (Slot) /= 0
                  and then Spans (Slot).First = Lasts (Value)
-                 and then Busy_Until (Number) < Position
+                 and then (Busy_Until (Number) < Position
+                           or else Dies_Into (Value, Number, Position))
                  and then Reservations.Has_Element (Upcoming (Number))
                  and then Reservations.Key (Upcoming (Number))
                    = Lasts (Value)
@@ -921,7 +962,8 @@ package body Landin.Backend.Arm64 is
                    (Busy_Until (Number) = Position
                     and then Landin.IR.Op_Of
                       (Of_Unit, Item, Landin.IR.Value_Id (Value))
-                      /= Landin.IR.Load_Indirect)
+                      /= Landin.IR.Load_Indirect
+                    and then not Dies_Into (Value, Number, Position))
                  or else not Reservations.Has_Element (Upcoming (Number))
                  or else Reservations.Key (Upcoming (Number)) /= Store_At
                  or else Reservations.Element (Upcoming (Number)) /= Slot
@@ -1128,7 +1170,8 @@ package body Landin.Backend.Arm64 is
             end loop;
          end Reach_Spans;
       begin
-         Landin.Backend.Placement.Measure (Of_Unit, Item, Speed, Facts_Of);
+         Landin.Backend.Placement.Measure
+           (Of_Unit, Item, Speed, Facts_Of, Free_Carriers => True);
          for Index in 1 .. Value_Count loop
             Result.Values (Index).Address_Required :=
               Facts_Of.Address_Required.Data (Index);

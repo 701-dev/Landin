@@ -232,6 +232,7 @@ package body Landin.Tests.X86_Optimization_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Speed_Places_Code (Item : in out Landin.Testing.Context);
    procedure Failures_Show_Assembly (Item : in out Landin.Testing.Context);
+   procedure Values_Out_Of_Frame (Item : in out Landin.Testing.Context);
 
    --  Source lowered, simplified and if-converted at Objective, as the
    --  driver does, then emitted; and the text of one routine in it.
@@ -2958,8 +2959,114 @@ package body Landin.Tests.X86_Optimization_Suite is
         (Item, Operand_Of (Text, "jne"), "", "and is nothing when absent");
    end Shapes_Match;
 
+   --  The rules that keep values out of the frame at speed (D4701,
+   --  D4704, D4706, D4708, D4710), one source each.
+   procedure Values_Out_Of_Frame (Item : in out Landin.Testing.Context) is
+      use type IR.Item_Kind;
+      use type IR.Item_Id;
+      HT : constant Character := Character'Val (9);
+      Copies : constant String :=
+        "pair: (i: usize, j: usize) -> (v: usize) = v = i * 3 +% j "
+        & "end pair "
+        & "public walk: (n: usize) -> (s: usize) = mut acc: usize = 0 "
+        & "first: usize = 0 for i in first..<n do "
+        & "acc = acc +% pair(i, n) end for s = acc end walk";
+      Source : constant String :=
+        "root: (x: f64) -> (r: f64) = r = compiler.square_root(x) "
+        & "end root "
+        & "public spread: (t: []f64) -> (s: f64) = mut acc: f64 = 0.0 "
+        & "first: usize = 0 for i in first..<lenof t do "
+        & "d: f64 = t[i] * t[i] + 1.0 acc = acc + 1.0 / (d * root(d)) "
+        & "end for s = acc end spread "
+        & "public quarter: (t: []u64) -> (s: u64) = mut acc: u64 = 0 "
+        & "first: usize = 0 for i in first..<lenof t do "
+        & "acc = acc +% t[i] / 4 end for s = acc end quarter "
+        & "public low: (into: []mut u32, x: []u64) -> none = "
+        & "first: usize = 0 unchecked begin "
+        & "for at in first..<lenof x do "
+        & "into[at] = u32(x[at] & 0xffffffff) end for end unchecked "
+        & "end low";
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+   begin
+      --  D4701: the copy of `pair` reads `i` and `n` in walk's own slots,
+      --  so no copied parameter is stored.
+      Lower (Item, Work, Copies, (Opt.Speed, Opt.Auto));
+      declare
+         Code : IR.Unit renames Landin.Stages.Code (Work).all;
+         Walk : IR.Item_Id := IR.No_Item;
+         Stored_Copies : Natural := 0;
+         Copied : Boolean := False;
+      begin
+         for Index in 1 .. IR.Item_Count (Code) loop
+            if IR.Kind_Of (Code, IR.Item_Id (Index)) = IR.Routine
+              and then IR.Inline_Site_Count (Code, IR.Item_Id (Index)) > 0
+            then
+               Walk := IR.Item_Id (Index);
+            end if;
+         end loop;
+         if Walk /= IR.No_Item then
+            for V in 1 .. IR.Value_Count (Code, Walk) loop
+               if IR.Op_Of (Code, Walk, IR.Value_Id (V)) = IR.Store
+                 and then IR.Inlined_At
+                   (Code, Walk, IR.Slot_Of (Code, Walk, IR.Value_Id (V)))
+                   /= 0
+               then
+                  Stored_Copies := Stored_Copies + 1;
+               end if;
+               if IR.Op_Of (Code, Walk, IR.Value_Id (V)) = IR.Load
+                 and then IR.Inlined_At
+                   (Code, Walk, IR.Block_Of (Code, Walk, IR.Value_Id (V)))
+                   /= 0
+               then
+                  Copied := True;
+               end if;
+            end loop;
+         end if;
+         --  The copy stores its result, and nothing else of its own.
+         Landin.Testing.Check
+           (Item, Walk /= IR.No_Item and then Copied
+                  and then Stored_Copies = 1,
+            "a copy reads its scalar arguments in its caller's slots");
+      end;
+      declare
+         Text : constant String := Converted (Item, Source, Opt.Speed);
+         Spread : constant String := Routine (Text, "spread");
+         Quarter : constant String := Routine (Text, "quarter");
+         Low : constant String := Routine (Text, "low");
+      begin
+         --  D4710: the square root reads its operand in a register.
+         Check_Assembly
+           (Item, Spread,
+            Contains (Spread, "sqrtsd %xmm")
+              and then not Contains (Spread, "sqrtsd -"),
+            "a square root reads its operand's register");
+         --  D4706: the quotient is made in its own register.
+         Check_Assembly
+           (Item, Spread,
+            Contains (Spread, "divsd ")
+              and then not Contains (Spread, ", %xmm0" & LF & HT & "divsd"),
+            "a float quotient is made in its own register");
+         --  D4708: an unsigned division by four is a shift in place.
+         Check_Assembly
+           (Item, Quarter,
+            Contains (Quarter, "shrq $2, %")
+              and then not Contains (Quarter, "$4,"),
+            "an unsigned division by a power of two shifts in place");
+         --  D4704: the low half is stored without its mask.
+         Check_Assembly
+           (Item, Low,
+            not Contains (Low, "4294967295")
+              and then Contains (Low, "movl %"),
+            "a truncating store needs no mask of what it drops");
+      end;
+   end Values_Out_Of_Frame;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
+      Landin.Testing.Register
+        (Into, "x86 opt", "values kept out of the frame",
+         Values_Out_Of_Frame'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "failed judgements show their assembly",
          Failures_Show_Assembly'Access);
