@@ -2296,10 +2296,13 @@ speed/auto, as do `special-exponential-integral`, `complex-atanh-f32`,
 `complex-arctangent-f32` and `sparse-poisson-cg` at those profiles on
 sifive-e; the limits left record their new figures, and
 `library-map-reserve-after-removal`'s size/off image, which now fits
-esp32c3's flash, records the stack overrun sifive-e already did. The
-pass costs about 0.2 s of a 3.5 s debug compile of `math-log-gamma`, and
-on `r450-review-backend-large-routine`'s 1.27-million-line routine at
-none 0.2 GiB of memory more. The three RV32 boards' images move, the Arm
+esp32c3's flash, records the stack overrun sifive-e already did; both
+lanes then run their 5,187 programs with no limit stale, 3,796 and 3,860
+executed. The pass costs a few percent of an ordinary RV32 compile, and
+27% of a 5.1 s release compile of `r450-review-backend-large-routine`'s
+1.27-million-line routine at none, with 0.2 GiB of memory more; the
+debug and release compilers emit the same RV32 assembly for all 5,736
+requests of the corpus. The three RV32 boards' images move, the Arm
 and Xtensa ones are byte for byte the base's. Friction filed as
 SR-3030: the corpus runs one program at a time unless
 `LANDIN_CORTEX_JOBS` is set, which `--help` does not say, and keeps 28
