@@ -6796,6 +6796,31 @@ package body Landin.Backend.Cortex_M is
                                  end if;
                               end;
                            elsif Checked then
+                              --  D4600: first, two sign-extended words for
+                              --  a signed product, or two zero high words
+                              --  for an unsigned one, cannot overflow: such
+                              --  a product is at most 2^62 or below 2^64.
+                              --  A Thumb-2 level multiplies them in one
+                              --  instruction; armv6-m goes to its helper.
+                              if Signed then
+                                 Emit ("asrs r4, r0, #31");
+                                 Emit ("cmp r4, r1");
+                                 Branch ("ne", Done & "_slow");
+                                 Emit ("asrs r4, r2, #31");
+                                 Emit ("cmp r4, r3");
+                              else
+                                 Emit ("mov r4, r1");
+                                 Emit ("orrs r4, r3");
+                              end if;
+                              if Has_Long_Multiply then
+                                 Branch ("ne", Done & "_slow");
+                                 Emit ((if Signed then "smull" else "umull")
+                                       & " r0, r1, r0, r2");
+                                 Jump (Done & "_product");
+                              else
+                                 Branch ("eq", Done & "_multiply");
+                              end if;
+                              Put (Done & "_slow:");
                               --  Compare magnitudes against floor(limit / rhs)
                               --  before multiplying; the helper's quotient is
                               --  an ordinary unsigned 64-bit AAPCS result.
@@ -6860,6 +6885,16 @@ package body Landin.Backend.Cortex_M is
                               Emit ("add r1, r1, r3");
                            else
                               Emit ("bl __aeabi_lmul");
+                           end if;
+                           --  D4600's fast path joins here, past the
+                           --  product it made itself.
+                           if Wide and then Checked
+                             and then Has_Long_Multiply
+                             and then (Signed
+                                       or else not (Deferred (Operand (2))
+                                         or else Deferred (Operand (1))))
+                           then
+                              Put (Done & "_product:");
                            end if;
                            if Checked and then not Wide then
                               if Signed then

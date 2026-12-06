@@ -1780,11 +1780,11 @@
       "lanes": {
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 33368 of this lane's 32 KiB, over by 600."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 33384 of this lane's 32 KiB, over by 616."
         },
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 33888 of this lane's 32 KiB, over by 1120."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 33904 of this lane's 32 KiB, over by 1136."
         }
       }
     },
@@ -1817,15 +1817,25 @@
     "runtime/big-integer-text": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off core/big's text and core/text's builder take the image to 37,348 bytes of flash, over the 32 KiB profile by 4,580: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+      "reason": "At none/off core/big's text and core/text's builder take the image to 37,432 bytes of flash, over the 32 KiB profile by 4,664: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/big-limbs": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off the limb layer's routines and the fixture's dispatcher take the image to 42,556 bytes of flash, over the 32 KiB profile by 9,788: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+      "reason": "At none/off the limb layer's routines and the fixture's dispatcher take the image to 42,568 bytes of flash, over the 32 KiB profile by 9,800: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/big-limbs-products": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34152 of this lane's 32 KiB, over by 1384."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34672 of this lane's 32 KiB, over by 1904."
+        }
+      }
     },
     "runtime/big-rational": {
       "mode": "execute",
@@ -1860,7 +1870,7 @@
     "runtime/big-rational-text": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off core/big's rationals' text, over the greatest common divisor, multiplication, division and core/text's builder take the image to 56,120 bytes of flash, over the 32 KiB profile by 23,352: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+      "reason": "At none/off core/big's rationals' text, over the greatest common divisor, multiplication, division and core/text's builder take the image to 56,200 bytes of flash, over the 32 KiB profile by 23,432: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/binary-search": {
       "mode": "execute"
@@ -2022,6 +2032,12 @@
     "runtime/character-literal-codepoints": {
       "mode": "execute"
     },
+    "runtime/checked-i64-product-of-a-wide-left-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-i64-product-of-a-wide-right-traps": {
+      "mode": "execute"
+    },
     "runtime/checked-multiplication-traps": {
       "mode": "execute"
     },
@@ -2070,6 +2086,12 @@
     "runtime/checked-subtraction-traps": {
       "mode": "execute"
     },
+    "runtime/checked-u64-product-of-a-wide-left-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-u64-product-of-a-wide-right-traps": {
+      "mode": "execute"
+    },
     "runtime/checked-unsigned-product-overflow-traps": {
       "mode": "execute",
       "selects": {
@@ -2099,6 +2121,9 @@
         },
         "routine": "main"
       }
+    },
+    "runtime/checked-wide-products-of-words": {
+      "mode": "execute"
     },
     "runtime/checks-return-after-the-region": {
       "mode": "execute"

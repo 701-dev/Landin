@@ -31088,6 +31088,44 @@ which would still call.
 **Pinned by** the Cortex-M corpus at every level, the firmware oracles
 and `compiler/tests/measure/baselines/`.
 
+### D4600 — A checked 64-bit product of operands within a word skips Cortex-M's division
+
+**The tour said** nothing. D605 held every checked `i64` or `u64` product
+on Cortex-M to the type's limit divided by the right operand, through
+`__aeabi_uldivmod`, before it multiplied, whatever the operands held:
+`numeric/fourier`'s Q31 butterfly, whose four checked products take
+sign-extended words, spent over half of `firmware-fourier-q31` on
+Cortex-M0 in that division.
+
+**Chosen:** before that bound, a checked `i64` product whose operands'
+high words are each the sign of its low word, or a checked `u64` product
+whose operands' high words are both zero, goes straight to its product,
+which cannot overflow: two values within 2^31 in magnitude multiply to at
+most 2^62, and two below 2^32 to below 2^64. A Thumb-2 level makes that
+product with one `smull` or `umull`, `armv6-m` with `__aeabi_lmul` as
+before. Every other operand still reaches the zero test and the division;
+an unsigned operand whose high word is all ones is not mistaken for a
+sign-extended one. D2121's checked unsigned product by a constant keeps
+its folded comparison. At `speed/auto` `firmware-fourier-q31` runs
+2,565,755 instructions on `armv6-m`, from 6,192,800 (-58.6%), and
+1,772,274 on `armv7-m`, from 2,408,496 (-26.4%); no other firmware
+workload's count moved.
+
+**The alternatives:** deciding the overflow from the partial products'
+high words, as RV32 does (D605's own alternative), which removes the
+division from every operand but needs a 64-bit product on `armv6-m`,
+and is left for a later item. And proving from the operands' ranges that
+a product cannot overflow, which removes the test too, and belongs to the
+IR rather than one backend.
+
+**Pinned by** `backend/a level selects its instructions`, which finds the
+test at every level and `smull` after it at the Thumb-2 levels,
+`runtime/checked-wide-products-of-words`, products at the edges of the
+case and just past it with one overflowing to the panic handler, and the
+four `runtime/checked-*-product-of-a-wide-*-traps`, each operand past a
+word on either side, signed and unsigned, executed at `armv6-m`,
+`armv7-m` and `armv8-m.main`, and `compiler/tests/measure/baselines/`.
+
 ### D2122 — Cortex-M reads a value from the registers that still hold it
 
 **The tour said** nothing. With every eight-byte value in its home
@@ -49935,6 +49973,16 @@ stands.
 **The alternatives:** leaving the routines as they were and recording the rationals as larger than the reference; and a base passed as a function value, as D2676 does with tables, for routines this short. Both were declined.
 
 **Pinned by** `runtime/big-rational-text`, `runtime/big-rational-products`, `runtime/big-rational-powers` and `runtime/big-rational-rounding`, which fit the reference at `size/auto` with these and not without them, and `runtime/big-integer-text`, which reads and writes both bases.
+
+### D4400 — On hosted targets `core/big` divides by Burnikel and Ziegler's recursion and writes decimal text by halves
+
+**The tour said** nothing; D2601 divided by Algorithm D and wrote decimal text a pass of 10^9 at a time, both quadratic, and left divide-and-conquer methods to a consumer that needed them, which the library's measured `big-decimal`, 35 times GMP's `mpz_get_str` on x86-64 and 69 on arm64, became.
+
+**Chosen:** where both the divisor and the quotient reach 16 limbs, `limbs.divide` takes the quotient a block as long as the divisor at a time from the top, each block by Burnikel and Ziegler's recursion: a block of k limbs is estimated by dividing the top 2k limbs of what remains by the top k of the divisor, which leaves it at most two too large, and its product with the divisor's other limbs is taken back through `multiply`, a block as long as the divisor being two such halves; below 16 limbs a block is Algorithm D's. A value of 20 limbs or more is written in decimal as exactly the digits a bound on its length allows: divided by 10^(9 2^j), the power with the most digits fewer than those, its quotient's digits come before its remainder's, zeros leading, each written the same way down to the nine-digit passes, and the zeros leading the whole are dropped. The powers are made by squaring 10^9 into the caller's scratch, and their lengths are known in advance from the bits of 9 log2(10)/32, so `decimal_scratch`, which joins the limb layer's public routines, states the room exactly; `divide_scratch` grows by the recursion's products where it runs. Both thresholds were timed by `scripts/big_oracle.py time`, which now times decimal text as well, on an x86-64 host shared with other work and on an Apple arm64 laptop: on x86-64 the division gained from about 16 limbs and was the same within the host's noise from 12 to 30, while on arm64 a threshold of 12 or 16 was up to 13 per cent quicker than 30 from 27 limbs up; the text was the same within 2 per cent from 16 to 30 on both. On the x86-64 host a division of 2n limbs by n at n = 1,000 went from 2.15 ms to 0.77. Measured as the library's costs are, `big-decimal` went from 34.8 to 9.7 times GMP's `mpz_get_str` on a rented CCX33 and from 68.7 to 10.2 on an arm64 workstation's Cortex-X925, and `big-divide` from 22.7 to 8.6 and from 23.4 to 8.2. On firmware, whose products are schoolbook, neither gains, and Algorithm D and the passes do every division and every text, as D4152 keeps the schoolbook product there.
+
+**The alternatives:** Newton's iteration for a reciprocal, which needs a product of the full length per step and pays at greater lengths than the recursion here; a conversion by a scaled remainder tree, multiplying by reciprocals of the powers rather than dividing, which is faster still at great lengths but takes a reciprocal routine and its error analysis that nothing else in the module needs; and dividing by the powers through Algorithm D alone, which wrote a value of 1,000 limbs 3.5 times as fast as the passes on that host but stays quadratic. All were declined.
+
+**Pinned by** `runtime/big-limbs-products`, whose drawn quotients sit on either side of the recursion's threshold, with shapes whose quotient is many blocks or a part block and operands of all one bits, and whose drawn decimal texts of 19 to 160 limbs, all ones and powers of two among them, sit on either side of the halving's, held to Python's digits by digest and count; and `runtime/measure-library-numbers`, whose `big-decimal` text is held to its digest.
 
 ### D2614 — `core/unicode`'s tables are generated from a pinned database into multi-stage tables a program links only in part
 

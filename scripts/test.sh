@@ -14,7 +14,9 @@
 #  often as wanted, select a visibly FILTERED developer run; none replaces
 #  the no-argument run, the complete local native suite, and neither that
 #  nor any local run replaces the multi-host gate.
-#  --cases=SUITE lists a suite's cases as --case= takes them and runs none.
+#  --cases=SUITE lists a suite's cases as --case= takes them and runs none;
+#  it builds the compiler and the test program first, as every run but
+#  --help does, since the names are the test program's registrations.
 #  --host explicitly excludes native target workload emission/execution and reports
 #  HOST-ONLY scope; it can combine with --suite and --case selections.
 #  --shard=I/N runs shard I of N of the complete (or --host) run; only all N
@@ -76,6 +78,9 @@ case "${1:-}" in
         echo
         echo "A no-argument invocation runs the complete local native suite."
         echo "Selections produce a FILTERED run; --host produces HOST-ONLY scope."
+        echo "--cases=SUITE builds the compiler and the test program before it lists"
+        echo "the cases, as every option but --help does: in a new worktree that is"
+        echo "minutes and one of the host's heavy-job slots."
         echo "Suites, for --suite=NAME and --case=SUITE/NAME:"
         awk '/Expected_Suites : constant/ { on = 1 }
              on {
