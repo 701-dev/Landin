@@ -7099,7 +7099,8 @@ package body Landin.Backend.RiscV is
             end if;
             case Op is
                when Landin.IR.Broadcast | Landin.IR.Lanewise
-                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                   raise Landin.Compiler_Defect with
                     "a vector reached the RISC-V backend (D4560)";
                when Landin.IR.Assembly =>
@@ -9155,7 +9156,8 @@ package body Landin.Backend.RiscV is
                begin
                   case Op is
                      when Landin.IR.Broadcast | Landin.IR.Lanewise
-                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                         raise Landin.Compiler_Defect with
                           "a vector reached a datum (D4560)";
                      when Landin.IR.Number =>

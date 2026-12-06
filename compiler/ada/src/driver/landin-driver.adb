@@ -5264,7 +5264,7 @@ package body Landin.Driver is
             --  above only read it; each enabled pass verifies its output.
             Landin.IR.Pipeline.Run_On_Verified
               (Landin.Stages.Code (Context).all, Facts,
-               Optimization, Evidence);
+               Landin.Stages.Level (Context), Optimization, Evidence);
             if Stop_Requested then
                return;
             end if;
