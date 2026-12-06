@@ -33,10 +33,12 @@ public multiply_vector: (item: type is math.floating, into: vector(item),
     end if
     require(matrix_within(a) and vector_within(x) and vector_within(into),
             where: where)
-    --  Four rows or columns at a time, so that each pass reads `x`, or
-    --  reads and writes `into`, once for all four; each sum is formed
-    --  in the order one at a time forms it.  The views lie within their
-    --  storage, so the loops index them unchecked.
+    --  Four rows at a time, so that each pass reads `x` once for all
+    --  four, or two columns, so that each reads and writes `into` once
+    --  for both: more columns measured slower, the loop's values
+    --  spilling to the frame.  Each sum is formed in the order one at a
+    --  time forms it.  The views lie within their storage, so the loops
+    --  index them unchecked.
     rows := a.rows
     columns := a.columns
     row_step := a.row_step
@@ -90,25 +92,19 @@ public multiply_vector: (item: type is math.floating, into: vector(item),
             end while
         else
             --  Down columns: `into` gathers each column scaled.
-            column_2 := 2 * column_step
-            column_3 := 3 * column_step
             mut j: usize = 0
-            while j + 4 <= columns do
+            while j + 2 <= columns do
                 factor_0 := alpha * xs[j * x_step]
                 factor_1 := alpha * xs[(j + 1) * x_step]
-                factor_2 := alpha * xs[(j + 2) * x_step]
-                factor_3 := alpha * xs[(j + 3) * x_step]
                 mut at_a: usize = j * column_step
                 mut to: usize = 0
                 for i in 0..<rows do
                     ys[to] = ys[to] + factor_0 * elements[at_a]
                              + factor_1 * elements[at_a + column_step]
-                             + factor_2 * elements[at_a + column_2]
-                             + factor_3 * elements[at_a + column_3]
                     at_a += row_step
                     to += y_step
                 end for
-                j += 4
+                j += 2
             end while
             while j < columns do
                 factor := alpha * xs[j * x_step]
