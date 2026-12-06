@@ -1483,13 +1483,22 @@ package body Landin.IR.Loop_Vectors is
                Code.Unchecked := True;
                if Made.Way = Down then
                   --  Lane zero is the lowest element: the last iteration's.
-                  At_Lane := Binary
-                    (Wrapping_Subtract, Index,
-                     Literal (Landin.Types.Magnitude (Lanes - 1)));
+                  declare
+                     Before : constant Value_Id :=
+                       Literal (Landin.Types.Magnitude (Lanes - 1));
+                  begin
+                     At_Lane := Binary (Wrapping_Subtract, Index, Before);
+                  end;
                end if;
-               return Put (Code, [Remake (Of_Stream.Base),
-                                  Remake (Of_Stream.Length),
-                                  At_Lane, At_Lane]);
+               --  Each operand made in turn: Ada leaves the order of a
+               --  call's actual parameters to the compiler, and every one
+               --  of these appends an instruction.
+               declare
+                  Base : constant Value_Id := Remake (Of_Stream.Base);
+                  Length : constant Value_Id := Remake (Of_Stream.Length);
+               begin
+                  return Put (Code, [Base, Length, At_Lane, At_Lane]);
+               end;
             end Address;
 
             function Index_At (Of_Stream : Stream) return Value_Id;
@@ -1499,11 +1508,14 @@ package body Landin.IR.Loop_Vectors is
                if Of_Stream.Offset = 0 then
                   return Base;
                end if;
-               return Binary
-                 ((if Of_Stream.Offset > 0 then Wrapping_Add
-                   else Wrapping_Subtract),
-                  Base, Literal (Landin.Types.Magnitude
-                                  (abs Of_Stream.Offset)));
+               declare
+                  Offset : constant Value_Id :=
+                    Literal (Landin.Types.Magnitude (abs Of_Stream.Offset));
+               begin
+                  return Binary
+                    ((if Of_Stream.Offset > 0 then Wrapping_Add
+                      else Wrapping_Subtract), Base, Offset);
+               end;
             end Index_At;
 
             --  The element a stream reaches in the current iteration.
@@ -1513,8 +1525,12 @@ package body Landin.IR.Loop_Vectors is
                Index : constant Value_Id := Index_At (Of_Stream);
             begin
                Code.Unchecked := True;
-               return Put (Code, [Remake (Of_Stream.Base),
-                                  Remake (Of_Stream.Length), Index, Index]);
+               declare
+                  Base : constant Value_Id := Remake (Of_Stream.Base);
+                  Length : constant Value_Id := Remake (Of_Stream.Length);
+               begin
+                  return Put (Code, [Base, Length, Index, Index]);
+               end;
             end Element_At;
 
             function Same_Source (A, B : Value_Id) return Boolean is
@@ -1617,7 +1633,10 @@ package body Landin.IR.Loop_Vectors is
                   Open (Head);
                end if;
             end;
-            --  At least one vector of iterations.
+            --  At least one vector of iterations.  Every value below is
+            --  made by a declaration of its own, in order: Ada leaves the
+            --  order of a call's actual parameters to the compiler, and
+            --  each of these appends an instruction.
             declare
                Counter : constant Value_Id := Load (Made.Counter);
                Bound : constant Value_Id := Remake (Made.Bound);
@@ -1625,9 +1644,10 @@ package body Landin.IR.Loop_Vectors is
                  (if Made.Way = Up
                   then Binary (Wrapping_Subtract, Bound, Counter)
                   else Binary (Wrapping_Subtract, Counter, Bound));
+               Vector : constant Value_Id :=
+                 Literal (Landin.Types.Magnitude (Lanes));
             begin
-               Guard (Binary (Greater_Or_Equal, Count,
-                              Literal (Landin.Types.Magnitude (Lanes))));
+               Guard (Binary (Greater_Or_Equal, Count, Vector));
             end;
             --  How many: whole vectors, and where the copy stops.
             declare
@@ -1637,11 +1657,11 @@ package body Landin.IR.Loop_Vectors is
                  (if Made.Way = Up
                   then Binary (Wrapping_Subtract, Bound, Counter)
                   else Binary (Wrapping_Subtract, Counter, Bound));
+               Mask : constant Value_Id :=
+                 Literal (Landin.Types.Magnitude (Lanes - 1));
+               Over : constant Value_Id := Binary (Bitwise_And, Count, Mask);
                Run : constant Value_Id :=
-                 Binary (Wrapping_Subtract, Count,
-                         Binary (Bitwise_And, Count,
-                                 Literal (Landin.Types.Magnitude
-                                           (Lanes - 1))));
+                 Binary (Wrapping_Subtract, Count, Over);
             begin
                Store (Run_Slot, Run);
                Store (End_Slot,
@@ -1655,7 +1675,12 @@ package body Landin.IR.Loop_Vectors is
                                and then Old_Code (Each.Step).Number = 1
                                and then not Old_Code (Each.Step).Negated)
                then
-                  Guard (Binary (Equal_To, Remake (Each.Step), Literal (1)));
+                  declare
+                     Step : constant Value_Id := Remake (Each.Step);
+                     One : constant Value_Id := Literal (1);
+                  begin
+                     Guard (Binary (Equal_To, Step, One));
+                  end;
                end if;
             end loop;
             --  Every checked access is in bounds for every iteration the
@@ -1665,68 +1690,118 @@ package body Landin.IR.Loop_Vectors is
                   declare
                      K : constant Landin.Types.Magnitude :=
                        Landin.Types.Magnitude (abs Each.Offset);
+
+                     --  The length less the run, both made here.
+                     function Room return Value_Id;
+                     function Room return Value_Id is
+                        Length : constant Value_Id := Remake (Each.Length);
+                        Run : constant Value_Id := Load (Run_Slot);
+                     begin
+                        return Binary (Wrapping_Subtract, Length, Run);
+                     end Room;
                   begin
                      if Made.Way = Up then
                         --  first = v + k, and first + run <= length.
-                        Guard (Binary (Less_Or_Equal, Load (Run_Slot),
-                                       Remake (Each.Length)));
+                        declare
+                           Run : constant Value_Id := Load (Run_Slot);
+                           Length : constant Value_Id :=
+                             Remake (Each.Length);
+                        begin
+                           Guard (Binary (Less_Or_Equal, Run, Length));
+                        end;
                         if Each.Offset > 0 then
-                           Guard (Binary
-                             (Less_Or_Equal, Literal (K),
-                              Binary (Wrapping_Subtract,
-                                      Remake (Each.Length),
-                                      Load (Run_Slot))));
-                           Guard (Binary
-                             (Less_Or_Equal, Load (Each.Slot),
-                              Binary (Wrapping_Subtract,
-                                      Binary (Wrapping_Subtract,
-                                              Remake (Each.Length),
-                                              Load (Run_Slot)),
-                                      Literal (K))));
+                           declare
+                              Ahead : constant Value_Id := Literal (K);
+                              Left : constant Value_Id := Room;
+                           begin
+                              Guard (Binary (Less_Or_Equal, Ahead, Left));
+                           end;
+                           declare
+                              First : constant Value_Id := Load (Each.Slot);
+                              Left : constant Value_Id := Room;
+                              Ahead : constant Value_Id := Literal (K);
+                              Most : constant Value_Id :=
+                                Binary (Wrapping_Subtract, Left, Ahead);
+                           begin
+                              Guard (Binary (Less_Or_Equal, First, Most));
+                           end;
                         elsif Each.Offset < 0 then
-                           Guard (Binary (Greater_Or_Equal, Load (Each.Slot),
-                                          Literal (K)));
-                           Guard (Binary
-                             (Less_Or_Equal,
-                              Binary (Wrapping_Subtract, Load (Each.Slot),
-                                      Literal (K)),
-                              Binary (Wrapping_Subtract,
-                                      Remake (Each.Length),
-                                      Load (Run_Slot))));
+                           declare
+                              First : constant Value_Id := Load (Each.Slot);
+                              Behind : constant Value_Id := Literal (K);
+                           begin
+                              Guard (Binary (Greater_Or_Equal, First,
+                                             Behind));
+                           end;
+                           declare
+                              First : constant Value_Id := Load (Each.Slot);
+                              Behind : constant Value_Id := Literal (K);
+                              Lowest : constant Value_Id :=
+                                Binary (Wrapping_Subtract, First, Behind);
+                              Left : constant Value_Id := Room;
+                           begin
+                              Guard (Binary (Less_Or_Equal, Lowest, Left));
+                           end;
                         else
-                           Guard (Binary
-                             (Less_Or_Equal, Load (Each.Slot),
-                              Binary (Wrapping_Subtract,
-                                      Remake (Each.Length),
-                                      Load (Run_Slot))));
+                           declare
+                              First : constant Value_Id := Load (Each.Slot);
+                              Left : constant Value_Id := Room;
+                           begin
+                              Guard (Binary (Less_Or_Equal, First, Left));
+                           end;
                         end if;
                      else
                         --  last = c + k below length, and run <= last + 1.
                         if Each.Offset > 0 then
-                           Guard (Binary (Less_Than, Load (Each.Slot),
-                                          Remake (Each.Length)));
-                           Guard (Binary
-                             (Less_Than, Literal (K),
-                              Binary (Wrapping_Subtract,
-                                      Remake (Each.Length),
-                                      Load (Each.Slot))));
+                           declare
+                              Last : constant Value_Id := Load (Each.Slot);
+                              Length : constant Value_Id :=
+                                Remake (Each.Length);
+                           begin
+                              Guard (Binary (Less_Than, Last, Length));
+                           end;
+                           declare
+                              Ahead : constant Value_Id := Literal (K);
+                              Length : constant Value_Id :=
+                                Remake (Each.Length);
+                              Last : constant Value_Id := Load (Each.Slot);
+                              Left : constant Value_Id :=
+                                Binary (Wrapping_Subtract, Length, Last);
+                           begin
+                              Guard (Binary (Less_Than, Ahead, Left));
+                           end;
                         else
-                           Guard (Binary (Greater_Or_Equal, Load (Each.Slot),
-                                          Literal (K)));
-                           Guard (Binary
-                             (Less_Than,
-                              Binary (Wrapping_Subtract, Load (Each.Slot),
-                                      Literal (K)),
-                              Remake (Each.Length)));
+                           declare
+                              Last : constant Value_Id := Load (Each.Slot);
+                              Behind : constant Value_Id := Literal (K);
+                           begin
+                              Guard (Binary (Greater_Or_Equal, Last,
+                                             Behind));
+                           end;
+                           declare
+                              Last : constant Value_Id := Load (Each.Slot);
+                              Behind : constant Value_Id := Literal (K);
+                              Highest : constant Value_Id :=
+                                Binary (Wrapping_Subtract, Last, Behind);
+                              Length : constant Value_Id :=
+                                Remake (Each.Length);
+                           begin
+                              Guard (Binary (Less_Than, Highest, Length));
+                           end;
                         end if;
-                        Guard (Binary
-                          (Less_Or_Equal, Load (Run_Slot),
-                           Binary (Wrapping_Add,
-                                   Binary ((if Each.Offset > 0
-                                            then Wrapping_Add
-                                            else Wrapping_Subtract),
-                                           Load (Each.Slot), Literal (K)),
-                                   Literal (1))));
+                        declare
+                           Run : constant Value_Id := Load (Run_Slot);
+                           Last : constant Value_Id := Load (Each.Slot);
+                           Offset : constant Value_Id := Literal (K);
+                           Highest : constant Value_Id :=
+                             Binary ((if Each.Offset > 0 then Wrapping_Add
+                                      else Wrapping_Subtract), Last, Offset);
+                           One : constant Value_Id := Literal (1);
+                           Above : constant Value_Id :=
+                             Binary (Wrapping_Add, Highest, One);
+                        begin
+                           Guard (Binary (Less_Or_Equal, Run, Above));
+                        end;
                      end if;
                   end;
                end if;
@@ -1747,12 +1822,14 @@ package body Landin.IR.Loop_Vectors is
                                            Read_At)
                               else Binary (Wrapping_Subtract, Read_At,
                                            Stored_At));
+                           One : constant Value_Id := Literal (1);
+                           Past : constant Value_Id :=
+                             Binary (Wrapping_Subtract, Apart, One);
+                           Vector : constant Value_Id :=
+                             Literal (Landin.Types.Magnitude
+                                        (Lanes * Lane_Bytes (Of_Lane) - 1));
                         begin
-                           Guard (Binary
-                             (Greater_Or_Equal,
-                              Binary (Wrapping_Subtract, Apart, Literal (1)),
-                              Literal (Landin.Types.Magnitude
-                                        (Lanes * Lane_Bytes (Of_Lane) - 1))));
+                           Guard (Binary (Greater_Or_Equal, Past, Vector));
                         end;
                      end if;
                   end loop;
@@ -1776,7 +1853,6 @@ package body Landin.IR.Loop_Vectors is
                           Landin.Types.Magnitude (Lane_Bytes (Of_Lane));
                         Field_Address : Instruction :=
                           Plain (Place_Address, Usize);
-                        Stored_Bytes, Lowest, Field_At : Value_Id;
                      begin
                         Field_Address.Destination :=
                           (Kind => Frame_Slot, Slot => Read.Slot);
@@ -1786,27 +1862,49 @@ package body Landin.IR.Loop_Vectors is
                         Field_Address.Nested :=
                           (if Read.Op = Load_Field then Read.Nested
                            else (others => <>));
-                        Stored_Bytes := Binary
-                          (Wrapping_Multiply, Load (Run_Slot),
-                           Literal (Element));
-                        Lowest := Element_At (Written);
-                        if Made.Way = Down then
-                           Lowest := Binary
-                             (Wrapping_Subtract, Lowest,
-                              Binary (Wrapping_Multiply,
-                                      Binary (Wrapping_Subtract,
-                                              Load (Run_Slot), Literal (1)),
-                                      Literal (Element)));
-                        end if;
-                        Field_At := Put (Field_Address, []);
-                        Guard (Binary
-                          (Greater_Or_Equal,
-                           Binary (Wrapping_Subtract,
-                                   Binary (Wrapping_Add, Field_At,
-                                           Literal (Width - 1)),
-                                   Lowest),
-                           Binary (Wrapping_Add, Stored_Bytes,
-                                   Literal (Width - 1))));
+                        declare
+                           Run : constant Value_Id := Load (Run_Slot);
+                           Size : constant Value_Id := Literal (Element);
+                           Stored_Bytes : constant Value_Id :=
+                             Binary (Wrapping_Multiply, Run, Size);
+                           Stored_At : constant Value_Id :=
+                             Element_At (Written);
+                           Lowest : Value_Id := Stored_At;
+                        begin
+                           if Made.Way = Down then
+                              declare
+                                 Again : constant Value_Id :=
+                                   Load (Run_Slot);
+                                 One : constant Value_Id := Literal (1);
+                                 Below : constant Value_Id :=
+                                   Binary (Wrapping_Subtract, Again, One);
+                                 Bytes : constant Value_Id :=
+                                   Literal (Element);
+                                 Span : constant Value_Id :=
+                                   Binary (Wrapping_Multiply, Below, Bytes);
+                              begin
+                                 Lowest := Binary
+                                   (Wrapping_Subtract, Stored_At, Span);
+                              end;
+                           end if;
+                           declare
+                              Field_At : constant Value_Id :=
+                                Put (Field_Address, []);
+                              Last_Byte : constant Value_Id :=
+                                Literal (Width - 1);
+                              Field_End : constant Value_Id :=
+                                Binary (Wrapping_Add, Field_At, Last_Byte);
+                              Distance : constant Value_Id :=
+                                Binary (Wrapping_Subtract, Field_End, Lowest);
+                              Widened : constant Value_Id :=
+                                Literal (Width - 1);
+                              Reach : constant Value_Id :=
+                                Binary (Wrapping_Add, Stored_Bytes, Widened);
+                           begin
+                              Guard (Binary
+                                (Greater_Or_Equal, Distance, Reach));
+                           end;
+                        end;
                      end;
                   end loop;
                end if;
@@ -1817,12 +1915,13 @@ package body Landin.IR.Loop_Vectors is
                   W : constant Value_Id := Made.Spread.Element (Index);
                   Made_Broadcast : Instruction :=
                     Plain (Broadcast, Landin.Types.Fixed_Array);
+                  Scalar : constant Value_Id := Remake (W);
                begin
                   Made_Broadcast.Lanes := Lanes;
                   Made_Broadcast.Lane_Type := Of_Lane;
                   Vector_Store
                     (Slot_Id (Spread_Slots.Element (Index)),
-                     Put (Made_Broadcast, [Remake (W)]));
+                     Put (Made_Broadcast, [Scalar]));
                end;
             end loop;
             Vector_Head := Current + 1;
@@ -1830,9 +1929,13 @@ package body Landin.IR.Loop_Vectors is
             --  The copy's head: on while the counter is not where the
             --  whole vectors end.
             Open (Head);
-            Branch (Binary (Not_Equal_To, Load (Made.Counter),
-                            Load (End_Slot)),
-                    Vector_Head + 1, Made.Head);
+            declare
+               Counter : constant Value_Id := Load (Made.Counter);
+               Stop : constant Value_Id := Load (End_Slot);
+            begin
+               Branch (Binary (Not_Equal_To, Counter, Stop),
+                       Vector_Head + 1, Made.Head);
+            end;
             --  The body, block for block.
             for B of Made.Order loop
                Open (Old_Block (B));
@@ -1873,10 +1976,15 @@ package body Landin.IR.Loop_Vectors is
                                  begin
                                     Made_Store.Lanes := Lanes;
                                     Made_Store.Lane_Type := Of_Lane;
-                                    Put (Made_Store,
-                                         [Scalar_Of (Old_Operand (V, 1)),
-                                          Lanes_Of_Operand
-                                            (Old_Operand (V, 2))]);
+                                    declare
+                                       Where : constant Value_Id :=
+                                         Scalar_Of (Old_Operand (V, 1));
+                                       What : constant Value_Id :=
+                                         Lanes_Of_Operand
+                                           (Old_Operand (V, 2));
+                                    begin
+                                       Put (Made_Store, [Where, What]);
+                                    end;
                                  end;
                               when Slice_Address =>
                                  Result := Address
@@ -1927,21 +2035,32 @@ package body Landin.IR.Loop_Vectors is
                               when IR.Jump =>
                                  if Code.Target = Made.Head then
                                     --  The latch: step a vector on.
-                                    Store (Made.Counter,
-                                           Binary
-                                             ((if Made.Way = Up
-                                               then Wrapping_Add
-                                               else Wrapping_Subtract),
-                                              Load (Made.Counter),
-                                              Literal (Landin.Types.Magnitude
-                                                        (Lanes))));
-                                    for Each of Made.Steps loop
-                                       Store (Each.Slot,
+                                    declare
+                                       Counter : constant Value_Id :=
+                                         Load (Made.Counter);
+                                       Vector : constant Value_Id :=
+                                         Literal (Landin.Types.Magnitude
+                                                    (Lanes));
+                                    begin
+                                       Store (Made.Counter,
                                               Binary
-                                                (Wrapping_Add,
-                                                 Load (Each.Slot),
-                                                 Literal (Landin.Types
-                                                   .Magnitude (Lanes))));
+                                                ((if Made.Way = Up
+                                                  then Wrapping_Add
+                                                  else Wrapping_Subtract),
+                                                 Counter, Vector));
+                                    end;
+                                    for Each of Made.Steps loop
+                                       declare
+                                          Index : constant Value_Id :=
+                                            Load (Each.Slot);
+                                          Vector : constant Value_Id :=
+                                            Literal (Landin.Types.Magnitude
+                                                       (Lanes));
+                                       begin
+                                          Store (Each.Slot,
+                                                 Binary (Wrapping_Add,
+                                                         Index, Vector));
+                                       end;
                                     end loop;
                                     Jump (Vector_Head);
                                  else
@@ -1980,15 +2099,25 @@ package body Landin.IR.Loop_Vectors is
                                        [Scalar_Of (Old_Operand (V, 1))]);
                                  end;
                               when Shift_Left | Shift_Right =>
-                                 Result := Lanewise
-                                   (Code.Op,
-                                    [Lanes_Of_Operand (Old_Operand (V, 1)),
-                                     Scalar_Of (Old_Operand (V, 2))]);
+                                 declare
+                                    Shifted : constant Value_Id :=
+                                      Lanes_Of_Operand (Old_Operand (V, 1));
+                                    Amount : constant Value_Id :=
+                                      Scalar_Of (Old_Operand (V, 2));
+                                 begin
+                                    Result := Lanewise
+                                      (Code.Op, [Shifted, Amount]);
+                                 end;
                               when Equal_To | Not_Equal_To =>
-                                 Result := Lanewise
-                                   (Equal_To,
-                                    [Lanes_Of_Operand (Old_Operand (V, 1)),
-                                     Lanes_Of_Operand (Old_Operand (V, 2))]);
+                                 declare
+                                    Left : constant Value_Id :=
+                                      Lanes_Of_Operand (Old_Operand (V, 1));
+                                    Right : constant Value_Id :=
+                                      Lanes_Of_Operand (Old_Operand (V, 2));
+                                 begin
+                                    Result := Lanewise
+                                      (Equal_To, [Left, Right]);
+                                 end;
                                  if Code.Op = Not_Equal_To then
                                     Result := Lanewise (Complement, [Result]);
                                  end if;
