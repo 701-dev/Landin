@@ -31109,7 +31109,7 @@ parameter was stored.
 
 ### D1627 — Xtensa places every word of a routine over the routine's own text
 
-**Partly superseded by D2116.** Its frame, kept as it was with the 80-byte bank and every value's and slot's home, is laid out after placement since D2116; the rest stands, and what follows is history.
+**Partly superseded by D2116 and D4640.** Its frame, kept as it was with the 80-byte bank and every value's and slot's home, is laid out after placement since D2116, and a scratch word's web that finds no register is spilled rather than the routine given up since D4640; the rest stands, and what follows is history.
 
 **The tour said** nothing. Xtensa's machine layer kept every RISC-V-form
 logical word but five in memory at a7 + 4×N and every value and slot in
@@ -31216,6 +31216,52 @@ frame.
 `xtensa backend/an outgoing area is part of the frame`, the prepared-stack
 case's check that every prologue's labels are its own, both chips' corpus
 lanes and native controls, and `compiler/tests/measure/baselines/`.
+
+### D4640 — An Xtensa scratch word that finds no register is spilled, not its routine
+
+**The tour said** nothing. D1627 gave the scratch words x5-x7, x9 and
+x18 no home, so when a web of one found no register, and every web
+holding a register it could take was shared or homeless too, placement
+gave up the whole routine, which D1627's fallback then selected word by
+word with every word in its home. Since D2116 the frame's low part is
+laid out after placement, a home for each word some web keeps in memory,
+so the reason for the refusal had gone. Of the firmware workloads at
+every profile on both chips only `firmware-fourier-q31`'s `passes_q31` at
+`none` and `speed` met it, and there 43% of its lines were home loads and
+stores; on the boards the workload took 12,707,355 cycles at ESP32
+`speed-auto` against 5,237,142 at `size-auto`, whose image differs only by
+that routine, and 11,467,540 against 4,680,827 on the ESP32-S3.
+
+**Chosen:** such a web stays in memory, as a web with a home does when no
+register is free and no cheaper web gives one up; the low part lays out
+a home for its word, and selection loads it into a8 or a9 where it is
+read. The other refusals stand: a web live at the routine's entry
+still needs a home of its own, and a routine whose text the analysis
+cannot follow is still selected word by word. `passes_q31` is now placed at
+every profile, 1,238 lines at xtensa-esp32 `speed-auto` where it was
+3,983. Over the measured set only fourier-q31's twelve Xtensa
+configurations change, `.text` 31% to 41% smaller (16,936 to 11,112
+bytes at xtensa-esp32 `speed-auto`, 18,612 to 12,788 at xtensa-esp32s3).
+The refusal was commoner than the workloads showed: of the runtime
+fixtures emitted for both chips at `none`, `size` and `speed`, 114 hold a
+routine now placed, 526 to 3,894 lines shorter, mostly at `none`
+(`numeric/dense`'s packing, `core/text`'s formatting, `numeric/sparse`'s
+checks), some at `size` and `speed` too (`core/line`'s `divisor`,
+`core/locale`'s plural operands, `core/regex`'s compiler, `core/bits`'
+wide product, `core/io`'s memory stream). The boards'
+serial ports call `core/line`'s `divisor`, so the ESP32 and ESP32-S3
+board images move with it.
+
+**The alternatives:** giving each scratch word a fixed emergency home,
+which every routine's frame would carry unread; placing again with less
+pressure from hoisting, which works around the refusal rather than
+removing it; and letting a scratch web evict another homeless one, which
+only moves the spill to a web whose cost the linear scan has not
+compared.
+
+**Pinned by** `xtensa backend/a homeless word with no register is
+spilled`, both chips' corpus lanes, `compiler/tests/measure/baselines/`
+and the ESP32 and ESP32-S3 boards' cycles.
 
 ### D1628 — On Xtensa a comparison only its branch reads is the branch
 
