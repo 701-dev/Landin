@@ -1,4 +1,4 @@
---  core/fourier's convolution and correlation at f64 and f32, directly and
+--  numeric/fourier's convolution and correlation at f64 and f32, directly and
 --  by transform.  On sequences of small whole numbers, whose sums every
 --  width holds exactly, the direct routines give the exact convolution
 --  and correlation, computed here in integers; by transform, through a
@@ -7,8 +7,8 @@
 --  plan's length of ‖x‖·‖y‖, as it is on pseudo-random data in [-1, 1)
 --  against the direct routines.  The program exits 42 when every check
 --  holds and otherwise with the number of the first that did not, from 1.
-import core/complex
-import core/fourier
+import numeric/complex
+import numeric/fourier
 import core/math
 
 --  A linear congruential generator's top 53 bits, as a float in [-1, 1).

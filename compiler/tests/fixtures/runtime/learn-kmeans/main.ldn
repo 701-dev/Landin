@@ -1,4 +1,4 @@
---  core/learn's k-means against scikit-learn 1.8.0 (NumPy 2.4.4, SciPy
+--  numeric/learn's k-means against scikit-learn 1.8.0 (NumPy 2.4.4, SciPy
 --  1.17.1), whose answers compiler/tests/learn/answers_cluster.py prints
 --  with `kmeans`.  `kmeans` from given centres at f64 and f32, compared
 --  with KMeans(init=centres, n_init=1, algorithm='lloyd', tol=0): on Iris
@@ -21,8 +21,8 @@
 --  did not, from 1.
 import compiler/tests/learn/datasets/iris
 import compiler/tests/learn/datasets/wine
-import core/dense
-import core/learn
+import numeric/dense
+import numeric/learn
 import core/math
 import core/random
 

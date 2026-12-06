@@ -3,7 +3,7 @@
 `optimize-*` fixtures hold their runs to, compiler/tests/optimize/runs's
 `minima`, to 30 digits beside the f64 nearest each in hexadecimal.
 
-Each minimum starts from a point a method of core/optimize reached, to
+Each minimum starts from a point a method of numeric/optimize reached, to
 ten digits, or for Brown almost-linear's second minimum the paper's
 (0, ..., 0, n + 1), and is refined by Levenberg–Marquardt steps in
 mpmath at 34 digits over answers.py's definitions of the problems, the

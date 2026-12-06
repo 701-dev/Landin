@@ -1,7 +1,7 @@
-import core/distribution
+import numeric/distribution
 import core/random
 
---  core/distribution at f32, small enough for Cortex-M0: the uniform
+--  numeric/distribution at f32, small enough for Cortex-M0: the uniform
 --  distribution on [2, 6] at points where its functions are exact, each
 --  quantile undoing its distribution function, and a hundred draws from a
 --  fixed seed inside its support.  The program exits 42 when every check

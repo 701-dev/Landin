@@ -547,7 +547,7 @@
    },
    "operations": {
     "dense-multiply-f64": {
-     "module": "core/dense",
+     "module": "numeric/dense",
      "stated": "C = A\u00b7B, 256\u00d7256 f64 by columns",
      "reference": "OpenBLAS cblas_dgemm",
      "reps": 99,
@@ -567,7 +567,7 @@
      "ratio": 3.0333
     },
     "dense-multiply-f32": {
-     "module": "core/dense",
+     "module": "numeric/dense",
      "stated": "C = A\u00b7B, 256\u00d7256 f32 by columns",
      "reference": "OpenBLAS cblas_sgemm",
      "reps": 146,
@@ -587,7 +587,7 @@
      "ratio": 5.6851
     },
     "dense-lu-solve-f64": {
-     "module": "core/dense",
+     "module": "numeric/dense",
      "stated": "A\u00b7x = b, 256\u00d7256 f64",
      "reference": "OpenBLAS LAPACKE_dgesv",
      "reps": 143,
@@ -607,7 +607,7 @@
      "ratio": 5.8019
     },
     "dense-lu-solve-f32": {
-     "module": "core/dense",
+     "module": "numeric/dense",
      "stated": "A\u00b7x = b, 256\u00d7256 f32",
      "reference": "OpenBLAS LAPACKE_sgesv",
      "reps": 142,
@@ -627,7 +627,7 @@
      "ratio": 8.4443
     },
     "dense-cholesky-f64": {
-     "module": "core/dense",
+     "module": "numeric/dense",
      "stated": "Cholesky of a 256\u00d7256 f64 SPD matrix, lower",
      "reference": "OpenBLAS LAPACKE_dpotrf 'L'",
      "reps": 249,
@@ -647,7 +647,7 @@
      "ratio": 7.1122
     },
     "dense-qr-f64": {
-     "module": "core/dense",
+     "module": "numeric/dense",
      "stated": "QR of a 256\u00d7256 f64 matrix",
      "reference": "OpenBLAS LAPACKE_dgeqrf",
      "reps": 81,
@@ -667,7 +667,7 @@
      "ratio": 5.251
     },
     "dense-least-squares-f64": {
-     "module": "core/dense",
+     "module": "numeric/dense",
      "stated": "least squares, 256\u00d7128 f64, one right-hand side",
      "reference": "OpenBLAS LAPACKE_dgels 'N'",
      "reps": 143,
@@ -687,7 +687,7 @@
      "ratio": 4.293
     },
     "dense-symmetric-eigenvalues-f64": {
-     "module": "core/dense",
+     "module": "numeric/dense",
      "stated": "eigenvalues of a 256\u00d7256 f64 symmetric matrix",
      "reference": "OpenBLAS LAPACKE_dsyev 'N' 'L'",
      "reps": 45,
@@ -707,7 +707,7 @@
      "ratio": 3.2904
     },
     "dense-symmetric-eigen-f64": {
-     "module": "core/dense",
+     "module": "numeric/dense",
      "stated": "eigenvalues and eigenvectors of a 192\u00d7192 f64 symmetric matrix, divide and conquer",
      "reference": "OpenBLAS LAPACKE_dsyevd 'V' 'L'",
      "reps": 40,
@@ -727,7 +727,7 @@
      "ratio": 4.3716
     },
     "dense-eigenvalues-f64": {
-     "module": "core/dense",
+     "module": "numeric/dense",
      "stated": "eigenvalues of a 128\u00d7128 f64 general matrix",
      "reference": "OpenBLAS LAPACKE_dgeev 'N' 'N'",
      "reps": 30,
@@ -747,7 +747,7 @@
      "ratio": 3.9169
     },
     "dense-singular-values-f64": {
-     "module": "core/dense",
+     "module": "numeric/dense",
      "stated": "singular values of a 192\u00d7192 f64 matrix",
      "reference": "OpenBLAS LAPACKE_dgesvd 'N' 'N'",
      "reps": 31,
@@ -767,7 +767,7 @@
      "ratio": 5.7091
     },
     "sparse-multiply-vector-f64": {
-     "module": "core/sparse",
+     "module": "numeric/sparse",
      "stated": "y = A\u00b7x, five-point operator on a 512\u00d7512 grid, 262,144 rows, 1,308,672 stored, by rows",
      "reference": "GSL gsl_spblas_dgemv on CSR",
      "reps": 81,
@@ -787,7 +787,7 @@
      "ratio": 1.6978
     },
     "sparse-cg-f64": {
-     "module": "core/sparse",
+     "module": "numeric/sparse",
      "stated": "unpreconditioned CG, Poisson on a 48\u00d748 grid (2,304 rows) to 1e-10",
      "reference": "none in GSL: a plain C loop, Barrett et al.'s unpreconditioned CG over GSL's CSR arrays",
      "reps": 49,
@@ -807,7 +807,7 @@
      "ratio": 4.2029
     },
     "sparse-gmres-f64": {
-     "module": "core/sparse",
+     "module": "numeric/sparse",
      "stated": "unpreconditioned GMRES(30), convection-diffusion on a 32\u00d732 grid (1,024 rows) to 1e-10",
      "reference": "GSL gsl_splinalg_itersolve_gmres, restart 30, iterated to convergence",
      "reps": 44,
@@ -827,7 +827,7 @@
      "ratio": 0.7304
     },
     "geometry-multiply4-f64": {
-     "module": "core/geometry",
+     "module": "numeric/geometry",
      "stated": "100,000 products of 4\u00d74 f64 matrices",
      "reference": "none: a plain C loop",
      "reps": 137,
@@ -847,7 +847,7 @@
      "ratio": 2.3342
     },
     "geometry-multiply4-f32": {
-     "module": "core/geometry",
+     "module": "numeric/geometry",
      "stated": "100,000 products of 4\u00d74 f32 matrices",
      "reference": "none: a plain C loop",
      "reps": 108,
@@ -867,7 +867,7 @@
      "ratio": 4.8077
     },
     "geometry-inverse4-f64": {
-     "module": "core/geometry",
+     "module": "numeric/geometry",
      "stated": "100,000 inverses of 4\u00d74 f64 matrices",
      "reference": "none: a plain C loop, MESA's gluInvertMatrix cofactors",
      "reps": 196,
@@ -887,7 +887,7 @@
      "ratio": 1.9215
     },
     "geometry-inverse4-f32": {
-     "module": "core/geometry",
+     "module": "numeric/geometry",
      "stated": "100,000 inverses of 4\u00d74 f32 matrices",
      "reference": "none: a plain C loop, MESA's gluInvertMatrix cofactors",
      "reps": 76,
@@ -907,7 +907,7 @@
      "ratio": 1.7171
     },
     "geometry-rotate-f32": {
-     "module": "core/geometry",
+     "module": "numeric/geometry",
      "stated": "100,000 f32 vectors each rotated by its own unit quaternion",
      "reference": "none: a plain C loop, v + w\u00b7t + u \u00d7 t with t = 2\u00b7(u \u00d7 v)",
      "reps": 367,
@@ -938,7 +938,7 @@
    },
    "operations": {
     "fourier-forward-f64": {
-     "module": "core/fourier",
+     "module": "numeric/fourier",
      "stated": "complex transform of 65,536 f64 points, forward",
      "reference": "FFTW fftw_plan_dft_1d FFTW_ESTIMATE in place, fftw_execute",
      "reps": 47,
@@ -958,7 +958,7 @@
      "ratio": 8.5268
     },
     "fourier-forward-f32": {
-     "module": "core/fourier",
+     "module": "numeric/fourier",
      "stated": "complex transform of 65,536 f32 points, forward",
      "reference": "FFTW fftwf_plan_dft_1d FFTW_ESTIMATE in place, fftwf_execute",
      "reps": 93,
@@ -978,7 +978,7 @@
      "ratio": 9.7916
     },
     "fourier-real-f64": {
-     "module": "core/fourier",
+     "module": "numeric/fourier",
      "stated": "transform of 131,072 real f64 points",
      "reference": "FFTW fftw_plan_dft_r2c_1d FFTW_ESTIMATE, fftw_execute",
      "reps": 63,
@@ -998,7 +998,7 @@
      "ratio": 10.0965
     },
     "fourier-prepare-f64": {
-     "module": "core/fourier",
+     "module": "numeric/fourier",
      "stated": "plan of a complex transform of 65,536 f64 points",
      "reference": "FFTW fftw_plan_dft_1d FFTW_ESTIMATE and fftw_destroy_plan",
      "reps": 124,
@@ -1018,7 +1018,7 @@
      "ratio": 8.7741
     },
     "filter-fir-f64": {
-     "module": "core/filter",
+     "module": "numeric/filter",
      "stated": "64-tap FIR filter over 100,000 f64 samples",
      "reference": "none in FFTW or GSL: a plain C loop, the direct form",
      "reps": 69,
@@ -1038,7 +1038,7 @@
      "ratio": 2.1167
     },
     "filter-cascade-f64": {
-     "module": "core/filter",
+     "module": "numeric/filter",
      "stated": "eighth-order Butterworth lowpass, cutoff 0.2, as 4 sections over 500,000 f64 samples",
      "reference": "none in FFTW or GSL: a plain C loop, direct form II transposed, the sections designed in C as scipy.signal.butter does, each scaled to gain 1 at zero frequency",
      "reps": 36,
@@ -1058,7 +1058,7 @@
      "ratio": 1.222
     },
     "statistics-variance-f64": {
-     "module": "core/statistics",
+     "module": "numeric/statistics",
      "stated": "sample variance of 1,000,000 f64",
      "reference": "GSL gsl_stats_variance",
      "reps": 51,
@@ -1078,7 +1078,7 @@
      "ratio": 0.0552
     },
     "statistics-variance-f32": {
-     "module": "core/statistics",
+     "module": "numeric/statistics",
      "stated": "sample variance of 1,000,000 f32",
      "reference": "GSL gsl_stats_float_variance",
      "reps": 48,
@@ -1098,7 +1098,7 @@
      "ratio": 0.0517
     },
     "statistics-regression-f64": {
-     "module": "core/statistics",
+     "module": "numeric/statistics",
      "stated": "least-squares line through 1,000,000 f64 points",
      "reference": "GSL gsl_fit_linear",
      "reps": 75,
@@ -1118,7 +1118,7 @@
      "ratio": 0.2596
     },
     "distribution-normal-below-f64": {
-     "module": "core/distribution",
+     "module": "numeric/distribution",
      "stated": "standard normal distribution function at 50,000 points",
      "reference": "GSL gsl_cdf_ugaussian_P",
      "reps": 43,
@@ -1138,7 +1138,7 @@
      "ratio": 10.5725
     },
     "distribution-gamma-below-f64": {
-     "module": "core/distribution",
+     "module": "numeric/distribution",
      "stated": "gamma distribution function at 10,000 (x, shape) pairs",
      "reference": "GSL gsl_cdf_gamma_P",
      "reps": 31,
@@ -1158,7 +1158,7 @@
      "ratio": 6.6412
     },
     "distribution-student-t-quantile-f64": {
-     "module": "core/distribution",
+     "module": "numeric/distribution",
      "stated": "Student's t quantile at 100 (p, degrees) pairs",
      "reference": "GSL gsl_cdf_tdist_Pinv",
      "reps": 46,
@@ -1178,7 +1178,7 @@
      "ratio": 100.0911
     },
     "ode-dormand-prince-f64": {
-     "module": "core/ode",
+     "module": "numeric/ode",
      "stated": "Van der Pol, mu 1, from (2, 0) over [0, 200] to relative 1e-10, absolute 1e-12",
      "reference": "GSL odeiv2 driver, gsl_odeiv2_step_rkf45 (GSL has no Dormand-Prince 5(4))",
      "reps": 68,
@@ -1198,7 +1198,7 @@
      "ratio": 5.0956
     },
     "ode-rodas-f64": {
-     "module": "core/ode",
+     "module": "numeric/ode",
      "stated": "Van der Pol, mu 1000, from (2, 0) over [0, 3000] to relative 1e-8, absolute 1e-10",
      "reference": "GSL odeiv2 driver, gsl_odeiv2_step_msbdf with the analytic Jacobian",
      "reps": 81,
@@ -1218,7 +1218,7 @@
      "ratio": 4.1336
     },
     "optimize-bfgs-f64": {
-     "module": "core/optimize",
+     "module": "numeric/optimize",
      "stated": "extended Rosenbrock of 64 variables from (-1.2, 1, ...), gradient's largest element at most 1e-8",
      "reference": "GSL multimin gsl_multimin_fdfminimizer_vector_bfgs2, first step 0.01, line tolerance 0.1, the same stopping test",
      "reps": 190,
@@ -1238,7 +1238,7 @@
      "ratio": 18.7755
     },
     "optimize-nelder-mead-f64": {
-     "module": "core/optimize",
+     "module": "numeric/optimize",
      "stated": "Nelder-Mead on \u03a3 (i + 1)(x_i - 1)\u00b2 in 16 variables from 0, steps 0.5, tolerance 1e-8",
      "reference": "GSL multimin gsl_multimin_fminimizer_nmsimplex2 until its size is at most 1e-8",
      "reps": 72,
@@ -1258,7 +1258,7 @@
      "ratio": 0.2129
     },
     "calculus-integrate-f64": {
-     "module": "core/calculus",
+     "module": "numeric/calculus",
      "stated": "400 integrals of e^(-ax) cos(bx) over [0, 10] to relative 1e-10",
      "reference": "GSL gsl_integration_qag, GSL_INTEG_GAUSS15, 1,000 intervals",
      "reps": 42,
@@ -1278,7 +1278,7 @@
      "ratio": 3.4709
     },
     "calculus-root-f64": {
-     "module": "core/calculus",
+     "module": "numeric/calculus",
      "stated": "10,000 roots of cos x = a x in [0, 2]",
      "reference": "GSL gsl_root_fsolver_brent until the bracket is within 4 epsilon relative",
      "reps": 71,
@@ -1298,7 +1298,7 @@
      "ratio": 2.0808
     },
     "interpolation-natural-spline-f64": {
-     "module": "core/interpolation",
+     "module": "numeric/interpolation",
      "stated": "natural cubic spline through 100,000 f64 nodes",
      "reference": "GSL gsl_spline_init with gsl_interp_cspline (then gsl_spline_eval at 16 points)",
      "reps": 164,
@@ -1318,7 +1318,7 @@
      "ratio": 0.5291
     },
     "interpolation-cubic-f64": {
-     "module": "core/interpolation",
+     "module": "numeric/interpolation",
      "stated": "100,000 evaluations of a natural cubic spline through 100,000 nodes",
      "reference": "GSL gsl_spline_eval with a gsl_interp_accel",
      "reps": 34,
@@ -1338,7 +1338,7 @@
      "ratio": 1.0831
     },
     "pde-grid-diffusion-f64": {
-     "module": "core/pde",
+     "module": "numeric/pde",
      "stated": "assembly of diffusion on a 250\u00d7250 grid of the unit square",
      "reference": "none in GSL: a plain C loop assembling the same five-point system in compressed rows",
      "reps": 76,
@@ -1358,7 +1358,7 @@
      "ratio": 4.4575
     },
     "pde-rate-f64": {
-     "module": "core/pde",
+     "module": "numeric/pde",
      "stated": "(b - A\u00b7\u03c6)/V of diffusion on a 400\u00d7400 grid",
      "reference": "none in GSL: a plain C loop over the same compressed rows",
      "reps": 149,
@@ -1378,7 +1378,7 @@
      "ratio": 2.0647
     },
     "learn-kmeans-f64": {
-     "module": "core/learn",
+     "module": "numeric/learn",
      "stated": "k-means of 5,000 samples of 4 features into 8 clusters, at most 10 iterations",
      "reference": "none in GSL: a plain C loop of Lloyd's iterations as learn.kmeans takes them",
      "reps": 80,
@@ -1398,7 +1398,7 @@
      "ratio": 4.7815
     },
     "learn-least-squares-f64": {
-     "module": "core/learn",
+     "module": "numeric/learn",
      "stated": "least squares with intercept on 8,000 samples of 16 features",
      "reference": "GSL gsl_multifit_linear on the features after a column of ones",
      "reps": 52,
@@ -1418,7 +1418,7 @@
      "ratio": 0.8792
     },
     "learn-nearest-f64": {
-     "module": "core/learn",
+     "module": "numeric/learn",
      "stated": "5 nearest of 20,000 samples of 3 features for 300 points",
      "reference": "none in GSL: a plain C brute-force loop",
      "reps": 8128,
@@ -1569,7 +1569,7 @@
      "ratio": 3.8902
     },
     "complex-multiply-f64": {
-     "module": "core/complex",
+     "module": "numeric/complex",
      "stated": "20,000 f64 products z\u00b7w, parts in [-1, 1)",
      "reference": "C99 double complex `*` (gcc inline, libgcc __muldc3 for NaN)",
      "reps": 228,
@@ -1589,7 +1589,7 @@
      "ratio": 101.7422
     },
     "complex-divide-f64": {
-     "module": "core/complex",
+     "module": "numeric/complex",
      "stated": "20,000 f64 quotients z/w, parts in [-1, 1)",
      "reference": "C99 double complex `/` (libgcc __divdc3)",
      "reps": 221,
@@ -1609,7 +1609,7 @@
      "ratio": 20.8804
     },
     "complex-exp-f64": {
-     "module": "core/complex",
+     "module": "numeric/complex",
      "stated": "exp of 20,000 f64 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3)",
      "reference": "openlibm cexp",
      "reps": 99,
@@ -1629,7 +1629,7 @@
      "ratio": 6.1184
     },
     "complex-exp-f32": {
-     "module": "core/complex",
+     "module": "numeric/complex",
      "stated": "exp of 20,000 f32 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3)",
      "reference": "openlibm cexpf",
      "reps": 116,
@@ -1649,7 +1649,7 @@
      "ratio": 6.1678
     },
     "special-gamma-lower-f64": {
-     "module": "core/special",
+     "module": "numeric/special",
      "stated": "regularized lower incomplete gamma P(a, x) of 5,000 pairs, a in [0.01, 100.01), x in [0, 200)",
      "reference": "GSL gsl_sf_gamma_inc_P",
      "reps": 143,
@@ -1669,7 +1669,7 @@
      "ratio": 2.7259
     },
     "special-beta-lower-f64": {
-     "module": "core/special",
+     "module": "numeric/special",
      "stated": "regularized incomplete beta I_x(a, b) of 1,000 triples, a and b in [0.5, 50.5), x in [0, 1)",
      "reference": "GSL gsl_sf_beta_inc",
      "reps": 73,
@@ -1689,7 +1689,7 @@
      "ratio": 19.1364
     },
     "special-bessel-j-f64": {
-     "module": "core/special",
+     "module": "numeric/special",
      "stated": "Bessel J_nu(x) of 10,000 pairs, nu in [0, 20), x in [0, 50)",
      "reference": "GSL gsl_sf_bessel_Jnu",
      "reps": 88,
@@ -1709,7 +1709,7 @@
      "ratio": 1.364
     },
     "polynomial-evaluate-f64": {
-     "module": "core/polynomial",
+     "module": "numeric/polynomial",
      "stated": "a degree-15 polynomial at 100,000 points in [-1, 1)",
      "reference": "GSL gsl_poly_eval",
      "reps": 293,
@@ -1729,7 +1729,7 @@
      "ratio": 1.7835
     },
     "polynomial-roots-f64": {
-     "module": "core/polynomial",
+     "module": "numeric/polynomial",
      "stated": "every root of 50 polynomials of degree 20",
      "reference": "GSL gsl_poly_complex_solve (companion matrix QR), its workspace made once before the reps",
      "reps": 38,
@@ -1749,7 +1749,7 @@
      "ratio": 10.2134
     },
     "polynomial-chebyshev-fit-f64": {
-     "module": "core/polynomial",
+     "module": "numeric/polynomial",
      "stated": "50 Chebyshev fits of e^(a x) on [-1, 1] by 64 terms",
      "reference": "GSL gsl_cheb_init, its series made once before the reps",
      "reps": 75,

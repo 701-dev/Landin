@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/filter consumer gives a FIR filter across blocks and a one-pole section's impulse response exactly at f32, and the section at q15 with its exact output
+summary: Small shared numeric/filter consumer gives a FIR filter across blocks and a one-pole section's impulse response exactly at f32, and the section at q15 with its exact output
 program: main.ldn
 root: ../../../../..
 status: 42

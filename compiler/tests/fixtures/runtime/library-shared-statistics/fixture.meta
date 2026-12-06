@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/statistics consumer: streaming and two-pass moments of eight readings far from zero, their quartile and their histogram, at f32
+summary: Small shared numeric/statistics consumer: streaming and two-pass moments of eight readings far from zero, their quartile and their histogram, at f32
 program: main.ldn
 root: ../../../../..
 status: 42

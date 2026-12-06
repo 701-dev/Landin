@@ -1,4 +1,4 @@
---  core/dense's linear systems on small matrices whose answers are known:
+--  numeric/dense's linear systems on small matrices whose answers are known:
 --  the LU factorization of square and rectangular matrices, its solves
 --  and transposed solves, determinant, inverse and condition estimate,
 --  the triangular inverse, the general tridiagonal factorization, its
@@ -12,7 +12,7 @@
 --  both by columns and by rows.  Run at f64 and at f32, the program exits
 --  42 when every check holds, and otherwise with the number of the first
 --  that did not, plus 50 at f32.
-import core/dense
+import numeric/dense
 import core/math
 
 mut wide_a: [16]f64 = zeroed

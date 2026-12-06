@@ -1,7 +1,7 @@
-import core/complex
-import core/polynomial
+import numeric/complex
+import numeric/polynomial
 
---  core/polynomial at f32: Horner's value of (x - 1)(x - 2), exact, and
+--  numeric/polynomial at f32: Horner's value of (x - 1)(x - 2), exact, and
 --  its two roots found by the Aberth–Ehrlich iteration.
 exercise: () -> (ok: bool) =
     ok = false
