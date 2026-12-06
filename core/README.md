@@ -21,16 +21,22 @@ executes them on Cortex-M0.
 
 The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/big` with its submodule `core/big/limbs`, `core/bits`, `core/cache`,
-`core/calculus`, `core/cmp`, `core/complex`, `core/dense`,
-`core/diag`, `core/distribution`, `core/encoding` with its submodules `core/encoding/chinese`,
-`core/encoding/japanese` and `core/encoding/korean`,
-`core/fault`, `core/fibre` with its submodule
-`core/fibre/stacks`, `core/filter`, `core/fourier`, `core/fractional`, `core/geometry`, `core/interpolation`, `core/io` with its submodules `core/io/fake` and
-`core/io/signal`, `core/iter`, `core/learn`, `core/line`, `core/locale`,
-`core/map`, `core/math`, `core/mem`,
-`core/net`, `core/ode`, `core/optimize`, `core/panic`, `core/pde`, `core/polynomial`, `core/pool`, `core/random`, `core/regex`, `core/region`,
-`core/sort`, `core/sparse`, `core/special`, `core/spill`, `core/statistics`, `core/text`, `core/time`, `core/tree`,
-`core/unicode`, `core/vec` and `core/zone`. Every public interface is available on every target, with
+`core/cmp`, `core/diag`, `core/encoding` with its submodules
+`core/encoding/chinese`, `core/encoding/japanese` and `core/encoding/korean`,
+`core/fault`, `core/fibre` with its submodule `core/fibre/stacks`, `core/io`
+with its submodules `core/io/fake` and `core/io/signal`, `core/iter`,
+`core/line`, `core/locale`, `core/map`, `core/math`, `core/mem`, `core/net`,
+`core/panic`, `core/pool`, `core/random`, `core/regex`, `core/region`,
+`core/sort`, `core/spill`, `core/text`, `core/time`, `core/tree`,
+`core/unicode`, `core/vec` and `core/zone`. The numerical methods, and the
+complex and fixed-point numbers they use, are freestanding too and are
+available wherever `core` is, under `numeric` (D4340): `numeric/calculus`,
+`numeric/complex`, `numeric/dense`, `numeric/distribution`, `numeric/filter`,
+`numeric/fourier`, `numeric/fractional`, `numeric/geometry`,
+`numeric/interpolation`, `numeric/learn`, `numeric/ode`, `numeric/optimize`,
+`numeric/pde`, `numeric/polynomial`, `numeric/sparse`, `numeric/special` and
+`numeric/statistics`. A `core` module imports none of them; `check.py` says
+so where one does. Every public interface is available on every target, with
 these exceptions. `core/fibre/stacks` switches stacks through the
 compiler's stack builtins, so a target whose backend does not emit them
 refuses a program where it reaches one (D453, D564); `core/fibre` itself,
@@ -929,3 +935,15 @@ import where the new name lives elsewhere. The complete list is
 | the sets `failure.reason` and `system.reason` | the set the program means, named, or a routine generic over it, `(failure_type: type, problem: failure_type)`; no fix (D4280) |
 | `io.writer_of(world)` and `io.lent_writer` | the world itself, since an `any io.world` converts to `any io.writer` (D2050) |
 | a program's own `iterable` | `import core/iter` and `iter.iterable`, which `refine fix` writes (D2048, D2129) |
+
+### Migrating to the numerical libraries' own namespace
+
+The numerical methods, and the complex and fixed-point numbers they use,
+moved from `core` to `numeric`, unchanged (D4340). An import of an old
+path is refused with L0696 naming the new one, and `refine fix` writes it;
+the import binds the same name, so no call changes.
+
+| Was | Now |
+|---|---|
+| `import core/calculus`, `core/complex`, `core/dense`, `core/distribution`, `core/filter`, `core/fourier`, `core/fractional`, `core/geometry`, `core/interpolation`, `core/learn`, `core/ode`, `core/optimize`, `core/pde`, `core/polynomial`, `core/sparse`, `core/special`, `core/statistics` | `import numeric/calculus`, and so on for each: the same name under `numeric` (D4340) |
+| `core/math`, `core/big`, `core/bits`, `core/random` | unchanged |

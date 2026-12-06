@@ -1802,15 +1802,15 @@ read 19
 
 ## Heat and transport
 
-Two fields of `core/pde`. Heat spreads through a square plate whose left
+Two fields of `numeric/pde`. Heat spreads through a square plate whose left
 edge is held at 100 degrees and right edge at 0, its top and bottom
 insulated: finite differences on a grid of 11 by 11 nodes turn the heat
-equation into a sparse system, and `core/ode`'s Dormand–Prince method
+equation into a sparse system, and `numeric/ode`'s Dormand–Prince method
 follows its rate of change through time, printing the temperatures along
 the plate's middle at three times. Then a dye enters the lower half of a
 channel and is carried along it by a steady flow, diffusing as it goes:
 finite volumes on a mesh of 400 triangles, which the program builds,
-convection taken upwind, and `core/sparse`'s BiCGSTAB solving the steady
+convection taken upwind, and `numeric/sparse`'s BiCGSTAB solving the steady
 state. The triangles' faces meet the lines between their centres askew,
 so the diffusion is assembled again from each solution's gradient four
 times.
@@ -1826,13 +1826,13 @@ Fixture source: `compiler/tests/fixtures/runtime/example-heat-and-transport/main
 ```landin
 --  Two fields: heat spreading through a square plate whose left edge is
 --  held at 100 degrees and right edge at 0, by finite differences on a
---  grid and core/ode's Dormand–Prince method; and a dye carried along a
+--  grid and numeric/ode's Dormand–Prince method; and a dye carried along a
 --  channel by a steady flow, by finite volumes on a mesh of triangles.
-import core/dense
+import numeric/dense
 import core/io
-import core/ode
-import core/pde
-import core/sparse
+import numeric/ode
+import numeric/pde
+import numeric/sparse
 import hosted/blocking
 
 --- What the plate's equation needs: its system, assembled once, and

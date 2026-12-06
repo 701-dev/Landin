@@ -1,4 +1,4 @@
---  core/fourier's transforms of real data and in two dimensions at f64,
+--  numeric/fourier's transforms of real data and in two dimensions at f64,
 --  against direct transforms summed to about twice f64's precision with
 --  each e^(-2πi·jk/n) reduced exactly, of pseudo-random data in [-1, 1).
 --  The real transform of every length from 1 to 17, and 30, 32, 37, 64,
@@ -10,8 +10,8 @@
 --  of the format's last place times log₂ of the number of values.  The
 --  program exits 42 when every check holds and otherwise with the number
 --  of the first that did not, from 1.
-import core/complex
-import core/fourier
+import numeric/complex
+import numeric/fourier
 import core/math
 
 --  Numbers to about twice f64's precision, `high + low`, for the

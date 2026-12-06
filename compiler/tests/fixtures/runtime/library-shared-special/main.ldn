@@ -1,5 +1,5 @@
 import core/math
-import core/special
+import numeric/special
 
 --  The inverse error functions' exact values at f32, whose image fits
 --  Cortex-M0's flash: the zeros of each, the infinities at the ends of

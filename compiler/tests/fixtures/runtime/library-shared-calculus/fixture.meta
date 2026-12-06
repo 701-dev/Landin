@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/calculus consumer finds Brent's root of x² - 2, refuses a bracket without a sign change and integrates x⁴ by the adaptive Gauss–Kronrod rule on one interval, at f32
+summary: Small shared numeric/calculus consumer finds Brent's root of x² - 2, refuses a bracket without a sign change and integrates x⁴ by the adaptive Gauss–Kronrod rule on one interval, at f32
 program: main.ldn
 root: ../../../../..
 status: 42

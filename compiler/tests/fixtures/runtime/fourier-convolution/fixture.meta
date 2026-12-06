@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/fourier's convolution and correlation at f64 and f32, directly exact on whole numbers and by transform within 2 units of the last place times log2 of the plan's length of the product of the norms
+summary: numeric/fourier's convolution and correlation at f64 and f32, directly exact on whole numbers and by transform within 2 units of the last place times log2 of the plan's length of the product of the norms
 program: main.ldn
 root: ../../../../..
 status: 42

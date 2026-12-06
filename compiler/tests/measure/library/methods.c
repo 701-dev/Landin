@@ -150,7 +150,7 @@ static double fourier_prepare_f64(int stated, long reps) {
   return result;
 }
 
-/* filter: a plain C loop, as core/filter's fir and cascade compute. */
+/* filter: a plain C loop, as numeric/filter's fir and cascade compute. */
 static double filter_fir_f64(int stated, long reps) {
   size_t taps = pick(stated, 64, 16);
   size_t n = pick(stated, 100000, 256);
@@ -370,7 +370,7 @@ static void rosenbrock_fdf(const gsl_vector *x, void *params, double *f, gsl_vec
 
 /* BFGS (GSL's vector_bfgs2, first step 0.01, line search tolerance 0.1)
    until the gradient's largest element is at most 1e-8, the test
-   core/optimize's bfgs makes. */
+   numeric/optimize's bfgs makes. */
 static double optimize_bfgs_f64(int stated, long reps) {
   size_t n = pick(stated, 64, 4);
   gsl_multimin_function_fdf f = {rosenbrock_f, rosenbrock_df, rosenbrock_fdf, n, NULL};
@@ -545,7 +545,7 @@ static double interpolation_cubic_f64(int stated, long reps) {
 }
 
 /* pde: the five-point diffusion on an N by N grid of the unit square as
-   core/pde's grid assembles it, in compressed rows, by a plain C loop:
+   numeric/pde's grid assembles it, in compressed rows, by a plain C loop:
    the left side (x = 0) of fixed values, the others of fixed outward
    gradients, Γ = 1.5. */
 struct grid_system { size_t n, side, *starts, *indices, *diagonal; double *values, *source; };
@@ -671,7 +671,7 @@ static double pde_rate_f64(int stated, long reps) {
   return result;
 }
 
-/* learn: Lloyd's k-means as core/learn's kmeans iterates, a plain C
+/* learn: Lloyd's k-means as numeric/learn's kmeans iterates, a plain C
    loop; no cluster empties on these data. */
 static double learn_kmeans_f64(int stated, long reps) {
   size_t rows = pick(stated, 5000, 200), k = 8, d = 4;

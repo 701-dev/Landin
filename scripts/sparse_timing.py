@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Time core/sparse's solvers on the SuiteSparse matrices of its fixtures.
+"""Time numeric/sparse's solvers on the SuiteSparse matrices of its fixtures.
 
 compiler/tests/sparse/README.md describes the method this carries out.
 refine builds compiler/tests/sparse/timing.ldn at `--optimize speed`,

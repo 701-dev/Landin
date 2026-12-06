@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/polynomial's roots finds every root of eight polynomials with known roots, Wilkinson's of degree 10 and a triple root among them, within its bound at f64 and f32, with the evaluations recorded
+summary: numeric/polynomial's roots finds every root of eight polynomials with known roots, Wilkinson's of degree 10 and a triple root among them, within its bound at f64 and f32, with the evaluations recorded
 program: main.ldn
 root: ../../../../..
 status: 42

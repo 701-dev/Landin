@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/special's gamma_lower and gamma_upper, the regularized incomplete gamma functions P(a, x) and Q(a, x), and their inverses in x, are within each table's bound of Arb's correctly rounded result at f64 and f32, for its specials, random inputs and hardest-to-round inputs
+summary: numeric/special's gamma_lower and gamma_upper, the regularized incomplete gamma functions P(a, x) and Q(a, x), and their inverses in x, are within each table's bound of Arb's correctly rounded result at f64 and f32, for its specials, random inputs and hardest-to-round inputs
 program: main.ldn
 root: ../../../../..
 status: 42

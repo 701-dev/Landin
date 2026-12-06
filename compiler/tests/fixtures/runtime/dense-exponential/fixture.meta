@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/dense's matrix exponential by scaling and squaring against closed forms, a diagonal, a nilpotent, a triangular and Moler and Van Loan's matrix and plane rotations whose norms take every Padé degree and the scaling, and e^A·e^-A = I at three scales, at f64 and f32, laid out by columns and by rows, every ratio below 20
+summary: numeric/dense's matrix exponential by scaling and squaring against closed forms, a diagonal, a nilpotent, a triangular and Moler and Van Loan's matrix and plane rotations whose norms take every Padé degree and the scaling, and e^A·e^-A = I at three scales, at f64 and f32, laid out by columns and by rows, every ratio below 20
 program: main.ldn
 root: ../../../../..
 status: 42

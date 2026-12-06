@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: The fixed-point q15 angle timing workload as firmware computes the angle in half-turns of 64 points of two samples each with core/fractional, folds every result into an FNV-1a hash left in a module-level word, and returns 42 when it is the host's
+summary: The fixed-point q15 angle timing workload as firmware computes the angle in half-turns of 64 points of two samples each with numeric/fractional, folds every result into an FNV-1a hash left in a module-level word, and returns 42 when it is the host's
 program: main.ldn
 root: ../../../../..
 status: 42

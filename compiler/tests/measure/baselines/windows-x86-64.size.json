@@ -73,7 +73,7 @@
   "x86-64-v1/none-all/library-linalg": {
    "sections": {
     ".text": 1662693,
-    ".rdata": 264304,
+    ".rdata": 275312,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8172,
@@ -85,7 +85,7 @@
   "x86-64-v1/none-all/library-methods": {
    "sections": {
     ".text": 1577419,
-    ".rdata": 204388,
+    ".rdata": 211044,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8496,
@@ -97,7 +97,7 @@
   "x86-64-v1/none-all/library-numbers": {
    "sections": {
     ".text": 858331,
-    ".rdata": 103328,
+    ".rdata": 103752,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6120,
@@ -269,7 +269,7 @@
   "x86-64-v1/none-auto/library-linalg": {
    "sections": {
     ".text": 1662794,
-    ".rdata": 264304,
+    ".rdata": 275312,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8172,
@@ -281,7 +281,7 @@
   "x86-64-v1/none-auto/library-methods": {
    "sections": {
     ".text": 1577423,
-    ".rdata": 204388,
+    ".rdata": 211044,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8496,
@@ -293,7 +293,7 @@
   "x86-64-v1/none-auto/library-numbers": {
    "sections": {
     ".text": 858345,
-    ".rdata": 103328,
+    ".rdata": 103752,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6120,
@@ -465,7 +465,7 @@
   "x86-64-v1/none-off/library-linalg": {
    "sections": {
     ".text": 1662810,
-    ".rdata": 264304,
+    ".rdata": 275312,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8172,
@@ -477,7 +477,7 @@
   "x86-64-v1/none-off/library-methods": {
    "sections": {
     ".text": 1577717,
-    ".rdata": 204388,
+    ".rdata": 211044,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8496,
@@ -489,7 +489,7 @@
   "x86-64-v1/none-off/library-numbers": {
    "sections": {
     ".text": 858460,
-    ".rdata": 103328,
+    ".rdata": 103752,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6120,
@@ -661,7 +661,7 @@
   "x86-64-v1/size-all/library-linalg": {
    "sections": {
     ".text": 557252,
-    ".rdata": 213224,
+    ".rdata": 222184,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8124,
@@ -673,7 +673,7 @@
   "x86-64-v1/size-all/library-methods": {
    "sections": {
     ".text": 515252,
-    ".rdata": 158364,
+    ".rdata": 163524,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8424,
@@ -685,7 +685,7 @@
   "x86-64-v1/size-all/library-numbers": {
    "sections": {
     ".text": 282069,
-    ".rdata": 78368,
+    ".rdata": 78656,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6120,
@@ -857,7 +857,7 @@
   "x86-64-v1/size-auto/library-linalg": {
    "sections": {
     ".text": 560562,
-    ".rdata": 213224,
+    ".rdata": 222184,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8124,
@@ -869,7 +869,7 @@
   "x86-64-v1/size-auto/library-methods": {
    "sections": {
     ".text": 517880,
-    ".rdata": 158372,
+    ".rdata": 163532,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8436,
@@ -881,7 +881,7 @@
   "x86-64-v1/size-auto/library-numbers": {
    "sections": {
     ".text": 285720,
-    ".rdata": 78368,
+    ".rdata": 78656,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6120,
@@ -1053,7 +1053,7 @@
   "x86-64-v1/size-off/library-linalg": {
    "sections": {
     ".text": 562796,
-    ".rdata": 213224,
+    ".rdata": 222184,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8124,
@@ -1065,7 +1065,7 @@
   "x86-64-v1/size-off/library-methods": {
    "sections": {
     ".text": 523850,
-    ".rdata": 158364,
+    ".rdata": 163524,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8424,
@@ -1077,7 +1077,7 @@
   "x86-64-v1/size-off/library-numbers": {
    "sections": {
     ".text": 287784,
-    ".rdata": 78368,
+    ".rdata": 78656,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6120,
@@ -1249,7 +1249,7 @@
   "x86-64-v1/speed-all/library-linalg": {
    "sections": {
     ".text": 796056,
-    ".rdata": 218248,
+    ".rdata": 227504,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8124,
@@ -1261,7 +1261,7 @@
   "x86-64-v1/speed-all/library-methods": {
    "sections": {
     ".text": 699817,
-    ".rdata": 157804,
+    ".rdata": 162868,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8424,
@@ -1273,7 +1273,7 @@
   "x86-64-v1/speed-all/library-numbers": {
    "sections": {
     ".text": 405188,
-    ".rdata": 79512,
+    ".rdata": 79800,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6120,
@@ -1445,7 +1445,7 @@
   "x86-64-v1/speed-auto/library-linalg": {
    "sections": {
     ".text": 796056,
-    ".rdata": 218248,
+    ".rdata": 227504,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8124,
@@ -1457,7 +1457,7 @@
   "x86-64-v1/speed-auto/library-methods": {
    "sections": {
     ".text": 699817,
-    ".rdata": 157804,
+    ".rdata": 162868,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8424,
@@ -1469,7 +1469,7 @@
   "x86-64-v1/speed-auto/library-numbers": {
    "sections": {
     ".text": 405188,
-    ".rdata": 79512,
+    ".rdata": 79800,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6120,
@@ -1641,7 +1641,7 @@
   "x86-64-v1/speed-off/library-linalg": {
    "sections": {
     ".text": 780760,
-    ".rdata": 218200,
+    ".rdata": 227456,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8124,
@@ -1653,7 +1653,7 @@
   "x86-64-v1/speed-off/library-methods": {
    "sections": {
     ".text": 690601,
-    ".rdata": 157756,
+    ".rdata": 162820,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8424,
@@ -1665,7 +1665,7 @@
   "x86-64-v1/speed-off/library-numbers": {
    "sections": {
     ".text": 400388,
-    ".rdata": 79712,
+    ".rdata": 80008,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6120,
@@ -1837,7 +1837,7 @@
   "x86-64-v2/none-all/library-linalg": {
    "sections": {
     ".text": 1667616,
-    ".rdata": 264880,
+    ".rdata": 275888,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8280,
@@ -1849,7 +1849,7 @@
   "x86-64-v2/none-all/library-methods": {
    "sections": {
     ".text": 1582342,
-    ".rdata": 204956,
+    ".rdata": 211612,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8604,
@@ -1861,7 +1861,7 @@
   "x86-64-v2/none-all/library-numbers": {
    "sections": {
     ".text": 863254,
-    ".rdata": 103888,
+    ".rdata": 104320,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6228,
@@ -2033,7 +2033,7 @@
   "x86-64-v2/none-auto/library-linalg": {
    "sections": {
     ".text": 1667717,
-    ".rdata": 264880,
+    ".rdata": 275888,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8280,
@@ -2045,7 +2045,7 @@
   "x86-64-v2/none-auto/library-methods": {
    "sections": {
     ".text": 1582346,
-    ".rdata": 204956,
+    ".rdata": 211612,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8604,
@@ -2057,7 +2057,7 @@
   "x86-64-v2/none-auto/library-numbers": {
    "sections": {
     ".text": 863268,
-    ".rdata": 103888,
+    ".rdata": 104320,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6228,
@@ -2229,7 +2229,7 @@
   "x86-64-v2/none-off/library-linalg": {
    "sections": {
     ".text": 1667733,
-    ".rdata": 264880,
+    ".rdata": 275888,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8280,
@@ -2241,7 +2241,7 @@
   "x86-64-v2/none-off/library-methods": {
    "sections": {
     ".text": 1582640,
-    ".rdata": 204956,
+    ".rdata": 211612,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8604,
@@ -2253,7 +2253,7 @@
   "x86-64-v2/none-off/library-numbers": {
    "sections": {
     ".text": 863383,
-    ".rdata": 103888,
+    ".rdata": 104320,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6228,
@@ -2425,7 +2425,7 @@
   "x86-64-v2/size-all/library-linalg": {
    "sections": {
     ".text": 559271,
-    ".rdata": 213800,
+    ".rdata": 222752,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8232,
@@ -2437,7 +2437,7 @@
   "x86-64-v2/size-all/library-methods": {
    "sections": {
     ".text": 517271,
-    ".rdata": 158932,
+    ".rdata": 164084,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8532,
@@ -2449,7 +2449,7 @@
   "x86-64-v2/size-all/library-numbers": {
    "sections": {
     ".text": 284088,
-    ".rdata": 78936,
+    ".rdata": 79216,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6228,
@@ -2621,7 +2621,7 @@
   "x86-64-v2/size-auto/library-linalg": {
    "sections": {
     ".text": 562581,
-    ".rdata": 213800,
+    ".rdata": 222752,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8232,
@@ -2633,7 +2633,7 @@
   "x86-64-v2/size-auto/library-methods": {
    "sections": {
     ".text": 519899,
-    ".rdata": 158940,
+    ".rdata": 164092,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8544,
@@ -2645,7 +2645,7 @@
   "x86-64-v2/size-auto/library-numbers": {
    "sections": {
     ".text": 287739,
-    ".rdata": 78936,
+    ".rdata": 79216,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6228,
@@ -2817,7 +2817,7 @@
   "x86-64-v2/size-off/library-linalg": {
    "sections": {
     ".text": 564815,
-    ".rdata": 213800,
+    ".rdata": 222752,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8232,
@@ -2829,7 +2829,7 @@
   "x86-64-v2/size-off/library-methods": {
    "sections": {
     ".text": 525869,
-    ".rdata": 158932,
+    ".rdata": 164084,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8532,
@@ -2841,7 +2841,7 @@
   "x86-64-v2/size-off/library-numbers": {
    "sections": {
     ".text": 289803,
-    ".rdata": 78936,
+    ".rdata": 79216,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6228,
@@ -3013,7 +3013,7 @@
   "x86-64-v2/speed-all/library-linalg": {
    "sections": {
     ".text": 798424,
-    ".rdata": 218824,
+    ".rdata": 228080,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8232,
@@ -3025,7 +3025,7 @@
   "x86-64-v2/speed-all/library-methods": {
    "sections": {
     ".text": 702139,
-    ".rdata": 158372,
+    ".rdata": 163436,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8532,
@@ -3037,7 +3037,7 @@
   "x86-64-v2/speed-all/library-numbers": {
    "sections": {
     ".text": 407556,
-    ".rdata": 80080,
+    ".rdata": 80360,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6228,
@@ -3209,7 +3209,7 @@
   "x86-64-v2/speed-auto/library-linalg": {
    "sections": {
     ".text": 798424,
-    ".rdata": 218824,
+    ".rdata": 228080,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8232,
@@ -3221,7 +3221,7 @@
   "x86-64-v2/speed-auto/library-methods": {
    "sections": {
     ".text": 702139,
-    ".rdata": 158372,
+    ".rdata": 163436,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8532,
@@ -3233,7 +3233,7 @@
   "x86-64-v2/speed-auto/library-numbers": {
    "sections": {
     ".text": 407556,
-    ".rdata": 80080,
+    ".rdata": 80360,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6228,
@@ -3405,7 +3405,7 @@
   "x86-64-v2/speed-off/library-linalg": {
    "sections": {
     ".text": 783128,
-    ".rdata": 218776,
+    ".rdata": 228032,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8232,
@@ -3417,7 +3417,7 @@
   "x86-64-v2/speed-off/library-methods": {
    "sections": {
     ".text": 692972,
-    ".rdata": 158324,
+    ".rdata": 163388,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8532,
@@ -3429,7 +3429,7 @@
   "x86-64-v2/speed-off/library-numbers": {
    "sections": {
     ".text": 402756,
-    ".rdata": 80272,
+    ".rdata": 80576,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6228,
@@ -3601,7 +3601,7 @@
   "x86-64-v3/none-all/library-linalg": {
    "sections": {
     ".text": 1669761,
-    ".rdata": 264944,
+    ".rdata": 275952,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8292,
@@ -3613,7 +3613,7 @@
   "x86-64-v3/none-all/library-methods": {
    "sections": {
     ".text": 1566425,
-    ".rdata": 202956,
+    ".rdata": 209612,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8508,
@@ -3625,7 +3625,7 @@
   "x86-64-v3/none-all/library-numbers": {
    "sections": {
     ".text": 864795,
-    ".rdata": 103960,
+    ".rdata": 104392,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6240,
@@ -3797,7 +3797,7 @@
   "x86-64-v3/none-auto/library-linalg": {
    "sections": {
     ".text": 1669862,
-    ".rdata": 264944,
+    ".rdata": 275952,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8292,
@@ -3809,7 +3809,7 @@
   "x86-64-v3/none-auto/library-methods": {
    "sections": {
     ".text": 1566429,
-    ".rdata": 202956,
+    ".rdata": 209612,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8508,
@@ -3821,7 +3821,7 @@
   "x86-64-v3/none-auto/library-numbers": {
    "sections": {
     ".text": 864809,
-    ".rdata": 103960,
+    ".rdata": 104392,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6240,
@@ -3993,7 +3993,7 @@
   "x86-64-v3/none-off/library-linalg": {
    "sections": {
     ".text": 1669878,
-    ".rdata": 264944,
+    ".rdata": 275952,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8292,
@@ -4005,7 +4005,7 @@
   "x86-64-v3/none-off/library-methods": {
    "sections": {
     ".text": 1566723,
-    ".rdata": 202956,
+    ".rdata": 209612,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8508,
@@ -4017,7 +4017,7 @@
   "x86-64-v3/none-off/library-numbers": {
    "sections": {
     ".text": 864924,
-    ".rdata": 103960,
+    ".rdata": 104392,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6240,
@@ -4189,7 +4189,7 @@
   "x86-64-v3/size-all/library-linalg": {
    "sections": {
     ".text": 559871,
-    ".rdata": 213864,
+    ".rdata": 222816,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8244,
@@ -4201,7 +4201,7 @@
   "x86-64-v3/size-all/library-methods": {
    "sections": {
     ".text": 512639,
-    ".rdata": 157524,
+    ".rdata": 162684,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8436,
@@ -4213,7 +4213,7 @@
   "x86-64-v3/size-all/library-numbers": {
    "sections": {
     ".text": 284629,
-    ".rdata": 79008,
+    ".rdata": 79288,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6240,
@@ -4385,7 +4385,7 @@
   "x86-64-v3/size-auto/library-linalg": {
    "sections": {
     ".text": 563181,
-    ".rdata": 213864,
+    ".rdata": 222816,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8244,
@@ -4397,7 +4397,7 @@
   "x86-64-v3/size-auto/library-methods": {
    "sections": {
     ".text": 515267,
-    ".rdata": 157532,
+    ".rdata": 162692,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8448,
@@ -4409,7 +4409,7 @@
   "x86-64-v3/size-auto/library-numbers": {
    "sections": {
     ".text": 288280,
-    ".rdata": 79008,
+    ".rdata": 79288,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6240,
@@ -4581,7 +4581,7 @@
   "x86-64-v3/size-off/library-linalg": {
    "sections": {
     ".text": 565415,
-    ".rdata": 213864,
+    ".rdata": 222816,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8244,
@@ -4593,7 +4593,7 @@
   "x86-64-v3/size-off/library-methods": {
    "sections": {
     ".text": 521237,
-    ".rdata": 157524,
+    ".rdata": 162684,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8436,
@@ -4605,7 +4605,7 @@
   "x86-64-v3/size-off/library-numbers": {
    "sections": {
     ".text": 290344,
-    ".rdata": 79008,
+    ".rdata": 79288,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6240,
@@ -4777,7 +4777,7 @@
   "x86-64-v3/speed-all/library-linalg": {
    "sections": {
     ".text": 799128,
-    ".rdata": 218888,
+    ".rdata": 228144,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8244,
@@ -4789,7 +4789,7 @@
   "x86-64-v3/speed-all/library-methods": {
    "sections": {
     ".text": 696174,
-    ".rdata": 156916,
+    ".rdata": 161988,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8436,
@@ -4801,7 +4801,7 @@
   "x86-64-v3/speed-all/library-numbers": {
    "sections": {
     ".text": 408132,
-    ".rdata": 80152,
+    ".rdata": 80432,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6240,
@@ -4973,7 +4973,7 @@
   "x86-64-v3/speed-auto/library-linalg": {
    "sections": {
     ".text": 799128,
-    ".rdata": 218888,
+    ".rdata": 228144,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8244,
@@ -4985,7 +4985,7 @@
   "x86-64-v3/speed-auto/library-methods": {
    "sections": {
     ".text": 696174,
-    ".rdata": 156916,
+    ".rdata": 161988,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8436,
@@ -4997,7 +4997,7 @@
   "x86-64-v3/speed-auto/library-numbers": {
    "sections": {
     ".text": 408132,
-    ".rdata": 80152,
+    ".rdata": 80432,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6240,
@@ -5169,7 +5169,7 @@
   "x86-64-v3/speed-off/library-linalg": {
    "sections": {
     ".text": 783832,
-    ".rdata": 218840,
+    ".rdata": 228096,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8244,
@@ -5181,7 +5181,7 @@
   "x86-64-v3/speed-off/library-methods": {
    "sections": {
     ".text": 686959,
-    ".rdata": 156868,
+    ".rdata": 161940,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8436,
@@ -5193,7 +5193,7 @@
   "x86-64-v3/speed-off/library-numbers": {
    "sections": {
     ".text": 403332,
-    ".rdata": 80344,
+    ".rdata": 80648,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6240,
@@ -5365,7 +5365,7 @@
   "x86-64-v4/none-all/library-linalg": {
    "sections": {
     ".text": 1671170,
-    ".rdata": 265016,
+    ".rdata": 276024,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8304,
@@ -5377,7 +5377,7 @@
   "x86-64-v4/none-all/library-methods": {
    "sections": {
     ".text": 1567834,
-    ".rdata": 203028,
+    ".rdata": 209684,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8520,
@@ -5389,7 +5389,7 @@
   "x86-64-v4/none-all/library-numbers": {
    "sections": {
     ".text": 866204,
-    ".rdata": 104024,
+    ".rdata": 104448,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6252,
@@ -5561,7 +5561,7 @@
   "x86-64-v4/none-auto/library-linalg": {
    "sections": {
     ".text": 1671271,
-    ".rdata": 265016,
+    ".rdata": 276024,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8304,
@@ -5573,7 +5573,7 @@
   "x86-64-v4/none-auto/library-methods": {
    "sections": {
     ".text": 1567838,
-    ".rdata": 203028,
+    ".rdata": 209684,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8520,
@@ -5585,7 +5585,7 @@
   "x86-64-v4/none-auto/library-numbers": {
    "sections": {
     ".text": 866218,
-    ".rdata": 104024,
+    ".rdata": 104448,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6252,
@@ -5757,7 +5757,7 @@
   "x86-64-v4/none-off/library-linalg": {
    "sections": {
     ".text": 1671287,
-    ".rdata": 265016,
+    ".rdata": 276024,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8304,
@@ -5769,7 +5769,7 @@
   "x86-64-v4/none-off/library-methods": {
    "sections": {
     ".text": 1568132,
-    ".rdata": 203028,
+    ".rdata": 209684,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8520,
@@ -5781,7 +5781,7 @@
   "x86-64-v4/none-off/library-numbers": {
    "sections": {
     ".text": 866333,
-    ".rdata": 104024,
+    ".rdata": 104448,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6252,
@@ -5953,7 +5953,7 @@
   "x86-64-v4/size-all/library-linalg": {
    "sections": {
     ".text": 560258,
-    ".rdata": 213936,
+    ".rdata": 222888,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8256,
@@ -5965,7 +5965,7 @@
   "x86-64-v4/size-all/library-methods": {
    "sections": {
     ".text": 513026,
-    ".rdata": 157596,
+    ".rdata": 162756,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8448,
@@ -5977,7 +5977,7 @@
   "x86-64-v4/size-all/library-numbers": {
    "sections": {
     ".text": 285016,
-    ".rdata": 79064,
+    ".rdata": 79344,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6252,
@@ -6149,7 +6149,7 @@
   "x86-64-v4/size-auto/library-linalg": {
    "sections": {
     ".text": 563568,
-    ".rdata": 213936,
+    ".rdata": 222888,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8256,
@@ -6161,7 +6161,7 @@
   "x86-64-v4/size-auto/library-methods": {
    "sections": {
     ".text": 515654,
-    ".rdata": 157604,
+    ".rdata": 162764,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8460,
@@ -6173,7 +6173,7 @@
   "x86-64-v4/size-auto/library-numbers": {
    "sections": {
     ".text": 288667,
-    ".rdata": 79064,
+    ".rdata": 79344,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6252,
@@ -6345,7 +6345,7 @@
   "x86-64-v4/size-off/library-linalg": {
    "sections": {
     ".text": 565802,
-    ".rdata": 213936,
+    ".rdata": 222888,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8256,
@@ -6357,7 +6357,7 @@
   "x86-64-v4/size-off/library-methods": {
    "sections": {
     ".text": 521624,
-    ".rdata": 157596,
+    ".rdata": 162756,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8448,
@@ -6369,7 +6369,7 @@
   "x86-64-v4/size-off/library-numbers": {
    "sections": {
     ".text": 290731,
-    ".rdata": 79064,
+    ".rdata": 79344,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6252,
@@ -6541,7 +6541,7 @@
   "x86-64-v4/speed-all/library-linalg": {
    "sections": {
     ".text": 799640,
-    ".rdata": 218960,
+    ".rdata": 228216,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8256,
@@ -6553,7 +6553,7 @@
   "x86-64-v4/speed-all/library-methods": {
    "sections": {
     ".text": 696686,
-    ".rdata": 156988,
+    ".rdata": 162060,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8448,
@@ -6565,7 +6565,7 @@
   "x86-64-v4/speed-all/library-numbers": {
    "sections": {
     ".text": 408644,
-    ".rdata": 80208,
+    ".rdata": 80488,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6252,
@@ -6737,7 +6737,7 @@
   "x86-64-v4/speed-auto/library-linalg": {
    "sections": {
     ".text": 799640,
-    ".rdata": 218960,
+    ".rdata": 228216,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8256,
@@ -6749,7 +6749,7 @@
   "x86-64-v4/speed-auto/library-methods": {
    "sections": {
     ".text": 696686,
-    ".rdata": 156988,
+    ".rdata": 162060,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8448,
@@ -6761,7 +6761,7 @@
   "x86-64-v4/speed-auto/library-numbers": {
    "sections": {
     ".text": 408644,
-    ".rdata": 80208,
+    ".rdata": 80488,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6252,
@@ -6933,7 +6933,7 @@
   "x86-64-v4/speed-off/library-linalg": {
    "sections": {
     ".text": 784344,
-    ".rdata": 218912,
+    ".rdata": 228168,
     ".buildid": 81,
     ".data": 532,
     ".pdata": 8256,
@@ -6945,7 +6945,7 @@
   "x86-64-v4/speed-off/library-methods": {
    "sections": {
     ".text": 687471,
-    ".rdata": 156940,
+    ".rdata": 162012,
     ".buildid": 81,
     ".data": 71567920,
     ".pdata": 8448,
@@ -6957,7 +6957,7 @@
   "x86-64-v4/speed-off/library-numbers": {
    "sections": {
     ".text": 403844,
-    ".rdata": 80400,
+    ".rdata": 80704,
     ".buildid": 81,
     ".data": 6866280,
     ".pdata": 6252,

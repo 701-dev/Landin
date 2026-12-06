@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/fractional's conversions from f32 and f64 give the nearest fraction, saturated, and to f32 and f64 the exact or correctly rounded float, for specials, halfway cases and random values, at q15 and q31
+summary: numeric/fractional's conversions from f32 and f64 give the nearest fraction, saturated, and to f32 and f64 the exact or correctly rounded float, for specials, halfway cases and random values, at q15 and q31
 program: main.ldn
 root: ../../../../..
 status: 42

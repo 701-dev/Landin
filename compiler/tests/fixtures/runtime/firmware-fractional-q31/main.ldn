@@ -6,7 +6,7 @@
 --  the same in all three.  Every result is folded into a 32-bit FNV-1a
 --  hash left in `checksum` for a debugger to read after the run, and the
 --  status says whether it is the one the host computes.
-import core/fractional
+import numeric/fractional
 
 --- The hash of every result, which a debugger reads by its symbol.
 mut checksum: u32 = 0

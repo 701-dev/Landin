@@ -1,5 +1,5 @@
 --  The numbers part of the library measurement: the operations a
---  user of core/math, core/complex, core/special, core/polynomial and
+--  user of core/math, numeric/complex, numeric/special, numeric/polynomial and
 --  core/big calls most, each timed against its reference C library by
 --  compiler/tests/measure/library/numbers.c, as numbers.json describes.
 --
@@ -15,12 +15,12 @@
 --  `u` in [0, 1) the generator's top 53 bits, scaled as numbers.json says.
 --  REPS may be 0: the inputs are made and nothing is run.
 import core/big
-import core/complex
+import numeric/complex
 import core/io
 import core/math
 import core/mem
-import core/polynomial
-import core/special
+import numeric/polynomial
+import numeric/special
 import core/text
 import hosted/blocking
 import hosted/heap

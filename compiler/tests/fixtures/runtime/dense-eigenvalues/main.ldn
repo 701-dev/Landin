@@ -1,12 +1,12 @@
---  core/dense's eigenvalues, singular values and functions of a matrix as
+--  numeric/dense's eigenvalues, singular values and functions of a matrix as
 --  a program uses them: the eigenvalues and eigenvectors of a symmetric
 --  3 by 3 matrix, the singular values of a 2 by 2 one, the complex pair
 --  of a general one, the exponential of a rotation's generator, a
 --  triangular matrix's square root, and the rank and pseudo-inverse of a
 --  matrix of rank one.  The answers are known; the program exits 42 when
 --  each is within a few roundings of it.
-import core/complex
-import core/dense
+import numeric/complex
+import numeric/dense
 import core/math
 
 close: (x: f64, want: f64) -> (yes: bool) =

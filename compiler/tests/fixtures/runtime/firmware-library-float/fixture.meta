@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: The f32 operations of the library measurement's numbers part that fit 32 KiB together on RV32 at every profile, as firmware, take the exponential and logarithm of 32 values with core/math and a degree-7 polynomial's value at them with core/polynomial and the magnitude of 16 complex numbers with core/complex, fold every result's bits into an FNV-1a hash left in a module-level word, and return 42 when it is the host's
+summary: The f32 operations of the library measurement's numbers part that fit 32 KiB together on RV32 at every profile, as firmware, take the exponential and logarithm of 32 values with core/math and a degree-7 polynomial's value at them with numeric/polynomial and the magnitude of 16 complex numbers with numeric/complex, fold every result's bits into an FNV-1a hash left in a module-level word, and return 42 when it is the host's
 program: main.ldn
 root: ../../../../..
 status: 42

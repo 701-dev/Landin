@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/optimize's simplex method solves eleven small linear programs at f64 and f32, among them Beale's cycling example, a Klee–Minty cube, a redundant equation, an infeasible and an unbounded program, each optimum within its stated tolerance of the value found by enumerating vertices exactly, with its pivots recorded
+summary: numeric/optimize's simplex method solves eleven small linear programs at f64 and f32, among them Beale's cycling example, a Klee–Minty cube, a redundant equation, an infeasible and an unbounded program, each optimum within its stated tolerance of the value found by enumerating vertices exactly, with its pivots recorded
 program: main.ldn
 root: ../../../../..
 status: 42

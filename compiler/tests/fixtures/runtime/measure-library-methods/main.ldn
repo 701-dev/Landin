@@ -1,7 +1,7 @@
 --  The methods part of the library measured: the operations a user of
---  core/fourier, core/filter, core/statistics, core/distribution,
---  core/ode, core/optimize, core/calculus, core/interpolation, core/pde
---  and core/learn calls most, each on inputs splitmix64 makes from the
+--  numeric/fourier, numeric/filter, numeric/statistics, numeric/distribution,
+--  numeric/ode, numeric/optimize, numeric/calculus, numeric/interpolation, numeric/pde
+--  and numeric/learn calls most, each on inputs splitmix64 makes from the
 --  operation's own seed, as compiler/tests/measure/library/methods.c
 --  makes them for the reference libraries.
 --
@@ -12,20 +12,20 @@
 --  Each line is the operation's name and the sum over its repetitions of
 --  the number it computes, which methods.json says how to compare.  REPS
 --  0 makes the inputs and any plan and prints 0.0.
-import core/calculus
-import core/complex
-import core/dense
-import core/distribution
-import core/filter
-import core/fourier
-import core/interpolation
+import numeric/calculus
+import numeric/complex
+import numeric/dense
+import numeric/distribution
+import numeric/filter
+import numeric/fourier
+import numeric/interpolation
 import core/io
-import core/learn
+import numeric/learn
 import core/math
-import core/ode
-import core/optimize
-import core/pde
-import core/statistics
+import numeric/ode
+import numeric/optimize
+import numeric/pde
+import numeric/statistics
 import core/text
 import hosted/blocking
 
@@ -112,7 +112,7 @@ pick: (stated: bool, large: usize, little: usize) -> (n: usize) =
     n = if stated then large else little end if
 end pick
 
---  core/fourier: a complex transform of 65,536 points, forward.
+--  numeric/fourier: a complex transform of 65,536 points, forward.
 fourier_forward_f64: (stated: bool, reps: usize) -> (result: f64) =
     n := pick(stated, 65536, 64)
     for j in usize(0)..<n do
@@ -184,7 +184,7 @@ fourier_prepare_f64: (stated: bool, reps: usize) -> (result: f64) =
     end for
 end fourier_prepare_f64
 
---  core/filter: 64 taps over 100,000 samples.
+--  numeric/filter: 64 taps over 100,000 samples.
 filter_fir_f64: (stated: bool, reps: usize) -> (result: f64) =
     taps := pick(stated, 64, 16)
     n := pick(stated, 100000, 256)
@@ -224,7 +224,7 @@ filter_cascade_f64: (stated: bool, reps: usize) -> (result: f64) =
     end for
 end filter_cascade_f64
 
---  core/statistics: the moments, and from them the variance, of
+--  numeric/statistics: the moments, and from them the variance, of
 --  1,000,000 values in [-1, 1).
 statistics_variance_f64: (stated: bool, reps: usize) -> (result: f64) =
     n := pick(stated, 1000000, 1000)
@@ -268,7 +268,7 @@ statistics_regression_f64: (stated: bool, reps: usize) -> (result: f64) =
     end for
 end statistics_regression_f64
 
---  core/distribution: the standard normal distribution function at
+--  numeric/distribution: the standard normal distribution function at
 --  50,000 points in [-8, 8).
 distribution_normal_below_f64: (stated: bool, reps: usize) -> (result: f64) =
     n := pick(stated, 50000, 1000)
@@ -324,7 +324,7 @@ distribution_student_t_quantile_f64: (stated: bool, reps: usize) -> (result: f64
     end for
 end distribution_student_t_quantile_f64
 
---  core/ode: Van der Pol's oscillator, x'' = μ(1 - x²)x' - x, from (2, 0).
+--  numeric/ode: Van der Pol's oscillator, x'' = μ(1 - x²)x' - x, from (2, 0).
 van_der_pol: (by: f64, t: f64, y: []f64, slope: []mut f64) -> none =
     _ = t
     slope[0] = y[1]
@@ -370,7 +370,7 @@ ode_rodas_f64: (stated: bool, reps: usize) -> (result: f64) =
     end for
 end ode_rodas_f64
 
---  core/optimize: the extended Rosenbrock function of 64 variables.
+--  numeric/optimize: the extended Rosenbrock function of 64 variables.
 rosenbrock: (by: f64, x: []f64, gradient: []mut f64) -> (value: f64) =
     _ = by
     value = 0.0
@@ -444,7 +444,7 @@ optimize_nelder_mead_f64: (stated: bool, reps: usize) -> (result: f64) =
     end for
 end optimize_nelder_mead_f64
 
---  core/calculus: e^(-ax)·cos(bx) over [0, 10].
+--  numeric/calculus: e^(-ax)·cos(bx) over [0, 10].
 wave: type = struct
     a: f64
     b: f64
@@ -512,7 +512,7 @@ spline_nodes: (n: usize) -> none =
     end for
 end spline_nodes
 
---  core/interpolation: the natural cubic spline through 100,000 nodes,
+--  numeric/interpolation: the natural cubic spline through 100,000 nodes,
 --  its slopes, then evaluated at 16 points spread over them.
 interpolation_natural_spline_f64: (stated: bool, reps: usize) -> (result: f64) =
     n := pick(stated, 100000, 64)
@@ -551,7 +551,7 @@ interpolation_cubic_f64: (stated: bool, reps: usize) -> (result: f64) =
     end for
 end interpolation_cubic_f64
 
---  core/pde: diffusion Γ = 1.5 on the unit square in N by N nodes, its
+--  numeric/pde: diffusion Γ = 1.5 on the unit square in N by N nodes, its
 --  left side of fixed values and its other three of fixed gradients,
 --  every value in [-1, 1).  The pattern is made once; an assembly
 --  clears the system and adds the diffusion.
@@ -612,7 +612,7 @@ pde_rate_f64: (stated: bool, reps: usize) -> (result: f64) =
     end for
 end pde_rate_f64
 
---  core/learn: k-means of 5,000 samples of 4 features in [0, 1) into 8
+--  numeric/learn: k-means of 5,000 samples of 4 features in [0, 1) into 8
 --  clusters from the first 8 samples, at most 10 iterations; the inertia.
 learn_kmeans_f64: (stated: bool, reps: usize) -> (result: f64) =
     rows := pick(stated, 5000, 200)

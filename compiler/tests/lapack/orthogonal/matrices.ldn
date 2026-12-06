@@ -6,11 +6,11 @@
 --  here need, and the right-hand sides dlarhs makes for the DQR path.
 --  The NOTICE beside this file carries LAPACK's licence.
 --
---  A matrix here is a core/dense view laid out by columns, as LAPACK's
+--  A matrix here is a numeric/dense view laid out by columns, as LAPACK's
 --  is, with `row_step` 1: the generator draws each column into its
 --  storage in order.
 import compiler/tests/lapack/generate
-import core/dense
+import numeric/dense
 import core/math
 
 --  The storage of column `j` of the column-major view `a`, its `m`

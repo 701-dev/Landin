@@ -1,6 +1,6 @@
 --  LAPACK's test of the nonsymmetric eigenvalue driver DGEEV,
 --  TESTING/EIG/ddrvev.f of Reference-LAPACK v3.12.1, translated for
---  core/dense's dense.eigenvalues, dense.eigen and dense.eigen_both, with
+--  numeric/dense's dense.eigenvalues, dense.eigen and dense.eigen_both, with
 --  the parameters of ded.in's DEV: N in 0 1 2 3 5 10 20, its 21 matrix
 --  kinds, the seed 2518 3899 995 397, and the threshold 20.  The NOTICE
 --  beside this file carries LAPACK's licence.
@@ -26,7 +26,7 @@
 --  Where this departs from ddrvev:
 --  1. ddrvev's two work spaces, 4·N and 5·N + 2·N², are the least
 --     scratch dense.eigen takes, 4·N, given to all four calls, and the
---     scratch core/dense is fastest with: the Hessenberg reduction goes
+--     scratch numeric/dense is fastest with: the Hessenberg reduction goes
 --     a reflector at a time with the first and in panels with the second.
 --  2. DGEEV's JOBVL and JOBVR are the three routines: 'N' 'N' is
 --     dense.eigenvalues, 'V' 'V' dense.eigen_both, and 'N' 'V' and 'V'
@@ -36,7 +36,7 @@
 --     order from which dense.schur takes many shifts at once, every
 --     seventh kind, the others drawn and not run, with the fastest
 --     scratch only, the seed going on.
---  4. No error exits (DERRED): a misused core/dense routine stops the
+--  4. No error exits (DERRED): a misused numeric/dense routine stops the
 --     program.  A routine that fails with dense.not_converged fails
 --     result 1.
 --  5. Firmware runs N up to 10, every third matrix, with every matrix
@@ -44,14 +44,14 @@
 --     corpora give a run 20 seconds of an emulator.
 --
 --  The exit code is 42 when every ratio is under 20, and 9 when the
---  scratch core/dense is fastest with passes the arrays.  Otherwise it is
+--  scratch numeric/dense is fastest with passes the arrays.  Otherwise it is
 --  10 + r at f64, or 60 + r at f32, for result r (1 to 7) laid out by
 --  columns, and 7 more laid out by rows, and 14 more with the second
 --  work space.
 import compiler/tests/lapack/generate
 import compiler/tests/lapack/nonsymmetric
-import core/complex
-import core/dense
+import numeric/complex
+import numeric/dense
 import core/math
 
 fixed if compiler.os == freestanding then

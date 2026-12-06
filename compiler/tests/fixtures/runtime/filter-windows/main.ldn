@@ -1,4 +1,4 @@
---  core/filter's windows against scipy.signal.get_window at both widths:
+--  numeric/filter's windows against scipy.signal.get_window at both widths:
 --  every shape's symmetric window of 11 points and periodic one of 8, each
 --  value within 2^-50 at f64 and 2^-20 at f32 of scipy's, absolutely, and
 --  a symmetric window's halves the same bits; a window of one point is 1;
@@ -6,7 +6,7 @@
 --  taps of kaiserord exactly.  The tables are compiler/tests/filter/
 --  references.py's.  The program exits 42 when every check holds and
 --  otherwise with the number of the first that did not, from 1.
-import core/filter
+import numeric/filter
 import core/math
 
 --  Each shape's symmetric window of 11 points, then its periodic one of 8,
