@@ -84,21 +84,23 @@ read back, and the writer right.
 Each figure is the flash of a probe program under `probes/` on the
 constrained reference, `environments/cortex-m/backend_corpus.py --program`
 at `size/auto`, that calls one routine with one value; the program that appends one `u32` and
-nothing else is 2,044 bytes, and every float routine stands on its own,
+nothing else is 1,952 bytes, and every float routine stands on its own,
 so a program links only the ones it calls. The stack is the deepest the
-harness saw of the 4 KiB reservation.
+harness saw of the 4 KiB reservation. The figures are of `main` at
+`994044ea4`, measured on 5 December 2026; on 27 November each image was
+92 to 2,696 bytes larger, `format` of an `f64` 30,412 bytes.
 
 | what the program calls | flash | stack |
 |---|---|---|
-| `append_f32`, the shortest text | 14,472 | 1,704 |
-| `append_f64` | 14,512 | 1,744 |
-| `append_f32_fixed` | 13,700 | 1,456 |
-| `append_f64_fixed` | 13,820 | 2,456 |
-| `parse_f32` | 19,160 | 1,776 |
-| `parse_f64`, soft double's arithmetic included | 23,792 | 3,264 |
-| `format` of an `f32` with `{}` and `{:.3}`, every float path and the specification | 30,276 | 2,264 |
-| `format` of an `f64` the same way | 30,412 | 3,064 |
-| `format` of one `u32` with `{}` | 10,280 | 880 |
+| `append_f32`, the shortest text | 13,840 | 1,704 |
+| `append_f64` | 13,888 | 1,744 |
+| `append_f32_fixed` | 12,028 | 1,456 |
+| `append_f64_fixed` | 12,140 | 2,456 |
+| `parse_f32` | 17,812 | 1,608 |
+| `parse_f64`, soft double's arithmetic included | 22,436 | 3,104 |
+| `format` of an `f32` with `{}` and `{:.3}`, every float path and the specification | 27,580 | 2,264 |
+| `format` of an `f64` the same way | 27,716 | 3,064 |
+| `format` of one `u32` with `{}` | 9,680 | 880 |
 
 The last was 4,572 bytes before a placeholder took Rust's specification:
 parsing it, padding to a width and the radixes cost about 5.7 KiB of
