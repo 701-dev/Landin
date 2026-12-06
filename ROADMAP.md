@@ -2420,7 +2420,8 @@ instructions at size and 49 at speed. The GDB stop `lanes-ready` reads
 the `[2]f64` from `$v18` on linux-arm64, as it does from `$xmm8` on
 x86-64, and the stop's values are now written as the floats 3.0 and 6.0
 and compared as the debugger prints them, which settles `SR-2980`; the
-darwin-arm64 LLDB session expects the same, and reads an indexed path.
+darwin-arm64 LLDB session reads them from `v18` as well on a Mac
+(`registers-speed-auto`, 34 checks), and reads an indexed path.
 D4560's 4 by 2 kernel with `[2]f64` sums runs 581.4 M instructions at
 `armv8-a` `speed`, from 4,521.5 M with D209's loops (87.1% fewer), and
 981.7 M at `size`, from 9,922.6 M (90.1% fewer), 6.4% under the scalar
