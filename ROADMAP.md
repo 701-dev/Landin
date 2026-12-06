@@ -7898,7 +7898,7 @@ every target their namespace admits, and no other workload over its own.
 
 ### R22.96 — `numeric/dense`'s kernel in vector blocks for each level
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Planned by the round of 2026-12-05 on Q-767's default, after the
