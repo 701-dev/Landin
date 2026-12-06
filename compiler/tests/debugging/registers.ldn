@@ -56,9 +56,9 @@ slice_outer: (values: []i32) -> (total: i32) =
 end slice_outer
 
 --  D4560: an array of a vector register's size is held in one, an XMM
---  register at x86-64's default level, across the loop and past its last
---  use, where the x86-64 lane's stop reads it.  Every other lane keeps it
---  in its frame cell.
+--  register at x86-64's default level and a V register on arm64 (D4720),
+--  across the loop and past its last use, where those lanes' stops read
+--  it.  Every other lane keeps it in its frame cell.
 register_lanes: (seed: i32) -> (result: i32) =
     mut sums: [2]f64 = zeroed
     for k in 0..<3 do

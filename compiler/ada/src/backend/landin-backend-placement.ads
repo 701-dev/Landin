@@ -64,11 +64,15 @@ package Landin.Backend.Placement is
    --  debug information describes no local passes False (D1567).
    --  Free_Carriers lets the carrier of a `for` element of a slice hold a
    --  register (D4718); a hosted target passes True.
+   --  Vectors lets D4560's vector slot be held in a register as a scalar
+   --  one is, but for a parameter's and the result's, which arrive and
+   --  leave in their frame cells (D4720).
    procedure Measure
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
       Speed : Boolean; Into : in out Usage;
       Debugger_Spans : Boolean := True;
-      Free_Carriers : Boolean := False);
+      Free_Carriers : Boolean := False;
+      Vectors : Boolean := False);
 
    --  Which blocks begin a loop, by block: a block some block at or after
    --  it branches back to begins one when control enters it from outside

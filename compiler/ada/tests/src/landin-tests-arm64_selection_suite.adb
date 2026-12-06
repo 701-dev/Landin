@@ -86,6 +86,7 @@ package body Landin.Tests.Arm64_Selection_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Fields_Reached_At_Offsets
      (Item : in out Landin.Testing.Context);
+   procedure Arrays_In_V_Registers (Item : in out Landin.Testing.Context);
    procedure Choices_Select_Conditionally
      (Item : in out Landin.Testing.Context);
    procedure Results_In_Dying_Registers
@@ -1360,6 +1361,112 @@ package body Landin.Tests.Arm64_Selection_Suite is
       end loop;
    end Fields_Reached_At_Offsets;
 
+   --  D4720: an array of 16 bytes is held whole in a V register, its
+   --  element-wise float and wrapping arithmetic one NEON instruction a
+   --  lane operation, and a 64-bit lane's wrapping multiply and checked
+   --  integer arithmetic keep D209's element loop.  A loop's sums stay in
+   --  their register across it, at size and speed; sums a call is made
+   --  among stay in their frame cell, never in v8-v15, whose upper halves
+   --  a call does not keep.
+   procedure Arrays_In_V_Registers (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "public lanes: (a: [2]f64, b: [4]f32, c: [16]u8, e: [4]i32,"
+        & " h: [8]u16, l: [2]i64) -> (r: f64) =" & LF
+        & "    f := a * 2.0 + a" & LF
+        & "    g := -b - b" & LF
+        & "    k := c +% c" & LF
+        & "    m := e *% e" & LF
+        & "    n := h *% h" & LF
+        & "    q := l *% l" & LF
+        & "    w := e + e" & LF
+        & "    r = f[1] + f64(g[3]) + f64(k[15]) + f64(m[0]) + f64(n[7])"
+        & " + f64(q[1]) + f64(w[2])" & LF
+        & "end lanes" & LF
+        & "public sums: (a: []f64, n: usize) -> (r: f64) =" & LF
+        & "    mut s: [2]f64 = zeroed" & LF
+        & "    for p in 0..<n do" & LF
+        & "        s = s + a[p]" & LF
+        & "    end for" & LF
+        & "    r = s[0] + s[1]" & LF
+        & "end sums" & LF
+        & "twice: (x: f64) -> (y: f64) =" & LF
+        & "    y = x * 2.0" & LF
+        & "end twice" & LF
+        & "public across: (a: []f64, n: usize) -> (r: f64) =" & LF
+        & "    mut s: [2]f64 = zeroed" & LF
+        & "    t := twice" & LF
+        & "    for p in 0..<n do" & LF
+        & "        s = s + t(a[p])" & LF
+        & "    end for" & LF
+        & "    r = s[0] + s[1]" & LF
+        & "end across" & LF;
+
+      function Held_Whole (Text : String) return Boolean
+        is (Contains (Text, "ldr q") or else Contains (Text, "ldur q")
+            or else Contains (Text, "str q")
+            or else Contains (Text, "stur q"));
+   begin
+      for Objective in Opt.Size .. Opt.Speed loop
+         declare
+            Work : Landin.Stages.Compilation :=
+              Landin.Stages.Create (Landin.Targets.Linux_Arm64);
+            Where : constant String :=
+              " at " & Opt.Objective'Image (Objective);
+         begin
+            Lower (Item, Work, Source);
+            declare
+               Evidence : Landin.Build_Reports.Report;
+            begin
+               Landin.IR.Pipeline.Run_On_Verified
+                 (Landin.Stages.Code (Work).all,
+                  Landin.Stages.Target (Work), (Objective, Opt.Off),
+                  Evidence);
+            end;
+            declare
+               Text : constant String := Emitted (Work, Objective);
+               Lanes : constant String := Routine (Text, "lanes");
+               Sums : constant String := Routine (Text, "sums");
+               Across : constant String := Routine (Text, "across");
+               High_Halves : Boolean := False;
+            begin
+               Landin.Testing.Check
+                 (Item, Contains (Lanes, HT & "fmul v")
+                          and then Contains (Lanes, ".2d, v")
+                          and then Contains (Lanes, HT & "fadd v")
+                          and then Contains (Lanes, HT & "fneg v")
+                          and then Contains (Lanes, HT & "fsub v")
+                          and then Contains (Lanes, ".4s, v")
+                          and then Contains (Lanes, HT & "add v")
+                          and then Contains (Lanes, ".16b, v")
+                          and then Count (Lanes, HT & "mul v") = 2
+                          and then Contains (Lanes, ".8h, v"),
+                  "16-byte arrays are NEON arithmetic" & Where);
+               Landin.Testing.Check
+                 (Item, Count (Lanes, HT & "add v") = 1
+                          and then Contains (Lanes, HT & "mul x"),
+                  "a 64-bit lane's multiply and a checked add keep their "
+                  & "element loops" & Where);
+               Landin.Testing.Check
+                 (Item, Contains (Sums, HT & "fadd v")
+                          and then not Held_Whole (Sums),
+                  "a loop's sums stay in a V register" & Where);
+               for Number in 8 .. 15 loop
+                  High_Halves := High_Halves
+                    or else Contains
+                      (Across, " v" & Ada.Strings.Fixed.Trim
+                         (Natural'Image (Number), Ada.Strings.Both) & ".");
+               end loop;
+               Landin.Testing.Check
+                 (Item, Contains (Across, HT & "fadd v")
+                          and then Held_Whole (Across)
+                          and then not High_Halves,
+                  "sums a call is made among stay in their cell" & Where);
+            end;
+         end;
+      end loop;
+   end Arrays_In_V_Registers;
+
    --  D4711: at speed a float difference stored in a variable read in
    --  another block is made in that variable's register when the only
    --  value holding the register is an operand dying at the difference:
@@ -1574,6 +1681,9 @@ package body Landin.Tests.Arm64_Selection_Suite is
       Landin.Testing.Register
         (Into, "arm64 selection", "a field is reached at its offset",
          Fields_Reached_At_Offsets'Access);
+      Landin.Testing.Register
+        (Into, "arm64 selection", "arrays are held in V registers",
+         Arrays_In_V_Registers'Access);
       Landin.Testing.Register
         (Into, "arm64 selection", "a choice is a conditional move",
          Choices_Select_Conditionally'Access);

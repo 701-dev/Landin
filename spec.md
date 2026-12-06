@@ -7466,8 +7466,8 @@ still open; [0590]'s operators on arrays are the form that exists.
 
 **Chosen:** where the target and level hold an array of its size in one
 vector register (`Landin.Targets.Levels.Vector_Bytes`: on x86-64 16 bytes
-at every level and 32 bytes from x86-64-v3, which has AVX2; no other
-family yet), [0590]'s arithmetic on an array of 2 to 32 unpacked lanes of
+at every level and 32 bytes from x86-64-v3, which has AVX2; on arm64 16
+bytes, D4720; no other family yet), [0590]'s arithmetic on an array of 2 to 32 unpacked lanes of
 one fixed-width integer type (`u8` to `i64`) or float is lowered as vector
 values rather than D209's loop: a whole load of each array operand from a
 vector slot, a broadcast of a scalar operand, one lanewise operation and a
@@ -7518,6 +7518,60 @@ default level, x86-64-v2 and x86-64-v3 and on every hosted target,
 lanes`, the recorded lowering of `positive/r450-array-arithmetic-source`,
 and the GDB stop `lanes-ready` in `compiler/tests/debugging/registers.ldn`,
 which reads a `[2]f64` from its XMM register.
+
+### D4720 — arm64 holds a 16-byte array in a V register
+
+**The tour said** nothing. D4560 held an array of a vector register's
+size in XMM and YMM registers on x86-64 alone; arm64 kept D209's element
+loop, though every Armv8-A level has NEON's 32 V registers of 16 bytes.
+The explicit vector form D4560 names is still open, and nothing here
+presumes its design.
+
+**Chosen:** `Landin.Targets.Levels.Vector_Bytes` is 16 at `armv8-a` and
+`armv8.1-a`, so D4560's lowering and `Landin.IR.Vector_Slots` apply on
+every arm64 target, and which wrapping multiplies a level has is
+`Landin.Targets.Levels.Multiplies_Lanes`'s: arm64 multiplies 8-, 16- and
+32-bit lanes and, as x86-64, no 64-bit ones, whose multiply keeps the
+loop. The backend holds a vector value or slot whole in one of v18-v31
+over its live interval, as a float, but never across a call or an
+assembly block, and never in v8-v15: AAPCS64 keeps only their low halves
+across a call. A vector given no register has a 16-byte frame home, and
+a vector slot its cell, aligned only as its elements are; `ldr q` and
+`str q`, which need no alignment, move it, through v16 and v17,
+selection's float scratch. Selection writes `dup` for a broadcast, from
+a float's register or a scalar's bits in a general register; `fadd`,
+`fsub`, `fmul`, `fdiv` and `fneg` on `.2d` and `.4s`, and `add`, `sub`
+and `mul` on `.2d`, `.4s`, `.8h` and `.16b`, `mul` never on `.2d`, for a
+lanewise operation; for a lane read, `mov` of the element into a float's
+register, `umov` into a general one, zero-extended as a load of the
+element leaves it, or a load of the lane from the vector's home; and
+`mov` of the element (`ins`) for a lane written. Every one reads its
+operands before it writes its result, so a lanewise operation or a lane
+written may take over the register of a vector operand that dies there,
+which keeps an array literal's insertions in one register. DWARF's
+registers 64-95 are v0-v31 whole, so a vector slot held in one is
+described as that register, as a float in its low half already was, and
+GDB reads a `[2]f64` from it; CodeView numbers it from 180, q0. Measured
+on D4560's 4 by 2 kernel of `numeric/dense`'s product with `[2]f64` sums,
+20,000 rounds of 1,000 steps at `armv8-a` (QEMU's instruction count,
+refine's own code): 4,521.5 M instructions with D209's loops at `speed`
+and 581.4 M with V registers (−87.1%), 9,922.6 M and 981.7 M (−90.1%) at
+`size`, 6.4% under the scalar kernel's 621.4 M at `speed`; the `[4]f64`
+kernel, 32 bytes, is unchanged at 4,021.6 M; every checksum the same.
+
+**The alternatives:** v8-v15 for a vector across a call, its upper half
+saved around each call, which nothing measured needed; a 32-byte array
+in a pair of V registers, which doubles every selection, as D4560
+declined below x86-64-v3; `fmla`, which rounds once where [0590]'s `*`
+and `+` round twice; and `fmul` by element, folding a broadcast into the
+multiply that reads it, which keeps the bits and is left to a later item.
+
+**Pinned by** the runtime fixture `vector-lanes-in-registers` on
+linux-arm64, darwin-arm64, freebsd-arm64 and windows-arm64,
+`arm64 selection/arrays are held in V registers`, and the stop
+`lanes-ready` in `compiler/tests/debugging/registers.ldn`, which GDB on
+linux-arm64 and LLDB on darwin-arm64 read a `[2]f64` from its V register
+at, its values written as floats.
 ### D438 — An immutable module integer is an array bound
 
 **The tour said** at [0520] that an array's length is part of its type, and

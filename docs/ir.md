@@ -410,17 +410,20 @@ else reaches it.
 An array is storage, read and written element by element, with one
 exception (D4560). Where the target and level hold an array of its size in
 one vector register, which `Landin.Targets.Levels.Vector_Bytes` answers
-(on x86-64 16 bytes at every level and 32 from `x86-64-v3`; no other
-family yet), lowering gives [0590]'s element-wise arithmetic on an array
-of fixed-width integer or float lanes as vector values: a `Load` of a
-vector slot reads the whole array as one value whose type is
-`Fixed_Array`, a `Broadcast` makes every lane a scalar operand, a
+(on x86-64 16 bytes at every level and 32 from `x86-64-v3`, on arm64 16
+bytes, D4720; no other family yet), lowering gives [0590]'s element-wise
+arithmetic on an array of fixed-width integer or float lanes as vector
+values: a `Load` of a vector slot reads the whole array as one value
+whose type is `Fixed_Array`, a `Broadcast` makes every lane a scalar
+operand, a
 `Lanewise` applies one scalar operation to every lane, and a `Store`
 writes the whole answer back. Each of these carries its lane count and
 lane type. A lanewise operation is a float add, subtract, multiply, divide
-or negation, or a wrapping add, subtract or multiply of integers; a
-checked integer operation keeps D209's loop, and so does every array whose
-size fills no vector register. Lanes are independent and round as the
+or negation, or a wrapping add, subtract or multiply of integers, a
+multiply only of lanes the level multiplies
+(`Landin.Targets.Levels.Multiplies_Lanes`); a checked integer operation
+keeps D209's loop, and so does every array whose size fills no vector
+register. Lanes are independent and round as the
 scalar operation rounds, so the values are the loop's to the bit. The
 verifier holds every vector operation to agreeing lane counts and types
 and keeps vectors out of every other instruction.

@@ -2521,7 +2521,7 @@ its own.
 
 ### R16.72 — arm64 holds register-sized arrays in V registers
 
-Status: planned
+Status: complete
 Depends on: R16.53
 
 R16.53 held an array of a vector register's size in XMM and YMM registers
@@ -2542,6 +2542,43 @@ darwin-arm64, freebsd-arm64 and windows-arm64 with its vector
 instructions read from the image; the R16.53 kernel's arm64 instructions
 before and after; a GDB and an LLDB stop showing a `[2]f64` in a V
 register; no other combination over its own.
+
+Done: arm64 holds an array of 16 bytes, of one fixed-width integer or
+float type, whole in a NEON V register (D4720): `armv8-a` and
+`armv8.1-a` now have a vector size of 16 bytes, so D4560's lowering and
+`Landin.IR.Vector_Slots` apply on every arm64 target, and which lane
+multiplies a level has is `Landin.Targets.Levels.Multiplies_Lanes`'s,
+8- to 32-bit lanes on arm64. The allocator holds vector values and slots
+in v18 to v31 as it holds floats, never across a call or an assembly
+block and never in v8 to v15, whose upper halves AAPCS64 does not keep;
+a lanewise operation or a lane written takes over a vector operand that
+dies at it, which keeps an array literal's insertions in one register.
+Selection writes `ldr q` and `str q`, `dup`, the `.2d`, `.4s`, `.8h` and
+`.16b` forms of `fadd`, `fsub`, `fmul`, `fdiv`, `fneg`, `add`, `sub` and
+`mul`, `umov` and `mov` of an element, every lane the loop's to the bit:
+`runtime/vector-lanes-in-registers` returns 42 on linux-arm64 under QEMU
+at none, size and speed, and its linux-arm64 and windows-arm64 images,
+and the darwin-arm64 and freebsd-arm64 assembly, carry 47 NEON lane
+instructions at size and 49 at speed. The GDB stop `lanes-ready` reads
+the `[2]f64` from `$v18` on linux-arm64, as it does from `$xmm8` on
+x86-64, and the stop's values are now written as the floats 3.0 and 6.0
+and compared as the debugger prints them, which settles `SR-2980`; the
+darwin-arm64 LLDB session reads them from `v18` as well on a Mac
+(`registers-speed-auto`, 34 checks), and reads an indexed path.
+D4560's 4 by 2 kernel with `[2]f64` sums runs 581.4 M instructions at
+`armv8-a` `speed`, from 4,521.5 M with D209's loops (87.1% fewer), and
+981.7 M at `size`, from 9,922.6 M (90.1% fewer), 6.4% under the scalar
+kernel's 621.4 M; checksums equal. No size workload's image moved on
+linux-arm64 or windows-arm64 at any level or profile, and every board
+image matches its hardware record.
+Of the positive and runtime corpus's 111,852 emissions at `none-off`,
+`size-auto` and `speed-auto` in both build modes on every target, 72
+changed, all on the four arm64 targets and in three fixtures,
+`r450-array-arithmetic-source`, `runtime/r450-array-float-order` and
+`runtime/vector-lanes-in-registers`, both runtime ones returning their
+status on linux-arm64; every other target's are the base's byte for
+byte, and the debug and release compilers emit alike.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
