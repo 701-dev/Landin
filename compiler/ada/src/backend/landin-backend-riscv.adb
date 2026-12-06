@@ -4529,12 +4529,8 @@ package body Landin.Backend.RiscV is
             then
                return;
             end if;
-            Unbounded.Replace_Slice
-              (Output, Routine_Start + 1, Unbounded.Length (Output),
-               RiscV_Compaction.Compact
-                 (Unbounded.Slice
-                    (Output, Routine_Start + 1, Unbounded.Length (Output)),
-                  Keep_Stores => Debug /= null));
+            RiscV_Compaction.Compact
+              (Output, Routine_Start, Keep_Stores => Debug /= null);
          end Compact_Text;
 
          --  The jumps Emit wrote near while Settling stay near where the

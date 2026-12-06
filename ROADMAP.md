@@ -2247,7 +2247,7 @@ other combination over its own.
 
 ### R16.67 — RV32 code as dense as Thumb's
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 `SR-2390`: rv32imc's `.text` is 1.68 times armv6-m's over the eighteen
@@ -2270,6 +2270,40 @@ Exit evidence: every RV32 size baseline below the base at each profile;
 the fixtures above executed on their RV32 lanes, their `limit`s lowered
 in `compiler/tests/cortex-m/corpus.json`; the RV32 boards' cycles from
 the batch's boards; no other combination over its own.
+
+Done: once a routine is written, RV32 folds an address formed in a
+scratch register into its one access, forwards a word reloaded from an
+x8 home from the register it was stored from, drops a copy written over
+before it is read and, without debug output, a store no load reads where
+no frame address leaves the routine, and reaches a home from sp wherever
+sp's depth below x8 is one on every way in, which the compressed forms
+then take (D4660); the linker relaxes RV32's calls and addresses, the
+firmware entry and vectors keeping `norelax` (D4661). Over the eighteen
+firmware workloads rv32imc's `.text` falls from 156,800 to 138,122 bytes
+at `size/auto` (-11.9%), from 146,792 to 133,366 at `speed/auto` (-9.1%)
+and from 258,944 to 187,122 at `none/off` (-27.7%), every image returning
+42 on QEMU's `sifive_e`, and its ratio to Cortex-M0's from 1.68 to 1.48,
+1.58 to 1.43 and 1.57 to 1.14; all 324 RV32 sizes fell, rv32imac's by
+9.5% to 29.2%, and no other section moved. `geometry-matrices-f32`'s `inverse4` is
+2,568 bytes against Thumb's 2,010, 1.28 times where it was 1.84; `minors`
+1.37 where it was 2.12, what remains being a 368-byte frame whose homes
+past 252 bytes from sp have no compressed form, and calls with their
+argument moves. On the RV32 lanes 33 fixtures' esp32c3 limits and 47
+fixtures' sifive-e limits are gone, every profile now fitting and
+executing; `math-log-gamma` and `math-log-gamma-f32` execute again, on
+sifive-e at size/off, size/auto and speed/auto and on esp32c3 at
+speed/auto, as do `special-exponential-integral`, `complex-atanh-f32`,
+`complex-arctangent-f32` and `sparse-poisson-cg` at those profiles on
+sifive-e; the limits left record their new figures, and
+`library-map-reserve-after-removal`'s size/off image, which now fits
+esp32c3's flash, records the stack overrun sifive-e already did. The
+pass costs about 0.2 s of a 3.5 s debug compile of `math-log-gamma`, and
+on `r450-review-backend-large-routine`'s 1.27-million-line routine at
+none 0.2 GiB of memory more. The three RV32 boards' images move, the Arm
+and Xtensa ones are byte for byte the base's. Friction filed as
+SR-3030: the corpus runs one program at a time unless
+`LANDIN_CORTEX_JOBS` is set, which `--help` does not say, and keeps 28
+GB of images.
 
 ### R16.68 — RISC-V reaches an element from its address
 

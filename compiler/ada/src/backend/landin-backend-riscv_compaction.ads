@@ -25,12 +25,21 @@
 --  does not recognise ends a straight run, and a routine whose labels it
 --  cannot follow (an address taken of one, an indirect jump) keeps its
 --  homes where they are.
+with Ada.Strings.Unbounded;
+
 package Landin.Backend.RiscV_Compaction is
 
-   --  Text is one framed routine's lines, each ending in LF, every one
-   --  written by the emitter: no assembly block's text.  Keep_Stores
-   --  keeps every store, as debug output, which describes the homes,
-   --  needs.  The result is the routine's lines in the same form.
+   --  Text from position After on is one framed routine's lines, each
+   --  ending in LF, every one written by the emitter: no assembly block's
+   --  text.  They are replaced by the routine's compacted lines in the
+   --  same form, a line at a time, so a routine of megabytes is never one
+   --  string.  Keep_Stores keeps every store, as debug output, which
+   --  describes the homes, needs.
+   procedure Compact
+     (Text : in out Ada.Strings.Unbounded.Unbounded_String;
+      After : Natural; Keep_Stores : Boolean);
+
+   --  The same, of a routine's lines as one string.
    function Compact (Text : String; Keep_Stores : Boolean) return String;
 
 end Landin.Backend.RiscV_Compaction;

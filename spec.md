@@ -26230,8 +26230,8 @@ found by following the routine's labels to a fixed point; the
 compressed forms then take offsets up to 252. A routine with an assembly
 block keeps its text; one with an address taken of a label or a jump
 through a register keeps its homes on x8. Over the eighteen firmware
-workloads RV32's `.text` falls 12.0% at `size/auto`, 9.2% at
-`speed/auto` and 27.8% at `none/off`, D4661's share included, every
+workloads RV32's `.text` falls 11.9% at `size/auto`, 9.1% at
+`speed/auto` and 27.7% at `none/off`, D4661's share included, every
 image returning its oracle's value, and the ratio to Cortex-M0's goes
 from 1.68 to 1.48 at `size/auto`; `geometry-matrices-f32`'s `inverse4`
 from 1.84 times Thumb's to 1.28.

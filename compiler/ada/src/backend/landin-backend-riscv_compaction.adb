@@ -2,7 +2,6 @@ with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Strings.Hash;
-with Ada.Strings.Unbounded;
 with Ada.Unchecked_Deallocation;
 
 package body Landin.Backend.RiscV_Compaction is
@@ -383,36 +382,50 @@ package body Landin.Backend.RiscV_Compaction is
      (Positive, String);
    package Parsed_Vectors is new Ada.Containers.Vectors (Positive, Parsed);
 
-   --  A routine's lines and each one read.
+   type String_Access is access String;
+   procedure Free is new Ada.Unchecked_Deallocation (String, String_Access);
+
+   --  Where a line's text is: its bounds in the routine's buffer, or the
+   --  rewritten line Replaced numbers.
+   type Place is record
+      First : Positive := 1;
+      Last : Natural := 0;
+      Replaced : Natural := 0;
+   end record;
+   package Place_Vectors is new Ada.Containers.Vectors (Positive, Place);
+
+   --  A routine's lines and each one read.  The text the emitter wrote is
+   --  one buffer, so a routine of a million lines is not a million
+   --  allocations; only a rewritten line has a string of its own.
    type Routine is record
-      Text : Line_Vectors.Vector;
+      Buffer : String_Access;
+      Places : Place_Vectors.Vector;
+      Replacements : Line_Vectors.Vector;
       Lines : Parsed_Vectors.Vector;
    end record;
 
-   procedure Add (Into : in out Routine; Text : String);
-   procedure Add (Into : in out Routine; Text : String) is
+   function Line_Of (Work : Routine; Index : Positive) return String;
+   function Line_Of (Work : Routine; Index : Positive) return String is
+      At_Index : Place renames Work.Places.Constant_Reference (Index);
    begin
-      Into.Text.Append (Text);
-      Into.Lines.Append (Parse (Text));
-   end Add;
-
-   procedure Keep (Into : in out Routine; From : Routine; Index : Positive);
-   procedure Keep (Into : in out Routine; From : Routine; Index : Positive)
-   is
-   begin
-      Into.Text.Append (From.Text (Index));
-      Into.Lines.Append (From.Lines (Index));
-   end Keep;
+      if At_Index.Replaced = 0 then
+         return Work.Buffer (At_Index.First .. At_Index.Last);
+      else
+         return Work.Replacements (At_Index.Replaced);
+      end if;
+   end Line_Of;
 
    procedure Set (Work : in out Routine; Index : Positive; Text : String);
    procedure Set (Work : in out Routine; Index : Positive; Text : String) is
    begin
-      Work.Text.Replace_Element (Index, Text);
+      Work.Replacements.Append (Text);
+      Work.Places.Replace_Element
+        (Index, (1, 0, Work.Replacements.Last_Index));
       Work.Lines.Replace_Element (Index, Parse (Text));
    end Set;
 
    function Last (Work : Routine) return Natural
-     is (Work.Text.Last_Index);
+     is (Work.Places.Last_Index);
 
    function Access_Line
      (Text : String; Line : Parsed; Base : Natural; Offset : Integer)
@@ -426,17 +439,34 @@ package body Landin.Backend.RiscV_Compaction is
    type Marks_Access is access Marks;
    procedure Free is new Ada.Unchecked_Deallocation (Marks, Marks_Access);
 
+   --  Count marks, all False, on the heap: in a loop, so that no aggregate
+   --  of a routine's length is built on the stack on its way there.
+   function New_Marks (Count : Natural) return Marks_Access;
+   function New_Marks (Count : Natural) return Marks_Access is
+      Result : constant Marks_Access := new Marks (1 .. Count);
+   begin
+      for Mark of Result.all loop
+         Mark := False;
+      end loop;
+      return Result;
+   end New_Marks;
+
    --  Work without the lines Dropped marks.
    procedure Remove (Work : in out Routine; Dropped : Marks);
    procedure Remove (Work : in out Routine; Dropped : Marks) is
-      Result : Routine;
+      Kept : Natural := 0;
    begin
       for Index in 1 .. Last (Work) loop
          if not Dropped (Index) then
-            Keep (Result, Work, Index);
+            Kept := Kept + 1;
+            if Kept /= Index then
+               Work.Places.Swap (Kept, Index);
+               Work.Lines.Swap (Kept, Index);
+            end if;
          end if;
       end loop;
-      Work := Result;
+      Work.Places.Set_Length (Ada.Containers.Count_Type (Kept));
+      Work.Lines.Set_Length (Ada.Containers.Count_Type (Kept));
    end Remove;
 
    --  Whether T is written before it is read after line From.
@@ -475,7 +505,7 @@ package body Landin.Backend.RiscV_Compaction is
    procedure Fold_Addresses (Work : in out Routine);
    procedure Fold_Addresses (Work : in out Routine) is
       Index : Positive := 1;
-      Dropped_Marks : Marks_Access := new Marks'(1 .. Last (Work) => False);
+      Dropped_Marks : Marks_Access := New_Marks (Last (Work));
       Dropped : Marks renames Dropped_Marks.all;
 
    begin
@@ -524,7 +554,7 @@ package body Landin.Backend.RiscV_Compaction is
                         then
                            Set (Work, Use_At,
                                 Access_Line
-                                  (Work.Text (Use_At), Use_Line, B,
+                                  (Line_Of (Work, Use_At), Use_Line, B,
                                    Sum + Use_Line.Offset));
                            for Gone in Index .. Next - 1 loop
                               Dropped (Gone) := True;
@@ -550,7 +580,7 @@ package body Landin.Backend.RiscV_Compaction is
    --  written again, of an instruction that does nothing else.
    procedure Drop_Dead_Writes (Work : in out Routine);
    procedure Drop_Dead_Writes (Work : in out Routine) is
-      Dropped_Marks : Marks_Access := new Marks'(1 .. Last (Work) => False);
+      Dropped_Marks : Marks_Access := New_Marks (Last (Work));
       Dropped : Marks renames Dropped_Marks.all;
    begin
       for Index in 1 .. Last (Work) loop
@@ -583,41 +613,69 @@ package body Landin.Backend.RiscV_Compaction is
       type Home_Access is access Home_Array;
       procedure Free is new Ada.Unchecked_Deallocation
         (Home_Array, Home_Access);
-      --  The register holding each word home at an x8 offset, and the
-      --  offsets set since the run began.
-      Held_Data : Home_Access := new Home_Array'[others => No_Register];
+      --  The register holding each word home at an x8 offset; the
+      --  offsets set since the run began, each once; and the offsets each
+      --  register was stored to, so that writing a register is not a walk
+      --  over every home of a long run.
+      Held_Data : Home_Access := new Home_Array;
       Held : Home_Array renames Held_Data.all;
+      Listed_Data : Home_Access := new Home_Array;
+      Listed : Home_Array renames Listed_Data.all;
       package Offset_Vectors is new Ada.Containers.Vectors
         (Positive, Frame_Offset);
       Set_Offsets : Offset_Vectors.Vector;
+      type Offset_Lists is array (0 .. 31) of Offset_Vectors.Vector;
+      By_Register : Offset_Lists;
+      --  The registers whose lists are not empty, and whether any two
+      --  registers are known equal.
+      Holding : Mask := 0;
+      Equal_Any : Boolean := False;
       --  Equal (A) has bit B when A and B hold the same value.
       type Equalities is array (0 .. 31) of Mask;
       Equal : Equalities := [others => 0];
-      Result : Routine;
+      Dropped_Marks : Marks_Access := New_Marks (Last (Work));
+      Dropped : Marks renames Dropped_Marks.all;
 
       procedure Reset;
       procedure Reset is
       begin
          for Offset of Set_Offsets loop
             Held (Offset) := No_Register;
+            Listed (Offset) := 0;
          end loop;
          Set_Offsets.Clear;
-         Equal := [others => 0];
+         for Register in By_Register'Range loop
+            if (Holding and Bit (Register)) /= 0 then
+               By_Register (Register).Clear;
+            end if;
+         end loop;
+         Holding := 0;
+         if Equal_Any then
+            Equal := [others => 0];
+            Equal_Any := False;
+         end if;
       end Reset;
 
       procedure Clear_Homes;
       procedure Clear_Homes is
          Kept : constant Equalities := Equal;
+         Kept_Any : constant Boolean := Equal_Any;
       begin
          Reset;
          Equal := Kept;
+         Equal_Any := Kept_Any;
       end Clear_Homes;
 
       procedure Hold (Offset, Register : Integer);
       procedure Hold (Offset, Register : Integer) is
       begin
          Held (Offset) := Register;
-         Set_Offsets.Append (Offset);
+         By_Register (Register).Append (Offset);
+         Holding := Holding or Bit (Register);
+         if Listed (Offset) = 0 then
+            Listed (Offset) := 1;
+            Set_Offsets.Append (Offset);
+         end if;
       end Hold;
 
       procedure Written (Register : Integer);
@@ -628,15 +686,21 @@ package body Landin.Backend.RiscV_Compaction is
          elsif Register = Frame_Pointer then
             Clear_Homes;
          end if;
-         for Offset of Set_Offsets loop
-            if Held (Offset) = Register then
-               Held (Offset) := No_Register;
-            end if;
-         end loop;
-         for Other in Equal'Range loop
-            Equal (Other) := Equal (Other) and not Bit (Register);
-         end loop;
-         Equal (Register) := 0;
+         if (Holding and Bit (Register)) /= 0 then
+            for Offset of By_Register (Register) loop
+               if Held (Offset) = Register then
+                  Held (Offset) := No_Register;
+               end if;
+            end loop;
+            By_Register (Register).Clear;
+            Holding := Holding and not Bit (Register);
+         end if;
+         if Equal (Register) /= 0 then
+            for Other in Equal'Range loop
+               Equal (Other) := Equal (Other) and not Bit (Register);
+            end loop;
+            Equal (Register) := 0;
+         end if;
       end Written;
 
       procedure Same (A, B : Natural);
@@ -644,6 +708,7 @@ package body Landin.Backend.RiscV_Compaction is
       begin
          Equal (A) := Equal (A) or Bit (B);
          Equal (B) := Equal (B) or Bit (A);
+         Equal_Any := True;
       end Same;
 
       --  A store at Offset of Width bytes ends what its bytes held.
@@ -657,18 +722,24 @@ package body Landin.Backend.RiscV_Compaction is
          end loop;
       end Overwritten;
    begin
+      for Home of Held loop
+         Home := No_Register;
+      end loop;
+      for Mark of Listed loop
+         Mark := 0;
+      end loop;
       for Index in 1 .. Last (Work) loop
          declare
-            Line : Parsed renames Work.Lines.Constant_Reference (Index);
+            Line : constant Parsed := Work.Lines (Index);
             Mnemonic : constant String := Word (Line);
          begin
             case Line.Kind is
                when Blank =>
-                  Keep (Result, Work, Index);
+                  null;
                when Directive =>
                   --  Line and frame descriptions change no register.
                   declare
-                     Text : constant String := Work.Text (Index);
+                     Text : constant String := Line_Of (Work, Index);
                   begin
                      if not (Text'Length > 5
                              and then (Text (Text'First .. Text'First + 4)
@@ -679,11 +750,11 @@ package body Landin.Backend.RiscV_Compaction is
                         Reset;
                      end if;
                   end;
-                  Keep (Result, Work, Index);
+                  null;
                when Label | Branch | Leave | Indirect | Call | Atomic
                   | Opaque =>
                   Reset;
-                  Keep (Result, Work, Index);
+                  null;
                when Store =>
                   if Line.Base = Frame_Pointer then
                      Overwritten (Line.Offset, Line.Width);
@@ -696,7 +767,7 @@ package body Landin.Backend.RiscV_Compaction is
                   else
                      Clear_Homes;
                   end if;
-                  Keep (Result, Work, Index);
+                  null;
                when Load =>
                   if Mnemonic = "lw" and then Line.Base = Frame_Pointer
                     and then Line.Dest /= No_Register
@@ -709,8 +780,10 @@ package body Landin.Backend.RiscV_Compaction is
                         if From /= Line.Dest then
                            Written (Line.Dest);
                            Same (Line.Dest, From);
-                           Add (Result, HT & "mv x" & Image (Line.Dest)
+                           Set (Work, Index, HT & "mv x" & Image (Line.Dest)
                                 & ", x" & Image (From));
+                        else
+                           Dropped (Index) := True;
                         end if;
                      end;
                   else
@@ -721,7 +794,7 @@ package body Landin.Backend.RiscV_Compaction is
                      then
                         Hold (Line.Offset, Line.Dest);
                      end if;
-                     Keep (Result, Work, Index);
+                     null;
                   end if;
                when Plain =>
                   if Mnemonic = "mv" and then Line.Dest /= No_Register
@@ -730,7 +803,7 @@ package body Landin.Backend.RiscV_Compaction is
                               or else (Equal (Line.Dest)
                                        and Bit (Line.Source)) /= 0)
                   then
-                     null;
+                     Dropped (Index) := True;
                   else
                      Written (Line.Dest);
                      if Mnemonic = "mv" and then Line.Dest /= No_Register
@@ -738,13 +811,15 @@ package body Landin.Backend.RiscV_Compaction is
                      then
                         Same (Line.Dest, Line.Source);
                      end if;
-                     Keep (Result, Work, Index);
+                     null;
                   end if;
             end case;
          end;
       end loop;
       Free (Held_Data);
-      Work := Result;
+      Free (Listed_Data);
+      Remove (Work, Dropped);
+      Free (Dropped_Marks);
    end Forward_Copies;
 
    --  What is known at a line of x8 and sp: whether x8 holds this
@@ -827,15 +902,19 @@ package body Landin.Backend.RiscV_Compaction is
 
       function Name (Index : Positive) return String;
       function Name (Index : Positive) return String is
-         Line : constant String := Work.Text (Index);
+         Line : constant String := Line_Of (Work, Index);
       begin
          return Line (Line'First .. Line'Last - 1);
       end Name;
       function Target (Index : Positive) return String is
-        (Part (Work.Text (Index), Work.Lines (Index).Target));
+        (Part (Line_Of (Work, Index), Work.Lines (Index).Target));
    begin
       States.Clear;
-      States.Append (Unknown, Ada.Containers.Count_Type (Last (Work)));
+      --  One at a time: appending Count at once builds them on the stack.
+      States.Reserve_Capacity (Ada.Containers.Count_Type (Last (Work)));
+      for Index in 1 .. Last (Work) loop
+         States.Append (Unknown);
+      end loop;
       for Index in 1 .. Last (Work) loop
          if Work.Lines (Index).Kind = Label then
             At_Label.Include (Name (Index), (others => <>));
@@ -909,7 +988,7 @@ package body Landin.Backend.RiscV_Compaction is
    is
       Lowest : constant Integer := -2048;
       Read : array (Lowest .. 0) of Boolean := [others => False];
-      Dropped_Marks : Marks_Access := new Marks'(1 .. Last (Work) => False);
+      Dropped_Marks : Marks_Access := New_Marks (Last (Work));
       Dropped : Marks renames Dropped_Marks.all;
       Frame : constant Mask := Bit (Frame_Pointer) or Bit (Stack_Pointer);
 
@@ -1021,29 +1100,49 @@ package body Landin.Backend.RiscV_Compaction is
             then
                Set (Work, Index,
                     Access_Line
-                      (Work.Text (Index), Line, Stack_Pointer, Offset));
+                      (Line_Of (Work, Index), Line, Stack_Pointer, Offset));
             end if;
          end;
       end loop;
    end Address_From_Stack;
 
-   function Compact (Text : String; Keep_Stores : Boolean) return String is
+   procedure Compact
+     (Text : in out Ada.Strings.Unbounded.Unbounded_String;
+      After : Natural; Keep_Stores : Boolean)
+   is
+      package U renames Ada.Strings.Unbounded;
+      Length : constant Natural := U.Length (Text);
       Ended : constant Boolean :=
-        Text'Length > 0 and then Text (Text'Last) = LF;
+        Length > After and then U.Element (Text, Length) = LF;
       Work : Routine;
       States : State_Vectors.Vector;
-      Start : Positive := Text'First;
-      Result : Ada.Strings.Unbounded.Unbounded_String;
+      Start : Positive := After + 1;
    begin
-      for Index in Text'Range loop
-         if Text (Index) = LF then
-            Add (Work, Text (Start .. Index - 1));
-            Start := Index + 1;
+      Work.Buffer := new String (1 .. Length - After);
+      --  Copied a piece at a time, so that no slice of the routine's whole
+      --  length is made on the way.
+      while Start <= Length loop
+         declare
+            Stop : constant Natural := Natural'Min (Length, Start + 65_535);
+         begin
+            Work.Buffer (Start - After .. Stop - After) :=
+              U.Slice (Text, Start, Stop);
+            Start := Stop + 1;
+         end;
+      end loop;
+      Start := 1;
+      for Index in Work.Buffer'Range loop
+         if Work.Buffer (Index) = LF or else Index = Work.Buffer'Last then
+            declare
+               Stop : constant Natural :=
+                 (if Work.Buffer (Index) = LF then Index - 1 else Index);
+            begin
+               Work.Places.Append (Place'(Start, Stop, 0));
+               Work.Lines.Append (Parse (Work.Buffer (Start .. Stop)));
+               Start := Index + 1;
+            end;
          end if;
       end loop;
-      if Start <= Text'Last then
-         Add (Work, Text (Start .. Text'Last));
-      end if;
       --  Each of the two makes work for the other.
       Fold_Addresses (Work);
       Forward_Copies (Work);
@@ -1057,13 +1156,24 @@ package body Landin.Backend.RiscV_Compaction is
       if Follow (Work, States) then
          Address_From_Stack (Work, States);
       end if;
+      if Length > After then
+         U.Delete (Text, After + 1, Length);
+      end if;
       for Index in 1 .. Last (Work) loop
-         Ada.Strings.Unbounded.Append (Result, Work.Text (Index));
+         U.Append (Text, Line_Of (Work, Index));
          if Index < Last (Work) or else Ended then
-            Ada.Strings.Unbounded.Append (Result, LF);
+            U.Append (Text, LF);
          end if;
       end loop;
-      return Ada.Strings.Unbounded.To_String (Result);
+      Free (Work.Buffer);
+   end Compact;
+
+   function Compact (Text : String; Keep_Stores : Boolean) return String is
+      Work : Ada.Strings.Unbounded.Unbounded_String :=
+        Ada.Strings.Unbounded.To_Unbounded_String (Text);
+   begin
+      Compact (Work, 0, Keep_Stores);
+      return Ada.Strings.Unbounded.To_String (Work);
    end Compact;
 
 end Landin.Backend.RiscV_Compaction;
