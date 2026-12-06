@@ -1880,7 +1880,7 @@ RV32 boards' cycle figures at `speed` from the boards (842a31c8d), none up.
 
 ### R16.53 — Register-sized arrays in vector registers
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 The maintainer decided on 2026-12-05 that the backends vectorize
@@ -1918,9 +1918,44 @@ and on arm64, and a GDB stop showing an array held in a vector
 register; every other target's emission byte for byte the base's; no
 other combination over its own.
 
+Done: on x86-64 an array of 2 to 32 lanes of one fixed-width integer or
+float type whose size is a vector register's, 16 bytes at every level and
+32 from x86-64-v3, is one IR value of its own (D4560): lowering gives
+[0590]'s float arithmetic and its `+%`, `-%` and `*%` on it as whole loads
+of vector slots, broadcasts, one lanewise operation and a whole store,
+checked integer operations keeping D209's loop; `Landin.IR.Vector_Slots`
+says a vector slot's copies, clears, fills, constant-position elements and
+whole literals whole; the verifier holds every vector to its lanes; the
+allocator holds vector values and slots in XMM and YMM registers as it
+holds floats, across blocks and not across calls; and selection writes the
+SSE2 forms below v3 and the VEX forms at v3, clearing the upper halves
+before each call and return. `--level` now changes x86-64's instructions,
+and `refine compile --help` says what it selects, which it had claimed
+before it was true. Every lane is the scalar loop's to the bit: the runtime
+fixture `vector-lanes-in-registers` returns 42 on every hosted target and
+at x86-64-v1, v2 and v3 at none, size and speed, and the GDB stop
+`lanes-ready` reads a `[2]f64` from its XMM register. Of the positive and
+runtime corpus's 111,780 emissions at `none-off`, `size-auto` and
+`speed-auto` in both build modes on every target, 36 changed, all on
+Linux, FreeBSD and Windows x86-64 and in two fixtures,
+`r450-array-arithmetic-source` and `runtime/r450-array-float-order`;
+every other target's are the base's byte for byte, and no section of any
+Linux x86-64 measurement workload moved at any level or profile. The
+debug and release compilers emit alike. The 4 by 2 kernel of
+`core/dense`'s product written with `[2]f64` sums runs 641.8 M
+instructions at x86-64-v1, from the scalar kernel's 721.6 M (11.1% fewer),
+and 501.7 M at x86-64-v3 (30.5% fewer), checksums equal; with `[4]f64`
+column sums, 521.8 M at v3, its four-element literal costing more to
+assemble than the loads would. `core/dense`'s own kernel keeps scalar
+sums, so its product is the base's and was not timed: R22's kernels are
+written on this, and `scripts/dense_timing.py` takes `--level` for them.
+`scripts/emit_manifest.py emit` kept every entry's assembly until the
+manifest was written, 17 GB at a third of the corpus, and filled the disk
+it ran on; it drops each once hashed. arm64's half is R16.72.
+
 ### R16.54 — Copies and clearing by the reached shape's alignment
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 The RISC-V backend copies every record and array a byte at a time, six
@@ -1945,9 +1980,43 @@ fourier-q31 on both Cortex-M levels; a runtime fixture copying and
 clearing records of each alignment, odd sizes included, on RV64, RV32
 and Cortex-M; no other combination over its own.
 
+Done: a copy or a clear moves by the alignment of the part it reaches,
+in every storage, a runtime address included, D410's byte-packed record
+and everything inside it at alignment one (D4460). RISC-V takes, of a
+unit the alignment allows with the remainder in narrower units, unrolled
+or in a loop, and the byte loop, the shortest form, or at `speed` the
+fastest no longer than the byte loop; Cortex-M copies a runtime address's
+words by `ldmia`/`stmia` and clears them by words. On both, a slot's
+array or record home of at least a word starts on a word and a whole
+home moves by the alignment its offset gives it (D4461); the shared frame
+layout takes that as a parameter the other backends leave at one, so
+their images do not move. Cortex-M's `Clear_Alignment` comment and
+docs/ir.md now say the same. At rv64gc `speed-auto` k-nucleotide runs
+94,817,053 instructions, from 261,526,870 (-63.7%), regex-redux
+64,451,504 from 143,992,886 (-55.2%), library-data 80,643,806 from
+152,757,099 (-47.2%), binary-trees 55,083,611 from 80,658,008 (-31.7%)
+and reverse-complement 730,793 from 1,198,293 (-39.0%); fourier-q31
+6,192,800 from 7,187,307 on armv6-m (-13.8%) and 2,408,496 from
+3,401,464 on armv7-m (-29.2%), and fannkuch-redux 13.5% and 15.6% fewer
+there, its byte arrays now in word-aligned homes. All 612
+RV64 counts fell, 348 of 648 Cortex-M counts fell and none rose; every
+RV64 `.text` fell (612), RV32's 246 of 324 and Cortex-M's 276 of 648, and
+none rose. Unrolling up to four units whatever their length ran
+k-nucleotide in 68.5% fewer instructions but grew 28 RV64 and 48 RV32
+images, so the length rule was kept. `runtime/copies-and-clears-by-alignment` copies and
+clears records of alignment one to eight, odd extents included, through
+pointers, into array elements beside neighbours, as arguments, results
+and variant payloads, and a packed record through an odd address, on
+every target and the Cortex-M0, M33, M7, ESP32-C3 and SiFive E corpus
+lanes; `backend/copies move by the
+reached alignment` holds the RV64, RV32 and Cortex-M text, since QEMU's
+user emulation hides a misaligned RV64 access. A variant payload is now
+cleared at the alignment its offset leaves on Cortex-M too, where a word
+clear at a payload offset that is no multiple of four could have faulted.
+
 ### R16.55 — A checked 64-bit product on Cortex-M without a division
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 `SR-2756`'s Cortex-M part (its merged `SR-2342`): a checked `u64` or
@@ -1966,9 +2035,23 @@ below the base; a runtime fixture that traps on each overflowing case,
 signed and unsigned, and multiplies the fast path's edge cases; no other
 combination over its own.
 
+Done: before D605's division, a checked `i64` product of two
+sign-extended words, or a checked `u64` product of two zero high words,
+goes straight to its product, `smull` or `umull` at a Thumb-2 level and
+`__aeabi_lmul` at `armv6-m`; every other operand reaches the division
+as before (D4600). fourier-q31 at `speed/auto` runs 2,565,755
+instructions on `armv6-m`, from 6,192,800 at R16.54 (-58.6%), and
+1,772,274 on `armv7-m`, from 2,408,496 (-26.4%), down at every level and
+profile; of the 648 Cortex-M counts only fourier-q31's 36 moved, and none
+rose. `runtime/checked-wide-products-of-words` holds products at the
+edges of the case and just past it and traps one overflow to the panic
+handler; four `traps` fixtures overflow with an operand past a word on
+either side, signed and unsigned, one an unsigned operand whose high word
+is all ones. SR-2756 keeps the partial-products completion, for R16.66.
+
 ### R16.56 — refine's static links without the Nix wrapper's rpath scan
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 Inside the pinned environment `ld` is Nix's wrapper, which scans every
@@ -1989,6 +2072,23 @@ Exit evidence: the four compiles timed before and after on a quiet
 core; a static image byte for byte the base's and a dynamic program
 built in the environment still finding its libraries; no other
 combination over its own.
+
+Done: the toolchain adapter, not the flake, since the lanes, the harness
+and `benchmarks.py` run the shell's own build of `refine`, which a wrapper
+around the packaged one does not reach (D4680). `Link_Settings` gives a
+static Linux link `NIX_DONT_SET_RPATH_MACHINE_unknown_linux_gnu=1`, and
+the driver runs the link through the tool runner's new
+`Run_With_Settings`, the caller's environment with the settings over it;
+a `--link=libc` link and the shell keep the wrapper's run paths. On
+83740e082's release compiler against this one, 7 interleaved rounds on
+one pinned core of a host at load 40 to 44 of 32 threads, not a quiet
+one: fasta 0.731 to 0.520 CPU seconds (28.9%), `math-sqrt` 0.452 to 0.243
+(46.2%), `dense-blas-level-1` 1.241 to 1.039 (16.3%) and regex-redux 3.652
+to 3.430 (6.1%), each image the same bytes; with children, 0.25G fewer
+instructions in each, refine's own unchanged. A `--link=libc` program
+built in the shell keeps its run path to glibc and runs. Closing met a
+false activation, SR-1979's builtin `compiler` read as the directory;
+the row was restated and the tool's reading is SR-2950.
 
 ### R16.57 — The IR verified once a pipeline
 
@@ -2026,7 +2126,7 @@ figure.
 
 ### R16.58 — A static image without the C library's start-up
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 `platform/posix`'s `system_adopt_start`, which only a program linked
@@ -2044,9 +2144,26 @@ Exit evidence: every static Linux image's `.text` and `.rodata` below
 the base by about those bytes, x86-64, arm64 and RV64 measured; a
 `--link=libc` program still starting; no other combination over its own.
 
+Done: `platform/posix`'s Linux `system_adopt_start` calls `adopt_start`
+only when `compiler.c_runtime` is true and is empty otherwise (D4620), so
+a static Linux image links neither. Measured with `measure.py size` on
+x86-64, arm64 and RV64 Linux, every workload and profile, on the item's
+base and its head, every static image's
+`.text` and `.rodata` fell and no section of any image rose: at
+`size/auto` 1,516 and 980 bytes on x86-64 (fasta's `.text` 7.0%,
+fannkuch-redux's 4.6%), 1,488 and 980 on arm64 and 2,040 and 980 on RV64,
+fibre and thread a little more, and the unoptimized profiles 6,048 to
+10,332 bytes of `.text`. `runtime/linux-process-entry-libc` and
+`abi/auxiliary-from-c` still start under `--link=libc` with the tables
+adopted. The Darwin, FreeBSD and Windows branches are untouched, firmware
+does not import `platform/posix`, and no board image moves. `SR-2248` stays open: a size rule that copies a
+routine called once would give every such routine at `size` a copy's
+debugger description, beside R16.61's inliner, for 78 bytes of one image;
+its row says why.
+
 ### R16.59 — x86-64 counts a comparison into a register
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 fasta's `select_symbol` counts the probabilities below a draw with a
@@ -2058,9 +2175,20 @@ cycles on x86-64.
 Exit evidence: fasta's x86-64 instructions and cycles before and after;
 no other combination over its own.
 
+Done: a choice of one or zero that a comparison's carry alone decides,
+whose one use is an addition that cannot trap right after it, is that
+addition as one `sbb $-1` or `adc $0` into the sum's register on x86-64
+(D4500), as arm64's `cinc`; a float `>=` or `<=` and an unsigned `<` or
+`>=` qualify, every other condition keeps D2574's `set` and extension.
+fasta 2500000 at speed, built by the starting compiler and by this one on
+the same host: 2,187.1 M to 1,902.1 M instructions (-13.0%), 739.5 M to
+629.0 M cycles (-14.9%, median of seven interleaved runs, spread 1.0%),
+output identical; the instruction sequence it replaces is strictly
+longer, so no other program's count grows.
+
 ### R16.60 — arm64 reaches a field from its base
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 D4097 and D4098 took the offset into the access and let an address slot
@@ -2076,6 +2204,39 @@ Exit evidence: `advance`'s arm64 instructions read before and after, and
 arm64 n-body and spectral-norm counted and timed on the arm64 host
 against the base; a GDB stop in `advance` showing a field read at its
 offset; no other combination over its own.
+
+Done: at `size` and `speed` arm64 reads and writes a field of the
+element an address slot holds at its offset from the slot's register,
+`ldr d19, [x2, #8]`, rather than forming the field's address, when the
+register holds through the last access and the offset fits the scaled
+immediate; and at `speed` a slot of one block stored once from a value
+that outlives it takes the value's register at the store (D4520, D4097's
+and D4098's arm64 form). `advance` at `speed` falls from 178
+instructions to 110 and its register `mov` from 50 to none; the
+prototype's 42.3% was this and two cleanups outside the item, a
+constant built twice and float copies around the square root. n-body at
+`armv8-a` `speed` runs 833,024,121 instructions for a million steps,
+from 1,395,024,417 (-40.3%), spectral-norm at 1000 961,019,086 from
+961,055,270 (no change: its loops reach no field through an address
+slot). Timed on the arm64 host, one Cortex-X925 core, five
+interleaved runs each, perf's user-space counters: n-body at
+50,000,000 steps from 10,680,798,993 cycles to 8,308,171,432 (-22.2%,
+2.744 s to 2.134 s, spread under 0.05%) and from 69.75 G instructions
+to 41.65 G; spectral-norm at 5500 6.451 G cycles at the base and 6.453 G
+with the change, within the runs' 0.2% spread. On an Apple M-series Mac,
+informative only, n-body fell from 2.87 s to 2.71 s and spectral-norm
+stayed 1.91 s. Of the 17 hosted workloads'
+`size` and `speed` arm64 counts at their fixtures' own arguments all 34
+fell and none rose, binary-trees 7.4% and the fibre and thread switches
+8.1% at `speed`. Of the 306 Linux and the 306 Windows arm64 images'
+`.text` 204 fell, every one at `size` or `speed`, and none rose: 0.36%
+and 0.38% over all of them; at `none` the assembly is unchanged and no
+section moved. The arm64 size baselines move and are recorded from the
+batch's gate. An LLDB stop in `advance` at
+`main.ldn:97` is `ldr d19, [x2, #0x8]` reading `bodies[0].y` with x2
+`&bodies[0]`, the same variables visible as at the base; the GDB
+sessions of `scripts/debug.sh --target=linux-arm64` passed. arm64's
+images at `none` emit what they did.
 
 ### R16.61 — A copy's own leaf calls copied too
 
@@ -2171,7 +2332,7 @@ combination over its own.
 
 ### R16.65 — Values kept out of the frame on the hosted backends
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 The rest of `SR-2543` and the copies the hosted allocators leave:
@@ -2190,6 +2351,41 @@ measured. Takes `SR-2543`.
 Exit evidence: spectral-norm, n-body, fasta and pidigits counted on
 x86-64 and arm64 and timed on both hosts against the base; n-body's
 `sqrtsd` reading its register; no other combination over its own.
+
+Done: a copy reads a scalar argument it only reads in its caller's
+slot, looking through lowering's temporaries, and an unchanged variable
+is loaded again after a copy rather than carried in a slot (D4700,
+D4701, D4709); the copied parameter's alias is described through that
+slot's register (D4702), and a `for` element's carrier may hold one
+(D4718). x86-64 makes a float quotient in its own register and its
+square root reads its operand's (D4706, D4710), gives floats D2654's
+and D2157's registers (D4712), holds a short-lived slot of several
+blocks over a span (D4703), lets a rewrite chain pass a commutative
+right operand and end at a store read after (D4716), narrows and widens
+in place (D4705, D4714, D4715), converts a register-held integer where
+it is (D4707) and divides by a power of two in place (D4708); arm64
+makes a float in a dying operand's register (D4711); hosted
+simplification narrows `x & mask` without the mask and forwards a store
+through an address to the next load (D4704, D4717), and hoisting moves
+widening conversions (D4713). Instructions at speed, base 369fdbe13 with
+R16.60 merged: spectral-norm 1000 1,441.1 M to 1,121.1 M on x86-64
+(-22.2%) and 961.0 M to 801.0 M on arm64 (-16.6%); n-body 1,000,000
+892.0 M to 772.0 M (-13.5%) and 833.0 M to 773.0 M (-7.2%); fasta
+2,500,000 1,902.1 M to 1,818.7 M (-4.4%) and 1,979.4 M to 1,917.5 M
+(-3.1%); pidigits 2,290.5 M to 1,915.6 M at 2000 (-16.4%) and 453.0 M to
+420.3 M at 1000 (-7.2%). Cycles, medians of interleaved runs on one
+core: on a Cortex-X925 spectral-norm 3000 -41.5%, n-body 5,000,000
+-8.3%, fasta 10,000,000 -3.2% and pidigits 4000 +0.7% (spreads at most
+0.4%); on an EPYC 7302 at load 40, spectral-norm -19.2%, n-body -20.0%,
+fasta -8.5% and pidigits -9.6% (spreads up to 6%). n-body's `sqrtsd`
+reads `%xmm12`. Every output is identical. Of the other hosted
+workloads' 60 counts at size and speed on both targets, all fall or
+hold but four x86-64 `speed` ones: k-nucleotide +0.3%, `library-text`
++0.3% and the fibre and thread switch counts +0.4%. Left of `SR-2543`:
+loads through a reference parameter moved before a loop, a field the
+loop updates kept in a register, `core/regex`'s DFA locals,
+`text-parse-f64` at two placements, and a `for` element described
+through its carrier.
 
 ### R16.66 — The high half of a product as one instruction
 
@@ -2255,7 +2451,7 @@ cycles against the base; no other combination over its own.
 
 ### R16.69 — Xtensa places a routine whose scratch finds no register
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 At `speed` the Xtensa backend gives up placement for a whole routine
@@ -2269,6 +2465,19 @@ instructions.
 
 Exit evidence: fourier-q31's ESP32 and ESP32-S3 cycles from the batch's
 boards against the base; no other combination over its own.
+
+Done: at every profile Xtensa's placement keeps a scratch word's web
+that finds no register in a home laid out for it, where it gave up the
+whole routine (D4640). `firmware-fourier-q31`'s `passes_q31` is placed at
+`none` and `speed` too, 1,238 lines at xtensa-esp32 `speed-auto` where it
+was 3,983. Over the measured set only fourier-q31's twelve Xtensa
+configurations change, `.text` 31% to 41% smaller (16,936 to 11,112 bytes
+at xtensa-esp32 `speed-auto`, 18,612 to 12,788 at xtensa-esp32s3). The
+refusal was commoner than the workloads showed: 114 runtime fixtures hold
+a routine now placed, mostly at `none`, among them `core/line`'s
+`divisor`, which the boards' serial ports call, so the ESP32 and ESP32-S3
+board images move and their hardware records are to be recorded again. The
+boards' fourier-q31 cycles come from the batch's boards.
 
 ### R16.70 — A distinct scalar passed as its base
 
@@ -2309,6 +2518,30 @@ at both x86-64 levels and on arm64 against the base; runtime fixtures of
 overlapping slices, tails and early exits; no other combination over
 its own.
 
+
+### R16.72 — arm64 holds register-sized arrays in V registers
+
+Status: planned
+Depends on: R16.53
+
+R16.53 held an array of a vector register's size in XMM and YMM registers
+on x86-64 (D4560); arm64 keeps D209's element loop, though every arm64
+level has NEON's 32 V registers of 16 bytes. `Landin.Targets.Levels`'
+vector size for `armv8-a` and `armv8.1-a` becomes 16 bytes, and the arm64
+backend takes D4560's vector values and slots: Q-register moves, loads and
+stores, `dup` for a broadcast, `ins` and `umov` or `mov` for a lane, and
+`fadd`, `fsub`, `fmul`, `fdiv`, `fneg`, `add`, `sub` and `mul` on `.2d`,
+`.4s`, `.8h` and `.16b` arrangements, a 64-bit lane's wrapping multiply
+keeping the loop. AAPCS64 keeps only the low halves of v8 to v15 across a
+call, so no vector interval crosses one in a V register. Measured by hand
+on `core/dense`'s 4 by 2 kernel under QEMU, NEON with multiply and add
+took 51% fewer instructions.
+
+Exit evidence: `runtime/vector-lanes-in-registers` on linux-arm64,
+darwin-arm64, freebsd-arm64 and windows-arm64 with its vector
+instructions read from the image; the R16.53 kernel's arm64 instructions
+before and after; a GDB and an LLDB stop showing a `[2]f64` in a V
+register; no other combination over its own.
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
@@ -7370,11 +7603,185 @@ limbs; it and every other `core/big` fixture still fit Cortex-M0 where
 R22.90 left them, the division fixtures' images unchanged and the text
 fixtures' within 104 bytes, from the source lines their checks name.
 
+### R22.93 — `core/big`'s power modulo by Montgomery's reduction
+
+Status: planned
+Depends on: R22.80
+
+Planned by the round of 2026-12-05, which timed `core/big` against GMP and
+`numeric/dense` against OpenBLAS again and each candidate fix beside them
+(`compiler/tests/measure/library-costs.md`, its section of that day).
+`big-power-modulo`, a 1,024-bit power modulo a 1,024-bit odd modulus, is
+13.7 times GMP's `mpz_powm` on x86-64 and 16.6 on arm64.
+`big.power_modulo` reduces every product by Knuth's division, squares
+through the general product and takes the exponent a bit at a time,
+where GMP reduces by Montgomery's REDC, squares by a routine of its own
+and slides a window over the exponent. The round's prototype of the three
+for an odd modulus, an even one keeping the division, took the
+operation's time 57% lower on x86-64, to 6.0 times GMP's, and 56% on
+arm64, to 7.3 times,
+its results unchanged; Montgomery's reduction and the window alone gave
+48%. With R22.98's kernels beside it the operation reached 3.1 times
+GMP's. Firmware keeps the division where the routines would not fit
+Cortex-M0, as D4152 keeps Euclid's gcd there.
+
+Exit evidence: `big-power-modulo` measured lower than its R22.80 baseline
+on both hosts, its results unchanged against `scripts/big_oracle.py` with
+records for even moduli and for exponents at each window width's edges,
+the `core/big` fixtures still fitting Cortex-M0 where R22.90 left them,
+and no other workload over its own.
+
+### R22.94 — `numeric/dense`'s matrix-vector loops
+
+Status: planned
+Depends on: R22.80
+
+Planned by the round of 2026-12-05. `numeric/dense`'s reductions spend their
+time in its level-2 loops rather than its product: `dense.multiply_vector`
+is 67% of `dense-singular-values-f64`'s instructions, the matrix-vector
+products 66% of `dense-symmetric-eigenvalues-f64`'s and 46% of
+`dense-cholesky-f64`'s, at 22 instructions a multiply-add, three of them
+range checks and two overflow checks of indices the views already bound.
+The round's prototype put `multiply_vector`'s two loops in `unchecked`:
+singular values 12% less time on x86-64, Cholesky 13%, the symmetric
+eigenvalues 8% and their vectors 6%, but on arm64 only 1% to 3%. The other level-2 loops,
+`multiply_symmetric_vector`, `multiply_triangular_vector`, `reflect_left`,
+`add_scaled` and `reflect_rows`, take the same and were not measured. It
+takes SR-2493: the products step several columns at a time and the
+symmetric rank-k updates are blocked over `dense.multiply`. What remains,
+about ten instructions a multiply-add with the steps kept in the frame,
+is R16.65's.
+
+Exit evidence: SR-2493's completion; `dense-singular-values-f64`,
+`dense-symmetric-eigenvalues-f64`, `dense-symmetric-eigen-f64`,
+`dense-cholesky-f64` and `dense-least-squares-f64` measured lower than
+their R22.80 baselines on both hosts, the `dense-lapack-*` and
+`dense-blas-level-2` fixtures passing on every target their namespace
+admits, and no other workload over its own.
+
+### R22.95 — `numeric/dense`'s triangular solves by blocks
+
+Status: planned
+Depends on: R22.80
+
+Planned by the round of 2026-12-05. LU's two triangular solves are 36% of
+`dense-lu-solve-f64`'s instructions and 35% of the `f32` one's: a column
+at a time, each a dot product along a row of the column-ordered factor.
+The round's prototype solved diagonal blocks of 16 by the existing solve
+and updated the rows below through `dense.multiply` with the scratch LU
+already holds: `dense-lu-solve-f64` 16% less time on x86-64 and the `f32`
+one 11%, and 17% beside R22.96's kernel; on arm64 17% and 13%. A solve by columns, the
+other order, took 13% more instructions and was dropped. The same blocked
+solve serves `dense.solve_triangular` on a matrix of right-hand sides and
+Cholesky's solve.
+
+Exit evidence: `dense-lu-solve-f64` and `dense-lu-solve-f32` measured
+lower than their R22.80 baselines on both hosts, the `dense-lapack-*` LU
+and triangular fixtures and `dense-blas-level-3-f32` and `-f64` passing on
+every target their namespace admits, and no other workload over its own.
+
+### R22.96 — `numeric/dense`'s kernel in vector blocks for each level
+
+Status: planned
+Depends on: R22.80
+
+Planned by the round of 2026-12-05 on Q-767's default, after the
+maintainer's word that the language uses vector instructions (Q-765).
+`dense-multiply-f64` is 5.3 times `cblas_dgemm` on x86-64 and
+`dense-multiply-f32` 9.6 times `cblas_sgemm`. The product is packed and
+blocked as OpenBLAS's is, and its 4 by 2 kernel is scalar, 37
+instructions for eight multiply-adds at every level, where OpenBLAS's
+does 48 in about 20 with AVX2's fused multiply-add. The round's prototype
+wrote eight of the kernel's steps as one straight-line `assembler.block`
+for each level, SSE2 at `x86-64-v1`, AVX2 and fused multiply-add at
+`x86-64-v3` and NEON on arm64, selected by `fixed if`, the loop staying in
+Landin and the ordinary kernel kept for every other target: the `f64`
+product's time 20% lower at the default level and 37% at `x86-64-v3`,
+4.2 and 3.3 times OpenBLAS's, the `f32` product's 35% and 42%, LU,
+Cholesky and QR 3% to 5% and 8% to 10% through it; on arm64 the `f64`
+product 14% and the `f32` 24% lower, 2.6 and 4.4 times OpenBLAS's. The singular values and the general eigenvalues
+ran 2% to 3% slower with it, at the edge of the run's noise, which the
+item measures again. `SR-1978`'s vector half is R16.53's; this item
+gives `scripts/library_costs.py` a `--level` that its results record, so
+a level's gain is measured as the default's is.
+
+Exit evidence: `dense-multiply-f64` and
+`dense-multiply-f32` measured lower than their R22.80 baselines at the
+default level and at `x86-64-v3` on x86-64 and on arm64, the product timed
+with `scripts/dense_timing.py`; the `dense-blas-level-3-*` and
+`dense-lapack-*` fixtures passing at `x86-64-v1` and `x86-64-v3`, on arm64
+and on the targets that keep the ordinary kernel; and no other workload
+over its own.
+
+### R22.97 — `numeric/dense`'s product on vector arrays
+
+Status: blocked
+Blocked because: R16.53, which keeps D240's arrays of a register's size in vector registers, is not complete.
+Depends on: R22.80
+
+Planned by the round of 2026-12-05 on Q-766's default. R22.96's blocks are
+straight-line, so the kernel's sums cross each block through memory,
+about 40% of what remains of the `x86-64-v3` product, and a 4 by 2 block
+of sums fills two of AVX2's registers where OpenBLAS keeps a 12 by 4
+block in twelve. Written on D240's arrays, `[4]f64` sums with the fused
+multiply-add and the loads Q-766 adds, the kernel is one ordinary Landin
+routine for every target, its shape chosen per level by `fixed if`, and
+R22.96's blocks leave as Q-767's default says. R16's round measured the
+bound by hand on refine's own product at n=1000: a 12 by 4 kernel with
+fused multiply-add at `x86-64-v3` took 0.057 s against OpenBLAS's 0.049 s,
+where the scalar one takes 0.325 s. A shape's `row_block` must be a
+multiple of its `register_rows`, or the unchecked packing writes past its
+block and the product is silently wrong, as a 12-row shape with a block
+of 128 was; the item derives the one from the other.
+
+Exit evidence: Q-766's routines with fixtures comparing them with their
+plain bodies on every target; `dense-multiply-f64` and `-f32` measured
+lower than R22.96's on both hosts at the default level and `x86-64-v3`;
+R22.96's blocks removed; and no other workload over its own.
+
+### R22.98 — `core/big`'s limb kernels over 64-bit words
+
+Status: blocked
+Blocked because: R16.66, the high half of a product as one instruction, and R16.65, which keeps `core/big`'s limb loops out of the frame, are not complete.
+Depends on: R22.80
+
+Planned by the round of 2026-12-05. Every `core/big` multiple but the
+decimal text's is mostly its three limb kernels, `add_multiply_limb`,
+`subtract_multiply_limb` and `multiply_limb`: 98% of `big-divide`'s time,
+77% of `big-power-modulo`'s and 58% of `big-multiply`'s. They take 32-bit
+limbs at 15 and 26 instructions a limb, where GMP's take 64-bit limbs at
+about four with `mulx`. The round patched the image with GMP-shaped
+kernels that read the same `u32` limbs as 64-bit words, which leaves
+`core/big`'s limbs and their public form as they are: on x86-64
+`big-divide`'s time 73% lower, 22.9 to 6.1 times GMP's, `big-power-modulo`
+58%, `big-multiply` 33% and `big-gcd` 47%; arm64's, `mul` and `umulh`
+with `adcs` as GMP's, were not built. Landin cannot hold
+such a kernel as a library routine (Q-767); from ordinary Landin it needs
+the compiler's 64-bit high product, which `bits.multiply_wide_u64` then
+reaches, and the kernels' loops without their frame traffic, R16.66's and
+R16.65's. A C model of the schoolbook product took 3.5 times fewer
+instructions with 64-bit limbs than with 32-bit. Multiplication's methods
+and thresholds already match GMP's at 65,536 bits; Toom-4, about 9% there
+by a model, and a gcd step two limbs wide come after this. R22.92's
+subquadratic division takes 1.24 times off GMP's own division at this
+size, and by the round's estimate up to 1.6 off `big-divide`'s, beside
+this item's 3.7.
+
+Exit evidence: `big-multiply`, `big-divide`, `big-power-modulo` and
+`big-gcd` measured lower than their R22.80 baselines on both hosts, results
+unchanged against `scripts/big_oracle.py` with records at odd lengths, the
+`core/big` fixtures fitting Cortex-M0 where R22.90 left them, and no other
+workload over its own.
+
 ### The library's continuous items
 
 Numbered on from R22.90, each is added when it is taken up, or planned
-when an item splits it off, with its own status and a dependency on
-R22.80. Each takes one cost from R22.80's ranked list, in any part of the
+when an item or a round of measurement splits it off, as the round of
+2026-12-05 planned R22.93 to R22.98, with its own status and a dependency
+on R22.80. By measured gain for its effort that round ranks R22.93 first,
+then R22.96, R22.95 and R22.94, which touch different files of `core/big`
+and `numeric/dense` and may run side by side; R22.97 replaces R22.96's
+blocks, and R22.97 and R22.98 wait on R16's items. Each takes one cost from R22.80's ranked list, in any part of the
 library. Exit evidence: the cost measured lower against its R22.80
 baseline, and no other workload over its own.
 

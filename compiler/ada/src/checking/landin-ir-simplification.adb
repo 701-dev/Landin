@@ -646,6 +646,9 @@ package body Landin.IR.Simplification is
          Pending_Count : Natural := 0;
          Remembered_Count : Natural := 0;
          Last_Block : Block_Id := No_Block;
+         --  D4717: the last store through an address slot in this block
+         --  that nothing has since written memory or called after.
+         Indirect_Store : Value_Id := No_Value;
 
          procedure Forget_Pending;
          procedure Forget_Stores;
@@ -958,6 +961,108 @@ package body Landin.IR.Simplification is
             end;
          end Form_Rotate;
 
+         --  D4717: a load through an address slot right after a store
+         --  through it, from an address of the same class, reaching the
+         --  same part, with nothing between that writes memory or calls,
+         --  reads the value the store wrote: `seed = next(seed)` through
+         --  an `inout` parameter, read again at once.  Hosted targets
+         --  only: a firmware image changing here is a board record's.
+         function Stored_Through (Code : Instruction) return Value_Id;
+         function Stored_Through (Code : Instruction) return Value_Id is
+         begin
+            if Indirect_Store = No_Value or else not Plain (Code)
+              or else Code.Args /= 1
+              or else Landin.Targets.Is_Firmware (Facts)
+            then
+               return No_Value;
+            end if;
+            declare
+               Writer : constant Instruction := Code_At (Indirect_Store);
+               Stored : constant Value_Id := Operand (Writer, 2);
+               Before : constant Value_Id := Operand (Writer, 1);
+               After : constant Value_Id := Operand (Code, 1);
+
+               --  Both addresses loads of the address slot itself, with
+               --  no store to it between them.
+               function Same_Load return Boolean is
+                 (Code_At (Before).Op = Load
+                  and then Code_At (After).Op = Load
+                  and then Code_At (Before).Slot = Code.Slot
+                  and then Code_At (After).Slot = Code.Slot
+                  and then Code_At (Before).In_Block = Code.In_Block
+                  and then Code_At (After).In_Block = Code.In_Block
+                  and then Before < After
+                  and then
+                    (for all W in Before + 1 .. After - 1 =>
+                       not (Code_At (W).Op = Store
+                            and then Code_At (W).Slot = Code.Slot)));
+            begin
+               if Writer.Slot = Code.Slot
+                 and then (Class (Positive (Before)) = Class (Positive (After))
+                           or else Same_Load)
+                 and then Writer.Element_Field = Code.Element_Field
+                 and then Writer.Nested.Count = 0
+                 and then Code.Nested.Count = 0
+                 and then Writer.Below_Element.Count = 0
+                 and then Code.Below_Element.Count = 0
+                 and then Code_At (Stored).Result = Code.Result
+                 and then Plain (Code_At (Stored))
+               then
+                  return Stored;
+               end if;
+            end;
+            return No_Value;
+         end Stored_Through;
+
+         --  D4704: an unchecked narrowing of `x & mask` to an integer of
+         --  w bits, where mask's low w bits are all ones, is the narrowing
+         --  of x: it keeps only those w bits, which the mask leaves as
+         --  they are.  `u32(product & 0xffffffff)` then stores the
+         --  product's low half without forming the mask first.  Hosted
+         --  targets only, as D4717's forwarding, so far.
+         procedure Unmask (Code : Instruction);
+         procedure Unmask (Code : Instruction) is
+         begin
+            if Code.Op /= Conversion or else not Code.Unchecked
+              or else Landin.Targets.Is_Firmware (Facts)
+              or else not Plain (Code) or else Code.Args /= 1
+              or else Code.Result not in Landin.Types.Integer_Name
+            then
+               return;
+            end if;
+            declare
+               Masked : constant Instruction := Code_At (Operand (Code, 1));
+               Into_Width : constant Positive := Positive
+                 (Landin.Types.Width
+                    (Landin.Types.Integer_Name (Code.Result), Facts));
+            begin
+               if Masked.Op /= Bitwise_And or else not Plain (Masked)
+                 or else Masked.Args /= 2
+                 or else Masked.Result not in Landin.Types.Integer_Name
+                 or else Into_Width > 32
+                 or else Positive (Landin.Types.Width
+                   (Landin.Types.Integer_Name (Masked.Result), Facts))
+                   <= Into_Width
+               then
+                  return;
+               end if;
+               for Which in 1 .. 2 loop
+                  declare
+                     Mask : constant Value_Id := Operand (Masked, Which);
+                  begin
+                     if Integer_Constant (Mask)
+                       and then Numeric (Mask) mod 2 ** Into_Width
+                         = 2 ** Into_Width - 1
+                     then
+                        Into.Operands.Replace_Element
+                          (Code.First_Arg + 1, Operand (Masked, 3 - Which));
+                        return;
+                     end if;
+                  end;
+               end loop;
+            end;
+         end Unmask;
+
          --  A storage reached through an address slot is the same place
          --  only while that slot keeps its address, which only a direct
          --  write changes when nothing else can reach the slot.
@@ -1092,8 +1197,19 @@ package body Landin.IR.Simplification is
          function Removable (Code : Instruction) return Boolean is
             Effect : constant Effects.Effect_Set := Effects.Of_Code (Code.Op);
          begin
+            --  D4717: a load of an address slot reads the address it
+            --  holds and nothing else, so one nothing uses goes too, as
+            --  the load D4717 forwards past leaves.
             if Code.Op = Load then
-               return Eligible (Positive (Code.Slot));
+               return Eligible (Positive (Code.Slot))
+                 or else
+                   (not Landin.Targets.Is_Firmware (Facts)
+                    and then Into.Slots.Element
+                      (Held.Slots.First + Positive (Code.Slot)).Addressed
+                    and then not Into.Slots.Element
+                      (Held.Slots.First + Positive (Code.Slot)).Aggregate
+                    and then not Into.Slots.Element
+                      (Held.Slots.First + Positive (Code.Slot)).Array_Shape);
             end if;
             --  A shift traps only on a negative amount, which an unsigned
             --  amount or a constant one past zero cannot be ([1950]).
@@ -1214,8 +1330,11 @@ package body Landin.IR.Simplification is
                --  keeps its exact bits, NaN payload and signed zero, and a
                --  pointer its pointee, which the verifier already held to
                --  agree with the slot's when the value was stored.
+               --  D4560: a vector slot read and written only whole is
+               --  one value too.
                Eligible (S) :=
-                 not Slot.Aggregate and then not Slot.Array_Shape
+                 not Slot.Aggregate
+                 and then (not Slot.Array_Shape or else Slot.Vector)
                  and then not Slot.Addressed
                  and then Slot.Signature = No_Signature
                  and then Slot.Atom_Set = No_Atom_Set;
@@ -1321,6 +1440,7 @@ package body Landin.IR.Simplification is
                   end loop;
                   Filled_Count := 0;
                   Last_Block := Code.In_Block;
+                  Indirect_Store := No_Value;
                end if;
                Class (V) := Value_Id (V);
                for A in 1 .. Code.Args loop
@@ -1348,6 +1468,12 @@ package body Landin.IR.Simplification is
                         Apply_Identity (Code, Same_As);
                         if Same_As = No_Value then
                            Form_Rotate (Code);
+                           Unmask (Code);
+                        end if;
+                        if Same_As = No_Value
+                          and then Code.Op = Load_Indirect
+                        then
+                           Same_As := Stored_Through (Code);
                         end if;
                         if Same_As = No_Value and then Numbered (Code) then
                            Same_As := Earlier_Same (V, Code);
@@ -1405,6 +1531,19 @@ package body Landin.IR.Simplification is
                   Remember (Code.Slot, Value_Id (V), Is_Load => True);
                elsif Code.Op = Assembly then
                   Forget_Stores;
+               end if;
+               if Code.Op = Store_Indirect and then Plain (Code)
+                 and then Code.Args = 2
+               then
+                  Indirect_Store := Value_Id (V);
+               elsif Indirect_Store /= No_Value
+                 and then (Effects.Of_Code (Code.Op).Writes
+                           or else Effects.Of_Code (Code.Op).Calls)
+                 and then not
+                   (Code.Op = Store and then Eligible (Positive (Code.Slot))
+                    and then Code.Slot /= Code_At (Indirect_Store).Slot)
+               then
+                  Indirect_Store := No_Value;
                end if;
                if Effects.Of_Code (Code.Op).Writes
                  and then Code.Slot /= No_Slot

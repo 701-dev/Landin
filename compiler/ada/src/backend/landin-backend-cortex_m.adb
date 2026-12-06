@@ -1453,10 +1453,11 @@ package body Landin.Backend.Cortex_M is
             end;
          end loop;
       end loop;
+      --  D4461: whole homes on a word, so they move by words.
       return Laid_Out
         (Of_Unit, Item, Facts, Slots.Data.all, Values.Data.all,
          Spills.Data (1 .. Count), L.Field_Extent_Array'(1 .. 0 => <>),
-         Maximum);
+         Maximum, Words => 4);
    end Allocated_Frame;
 
    --  D617: the call-preserved VFP registers ITEM keeps in its frame,
@@ -1597,7 +1598,8 @@ package body Landin.Backend.Cortex_M is
       --  reference frame cannot show the frame and its calls' staging
       --  addressable.  Include caller staging and the largest transient
       --  selector scratch.
-      Bound := Landin.Backend.Frame_Bound (Of_Unit, Item, Facts, Limit, 0);
+      Bound := Landin.Backend.Frame_Bound
+        (Of_Unit, Item, Facts, Limit, 0, Words => 4);
       if Bound <= Limit and then Calls_Fit (Bound) then
          return True;
       end if;
@@ -5163,9 +5165,14 @@ package body Landin.Backend.Cortex_M is
             end if;
             return Disjoint_Roots (Left, Right, 0);
          end Separate_Roots;
-         --  A runtime address may be supplied with weaker alignment than
-         --  its shape.  Static storage and frame slots follow the target
-         --  layout, including the offsets of their reached child fields.
+         --  D4460: the alignment of the part an operation reaches, which
+         --  is its shape's in every storage.  Static storage and frame slots
+         --  follow the target layout, including the offsets of their
+         --  reached child fields, and a runtime address reaches storage
+         --  aligned for its shape, because [0430] makes a pointer's
+         --  alignment the program's obligation (docs/ir.md).  D410's
+         --  byte-packed record has alignment one, and so has everything
+         --  inside it.
          function Clear_Alignment
            (Place  : Landin.IR.Storage;
             Field  : Natural;
@@ -5175,8 +5182,25 @@ package body Landin.Backend.Cortex_M is
             Size : Landin.Targets.Byte_Count;
             Alignment : Landin.Targets.Byte_Alignment;
          begin
-            if Place.Kind = Landin.IR.Runtime_Address then
+            if Unaligned_Part
+                 (Place, Landin.IR.Element_Total (Field), Nested)
+              or else (Place.Kind = Landin.IR.Runtime_Address
+                       and then Landin.IR.Is_Unaligned_Address
+                         (Of_Unit, Item, Place.Address))
+            then
                return 1;
+            end if;
+            if Field = 0 and then Nested'Length = 0
+              and then Place.Kind = Landin.IR.Runtime_Address
+              and then Landin.IR.Address_Shape
+                         (Of_Unit, Item, Place.Address).Kind
+                       = Landin.IR.Aggregate_Field_Shape
+            then
+               Landin.Backend.Field_Extent
+                 (Of_Unit,
+                  Landin.IR.Address_Shape (Of_Unit, Item, Place.Address),
+                  Facts, Size, Alignment);
+               return Alignment;
             end if;
             if Field = 0 and then Nested'Length = 0 then
                case Place.Kind is
@@ -5210,6 +5234,24 @@ package body Landin.Backend.Cortex_M is
                Size, Alignment);
             return Alignment;
          end Clear_Alignment;
+
+         --  Whether the part reached starts on a word: its shape is aligned
+         --  to one, or it is a whole frame or static root laid out on one.
+         function Word_Aligned
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array) return Boolean;
+         function Word_Aligned
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array) return Boolean
+         is (if Place.Kind = Landin.IR.Runtime_Address
+             then Clear_Alignment (Place, Field, Nested) >= 4
+             else Root_Word_Aligned (Place)
+               and then (Clear_Alignment (Place, Field, Nested) >= 4
+                         or else (Place.Kind = Landin.IR.Frame_Slot
+                                  and then Field = 0
+                                  and then Nested'Length = 0)));
 
          function Stored_Field_Shape
            (Place : Landin.IR.Storage; Field : Positive)
@@ -6195,6 +6237,10 @@ package body Landin.Backend.Cortex_M is
                end;
             end if;
             case Op is
+               when Landin.IR.Broadcast | Landin.IR.Lanewise
+                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                  raise Landin.Compiler_Defect with
+                    "a vector reached the Cortex-M backend (D4560)";
                when Landin.IR.Square_Root =>
                   --  Checking admits one only where the unit has it, and
                   --  Float_Instruction took that.
@@ -6754,6 +6800,31 @@ package body Landin.Backend.Cortex_M is
                                  end if;
                               end;
                            elsif Checked then
+                              --  D4600: first, two sign-extended words for
+                              --  a signed product, or two zero high words
+                              --  for an unsigned one, cannot overflow: such
+                              --  a product is at most 2^62 or below 2^64.
+                              --  A Thumb-2 level multiplies them in one
+                              --  instruction; armv6-m goes to its helper.
+                              if Signed then
+                                 Emit ("asrs r4, r0, #31");
+                                 Emit ("cmp r4, r1");
+                                 Branch ("ne", Done & "_slow");
+                                 Emit ("asrs r4, r2, #31");
+                                 Emit ("cmp r4, r3");
+                              else
+                                 Emit ("mov r4, r1");
+                                 Emit ("orrs r4, r3");
+                              end if;
+                              if Has_Long_Multiply then
+                                 Branch ("ne", Done & "_slow");
+                                 Emit ((if Signed then "smull" else "umull")
+                                       & " r0, r1, r0, r2");
+                                 Jump (Done & "_product");
+                              else
+                                 Branch ("eq", Done & "_multiply");
+                              end if;
+                              Put (Done & "_slow:");
                               --  Compare magnitudes against floor(limit / rhs)
                               --  before multiplying; the helper's quotient is
                               --  an ordinary unsigned 64-bit AAPCS result.
@@ -6818,6 +6889,16 @@ package body Landin.Backend.Cortex_M is
                               Emit ("add r1, r1, r3");
                            else
                               Emit ("bl __aeabi_lmul");
+                           end if;
+                           --  D4600's fast path joins here, past the
+                           --  product it made itself.
+                           if Wide and then Checked
+                             and then Has_Long_Multiply
+                             and then (Signed
+                                       or else not (Deferred (Operand (2))
+                                         or else Deferred (Operand (1))))
+                           then
+                              Put (Done & "_product:");
                            end if;
                            if Checked and then not Wide then
                               if Signed then
@@ -7822,14 +7903,16 @@ package body Landin.Backend.Cortex_M is
                          (Of_Unit, Item, Value) = 0
                        and then Landin.IR.Variant_Payload_Field_Of
                          (Of_Unit, Item, Value) = 0
-                       and then Source.Kind /= Landin.IR.Runtime_Address
-                       and then Destination.Kind /= Landin.IR.Runtime_Address
                      then
                         declare
                            To_Field : constant Natural :=
                              Landin.IR.Element_Field_Of (Of_Unit, Item, Value);
                            To_Path : constant Landin.IR.Path_Step_Array :=
                              Landin.IR.Path_Of (Of_Unit, Item, Value);
+                           Through_Address : constant Boolean :=
+                             Source.Kind = Landin.IR.Runtime_Address
+                             or else Destination.Kind
+                               = Landin.IR.Runtime_Address;
                         begin
                            if Same_Root (Source, Destination)
                              and then Field = 0 and then Nested'Length = 0
@@ -7839,13 +7922,17 @@ package body Landin.Backend.Cortex_M is
                            --  Static and frame storage follow the target
                            --  layout, so a reached part of word alignment
                            --  in a word-aligned root is word-aligned.
-                           elsif Root_Word_Aligned (Source)
-                             and then Root_Word_Aligned (Destination)
-                             and then Clear_Alignment
-                               (Source, Field, Nested) >= 4
-                             and then Clear_Alignment
-                               (Destination, To_Field, To_Path) >= 4
-                             and then Separate_Roots (Source, Destination)
+                           --  D4461: a whole word-aligned root moves by words
+                           --  whatever its shape's own alignment.  D4460: a
+                           --  part reached through a runtime address is
+                           --  aligned for its shape, and the two ends of a
+                           --  copy hold the same shape.
+                           elsif Word_Aligned (Source, Field, Nested)
+                             and then Word_Aligned
+                               (Destination, To_Field, To_Path)
+                             and then (Through_Address
+                                       or else Separate_Roots
+                                         (Source, Destination))
                            then
                               Copy_Words (Bytes);
                            else
@@ -7882,9 +7969,19 @@ package body Landin.Backend.Cortex_M is
                         if Op = Landin.IR.Select_Variant then
                            Add_Offset ("r0", Offset);
                         end if;
+                        --  A payload starts at its offset in the variant,
+                        --  so only as aligned as both allow.
                         Zero_Bytes
-                          (Bytes, Clear_Alignment
-                             (Destination, Field, Nested));
+                          (Bytes,
+                           (if Op = Landin.IR.Select_Variant
+                            then (if Offset mod 4 = 0
+                                  then Clear_Alignment
+                                    (Destination, Field, Nested)
+                                  else 1)
+                            elsif Word_Aligned (Destination, Field, Nested)
+                            then 4
+                            else Clear_Alignment
+                              (Destination, Field, Nested)));
                      end if;
                      if Op = Landin.IR.Select_Variant then
                         Storage_Address
@@ -9401,6 +9498,10 @@ package body Landin.Backend.Cortex_M is
                     Landin.IR.Op_Of (Of_Unit, Item, Value);
                begin
                   case Op is
+                     when Landin.IR.Broadcast | Landin.IR.Lanewise
+                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                        raise Landin.Compiler_Defect with
+                          "a vector reached a datum (D4560)";
                      when Landin.IR.Number =>
                         --  [1880]'s minus is carried apart from [1770]'s
                         --  magnitude, and this is where the two meet.

@@ -152,6 +152,12 @@ package body Landin.Targets.Levels is
    function Name (Level : Feature_Level) return String
      is (Spelled (Level.Id));
 
+   function Vector_Bytes (Level : Feature_Level) return Natural
+     is (case Level.Id is
+            when X86_64_V1 | X86_64_V2 => 16,
+            when X86_64_V3 | X86_64_V4 => 32,
+            when others => 0);
+
    function Has (Level : Feature_Level; Wanted : Feature) return Boolean is
    begin
       case Wanted is

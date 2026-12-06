@@ -654,6 +654,14 @@ package body Landin.Backend.Dwarf is
                  else Shape_Type (Shape));
       end Slot_Type;
 
+      --  D4702: a scalar slot's value, as a variable of it presents it.
+      function Scalar_Slot_Shape
+        (Item : Item_Id; Slot : Slot_Id) return Field_Shape is
+        ((Element => Type_Of (Of_Unit, Item, Slot),
+          Pointee => Pointee_Of (Of_Unit, Item, Slot),
+          Atoms => Atom_Set_Of (Of_Unit, Item, Slot),
+          others => <>));
+
       --  What a source alias presents, as Alias_Variables reaches it.
       function Alias_Shape
         (Item : Item_Id; Index : Positive) return Field_Shape;
@@ -690,6 +698,8 @@ package body Landin.Backend.Dwarf is
                             Nominal => Nominal_Of
                               (Of_Unit, Item, Alias.Place.Slot),
                             others => <>);
+               elsif Names_Scalar_Slot (Of_Unit, Item, Index) then
+                  Shape := Scalar_Slot_Shape (Item, Alias.Place.Slot);
                else
                   Shape := Whole_Slot_Array_Shape
                     (Of_Unit, Item, Alias.Place.Slot);
@@ -1081,6 +1091,14 @@ package body Landin.Backend.Dwarf is
                                      Nominal => Nominal_Of
                                        (Of_Unit, Item, Alias.Place.Slot),
                                      others => <>);
+                        elsif Names_Scalar_Slot (Of_Unit, Item, Index) then
+                           --  D4702: a copied scalar parameter read in its
+                           --  caller's slot, wherever that slot is.
+                           Shape := Scalar_Slot_Shape
+                             (Item, Alias.Place.Slot);
+                           Expr := US.To_Unbounded_String
+                             (Slot_Expression (Plan, Frame_Plan,
+                                Alias.Place.Slot, False, False));
                         else
                            raise Landin.Compiler_Defect with
                              "a whole slot alias requires array storage";
@@ -1131,6 +1149,18 @@ package body Landin.Backend.Dwarf is
                     & (if Mach_O then "-" & Prefix & "debug_loc" else ""));
                   if Alias_Names_Pieces (Of_Unit, Item, Index) then
                      Pieces (Alias.Place.Slot, Loc, Index);
+                  elsif Names_Scalar_Slot (Of_Unit, Item, Index) then
+                     declare
+                        Live : Debug_Locations.Flags.Vector :=
+                          Debug_Locations.Available_Alias
+                            (Availability, Of_Unit, Meanings, Info, Item,
+                             Index);
+                        Overwriter : Value_Id := No_Value;
+                     begin
+                        Narrow (Of_Unit, Item, Plan, Alias.Place.Slot, Live,
+                                Overwriter);
+                        Location_List (Loc, Expr, Live, Overwriter);
+                     end;
                   else
                      Location_List
                        (Loc, Expr, Debug_Locations.Available_Alias

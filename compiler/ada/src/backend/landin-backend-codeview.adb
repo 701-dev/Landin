@@ -1374,6 +1374,20 @@ package body Landin.Backend.Codeview is
                         then
                            Shape := Whole_Slot_Array_Shape
                              (Of_Unit, Item, Alias.Place.Slot);
+                        elsif Names_Scalar_Slot (Of_Unit, Item, Index) then
+                           --  D4702: a copied scalar parameter read in its
+                           --  caller's slot, wherever that slot is.
+                           Shape :=
+                             (Element => Type_Of
+                                (Of_Unit, Item, Alias.Place.Slot),
+                              Pointee => Pointee_Of
+                                (Of_Unit, Item, Alias.Place.Slot),
+                              Atoms => Atom_Set_Of
+                                (Of_Unit, Item, Alias.Place.Slot),
+                              others => <>);
+                           Where := Slot_Place
+                             (Plan, Frame_Plan, Alias.Place.Slot, False,
+                              False);
                         else
                            Shape := (Kind => Aggregate_Field_Shape,
                                      Nominal => Nominal_Of
@@ -1414,7 +1428,21 @@ package body Landin.Backend.Codeview is
                   elsif Where.Kind = In_Memory then
                      Where.Offset := Where.Offset + Long_Long_Integer (Offset);
                   end if;
-                  if Where.Kind /= Nowhere then
+                  if Where.Kind /= Nowhere
+                    and then Names_Scalar_Slot (Of_Unit, Item, Index)
+                  then
+                     declare
+                        Live : Debug_Locations.Flags.Vector :=
+                          Debug_Locations.Available_Alias
+                            (Availability, Of_Unit, Meanings, Info, Item,
+                             Index);
+                        Overwriter : Value_Id := No_Value;
+                     begin
+                        Narrow (Of_Unit, Item, Plan, Alias.Place.Slot, Live,
+                                Overwriter);
+                        Found := Ranges (Live, Overwriter);
+                     end;
+                  elsif Where.Kind /= Nowhere then
                      Found := Ranges (Debug_Locations.Available_Alias
                        (Availability, Of_Unit, Meanings, Info, Item, Index));
                   end if;

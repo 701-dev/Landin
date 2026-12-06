@@ -62,10 +62,13 @@ package Landin.Backend.Placement is
    --  counts and one more than its value count.  Debugger_Spans gives a
    --  source variable's slot the whole routine at size; a backend whose
    --  debug information describes no local passes False (D1567).
+   --  Free_Carriers lets the carrier of a `for` element of a slice hold a
+   --  register (D4718); a hosted target passes True.
    procedure Measure
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
       Speed : Boolean; Into : in out Usage;
-      Debugger_Spans : Boolean := True);
+      Debugger_Spans : Boolean := True;
+      Free_Carriers : Boolean := False);
 
    --  Which blocks begin a loop, by block: a block some block at or after
    --  it branches back to begins one when control enters it from outside

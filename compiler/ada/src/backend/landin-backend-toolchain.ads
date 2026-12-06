@@ -240,6 +240,18 @@ package Landin.Backend.Toolchain is
    --  Script, when given, is a developer's linker script for a firmware
    --  link (D546), passed where the derived OUTPUT.ld would be.
 
+   --  D4680: the environment settings a link runs with, `NAME=VALUE`
+   --  each, over the caller's own.  A static Linux link names no shared
+   --  library and needs no run path, so it tells a Nix linker wrapper,
+   --  which otherwise searches every library directory it was given for
+   --  run paths to add, not to: `NIX_DONT_SET_RPATH_` and the wrapper's
+   --  suffix, the target's GNU triple as Nix spells it.  Elsewhere the
+   --  variable means nothing.  Every other link has none, since a dynamic
+   --  one built in a Nix environment needs the run paths it adds.
+   function Link_Settings
+     (Facts : Landin.Targets.Target_Facts; Static : Boolean)
+      return Landin.Platform.Path_List;
+
    --  The same at the target's default level.
    function Link_Arguments
      (Assembly : String;
