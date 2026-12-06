@@ -23,6 +23,7 @@ package body Landin.Backend.Placement is
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
       Speed : Boolean; Into : in out Usage;
       Debugger_Spans : Boolean := True;
+      Free_Carriers : Boolean := False;
       Vectors : Boolean := False)
    is
       Value_Count : constant Natural := Into.Values;
@@ -160,12 +161,23 @@ package body Landin.Backend.Placement is
             Place : constant Landin.IR.Storage :=
               Landin.IR.Nth_Source_Alias (Of_Unit, Item, Index).Place;
          begin
-            --  An alias is described through its storage throughout.
+            --  An alias is described through its storage throughout;
+            --  D4702: one naming a whole scalar slot as that slot is.
             case Place.Kind is
                when Landin.IR.Frame_Slot =>
-                  Eligible (Positive (Place.Slot)) := False;
+                  if not Landin.IR.Names_Scalar_Slot (Of_Unit, Item, Index)
+                  then
+                     Eligible (Positive (Place.Slot)) := False;
+                  end if;
                when Landin.IR.Runtime_Address =>
-                  Eligible (Positive (Place.Address)) := False;
+                  --  D4718: not a carrier given each time round, on a
+                  --  hosted target.
+                  if not Free_Carriers
+                    or else not Landin.IR.Carried_Each_Time
+                      (Of_Unit, Item, Index)
+                  then
+                     Eligible (Positive (Place.Address)) := False;
+                  end if;
                when Landin.IR.Module_Datum => null;
             end case;
          end;

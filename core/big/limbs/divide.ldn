@@ -2,79 +2,296 @@
 --  Programming, volume 2, section 4.3.1): the divisor is shifted until its
 --  top bit is set, and each quotient limb is estimated from the top two
 --  limbs of what remains and the top two of the divisor, which leaves it
---  at most one too large, corrected by adding the divisor back.
+--  at most one too large, corrected by adding the divisor back.  Its work
+--  grows with the product of the quotient's length and the divisor's.
+--
+--  On hosted targets, where a divisor and a quotient both reach
+--  `split_from` limbs, the quotient comes instead from Burnikel and
+--  Ziegler's recursion ("Fast Recursive Division", 1998): a quotient of k
+--  limbs is estimated by dividing the top 2k limbs of what remains by the
+--  top k of the divisor, which leaves it at most two too large, and its
+--  product with the rest of the divisor is taken back by `multiply`; a
+--  quotient as long as the divisor is two such halves.  Its work is about
+--  that of a multiplication times the logarithm of the length.  On
+--  firmware, whose products are schoolbook, it would gain nothing, so
+--  Algorithm D does every division there.
 
 import core/bits
+import core/cmp
 import core/panic
 
---- The length of scratch `divide` needs for a numerator of `numerator`
---- limbs and a divisor of `divisor` limbs: one limb more than both.
-public divide_scratch: (numerator: usize, divisor: usize) -> (slots: usize) =
-    slots = numerator + divisor + 1
-end divide_scratch
+fixed if compiler.os == freestanding then
+    --  On firmware Algorithm D is written into `divide` itself, one
+    --  routine, which keeps an image the size it was before the recursion;
+    --  hosted targets call the same steps as `divide_in_place`.
 
---- Divide `numerator` by `divisor`, whose highest limb is not zero and
---- which is no longer than `numerator`: write the quotient into
---- `quotient`'s first `lenof numerator - lenof divisor + 1` limbs and the
---- remainder into `remainder`'s first `lenof divisor`, taking room from
---- `scratch`, at least `divide_scratch(lenof numerator, lenof divisor)`
---- long.  Neither result overlaps an operand, the scratch or the other.
-public divide: (quotient: []mut u32, remainder: []mut u32,
-                numerator: []u32, divisor: []u32, scratch: []mut u32)
-               -> none =
-    count: usize = lenof divisor
-    length: usize = lenof numerator
-    panic.require(count > 0 and length >= count)
-    panic.require(divisor[count - 1] <> 0)
-    panic.require(lenof quotient >= length - count + 1
-                  and lenof remainder >= count)
-    panic.require(lenof scratch >= divide_scratch(length, count))
-    if count == 1 then
-        remainder[0] = divide_limb(quotient[0..<length], numerator,
-                                   divisor[0])
-        return
-    end if
-    shift: u32 = bits.leading_zeros(divisor[count - 1])
-    rest: []mut u32 = scratch[0..<length + 1]
-    by: []mut u32 = scratch[length + 1..<length + 1 + count]
-    out := shift_left(by, divisor, shift)
-    _ = out
-    rest[length] = shift_left(rest[0..<length], numerator, shift)
-    top: u64 = u64(by[count - 1])
-    next: u64 = u64(by[count - 2])
-    mut at: usize = length - count + 1
-    while at > 0 do
-        dec at
-        mut estimate: u64 = 0
-        mut left: u64 = 0
-        unchecked begin
-            --  Indices stay below `length + 1`; the top limb of what
-            --  remains is at most the divisor's, so the estimate is below
-            --  2^32 + 2 and each product fits a `u64`.
-            high: u64 = (u64(rest[at + count]) << 32) | u64(rest[at + count - 1])
-            estimate = high / top
-            left = high - estimate * top
-            below: u64 = u64(rest[at + count - 2])
-            while estimate > 0xffffffff
-              or estimate * next > ((left << 32) | below) do
-                estimate = estimate - 1
-                left = left + top
-                break when left > 0xffffffff
-            end while
-        end unchecked
-        window: []mut u32 = rest[at..<at + count]
-        borrow: u32 = subtract_multiply_limb(window, by, u32(estimate))
-        have: u32 = rest[at + count]
-        if have < borrow then
-            --  One too large: the divisor goes back once.
-            estimate = estimate - 1
-            carry := add(window, window, by)
-            rest[at + count] = (have -% borrow) +% carry
-        else
-            rest[at + count] = have - borrow
+    --- The length of scratch `divide` needs for a numerator of `numerator`
+    --- limbs and a divisor of `divisor` limbs: one limb more than both, and
+    --- on hosted targets the room the recursion's products take where it
+    --- runs.
+    public divide_scratch: (numerator: usize, divisor: usize) -> (slots: usize) =
+        slots = numerator + divisor + 1
+    end divide_scratch
+
+    --- Divide `numerator` by `divisor`, whose highest limb is not zero and
+    --- which is no longer than `numerator`: write the quotient into
+    --- `quotient`'s first `lenof numerator - lenof divisor + 1` limbs and the
+    --- remainder into `remainder`'s first `lenof divisor`, taking room from
+    --- `scratch`, at least `divide_scratch(lenof numerator, lenof divisor)`
+    --- long.  Neither result overlaps an operand, the scratch or the other.
+    public divide: (quotient: []mut u32, remainder: []mut u32,
+                    numerator: []u32, divisor: []u32, scratch: []mut u32)
+                   -> none =
+        count: usize = lenof divisor
+        length: usize = lenof numerator
+        panic.require(count > 0 and length >= count)
+        panic.require(divisor[count - 1] <> 0)
+        panic.require(lenof quotient >= length - count + 1
+                      and lenof remainder >= count)
+        panic.require(lenof scratch >= divide_scratch(length, count))
+        if count == 1 then
+            remainder[0] = divide_limb(quotient[0..<length], numerator,
+                                       divisor[0])
+            return
         end if
-        quotient[at] = u32(estimate)
-    end while
-    back := shift_right(remainder[0..<count], rest[0..<count], shift)
-    _ = back
-end divide
+        shift: u32 = bits.leading_zeros(divisor[count - 1])
+        rest: []mut u32 = scratch[0..<length + 1]
+        by: []mut u32 = scratch[length + 1..<length + 1 + count]
+        out := shift_left(by, divisor, shift)
+        _ = out
+        rest[length] = shift_left(rest[0..<length], numerator, shift)
+        top: u64 = u64(by[count - 1])
+        next: u64 = u64(by[count - 2])
+        mut at: usize = length - count + 1
+        while at > 0 do
+            dec at
+            mut estimate: u64 = 0
+            mut left: u64 = 0
+            unchecked begin
+                --  Indices stay below `length + 1`; the top limb of what
+                --  remains is at most the divisor's, so the estimate is below
+                --  2^32 + 2 and each product fits a `u64`.
+                high: u64 = (u64(rest[at + count]) << 32) | u64(rest[at + count - 1])
+                estimate = high / top
+                left = high - estimate * top
+                below: u64 = u64(rest[at + count - 2])
+                while estimate > 0xffffffff
+                  or estimate * next > ((left << 32) | below) do
+                    estimate = estimate - 1
+                    left = left + top
+                    break when left > 0xffffffff
+                end while
+            end unchecked
+            window: []mut u32 = rest[at..<at + count]
+            borrow: u32 = subtract_multiply_limb(window, by, u32(estimate))
+            have: u32 = rest[at + count]
+            if have < borrow then
+                --  One too large: the divisor goes back once.
+                estimate = estimate - 1
+                carry := add(window, window, by)
+                rest[at + count] = (have -% borrow) +% carry
+            else
+                rest[at + count] = have - borrow
+            end if
+            quotient[at] = u32(estimate)
+        end while
+        back := shift_right(remainder[0..<count], rest[0..<count], shift)
+        _ = back
+    end divide
+else
+    --  Divide `rest` by `by`, at least two limbs long with its top bit set,
+    --  where the top `lenof by` limbs of `rest` spell less than `by`: write
+    --  the quotient into `quotient`'s first `lenof rest - lenof by` limbs and
+    --  leave the remainder in `rest`'s first `lenof by`.
+    divide_in_place: (quotient: []mut u32, rest: []mut u32, by: []u32) -> none =
+        count: usize = lenof by
+        top: u64 = u64(by[count - 1])
+        next: u64 = u64(by[count - 2])
+        mut at: usize = lenof rest - count
+        while at > 0 do
+            dec at
+            mut estimate: u64 = 0
+            mut left: u64 = 0
+            unchecked begin
+                --  Indices stay below `lenof rest`; the top limb of what
+                --  remains is at most the divisor's, so the estimate is below
+                --  2^32 + 2 and each product fits a `u64`.
+                high: u64 = (u64(rest[at + count]) << 32) | u64(rest[at + count - 1])
+                estimate = high / top
+                left = high - estimate * top
+                below: u64 = u64(rest[at + count - 2])
+                while estimate > 0xffffffff
+                  or estimate * next > ((left << 32) | below) do
+                    estimate = estimate - 1
+                    left = left + top
+                    break when left > 0xffffffff
+                end while
+            end unchecked
+            window: []mut u32 = rest[at..<at + count]
+            borrow: u32 = subtract_multiply_limb(window, by, u32(estimate))
+            have: u32 = rest[at + count]
+            if have < borrow then
+                --  One too large: the divisor goes back once.
+                estimate = estimate - 1
+                carry := add(window, window, by)
+                rest[at + count] = (have -% borrow) +% carry
+            else
+                rest[at + count] = have - borrow
+            end if
+            quotient[at] = u32(estimate)
+        end while
+    end divide_in_place
+
+    --  The length of both the divisor and the quotient at which Burnikel
+    --  and Ziegler's recursion starts to beat Algorithm D, measured on
+    --  x86-64 and arm64 hosts as the multiplication's thresholds were.
+    split_from: usize = 16
+
+    --  The scratch `block` takes for a divisor of `count` limbs and a
+    --  quotient of `size`, step for step.
+    block_scratch: (count: usize, size: usize) -> (slots: usize) =
+        slots = 0
+        if size < split_from then
+            return
+        elsif size == count then
+            low: usize = size / 2
+            slots = block_scratch(count, size - low)
+            other: usize = block_scratch(count, low)
+            if other > slots then slots = other end if
+        else
+            slots = block_scratch(size, size)
+            other: usize = count + multiply_scratch(size, count - size)
+            if other > slots then slots = other end if
+        end if
+    end block_scratch
+
+    --  Divide `rest`, `lenof by` + `lenof quotient` limbs, by `by`, whose
+    --  top bit is set and which is at least as long as the quotient: write
+    --  the quotient's low limbs into `quotient` and return whether it has
+    --  one more bit, worth 2^(32 lenof quotient), and leave the remainder
+    --  in `rest`'s first `lenof by` limbs.  With the divisor's top bit set,
+    --  any `rest` gives a quotient below twice that.
+    block: (quotient: []mut u32, rest: []mut u32, by: []u32,
+            scratch: []mut u32) -> (high: bool) =
+        count: usize = lenof by
+        size: usize = lenof quotient
+        high = false
+        if size < split_from then
+            top: []mut u32 = rest[size..<size + count]
+            if compare(top, by) <> cmp.less then
+                borrow := subtract(top, top, by)
+                _ = borrow
+                high = true
+            end if
+            divide_in_place(quotient, rest[0..<size + count], by)
+            return
+        end if
+        if size == count then
+            --  The high half of the quotient, then the low half from what
+            --  the high half leaves, which is below the divisor.
+            low: usize = size / 2
+            high = block(quotient[low..<size], rest[low..<2 * size], by, scratch)
+            lower := block(quotient[0..<low], rest[0..<size + low], by, scratch)
+            panic.require(not lower)
+            return
+        end if
+        --  The top `size` limbs of the divisor give the quotient or one at
+        --  most two too large; its product with the divisor's other limbs
+        --  is taken from what that division left.
+        below: usize = count - size
+        high = block(quotient, rest[below..<count + size], by[below..<count],
+                     scratch)
+        product: []mut u32 = scratch[0..<count]
+        multiply(product, quotient, by[0..<below], scratch[count..<lenof scratch])
+        mut owed: u32 = subtract(rest[0..<count], rest[0..<count], product)
+        if high then
+            owed = owed + subtract(rest[size..<count], rest[size..<count],
+                                   by[0..<below])
+        end if
+        while owed > 0 do
+            --  One too large: the divisor goes back once.
+            if subtract_limb(quotient, quotient, 1) <> 0 then
+                panic.require(high)
+                high = false
+            end if
+            owed = owed - add(rest[0..<count], rest[0..<count], by)
+        end while
+    end block
+
+    --- The length of scratch `divide` needs for a numerator of `numerator`
+    --- limbs and a divisor of `divisor` limbs: one limb more than both, and
+    --- on hosted targets the room the recursion's products take where it
+    --- runs.
+    public divide_scratch: (numerator: usize, divisor: usize) -> (slots: usize) =
+        slots = numerator + divisor + 1
+        return when divisor < split_from or numerator < divisor
+        size: usize = numerator - divisor + 1
+        return when size < split_from
+        mut first: usize = size % divisor
+        if first == 0 then first = divisor end if
+        mut deeper: usize = block_scratch(divisor, first)
+        if size > first then
+            whole: usize = block_scratch(divisor, divisor)
+            if whole > deeper then deeper = whole end if
+        end if
+        slots = slots + deeper
+    end divide_scratch
+
+    --  Divide `rest` by `by` as `divide_in_place` does, by Burnikel and
+    --  Ziegler's recursion where both are long enough: a block of
+    --  quotient limbs as long as the divisor at a time, from the top, the
+    --  highest block taking what is left over.
+    divide_normalized: (quotient: []mut u32, rest: []mut u32, by: []u32,
+                        scratch: []mut u32) -> none =
+        count: usize = lenof by
+        size: usize = lenof rest - count
+        if count < split_from or size < split_from then
+            divide_in_place(quotient, rest, by)
+            return
+        end if
+        mut first: usize = size % count
+        if first == 0 then first = count end if
+        mut at: usize = size - first
+        high := block(quotient[at..<size], rest[at..<lenof rest], by, scratch)
+        panic.require(not high)
+        while at > 0 do
+            at = at - count
+            more := block(quotient[at..<at + count], rest[at..<at + 2 * count],
+                          by, scratch)
+            panic.require(not more)
+        end while
+    end divide_normalized
+
+    --- Divide `numerator` by `divisor`, whose highest limb is not zero and
+    --- which is no longer than `numerator`: write the quotient into
+    --- `quotient`'s first `lenof numerator - lenof divisor + 1` limbs and the
+    --- remainder into `remainder`'s first `lenof divisor`, taking room from
+    --- `scratch`, at least `divide_scratch(lenof numerator, lenof divisor)`
+    --- long.  Neither result overlaps an operand, the scratch or the other.
+    public divide: (quotient: []mut u32, remainder: []mut u32,
+                    numerator: []u32, divisor: []u32, scratch: []mut u32)
+                   -> none =
+        count: usize = lenof divisor
+        length: usize = lenof numerator
+        panic.require(count > 0 and length >= count)
+        panic.require(divisor[count - 1] <> 0)
+        panic.require(lenof quotient >= length - count + 1
+                      and lenof remainder >= count)
+        panic.require(lenof scratch >= divide_scratch(length, count))
+        if count == 1 then
+            remainder[0] = divide_limb(quotient[0..<length], numerator,
+                                       divisor[0])
+            return
+        end if
+        shift: u32 = bits.leading_zeros(divisor[count - 1])
+        rest: []mut u32 = scratch[0..<length + 1]
+        by: []mut u32 = scratch[length + 1..<length + 1 + count]
+        out := shift_left(by, divisor, shift)
+        _ = out
+        rest[length] = shift_left(rest[0..<length], numerator, shift)
+        divide_normalized(quotient[0..<length - count + 1], rest, by,
+                          scratch[length + 1 + count..<lenof scratch])
+        back := shift_right(remainder[0..<count], rest[0..<count], shift)
+        _ = back
+    end divide
+end if

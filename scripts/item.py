@@ -58,7 +58,9 @@ to CI (`.github/`) or to the rig (`environments/boards/`, the board
 harness) still gates alone, as a batch of one: `batch add` refuses it
 beside other members, and the item may push and promote on its own gate.
 So may a change every commit of which says `Gate: explanatory`.  A batch
-with a `Promotion: maintainer` member is the maintainer's to promote.
+with a `Promotion: maintainer` member is the maintainer's to promote: the
+maintainer runs `promote --maintainer`, or an agent does on the
+maintainer's own word for that candidate, relayed verbatim.
 
 `promote` pushes the head to its target only when the head is the branch's
 pushed head, the target is its ancestor, a push gate on the head passed
@@ -1839,7 +1841,13 @@ def merge_main(arguments):
     if not arguments.no_queue and not other and lone:
         taken, why = take(item, "final merge of %s" % target, target=target)
         if not taken:
-            raise Refused(why)
+            #  A merge before the first push gate is no final merge: name
+            #  the form that takes no token.
+            raise Refused("%s. To pick up %s without the token, before a"
+                          " push gate has passed or while another holds it:"
+                          " `item.py merge-main %s --no-queue`; the final"
+                          " merge still takes it" % (why.rstrip("."), target,
+                                                     item))
     for problem in reserved_clashes(state, landing):
         print(problem)
     gate_inputs = gate_module("gate_inputs")
@@ -2776,7 +2784,9 @@ def promote(arguments):
     if maintainers and not arguments.maintainer:
         raise Refused("%s says `Promotion: maintainer`, so %s is the"
                       " maintainer's to promote: report the passed candidate"
-                      " instead" % (", ".join(maintainers), item))
+                      " instead, or, on the maintainer's own word for this"
+                      " candidate, relayed verbatim, run `item.py promote %s"
+                      " --maintainer`" % (", ".join(maintainers), item, item))
     refuse_riding(state, "promote itself")
     worktree = state["worktree"]
     git("fetch", "-q", "origin", cwd=worktree)
@@ -3417,8 +3427,11 @@ def main(argv=None):
                      " short of the item's close")
     sub.add_argument("--dry-run", action="store_true")
     sub.add_argument("--maintainer", action="store_true", help="the"
-                     " maintainer's own promotion of an item or a batch"
-                     " that says `Promotion: maintainer`; never an agent's")
+                     " maintainer's promotion of an item or a batch that"
+                     " says `Promotion: maintainer`: the maintainer's own,"
+                     " or an agent's on the maintainer's word for this"
+                     " candidate, relayed verbatim; never a release or a"
+                     " version")
     sub.set_defaults(handler=promote)
 
     sub = commands.add_parser("finish", help="after main's gate, or once a"

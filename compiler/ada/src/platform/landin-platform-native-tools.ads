@@ -74,6 +74,16 @@ package Landin.Platform.Native.Tools is
       Arguments : Path_List;
       Result    : out Program_Result);
 
+   --  The caller's environment and the settings, as an exact
+   --  environment for Run_In_Environment's spawn.
+   overriding procedure Run_With_Settings
+     (Host      : Native_Tool_Runner;
+      Program   : String;
+      Arguments : Path_List;
+      Settings  : Path_List;
+      Result    : out Tool_Result;
+      Capture   : Capture_Mode := Merged);
+
    overriding procedure Run_Within
      (Host      : Native_Tool_Runner;
       Program   : String;

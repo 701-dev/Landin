@@ -89,6 +89,8 @@ package body Landin.Tests.Arm64_Selection_Suite is
    procedure Arrays_In_V_Registers (Item : in out Landin.Testing.Context);
    procedure Choices_Select_Conditionally
      (Item : in out Landin.Testing.Context);
+   procedure Results_In_Dying_Registers
+     (Item : in out Landin.Testing.Context);
 
    --  Source lowered, simplified and if-converted at Objective, as the
    --  driver does, then emitted.
@@ -1465,6 +1467,50 @@ package body Landin.Tests.Arm64_Selection_Suite is
       end loop;
    end Arrays_In_V_Registers;
 
+   --  D4711: at speed a float difference stored in a variable read in
+   --  another block is made in that variable's register when the only
+   --  value holding the register is an operand dying at the difference:
+   --  `fsub` reads its operands before it writes, so no `fmov` copies it
+   --  there.  The arm stores a module variable, so if-conversion leaves
+   --  its block.
+   procedure Results_In_Dying_Registers
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "public spread: (a: []f64, b: []f64) -> (s: f64) = "
+        & "mut acc: f64 = 0.0 first: usize = 0 "
+        & "for i in first..<lenof a do dx: f64 = a[i] - b[i] "
+        & "if dx > 1.0 then acc = acc + dx * dx seen = 1 end if "
+        & "end for s = acc end spread "
+        & "mut seen: u32 = 0";
+      Text : constant String := Converted (Item, Source, Opt.Speed);
+      Spread : constant String := Routine (Text, "spread");
+      At_Sub : constant Natural :=
+        Ada.Strings.Fixed.Index (Spread, HT & "fsub d");
+      Line_End : constant Natural :=
+        (if At_Sub = 0 then 0
+         else Ada.Strings.Fixed.Index (Spread, [1 => LF], At_Sub + 1));
+      --  `fsub dA, dB, dC` with A = B.
+      Same : Boolean := False;
+   begin
+      if At_Sub /= 0 and then Line_End > At_Sub then
+         declare
+            Line : constant String :=
+              Spread (At_Sub + 6 .. Line_End - 1);
+            Comma : constant Natural := Ada.Strings.Fixed.Index (Line, ",");
+         begin
+            Same := Comma > Line'First
+              and then Ada.Strings.Fixed.Index
+                (Line (Comma + 1 .. Line'Last),
+                 " " & Line (Line'First .. Comma - 1) & ",") = Comma + 1;
+         end;
+      end if;
+      Landin.Testing.Check
+        (Item, Same,
+         "a stored difference is made in its dying operand's register: "
+         & Spread);
+   end Results_In_Dying_Registers;
+
    --  D338: a choice is csel or fcsel on the flags of the comparison right
    --  before it, or on a stored bool; fcmp leaves an unordered pair's
    --  flags so that `mi` is false for it, choosing the second value.
@@ -1641,6 +1687,9 @@ package body Landin.Tests.Arm64_Selection_Suite is
       Landin.Testing.Register
         (Into, "arm64 selection", "a choice is a conditional move",
          Choices_Select_Conditionally'Access);
+      Landin.Testing.Register
+        (Into, "arm64 selection", "a result takes a dying operand's register",
+         Results_In_Dying_Registers'Access);
       Landin.Testing.Register
         (Into, "arm64 selection", "a loop head starts a line at speed",
          Loop_Heads_Start_Lines'Access);
