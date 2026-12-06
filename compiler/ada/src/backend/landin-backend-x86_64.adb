@@ -6609,6 +6609,13 @@ package body Landin.Backend.X86_64 is
                          (Landin.IR.Number_Of (Of_Unit, Item, Operand (2))))
                      & ", ",
                      Check => "");
+               when Landin.IR.Multiply_High =>
+                  --  D4820: `mul` leaves the 128-bit product's high word
+                  --  in %rdx; the accumulator and %rdx are selection's
+                  --  scratch, so neither operand is held there.
+                  Emit ("movq " & Value_Operand (Operand (1)) & ", %rax");
+                  Emit ("mulq " & Value_Operand (Operand (2)));
+                  Store_Value (Value, "%rdx");
                when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
                   --  Two rules the hardware does not give.  [0320] fills with
                   --  zeros beyond the width for any amount, and x86-64 masks
@@ -9895,6 +9902,11 @@ package body Landin.Backend.X86_64 is
                         --  Simplification forms one only in routines.
                         raise Compiler_Defect with
                           "a rotate in a static datum";
+                     when Landin.IR.Multiply_High =>
+                        --  D4820: simplification forms one only in
+                        --  routines.
+                        raise Compiler_Defect with
+                          "a high product in a static datum";
                      when Landin.IR.Add | Landin.IR.Subtract
                         | Landin.IR.Multiply | Landin.IR.Divide
                         | Landin.IR.Remainder
