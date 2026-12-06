@@ -4328,14 +4328,18 @@ divisor or denominator, an even root of a negative value, a root of degree
 0, a modulus that is not positive, a negative exponent for a modulus. A
 float is rounded once: `to_f32` never goes through an `f64`.
 
-Multiplication is schoolbook, Karatsuba and Toom-3 by size; division and
-decimal text are quadratic; the greatest common divisor takes Lehmer's
-steps, a limb's worth of Euclid's algorithm decided from the numbers' top
-bits and applied at once. On firmware every product is schoolbook and a
-greatest common divisor is Euclid's by division, which keeps the code
-small and gives the same results (D4152). On x86-64, a product of two million-bit
-numbers takes about 65 ms, and a division of two million bits by one
-million about 2.1 s;
+Multiplication is schoolbook, Karatsuba and Toom-3 by size; division is
+Algorithm D for short numbers and Burnikel and Ziegler's recursion over
+the multiplication for long ones, and decimal text of a long number is
+written by halves over that division (D4400); the greatest common divisor
+takes Lehmer's steps, a limb's worth of Euclid's algorithm decided from
+the numbers' top bits and applied at once. On firmware every product is
+schoolbook, every division Algorithm D, every decimal text written nine
+digits a pass, and a greatest common divisor is Euclid's by division,
+which keeps the code small and gives the same results (D4152). On x86-64,
+a product of two million-bit numbers takes about 60 ms, a division of two
+million bits by one million about 150 ms, and the decimal text of a
+million bits about 210 ms;
 [the measurements](../compiler/tests/big/README.md#timing) have the table. The
 module has no floating point of any precision, which the layers leave
 room for, no FFT or Toom variant above three, no primality test or
@@ -4373,15 +4377,17 @@ bits on every target, so a result is the same limbs everywhere.
 | `limbs.shift_left`, `limbs.shift_right` | A shift by a count below 32, returning the bits shifted out. |
 | `limbs.divide_limb`, `limbs.remainder_limb` | Division by one limb, returning the remainder, with or without the quotient. |
 | `limbs.multiply`, `limbs.multiply_scratch` | The product, of `lenof left + lenof right` limbs: schoolbook below 48 limbs, Karatsuba below 150 and Toom-3 above, and schoolbook at every length on firmware. `multiply_scratch` is the scratch length it needs, 0 on firmware. |
-| `limbs.divide`, `limbs.divide_scratch` | The quotient and remainder by Knuth's Algorithm D, for a divisor whose top limb is not zero and which is no longer than the numerator. `divide_scratch` is the scratch length it needs. |
-| `limbs.write_decimal`, `limbs.decimal_length`, `limbs.write_hex`, `limbs.hex_length` | Digits written to bytes, returning their count; the hex is lower case, with no leading zero, and `0` for zero. The lengths are what the bytes must hold: 10 a limb and one for decimal, 8 a limb and one for hex. |
+| `limbs.divide`, `limbs.divide_scratch` | The quotient and remainder, for a divisor whose top limb is not zero and which is no longer than the numerator: by Knuth's Algorithm D, and where the divisor and the quotient both reach 16 limbs on a hosted target by Burnikel and Ziegler's recursion. `divide_scratch` is the scratch length it needs. |
+| `limbs.write_decimal`, `limbs.decimal_length`, `limbs.decimal_scratch`, `limbs.write_hex`, `limbs.hex_length` | Digits written to bytes, returning their count; the hex is lower case, with no leading zero, and `0` for zero. The lengths are what the bytes must hold: 10 a limb and one for decimal, 8 a limb and one for hex. Decimal text of 20 limbs or more on a hosted target is written by halves, dividing by powers of ten; `decimal_scratch` is the scratch length it needs. |
 | `limbs.read_decimal`, `limbs.decimal_limbs`, `limbs.read_hex`, `limbs.hex_limbs` | Digits read into limbs, returning the limb count and failing `text.invalid_number`. The lengths are what the limbs must hold: for decimal, one limb for every nine digits and one more. |
 
 Each routine says how long its destination must be. `limbs.multiply`
 writes `lenof left + lenof right` limbs; `limbs.divide` writes a quotient
 of `lenof numerator - lenof divisor + 1` limbs and a remainder as long as
-the divisor, with scratch of the two lengths and one more;
-`limbs.write_decimal` takes scratch as long as the value. A requirement
+the divisor, with scratch of the two lengths and one more, and more where
+the recursion runs; `limbs.write_decimal` takes scratch as long as the
+value on firmware and below 20 limbs, and four to seven times as
+long above. A requirement
 not met stops the program, as `panic.require` does.
 
 A destination may be an operand's own slice for `add`, `add_limb`,
