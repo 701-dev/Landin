@@ -1,4 +1,4 @@
---  core/pde's finite volumes on a mesh of polyhedra, at f64: the unit
+--  numeric/pde's finite volumes on a mesh of polyhedra, at f64: the unit
 --  cube in n by n by n boxes, the boxes of every other column split
 --  into two triangular prisms, so that hexahedra and prisms meet across
 --  quadrilateral and triangular faces, its points moved by a smooth map
@@ -21,10 +21,10 @@
 --  compiler/tests/pde/README.md records them; firmware runs check 1 on
 --  the coarse mesh alone.  The program exits 42 when every check holds
 --  and otherwise with the number of the first that did not.
-import core/dense
+import numeric/dense
 import core/math
-import core/pde
-import core/sparse
+import numeric/pde
+import numeric/sparse
 
 --  Storage for the finest mesh, n = 12: (n + 1)³ points; 3n²/2 cells a
 --  layer, n layers; the faces of the 2n(n + 1) + n²/2 edges of a layer

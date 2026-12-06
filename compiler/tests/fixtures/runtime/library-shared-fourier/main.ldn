@@ -1,7 +1,7 @@
-import core/fourier
-import core/fractional
+import numeric/fourier
+import numeric/fractional
 
---  core/fourier in Q15 and at f32 with no function of core/math's and no
+--  numeric/fourier in Q15 and at f32 with no function of core/math's and no
 --  plan of floats, whose tables a firmware image takes the soft double
 --  for: a 16-point Q15 transform of a tone at frequency 3 is one half
 --  there and zero elsewhere, within four units; and [1, 2, 3] convolved

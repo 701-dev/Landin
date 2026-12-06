@@ -928,7 +928,13 @@ Freestanding evidence below records measured stack/firmware and source debugging
 
 QEMU uses exactly `microbit`, or a level's MPS2 machine, single-threaded TCG and a loopback-only GDB port.
 Each program has a bounded startup wait and a 20-second debugger deadline;
-process groups are stopped on failure. Expected traps require HardFault at
+process groups are stopped on failure. The session finds a finished program
+in the harness's `backend_done` or `backend_fault_done` loop by its pc,
+interrupting it to look, rather than by a breakpoint, which would make QEMU
+run every instruction on that page one at a time, the program's first
+routines among them (D4387, `parked.py`). Each result keeps every step's
+time beside its limit, the program's own from `ran.json`, and the lane's
+`times.json` names the steps past half their limit (D4388). Expected traps require HardFault at
 the emitted UDF #1, not merely any fault. Normal results use the shared fixture's
 exit-byte oracle and require r12 zero. Build reports, sources, compiler identity,
 requested runtime helpers, the exact v6-M/nofp archive hash, empty unresolved

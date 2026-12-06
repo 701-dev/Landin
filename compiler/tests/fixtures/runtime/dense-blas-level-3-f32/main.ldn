@@ -1,5 +1,5 @@
 --  The reference BLAS's test of its third level, BLAS/TESTING/dblat3.f
---  of Reference-LAPACK v3.12.1, translated for core/dense at f32; the
+--  of Reference-LAPACK v3.12.1, translated for numeric/dense at f32; the
 --  NOTICE in this directory carries LAPACK's licence.  Its cases are
 --  dblat3.in's: N in 0 1 2 3 5 9, ALPHA in 0.0 1.0 0.7, BETA in 0.0 1.0
 --  1.3, and a test ratio below 16, the threshold, for every result.
@@ -14,12 +14,12 @@
 --
 --  It departs from dblat3 in these ways:
 --  1. There are no increments in the third level, and no
---     empty-dimension departure is needed: core/dense, like the BLAS,
+--     empty-dimension departure is needed: numeric/dense, like the BLAS,
 --     leaves a result with no rows or columns alone, and a product over
 --     no depth is `β·C`, which DMMCH's empty sum checks.
 --  2. No error exits (DCHKE, CHKXER): a misused routine stops the
---     program in core/dense.
---  3. DGEMMTR (DCHK6) is not translated: core/dense leaves it out.
+--     program in numeric/dense.
+--  3. DGEMMTR (DCHK6) is not translated: numeric/dense leaves it out.
 --  4. The checks are written once, generic over the element type.  This
 --     program runs them at f32 with sblat3's EPS, 2^-23;
 --     runtime/dense-blas-level-3-f64 is the same text run at f64 with
@@ -65,7 +65,7 @@
 --  kind 1 the first operand changed, 2 the second operand changed, 3 an
 --  element of the result's storage the routine must not write changed,
 --  4 a result less than half accurate, 5 a test ratio of 16 or more.
-import core/dense
+import numeric/dense
 import core/math
 
 --  dblat3.in's values of N, ALPHA and BETA.

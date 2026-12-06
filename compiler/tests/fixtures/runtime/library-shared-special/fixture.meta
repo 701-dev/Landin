@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/special consumer gives the exact results the inverse error functions give at zero, one and their ends, at f32
+summary: Small shared numeric/special consumer gives the exact results the inverse error functions give at zero, one and their ends, at f32
 program: main.ldn
 root: ../../../../..
 status: 42

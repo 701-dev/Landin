@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/polynomial's Chebyshev fits of x³, e^x and Runge's function, their values, derivative and integral, are within their bounds of the known results at f64 and f32
+summary: numeric/polynomial's Chebyshev fits of x³, e^x and Runge's function, their values, derivative and integral, are within their bounds of the known results at f64 and f32
 program: main.ldn
 root: ../../../../..
 status: 42

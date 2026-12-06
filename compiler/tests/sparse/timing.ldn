@@ -17,7 +17,7 @@ import compiler/tests/sparse/collection/hb_orsirr_1
 import compiler/tests/sparse/collection/hb_saylr1
 import compiler/tests/sparse/collection/hb_sherman4
 import core/io
-import core/sparse
+import numeric/sparse
 import core/text
 import core/time
 import hosted/blocking

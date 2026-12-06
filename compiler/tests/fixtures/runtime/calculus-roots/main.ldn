@@ -1,4 +1,4 @@
---  core/calculus's root finders on seven test problems with known roots,
+--  numeric/calculus's root finders on seven test problems with known roots,
 --  at f64 and f32: bisection, Brent's method and bracketed Newton, each
 --  to full precision and to a tolerance of 2^-20.  Every root found is
 --  within twice the stopping width the routine states, and eight floats
@@ -8,7 +8,7 @@
 --  target.  A bracket over which the function keeps its sign fails with
 --  `calculus.not_bracketed`.  The program exits 42 when every check holds
 --  and otherwise with the number of the first that did not, from 1.
-import core/calculus
+import numeric/calculus
 import core/math
 
 --  Each problem's function, generic over the width.

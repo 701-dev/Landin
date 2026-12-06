@@ -1,6 +1,6 @@
 # Fields on meshes: manufactured solutions
 
-`core/pde` is held to each scheme's order by manufactured solutions: a
+`numeric/pde` is held to each scheme's order by manufactured solutions: a
 field chosen in advance, its source and boundary values computed from it,
 solved on two meshes a refinement apart. The order observed is the base-2
 logarithm of the ratio of the two errors, and each fixture holds it within
@@ -22,11 +22,11 @@ reference's to four digits.
 
 | fixture | what it holds |
 |---|---|
-| `runtime/pde-grid` | finite differences on grids of one, two and three dimensions at f64 and f32: diffusion with values on every side and with gradients on the upper sides, convection central and upwind, and time by implicit Euler, Crank–Nicolson and `core/ode`'s classical Runge–Kutta method |
+| `runtime/pde-grid` | finite differences on grids of one, two and three dimensions at f64 and f32: diffusion with values on every side and with gradients on the upper sides, convection central and upwind, and time by implicit Euler, Crank–Nicolson and `numeric/ode`'s classical Runge–Kutta method |
 | `runtime/pde-polygons` | finite volumes at f64 on the unit square in n by n squares, every other one split into two triangles, its points moved by `x + s, y + 0.8s` with `s = 0.06·sin(2πx)·sin(2πy)`: the geometry, a collapsed mesh and an L-shaped cell refused as degenerate, both gradients, Gauss's exact on unmoved squares, diffusion with mixed conditions, convection both ways, the explicit forms against the system's rate, time by implicit Euler and Crank–Nicolson, and a linear solution on eight triangles at f32 |
 | `runtime/pde-polyhedra` | the same at f64 on the unit cube in n³ boxes, every other column's boxes split into two triangular prisms, its points moved by `x + s, y + 0.8s, z + 0.6s` with `s = 0.06·sin(2πx)·sin(2πy)·sin(2πz)`: the geometry, the gradient, diffusion and convection both ways |
 | `runtime/library-shared-pde` | the module's small consumer at f32, which fits Cortex-M0: a linear profile on a grid of 5 by 5 nodes by conjugate gradients |
-| `runtime/example-heat-and-transport` | the program in `examples.md`: heat through a plate by `core/ode`'s Dormand–Prince method, and dye along a channel of triangles |
+| `runtime/example-heat-and-transport` | the program in `examples.md`: heat through a plate by `numeric/ode`'s Dormand–Prince method, and dye along a channel of triangles |
 
 ## Orders observed
 

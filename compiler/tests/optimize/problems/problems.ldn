@@ -26,7 +26,7 @@
 --  Broyden banded (31), n = 10; the three linear functions (32 to 34),
 --  n = 5, m = 10; Chebyquad (35), n = m = 8.  Kowalik and Osborne (15)
 --  has its 11 data points.
-import core/dense
+import numeric/dense
 import core/math
 
 --- How many problems there are, numbered from 1 as the paper numbers

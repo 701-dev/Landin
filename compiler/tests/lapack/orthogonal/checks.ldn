@@ -1,8 +1,8 @@
 --  The test ratios of LAPACK's QR, pivoted QR, complete orthogonal and
 --  least-squares tests, TESTING/LIN's dqrt01, dqrt02, dqrt03, dqpt01,
 --  dqrt11, dqrt12, drzt01, drzt02, dqrt14, dqrt16, dqrt17 and dget02,
---  translated for core/dense's views.  The ones that call the routines
---  they test, dqrt01's dgeqrf and dorgqr and the rest, call core/dense's.
+--  translated for numeric/dense's views.  The ones that call the routines
+--  they test, dqrt01's dgeqrf and dorgqr and the rest, call numeric/dense's.
 --  The NOTICE beside this file carries LAPACK's licence.
 --
 --  A matrix the routine under test works on is laid out as `layout`
@@ -13,10 +13,10 @@
 --  `op`, `A` or `Aᵀ`, rather than LAPACK's TRANS.
 --
 --  dqrt12 finds the singular values of `R` by dense.singular_values,
---  core/dense's bidiagonal reduction and bidiagonal QR, as LAPACK's
+--  numeric/dense's bidiagonal reduction and bidiagonal QR, as LAPACK's
 --  finds them by dgebd2 and dbdsqr.
 import compiler/tests/lapack/generate
-import core/dense
+import numeric/dense
 import core/math
 
 --- How the matrices a routine under test receives are laid out: by

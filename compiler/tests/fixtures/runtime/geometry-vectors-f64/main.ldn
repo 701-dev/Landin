@@ -1,7 +1,7 @@
-import core/geometry
+import numeric/geometry
 import core/math
 
---  The identities of core/geometry's vectors at f64, over
+--  The identities of numeric/geometry's vectors at f64, over
 --  random vectors with elements in [-1, 1): Lagrange's identity,
 --  |a × b|² + (a · b)² = |a|²·|b|², the cross product's perpendicularity
 --  and its plane form, the lengths of normalized vectors, and exactly at

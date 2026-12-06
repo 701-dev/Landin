@@ -1,4 +1,4 @@
---  core/calculus's derivative by Ridders' method on six functions with
+--  numeric/calculus's derivative by Ridders' method on six functions with
 --  known derivatives, at f64 and f32, from a first step of 0.1: every
 --  estimate within 2^-42 of the derivative at f64 and 2^-17 at f32,
 --  relative where the derivative is above 1, of its value computed to
@@ -6,7 +6,7 @@
 --  recorded in compiler/tests/calculus/README.md, the same on every
 --  target.  The program exits 42 when every check holds and otherwise
 --  with the number of the first that did not, from 1.
-import core/calculus
+import numeric/calculus
 import core/math
 
 --  Each problem's function, generic over the width.

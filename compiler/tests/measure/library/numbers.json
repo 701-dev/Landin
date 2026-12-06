@@ -82,7 +82,7 @@
   },
   {
    "name": "complex-multiply-f64",
-   "module": "core/complex",
+   "module": "numeric/complex",
    "routine": "complex.multiply",
    "stated": "20,000 f64 products z·w, parts in [-1, 1)",
    "small": "1,000",
@@ -93,7 +93,7 @@
   },
   {
    "name": "complex-divide-f64",
-   "module": "core/complex",
+   "module": "numeric/complex",
    "routine": "complex.divide",
    "stated": "20,000 f64 quotients z/w, parts in [-1, 1)",
    "small": "1,000",
@@ -104,7 +104,7 @@
   },
   {
    "name": "complex-exp-f64",
-   "module": "core/complex",
+   "module": "numeric/complex",
    "routine": "complex.exp",
    "stated": "exp of 20,000 f64 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3)",
    "small": "1,000",
@@ -114,7 +114,7 @@
   },
   {
    "name": "complex-exp-f32",
-   "module": "core/complex",
+   "module": "numeric/complex",
    "routine": "complex.exp",
    "stated": "exp of 20,000 f32 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3)",
    "small": "1,000",
@@ -124,7 +124,7 @@
   },
   {
    "name": "special-gamma-lower-f64",
-   "module": "core/special",
+   "module": "numeric/special",
    "routine": "special.gamma_lower",
    "stated": "regularized lower incomplete gamma P(a, x) of 5,000 pairs, a in [0.01, 100.01), x in [0, 200)",
    "small": "100",
@@ -135,7 +135,7 @@
   },
   {
    "name": "special-beta-lower-f64",
-   "module": "core/special",
+   "module": "numeric/special",
    "routine": "special.beta_lower",
    "stated": "regularized incomplete beta I_x(a, b) of 1,000 triples, a and b in [0.5, 50.5), x in [0, 1)",
    "small": "100",
@@ -145,7 +145,7 @@
   },
   {
    "name": "special-bessel-j-f64",
-   "module": "core/special",
+   "module": "numeric/special",
    "routine": "special.bessel_j",
    "stated": "Bessel J_nu(x) of 10,000 pairs, nu in [0, 20), x in [0, 50)",
    "small": "100",
@@ -156,7 +156,7 @@
   },
   {
    "name": "polynomial-evaluate-f64",
-   "module": "core/polynomial",
+   "module": "numeric/polynomial",
    "routine": "polynomial.evaluate",
    "stated": "a degree-15 polynomial at 100,000 points in [-1, 1)",
    "small": "1,000",
@@ -166,7 +166,7 @@
   },
   {
    "name": "polynomial-roots-f64",
-   "module": "core/polynomial",
+   "module": "numeric/polynomial",
    "routine": "polynomial.roots",
    "stated": "every root of 50 polynomials of degree 20",
    "small": "2",
@@ -177,7 +177,7 @@
   },
   {
    "name": "polynomial-chebyshev-fit-f64",
-   "module": "core/polynomial",
+   "module": "numeric/polynomial",
    "routine": "polynomial.chebyshev_fit",
    "stated": "50 Chebyshev fits of e^(a x) on [-1, 1] by 64 terms",
    "small": "2",

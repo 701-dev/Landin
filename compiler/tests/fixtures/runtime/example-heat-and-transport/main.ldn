@@ -1,12 +1,12 @@
 --  Two fields: heat spreading through a square plate whose left edge is
 --  held at 100 degrees and right edge at 0, by finite differences on a
---  grid and core/ode's Dormand–Prince method; and a dye carried along a
+--  grid and numeric/ode's Dormand–Prince method; and a dye carried along a
 --  channel by a steady flow, by finite volumes on a mesh of triangles.
-import core/dense
+import numeric/dense
 import core/io
-import core/ode
-import core/pde
-import core/sparse
+import numeric/ode
+import numeric/pde
+import numeric/sparse
 import hosted/blocking
 
 --- What the plate's equation needs: its system, assembled once, and

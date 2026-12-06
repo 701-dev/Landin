@@ -17,6 +17,7 @@ on:
       - 'lychee.toml'
       - '.github/workflows/links.yml'
       - 'scripts/links_inputs.py'
+      - 'scripts/links_check.py'
   schedule:
     #  Mondays, early UTC.
     - cron: '17 6 * * 1'
@@ -47,10 +48,15 @@ jobs:
 
       #  lychee asks GitHub with the job's token, as lychee-action did;
       #  unauthenticated, github.com answers 503 to dozens of its links.
+      #  A link that met a 5xx or a timeout is asked again after a minute
+      #  and after four more; one still failing names its host as not
+      #  reached, apart from the broken links, which alone fail the run
+      #  (scripts/links_check.py, D4397).
       - name: Check links
         if: steps.inputs.outputs.scope != 'none'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: >-
+          python3 scripts/links_check.py --
           lychee --config lychee.toml --no-progress
           --files-from "$RUNNER_TEMP/lychee-inputs.txt"

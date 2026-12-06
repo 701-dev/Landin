@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/distribution's draws from the four discrete families, at 15 parameter sets with fixed seeds across the inversion and transformed-rejection boundaries, pass a chi-squared test of fit at p = 0.001 over bins of about a tenth of the probability and hold their mean and variance within four standard errors, against SciPy 1.17.1; the first draws are pinned and a digest shows them the same on every target
+summary: numeric/distribution's draws from the four discrete families, at 15 parameter sets with fixed seeds across the inversion and transformed-rejection boundaries, pass a chi-squared test of fit at p = 0.001 over bins of about a tenth of the probability and hold their mean and variance within four standard errors, against SciPy 1.17.1; the first draws are pinned and a digest shows them the same on every target
 program: main.ldn
 root: ../../../../..
 status: 42

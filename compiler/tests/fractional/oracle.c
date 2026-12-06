@@ -1,11 +1,11 @@
-/* The MPFR reference for core/fractional's elementary functions.
+/* The MPFR reference for numeric/fractional's elementary functions.
  *
  * Reads lines `FUNCTION BITS A [B]` from standard input, where A and B are
  * the integers of fractions of 2^BITS, and writes for each the exact
  * result computed by MPFR at 160 bits, rounded to nearest, as a C99
  * hexadecimal float: far past the 2^-31 of a q31, so the error measured
  * against it is the routine's.  The functions take an angle in
- * half-turns as core/fractional does, through MPFR's sinpi, cospi, tanpi,
+ * half-turns as numeric/fractional does, through MPFR's sinpi, cospi, tanpi,
  * atanpi and atan2pi, whose results are those of x·π exactly.
  * scripts/fractional_oracle.py builds and runs it.
  */

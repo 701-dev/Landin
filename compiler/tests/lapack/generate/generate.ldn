@@ -23,14 +23,14 @@
 --  dimension `lda`, element (i, j), counted from 0, at `a[i + j·lda]`.
 --  Where this departs from LAPACK:
 --  1. An argument LAPACK would refuse with INFO < 0 stops the program,
---     as a mistaken call to core/dense does; a fixture never passes one.
+--     as a mistaken call to numeric/dense does; a fixture never passes one.
 --  2. dlatms takes only the packings the linear-equation paths use:
 --     'N', 'U', 'L', 'B' and 'Z' ('C', 'R' and 'Q' are left out).
 --  3. dlatb4 knows only the paths the linear-equation fixtures translate: DGE,
 --     DGT, DPO, DPT, DSY and DQR (LQ, QL and RQ are QR's table; the
 --     packed PP and SP are PO's and SY's).  The banded GB and PB, the
 --     triangular TR, TP and TB and the column-pivoting QK are left out.
-import core/dense
+import numeric/dense
 import core/math
 
 --- LAPACK's ISEED: the state of the generator, four integers in 0 to
