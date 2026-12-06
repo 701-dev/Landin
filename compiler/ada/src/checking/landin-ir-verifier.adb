@@ -115,6 +115,9 @@ package body Landin.IR.Verifier is
             when Unchecked_Not_Removable =>
                "an instruction is marked unchecked and carries no check"
                & " D187 removes, or sits in a module value",
+            when Within_Width_Not_A_Shift =>
+               "an instruction other than a shift, or one in a module"
+               & " value, is marked as shifting within its width",
             when Sealed_Slot_Exposed =>
                "a sealed slot is named other than by a load, a store or"
                & " its call",
@@ -6382,6 +6385,16 @@ package body Landin.IR.Verifier is
                                                   (Of_Unit, Id, V))
                         then
                            return (Kind => Unchecked_Not_Removable,
+                                   Item => Id, Block => Block, Value => V);
+                        end if;
+
+                        --  D4744: only a shift has a width to test.
+                        if Code.Within_Width
+                          and then (Is_Datum
+                                    or else Code.Op not in Shift_Left
+                                                         | Shift_Right)
+                        then
+                           return (Kind => Within_Width_Not_A_Shift,
                                    Item => Id, Block => Block, Value => V);
                         end if;
 

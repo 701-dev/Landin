@@ -7364,6 +7364,17 @@ package body Landin.Backend.Cortex_M is
                      Load_Value (Operand (2), "r2");
                      Extend ("r0", Kind (Value));
                      Extend ("r2", Kind (Operand (2)));
+                     --  D4744: a word's amount proved at least zero and
+                     --  below the width needs neither test.
+                     if not Wide
+                       and then Landin.IR.Is_Within_Width
+                         (Of_Unit, Item, Value)
+                     then
+                        Emit ((if Op = Landin.IR.Shift_Left then "lsls"
+                          elsif Signed then "asrs" else "lsrs") & " r0, r2");
+                        Store_Value (Value);
+                        return;
+                     end if;
                      if Signed then
                         Emit ("cmp " & (if Wide then "r3" else "r2")
                           & ", #0");

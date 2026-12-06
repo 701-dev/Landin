@@ -1,0 +1,20 @@
+--  D4745: after a call that returns only when its argument holds, the
+--  argument's comparison bounds what follows.  Below 200, adding 56
+--  cannot overflow a u8 and its check goes; adding 57 to 199 does, so
+--  this sum keeps its check and traps at its own operation.
+mut small: u8 = 199
+
+need: (holds: bool) -> none =
+    if not holds then compiler.unreachable() end if
+end need
+
+next: (n: u8) -> (out: u8) =
+    need(n < 200)
+    out = n + 56
+    out = n + 57
+end next
+
+public main: () -> (code: i32) =
+    _ = next(small)
+    code = 42
+end main

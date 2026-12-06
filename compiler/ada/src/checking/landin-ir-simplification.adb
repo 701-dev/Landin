@@ -16,7 +16,6 @@ with Landin.Targets.Layouts;
 package body Landin.IR.Simplification is
    use type Interfaces.Unsigned_64;
    use type Landin.Optimization.Objective;
-   use type Landin.Targets.Bit_Width;
    subtype Bits is Interfaces.Unsigned_64;
    subtype Integer_Value is Landin.Types.Folded;
 
@@ -112,6 +111,91 @@ package body Landin.IR.Simplification is
          return Integer_Value (Kept);
       end if;
    end Signed_Value;
+
+   --  D4740: the least and greatest of Left Op Right, Op an addition, a
+   --  subtraction or a multiplication, over operands within Left_Low ..
+   --  Left_High and Right_Low .. Right_High.  Exact is False when a corner
+   --  lies beyond what the host's Integer_Value holds; nothing is known
+   --  then.
+   procedure Span
+     (Op : Opcode;
+      Left_Low, Left_High, Right_Low, Right_High : Integer_Value;
+      Low, High : out Integer_Value;
+      Exact : out Boolean);
+
+   procedure Span
+     (Op : Opcode;
+      Left_Low, Left_High, Right_Low, Right_High : Integer_Value;
+      Low, High : out Integer_Value;
+      Exact : out Boolean)
+   is
+      Most : constant Integer_Value := Integer_Value'Last;
+
+      --  A + B, or False when it lies beyond the host's range.
+      function Sum (A, B : Integer_Value; Result : out Integer_Value)
+        return Boolean;
+      function Sum (A, B : Integer_Value; Result : out Integer_Value)
+        return Boolean is
+      begin
+         if (B > 0 and then A > Most - B)
+           or else (B < 0 and then A < -Most - B)
+         then
+            Result := 0;
+            return False;
+         end if;
+         Result := A + B;
+         return True;
+      end Sum;
+
+      function Product (A, B : Integer_Value; Result : out Integer_Value)
+        return Boolean;
+      function Product (A, B : Integer_Value; Result : out Integer_Value)
+        return Boolean is
+      begin
+         if A /= 0 and then B /= 0 and then abs A > Most / abs B then
+            Result := 0;
+            return False;
+         end if;
+         Result := A * B;
+         return True;
+      end Product;
+
+      Corners : array (1 .. 4) of Integer_Value := [others => 0];
+   begin
+      Low := 0;
+      High := 0;
+      Exact := False;
+      if Left_Low > Left_High or else Right_Low > Right_High then
+         return;
+      end if;
+      case Op is
+         when Add =>
+            Exact := Sum (Left_Low, Right_Low, Low)
+              and then Sum (Left_High, Right_High, High);
+         when Subtract =>
+            Exact := Sum (Left_Low, -Right_High, Low)
+              and then Sum (Left_High, -Right_Low, High);
+         when Multiply =>
+            Exact := Product (Left_Low, Right_Low, Corners (1))
+              and then Product (Left_Low, Right_High, Corners (2))
+              and then Product (Left_High, Right_Low, Corners (3))
+              and then Product (Left_High, Right_High, Corners (4));
+            if Exact then
+               Low := Corners (1);
+               High := Corners (1);
+               for Corner of Corners (2 .. 4) loop
+                  Low := Integer_Value'Min (Low, Corner);
+                  High := Integer_Value'Max (High, Corner);
+               end loop;
+            end if;
+         when others =>
+            null;
+      end case;
+      if not Exact then
+         Low := 0;
+         High := 0;
+      end if;
+   end Span;
 
    --  The value numbering table of a routine: a power of two at least
    --  twice its values, so that probing always finds a free entry.
@@ -586,6 +670,117 @@ package body Landin.IR.Simplification is
          Result := Datum_Value (Positive (Datum));
          return Datum_At (Positive (Datum)) = Static;
       end Folded_Datum;
+
+      --  D4745: for each routine, the parameter whose argument it returns
+      --  only when true, or zero: its first block branches on that
+      --  parameter, which nothing stores, or on its negation, and no way
+      --  from the side that it is false reaches a Leave or a Fail.  That
+      --  is `panic.require`, whose false side stops the program.  Worked
+      --  out for every routine before any is simplified.
+      Required_Owner : constant Counts.Owner :=
+        Counts.Create (Item_Count (Into));
+      Required : Counts.Elements renames Required_Owner.Data.all;
+
+      procedure Find_Required (Item : Item_Id);
+      procedure Find_Required (Item : Item_Id) is
+         Held : constant Item_Record := Into.Items.Element (Positive (Item));
+
+         function Code_At (Value : Value_Id) return Instruction
+           is (Into.Code.Element (Held.Values.First + Positive (Value)));
+
+         function Operand
+           (Code : Instruction; Position : Positive) return Value_Id
+           is (Into.Operands.Element (Code.First_Arg + Position));
+
+         First : Block_Record;
+         Last, Test : Instruction;
+         Stopping : Block_Id;
+         Parameter : Natural := 0;
+      begin
+         if Held.Blocks.Count = 0 then
+            return;
+         end if;
+         First := Into.Blocks.Element (Held.Blocks.First + 1);
+         if First.Values = 0 then
+            return;
+         end if;
+         Last := Code_At (Value_Id (First.First_Value - Held.Values.First
+                                    + First.Values));
+         if Last.Op /= Branch or else Last.Args /= 1
+           or else Last.Target = Last.Alternative
+         then
+            return;
+         end if;
+         Test := Code_At (Operand (Last, 1));
+         Stopping := Last.Alternative;
+         if Test.Op = Logical_Not and then Test.Args = 1 then
+            Test := Code_At (Operand (Test, 1));
+            Stopping := Last.Target;
+         end if;
+         if Test.Op /= Load or else Test.Slot = No_Slot
+           or else Test.In_Block /= First_Block
+         then
+            return;
+         end if;
+         for P in 1 .. Parameter_Count (Into, Item) loop
+            if Nth_Parameter (Into, Item, P) = Test.Slot then
+               Parameter := P;
+            end if;
+         end loop;
+         if Parameter = 0 then
+            return;
+         end if;
+         for V in 1 .. Held.Values.Count loop
+            if Code_At (Value_Id (V)).Slot = Test.Slot
+              and then Code_At (Value_Id (V)).Op /= Load
+            then
+               return;
+            end if;
+         end loop;
+         declare
+            Graph : constant Control_Flow.Graph :=
+              Control_Flow.Make (Into, Item);
+            Seen_Owner : constant Flags.Owner :=
+              Flags.Create (Held.Blocks.Count);
+            Seen : Flags.Elements renames Seen_Owner.Data.all;
+            Work_Owner : constant Counts.Owner :=
+              Counts.Create (Held.Blocks.Count);
+            Work : Counts.Elements renames Work_Owner.Data.all;
+            Top : Natural := 1;
+         begin
+            Work (1) := Positive (Stopping);
+            Seen (Positive (Stopping)) := True;
+            while Top > 0 loop
+               declare
+                  Block : constant Positive := Work (Top);
+                  Shape : constant Block_Record :=
+                    Into.Blocks.Element (Held.Blocks.First + Block);
+                  Next : Block_Id;
+               begin
+                  Top := Top - 1;
+                  if Block = Positive (First_Block) or else Shape.Values = 0
+                    or else Code_At (Value_Id (Shape.First_Value
+                                               - Held.Values.First
+                                               + Shape.Values)).Op
+                      in Leave | Fail
+                  then
+                     return;
+                  end if;
+                  for Index in 1 .. 2 loop
+                     Next := Control_Flow.Successor
+                       (Graph, Block_Id (Block), Index);
+                     if Next /= No_Block and then not Seen (Positive (Next))
+                     then
+                        Seen (Positive (Next)) := True;
+                        Top := Top + 1;
+                        Work (Top) := Positive (Next);
+                     end if;
+                  end loop;
+               end;
+            end loop;
+         end;
+         Required (Positive (Item)) := Parameter;
+      end Find_Required;
 
       procedure Simplify
         (Item : Item_Id; Keep : in out Rewriting.Keep_Vectors.Vector);
@@ -1574,6 +1769,9 @@ package body Landin.IR.Simplification is
             Store_Block_Owner : constant Counts.Owner :=
               Counts.Create (Slot_Total);
             Store_Block : Counts.Elements renames Store_Block_Owner.Data.all;
+            Store_Value_Owner : constant Values.Owner :=
+              Values.Create (Slot_Total);
+            Store_Value : Values.Elements renames Store_Value_Owner.Data.all;
             --  D2109: the x of a checked x - k, k a constant above zero,
             --  that is the one value stored into an eligible slot.
             Single_Under_Owner : constant Values.Owner :=
@@ -1690,6 +1888,46 @@ package body Landin.IR.Simplification is
             package Pending_Vectors is new Ada.Containers.Vectors
               (Index_Type => Positive, Element_Type => Pending_Proof);
             Pending : Pending_Vectors.Vector;
+            --  D4740: a parameter's content is its argument until a store,
+            --  so what the routine stores into it says nothing of it.
+            Parameter_Owner : constant Flags.Owner :=
+              Flags.Create (Slot_Total);
+            Parameter : Flags.Elements renames Parameter_Owner.Data.all;
+            --  D4740: the most an eligible slot stored once, or a part of a
+            --  frozen slot, can hold because it is a slice's length.
+            Slot_Length_Owner : constant Highs.Owner :=
+              Highs.Create (Slot_Total);
+            Slot_Length : Highs.Elements renames Slot_Length_Owner.Data.all;
+            type Fixed_Length is record
+               Slot : Slot_Id := No_Slot;
+               Part : Natural := 0;
+               Most : Integer_Value := Integer_Value'Last;
+            end record;
+            package Fixed_Length_Vectors is new Ada.Containers.Vectors
+              (Index_Type => Positive, Element_Type => Fixed_Length);
+            Fixed_Lengths : Fixed_Length_Vectors.Vector;
+            --  D4741: the least and greatest of the values every store of
+            --  an eligible slot that is no parameter wrote, over the stores
+            --  the walk has seen; a load reads one of them once it has seen
+            --  them all.
+            Stores_Seen_Owner : constant Counts.Owner :=
+              Counts.Create (Slot_Total);
+            Stores_Seen : Counts.Elements renames Stores_Seen_Owner.Data.all;
+            Stored_High_Owner : constant Lows.Owner :=
+              Lows.Create (Slot_Total);
+            Stored_High : Lows.Elements renames Stored_High_Owner.Data.all;
+            Stored_Low_Owner : constant Highs.Owner :=
+              Highs.Create (Slot_Total);
+            Stored_Low : Highs.Elements renames Stored_Low_Owner.Data.all;
+            --  D4741: the same from what each stored value is made of
+            --  alone, before the walk, for a load the walk reaches before
+            --  some store: an `if` expression's join before its arms.
+            Shaped_High_Owner : constant Lows.Owner :=
+              Lows.Create (Slot_Total);
+            Shaped_High : Lows.Elements renames Shaped_High_Owner.Data.all;
+            Shaped_Low_Owner : constant Highs.Owner :=
+              Highs.Create (Slot_Total);
+            Shaped_Low : Highs.Elements renames Shaped_Low_Owner.Data.all;
 
             type Undo_Entry is record
                Slot : Slot_Id := No_Slot;
@@ -1706,6 +1944,12 @@ package body Landin.IR.Simplification is
               (Index_Type => Positive, Element_Type => Scope_Entry);
             Undo : Undo_Vectors.Vector;
             Scopes : Scope_Vectors.Vector;
+            --  D4745: the facts a call that returns only when its argument
+            --  is true left in this block, on terms that name one value
+            --  through the routine, which hold in the block's subtree.
+            package Relation_Vectors is new Ada.Containers.Vectors
+              (Index_Type => Positive, Element_Type => Relation);
+            Call_Facts : Relation_Vectors.Vector;
 
             function Code_In (Block : Positive; Index : Positive)
               return Value_Id
@@ -1826,6 +2070,118 @@ package body Landin.IR.Simplification is
               is (Highest
                     (Landin.Types.Integer_Name (Kind_Of (Value)), Facts));
 
+            --  D4741: the least and greatest an integer value can be by
+            --  what it is made of alone, a few steps down: a constant, a
+            --  conversion, a negation or a mask; any other value by its
+            --  type.
+            procedure Shaped
+              (Value : Value_Id; Depth : Natural;
+               Low, High : out Integer_Value);
+            procedure Shaped
+              (Value : Value_Id; Depth : Natural;
+               Low, High : out Integer_Value)
+            is
+               Code : constant Instruction := Code_At (Value);
+               Below_Low, Below_High : Integer_Value;
+            begin
+               Low := Type_Low (Value);
+               High := Type_High (Value);
+               if Depth = 0 then
+                  return;
+               end if;
+               case Code.Op is
+                  when Number =>
+                     if Plain (Code) then
+                        Low := Numeric (Value);
+                        High := Low;
+                     end if;
+                  when Conversion =>
+                     if Kind_Of (Operand (Code, 1))
+                       in Landin.Types.Integer_Name
+                     then
+                        Shaped (Operand (Code, 1), Depth - 1,
+                                Below_Low, Below_High);
+                        if not Code.Unchecked
+                          or else (Below_Low >= Low
+                                   and then Below_High <= High)
+                        then
+                           Low := Integer_Value'Max (Low, Below_Low);
+                           High := Integer_Value'Min (High, Below_High);
+                        end if;
+                     end if;
+                  when Negation =>
+                     if Code.Args = 1 then
+                        Shaped (Operand (Code, 1), Depth - 1,
+                                Below_Low, Below_High);
+                        if not Code.Unchecked
+                          or else (-Below_High >= Low
+                                   and then -Below_Low <= High)
+                        then
+                           Low := Integer_Value'Max (Low, -Below_High);
+                           High := Integer_Value'Min (High, -Below_Low);
+                        end if;
+                     end if;
+                  when Bitwise_And =>
+                     if Code.Args = 2 and then Low = 0 then
+                        Shaped (Operand (Code, 1), Depth - 1,
+                                Below_Low, Below_High);
+                        High := Integer_Value'Min (High, Below_High);
+                        Shaped (Operand (Code, 2), Depth - 1,
+                                Below_Low, Below_High);
+                        High := Integer_Value'Min (High, Below_High);
+                     end if;
+                  when others =>
+                     null;
+               end case;
+            end Shaped;
+
+            --  Whether an eligible slot holds the one value its one store
+            --  wrote wherever Block is: no parameter, whose argument it
+            --  holds before any store, and the store strictly dominates.
+            function Settled (Slot : Slot_Id; Block : Block_Id)
+              return Boolean
+              is (not Parameter (Positive (Slot))
+                  and then Store_Total (Positive (Slot)) = 1
+                  and then Dominance.Strictly_Dominates
+                    (Tree, Block_Id (Store_Block (Positive (Slot))), Block));
+
+            --  D4740: the most the value a term names can be in Block, or
+            --  Otherwise when nothing is known: a constant, a part of a
+            --  frozen slot that is a slice's length, or the one value an
+            --  eligible slot stored once holds where that store has run.
+            function Term_High
+              (Of_Term : Term; Block : Block_Id; Otherwise : Integer_Value)
+              return Integer_Value;
+            function Term_High
+              (Of_Term : Term; Block : Block_Id; Otherwise : Integer_Value)
+              return Integer_Value is
+            begin
+               case Of_Term.Kind is
+                  when Constant_Term =>
+                     return Of_Term.Number;
+                  when Fixed_Term =>
+                     for Known of Fixed_Lengths loop
+                        if Known.Slot = Of_Term.Slot
+                          and then Known.Part = Of_Term.Part
+                        then
+                           return Integer_Value'Min (Otherwise, Known.Most);
+                        end if;
+                     end loop;
+                     return Otherwise;
+                  when Entry_Term =>
+                     if Settled (Of_Term.Slot, Block) then
+                        return Integer_Value'Min
+                          (Otherwise,
+                           Integer_Value'Min
+                             (Single_Upper (Positive (Of_Term.Slot)),
+                              Slot_Length (Positive (Of_Term.Slot))));
+                     end if;
+                     return Otherwise;
+                  when No_Term =>
+                     return Otherwise;
+               end case;
+            end Term_High;
+
             --  The greatest and least a value can be: its type's range
             --  narrowed by what produced it and by the facts on its slot.
             --  A contradictory comparison can enter an impossible branch.
@@ -1843,8 +2199,8 @@ package body Landin.IR.Simplification is
                   declare
                      Fact : constant Bound := Upper_Fact (Positive (Slot));
                      Limit : constant Integer_Value :=
-                       (if Fact.Limit.Kind = Constant_Term
-                        then Fact.Limit.Number else Type_High (Value));
+                       Term_High (Fact.Limit, Code_At (Value).In_Block,
+                                  Type_High (Value));
                   begin
                      Result := Integer_Value'Min
                        (Result,
@@ -1869,8 +2225,14 @@ package body Landin.IR.Simplification is
                return Integer_Value'Max (Type_Low (Value), Result);
             end Upper_Of;
 
-            function Lower_Of (Value : Value_Id) return Integer_Value;
-            function Lower_Of (Value : Value_Id) return Integer_Value is
+            --  Counted False leaves out a least that rests on a counted
+            --  slot's step, which holds only once the walk has seen it.
+            function Lower_Of
+              (Value : Value_Id; Counted : Boolean := True)
+              return Integer_Value;
+            function Lower_Of
+              (Value : Value_Id; Counted : Boolean := True)
+              return Integer_Value is
                Produced : constant Integer_Value :=
                  Value_Lower (Positive (Value));
                Result : Integer_Value :=
@@ -1894,7 +2256,10 @@ package body Landin.IR.Simplification is
                          then Limit + 1 else Limit));
                   end;
                end if;
-               if Produced > Result then
+               if Produced > Result
+                 and then (Counted
+                           or else Lower_Source (Positive (Value)) = No_Slot)
+               then
                   Result := Produced;
                   declare
                      Source : constant Slot_Id :=
@@ -2053,6 +2418,94 @@ package body Landin.IR.Simplification is
                end;
             end Partner_High;
 
+            --  D4742: an unsigned Y is at most X: it is X, or X masked,
+            --  shifted right, divided or reduced, none of which makes an
+            --  unsigned value larger, to a few steps.
+            function Not_Above (Y, X : Value_Id; Depth : Natural)
+              return Boolean;
+            function Not_Above (Y, X : Value_Id; Depth : Natural)
+              return Boolean
+            is
+               Code : constant Instruction := Code_At (Y);
+            begin
+               if Class (Positive (Y)) = Class (Positive (X))
+                 or else Same_Term (Value_Term (Positive (Y)),
+                                    Value_Term (Positive (X)))
+               then
+                  return True;
+               elsif Depth = 0 or else Code.Args /= 2
+                 or else Kind_Of (Y) /= Kind_Of (X) or else not Unsigned (Y)
+               then
+                  return False;
+               end if;
+               case Code.Op is
+                  when Bitwise_And =>
+                     return Not_Above (Operand (Code, 1), X, Depth - 1)
+                       or else Not_Above (Operand (Code, 2), X, Depth - 1);
+                  when Shift_Right | Divide | Remainder =>
+                     return Not_Above (Operand (Code, 1), X, Depth - 1);
+                  when others =>
+                     return False;
+               end case;
+            end Not_Above;
+
+            --  D4740: the least and greatest an integer +, -, * or unary -
+            --  can give over its operands' bounds, whether the host held
+            --  them (Exact), and whether they lie within its type, so that
+            --  the operation cannot overflow (Fits).  Counted as Lower_Of.
+            procedure Operation_Bounds
+              (Code : Instruction; V : Value_Id; Counted : Boolean;
+               Low, High : out Integer_Value; Exact, Fits : out Boolean);
+            procedure Operation_Bounds
+              (Code : Instruction; V : Value_Id; Counted : Boolean;
+               Low, High : out Integer_Value; Exact, Fits : out Boolean)
+            is
+               function Integer (X : Value_Id) return Boolean
+                 is (Kind_Of (X) in Landin.Types.Integer_Name);
+            begin
+               Low := 0;
+               High := 0;
+               Exact := False;
+               Fits := False;
+               if Code.Result not in Landin.Types.Integer_Name then
+                  return;
+               elsif Code.Op = Negation and then Code.Args = 1
+                 and then Integer (Operand (Code, 1))
+               then
+                  Low := -Upper_Of (Operand (Code, 1));
+                  High := -Lower_Of (Operand (Code, 1), Counted);
+                  Exact := True;
+               elsif Code.Op in Add | Subtract | Multiply
+                 and then Code.Args = 2
+                 and then Integer (Operand (Code, 1))
+                 and then Integer (Operand (Code, 2))
+               then
+                  declare
+                     Left_Low : constant Integer_Value :=
+                       Lower_Of (Operand (Code, 1), Counted);
+                     Right_Low : constant Integer_Value :=
+                       Lower_Of (Operand (Code, 2), Counted);
+                  begin
+                     Span (Code.Op,
+                           Left_Low, Upper_Of (Operand (Code, 1)),
+                           Right_Low, Upper_Of (Operand (Code, 2)),
+                           Low, High, Exact);
+                  end;
+               else
+                  return;
+               end if;
+               Fits := Exact and then Low >= Type_Low (V)
+                 and then High <= Type_High (V);
+               if not Fits and then Code.Op = Subtract and then Unsigned (V)
+                 and then Not_Above (Operand (Code, 2), Operand (Code, 1), 4)
+               then
+                  Low := 0;
+                  High := Upper_Of (Operand (Code, 1));
+                  Exact := True;
+                  Fits := True;
+               end if;
+            end Operation_Bounds;
+
             --  [0520]'s static length of the array an element operation
             --  indexes, or zero when it reaches through a field, a path or
             --  a variant case, which this proof does not follow.
@@ -2102,20 +2555,97 @@ package body Landin.IR.Simplification is
                end case;
             end Static_Length;
 
-            --  The relations the branch ending Block proves on one edge.
-            procedure Note_Edges (Block : Positive);
-            procedure Note_Edges (Block : Positive) is
-               Last : constant Instruction :=
-                 Code_At (Code_In (Block, Length_Of (Block)));
-               Condition : Value_Id;
-               Test : Instruction;
-               A, B : Value_Id;
-               Left, Right : Term;
+            --  The relations a comparison Op of Left and Right says when it
+            --  Holds, or when it does not; Unsigned_Zero when the operands
+            --  are unsigned, so that a value other than zero is above it.
+            function Relations_Of
+              (Op : Opcode; Holds : Boolean; Left, Right : Term;
+               Unsigned_Zero : Boolean) return Edge_Relations;
+            function Relations_Of
+              (Op : Opcode; Holds : Boolean; Left, Right : Term;
+               Unsigned_Zero : Boolean) return Edge_Relations
+            is
+               Zero : constant Term :=
+                 (Kind => Constant_Term, Number => 0, others => <>);
+               Facts_Here : Edge_Relations;
+               --  Not holding, a < b is b <= a, and so on.
+               Effective : constant Opcode :=
+                 (if Holds then Op
+                  else (case Op is
+                           when Less_Than => Greater_Or_Equal,
+                           when Less_Or_Equal => Greater_Than,
+                           when Greater_Than => Less_Or_Equal,
+                           when Greater_Or_Equal => Less_Than,
+                           when Equal_To => Not_Equal_To,
+                           when others => Equal_To));
 
                function Fact (Left, Right : Term; Strict : Boolean)
                  return Relation
                  is ((Present => True, Left => Left, Right => Right,
                       Strict => Strict));
+            begin
+               case Effective is
+                  when Less_Than =>
+                     Facts_Here.First := Fact (Left, Right, True);
+                  when Less_Or_Equal =>
+                     Facts_Here.First := Fact (Left, Right, False);
+                  when Greater_Than =>
+                     Facts_Here.First := Fact (Right, Left, True);
+                  when Greater_Or_Equal =>
+                     Facts_Here.First := Fact (Right, Left, False);
+                  when Equal_To =>
+                     Facts_Here.First := Fact (Left, Right, False);
+                     Facts_Here.Second := Fact (Right, Left, False);
+                  when others =>
+                     --  Unsigned, a value other than zero is above it.
+                     if Unsigned_Zero and then Same_Term (Right, Zero) then
+                        Facts_Here.First := Fact (Zero, Left, True);
+                     elsif Unsigned_Zero and then Same_Term (Left, Zero) then
+                        Facts_Here.First := Fact (Zero, Right, True);
+                     end if;
+               end case;
+               return Facts_Here;
+            end Relations_Of;
+
+            --  The relations a plain integer comparison Test says when it
+            --  Holds, over its operands' terms as Current gives them.
+            function Comparison_Relations
+              (Test : Instruction; Holds : Boolean;
+               Current : not null access function (Of_Term : Term)
+                 return Term)
+              return Edge_Relations;
+            function Comparison_Relations
+              (Test : Instruction; Holds : Boolean;
+               Current : not null access function (Of_Term : Term)
+                 return Term)
+              return Edge_Relations
+            is
+               A, B : Value_Id;
+            begin
+               if Test.Op not in Comparison_Kind or else not Plain (Test)
+                 or else Test.Args /= 2
+               then
+                  return (others => <>);
+               end if;
+               A := Operand (Test, 1);
+               B := Operand (Test, 2);
+               if Kind_Of (A) not in Landin.Types.Integer_Name
+                 or else Kind_Of (B) /= Kind_Of (A)
+               then
+                  return (others => <>);
+               end if;
+               return Relations_Of
+                 (Test.Op, Holds,
+                  Current (Value_Term (Positive (A))),
+                  Current (Value_Term (Positive (B))),
+                  Unsigned (A));
+            end Comparison_Relations;
+
+            --  The relations the branch ending Block proves on one edge.
+            procedure Note_Edges (Block : Positive);
+            procedure Note_Edges (Block : Positive) is
+               Last : constant Instruction :=
+                 Code_At (Code_In (Block, Length_Of (Block)));
 
                --  A term a store in this block has overtaken says nothing
                --  about the slot's content on the way out.
@@ -2124,24 +2654,8 @@ package body Landin.IR.Simplification is
                        and then Stored_Here (Positive (Of_Term.Slot))
                      then (others => <>) else Of_Term);
 
-               procedure Record_Edge
-                 (Target : Block_Id; Op : Opcode; Holds : Boolean);
-               procedure Record_Edge
-                 (Target : Block_Id; Op : Opcode; Holds : Boolean)
-               is
-                  Zero : constant Term :=
-                    (Kind => Constant_Term, Number => 0, others => <>);
-                  Facts_Here : Edge_Relations;
-                  --  Not holding, a < b is b <= a, and so on.
-                  Effective : constant Opcode :=
-                    (if Holds then Op
-                     else (case Op is
-                              when Less_Than => Greater_Or_Equal,
-                              when Less_Or_Equal => Greater_Than,
-                              when Greater_Than => Less_Or_Equal,
-                              when Greater_Or_Equal => Less_Than,
-                              when Equal_To => Not_Equal_To,
-                              when others => Equal_To));
+               procedure Record_Edge (Target : Block_Id; Holds : Boolean);
+               procedure Record_Edge (Target : Block_Id; Holds : Boolean) is
                begin
                   --  The entry is also entered from the caller.
                   if Incoming (Positive (Target)) /= 1
@@ -2149,53 +2663,148 @@ package body Landin.IR.Simplification is
                   then
                      return;
                   end if;
-                  case Effective is
-                     when Less_Than =>
-                        Facts_Here.First := Fact (Left, Right, True);
-                     when Less_Or_Equal =>
-                        Facts_Here.First := Fact (Left, Right, False);
-                     when Greater_Than =>
-                        Facts_Here.First := Fact (Right, Left, True);
-                     when Greater_Or_Equal =>
-                        Facts_Here.First := Fact (Right, Left, False);
-                     when Equal_To =>
-                        Facts_Here.First := Fact (Left, Right, False);
-                        Facts_Here.Second := Fact (Right, Left, False);
-                     when others =>
-                        --  Unsigned, a value other than zero is above it.
-                        if Unsigned (A) and then Same_Term (Right, Zero) then
-                           Facts_Here.First := Fact (Zero, Left, True);
-                        elsif Unsigned (A) and then Same_Term (Left, Zero)
-                        then
-                           Facts_Here.First := Fact (Zero, Right, True);
-                        end if;
-                  end case;
-                  Edge (Positive (Target)) := Facts_Here;
+                  Edge (Positive (Target)) := Comparison_Relations
+                    (Code_At (Operand (Last, 1)), Holds, Current'Access);
                end Record_Edge;
             begin
                if Last.Op /= Branch or else Last.Target = Last.Alternative
                then
                   return;
                end if;
-               Condition := Operand (Last, 1);
-               Test := Code_At (Condition);
-               if Test.Op not in Comparison_Kind or else not Plain (Test)
-                 or else Test.Args /= 2
-               then
-                  return;
-               end if;
-               A := Operand (Test, 1);
-               B := Operand (Test, 2);
-               if Kind_Of (A) not in Landin.Types.Integer_Name
-                 or else Kind_Of (B) /= Kind_Of (A)
-               then
-                  return;
-               end if;
-               Left := Current (Value_Term (Positive (A)));
-               Right := Current (Value_Term (Positive (B)));
-               Record_Edge (Last.Target, Test.Op, True);
-               Record_Edge (Last.Alternative, Test.Op, False);
+               Record_Edge (Last.Target, True);
+               Record_Edge (Last.Alternative, False);
             end Note_Edges;
+
+            --  D4745: what a call of a routine that returns only when one
+            --  argument is true says once it has returned, in Block.  An
+            --  argument that is a comparison says its relation.  One that
+            --  is a bool slot loaded before any store to it in Block says
+            --  what the one way into Block that can leave it true says:
+            --  `require(a and b)` stores a's answer, branches on it, and
+            --  stores b's only where a held, so the way past a's false
+            --  edge carries false and the other carries a and b.
+            procedure Note_Requirement (Block : Positive; Argument : Value_Id);
+            procedure Note_Requirement (Block : Positive; Argument : Value_Id)
+            is
+               function As_Is (Of_Term : Term) return Term is (Of_Term);
+
+               --  Only a term that names one value through the routine
+               --  says anything after the paths have met.
+               function Fixed (Of_Term : Term) return Term
+                 is (if Of_Term.Kind in Constant_Term | Fixed_Term
+                     then Of_Term else (others => <>));
+
+               procedure Take (Facts_Here : Edge_Relations);
+               procedure Take (Facts_Here : Edge_Relations) is
+               begin
+                  for Fact of Relation_Array'(Facts_Here.First,
+                                              Facts_Here.Second)
+                  loop
+                     if Fact.Present and then Fact.Left.Kind /= No_Term
+                       and then Fact.Right.Kind /= No_Term
+                     then
+                        Assume (Fact);
+                        if Fact.Left.Kind in Constant_Term | Fixed_Term
+                          and then Fact.Right.Kind in Constant_Term
+                                                    | Fixed_Term
+                        then
+                           Call_Facts.Append (Fact);
+                        end if;
+                     end if;
+                  end loop;
+               end Take;
+
+               Code : constant Instruction := Code_At (Argument);
+               Way : Block_Id := No_Block;
+               Way_Value : Value_Id := No_Value;
+               Edge_At : Natural;
+            begin
+               if Code.Op in Comparison_Kind then
+                  Take (Comparison_Relations (Code, True, As_Is'Access));
+                  return;
+               end if;
+               if Code.Op /= Load or else Code.Slot = No_Slot
+                 or else not Eligible (Positive (Code.Slot))
+                 or else Code.In_Block /= Block_Id (Block)
+                 or else Stored_Here (Positive (Code.Slot))
+                 or else Code.Result /= Landin.Types.Bool
+               then
+                  return;
+               end if;
+               Edge_At := Control_Flow.First_Predecessor
+                 (Graph, Block_Id (Block));
+               while Edge_At /= 0 loop
+                  declare
+                     From : constant Block_Id :=
+                       Control_Flow.Predecessor (Graph, Edge_At);
+                     Ending : constant Instruction :=
+                       Code_At (Code_In (Positive (From),
+                                         Length_Of (Positive (From))));
+                     Stored : Value_Id := No_Value;
+                     False_Here : Boolean := False;
+                  begin
+                     --  The last store to the slot in that block.
+                     for Position in reverse 1 .. Length_Of (Positive (From))
+                     loop
+                        declare
+                           At_Value : constant Value_Id :=
+                             Code_In (Positive (From), Position);
+                        begin
+                           if Keep (Held.Values.First + Positive (At_Value))
+                             and then Code_At (At_Value).Op = Store
+                             and then Code_At (At_Value).Slot = Code.Slot
+                           then
+                              Stored := Operand (Code_At (At_Value), 1);
+                              exit;
+                           end if;
+                        end;
+                     end loop;
+                     if Stored = No_Value then
+                        return;
+                     end if;
+                     --  False on this way: the constant false, or the
+                     --  condition the block branched on toward Block when
+                     --  it did not hold.
+                     False_Here :=
+                       (Code_At (Stored).Op = Truth
+                        and then not Code_At (Stored).Truth)
+                       or else (Ending.Op = Branch
+                                and then Operand (Ending, 1) = Stored
+                                and then Ending.Alternative = Block_Id (Block)
+                                and then Ending.Target /= Block_Id (Block));
+                     if not False_Here then
+                        if Way /= No_Block then
+                           return;
+                        end if;
+                        Way := From;
+                        Way_Value := Stored;
+                     end if;
+                     Edge_At := Control_Flow.Next_Predecessor (Graph, Edge_At);
+                  end;
+               end loop;
+               if Way = No_Block then
+                  return;
+               end if;
+               Take (Comparison_Relations
+                       (Code_At (Way_Value), True, Fixed'Access));
+               --  What held on the one way into that block.
+               if Incoming (Positive (Way)) = 1 and then Way /= First_Block
+               then
+                  declare
+                     Into_Way : constant Edge_Relations :=
+                       Edge (Positive (Way));
+                  begin
+                     Take ((First => (Into_Way.First.Present,
+                                      Fixed (Into_Way.First.Left),
+                                      Fixed (Into_Way.First.Right),
+                                      Into_Way.First.Strict),
+                            Second => (Into_Way.Second.Present,
+                                       Fixed (Into_Way.Second.Left),
+                                       Fixed (Into_Way.Second.Right),
+                                       Into_Way.Second.Strict)));
+                  end;
+               end if;
+            end Note_Requirement;
 
             --  One instruction of a block being walked: what it is known
             --  to be, then whether its check is proved.
@@ -2313,6 +2922,45 @@ package body Landin.IR.Simplification is
                         Lower := Counted_Low (Positive (Code.Slot));
                         Source := Code.Slot;
                      end if;
+                     if Code.Slot /= No_Slot
+                       and then Code.Result in Landin.Types.Integer_Name
+                     then
+                        declare
+                           S : constant Positive := Positive (Code.Slot);
+                        begin
+                           --  D4740: a slice's length, or a slot holding
+                           --  one, is at most the largest count of its
+                           --  elements.
+                           Upper := Term_High (Here, Block_Id (Block), Upper);
+                           if Settled (Code.Slot, Block_Id (Block)) then
+                              Upper := Integer_Value'Min
+                                (Upper, Slot_Length (S));
+                           end if;
+                           --  D4741: once every store of the slot is seen,
+                           --  a load reads one of the values they wrote.
+                           if Eligible (S) and then not Parameter (S)
+                             and then Store_Total (S) > 0
+                             and then Stores_Seen (S) = Store_Total (S)
+                           then
+                              Upper := Integer_Value'Min
+                                (Upper, Stored_High (S));
+                              if Stored_Low (S) > Lower then
+                                 Lower := Stored_Low (S);
+                                 Source := No_Slot;
+                              end if;
+                           end if;
+                           if Eligible (S) and then not Parameter (S)
+                             and then Store_Total (S) > 0
+                           then
+                              Upper := Integer_Value'Min
+                                (Upper, Shaped_High (S));
+                              if Shaped_Low (S) > Lower then
+                                 Lower := Shaped_Low (S);
+                                 Source := No_Slot;
+                              end if;
+                           end if;
+                        end;
+                     end if;
                   when Load_Field =>
                      if Code.Slot /= No_Slot
                        and then Frozen (Positive (Code.Slot))
@@ -2322,20 +2970,35 @@ package body Landin.IR.Simplification is
                      then
                         Here := (Kind => Fixed_Term, Slot => Code.Slot,
                                  Part => Natural (Code.Part), others => <>);
+                        if Code.Result in Landin.Types.Integer_Name then
+                           Upper := Term_High
+                             (Here, Block_Id (Block), Upper);
+                        end if;
                      end if;
                   when Conversion =>
-                     --  Widening an unsigned value keeps it.
+                     --  D4743: an integer converted from one whose bounds
+                     --  the result's type holds keeps its value and so its
+                     --  bounds, widening a signed value as much as an
+                     --  unsigned one; a checked conversion that did not
+                     --  trap holds a value both ranges hold.
                      if Code.Result in Landin.Types.Integer_Name
-                       and then Unsigned (Operand (Code, 1))
-                       and then Landin.Types.Width
-                         (Landin.Types.Integer_Name
-                            (Kind_Of (Operand (Code, 1))), Facts)
-                       <= Landin.Types.Width
-                         (Landin.Types.Integer_Name (Code.Result), Facts)
+                       and then Kind_Of (Operand (Code, 1))
+                         in Landin.Types.Integer_Name
                      then
-                        Upper := Integer_Value'Min
-                          (Upper, Upper_Of (Operand (Code, 1)));
-                        Lower := Lower_Of (Operand (Code, 1));
+                        declare
+                           High : constant Integer_Value :=
+                             Upper_Of (Operand (Code, 1));
+                           Low : constant Integer_Value :=
+                             Lower_Of (Operand (Code, 1));
+                        begin
+                           if not Waived
+                             or else (Low >= Type_Low (V)
+                                      and then High <= Type_High (V))
+                           then
+                              Upper := Integer_Value'Min (Upper, High);
+                              Lower := Low;
+                           end if;
+                        end;
                      end if;
                   when Bitwise_And | Remainder | Divide | Shift_Right =>
                      if Unsigned (V) and then Code.Args = 2 then
@@ -2359,6 +3022,12 @@ package body Landin.IR.Simplification is
                              and then Count > 0
                            then
                               Upper := Integer_Value'Min (Upper, Count - 1);
+                           elsif Code.Op = Divide and then Constant_Right
+                             and then Count > 0
+                           then
+                              --  D4743: a quotient by a constant.
+                              Upper := Integer_Value'Min
+                                (Upper, Upper_Of (Left) / Count);
                            elsif Code.Op = Shift_Right and then Constant_Right
                              and then Count in 0 .. 63
                            then
@@ -2367,51 +3036,55 @@ package body Landin.IR.Simplification is
                                    (Bits (Upper), Natural (Count)));
                            end if;
                         end;
-                     end if;
-                  when Add | Subtract | Multiply =>
-                     --  D2207: a checked x + k, x - k or x * k, k a
-                     --  constant, that did not trap lies within x's bounds
-                     --  moved by k.  One [1120] waived may have wrapped.
-                     if Varying /= No_Value and then not Waived
-                       and then (Code.Op /= Multiply or else Amount > 0)
-                       and then (Code.Op = Multiply or else Amount >= 0)
+                     elsif Code.Op = Divide and then Code.Args = 2
+                       and then Code.Result in Landin.Types.Integer_Name
+                       and then Value_Term
+                         (Positive (Operand (Code, 2))).Kind = Constant_Term
+                       and then Value_Term
+                         (Positive (Operand (Code, 2))).Number > 0
                      then
+                        --  D4743: a signed quotient by a constant above
+                        --  zero truncates toward zero and keeps the order.
                         declare
-                           High : constant Integer_Value :=
-                             Upper_Of (Varying);
-                           Low : constant Integer_Value :=
-                             Lower_Of (Varying);
-                           Most : constant Integer_Value :=
-                             Integer_Value'Last;
+                           Count : constant Integer_Value := Value_Term
+                             (Positive (Operand (Code, 2))).Number;
                         begin
-                           case Code.Op is
-                              when Add =>
-                                 if High <= Most - Amount then
-                                    Upper := Integer_Value'Min
-                                      (Upper, High + Amount);
-                                 end if;
-                                 if Low <= Most - Amount then
-                                    Lower := Low + Amount;
-                                 end if;
-                              when Subtract =>
-                                 if High >= Integer_Value'First + Amount then
-                                    Upper := Integer_Value'Min
-                                      (Upper, High - Amount);
-                                 end if;
-                                 if Low >= Integer_Value'First + Amount then
-                                    Lower := Low - Amount;
-                                 end if;
-                              when others =>
-                                 if abs High <= Most / Amount then
-                                    Upper := Integer_Value'Min
-                                      (Upper, High * Amount);
-                                 end if;
-                                 if abs Low <= Most / Amount then
-                                    Lower := Low * Amount;
-                                 end if;
-                           end case;
+                           Upper := Integer_Value'Min
+                             (Upper, Upper_Of (Operand (Code, 1)) / Count);
+                           Lower := Lower_Of (Operand (Code, 1)) / Count;
                         end;
                      end if;
+                  when Add | Subtract | Multiply | Negation =>
+                     --  D2207, D4740: a checked operation that did not
+                     --  trap lies within its operands' bounds combined,
+                     --  and so does one [1120] waived when those bounds
+                     --  leave it no room to wrap.
+                     --  The greatest never rests on a counted slot's
+                     --  least; the least may, and says so through
+                     --  Consulted.
+                     declare
+                        Low, High : Integer_Value;
+                        Exact, Fits : Boolean;
+                        Saved : constant Slot_Id := Consulted;
+                        Saved_Two : constant Boolean := Consulted_Two;
+                     begin
+                        Operation_Bounds
+                          (Code, V, False, Low, High, Exact, Fits);
+                        if Exact and then (Fits or else not Waived) then
+                           Upper := Integer_Value'Min (Upper, High);
+                           Lower := Low;
+                        end if;
+                        Operation_Bounds
+                          (Code, V, True, Low, High, Exact, Fits);
+                        if Exact and then (Fits or else not Waived)
+                          and then Low > Lower
+                        then
+                           Lower := Low;
+                        else
+                           Consulted := Saved;
+                           Consulted_Two := Saved_Two;
+                        end if;
+                     end;
                   when Store =>
                      if Code.Slot /= No_Slot
                        and then Counted (Positive (Code.Slot))
@@ -2475,6 +3148,36 @@ package body Landin.IR.Simplification is
                                 Upper_Of (Operand (Code, 1));
                            end if;
                         end if;
+                        --  D4741: the values every store wrote.
+                        if not Parameter (Positive (Code.Slot))
+                          and then Kind_Of (Operand (Code, 1))
+                            in Landin.Types.Integer_Name
+                        then
+                           declare
+                              S : constant Positive := Positive (Code.Slot);
+                           begin
+                              Stores_Seen (S) := Stores_Seen (S) + 1;
+                              Stored_High (S) := Integer_Value'Max
+                                (Stored_High (S),
+                                 Upper_Of (Operand (Code, 1)));
+                              Stored_Low (S) := Integer_Value'Min
+                                (Stored_Low (S),
+                                 Lower_Of (Operand (Code, 1),
+                                           Counted => False));
+                           end;
+                        end if;
+                     end if;
+                  when Call =>
+                     if Code.Named /= No_Item
+                       and then Kind_Of (Into, Code.Named) = Routine
+                       and then Required (Positive (Code.Named))
+                         in 1 .. Code.Args
+                       and then Code.Args
+                         = Parameter_Count (Into, Code.Named)
+                     then
+                        Note_Requirement
+                          (Block,
+                           Operand (Code, Required (Positive (Code.Named))));
                      end if;
                   when others =>
                      null;
@@ -2504,37 +3207,41 @@ package body Landin.IR.Simplification is
                Consulted_Two := False;
                if Waived or else not Check_Is_Removable (Into, Item, V) then
                   null;
-               elsif Code.Op in Add | Subtract and then Varying /= No_Value
-               then
-                  --  x + k, with k a constant of x's own type.
+               elsif Code.Op in Add | Subtract | Multiply | Negation then
+                  --  D2207, D4740: the operands' bounds leave the result
+                  --  within its type.
                   declare
-                     Moved : constant Integer_Value :=
-                       (if Code.Op = Subtract then -Amount else Amount);
+                     Low, High : Integer_Value;
+                     Exact : Boolean;
+                     Saved : constant Slot_Id := Consulted;
+                     Saved_Two : constant Boolean := Consulted_Two;
                   begin
-                     Proved :=
-                       (if Moved >= 0
-                        then Upper_Of (Varying) <= Type_High (V) - Moved
-                        else Lower_Of (Varying) >= Type_Low (V) - Moved);
-                     if not Proved and then Moved >= 0 then
-                        Proved := Partner_High (Varying, Block)
-                          <= Type_High (V) - Moved;
+                     Operation_Bounds
+                       (Code, V, False, Low, High, Exact, Proved);
+                     if not Proved then
+                        Operation_Bounds
+                          (Code, V, True, Low, High, Exact, Proved);
+                        if not Proved then
+                           Consulted := Saved;
+                           Consulted_Two := Saved_Two;
+                        end if;
                      end if;
                   end;
-               elsif Code.Op = Multiply and then Varying /= No_Value then
-                  --  D2207: x * k, with k a constant: x's bounds times k.
-                  declare
-                     High : constant Integer_Value := Upper_Of (Varying);
-                     Low : constant Integer_Value := Lower_Of (Varying);
-                     Most : constant Integer_Value := Integer_Value'Last;
-                  begin
-                     Proved := Amount = 0
-                       or else (abs High <= Most / abs Amount
-                         and then abs Low <= Most / abs Amount
-                         and then High * Amount
-                           in Type_Low (V) .. Type_High (V)
-                         and then Low * Amount
-                           in Type_Low (V) .. Type_High (V));
-                  end;
+                  --  D2817: x + k, with k a constant of x's own type, below
+                  --  the partner that bounds x.
+                  if not Proved and then Varying /= No_Value
+                    and then Code.Op in Add | Subtract
+                  then
+                     declare
+                        Moved : constant Integer_Value :=
+                          (if Code.Op = Subtract then -Amount else Amount);
+                     begin
+                        if Moved >= 0 then
+                           Proved := Partner_High (Varying, Block)
+                             <= Type_High (V) - Moved;
+                        end if;
+                     end;
+                  end if;
                elsif Code.Op in Load_Element | Store_Element | Storage_Address
                then
                   declare
@@ -2583,6 +3290,30 @@ package body Landin.IR.Simplification is
                   Code.Unchecked := True;
                   Into.Code.Replace_Element (Held.Values.First + Positive (V),
                                              Code);
+               end if;
+               --  D4744: a shift by an amount its bounds keep at least zero
+               --  and below the width needs no test of it.  A constant
+               --  amount every backend already reads.
+               if Code.Op in Shift_Left | Shift_Right and then Code.Args = 2
+                 and then Code.Result in Landin.Types.Integer_Name
+                 and then Code_At (Operand (Code, 2)).Op /= Number
+                 and then Kind_Of (Operand (Code, 2))
+                   in Landin.Types.Integer_Name
+               then
+                  Consulted := No_Slot;
+                  Consulted_Two := False;
+                  if Lower_Of (Operand (Code, 2), Counted => False) >= 0
+                    and then Upper_Of (Operand (Code, 2))
+                      < Integer_Value (Landin.Types.Width
+                          (Landin.Types.Integer_Name (Code.Result), Facts))
+                  then
+                     Code := Code_At (V);
+                     Code.Within_Width := True;
+                     Into.Code.Replace_Element
+                       (Held.Values.First + Positive (V), Code);
+                  end if;
+                  Consulted := No_Slot;
+                  Consulted_Two := False;
                end if;
             end Visit;
          begin
@@ -2634,6 +3365,8 @@ package body Landin.IR.Simplification is
                              Store_Total (Positive (Code.Slot)) + 1;
                            Store_Block (Positive (Code.Slot)) :=
                              Natural (Code.In_Block);
+                           Store_Value (Positive (Code.Slot)) :=
+                             Operand (Code, 1);
                         end if;
                      end if;
                      for A in 1 .. Code.Assembly_Run.Count loop
@@ -2647,6 +3380,122 @@ package body Landin.IR.Simplification is
                            end if;
                         end;
                      end loop;
+                  end;
+               end if;
+            end loop;
+            for P in 1 .. Parameter_Count (Into, Item) loop
+               Parameter (Positive (Nth_Parameter (Into, Item, P))) := True;
+            end loop;
+            if Result_Slot (Into, Item) /= No_Slot then
+               Parameter (Positive (Result_Slot (Into, Item))) := True;
+            end if;
+            for V in 1 .. Value_Total loop
+               if Keep (Held.Values.First + V)
+                 and then Code_At (Value_Id (V)).Op = Store
+                 and then Code_At (Value_Id (V)).Slot /= No_Slot
+                 and then Eligible (Positive (Code_At (Value_Id (V)).Slot))
+                 and then Kind_Of (Operand (Code_At (Value_Id (V)), 1))
+                   in Landin.Types.Integer_Name
+               then
+                  declare
+                     S : constant Positive :=
+                       Positive (Code_At (Value_Id (V)).Slot);
+                     Low, High : Integer_Value;
+                  begin
+                     Shaped (Operand (Code_At (Value_Id (V)), 1), 3,
+                             Low, High);
+                     Shaped_High (S) :=
+                       Integer_Value'Max (Shaped_High (S), High);
+                     Shaped_Low (S) :=
+                       Integer_Value'Min (Shaped_Low (S), Low);
+                  end;
+               end if;
+            end loop;
+            --  D4740: a slice's elements lie in the address space, from a
+            --  base above zero (D141), so its length times its element's
+            --  size is at most the largest `usize`.  What a slice address
+            --  takes as its length is one: a part of a frozen slot is
+            --  that length everywhere, and so is an eligible slot stored
+            --  once wherever its store has run.
+            for V in 1 .. Value_Total loop
+               if Keep (Held.Values.First + V)
+                 and then Code_At (Value_Id (V)).Op = Slice_Address
+                 and then Code_At (Value_Id (V)).Args >= 2
+               then
+                  declare
+                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Element : constant Field_Shape := Code.Element_Shape;
+                     Length : Value_Id := Operand (Code, 2);
+                     Size : Integer_Value := 0;
+                     Most : Integer_Value;
+                  begin
+                     if Element.Kind = Scalar_Field_Shape
+                       and then Element.Packing.Bits = 0
+                       and then Kind_Of (Length) in Landin.Types.Integer_Name
+                     then
+                        Size := Integer_Value
+                          (Landin.Targets.Bytes
+                             (Landin.Types.Storage_Size
+                                (Element.Element, Facts)));
+                     end if;
+                     if Size > 1 then
+                        Most := Type_High (Length) / Size;
+                        for Step in 1 .. 4 loop
+                           declare
+                              Reached : constant Instruction :=
+                                Code_At (Length);
+                              Found : Natural := 0;
+                              Part : Natural := 0;
+                           begin
+                              exit when Reached.Slot = No_Slot
+                                or else Reached.Op not in Load | Load_Field;
+                              if Frozen (Positive (Reached.Slot))
+                                and then (Reached.Op = Load
+                                          or else (Plain (Reached)
+                                            and then Reached.Nested.Count = 0
+                                            and then Reached.Source_Nested
+                                              .Count = 0))
+                              then
+                                 Part := (if Reached.Op = Load then 0
+                                          else Natural (Reached.Part));
+                                 for Index in 1 .. Natural
+                                   (Fixed_Lengths.Length)
+                                 loop
+                                    if Fixed_Lengths (Index).Slot
+                                      = Reached.Slot
+                                      and then Fixed_Lengths (Index).Part
+                                        = Part
+                                    then
+                                       Found := Index;
+                                    end if;
+                                 end loop;
+                                 if Found = 0 then
+                                    Fixed_Lengths.Append
+                                      (Fixed_Length'
+                                         (Slot => Reached.Slot, Part => Part,
+                                          Most => Most));
+                                 else
+                                    Fixed_Lengths (Found).Most :=
+                                      Integer_Value'Min
+                                        (Fixed_Lengths (Found).Most, Most);
+                                 end if;
+                                 exit;
+                              end if;
+                              exit when Reached.Op /= Load
+                                or else not Eligible
+                                  (Positive (Reached.Slot))
+                                or else Parameter (Positive (Reached.Slot))
+                                or else Store_Total
+                                  (Positive (Reached.Slot)) /= 1;
+                              Slot_Length (Positive (Reached.Slot)) :=
+                                Integer_Value'Min
+                                  (Slot_Length (Positive (Reached.Slot)),
+                                   Most);
+                              Length := Store_Value
+                                (Positive (Reached.Slot));
+                           end;
+                        end loop;
+                     end if;
                   end;
                end if;
             end loop;
@@ -2976,6 +3825,10 @@ package body Landin.IR.Simplification is
                   end loop;
                   Note_Edges (Positive (Block));
                   Undo_To (Local);
+                  for Fact of Call_Facts loop
+                     Assume (Fact);
+                  end loop;
+                  Call_Facts.Clear;
                   for Index_At in 1 .. Stored_Count loop
                      Stored_Here (Stored_List (Index_At)) := False;
                   end loop;
@@ -3035,6 +3888,13 @@ package body Landin.IR.Simplification is
            Rewriting.Keep_Vectors.To_Vector
              (True, Into.Code.Length);
       begin
+         for I in 1 .. Item_Count (Into) loop
+            if Kind_Of (Into, Item_Id (I)) = Routine
+              and then not Is_External (Into, Item_Id (I))
+            then
+               Find_Required (Item_Id (I));
+            end if;
+         end loop;
          for I in 1 .. Item_Count (Into) loop
             if Kind_Of (Into, Item_Id (I)) = Routine
               and then not Is_External (Into, Item_Id (I))

@@ -5299,6 +5299,22 @@ package body Landin.Backend.Arm64 is
                                (Pattern (Bits) - Right_Bits)));
                      Deliver (Value, Into, Extended => True);
                   when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
+                     --  D4744: an amount proved at least zero and below
+                     --  the width, in a register, shifts by it in place;
+                     --  a 32-bit view's shift takes it modulo 32, which
+                     --  changes nothing below 32.
+                     if not Known and then Bits >= 32
+                       and then Landin.IR.Is_Within_Width
+                         (Of_Unit, Item, Value)
+                     then
+                        Left := Unbounded.To_Unbounded_String
+                          (Read (Left_Value, "x9"));
+                        Emit ((if Op = Landin.IR.Shift_Left then "lsl "
+                               elsif Signed then "asr " else "lsr ")
+                              & View (Into) & ", " & L & ", " & Right (""));
+                        Deliver (Value, Into, Extended => True);
+                        return;
+                     end if;
                      if not Known or else Right_Bits >= Pattern (Bits) then
                         Done := False;
                         return;
@@ -6483,19 +6499,33 @@ package body Landin.Backend.Arm64 is
                            when Landin.IR.Bitwise_Xor => Emit
                              ("eor x9, x9, x10");
                            when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
-                              if Signed then
-                                 Emit ("tbnz x10, #63, " & Trap);
+                              --  D4744: an amount proved at least zero and
+                              --  below the width needs neither test.
+                              if Optimized and then Landin.IR.Is_Within_Width
+                                (Of_Unit, Item, Value)
+                              then
+                                 Emit ((if Op = Landin.IR.Shift_Left
+                                        then "lsl "
+                                        elsif Signed then "asr "
+                                        else "lsr ")
+                                       & "x9, x9, x10");
+                              else
+                                 if Signed then
+                                    Emit ("tbnz x10, #63, " & Trap);
+                                 end if;
+                                 Emit ("cmp x10, #" & Trimmed (Natural'Image
+                                   (Bits)));
+                                 Emit ("b.lo " & Done & "_shift");
+                                 Emit ("mov x9, #0");
+                                 Emit ("b " & Done);
+                                 Put (Done & "_shift:");
+                                 Emit ((if Op = Landin.IR.Shift_Left
+                                        then "lsl "
+                                        elsif Signed then "asr "
+                                        else "lsr ")
+                                       & "x9, x9, x10");
+                                 Put (Done & ":");
                               end if;
-                              Emit ("cmp x10, #" & Trimmed (Natural'Image
-                                (Bits)));
-                              Emit ("b.lo " & Done & "_shift");
-                              Emit ("mov x9, #0");
-                              Emit ("b " & Done);
-                              Put (Done & "_shift:");
-                              Emit ((if Op = Landin.IR.Shift_Left then "lsl "
-                                elsif Signed then "asr " else "lsr ") &
-                                  "x9, x9, x10");
-                              Put (Done & ":");
                            when others => raise Compiler_Defect with
                              "invalid integer operation";
                         end case;

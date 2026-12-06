@@ -8046,17 +8046,23 @@ package body Landin.Backend.RiscV is
                               Emit ("xor " & Into & ", " & Left & ", "
                                     & Right);
                            when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
-                              if Signed then
-                                 Extract ("x18", "x6",
-                                          Natural (Width) - 1, 1);
-                                 Emit ("bnez x18, " & Trap);
+                              --  D4744: an amount proved at least zero and
+                              --  below the width needs neither test.
+                              if not Landin.IR.Is_Within_Width
+                                (Of_Unit, Item, Value)
+                              then
+                                 if Signed then
+                                    Extract ("x18", "x6",
+                                             Natural (Width) - 1, 1);
+                                    Emit ("bnez x18, " & Trap);
+                                 end if;
+                                 Compare ("x6", Trimmed (Natural'Image
+                                   (Bits)), Literal => True);
+                                 Branch ("lo", Done & "_shift");
+                                 Emit ("li x5, 0");
+                                 Emit ("j " & Done);
+                                 Put (Done & "_shift:");
                               end if;
-                              Compare ("x6", Trimmed (Natural'Image
-                                (Bits)), Literal => True);
-                              Branch ("lo", Done & "_shift");
-                              Emit ("li x5, 0");
-                              Emit ("j " & Done);
-                              Put (Done & "_shift:");
                               Emit ((if Op = Landin.IR.Shift_Left then "sll "
                                 elsif Signed then "sra " else "srl ") &
                                   "x5, x5, x6");

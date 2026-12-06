@@ -98,6 +98,7 @@ package Landin.IR.Verifier is
       Field_Shape_Malformed,
       Condition_Is_Not_A_Bool,
       Unchecked_Not_Removable,
+      Within_Width_Not_A_Shift,
       Sealed_Slot_Exposed,
       --  Places [1900] and module values [1940].
       Slot_Out_Of_Range,

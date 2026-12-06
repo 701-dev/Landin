@@ -711,7 +711,18 @@ so `line[width]` then `inc width` cannot carry (D2816). Of two slots
 counted up from one block, one is at most the other before its own step
 when it starts no higher, steps no further, and cannot step again before
 the other has: `inc index` under an `if` inside `for at in 0..<n` never
-passes `at`, so it cannot carry either (D2817). Such a check cannot fail, so its
+passes `at`, so it cannot carry either (D2817). A slice's length times
+its element's size fits a `usize`, so an index below the length of a
+`[]f64` is at most an eighth of the largest `usize`, and `i + j` of two
+such indices cannot carry (D4740). Two varying operands of `+`, `-` and
+`*`, and a unary `-`, are bounded together, and the bounds pass through
+a conversion, a division by a constant and an unsigned value less a part
+of itself, `x - ((x >> 1) & m)` (D4742, D4743); a slot holds the bounds
+of everything stored into it (D4741). After a call of a routine that
+returns only when one bool argument is true, `panic.require`, that
+argument's comparison holds, through an `and` too (D4745). A shift whose
+amount is proved at least zero and below the width is marked so, and
+the backends leave out its width test (D4744). Such a check cannot fail, so its
 instruction keeps its operation and is marked unchecked, which every
 backend reads as no check edge. The flag set by an `unchecked` region is
 never read as a fact. The dominator tree is Lengauer and Tarjan's, in
