@@ -16,95 +16,161 @@ scale_result: (item: type is math.floating, y: vector(item), beta: item)
     end if
 end scale_result
 
---- `y ← α·A·x + β·y`, the BLAS's `gemv`; `A·x` with `A`
---- transposed is this with `dense.transposed(a)`.  When `beta` is 0,
---- `into` is not read, and when `alpha` is 0, `a` and `x` are not.
---- Stops the program when `a` is not `into.length` by `x.length`.
-public multiply_vector: (item: type is math.floating, into: vector(item),
-                         alpha: item, a: matrix(item), x: vector(item),
-                         beta: item, caller where: site) -> none =
-    require(a.rows == into.length and a.columns == x.length, where: where)
-    if into.length == 0 then
-        return
-    end if
-    scale_result(into, beta)
-    if alpha == item(0) or x.length == 0 then
-        return
-    end if
-    require(matrix_within(a) and vector_within(x) and vector_within(into),
-            where: where)
-    --  Along rows, four rows at a time, so that each pass reads `x`
-    --  once for all four, each dot product summed in its own order.
-    --  Down columns, one column at a time: the backend runs that loop
-    --  two elements a step when the steps are 1, and two or four
-    --  columns a pass measured slower.  The views lie within their
-    --  storage, so the loops index them unchecked.
-    rows := a.rows
-    columns := a.columns
-    row_step := a.row_step
-    column_step := a.column_step
-    elements := a.values
-    xs := x.values
-    x_step := x.step
-    ys := into.values
-    y_step := into.step
-    unchecked begin
-        if column_step <= row_step then
-            --  Along rows: each element of `into` is a dot product.
-            row_2 := 2 * row_step
-            row_3 := 3 * row_step
-            mut i: usize = 0
-            while i + 4 <= rows do
-                mut total_0 := item(0)
-                mut total_1 := item(0)
-                mut total_2 := item(0)
-                mut total_3 := item(0)
-                mut at_a: usize = i * row_step
-                mut at_x: usize = 0
-                for j in 0..<columns do
-                    xj := xs[at_x]
-                    total_0 = total_0 + elements[at_a] * xj
-                    total_1 = total_1 + elements[at_a + row_step] * xj
-                    total_2 = total_2 + elements[at_a + row_2] * xj
-                    total_3 = total_3 + elements[at_a + row_3] * xj
-                    at_a += column_step
-                    at_x += x_step
-                end for
-                to := i * y_step
-                ys[to] = ys[to] + alpha * total_0
-                ys[to + y_step] = ys[to + y_step] + alpha * total_1
-                ys[to + 2 * y_step] = ys[to + 2 * y_step] + alpha * total_2
-                ys[to + 3 * y_step] = ys[to + 3 * y_step] + alpha * total_3
-                i += 4
-            end while
-            while i < rows do
-                mut total := item(0)
-                mut at_a: usize = i * row_step
-                mut at_x: usize = 0
-                for j in 0..<columns do
-                    total = total + elements[at_a] * xs[at_x]
-                    at_a += column_step
-                    at_x += x_step
-                end for
-                to := i * y_step
-                ys[to] = ys[to] + alpha * total
-                inc i
-            end while
-        else
-            --  Down columns: `into` gathers each column scaled.
-            for j in 0..<columns do
-                factor := alpha * xs[j * x_step]
-                mut at_a: usize = j * column_step
-                mut to: usize = 0
-                for i in 0..<rows do
-                    ys[to] = ys[to] + factor * elements[at_a]
-                    at_a += row_step
-                    to += y_step
-                end for
-            end for
+fixed if compiler.os == freestanding then
+    --- `y ← α·A·x + β·y`, the BLAS's `gemv`; `A·x` with `A`
+    --- transposed is this with `dense.transposed(a)`.  When `beta` is 0,
+    --- `into` is not read, and when `alpha` is 0, `a` and `x` are not.
+    --- Stops the program when `a` is not `into.length` by `x.length`.
+    public multiply_vector: (item: type is math.floating, into: vector(item),
+                             alpha: item, a: matrix(item), x: vector(item),
+                             beta: item, caller where: site) -> none =
+        require(a.rows == into.length and a.columns == x.length, where: where)
+        if into.length == 0 then
+            return
         end if
-    end unchecked
-end multiply_vector
+        scale_result(into, beta)
+        if alpha == item(0) or x.length == 0 then
+            return
+        end if
+        require(matrix_within(a) and vector_within(x) and vector_within(into),
+                where: where)
+        --  On firmware one row a pass along rows, the code kept small: four
+        --  rows take 2 KiB more of an RV32 image at none/off, past the 32 KiB
+        --  of the small consumer's.  Down columns one column a pass, which
+        --  the backend runs two elements a step when the steps are 1.  The
+        --  views lie within their storage, so the loops index them unchecked.
+        rows := a.rows
+        columns := a.columns
+        row_step := a.row_step
+        column_step := a.column_step
+        elements := a.values
+        xs := x.values
+        x_step := x.step
+        ys := into.values
+        y_step := into.step
+        unchecked begin
+            if column_step <= row_step then
+                --  Along rows: each element of `into` is a dot product.
+                mut i: usize = 0
+                while i < rows do
+                    mut total := item(0)
+                    mut at_a: usize = i * row_step
+                    mut at_x: usize = 0
+                    for j in 0..<columns do
+                        total = total + elements[at_a] * xs[at_x]
+                        at_a += column_step
+                        at_x += x_step
+                    end for
+                    to := i * y_step
+                    ys[to] = ys[to] + alpha * total
+                    inc i
+                end while
+            else
+                --  Down columns: `into` gathers each column scaled.
+                for j in 0..<columns do
+                    factor := alpha * xs[j * x_step]
+                    mut at_a: usize = j * column_step
+                    mut to: usize = 0
+                    for i in 0..<rows do
+                        ys[to] = ys[to] + factor * elements[at_a]
+                        at_a += row_step
+                        to += y_step
+                    end for
+                end for
+            end if
+        end unchecked
+    end multiply_vector
+else
+    --- `y ← α·A·x + β·y`, the BLAS's `gemv`; `A·x` with `A`
+    --- transposed is this with `dense.transposed(a)`.  When `beta` is 0,
+    --- `into` is not read, and when `alpha` is 0, `a` and `x` are not.
+    --- Stops the program when `a` is not `into.length` by `x.length`.
+    public multiply_vector: (item: type is math.floating, into: vector(item),
+                             alpha: item, a: matrix(item), x: vector(item),
+                             beta: item, caller where: site) -> none =
+        require(a.rows == into.length and a.columns == x.length, where: where)
+        if into.length == 0 then
+            return
+        end if
+        scale_result(into, beta)
+        if alpha == item(0) or x.length == 0 then
+            return
+        end if
+        require(matrix_within(a) and vector_within(x) and vector_within(into),
+                where: where)
+        --  Along rows, four rows at a time, so that each pass reads `x`
+        --  once for all four, each dot product summed in its own order.
+        --  Down columns, one column at a time: the backend runs that loop
+        --  two elements a step when the steps are 1, and two or four
+        --  columns a pass measured slower.  The views lie within their
+        --  storage, so the loops index them unchecked.
+        rows := a.rows
+        columns := a.columns
+        row_step := a.row_step
+        column_step := a.column_step
+        elements := a.values
+        xs := x.values
+        x_step := x.step
+        ys := into.values
+        y_step := into.step
+        unchecked begin
+            if column_step <= row_step then
+                --  Along rows: each element of `into` is a dot product.
+                row_2 := 2 * row_step
+                row_3 := 3 * row_step
+                mut i: usize = 0
+                while i + 4 <= rows do
+                    mut total_0 := item(0)
+                    mut total_1 := item(0)
+                    mut total_2 := item(0)
+                    mut total_3 := item(0)
+                    mut at_a: usize = i * row_step
+                    mut at_x: usize = 0
+                    for j in 0..<columns do
+                        xj := xs[at_x]
+                        total_0 = total_0 + elements[at_a] * xj
+                        total_1 = total_1 + elements[at_a + row_step] * xj
+                        total_2 = total_2 + elements[at_a + row_2] * xj
+                        total_3 = total_3 + elements[at_a + row_3] * xj
+                        at_a += column_step
+                        at_x += x_step
+                    end for
+                    to := i * y_step
+                    ys[to] = ys[to] + alpha * total_0
+                    ys[to + y_step] = ys[to + y_step] + alpha * total_1
+                    ys[to + 2 * y_step] = ys[to + 2 * y_step] + alpha * total_2
+                    ys[to + 3 * y_step] = ys[to + 3 * y_step] + alpha * total_3
+                    i += 4
+                end while
+                while i < rows do
+                    mut total := item(0)
+                    mut at_a: usize = i * row_step
+                    mut at_x: usize = 0
+                    for j in 0..<columns do
+                        total = total + elements[at_a] * xs[at_x]
+                        at_a += column_step
+                        at_x += x_step
+                    end for
+                    to := i * y_step
+                    ys[to] = ys[to] + alpha * total
+                    inc i
+                end while
+            else
+                --  Down columns: `into` gathers each column scaled.
+                for j in 0..<columns do
+                    factor := alpha * xs[j * x_step]
+                    mut at_a: usize = j * column_step
+                    mut to: usize = 0
+                    for i in 0..<rows do
+                        ys[to] = ys[to] + factor * elements[at_a]
+                        at_a += row_step
+                        to += y_step
+                    end for
+                end for
+            end if
+        end unchecked
+    end multiply_vector
+end if
 
 --- `A ← α·x·yᵀ + A`, the rank-one update, the BLAS's `ger`.  When
 --- `alpha` is 0 nothing is read or written.  Stops the program when
