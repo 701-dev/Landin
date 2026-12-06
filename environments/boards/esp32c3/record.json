@@ -1,8 +1,8 @@
 {
   "status": "passed",
-  "image_sha256": "2aec3e2c3407df33c5fee7541785299cf34c86d093523c8580bf9e5b8e2f429f",
+  "image_sha256": "908300f76455a9f3e1efba6120bf2bb1971888e560c303f0c7e25e7af08ff685",
   "image_name": "board.elf.bin",
-  "elf_sha256": "eaed5edf30288db78d0fc1db41db144e4158a2a43abca30933fed7b14b124755",
+  "elf_sha256": "5787cbfe139818849f03c470703c204d682d7af99d4d0f35b202ddc9a1a233ae",
   "image": {
     "chip": 5,
     "revisions": [
@@ -12,11 +12,11 @@
     "entry": "0x40380000",
     "segments": [
       "0x40380000+0x180",
-      "0x40380180+0x4ad4",
-      "0x40384c58+0x54"
+      "0x40380180+0x4398",
+      "0x40384518+0x54"
     ],
-    "checksum": "0x37",
-    "sha256": "8dbabb687c518c3050d64ea6ba97cee19b9b0d420e355f9979175309a79ff6bb"
+    "checksum": "0xce",
+    "sha256": "caa4414cb9559c88d401385d1b901a5318e5236916d5831fb20603525fe120e2"
   },
   "instructions": [],
   "flash": {
@@ -28,8 +28,8 @@
     "boot": "SPI_FAST_FLASH_BOOT",
     "loads": [
       "0x40380000+0x180",
-      "0x40380180+0x4ad4",
-      "0x40384c58+0x54"
+      "0x40380180+0x4398",
+      "0x40384518+0x54"
     ],
     "entry": "0x40380000"
   },
@@ -68,8 +68,8 @@
       "timer_interrupts_meanwhile": 100
     },
     "stream": {
-      "timer_events": 3465,
-      "receive_interrupts": 6344,
+      "timer_events": 3469,
+      "receive_interrupts": 6630,
       "echoed": 3014,
       "sent": 3614
     },
@@ -88,7 +88,7 @@
     "recoveries": 2,
     "dropped": 44,
     "overflows": 1,
-    "entries": 6346,
+    "entries": 6632,
     "boot_reason": 1,
     "byte_cell": 116,
     "half_cell": 29789,
@@ -96,47 +96,47 @@
   },
   "readback": [
     "0x40380000+0x180",
-    "0x40380180+0x4ad4"
+    "0x40380180+0x4398"
   ],
-  "uart_sha256": "db421d2b36fa06fa1ef0fa1e17119a5c38728f5bd48aa216904569efe5b5d3f5",
+  "uart_sha256": "bafd2c3b2278baa81b5a3d8862a6a1e1cde236341fbfe89a03c3230f33e97a0a",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
-    "sha256": "be355ca47281278e3a92d66eb3f997f41f04f8fd737ff31bf4538fa719149e47",
+    "sha256": "4828c2b2640e060c83969336d2602e092c460905d384d1457570de15db5bce9f",
     "marker": {
       "symbol": "_landin_fixed_ready",
       "address": 1070202900,
       "value": 1279678513,
-      "elf_sha256": "2467faacc5d3eda3b659e77a77992204ab5a20009271ad1fa63c94db9ccab726"
+      "elf_sha256": "0acdcecfed61ce725de72a42185e64cdd13e9f69946f1c349163c22870694ab2"
     }
   },
-  "seconds": 28.005,
+  "seconds": 27.592,
   "kernel_usb": {
-    "since": 1796195575.9889781,
-    "until": 1796195603.9655285,
+    "since": 1796541976.4624681,
+    "until": 1796542004.026928,
     "lines": [
       {
-        "time": 1796195580.252699,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 5"
+        "time": 1796541980.760747,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 89"
       },
       {
-        "time": 1796195583.204685,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 20 using xhci_hcd"
+        "time": 1796541983.708681,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 112 using xhci_hcd"
       },
       {
-        "time": 1796195583.308704,
+        "time": 1796541983.812719,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.2:1.0: ttyACM4: USB ACM device"
       },
       {
-        "time": 1796195599.292731,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 20"
+        "time": 1796541999.912722,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 112"
       },
       {
-        "time": 1796195602.28874,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 21 using xhci_hcd"
+        "time": 1796542002.868682,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 113 using xhci_hcd"
       },
       {
-        "time": 1796195602.388716,
+        "time": 1796542002.988693,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.2:1.0: ttyACM4: USB ACM device"
       }
     ],
@@ -159,8 +159,8 @@
       "tag": "t",
       "h": "00000bc7",
       "c": "00000002",
-      "i": "000018ca",
-      "m": "00000db7",
+      "i": "000019e8",
+      "m": "00000dbb",
       "p": "80000001",
       "q": "80000002",
       "k": "00000064",
@@ -205,7 +205,6 @@
     "hub-wait",
     "hub-status",
     "power-on",
-    "hub-wait",
     "hub-wait",
     "resident-ready"
   ]

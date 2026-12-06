@@ -1,8 +1,8 @@
 {
   "status": "passed",
-  "image_sha256": "0e43b07253df29c3d79417bba8e598296f640ed6df973b8584073c0f948ca086",
+  "image_sha256": "79c4d542b031886b6d645bc8e9c24bf8c9277d22cccf2a794b017312550e5522",
   "image_name": "board.elf",
-  "elf_sha256": "0e43b07253df29c3d79417bba8e598296f640ed6df973b8584073c0f948ca086",
+  "elf_sha256": "79c4d542b031886b6d645bc8e9c24bf8c9277d22cccf2a794b017312550e5522",
   "instructions": [
     "call8",
     "callx8",
@@ -49,7 +49,7 @@
       "timer_interrupts_meanwhile": 100
     },
     "stream": {
-      "timer_events": 2484,
+      "timer_events": 2491,
       "receive_interrupts": 6630,
       "echoed": 3014,
       "sent": 3614
@@ -119,10 +119,10 @@
   },
   "readback": [
     "0x40378000+0x404",
-    "0x40378404+0x5f5c",
+    "0x40378404+0x56d4",
     "0x3fca8000+0x28"
   ],
-  "uart_sha256": "bb86f57671c2d8c854291c5136e25a0d31ca974d26bbad251b40b3da3d8b5422",
+  "uart_sha256": "51031a11e06eb7267055d72b6b8bee5e94d531afa3221a98cefa5f9945f49624",
   "mode": "ram",
   "warm_load": {
     "board": "esp32s3",
@@ -140,12 +140,12 @@
       ],
       "contract": "warm-board-v1",
       "cpu1_stalled": true,
-      "elapsed_us": 10164,
+      "elapsed_us": 10183,
       "final_xtal_divider": 0,
       "initial_xtal_divider": 1,
       "instruction_visibility": {
         "address": 1077380272,
-        "elapsed_us": 12723,
+        "elapsed_us": 12992,
         "method": "cacheless-sram-memw-isync-single-step",
         "operations": [
           "memw",
@@ -183,7 +183,7 @@
       "peripheral_sources_stopped": true,
       "rom_reset": false
     },
-    "elf_sha256": "0e43b07253df29c3d79417bba8e598296f640ed6df973b8584073c0f948ca086",
+    "elf_sha256": "79c4d542b031886b6d645bc8e9c24bf8c9277d22cccf2a794b017312550e5522",
     "entry": 1077380096,
     "flash_written": false,
     "format_version": 1,
@@ -198,8 +198,8 @@
       },
       {
         "address": 1077380100,
-        "bytes": 24412,
-        "sha256": "db0c897bd4ed36cf924ea9bfe93150af22fe5d9443b0dcdab05d00d9905f4c08"
+        "bytes": 22228,
+        "sha256": "31c2c499c114b58475c394b2f1774c6a98737d0302a9f5fe0a7b48f71fcf0f5f"
       },
       {
         "address": 1070235648,
@@ -209,17 +209,17 @@
       {
         "address": 1070235688,
         "bytes": 84,
-        "sha256": "f63ac77fc7664a27f1201c10c6ab75c2bee22462a980d027c7bba4e41539bf07"
+        "sha256": "72863c2b957ae2b8811912c15346d8adf20a53d164370ac8cd42d9b1f5fc0a1f"
       }
     ],
     "stack": 1070399488,
     "status": "passed",
     "vector": 1077379072
   },
-  "seconds": 13.469,
+  "seconds": 13.607,
   "kernel_usb": {
-    "since": 1795854168.8521612,
-    "until": 1795854182.2958853,
+    "since": 1796542166.1495798,
+    "until": 1796542179.7296553,
     "lines": [],
     "status": "captured"
   },
@@ -244,7 +244,7 @@
       "h": "00000c9a",
       "c": "00000002",
       "i": "00001b51",
-      "m": "000010cb",
+      "m": "000010d6",
       "p": "00018042",
       "q": "00818040",
       "k": "00000064",
