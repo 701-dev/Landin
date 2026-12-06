@@ -29752,7 +29752,9 @@ paths a copied body forms through it), and no write that could reach the
 copy's source comes between any copy and any read it reaches, on every
 path. The local becomes an address slot holding the source's address,
 each copy into it stores that address, and its declaration stays, so a
-debugger describes it through the address. A write cannot reach the
+debugger describes it through the address. A local passed to a parameter
+D4761 fenced keeps its copy: the callee reads that parameter across its
+own writes on the proof that the local's storage is the local's own. A write cannot reach the
 source when it is a scalar slot's store, a copy into another such local,
 or a write to a frame slot that no such copy reads from and whose address
 goes only to a call that reads it by value or writes its result there;
@@ -29801,8 +29803,9 @@ a private slot. A routine every call of which is a direct call gets, for
 each address parameter, the private slots its arguments may lie in,
 through its callers' frames and their own parameters. A by-value
 aggregate parameter is fenced when every call's argument lies only in
-private slots, none a routine's own by-value parameter, and no `inout`
-argument of the same call may lie in any of them; `In_Place` then reads
+private slots, none a routine's own by-value parameter, and neither an
+`inout` argument nor the result destination of the same call may lie in
+any of them; `In_Place` then reads
 a fenced parameter in place whatever its routine writes. A recursive
 routine's slot is one identity for all its activations, so its own
 argument in the same slot is a conflict. On arm64 under QEMU
