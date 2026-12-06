@@ -1299,8 +1299,9 @@ buffer, as `core`'s is.
   arithmetic exactly, so the product's bits are the same on every target,
   until refine's own vector code replaces it;
   `--option=assembly_kernels=false` builds it from its ordinary Landin
-  loop alone, which every other target runs (D4900). The `f64` product at n=1000 takes TIMING_X86 times
-  OpenBLAS's time on one core (D2703, D4900).
+  loop alone, which every other target runs (D4900). The `f64` product at n=1000 takes 4.1 times OpenBLAS's
+  time on one x86-64 core at the baseline and 3.5 times at `x86-64-v3`,
+  and 3.6 times on an arm64 core (D2703, D4900).
   On the products stand LAPACK's linear equations and least squares,
   blocked over the matrix product (D3455, D3458): LU with partial
   pivoting, Cholesky, the symmetric indefinite LDLᵀ with Bunch and
