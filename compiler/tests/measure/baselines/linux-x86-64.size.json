@@ -4765,7 +4765,7 @@
   "x86-64-v3/speed-all/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 241601,
+    ".text": 241665,
     ".rodata": 54515,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4777,7 +4777,7 @@
   "x86-64-v3/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 815360,
+    ".text": 817344,
     ".rodata": 216811,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4789,7 +4789,7 @@
   "x86-64-v3/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 658817,
+    ".text": 659265,
     ".rodata": 144750,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4801,7 +4801,7 @@
   "x86-64-v3/speed-all/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 399361,
+    ".text": 399745,
     ".rodata": 75182,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4813,7 +4813,7 @@
   "x86-64-v3/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 593601,
+    ".text": 594177,
     ".rodata": 232732,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4848,7 +4848,7 @@
   "x86-64-v3/speed-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 137217,
+    ".text": 137537,
     ".rodata": 40375,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4859,7 +4859,7 @@
   },
   "x86-64-v3/speed-all/regex-redux": {
    "sections": {
-    ".text": 349800,
+    ".text": 350056,
     ".rodata": 102295,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4961,7 +4961,7 @@
   "x86-64-v3/speed-auto/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 241601,
+    ".text": 241665,
     ".rodata": 54515,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4973,7 +4973,7 @@
   "x86-64-v3/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 815360,
+    ".text": 817344,
     ".rodata": 216811,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4985,7 +4985,7 @@
   "x86-64-v3/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 658817,
+    ".text": 659265,
     ".rodata": 144750,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4997,7 +4997,7 @@
   "x86-64-v3/speed-auto/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 399361,
+    ".text": 399745,
     ".rodata": 75182,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5009,7 +5009,7 @@
   "x86-64-v3/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 593601,
+    ".text": 594177,
     ".rodata": 232732,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5044,7 +5044,7 @@
   "x86-64-v3/speed-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 137217,
+    ".text": 137537,
     ".rodata": 40375,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5055,7 +5055,7 @@
   },
   "x86-64-v3/speed-auto/regex-redux": {
    "sections": {
-    ".text": 349800,
+    ".text": 350056,
     ".rodata": 102295,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5157,7 +5157,7 @@
   "x86-64-v3/speed-off/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 237505,
+    ".text": 237569,
     ".rodata": 55017,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5169,7 +5169,7 @@
   "x86-64-v3/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 794242,
+    ".text": 796418,
     ".rodata": 216720,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5181,7 +5181,7 @@
   "x86-64-v3/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 639873,
+    ".text": 640257,
     ".rodata": 144702,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5193,7 +5193,7 @@
   "x86-64-v3/speed-off/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 393025,
+    ".text": 393473,
     ".rodata": 75342,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5205,7 +5205,7 @@
   "x86-64-v3/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 589313,
+    ".text": 589761,
     ".rodata": 232732,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5240,7 +5240,7 @@
   "x86-64-v3/speed-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 134721,
+    ".text": 135105,
     ".rodata": 40375,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5251,7 +5251,7 @@
   },
   "x86-64-v3/speed-off/regex-redux": {
    "sections": {
-    ".text": 348968,
+    ".text": 349224,
     ".rodata": 102295,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6529,7 +6529,7 @@
   "x86-64-v4/speed-all/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 242049,
+    ".text": 242113,
     ".rodata": 54572,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6541,7 +6541,7 @@
   "x86-64-v4/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 815808,
+    ".text": 817792,
     ".rodata": 216868,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6553,7 +6553,7 @@
   "x86-64-v4/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 659265,
+    ".text": 659713,
     ".rodata": 144807,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6565,7 +6565,7 @@
   "x86-64-v4/speed-all/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 399809,
+    ".text": 400193,
     ".rodata": 75239,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6577,7 +6577,7 @@
   "x86-64-v4/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 594049,
+    ".text": 594625,
     ".rodata": 232789,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6612,7 +6612,7 @@
   "x86-64-v4/speed-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 137665,
+    ".text": 137985,
     ".rodata": 40432,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6623,7 +6623,7 @@
   },
   "x86-64-v4/speed-all/regex-redux": {
    "sections": {
-    ".text": 350248,
+    ".text": 350504,
     ".rodata": 102352,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6725,7 +6725,7 @@
   "x86-64-v4/speed-auto/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 242049,
+    ".text": 242113,
     ".rodata": 54572,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6737,7 +6737,7 @@
   "x86-64-v4/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 815808,
+    ".text": 817792,
     ".rodata": 216868,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6749,7 +6749,7 @@
   "x86-64-v4/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 659265,
+    ".text": 659713,
     ".rodata": 144807,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6761,7 +6761,7 @@
   "x86-64-v4/speed-auto/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 399809,
+    ".text": 400193,
     ".rodata": 75239,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6773,7 +6773,7 @@
   "x86-64-v4/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 594049,
+    ".text": 594625,
     ".rodata": 232789,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6808,7 +6808,7 @@
   "x86-64-v4/speed-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 137665,
+    ".text": 137985,
     ".rodata": 40432,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6819,7 +6819,7 @@
   },
   "x86-64-v4/speed-auto/regex-redux": {
    "sections": {
-    ".text": 350248,
+    ".text": 350504,
     ".rodata": 102352,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6921,7 +6921,7 @@
   "x86-64-v4/speed-off/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 237953,
+    ".text": 238017,
     ".rodata": 55074,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6933,7 +6933,7 @@
   "x86-64-v4/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 794690,
+    ".text": 796866,
     ".rodata": 216777,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6945,7 +6945,7 @@
   "x86-64-v4/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 640321,
+    ".text": 640705,
     ".rodata": 144759,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6957,7 +6957,7 @@
   "x86-64-v4/speed-off/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 393473,
+    ".text": 393921,
     ".rodata": 75399,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6969,7 +6969,7 @@
   "x86-64-v4/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 589761,
+    ".text": 590209,
     ".rodata": 232789,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -7004,7 +7004,7 @@
   "x86-64-v4/speed-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 135169,
+    ".text": 135553,
     ".rodata": 40432,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -7015,7 +7015,7 @@
   },
   "x86-64-v4/speed-off/regex-redux": {
    "sections": {
-    ".text": 349416,
+    ".text": 349672,
     ".rodata": 102352,
     ".note.gnu.property": 64,
     ".tbss": 4,
