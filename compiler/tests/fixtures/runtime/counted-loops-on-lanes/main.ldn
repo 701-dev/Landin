@@ -1,0 +1,521 @@
+--  D4780: counted loops over slices, run on a vector register's lanes
+--  where the level has them, give the scalar loop's answer: every length
+--  around a vector's, slices that overlap at every distance, an index
+--  read ahead of or behind the counter, loops that count down, and
+--  searches that leave early.  Each is checked against a loop that
+--  carries a value source one iteration to the next, which stays scalar.
+
+mut f64_a: [80]f64 = zeroed
+mut f64_b: [80]f64 = zeroed
+mut f64_c: [80]f64 = zeroed
+mut u32_a: [96]u32 = zeroed
+mut u32_b: [96]u32 = zeroed
+mut u32_c: [96]u32 = zeroed
+mut u8_a: [96]u8 = zeroed
+mut u16_a: [96]u16 = zeroed
+mut u16_b: [96]u16 = zeroed
+mut u64_a: [96]u64 = zeroed
+mut u64_b: [96]u64 = zeroed
+mut f32_a: [96]f32 = zeroed
+mut f32_b: [96]f32 = zeroed
+
+--  y += a * x, element by element.
+axpy: (y: []mut f64, a: f64, x: []f64) -> none =
+    for i in 0..<lenof y do
+        y[i] = y[i] + a * x[i]
+    end for
+end axpy
+
+axpy_carried: (y: []mut f64, a: f64, x: []f64) -> (carry: f64) =
+    carry = 0.0
+    for i in 0..<lenof y do
+        y[i] = y[i] + a * x[i] + carry * 0.0
+        carry = y[i]
+    end for
+end axpy_carried
+
+fill: (into: []mut u32, value: u32) -> none =
+    for slot in into do
+        slot = value
+    end for
+end fill
+
+--  A forward copy, which a vector may run only when `into` does not
+--  start just above `source`.
+copy_up: (into: []mut u32, source: []u32) -> none =
+    unchecked begin
+        for at in usize(0)..<lenof source do
+            into[at] = source[at]
+        end for
+    end unchecked
+end copy_up
+
+copy_up_carried: (into: []mut u32, source: []u32) -> (carry: u32) =
+    carry = 0
+    unchecked begin
+        for at in usize(0)..<lenof source do
+            into[at] = source[at] +% (carry & 0)
+            carry = into[at]
+        end for
+    end unchecked
+end copy_up_carried
+
+--  A backward copy, counting down.
+copy_down: (into: []mut u32, source: []u32) -> none =
+    mut at: usize = lenof source
+    unchecked begin
+        while at > 0 do
+            into[at - 1] = source[at - 1]
+            dec at
+        end while
+    end unchecked
+end copy_down
+
+copy_down_carried: (into: []mut u32, source: []u32) -> (carry: u32) =
+    carry = 0
+    mut at: usize = lenof source
+    unchecked begin
+        while at > 0 do
+            into[at - 1] = source[at - 1] +% (carry & 0)
+            carry = into[at - 1]
+            dec at
+        end while
+    end unchecked
+end copy_down_carried
+
+--  core/big's limb shifts, into a slice that may be the one read.
+shift_left: (into: []mut u32, value: []u32, count: u32) -> none =
+    mut at: usize = lenof value
+    unchecked begin
+        while at > 1 do
+            high: u32 = value[at - 1]
+            low: u32 = value[at - 2]
+            into[at - 1] = if count == 0 then high
+                           else (high << count) | (low >> (32 - count)) end if
+            dec at
+        end while
+    end unchecked
+end shift_left
+
+shift_left_carried: (into: []mut u32, value: []u32, count: u32)
+                    -> (carry: u32) =
+    carry = 0
+    mut at: usize = lenof value
+    unchecked begin
+        while at > 1 do
+            high: u32 = value[at - 1]
+            low: u32 = value[at - 2]
+            into[at - 1] = (if count == 0 then high
+                            else (high << count) | (low >> (32 - count))
+                            end if) +% (carry & 0)
+            carry = into[at - 1]
+            dec at
+        end while
+    end unchecked
+end shift_left_carried
+
+shift_right: (into: []mut u32, value: []u32, count: u32) -> none =
+    unchecked begin
+        for at in usize(0)..<lenof value - 1 do
+            low: u32 = value[at]
+            high: u32 = value[at + 1]
+            into[at] = if count == 0 then low
+                       else (low >> count) | (high << (32 - count)) end if
+        end for
+    end unchecked
+end shift_right
+
+shift_right_carried: (into: []mut u32, value: []u32, count: u32)
+                     -> (carry: u32) =
+    carry = 0
+    unchecked begin
+        for at in usize(0)..<lenof value - 1 do
+            low: u32 = value[at]
+            high: u32 = value[at + 1]
+            into[at] = (if count == 0 then low
+                        else (low >> count) | (high << (32 - count))
+                        end if) +% (carry & 0)
+            carry = into[at]
+        end for
+    end unchecked
+end shift_right_carried
+
+--  Checked accesses, one read ahead of the counter.
+differences: (into: []mut f64, source: []f64) -> none =
+    for i in 0..<lenof into do
+        into[i] = source[i + 1] - source[i]
+    end for
+end differences
+
+differences_carried: (into: []mut f64, source: []f64) -> (carry: f64) =
+    carry = 0.0
+    for i in 0..<lenof into do
+        into[i] = source[i + 1] - source[i] + carry * 0.0
+        carry = into[i]
+    end for
+end differences_carried
+
+--  Two indices stepped beside the counter, as core/dense steps them.
+add_strided: (into: []mut f64, into_step: usize, x: []f64, x_step: usize,
+              count: usize) -> none =
+    mut to: usize = 0
+    mut at: usize = 0
+    for i in 0..<count do
+        into[to] = into[to] + 2.0 * x[at]
+        to += into_step
+        at += x_step
+    end for
+end add_strided
+
+add_strided_carried: (into: []mut f64, into_step: usize, x: []f64,
+                      x_step: usize, count: usize) -> (carry: f64) =
+    carry = 0.0
+    mut to: usize = 0
+    mut at: usize = 0
+    for i in 0..<count do
+        into[to] = into[to] + 2.0 * x[at] + carry * 0.0
+        carry = into[to]
+        to += into_step
+        at += x_step
+    end for
+end add_strided_carried
+
+--  Wrapping lanes of each width.
+mix16: (into: []mut u16, source: []u16) -> none =
+    unchecked begin
+        for i in usize(0)..<lenof source do
+            into[i] = (~source[i] ^ 0x5a5a) +% source[i] *% 3 -% 7
+        end for
+    end unchecked
+end mix16
+
+mix16_carried: (into: []mut u16, source: []u16) -> (carry: u16) =
+    carry = 0
+    unchecked begin
+        for i in usize(0)..<lenof source do
+            into[i] = (~source[i] ^ 0x5a5a) +% source[i] *% 3 -% 7 +% (carry & 0)
+            carry = into[i]
+        end for
+    end unchecked
+end mix16_carried
+
+mix64: (into: []mut u64, source: []u64, count: u64) -> none =
+    unchecked begin
+        for i in usize(0)..<lenof source do
+            into[i] = ((source[i] << count) | (source[i] >> 3)) & ~u64(0xff00)
+        end for
+    end unchecked
+end mix64
+
+mix64_carried: (into: []mut u64, source: []u64, count: u64) -> (carry: u64) =
+    carry = 0
+    unchecked begin
+        for i in usize(0)..<lenof source do
+            into[i] = (((source[i] << count) | (source[i] >> 3)) & ~u64(0xff00))
+                      +% (carry & 0)
+            carry = into[i]
+        end for
+    end unchecked
+end mix64_carried
+
+scale32: (into: []mut f32, source: []f32, by: f32) -> none =
+    unchecked begin
+        for i in usize(0)..<lenof source do
+            into[i] = -(source[i] * by) / 3.0
+        end for
+    end unchecked
+end scale32
+
+scale32_carried: (into: []mut f32, source: []f32, by: f32) -> (carry: f32) =
+    carry = 0.0
+    unchecked begin
+        for i in usize(0)..<lenof source do
+            into[i] = -(source[i] * by) / 3.0 + carry * 0.0
+            carry = into[i]
+        end for
+    end unchecked
+end scale32_carried
+
+--  Searches that leave at the first lane that matches.
+find_byte: (s: []u8, b: u8) -> (at: usize) =
+    at = 0
+    while at < lenof s do
+        return when s[at] == b
+        inc at
+    end while
+end find_byte
+
+find_byte_carried: (s: []u8, b: u8) -> (at: usize) =
+    at = 0
+    mut seen: u8 = 0
+    while at < lenof s do
+        return when s[at] == b +% (seen & 0)
+        seen = s[at]
+        inc at
+    end while
+end find_byte_carried
+
+find_other: (s: []u32, v: u32) -> (at: usize) =
+    at = 0
+    while at < lenof s do
+        return when s[at] <> v
+        inc at
+    end while
+end find_other
+
+find_other_carried: (s: []u32, v: u32) -> (at: usize) =
+    at = 0
+    mut seen: u32 = 0
+    while at < lenof s do
+        return when s[at] <> v +% (seen & 0)
+        seen = s[at]
+        inc at
+    end while
+end find_other_carried
+
+hash32: (s: []u32) -> (h: u64) =
+    h = 1469598103934665603
+    for x in s do
+        h = (h ^ u64(x)) *% 1099511628211
+    end for
+end hash32
+
+hash16: (s: []u16) -> (h: u64) =
+    h = 1469598103934665603
+    for x in s do
+        h = (h ^ u64(x)) *% 1099511628211
+    end for
+end hash16
+
+hash64: (s: []u64) -> (h: u64) =
+    h = 1469598103934665603
+    for x in s do
+        h = (h ^ x) *% 1099511628211
+    end for
+end hash64
+
+bits64: (x: f64) -> (b: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    b = view.val
+end bits64
+
+bits32: (x: f32) -> (b: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    b = view.val
+end bits32
+
+hashf64: (s: []f64) -> (h: u64) =
+    h = 1469598103934665603
+    for x in s do
+        h = (h ^ bits64(x)) *% 1099511628211
+    end for
+end hashf64
+
+hashf32: (s: []f32) -> (h: u64) =
+    h = 1469598103934665603
+    for x in s do
+        h = (h ^ u64(bits32(x))) *% 1099511628211
+    end for
+end hashf32
+
+seed32: (seed: u32) -> none =
+    mut x: u32 = seed
+    for i in usize(0)..<96 do
+        x = x *% 1664525 +% 1013904223
+        u32_a[i] = x
+        u32_b[i] = x
+    end for
+end seed32
+
+seedf64: () -> none =
+    for i in usize(0)..<80 do
+        f64_a[i] = f64(i64(i % 13)) * 0.375 - 1.5
+        f64_b[i] = f64(i64(i % 7)) - 2.0
+        f64_c[i] = f64_b[i]
+    end for
+end seedf64
+
+public main: () -> (code: i32) =
+    code = 42
+    --  axpy over every length to 37, and source every start to 3.
+    for start in usize(0)..<4 do
+        for n in usize(0)..<38 do
+            seedf64()
+            axpy(f64_b[start..<start + n], -0.5, f64_a[start..<start + n])
+            carry := axpy_carried(f64_c[start..<start + n], -0.5,
+                                  f64_a[start..<start + n])
+            _ = carry
+            if hashf64(f64_b[0..<80]) <> hashf64(f64_c[0..<80]) then
+                code = 1
+                return
+            end if
+        end for
+    end for
+    --  A fill leaves what lies around it alone.
+    for start in usize(0)..<5 do
+        for n in usize(0)..<38 do
+            seed32(u32(n))
+            fill(u32_a[start..<start + n], u32(n) *% 7)
+            for i in usize(0)..<96 do
+                expected: u32 = if i >= start and i < start + n then u32(n) *% 7
+                                else u32_b[i] end if
+                if u32_a[i] <> expected then
+                    code = 2
+                    return
+                end if
+            end for
+        end for
+    end for
+    --  Copies between slices of one array, at every distance both ways.
+    for distance in usize(0)..<20 do
+        for n in usize(0)..<40 do
+            seed32(u32(distance * 64 + n))
+            copy_up(u32_a[distance..<distance + n], u32_a[0..<n])
+            carry := copy_up_carried(u32_b[distance..<distance + n],
+                                     u32_b[0..<n])
+            _ = carry
+            if hash32(u32_a[0..<96]) <> hash32(u32_b[0..<96]) then
+                code = 3
+                return
+            end if
+            seed32(u32(distance * 64 + n + 1))
+            copy_up(u32_a[0..<n], u32_a[distance..<distance + n])
+            carry2 := copy_up_carried(u32_b[0..<n],
+                                      u32_b[distance..<distance + n])
+            _ = carry2
+            if hash32(u32_a[0..<96]) <> hash32(u32_b[0..<96]) then
+                code = 4
+                return
+            end if
+            seed32(u32(distance * 64 + n + 2))
+            copy_down(u32_a[distance..<distance + n], u32_a[0..<n])
+            carry3 := copy_down_carried(u32_b[distance..<distance + n],
+                                        u32_b[0..<n])
+            _ = carry3
+            if hash32(u32_a[0..<96]) <> hash32(u32_b[0..<96]) then
+                code = 5
+                return
+            end if
+            seed32(u32(distance * 64 + n + 3))
+            copy_down(u32_a[0..<n], u32_a[distance..<distance + n])
+            carry4 := copy_down_carried(u32_b[0..<n],
+                                        u32_b[distance..<distance + n])
+            _ = carry4
+            if hash32(u32_a[0..<96]) <> hash32(u32_b[0..<96]) then
+                code = 6
+                return
+            end if
+        end for
+    end for
+    --  core/big's shifts, in place and between overlapping slices.
+    for count in u32(0)..<33 do
+        for n in usize(1)..<30 do
+            for distance in usize(0)..<6 do
+                seed32(count *% 31 +% u32(n))
+                shift_left(u32_a[distance..<distance + n], u32_a[0..<n], count)
+                c1 := shift_left_carried(u32_b[distance..<distance + n],
+                                         u32_b[0..<n], count)
+                _ = c1
+                if hash32(u32_a[0..<96]) <> hash32(u32_b[0..<96]) then
+                    code = 7
+                    return
+                end if
+                seed32(count *% 37 +% u32(n))
+                shift_right(u32_a[0..<n], u32_a[distance..<distance + n],
+                            count)
+                c2 := shift_right_carried(u32_b[0..<n],
+                                          u32_b[distance..<distance + n],
+                                          count)
+                _ = c2
+                if hash32(u32_a[0..<96]) <> hash32(u32_b[0..<96]) then
+                    code = 8
+                    return
+                end if
+            end for
+        end for
+    end for
+    --  An index read ahead, checked.
+    for n in usize(0)..<40 do
+        seedf64()
+        differences(f64_b[0..<n], f64_a[0..<n + 1])
+        c := differences_carried(f64_c[0..<n], f64_a[0..<n + 1])
+        _ = c
+        if hashf64(f64_b[0..<80]) <> hashf64(f64_c[0..<80]) then
+            code = 9
+            return
+        end if
+    end for
+    --  Steps of one and of two.
+    for step in usize(1)..<3 do
+        for n in usize(0)..<38 do
+            seedf64()
+            add_strided(f64_b[0..<80], step, f64_a[0..<80], step, n)
+            c := add_strided_carried(f64_c[0..<80], step, f64_a[0..<80],
+                                     step, n)
+            _ = c
+            if hashf64(f64_b[0..<80]) <> hashf64(f64_c[0..<80]) then
+                code = 10
+                return
+            end if
+        end for
+    end for
+    --  Integer lanes of two and eight bytes, float lanes of four.
+    for n in usize(0)..<40 do
+        for i in usize(0)..<96 do
+            u16_a[i] = u16(i *% 2731 % 65536)
+            u64_a[i] = u64(i) *% 0x9e3779b97f4a7c15
+            f32_a[i] = f32(i64(i % 11)) * 0.25 - 1.0
+        end for
+        mix16(u16_b[0..<n], u16_a[0..<n])
+        h1 := hash16(u16_b[0..<n])
+        c1 := mix16_carried(u16_b[0..<n], u16_a[0..<n])
+        _ = c1
+        if h1 <> hash16(u16_b[0..<n]) then
+            code = 11
+            return
+        end if
+        mix64(u64_b[0..<n], u64_a[0..<n], u64(n % 70))
+        h2 := hash64(u64_b[0..<n])
+        c2 := mix64_carried(u64_b[0..<n], u64_a[0..<n], u64(n % 70))
+        _ = c2
+        if h2 <> hash64(u64_b[0..<n]) then
+            code = 12
+            return
+        end if
+        scale32(f32_b[0..<n], f32_a[0..<n], -1.75)
+        h3 := hashf32(f32_b[0..<n])
+        c3 := scale32_carried(f32_b[0..<n], f32_a[0..<n], -1.75)
+        _ = c3
+        if h3 <> hashf32(f32_b[0..<n]) then
+            code = 13
+            return
+        end if
+    end for
+    --  Searches: a match at every place, and none.
+    for n in usize(0)..<70 do
+        for i in usize(0)..<96 do
+            u8_a[i] = u8(i % 251)
+            u32_c[i] = 9
+        end for
+        for wanted in usize(0)..<n + 2 do
+            if find_byte(u8_a[0..<n], u8(wanted % 251))
+              <> find_byte_carried(u8_a[0..<n], u8(wanted % 251)) then
+                code = 14
+                return
+            end if
+        end for
+        for place in usize(0)..<n + 1 do
+            if place < n then
+                u32_c[place] = 10
+            end if
+            if find_other(u32_c[0..<n], 9)
+              <> find_other_carried(u32_c[0..<n], 9) then
+                code = 15
+                return
+            end if
+            if place < n then
+                u32_c[place] = 9
+            end if
+        end for
+    end for
+end main

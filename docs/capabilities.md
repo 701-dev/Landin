@@ -279,6 +279,14 @@ what each selects.
   YMM register from `x86-64-v3`, which writes them in the AVX2 forms
   (D4560); on arm64, 16 bytes in a NEON V register, never held across a
   call (D4720). Every other target keeps the loop.
+- At `--optimize speed` on those targets a counted loop over slices runs
+  its iterations a vector at a time, behind run-time guards, with the
+  loop itself running the iterations left over and every iteration when a
+  guard fails: element-wise float arithmetic, wrapping, bitwise and
+  shifted integers, fills and copies, `core/big`'s limb shifts, and
+  searches that stop at the first element that matches (D4780-D4782).
+  A loop that carries a value from one iteration to the next, such as a
+  sum, stays scalar.
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).

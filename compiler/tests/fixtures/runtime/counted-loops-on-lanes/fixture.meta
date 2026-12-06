@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: counted loops over slices, which the speed objective runs on a vector register's lanes where the level has them, give the scalar loop's answer at every length around a vector's, over slices that overlap at every distance both ways, with an index read ahead of or behind the counter, counting down, stepping two indices beside the counter, and leaving a search at the first lane that matches
+constructs: 0300, 0320, 0330, 0570, 1120, 1140, 1150, 1160, 1190
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+levels: x86-64-v2, x86-64-v3

@@ -2751,6 +2751,11 @@
     "runtime/core-zone-blocks": {
       "mode": "execute"
     },
+    "runtime/counted-loops-on-lanes": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the many loops and their scalar references take the image to 47,272 bytes of flash, over the 32 KiB profile by 14,504: the Cortex-M0 backend at none gives every IR slot a frame home of its own. On RV32's lane none/off needs 101,836 bytes and size/off and size/auto 36,492. Each profile still attempts execution; on Cortex-M0 size/off, size/auto and speed/auto, and on RV32 speed/auto, fit and execute the whole fixture, its results checked; this image limit is not runtime evidence. The fixture is about D4780's hosted vector lanes, which no firmware target has."
+    },
     "runtime/cstring-conversion-truncated-traps": {
       "mode": "restriction",
       "reason": "Its C signature compiles on Cortex-M0 since D920, but the program calls the C library's strdup, and firmware links no C library.",

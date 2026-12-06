@@ -7572,6 +7572,146 @@ linux-arm64, darwin-arm64, freebsd-arm64 and windows-arm64,
 `lanes-ready` in `compiler/tests/debugging/registers.ldn`, which GDB on
 linux-arm64 and LLDB on darwin-arm64 read a `[2]f64` from its V register
 at, its values written as floats.
+
+### D4780 — A counted loop over slices runs on a vector register's lanes
+
+**The tour said** at [0590] that vector instructions are an optimisation,
+never needed for a correct result, and that nothing is reassociated; D4560
+and D4720 hold an array of a vector register's size in one, but a loop
+over slices, an `axpy`, a fill, a copy, a byte search or `core/big`'s limb
+shifts, still ran one element at a time. The explicit vector form D4560
+names is still open, and nothing here presumes its design.
+
+**Chosen:** at `speed`, on a hosted x86-64 or arm64 target,
+`Landin.IR.Loop_Vectors` gives a counted loop a vector copy in front of it.
+The loop qualifies when its head compares one `usize` slot, the counter,
+with a constant or a slot the loop never writes, and its one latch steps
+the counter by one: up while it is below the bound, down while it is
+above. Its body is at most twelve blocks with no loop of their own and no
+way in but the head. Every value of the body is uniform, the same in every
+iteration a vector covers or differing only by an element's position, or
+holds one value per lane. Uniform values are constants, slots the loop
+never writes, the counter, other `usize` slots stepped by an amount the
+loop never changes, read before their step, and an element address of a
+slice at one of those plus or minus a constant. Lane values are read
+through such an address or computed from lane values and uniform ones by
+an operation each lane computes as the scalar one does: float `+`, `-`,
+`*`, `/` and negation, wrapping integer arithmetic and an unchecked one,
+which cannot trap, the bitwise operations, complement, and an unsigned
+shift of lanes of two bytes or more by an amount the loop never changes. A
+slot written with lane values is written before it is read in every
+iteration and read nowhere else; it becomes a vector slot. An equality of
+integer lanes is a mask, and its one use is a branch out of the loop: a
+search. A branch on a uniform condition inside the body stays a branch.
+Anything else keeps the loop scalar: a call, any other memory access, a
+conversion, a checked integer operation on lanes, a comparison other than
+equality, and above all a slot carried from one iteration to the next,
+such as a sum, so nothing is reordered and no product and sum are fused.
+At most one slice is written, a search writes none and steps nothing but
+its counter, and a loop that writes nothing and does not search is left
+alone.
+
+The copy runs only when guards before it pass, and otherwise the original
+loop runs every iteration: the loop runs at all; at least one vector's
+worth of iterations remain; every other stepped slot steps by exactly one;
+each checked element access is in bounds over every iteration the copy
+will run; the slice written does not start just above a slice read, going
+up, or just below it, going down, by less than a vector, where an
+iteration would read what an earlier one in the same vector wrote; and
+D4781's fields lie outside what is written. Where the slice read and the
+slice written are one slice indexed by one slot, the distance is known at
+compile time: a load an earlier lane's store could reach keeps the loop
+scalar, and no guard is made. Then the copy runs whole vectors of
+iterations, each block of the body one block of lanes, its loads before
+its store as each iteration's are, and steps the counter and every
+stepped slot by a vector. Going down, lane zero is the last iteration's
+element. It leaves the counter and every stepped slot where the original
+loop goes on, which runs the iterations that remain: the tail. A
+search's copy leaves for the original loop as soon as any lane matches,
+without stepping, and that loop leaves at the first element that does, as
+it would have. No trap moves: the copy's accesses were shown in bounds,
+its operations cannot trap, and the checks of the original loop are its
+own. A lane is as wide as the level's widest vector register: 16 bytes on
+x86-64 below `x86-64-v3` and on arm64, 32 bytes from `x86-64-v3`.
+
+Measured with `perf stat`'s user instructions, base `4234d9e41` against
+this, pidigits of 4,000 digits, its output the same: 9,733.8 M to 6,741.1
+M at `x86-64-v1` (−30.7%) and 9,221.7 M to 6,121.6 M at `x86-64-v3`
+(−33.6%), the limb shifts, copies, compares, differences and searches of
+`core/big` among the loops vectorized. `core/dense`'s `multiply_vector`
+of a 1,000 by 1,000 matrix laid out by columns, 2,000 times: 48,148.4 M
+to 20,452.5 M at `x86-64-v1` (−57.5%) and 9,943.0 M at `x86-64-v3`
+(−79.3%). A matrix laid out by rows takes the dot-product path, a sum
+carried across its loop, which stays scalar.
+
+**The alternatives:** reordering a reduction across lanes, which [0590]
+and D162 refuse, and contracting a product and a sum, which rounds once;
+a separate tail loop of its own, where the original loop already is one,
+and with it no code but the copy's; versioning on alignment, which
+x86-64's and arm64's unaligned moves make unnecessary; masked or gathered
+lanes for a branch on a lane condition, which neither SSE2 nor NEON has
+cheaply; a guard per store and load pair of a loop that writes two
+slices, left until a loop needs it; and loops of the RISC-V, Cortex-M and
+Xtensa targets, whose descriptions have no vector registers.
+
+**Pinned by** the runtime fixture `counted-loops-on-lanes`, run at every
+profile and at `x86-64-v2` and `x86-64-v3`, which checks every loop shape
+above against a loop that carries a value and so stays scalar, over every
+length around a vector's and slices of one array overlapping at every
+distance both ways, and `ir opt/counted loops run on vector lanes`.
+
+### D4781 — A field the loop reads, of storage whose address is taken, is guarded against its store
+
+**The tour said** nothing. D4780 reads a slot the loop never writes as
+invariant; but a slot whose address something takes, as a by-value
+parameter handed to a callee is, could be reached through that address by
+the loop's own store, and the original loop would then read the new value
+in the next iteration. `core/dense`'s vectors and matrices are such
+parameters, and the slices, steps and lengths their loops read are their
+fields.
+
+**Chosen:** such a read is invariant, and watched. For each one the copy's
+guards form the field's address and go on only when its bytes lie wholly
+below or wholly above the bytes the copy will store, so the store cannot
+reach it and every iteration reads what the first did. A search, which
+stores nothing, watches nothing.
+
+**The alternatives:** refusing the loop, which left `multiply_vector`
+scalar; and assuming that no slice reaches a parameter's own storage,
+which Landin does not promise.
+
+**Pinned by** the runtime fixture `counted-loops-on-lanes`, whose
+`add_strided` reads its steps from parameters as `core/dense` does.
+
+### D4782 — x86-64 and arm64 select D4780's lanes
+
+**The tour said** nothing.
+
+**Chosen:** a vector read or written through an address is one unaligned
+move of the whole register: `movupd`, or `vmovupd` at `x86-64-v3`,
+through whatever address operand the access is given; `ldr q` and `str q` on arm64, through a register, or through a
+base and an unscaled index for byte lanes, since a `q` access scales by
+sixteen only. x86-64 writes `pand`, `por`, `pxor` and `pcmpeq` for the
+bitwise operations and equality masks, complement as an exclusive or with
+all ones made in the scratch register, and `psll` and `psrl` with the
+amount in the low quadword of the scratch register, or of the result's own
+home where the result has no register, since the scratch then computes
+it; an amount at or past the lane's width gives zero, as D13's shift
+does. `pmovmskb` and a test give Any_Lane's bool. arm64 writes `and`,
+`orr`, `eor` and `mvn` on `.16b`, `cmeq` on the lanes' arrangement, and
+`ushl` by the amount at most the lane's width, broadcast and negated for a
+right shift, since `ushl` reads only each count's low byte; `umaxv` and a
+comparison give Any_Lane's bool.
+
+**The alternatives:** an all-ones constant in `.rodata` for complement, a
+load where `pcmpeqd` makes it in one instruction; a second scratch
+register, which the allocator would have to give up everywhere; and
+`ptest`, which needs SSE4.1.
+
+**Pinned by** the runtime fixture `counted-loops-on-lanes` at
+`x86-64-v1`, `x86-64-v2` and `x86-64-v3` and on every arm64 target it
+runs on.
+
 ### D438 — An immutable module integer is an array bound
 
 **The tour said** at [0520] that an array's length is part of its type, and
