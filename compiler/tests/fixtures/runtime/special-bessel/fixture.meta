@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/special's bessel_j, bessel_y, bessel_i and bessel_k are within 48, 56, 24 and 48 floats of the correctly rounded value at f64 and one at f32, or within that many units in the last place of their envelope where the error is measured against one, for each table's specials, random inputs and hardest-to-round inputs
+summary: numeric/special's bessel_j, bessel_y, bessel_i and bessel_k are within 48, 56, 24 and 48 floats of the correctly rounded value at f64 and one at f32, or within that many units in the last place of their envelope where the error is measured against one, for each table's specials, random inputs and hardest-to-round inputs
 program: main.ldn
 root: ../../../../..
 status: 42

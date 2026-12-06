@@ -7552,7 +7552,7 @@ which keeps an array literal's insertions in one register. DWARF's
 registers 64-95 are v0-v31 whole, so a vector slot held in one is
 described as that register, as a float in its low half already was, and
 GDB reads a `[2]f64` from it; CodeView numbers it from 180, q0. Measured
-on D4560's 4 by 2 kernel of `core/dense`'s product with `[2]f64` sums,
+on D4560's 4 by 2 kernel of `numeric/dense`'s product with `[2]f64` sums,
 20,000 rounds of 1,000 steps at `armv8-a` (QEMU's instruction count,
 refine's own code): 4,521.5 M instructions with D209's loops at `speed`
 and 581.4 M with V registers (−87.1%), 9,922.6 M and 981.7 M (−90.1%) at
@@ -7638,7 +7638,7 @@ Measured with `perf stat`'s user instructions, base `4234d9e41` against
 this, pidigits of 4,000 digits, its output the same: 9,733.8 M to 6,741.1
 M at `x86-64-v1` (−30.7%) and 9,221.7 M to 6,121.6 M at `x86-64-v3`
 (−33.6%), the limb shifts, copies, compares, differences and searches of
-`core/big` among the loops vectorized. `core/dense`'s `multiply_vector`
+`core/big` among the loops vectorized. `numeric/dense`'s `multiply_vector`
 of a 1,000 by 1,000 matrix laid out by columns, 2,000 times: 48,148.4 M
 to 20,452.5 M at `x86-64-v1` (−57.5%) and 9,943.0 M at `x86-64-v3`
 (−79.3%). A matrix laid out by rows takes the dot-product path, a sum
@@ -7666,7 +7666,7 @@ distance both ways, and `ir opt/counted loops run on vector lanes`.
 invariant; but a slot whose address something takes, as a by-value
 parameter handed to a callee is, could be reached through that address by
 the loop's own store, and the original loop would then read the new value
-in the next iteration. `core/dense`'s vectors and matrices are such
+in the next iteration. `numeric/dense`'s vectors and matrices are such
 parameters, and the slices, steps and lengths their loops read are their
 fields.
 
@@ -7681,7 +7681,7 @@ scalar; and assuming that no slice reaches a parameter's own storage,
 which Landin does not promise.
 
 **Pinned by** the runtime fixture `counted-loops-on-lanes`, whose
-`add_strided` reads its steps from parameters as `core/dense` does.
+`add_strided` reads its steps from parameters as `numeric/dense` does.
 
 ### D4782 — x86-64 and arm64 select D4780's lanes
 
@@ -27834,6 +27834,103 @@ hours of emulation for a figure that is exact at any size.
 `scripts/tests/test_measure_count.py`, and the gate's `measure-size` and
 `cortex-m-programs` jobs.
 
+### D4380 — A timed pair past its tolerance is retried after every pair is timed
+
+**The tour said** nothing. D1378 times a wall pair past its tolerance again
+at three times its samples and judges it on that, and a pair the runner
+moved still failed the whole `measure-time` job, whose re-run cost its
+minutes again.
+
+**Chosen:** D1378's timing and its re-timing at three times the samples
+are together the pair's first attempt, unchanged, and are all that runs
+where D4395 allows no retry. Once every pair is timed, each still past the
+tolerance is timed again on a fresh interleave of three times the samples,
+untimed runs first, at most as often as `scripts/noise.py` allows, and
+judged on its last attempt; `time.json` keeps the first and each retry's
+figure, and noise.py's record names the part
+`TARGET/LEVEL/PROFILE/WORKLOAD` with each attempt's ratio and seconds. No
+retry starts that would end past `--deadline`, which the job sets from its
+start to 160 of its 180 minutes as `LANDIN_MEASURE_DEADLINE`, the first
+attempt's re-timing standing for a retry's length.
+
+**The reason:** a retry is the job's re-run for one pair, a few seconds to
+a minute rather than the job; timed after the others, it is apart in time
+from the draw that met the noise.
+
+**The alternatives:** counting D1378's re-timing as a retry, which would
+change `main`'s judgement, where D4395 keeps the first failure failing;
+retrying a pair at once, within the moment that moved it; and a wider
+tolerance, which would pass a slower candidate too.
+
+**Pinned by** `scripts/tests/test_measure.py`'s
+`PairNoise.test_a_pair_over_once_passes_on_its_retry_and_is_recorded`,
+`PairNoise.test_a_pair_over_on_every_retry_fails_the_job`,
+`PairNoise.test_no_retry_where_the_gate_allows_none`,
+`PairNoise.test_no_retry_past_the_jobs_deadline` and
+`PairNoise.test_the_whole_run_retries_a_noisy_pair_after_every_pair_is_timed`.
+
+### D4381 — A pair whose base moved is the runner's noise
+
+**The tour said** nothing. Batch 5's `k-nucleotide` pair failed at 1.220
+while the base's own image, the same bytes as an hour before, took 1.07 to
+1.20 s against 0.63 s, and passed on the job's re-run at 0.63 s a side.
+
+**Chosen:** a pair still past the tolerance whose base moved by more than
+the tolerance is reported as `NOISE`, naming how, apart from a `SLOWER`
+candidate, and still fails the job: the base moved when its median moved
+against its own earlier timing in this run, or its own runs spread past
+the tolerance. Each attempt's record says whether its base moved, a
+retry's base held to the pair's first timing, and the report puts the
+run's median ratio beside the pair.
+
+**The reason:** the base's image is the commit before's, its bytes fixed,
+so a base that moved measures the runner; and a moved base shows nothing
+about the candidate, so it explains a failure without excusing it.
+
+**The alternatives:** holding the base to a recorded figure, which no
+tree keeps for wall time (D1378: the processor changes from run to run);
+the run's median ratio as the test, which every pair past the tolerance
+stands apart from; and passing a pair whose base moved, which would pass
+a slower candidate on a noisy runner.
+
+**Pinned by** `scripts/tests/test_measure.py`'s
+`PairNoise.test_batch_5_base_moved_is_retried_and_passes_on_a_fresh_interleave`
+and `PairNoise.test_batch_5_without_retries_is_reported_as_the_runners_noise`.
+
+### D4382 — A pair whose images execute the same instructions is placement
+
+**The tour said** nothing. Batch 7's `armv8-a/speed-auto/pidigits` failed
+`measure-time-linux-arm64` at 0.0120 against 0.0085 s, both images
+executing 110,288,912 instructions: only the cold code's layout had
+changed.
+
+**Chosen:** a pair still past the tolerance after its retries has both
+images counted at the timing run's own arguments and input with
+`scripts/measure_count.py`'s QEMU user emulation and plugin; the same
+count on both sides is reported as `PLACEMENT` and fails nothing, and
+differing counts are named beside the `SLOWER` line. At most four pairs a
+run are counted, and none past the deadline. Only `linux-x86-64`'s job
+counts: the nix-packages cache holds the pinned `qemu-user` for
+`x86_64-linux` alone, so `linux-arm64` reports the pair uncounted until it
+holds one for `aarch64-linux`, and macOS has no user emulation of its own
+programs nor counters a hosted runner's program may read.
+
+**The reason:** an exact count of the same program at the same input tells
+a slower candidate from one whose code merely lies elsewhere; under
+emulation it costs one pair's emulation, where every pair's would cost
+hours (D1378).
+
+**The alternatives:** the processor's own counters through `perf`, which
+GitHub's hosted virtual machines do not promise; Ubuntu's `qemu-user` on
+the arm64 runner, an unpinned emulator; counting at the fixture's own
+arguments, cheaper but another input than the one timed; and counting
+every pair, which would cost the job's limit.
+
+**Pinned by** `scripts/tests/test_measure.py`'s
+`PairNoise.test_the_same_instructions_both_sides_is_placement_not_a_failure`,
+`PairNoise.test_more_instructions_is_slower_and_says_both_counts` and
+`PairNoise.test_a_runner_that_cannot_count_says_why`.
+
 ### D1649 — A dispatch times a key once on its branch
 
 **The tour said** nothing. D1378's timing ran on the schedule and on every
@@ -27972,6 +28069,105 @@ and keeping the causes in an artifact, which expires.
 
 **Pinned by** `scripts/tests/test_gate_history.py`'s `Causes` cases and
 `Lanes.test_signatures_match_their_examples`.
+
+### D4395 — Known noise is retried inside its job, at most twice, and counted against its rate
+
+**The tour said** nothing. Over the 70 gate runs of 2026-11-27 and 11-28,
+noise failed eleven jobs, each costing its run a whole cycle, about 5,900
+job minutes in the runs after them: `measure-time`'s tolerance, the
+emulated FreeBSD and RV64 lanes at their time limits, a flaky script test
+and the Windows arm64 debugger session, and later a Microsoft link that
+exited 1 with nothing said. None is an outside signature the re-run of
+D2794's table takes, and a re-run of the whole job costs its minutes
+again.
+
+**Chosen:** each of those checks retries inside its job the one part that
+met the noise, the timed pair, the program past its limit, the test, the
+session or the link, at most twice and never past the job's limit, through
+`scripts/noise.py`. A retry runs on branch and batch pushes and a dispatch
+off `main`; on `main`'s push and the schedule, and on a developer's host,
+the first failure fails the job, the maintainer's answer of 2026-11-28.
+Every retried part is recorded with its first result and its retried ones,
+named in its job's summary and an annotation, and counted by lane in one
+`noise-retries` annotation of the aggregate, which `gate_history.py`
+records as `noise` causes beside the re-runs. The lane table keeps each
+retrying lane's noise rate, its failed jobs a later attempt or the same
+tree passed per run from 2026-11-01 to 2026-12-04, measured before the
+retries; a run in which a lane passed more retried parts than its entry
+allows, one, fails the gate as a regression, and `gate_history.py table`
+names a lane whose retries over the history pass three standard
+deviations above its rate, plus one.
+
+**The reason:** the part that met the noise is minutes, its job an hour
+and the gate a cycle; and a retry that is counted against a measured rate
+cannot hide a change that makes the part fail more often, which a silent
+retry would.
+
+**The alternatives:** more outside signatures for the re-run, which costs
+the whole job again and needs a cause in a log that these failures do not
+leave; longer limits, which slow every run to spare the rare one; and
+retrying on `main` too, which the maintainer declined, since `main`'s push
+usually reuses the branch's pass and a pass after a retry there is one a
+regression could hide behind.
+
+**Pinned by** `scripts/tests/test_noise.py`'s `Retry`, `Aggregate`,
+`History` and `Wiring` cases.
+
+### D4396 — A script test's one failed case, and the cancellation control's handler race, run again
+
+**The tour said** nothing. The scripts job failed on
+`test_host_slots.py`'s detached run, a `result.json` not yet written, and
+a Darwin job on `test_tool_cancellation.py`'s "refine ended before it
+installed its handlers"; each passed on its re-run.
+
+**Chosen:** under D4395, `scripts/script_tests.py` runs again the one
+failed case of a module that failed with exactly one, as
+`python3 MODULE Class.method`, recorded as lane `scripts` unless
+`LANDIN_NOISE_LANE` names another; a module with several failed cases is
+the change's and is not retried. `test_tool_cancellation.py` raises
+`HandlerRace` for the race alone and runs that case again from a clean
+start, recorded under the job's `LANDIN_NOISE_LANE`; any other failure of
+the control fails at once.
+
+**The reason:** a test is not retried by name: any one failing case is the
+part, and its retries are counted against the lane's rate, so a newly
+flaky test shows as a regression rather than a list kept by hand.
+
+**The alternatives:** a list of known flaky tests, which a new one escapes;
+retrying a whole module, which repeats its passed cases; and fixing each
+race first, which stays the aim for the two met and leaves the next.
+
+**Pinned by** `scripts/tests/test_script_tests.py`'s
+`test_a_test_failing_once_passes_on_its_retry_and_is_named`,
+`test_a_test_failing_every_retry_fails_the_run` and
+`test_two_failing_tests_are_the_changes_and_not_retried`, and
+`scripts/tests/test_noise.py`'s `ToolCancellation`.
+
+### D4397 — The links check asks a failing host again, and names it apart from the broken links
+
+**The tour said** nothing. The `links` workflow failed on sixteen
+`github.com` pages of unrelated repositories answering 503 in one burst,
+inside `lychee.toml`'s three retries two seconds apart, and on a
+`git.sr.ht` timeout; each run had to be read to tell a wrong link from a
+host briefly down.
+
+**Chosen:** `scripts/links_check.py` runs lychee with a JSON report, then
+asks again, after one minute and after four more, for each link that met a
+5xx answer or a timeout, over a scratch document listing them. A link
+answered 4xx, or whose host does not exist or refuses the connection, is
+broken and fails the run; one still failing after the last wait names its
+host as not reached, in a warning and the job's summary, and does not fail
+it.
+
+**The reason:** a burst passes in minutes and a broken link stays, so the
+wait tells them apart without accepting a 5xx outright.
+
+**The alternatives:** accepting every 5xx, which never reports a host that
+is gone for good; longer lychee retries over every link, which slow every
+run; and accepting a 5xx from a host that answered other pages, which
+lychee's report does not list without its verbose output.
+
+**Pinned by** `scripts/tests/test_links_check.py`.
 
 ### D2795 — The lane table declares each lane's inputs and keeps its figures, in the tree
 
@@ -34405,6 +34601,63 @@ still refuse` and `a target not emitting yet lapses when it emits`,
 `scripts/tests/test_add_fixture.py`'s
 `test_arm64_not_emitting_yet_stands_for_a_parity_record`.
 
+### D4384 — The test program keeps each program's time, and runs one that met its limit again under emulation
+
+**The tour said** nothing. The fixture execution suite ran each compiled
+program under its two-minute limit and said only "the program exceeded
+its execution time limit"; the RV64 lane under `qemu-riscv64` met that
+limit on slow runners with programs that passed on the next run.
+
+**Chosen:** `Landin.Testing.Limits` times every attempt of a compiled
+program; the suite keeps each one's seconds, result and limit, a line of
+JSON, in the file `LANDIN_PROGRAM_TIMES` names, written once a case has
+run its programs, and with `LANDIN_TEST_TIMINGS` names on standard error
+each program past half its limit. On a lane with a runner, `--runner=`,
+a program that met its limit runs again, at most `LANDIN_NOISE_RETRIES`
+times, two at most, and none that would end past the job's deadline
+(D4385); its checks are the last attempt's, and it is named on standard
+error and added to `LANDIN_NOISE_RECORD` under `LANDIN_NOISE_LANE` in
+`scripts/noise.py`'s form (D4395). The RV64 job sets all four and keeps
+the times as the artifact `rv64-qemu-times-N`.
+
+**The reason:** a lane under emulation runs a program several times
+slower than its host, and the noise is the one program; a native program
+that meets two minutes has hung far more often than it has met a slow
+host, so a native lane, `freebsd-host` and every hosted runner among
+them, fails it at once. The times stay out of the transcript, which is
+the same on every host, and out of standard error unless timings are
+asked for, which `scripts/parallel-equivalence.sh` compares.
+
+**The alternatives:** retrying on every lane wherever the gate allows
+retries; writing each time as it is taken, which rewrites the file once
+a program through a filesystem interface with no append; and a time on
+every program's progress line, which the equivalence check would see.
+
+**Pinned by** the fixture execution suite's cases "a program at its
+limit is run again" and "a program past half its limit is named", over a
+fake runner and a fake filesystem.
+
+### D4385 — A retry ends ten minutes before the job's limit
+
+**The tour said** nothing. A retry may not take a job past its own
+`timeout-minutes`, and a job does not know when it started.
+
+**Chosen:** the `freebsd` and `rv64-qemu` jobs' first step writes
+`LANDIN_JOB_DEADLINE`, the second since 1970 ten minutes inside their 60
+minutes, to the job's environment; the FreeBSD lane starts no retry
+that its limit and a minute more would take past it, and the test
+program none that the attempt that met the limit would.
+
+**The reason:** the steps after the run keep the evidence and the
+noise record, and a job cancelled at its limit keeps neither.
+
+**The alternatives:** a budget counted from the check's own start, which
+does not see the minutes spent restoring the build and booting the guest,
+and GitHub's job start, which no step is given.
+
+**Pinned by** the FreeBSD lane's control that no retry starts past the
+deadline and the suite's that none would end past it.
+
 ### D542 — A device description is a module of directives, and its generated half has one text
 
 **The tour said** at [1410] that a module is every `.ldn` file of one
@@ -36962,6 +37215,69 @@ refused a toolset the images do not carry. Between it and probe run
 45963302773 the images had moved Visual Studio from 18.12.12405.243 to
 18.12.12412.261, toolsets unchanged.
 
+### D4392 — A Microsoft link runs each command its driver names, and keeps each status
+
+**The tour said** nothing. Gate run 45932328693's `windows-arm64-microsoft`
+job failed one fixture with "the link exited 1" and the `link.exe` command
+line, and its kept `LABEL.link.log` held Clang's account of the link and
+the words "linker command failed due to signal": the `Hostx86\arm64`
+`link.exe` Clang chose had ended on a Windows exception, which Clang's
+driver reports as a signal and turns into an exit status 1 of its own,
+dropping the linker's. Nothing of the linker's output was lost, but the
+lane's failure quoted the log's last 600 bytes, the command line, and the
+linker's own status was nowhere.
+
+**Chosen:** the lane asks the driver for its commands with `-###`, runs
+each itself, and writes to `LABEL.link.log` the driver's account, then each
+command, everything it wrote to standard output and standard error, and
+its exit status in decimal and hexadecimal, naming a Windows exception
+such as `0xc0000005, an access violation`. A step that exits non-zero fails
+the link with that step's own words, or "it wrote nothing", and its status;
+the temporary object the assembler step wrote where the driver chose is
+removed, as the driver's own run removes it.
+
+**The reason:** the status a crashed `link.exe` leaves is the evidence that
+tells a crash on the runner from a link `link.exe` refused, and only the
+process that started the linker sees it. The commands are the driver's
+own, so the link is the one Clang would have run.
+
+**The alternatives:** keeping the driver's run and quoting more of its log,
+which still holds no status of the linker's; and running `link.exe` with a
+command line of the lane's own, which would no longer test the link Clang
+chooses for refine's command (D2327).
+
+**Pinned by** `scripts/tests/test_windows_lane.py`'s `DriverCommands`,
+`Replay` and `RetriedLink`, and the gate's `windows-microsoft` and
+`windows-arm64-microsoft` jobs.
+
+### D4393 — A failed Microsoft link is retried in its job and recorded
+
+**The tour said** nothing. The fixture gate run 45932328693 lost passed when
+the job ran again, which cost the whole job's minutes; no outside signature
+named the failure.
+
+**Chosen:** a link that ran and exited non-zero (D4392) runs again, at most
+as often as the gate allows a retry (D4395), never on `main`'s gate or the
+schedule. Each failed attempt's log is kept as `LABEL.attempt-N.link.log`
+beside the last attempt's `LABEL.link.log`, which the jobs' evidence keeps,
+and the retried link is recorded through `scripts/noise.py` under the job's
+lane, `windows-microsoft` or `windows-arm64-microsoft`, with the fixture's
+label as its part. A link that ran the wrong linker, a changed assembly, a
+timeout or a driver that refused the link fails at once. Both jobs run the
+bundle's own `scripts/noise.py`, which the bundle carries under `lane/`
+since the jobs check nothing out, and upload the record as their
+`noise-retries` artifact.
+
+**The reason:** one link is a second's work, and its retry costs nothing
+beside a job's re-run; the record keeps the crash visible, so that a lane
+whose links crash more often than the measured rate is named.
+
+**The alternatives:** an outside signature for "the link exited 1", which
+would take any link failure for the runner's; and leaving the job's re-run
+to take it, which costs the job's 45 minutes again.
+
+**Pinned by** `scripts/tests/test_windows_lane.py`'s `RetriedLink`.
+
 ### D2427 — A FreeBSD x86-64 compiler builds for its own host and links with the base system's `cc`
 
 **Amended by D2469.** A compiler built on FreeBSD arm64 defaults to
@@ -37073,6 +37389,43 @@ the one `refine` runs with.
 **Pinned by** the gate's `freebsd-host-1` and `freebsd-host-2` jobs, the
 complete local native suite on FreeBSD x86-64, and the Linux shards,
 which run the same cases unchanged.
+
+### D4383 — The FreeBSD guest times each program and runs one that met its limit again
+
+**The tour said** nothing. `compiler/tests/freebsd/check.py`'s guest ran
+each program under `timeout 60` and kept only its status, so a program
+close to that limit was seen only when a slow runner took it past it, and
+its time was found again by hand each time.
+
+**Chosen:** the guest script reads the guest's clock, `date +%s.%N`, on
+each side of every program into `LABEL.time` beside its status, and the
+lane keeps each program's seconds and guest status in its result in
+`summary.json`, lists the programs past half the limit under `past_half`
+and names each in its log. A program whose guest status is timeout(1)'s
+124 runs again alone, in a script of its own, at most
+`noise.retries_allowed()` times (D4395) and none that would start later
+than the program's limit and a minute before the job's deadline (D4385);
+it is recorded through `scripts/noise.py` under the lane table's key,
+`freebsd-ARCH-KIND`, with the guest's times, and its verdict reads the
+last attempt's files. A guest whose `date` writes no nanoseconds is read
+to the second.
+
+**The reason:** the program is the part that met the noise; booting the
+guest again or rerunning the job spends its minutes on every other
+program, and the guest's own clock times the program rather than the
+transfer around it.
+
+**The alternatives:** `/usr/bin/time` around the program, which writes
+nothing when timeout(1) stops it, and a program that would then pass its
+time limit without a record; timing on the host through the ssh session,
+which counts the script's transfer and every other program's; and a
+retry of the whole shard.
+
+**Pinned by** `scripts/tests/test_freebsd_lanes.py`'s fake guest: a
+program at its limit once passes on its retry and is recorded, one at it
+every time fails and is recorded, none is retried on `main` or past the
+deadline, a program past half its limit is named beside its time, and
+the clock is read to the second without nanoseconds.
 
 ### D2469 — A FreeBSD arm64 compiler builds for its own host
 
@@ -37932,6 +38285,38 @@ sessions met in the gate and the probes from their transcripts, and the
 measured the loss, and probe run 45987118367 ran the lane's sessions 100
 times on four fresh runners with the retry: 400 switch sessions passed, 12
 of them after an attempt that lost a step.
+
+### D4391 — The lost-step retry is recorded as noise, on every gate
+
+**From** D2970 and D4395.
+
+**The tour said** nothing. D2970 runs a Windows arm64 switch session in
+which LLDB lost a step again, three attempts in all, on every gate; D4395
+retries noise inside its job only off `main` and the schedule, where the
+first failure fails the job.
+
+**Chosen:** D2970's retry keeps running on every gate, `main`'s and the
+schedule's included, as it did, and is now the shared kind otherwise: at
+most `noise.MAX_RETRIES` retries, its three attempts, and each session that
+lost a step recorded through `scripts/noise.py` under the job's lane,
+`windows-arm64-debugger`, with the session's label as its part, so that the
+job's summary names it and the gate counts it against the lane's noise
+rate. Each lost attempt's transcript is kept as `LABEL.lost-N.transcript`,
+the last one's too. Any other failure of a session fails at once, and the
+x86-64 sessions, whose LLDB loses no step, run once.
+
+**The reason:** D2970 recognises the one fault exactly, from the
+transcript, as an outside signature recognises a runner's, and a lost step
+is about one session in fifty: with four switch sessions a run, taking the
+retry away on `main` would fail about one `main` gate in twelve on a fault
+no change of the repository's causes. Recording it on every gate is what
+D2970 lacked.
+
+**The alternatives:** D4395's rule alone, no retry on `main` or the
+schedule, for the failure rate above; and leaving D2970's retry unrecorded,
+which hides how often LLDB loses a step.
+
+**Pinned by** `scripts/tests/test_windows_lane.py`'s `LostStep`.
 
 ### D2480 — Windows' switch and start routines carry unwind tables an unwinder walks
 
@@ -41499,6 +41884,60 @@ the firmware programs', not the corpus's.
 `run.py`'s `rv32` part and the gate's `cortex-m` matrix, and
 `environments/cortex-m/test.py`'s `RV32Lanes`.
 
+### D4387 — A corpus session finds the finished guest by its pc, not a breakpoint
+
+**The tour said** nothing. Every corpus session, on all five Cortex-M and
+RV32 lanes, stopped its program with GDB breakpoints at the harness's
+`backend_done` and `backend_fault_done`, and QEMU translates every
+instruction of a page holding a breakpoint as a block of its own. The
+harness start shares its page with the program's first routines, so a
+fixture's time could depend on where the link put its hot code, as an
+Xtensa fixture's had, ten times slower past its 20 seconds. Measured on the
+lanes' own QEMU with a loop of two million iterations that the link put on
+`backend_done`'s page, at `none/off`, the run took 5.2 s at `armv6-m`, 4.8 s
+at `armv7e-m+fpv5-d16`, 2.7 s at `rv32imc` and 2.5 s at `rv32imac` with the
+two breakpoints, the same with one more on the loop's own page, and 0.12 to
+0.13 s with none at the end; a breakpoint on a page the guest never runs
+left it at the 0.12 to 0.25 s of none.
+
+**Chosen:** both loops are a single instruction branching to itself, so the
+session continues the guest with no breakpoint on them and interrupts it to
+read its pc, first after a millisecond and then after twice the wait
+before, up to 50 milliseconds, until the pc is one of the two loops
+(`environments/cortex-m/parked.py`). Any stop the guest makes itself, the
+stack guard's write watchpoint, ends the wait as before, and the session's
+20 seconds end it with the program still running, named by its pc. A
+look's interrupt is armed only for its own `continue`, since a served GDB
+runs one session after another. The instruction count of a program of
+one's own now stops at the first `backend_done` the plugin sees, since the
+guest runs on in its loop until a look finds it; a program that traps is
+given no count. The loop measured above takes 0.18 s at `armv6-m` and
+1.35 s at `rv32imc` with the same count, 104,000,076 instructions on Arm.
+The sessions of refine's own firmware startup, which stop at
+`_landin_firmware_returned`, keep their breakpoint: on RV32 an `unimp`
+follows that label, so no loop there is the program's end, and those
+sessions run the firmware and description lanes' probes and examples,
+small programs no corpus fixture reaches. The paint loop's stop at
+`backend_painted` is a breakpoint too, deleted before the program starts.
+
+**The reason:** a fixture's run time is the fixture's work, whatever its
+layout, and a lane's 20 seconds judge that work alone.
+
+**The alternatives:** aligning the two loops to a page of their own, which
+on a 32 KiB map gives up to a page of the reference's text to padding, and
+whose page size differs between QEMU's M-profile and RISC-V targets; a
+write watchpoint on `backend_result`, which QEMU implements by sending
+every access to its page through a slow path, a smaller layout-dependent
+cost on the program's data; semihosting exit, which D695 turned down since
+it reports a status and none of the state the session holds; and the
+measurement alone, which would have recorded a slowdown of twenty to forty
+times.
+
+**Pinned by** `environments/cortex-m/test.py`'s
+`test_a_parked_guest_is_found_by_its_pc`,
+`test_a_session_interrupts_a_program_still_running_and_names_its_pc` and
+`test_a_program_of_ones_own_is_counted_from_main_on_arm_alone`.
+
 ### D2489 — A locked Debian package comes from snapshot.debian.org when the pool has dropped it
 
 **Superseded by D2572.** The lock holds no Debian package, and `setup.py`
@@ -41867,6 +42306,68 @@ on RV32 (D661).
 
 **Pinned by** `environments/cortex-m/backend_corpus.py`'s lane `limit`
 handling and `stale_lane_limits`, and the inventory's `lanes` entries.
+
+### D4388 — A firmware corpus records each step's time beside its limit and names those past half
+
+**The tour said** nothing. No firmware lane said how long a program or a
+step took, so a fixture near a limit was seen only when a slower runner
+failed it: `cortex-m-rv32`'s object disassembly reached its 120 seconds in
+four gates, and `cortex-m-corpus`'s programs their 20, each time timed
+again by hand.
+
+**Chosen:** every Cortex-M corpus result keeps `steps`, each command and
+debugger session it ran as `[name, seconds, limit]`, and `program`, the
+program's own run from the stack's paint to its stop against the session's
+20 seconds, which the session writes to `ran.json`. A step past half its
+limit is listed in the result as `past_half_limit`, printed as `cortex
+corpus: past half a limit:`, written to the job's summary in the gate, and
+gathered with every run's steps in the lane's `times.json`, which the gate
+keeps as `cortex-m-times-PART` whether the lane passed or not. The Xtensa
+corpus keeps each executed program's guest seconds beside its 20 as
+`program_seconds` and names one past half the same way, in its verdict and
+result. `backend_corpus.py --program` prints the program's time beside its
+limit. Nothing is retried and no verdict changes.
+
+**The reason:** half of a limit on a fast host is about what a slow
+runner's share of it has been, so a fixture named there is the one to
+split before it fails a gate.
+
+**The alternatives:** the times in the retained evidence of a failed lane
+only, which is where they were already and which says nothing on a pass;
+a fixed margin in seconds, which means something else against 20 seconds
+than against 120; and failing a fixture past half its limit, which would
+turn a measurement on a shared runner into a verdict.
+
+**Pinned by** `environments/cortex-m/test.py`'s
+`test_each_step_is_timed_and_one_past_half_its_limit_is_named`,
+`scripts/tests/test_xtensa_backend.py`'s
+`test_a_program_past_half_its_limit_is_named`, and the gate's
+`Keep the corpus lanes' step times`.
+
+### D4389 — The fixture guide states each firmware lane's limits from the lanes' configuration
+
+**The tour said** nothing. `compiler/tests/README.md` gave a hosted
+outcome's two minutes and none of the firmware lanes' limits, and three
+items each met one as a failed lane before fitting their fixtures.
+
+**Chosen:** the guide's `The firmware lanes' limits` gives every corpus
+lane's machine and level, a program's 20 seconds, its map's code, data and
+stack, the host steps' limits, and the words a fixture past each limit is
+given. A control rebuilds the table from `backend.py`'s levels, session and
+step limits, `descriptions.json`'s profiles and the Xtensa corpus's gate
+memory profile and guest limit, and fails naming any line the guide no
+longer states.
+
+**The reason:** a fixture author reads the guide, not the lane's source,
+and a limit stated there and nowhere held to the code would drift as the
+lanes' own maps have moved before.
+
+**The alternatives:** a table generated into the guide, which `check.py`
+would have to import the lanes to write; and the embedded guides alone,
+which state each lane's map but are not where a fixture's author looks.
+
+**Pinned by** `environments/cortex-m/test.py`'s
+`test_the_fixture_guide_states_each_firmware_lanes_limits`.
 
 ### D620 — A fibre's context on a float unit holds d8-d15 and FPSCR
 
@@ -49200,6 +49701,18 @@ became `negative/library-words-removed`. The rest stands.
 **The alternatives:** keeping a module at its old path that imports the new one, which a module cannot do, since an import binds a name in its own file and re-exports nothing; a rewrite of every use, which a module that keeps its declarations does not need; and leaving 0.2.7's moves out, since few programs were written against them, which would leave the table with no row a fixture could hold to until the library's next move.
 
 **Pinned by** `negative/library-module-moved`, where `import core/c` and `import core/heap as memory` are refused naming `platform/c` and `hosted/heap` and the fix writes each new path and keeps the alias.
+
+### D4340 — The numerical libraries are `numeric/*`, available wherever `core` is
+
+**From** D4238, D4239, and the maintainer's choice of the name and of the modules that move.
+
+**The discrepancy:** The library put every numerical module in `core/*`, because the namespace said where a module was available and all of them are freestanding. More than half of `core/*` was then mathematics, and the name no longer said what a reader found there. The decisions that made these modules, D2551 onward, name them by the paths they had, `core/dense` and the others; those records keep the paths they were written with.
+
+**Chosen:** seventeen modules move whole and unchanged to the root `numeric`, a subject namespace of D4238 available on every target `core` serves: `dense`, `sparse`, `calculus`, `ode`, `pde`, `optimize`, `interpolation`, `polynomial`, `fourier`, `filter`, `statistics`, `distribution`, `learn`, `special` and `geometry`, and the numbers only they use, `complex` and `fractional`. What a number is stays in `core`: `core/math`, which `core/random` needs; `core/big`, which `core/text` needs; `core/bits`; and `core/random`. Each move is a row of D4239's table, so `import core/dense` is refused with L0696 naming `numeric/dense`, and `refine fix` writes the new path; the import binds the same name, so `dense.solve` is still `dense.solve`. A module of `core` imports no module of a subject namespace, and `check.py` holds that, naming each import that does. The modules keep their declarations, their oracles, their stated accuracy and their fixtures, which now import the new paths; each module of `numeric` has a probe fixture of the freestanding lane, as each `core` module has.
+
+**The alternatives:** `math/*`, which reads as `core/math` again and is likelier to be a project's own directory; keeping `complex` and `fractional` in `core` as kinds of number, which nothing left in `core` imports; and keeping a module at the old path that forwards to the new one, which D4239 already rules out, since an import re-exports nothing.
+
+**Pinned by** `negative/numeric-modules-moved`, where an import of each of the seventeen old paths is refused naming its new one and the fix writes all seventeen; `scripts/tests/test_library_roots.py`, which reads the fourth row; and `check.py`'s check that no `core` module imports a subject namespace.
 
 ### D1954 — A library routine's parameters come subject first, then capabilities, then inputs
 

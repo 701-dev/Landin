@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Time core/dense's factorizations and eigensolvers at n=1000 against LAPACK.
+"""Time numeric/dense's factorizations and eigensolvers at n=1000 against LAPACK.
 
 compiler/tests/lapack/README.md describes the method this carries out.
 refine builds compiler/tests/lapack/timing.ldn and eigen_timing.ldn at
@@ -112,7 +112,7 @@ def summary(nanoseconds: list[int], residuals: list[float]) -> dict:
 
 def report(results: dict) -> str:
     rows = [f"f64, n={SIZE}, one core, median of {results['runs']} runs",
-            f"  {'routine':<17} {'core/dense':>11} {'LAPACK':>9} {'multiple':>9}"]
+            f"  {'routine':<17} {'numeric/dense':>11} {'LAPACK':>9} {'multiple':>9}"]
     for name, row in results["factorizations"].items():
         rows.append(f"  {name:<17} {row['landin']['median_seconds']:>9.3f} s"
                     f" {row['lapack']['median_seconds']:>7.3f} s {row['multiple']:>8.1f}x")

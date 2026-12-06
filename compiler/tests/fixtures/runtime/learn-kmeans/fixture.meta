@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/learn's kmeans, kmeans_plus_plus and nearest_centres on Iris and standardized Wine at f64 and f32 against scikit-learn 1.8.0's KMeans from given centres, an empty cluster moved to the farthest sample, k-means++ from eight seeds reaching scikit-learn's least inertia, and coinciding samples
+summary: numeric/learn's kmeans, kmeans_plus_plus and nearest_centres on Iris and standardized Wine at f64 and f32 against scikit-learn 1.8.0's KMeans from given centres, an empty cluster moved to the farthest sample, k-means++ from eight seeds reaching scikit-learn's least inertia, and coinciding samples
 program: main.ldn
 root: ../../../../..
 status: 42

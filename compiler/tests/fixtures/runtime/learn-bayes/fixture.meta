@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/learn's Gaussian naive Bayes on iris and wine and categorical naive Bayes on zoo with alpha 1 and 0.5, at f64 and f32, against scikit-learn 1.8.0's GaussianNB and CategoricalNB: parameters and log-posteriors within the stated tolerances, predictions exactly, wine's five stratified folds as cross_val_predict, and a class with no samples never predicted
+summary: numeric/learn's Gaussian naive Bayes on iris and wine and categorical naive Bayes on zoo with alpha 1 and 0.5, at f64 and f32, against scikit-learn 1.8.0's GaussianNB and CategoricalNB: parameters and log-posteriors within the stated tolerances, predictions exactly, wine's five stratified folds as cross_val_predict, and a class with no samples never predicted
 program: main.ldn
 root: ../../../../..
 status: 42

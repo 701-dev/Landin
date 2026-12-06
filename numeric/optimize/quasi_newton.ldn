@@ -1,0 +1,666 @@
+--  The quasi-Newton minimizers: BFGS, which keeps the whole inverse
+--  Hessian, and the limited-memory BFGS of Byrd, Lu, Nocedal and Zhu,
+--  which keeps a few pairs of steps and gradient changes and keeps the
+--  variables within bounds.
+import numeric/dense
+import core/math
+
+--  How far a line search may step along a direction, in its own units:
+--  far enough that only a function without a minimum reaches it.
+far: (item: type is math.floating) -> (step: item) =
+    step = math.scale(item(1), 40)
+end far
+
+--- How many elements of scratch `optimize.bfgs` needs for a function of
+--- `variables` variables: the inverse Hessian and six vectors.
+public bfgs_scratch: (variables: usize) -> (length: usize) =
+    length = variables * variables + 6 * variables
+end bfgs_scratch
+
+--- The least value of `f` near `x` by the BFGS method, Nocedal and
+--- Wright, "Numerical Optimization", 2nd ed. (2006), Algorithm 6.1: the
+--- inverse Hessian's approximation `H`, the identity until the first step
+--- scales it by `sᵀy/yᵀy` as their (6.20), gives the direction `-H·g`,
+--- a line search for the strong Wolfe conditions with `c₂` = 0.9 steps
+--- along it, the first step at most 1 in the gradient's largest element,
+--- and `H` takes the BFGS update from the step `s` and the gradient's
+--- change `y`.  An update whose `sᵀy` is not positive is skipped, and a
+--- direction that does not descend starts `H` again from the identity.
+--- `x` is the first point and is left holding the best.  Converges when
+--- the gradient's largest element is at most `tolerance`; stalls when
+--- the line search finds no step that decreases `f`, or the step moves
+--- no element of `x`; stops after `limit` evaluations, the line
+--- searches' included.  The gradient is `derivatives`'.  Stops the
+--- program unless `scratch` is `optimize.bfgs_scratch(lenof x)` long and
+--- `tolerance` is not negative or NaN.  Its storage and work are `n²` for `n`
+--- variables; `optimize.limited_memory_bfgs` takes `n` times a few.
+public bfgs: (item: type is math.floating, context: type,
+              f: (by: context, x: []item, gradient: []mut item) -> (value: item),
+              by: context, x: []mut item, derivatives: derivative_source,
+              tolerance: item, limit: usize, scratch: []mut item,
+              caller where: site) -> (done: result(item)) =
+    n := lenof x
+    require(lenof scratch >= bfgs_scratch(n) and usable(tolerance), where: where)
+    square := n * n
+    h := dense.rows_over(scratch[0..<square], n, n)
+    g := scratch[square..<square + n]
+    d := scratch[square + n..<square + 2 * n]
+    space: search_space(item) = (trial: scratch[square + 2 * n..<square + 3 * n],
+                                 trial_gradient: scratch[square + 3 * n..<square + 4 * n],
+                                 kept: scratch[square + 4 * n..<square + 5 * n],
+                                 kept_gradient: scratch[square + 5 * n..<square + 6 * n])
+    unbounded := x[0..<0]
+    start := evaluate(f, by, derivatives, x, g, unbounded, unbounded)
+    done = (value: start.value, evaluations: start.spent, iterations: 0,
+            outcome: limit_reached)
+    dense.set_identity(h)
+    mut scaled := false
+    while true do
+        if largest(g) <= tolerance then
+            done.outcome = converged
+            break
+        end if
+        if done.evaluations >= limit then
+            done.outcome = limit_reached
+            break
+        end if
+        if n == 0 then
+            done.outcome = converged
+            break
+        end if
+        dense.multiply_vector(dense.vector_over(d), item(-1), h, dense.vector_over(g), item(0))
+        mut slope := inner(g, d)
+        if not (slope < item(0)) then
+            dense.set_identity(h)
+            scaled = false
+            for i in 0..<n do
+                d[i] = -g[i]
+            end for
+            slope = inner(g, d)
+        end if
+        first := if done.iterations == 0
+                 then math.min(item(1), item(1) / largest(g)) else item(1) end if
+        found := line_search(f, by, derivatives, x, d, done.value, slope, space, first,
+                             far(item: item), item(9) / item(10), unbounded, unbounded,
+                             limit - done.evaluations)
+        done.evaluations += found.spent
+        if not found.found then
+            done.outcome = stalled
+            break
+        end if
+        --  The step `s` into `d` and the change of gradient `y` into
+        --  `kept`, which the search no longer needs.
+        mut moved := false
+        for i in 0..<n do
+            step := space.trial[i] - x[i]
+            if step <> item(0) then
+                moved = true
+            end if
+            d[i] = step
+            space.kept[i] = space.trial_gradient[i] - g[i]
+            x[i] = space.trial[i]
+            g[i] = space.trial_gradient[i]
+        end for
+        done.value = found.value
+        inc done.iterations
+        if not moved then
+            done.outcome = stalled
+            break
+        end if
+        sy := inner(d, space.kept)
+        if sy > item(0) then
+            if not scaled then
+                dense.set_identity(h)
+                dense.scale_matrix(h, sy / inner(space.kept, space.kept))
+                scaled = true
+            end if
+            s := dense.vector_over(d)
+            y := dense.vector_over(space.kept)
+            hy := dense.vector_over(space.kept_gradient)
+            dense.multiply_vector(hy, item(1), h, y, item(0))
+            yhy := inner(space.kept, space.kept_gradient)
+            rho := item(1) / sy
+            --  H ← (I − ρ·s·yᵀ)·H·(I − ρ·y·sᵀ) + ρ·s·sᵀ
+            --    = H − ρ·(H·y·sᵀ + s·(H·y)ᵀ) + (ρ²·yᵀ·H·y + ρ)·s·sᵀ
+            dense.add_outer(h, -rho, hy, s)
+            dense.add_outer(h, -rho, s, hy)
+            dense.add_outer(h, rho * rho * yhy + rho, s, s)
+        end if
+    end while
+end bfgs
+
+--- How many elements of scratch `optimize.limited_memory_bfgs` needs for
+--- `variables` variables keeping `history` pairs: eight vectors, the
+--- pairs, and two square matrices of `2·history` with six vectors of that
+--- length.
+public limited_memory_scratch: (variables: usize, history: usize) -> (length: usize) =
+    twice := 2 * history
+    length = 8 * variables + 2 * variables * history + 2 * twice * twice + 6 * twice
+end limited_memory_scratch
+
+--- How many indices `optimize.limited_memory_bfgs` needs for `variables`
+--- variables keeping `history` pairs: one for each variable and two
+--- pivots for each pair's two rows of its matrices.
+public limited_memory_indices: (variables: usize, history: usize) -> (length: usize) =
+    length = variables + 4 * history
+end limited_memory_indices
+
+--  The pairs a limited-memory BFGS keeps and what it computes from them:
+--  `s` and `y`, `n` by `history`, the newest pair in column `count - 1`;
+--  `theta`, `yᵀy/sᵀy` of the newest; `middle`, the factored `2k` by `2k`
+--  matrix whose inverse is Byrd, Lu, Nocedal and Zhu's `M`, with its
+--  `pivots`; and the matrix and pivots the subspace step factors.
+history_of: type (item: type is math.floating) = struct
+    s: dense.matrix(item)
+    y: dense.matrix(item)
+    count: usize
+    theta: item
+    middle: []mut item
+    pivots: []mut usize
+    reduced: []mut item
+    reduced_pivots: []mut usize
+end history_of
+
+--  Element `i` of `W·v` for the `2k` long `v`, `W = [Y θ·S]`.
+w_times: (item: type is math.floating, pairs: history_of(item), i: usize, v: []item)
+         -> (value: item) =
+    k := pairs.count
+    mut by_y := item(0)
+    mut by_s := item(0)
+    for j in 0..<k do
+        by_y = by_y + dense.element(pairs.y, i, j) * v[j]
+        by_s = by_s + dense.element(pairs.s, i, j) * v[k + j]
+    end for
+    value = by_y + pairs.theta * by_s
+end w_times
+
+--  `into ← wᵢ`, row `i` of `W = [Y θ·S]`, `2k` long.
+w_row: (item: type is math.floating, into: []mut item, pairs: history_of(item), i: usize)
+       -> none =
+    k := pairs.count
+    for j in 0..<k do
+        into[j] = dense.element(pairs.y, i, j)
+        into[k + j] = pairs.theta * dense.element(pairs.s, i, j)
+    end for
+end w_row
+
+--  The square matrix of `2k` over the start of `storage`, by rows.
+square_over: (item: type is math.floating, storage: []mut item, order: usize)
+             -> (m: dense.matrix(item) from storage) =
+    m = dense.rows_over(storage[0..<order * order], order, order)
+end square_over
+
+--  `into ← M·v` for the `2k` long `v`: the middle matrix's solve.
+times_m: (item: type is math.floating, into: []mut item, pairs: history_of(item), v: []item)
+         -> none =
+    order := 2 * pairs.count
+    if order == 0 then
+        return
+    end if
+    copy_into(into[0..<order], v[0..<order])
+    dense.solve_lu(dense.as_column(dense.vector_over(into[0..<order])),
+                   square_over(pairs.middle, order), pairs.pivots[0..<order])
+end times_m
+
+--  Form and factor the middle matrix `[−D Lᵀ; L θ·SᵀS]` of the pairs,
+--  Byrd, Lu, Nocedal and Zhu's (3.4), `D` the diagonal of `SᵀY` and `L`
+--  its strictly lower triangle; whether it is singular, which the pairs
+--  kept with positive `sᵀy` should not make it.
+form_middle: (item: type is math.floating, pairs: history_of(item)) -> (singular: bool) =
+    k := pairs.count
+    order := 2 * k
+    singular = false
+    if k == 0 then
+        return
+    end if
+    m := square_over(pairs.middle, order)
+    n := pairs.s.rows
+    for i in 0..<k do
+        for j in 0..<k do
+            mut sy := item(0)
+            mut ss := item(0)
+            for v in 0..<n do
+                sy = sy + dense.element(pairs.s, v, i) * dense.element(pairs.y, v, j)
+                ss = ss + dense.element(pairs.s, v, i) * dense.element(pairs.s, v, j)
+            end for
+            --  Top left −D, top right Lᵀ, bottom left L, bottom right θ·SᵀS.
+            top_left := if i == j then -sy else item(0) end if
+            lower_part := if i > j then sy else item(0) end if
+            dense.set_element(m, i, j, top_left)
+            dense.set_element(m, k + i, j, lower_part)
+            dense.set_element(m, j, k + i, lower_part)
+            dense.set_element(m, k + i, k + j, pairs.theta * ss)
+        end for
+    end for
+    dense.factor_lu(m, pairs.pivots[0..<order], pairs.middle[0..<0]) else begin
+        singular = true
+    end
+end form_middle
+
+--  A heap of the variables' indices by their breakpoints `t`, least
+--  first, over `heap[0..<size]`.
+sift_down: (item: type is math.floating, heap: []mut usize, size: usize, t: []item,
+            first: usize) -> none =
+    mut at := first
+    while true do
+        left := 2 * at + 1
+        if left >= size then
+            break
+        end if
+        mut least := left
+        if left + 1 < size and t[heap[left + 1]] < t[heap[left]] then
+            least = left + 1
+        end if
+        if t[heap[least]] < t[heap[at]] then
+            kept := heap[at]
+            heap[at] = heap[least]
+            heap[least] = kept
+            at = least
+        else
+            break
+        end if
+    end while
+end sift_down
+
+--  The smallest breakpoint's variable, taken off the heap of `size`
+--  indices, and the size left.
+type_pop: type = struct
+    index: usize
+    size: usize
+end type_pop
+
+pop_least: (item: type is math.floating, heap: []mut usize, size: usize, t: []item)
+           -> (taken: type_pop) =
+    taken = (index: heap[0], size: size - 1)
+    heap[0] = heap[size - 1]
+    sift_down(heap, size - 1, t, 0)
+end pop_least
+
+--  The projected gradient's largest element: `‖P(x − g) − x‖∞`.
+projected_largest: (item: type is math.floating, x: []item, g: []item,
+                    lower: []item, upper: []item) -> (norm: item) =
+    norm = item(0)
+    for i in 0..<lenof x do
+        a := math.abs(clip(x[i] - g[i], lower, upper, i) - x[i])
+        if a > norm or math.is_nan(a) then
+            norm = a
+        end if
+    end for
+end projected_largest
+
+--  The generalized Cauchy point from `x` along the projected steepest
+--  descent of the model `g`, `B = θ·I − W·M·Wᵀ`, into `cauchy`, and `c =
+--  Wᵀ·(cauchy − x)` into `c`: Byrd, Lu, Nocedal and Zhu's Algorithm CP,
+--  the breakpoints taken from a heap in `heap` as their §4 does, `t` and
+--  `d` the breakpoints and direction, `p`, `wb`, `mp` and `mc` its `2k`
+--  long vectors.  `f''` is kept above ε times its first value, as their
+--  code keeps it.
+cauchy_point: (item: type is math.floating, x: []item, g: []item, lower: []item,
+               upper: []item, pairs: history_of(item), cauchy: []mut item, t: []mut item,
+               d: []mut item, heap: []mut usize, c: []mut item, p: []mut item,
+               wb: []mut item, mp: []mut item, mc: []mut item) -> none =
+    n := lenof x
+    order := 2 * pairs.count
+    theta := pairs.theta
+    epsilon := math.epsilon(item: item)
+    mut size: usize = 0
+    mut slope := item(0)
+    for i in 0..<order do
+        p[i] = item(0)
+        c[i] = item(0)
+    end for
+    for i in 0..<n do
+        cauchy[i] = x[i]
+        t[i] = math.infinity(item: item)
+        if g[i] < item(0) and lenof upper > 0 then
+            t[i] = (x[i] - upper[i]) / g[i]
+        elsif g[i] > item(0) and lenof lower > 0 then
+            t[i] = (x[i] - lower[i]) / g[i]
+        end if
+        d[i] = if t[i] == item(0) then item(0) else -g[i] end if
+        if d[i] <> item(0) then
+            if math.is_finite(t[i]) then
+                heap[size] = i
+                inc size
+            end if
+            slope = slope - d[i] * d[i]
+            --  p ← p + wᵢ·dᵢ
+            if order > 0 then
+                w_row(wb, pairs, i)
+                for j in 0..<order do
+                    p[j] = p[j] + wb[j] * d[i]
+                end for
+            end if
+        end if
+    end for
+    if slope == item(0) then
+        return
+    end if
+    mut i := size / 2
+    while i > 0 do
+        dec i
+        sift_down(heap, size, t, i)
+    end while
+    times_m(mp, pairs, p)
+    mut second := -theta * slope - inner(p[0..<order], mp[0..<order])
+    floor := epsilon * second
+    mut least_step := -slope / second
+    mut before := item(0)
+    mut reached := false
+    while size > 0 and not reached do
+        taken := pop_least(heap, size, t)
+        size = taken.size
+        b := taken.index
+        delta := t[b] - before
+        if least_step < delta then
+            --  The model's minimum lies before this breakpoint.
+            reached = true
+            --  Put it back for the step taken below, which moves every
+            --  variable still free, this one included.
+            break
+        end if
+        bound := if d[b] > item(0) then upper[b] else lower[b] end if
+        cauchy[b] = bound
+        z := bound - x[b]
+        gb := g[b]
+        for j in 0..<order do
+            c[j] = c[j] + delta * p[j]
+        end for
+        if order > 0 then
+            w_row(wb, pairs, b)
+            times_m(mc, pairs, c)
+            times_m(mp, pairs, p)
+            wmc := inner(wb[0..<order], mc[0..<order])
+            wmp := inner(wb[0..<order], mp[0..<order])
+            times_m(mc, pairs, wb)
+            wmw := inner(wb[0..<order], mc[0..<order])
+            slope = slope + delta * second + gb * gb + theta * gb * z - gb * wmc
+            second = second - theta * gb * gb - item(2) * gb * wmp - gb * gb * wmw
+            for j in 0..<order do
+                p[j] = p[j] + gb * wb[j]
+            end for
+        else
+            slope = slope + delta * second + gb * gb + theta * gb * z
+            second = second - theta * gb * gb
+        end if
+        second = math.max(second, floor)
+        d[b] = item(0)
+        before = t[b]
+        least_step = if slope >= item(0) then item(0) else -slope / second end if
+    end while
+    least_step = math.max(least_step, item(0))
+    step := before + least_step
+    for v in 0..<n do
+        if d[v] <> item(0) then
+            cauchy[v] = clip(x[v] + step * d[v], lower, upper, v)
+        end if
+    end for
+    for j in 0..<order do
+        c[j] = c[j] + least_step * p[j]
+    end for
+end cauchy_point
+
+--  The subspace step from the Cauchy point, Byrd, Lu, Nocedal and Zhu's
+--  direct primal method, §5.1: over the variables free at `cauchy`, the
+--  minimum of the model, `−(1/θ)·r − (1/θ²)·Zᵀ·W·N⁻¹·M·Wᵀ·Z·r` with `r`
+--  the model's reduced gradient there and `N = I − (1/θ)·M·Wᵀ·Z·Zᵀ·W`,
+--  followed from the Cauchy point as far as the bounds let it, at most
+--  the whole way.  The result is left in `cauchy`; `r` is `n` long, `a`,
+--  `v` and `u` `2k`.
+subspace_step: (item: type is math.floating, x: []item, g: []item, lower: []item,
+                upper: []item, pairs: history_of(item), cauchy: []mut item, c: []item,
+                r: []mut item, a: []mut item, v: []mut item, u: []mut item) -> none =
+    n := lenof x
+    k := pairs.count
+    order := 2 * k
+    theta := pairs.theta
+    times_m(v, pairs, c)
+    mut free: usize = 0
+    for i in 0..<n do
+        open := lenof lower == 0 or (cauchy[i] > lower[i] and cauchy[i] < upper[i])
+        if open then
+            inc free
+            mc := if order > 0 then w_times(pairs, i, v) else item(0) end if
+            r[i] = g[i] + theta * (cauchy[i] - x[i]) - mc
+        else
+            r[i] = math.nan(item: item)
+        end if
+    end for
+    if free == 0 then
+        return
+    end if
+    if order > 0 then
+        --  a ← Wᵀ·Z·r and the reduced matrix N, factored.
+        n_matrix := square_over(pairs.reduced, order)
+        dense.fill_matrix(n_matrix, item(0))
+        for j in 0..<order do
+            a[j] = item(0)
+        end for
+        for i in 0..<n do
+            if not math.is_nan(r[i]) then
+                w_row(u, pairs, i)
+                for j in 0..<order do
+                    a[j] = a[j] + u[j] * r[i]
+                    for l in 0..<order do
+                        dense.set_element(n_matrix, j, l,
+                                          dense.element(n_matrix, j, l) + u[j] * u[l])
+                    end for
+                end for
+            end if
+        end for
+        --  N ← I − (1/θ)·M·(Wᵀ·Z·Zᵀ·W), the solve with the middle matrix
+        --  applied to each column.
+        dense.solve_lu(n_matrix, square_over(pairs.middle, order), pairs.pivots[0..<order])
+        dense.scale_matrix(n_matrix, -item(1) / theta)
+        for j in 0..<order do
+            dense.set_element(n_matrix, j, j, dense.element(n_matrix, j, j) + item(1))
+        end for
+        times_m(v, pairs, a)
+        mut solved := true
+        dense.factor_lu(n_matrix, pairs.reduced_pivots[0..<order],
+                        pairs.reduced[0..<0]) else (problem)
+            _ = problem
+            solved = false
+        end
+        if solved then
+            dense.solve_lu(dense.as_column(dense.vector_over(v[0..<order])), n_matrix,
+                           pairs.reduced_pivots[0..<order])
+        else
+            for j in 0..<order do
+                v[j] = item(0)
+            end for
+        end if
+    end if
+    --  The direction over the free variables into `r`, and how far the
+    --  bounds let it go.
+    mut reach := item(1)
+    for i in 0..<n do
+        if not math.is_nan(r[i]) then
+            wu := if order > 0 then w_times(pairs, i, v) else item(0) end if
+            r[i] = -r[i] / theta - wu / (theta * theta)
+            if lenof lower > 0 then
+                if r[i] > item(0) and cauchy[i] + reach * r[i] > upper[i] then
+                    reach = (upper[i] - cauchy[i]) / r[i]
+                elsif r[i] < item(0) and cauchy[i] + reach * r[i] < lower[i] then
+                    reach = (lower[i] - cauchy[i]) / r[i]
+                end if
+            end if
+        end if
+    end for
+    reach = math.max(reach, item(0))
+    for i in 0..<n do
+        if not math.is_nan(r[i]) then
+            cauchy[i] = clip(cauchy[i] + reach * r[i], lower, upper, i)
+        end if
+    end for
+end subspace_step
+
+--- The least value of `f` near `x` with every variable within its
+--- bounds, `lower[i] ≤ x[i] ≤ upper[i]`, by the limited-memory BFGS
+--- method with bounds of Byrd, Lu, Nocedal and Zhu, "A limited memory
+--- algorithm for bound constrained optimization", SIAM J. Sci. Comput.
+--- 16(5), 1995: the Hessian's approximation is kept as its compact
+--- representation in the last `history` pairs of steps and gradient
+--- changes; each iteration finds the generalized Cauchy point along the
+--- projected gradient, minimizes the model over the variables still free
+--- there by their direct primal method, and searches along the line to
+--- that point for the strong Wolfe conditions with `c₂` = 0.9, never
+--- past a bound.  A pair whose `sᵀy` is not above ε·`yᵀy` is not kept,
+--- and a direction that does not descend clears the pairs.  `lower` and
+--- `upper` may be empty for no bounds, an infinite bound being none
+--- either; `x` is the first point, moved into the bounds, and is left
+--- holding the best.  Converges when the projected gradient
+--- `P(x − g) − x`'s largest element is at most `tolerance`; stalls and
+--- stops as `optimize.bfgs` does.  With `forward` or `central`
+--- derivatives a difference never steps past a bound.  Stops the program
+--- unless `lower` and `upper` are both empty or both of `x`'s length
+--- with `lower[i] ≤ upper[i]`, `history` is at least 1, `scratch` is
+--- `optimize.limited_memory_scratch(lenof x, history)` long, `indices`
+--- `optimize.limited_memory_indices(lenof x, history)`, and `tolerance`
+--- is not negative or NaN.
+public limited_memory_bfgs: (item: type is math.floating, context: type,
+                             f: (by: context, x: []item, gradient: []mut item)
+                                -> (value: item),
+                             by: context, x: []mut item, lower: []item, upper: []item,
+                             history: usize, derivatives: derivative_source,
+                             tolerance: item, limit: usize, scratch: []mut item,
+                             indices: []mut usize, caller where: site)
+                            -> (done: result(item)) =
+    n := lenof x
+    require(history >= 1 and usable(tolerance)
+            and lenof lower == lenof upper and (lenof lower == 0 or lenof lower == n)
+            and lenof scratch >= limited_memory_scratch(n, history)
+            and lenof indices >= limited_memory_indices(n, history), where: where)
+    for i in 0..<lenof lower do
+        require(lower[i] <= upper[i], where: where)
+        x[i] = clip(x[i], lower, upper, i)
+    end for
+    twice := 2 * history
+    g := scratch[0..<n]
+    cauchy := scratch[n..<2 * n]
+    d := scratch[2 * n..<3 * n]
+    t := scratch[3 * n..<4 * n]
+    space: search_space(item) = (trial: scratch[4 * n..<5 * n],
+                                 trial_gradient: scratch[5 * n..<6 * n],
+                                 kept: scratch[6 * n..<7 * n],
+                                 kept_gradient: scratch[7 * n..<8 * n])
+    mut at := 8 * n
+    s_storage := scratch[at..<at + n * history]
+    at += n * history
+    y_storage := scratch[at..<at + n * history]
+    at += n * history
+    middle := scratch[at..<at + twice * twice]
+    at += twice * twice
+    reduced := scratch[at..<at + twice * twice]
+    at += twice * twice
+    p := scratch[at..<at + twice]
+    c := scratch[at + twice..<at + 2 * twice]
+    wb := scratch[at + 2 * twice..<at + 3 * twice]
+    mp := scratch[at + 3 * twice..<at + 4 * twice]
+    mc := scratch[at + 4 * twice..<at + 5 * twice]
+    u := scratch[at + 5 * twice..<at + 6 * twice]
+    heap := indices[0..<n]
+    mut pairs: history_of(item) = (s: dense.columns_over(s_storage, n, history),
+                                   y: dense.columns_over(y_storage, n, history),
+                                   count: 0, theta: item(1), middle: middle,
+                                   pivots: indices[n..<n + twice], reduced: reduced,
+                                   reduced_pivots: indices[n + twice..<n + 2 * twice])
+    start := evaluate(f, by, derivatives, x, g, lower, upper)
+    done = (value: start.value, evaluations: start.spent, iterations: 0,
+            outcome: limit_reached)
+    mut cleared := false
+    while true do
+        if projected_largest(x, g, lower, upper) <= tolerance then
+            done.outcome = converged
+            break
+        end if
+        if done.evaluations >= limit then
+            done.outcome = limit_reached
+            break
+        end if
+        if form_middle(pairs) then
+            pairs.count = 0
+            pairs.theta = item(1)
+        end if
+        cauchy_point(x, g, lower, upper, pairs, cauchy, t, d, heap, c, p, wb, mp, mc)
+        subspace_step(x, g, lower, upper, pairs, cauchy, c, t, p, mp, u)
+        --  The direction to the step's end, and how far along it the
+        --  bounds let a line search go.
+        mut longest := far(item: item)
+        for i in 0..<n do
+            d[i] = cauchy[i] - x[i]
+            if lenof lower > 0 then
+                if d[i] > item(0) and math.is_finite(upper[i]) then
+                    longest = math.min(longest, (upper[i] - x[i]) / d[i])
+                elsif d[i] < item(0) and math.is_finite(lower[i]) then
+                    longest = math.min(longest, (lower[i] - x[i]) / d[i])
+                end if
+            end if
+        end for
+        slope := inner(g, d)
+        if not (slope < item(0)) then
+            if pairs.count > 0 and not cleared then
+                pairs.count = 0
+                pairs.theta = item(1)
+                cleared = true
+                continue
+            end if
+            done.outcome = stalled
+            break
+        end if
+        cleared = false
+        first := if done.iterations == 0
+                 then math.min(item(1), item(1) / length_of(d)) else item(1) end if
+        found := line_search(f, by, derivatives, x, d, done.value, slope, space,
+                             math.min(first, longest), longest, item(9) / item(10),
+                             lower, upper, limit - done.evaluations)
+        done.evaluations += found.spent
+        if not found.found then
+            if pairs.count > 0 then
+                pairs.count = 0
+                pairs.theta = item(1)
+                continue
+            end if
+            done.outcome = stalled
+            break
+        end if
+        --  The step and the change of gradient into `d` and `t`.
+        mut moved := false
+        for i in 0..<n do
+            step := space.trial[i] - x[i]
+            if step <> item(0) then
+                moved = true
+            end if
+            d[i] = step
+            t[i] = space.trial_gradient[i] - g[i]
+            x[i] = space.trial[i]
+            g[i] = space.trial_gradient[i]
+        end for
+        done.value = found.value
+        inc done.iterations
+        if not moved then
+            done.outcome = stalled
+            break
+        end if
+        sy := inner(d, t)
+        yy := inner(t, t)
+        if sy > math.epsilon(item: item) * yy then
+            if pairs.count == history then
+                --  Drop the oldest pair.
+                for j in 1..<history do
+                    for i in 0..<n do
+                        dense.set_element(pairs.s, i, j - 1, dense.element(pairs.s, i, j))
+                        dense.set_element(pairs.y, i, j - 1, dense.element(pairs.y, i, j))
+                    end for
+                end for
+                dec pairs.count
+            end if
+            for i in 0..<n do
+                dense.set_element(pairs.s, i, pairs.count, d[i])
+                dense.set_element(pairs.y, i, pairs.count, t[i])
+            end for
+            inc pairs.count
+            pairs.theta = yy / sy
+        end if
+    end while
+end limited_memory_bfgs

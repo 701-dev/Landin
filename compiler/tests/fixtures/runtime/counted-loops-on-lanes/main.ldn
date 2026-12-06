@@ -174,7 +174,7 @@ differences_carried: (into: []mut f64, source: []f64) -> (carry: f64) =
     end for
 end differences_carried
 
---  Two indices stepped beside the counter, as core/dense steps them.
+--  Two indices stepped beside the counter, as numeric/dense steps them.
 add_strided: (into: []mut f64, into_step: usize, x: []f64, x_step: usize,
               count: usize) -> none =
     mut to: usize = 0

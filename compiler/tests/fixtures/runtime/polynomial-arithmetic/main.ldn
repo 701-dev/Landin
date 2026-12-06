@@ -1,4 +1,4 @@
---  core/polynomial's arithmetic at f64 and f32, on polynomials with small
+--  numeric/polynomial's arithmetic at f64 and f32, on polynomials with small
 --  integer coefficients whose every intermediate value is exact in both
 --  widths, so each result must be the exact one: the degree, the value
 --  and the slope at a point, sums and differences of unequal lengths,
@@ -7,7 +7,7 @@
 --  every check holds and otherwise with the number of the first that did
 --  not, from 1.
 import core/math
-import core/polynomial
+import numeric/polynomial
 
 --  Whether two coefficient slices are equal, element by element.
 same: (item: type is math.floating, got: []item, want: []f64) -> (yes: bool) =
