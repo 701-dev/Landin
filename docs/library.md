@@ -1,13 +1,14 @@
 # Library reference
 
 Landin's library is ordinary Landin source that ships with the compiler.
-Its modules are in four namespaces. The namespace says where a module
-is available, and `numeric` also says what it holds:
+Its modules are in five namespaces. The namespace says where a module
+is available, and `numeric` and `strings` also say what they hold:
 
 | Namespace | Available on |
 |---|---|
 | `core` | Every enabled target, firmware included. |
 | `numeric` | Every enabled target, as `core` is. It holds the numerical methods and the complex and fixed-point numbers they use. |
+| `strings` | Every enabled target, as `core` is. It holds Unicode, the character encodings, the locales and regular expressions, all written over `core/text`. |
 | `hosted` | A hosted system only. |
 | `platform` | The narrower target scope each module declares. |
 
@@ -38,7 +39,7 @@ several of the tasks together.
 |---|---|---|
 | Get the handle every hosted call takes | `host := blocking.new()` | [hosted/blocking](../hosted/blocking) |
 | Print a formatted line | `io.write_format(host, io.out(host), "{} lines\n", [any(addr count)])` | [core/io](../core/io) |
-| Write a number as a person's locale writes it | `system.preferred_locale(system.new(), store)`, then `locale.choose(tag, locale.every(), locale.en)` and `locale.decimal(chosen, value)` in a `{}` | [core/locale](../core/locale) |
+| Write a number as a person's locale writes it | `system.preferred_locale(system.new(), store)`, then `locale.choose(tag, locale.every(), locale.en)` and `locale.decimal(chosen, value)` in a `{}` | [strings/locale](../strings/locale) |
 | Print many lines | `io.buffered_over(host, io.out(host), storage)` once, then `io.format(out, "{} lines\n", [any(addr count)])` for each line, and `io.flush(out)`, checked, before reporting success | [core/io](../core/io) |
 | Read the command line's options and arguments | a table of `args.flag`, `args.option` and `args.positional` rows, `args.parse_process(memory, host, program, parsed)`, `args.reply(memory, host, parsed)` when it refuses, then `args.value_of(parsed, "name")` | [core/args](../core/args) |
 | Get a command-line argument as the system gave it | `io.argument(host, 0)`, and `io.arguments_length(host)` | [core/io](../core/io) |
@@ -55,12 +56,12 @@ several of the tasks together.
 | Right-align a number in a column | `io.format(out, "{:8}\n", [any(addr value)])`: a number goes to the right of its width, text to the left, and `{:<8}`, `{:>8}` and `{:^8}` say otherwise | [core/text](../core/text) |
 | Print a float with two decimals | `io.format(out, "{:.2}\n", [any(addr value)])`, or `text.append_f64_fixed(line, value, 2)`: the exact value rounded once, as C's `printf("%.2f")` writes it | [core/text](../core/text) |
 | Read a float from text | `text.parse_f64(bytes)`, rounded once to the nearest `f64`; it reads back everything the library writes | [core/text](../core/text) |
-| Change the case of text | `text.utf8_over(buffer)` makes a builder, `unicode.append_upper(into, source)`, `append_lower` or `append_title` writes the text, and `text.utf8_used(into)` lends it | [core/unicode](../core/unicode) |
-| Count characters as a reader does | `for cluster in unicode.graphemes(source) do`, counting the items | [core/unicode](../core/unicode) |
-| Compare text ignoring case | `unicode.append_folded(into, source)` for each text, `unicode.append_nfc` over each result where accents may be spelled apart, then `text.equal` | [core/unicode](../core/unicode) |
+| Change the case of text | `text.utf8_over(buffer)` makes a builder, `unicode.append_upper(into, source)`, `append_lower` or `append_title` writes the text, and `text.utf8_used(into)` lends it | [strings/unicode](../strings/unicode) |
+| Count characters as a reader does | `for cluster in unicode.graphemes(source) do`, counting the items | [strings/unicode](../strings/unicode) |
+| Compare text ignoring case | `unicode.append_folded(into, source)` for each text, `unicode.append_nfc` over each result where accents may be spelled apart, then `text.equal` | [strings/unicode](../strings/unicode) |
 | Turn a point in space by a rotation | `q := geometry.quaternion_from_axis_angle(turn)` for an `axis_angle` `turn`, then `geometry.rotate(q, point)`; `geometry.matrix_from_quaternion(q)` and `geometry.multiply_vector3(m, point)` for many points | [numeric/geometry](../numeric/geometry) |
-| Decode bytes in another encoding to text | `encoding.decoder_new(encoding.windows_1252, encoding.replacing)`, `text.utf8_over(buffer)` for a builder, `encoding.decode(decoding, into, bytes, true)`, and `text.utf8_used(into)` lends the text | [core/encoding](../core/encoding) |
-| Encode text in another encoding | `encoding.encoder_new(japanese.shift_jis, encoding.refusing)`, `text.over(buffer)` for a builder, `encoding.encode(encoder, into, source, true)`, and `text.used(into)` lends the bytes | [core/encoding](../core/encoding) |
+| Decode bytes in another encoding to text | `encoding.decoder_new(encoding.windows_1252, encoding.replacing)`, `text.utf8_over(buffer)` for a builder, `encoding.decode(decoding, into, bytes, true)`, and `text.utf8_used(into)` lends the text | [strings/encoding](../strings/encoding) |
+| Encode text in another encoding | `encoding.encoder_new(japanese.shift_jis, encoding.refusing)`, `text.over(buffer)` for a builder, `encoding.encode(encoder, into, source, true)`, and `text.used(into)` lends the bytes | [strings/encoding](../strings/encoding) |
 
 A program that reads a whole file into memory chooses between two
 builders:
@@ -286,11 +287,11 @@ The library covers:
 - the elementary mathematical functions of `f32` and `f64`, `core/math`,
   and the special functions after them, `numeric/special`;
 - Unicode's properties, case mapping, normalization and the boundaries
-  of characters, words and sentences, `core/unicode`;
+  of characters, words and sentences, `strings/unicode`;
 - text converted between UTF-8 and the encodings of the WHATWG Encoding
-  Standard, UTF-16 and the legacy ones, `core/encoding`;
+  Standard, UTF-16 and the legacy ones, `strings/encoding`;
 - regular expressions over `utf8`, matched in linear time,
-  `core/regex`;
+  `strings/regex`;
 - a command line parsed against the program's table of options and
   arguments, with its usage and help, `core/args`;
 - complex numbers over `f32` and `f64`, `numeric/complex`;
@@ -656,7 +657,7 @@ Byte cursors, validated UTF-8 views, positions and searches inside them, trimmin
 | `text.trim` and its kin | Take White_Space, or a scalar you name, off either end. |
 | `text.split`, `text.split_scalar`, `text.fields`, `text.lines` | Walk the parts between separators, the fields between spaces, or the lines, in a `for` loop. |
 | `text.find_byte`, `text.find_bytes` and their kin | Search bytes that need not be text. |
-| `text.equal_ascii_caseless` and its kin | Compare with only A to Z folded, for an image that cannot carry `core/unicode`. |
+| `text.equal_ascii_caseless` and its kin | Compare with only A to Z folded, for an image that cannot carry `strings/unicode`. |
 | `text.encode` | Write a scalar's UTF-8 bytes into your buffer. |
 | `text.utf8_over`, `text.utf8_growing` | Make a builder that only ever holds UTF-8, over your buffer or growing from an allocator. |
 | `text.over`, `text.growing` | Make a builder over your buffer, or one that grows from an allocator. |
@@ -688,7 +689,7 @@ nothing. The positions below are always on a scalar's start.
 UTF-8 equality, hashing and ordering use the encoded bytes. `core/text`
 never normalizes and never collates by locale; a program that needs two
 spellings of one text to compare equal normalizes them first with
-[core/unicode](../core/unicode).
+[strings/unicode](../strings/unicode).
 
 ### Positions and searches in text
 
@@ -832,7 +833,7 @@ position.
 `equal_ascii_caseless`, `starts_with_ascii_caseless` and
 `ends_with_ascii_caseless` fold A to Z to a to z and nothing else, so
 "Content-Type" begins with "content-" but "Straße" does not equal
-"STRASSE". They are for an image that cannot carry `core/unicode`'s case
+"STRASSE". They are for an image that cannot carry `strings/unicode`'s case
 tables, and for protocols whose names are ASCII. Compare text a person
 wrote with `unicode.equal_caseless`.
 
@@ -1110,7 +1111,7 @@ The program prints a price list: each item's name aligned left, its
 count right-aligned under its heading, and its price, an `f64`, with two
 decimals.
 
-## core/unicode
+## strings/unicode
 
 What the Unicode Standard says about a scalar and about text, where
 `core/text` reads and writes UTF-8 without interpreting it:
@@ -1125,7 +1126,7 @@ is Unicode 18.0.0, which `unicode.unicode_version` names as a
 | `unicode.is_alphabetic`, `unicode.is_white_space`, `unicode.is_uppercase`, `unicode.is_lowercase`, `unicode.is_cased`, `unicode.is_case_ignorable` | Whether a scalar has a property. |
 | `unicode.simple_upper`, `unicode.simple_lower`, `unicode.simple_title`, `unicode.simple_fold` | Map one scalar to one scalar. |
 | `unicode.append_upper`, `unicode.append_lower`, `unicode.append_title`, `unicode.append_folded` | Append a text in another case, or folded for a comparison that ignores case. |
-| `unicode.append_upper_in`, `unicode.append_lower_in`, `unicode.append_title_in`, `unicode.append_folded_in` | The same for a `core/locale` locale's language: Turkish and Azerbaijani's dotted and dotless I, Lithuanian's dot above. |
+| `unicode.append_upper_in`, `unicode.append_lower_in`, `unicode.append_title_in`, `unicode.append_folded_in` | The same for a `strings/locale` locale's language: Turkish and Azerbaijani's dotted and dotless I, Lithuanian's dot above. |
 | `unicode.equal_caseless_in`, `unicode.starts_with_caseless_in`, `unicode.ends_with_caseless_in`, `unicode.equal_canonical_caseless_in` | Compare without case as a locale's language folds. |
 | `unicode.append_nfc`, `unicode.append_nfd`, `unicode.append_nfkc`, `unicode.append_nfkd` | Append a text in a normalization form. |
 | `unicode.graphemes`, `unicode.words`, `unicode.sentences` | Walk a text's characters, words or sentences in a `for` loop. |
@@ -1149,7 +1150,7 @@ Database.
 | `is_white_space(scalar)` | Whether it is White_Space: a space, a tab, or a line or paragraph end. |
 | `is_uppercase(scalar)`, `is_lowercase(scalar)` | Whether it is Uppercase, or Lowercase. |
 | `is_cased(scalar)` | Whether it is Cased: upper, lower or title case. |
-| `category_run_end(scalar)`, `property_run_end(scalar)` | The last scalar of the run beginning at `scalar` whose scalars all share its general category, or all answer the six `is_` properties as it does. Stepping from run to run covers every scalar in a few thousand steps, which is how `core/regex` builds its classes. |
+| `category_run_end(scalar)`, `property_run_end(scalar)` | The last scalar of the run beginning at `scalar` whose scalars all share its general category, or all answer the six `is_` properties as it does. Stepping from run to run covers every scalar in a few thousand steps, which is how `strings/regex` builds its classes. |
 | `is_case_ignorable(scalar)` | Whether it is Case_Ignorable, which case mapping passes over when it looks for the letters around a sigma or for a word's first letter. |
 
 Compare a category with `==`, as in
@@ -1169,7 +1170,7 @@ Compare a category with `==`, as in
 The four `append_` routines apply Unicode's default full mappings, which
 are right for every language except Turkish, Azerbaijani and Lithuanian.
 For those three, the `_in` routines, `unicode.append_upper_in` among
-them, take a `core/locale` locale.
+them, take a `strings/locale` locale.
 
 Three calls compare two texts without case, by each scalar's full case
 folding, and keep no buffer:
@@ -1189,7 +1190,7 @@ order, which takes longer, as normalizing it does.
 `text.equal_ascii_caseless` and its kin fold only A to Z, for an image
 that cannot carry the case tables.
 
-`core/unicode` has no caseless search. `core/regex`'s `(?i)` searches
+`strings/unicode` has no caseless search. `strings/regex`'s `(?i)` searches
 without case by simple folding, a scalar for a scalar, so "ß" does not
 match "ss" there. To search by full folding, fold both texts with
 `append_folded` and search with `text.find`.
@@ -1260,9 +1261,9 @@ end counts
 - Collation, which is ordering text as a language's readers expect.
 
 Case for Turkish, Azerbaijani and Lithuanian takes a locale from
-`core/locale`, the section after `core/regex`. Encodings other than
-UTF-8 are `core/encoding`, the next section, and regular expressions are
-`core/regex`, after it.
+`strings/locale`, the section after `strings/regex`. Encodings other than
+UTF-8 are `strings/encoding`, the next section, and regular expressions are
+`strings/regex`, after it.
 
 ### Conformance and size
 
@@ -1277,7 +1278,7 @@ take no RAM, and an image links only the tables that the routines it
 calls reach. On Cortex-M0 at `size/auto`, in bytes of flash measured from
 linked images:
 
-| What a program calls | Tables | `core/unicode` code |
+| What a program calls | Tables | `strings/unicode` code |
 |---|---:|---:|
 | `category` | 12,420 | 380 |
 | `combining_class` and the six `is_` properties | 12,134 | 1,190 |
@@ -1302,7 +1303,7 @@ The program is [Text as a reader sees it](../examples.md#text-as-a-reader-sees-i
 it counts the characters of a name and of two flags, lists the words of a
 sentence, changes case, and compares two texts ignoring case.
 
-## core/encoding
+## strings/encoding
 
 Text in the encodings that are not UTF-8, converted to and from `utf8`.
 The encodings are the 40 the WHATWG Encoding Standard names: UTF-8,
@@ -1329,10 +1330,10 @@ four modules:
 
 | Module | Encodings |
 |---|---|
-| `core/encoding` | `encoding.utf_8`, `encoding.utf_16be`, `encoding.utf_16le`, the single-byte ones such as `encoding.windows_1252`, `encoding.iso_8859_2` and `encoding.koi8_r`, `encoding.replacement` and `encoding.x_user_defined` |
-| `core/encoding/chinese` | `chinese.gb18030`, `chinese.gbk`, `chinese.big5` |
-| `core/encoding/japanese` | `japanese.euc_jp`, `japanese.iso_2022_jp`, `japanese.shift_jis` |
-| `core/encoding/korean` | `korean.euc_kr` |
+| `strings/encoding` | `encoding.utf_8`, `encoding.utf_16be`, `encoding.utf_16le`, the single-byte ones such as `encoding.windows_1252`, `encoding.iso_8859_2` and `encoding.koi8_r`, `encoding.replacement` and `encoding.x_user_defined` |
+| `strings/encoding/chinese` | `chinese.gb18030`, `chinese.gbk`, `chinese.big5` |
+| `strings/encoding/japanese` | `japanese.euc_jp`, `japanese.iso_2022_jp`, `japanese.shift_jis` |
+| `strings/encoding/korean` | `korean.euc_kr` |
 
 A program carries only the tables of the encodings it names. That is why
 the Chinese, Japanese and Korean encodings are submodules: their tables
@@ -1450,7 +1451,7 @@ web-platform-tests' decoder cases for ISO-2022-JP and gb18030.
 ### Where the mappings differ
 
 Where ICU's table and the standard's index give a byte sequence
-different scalars, `core/encoding` decodes it as ICU does, and encodes
+different scalars, `strings/encoding` decodes it as ICU does, and encodes
 by the standard's rules over that table. `scripts/encoding_differences.json`
 lists every such sequence; in short:
 
@@ -1488,7 +1489,7 @@ it decodes a windows-1252 page and a Shift_JIS file,
 encodes Japanese text as ISO-2022-JP for mail, and shows windows-1252
 refusing Japanese and then writing it as character references.
 
-## core/encoding/chinese
+## strings/encoding/chinese
 
 The Chinese encodings of the Encoding Standard, as `encoding.scheme`
 values for `encoding.decoder_new` and `encoding.encoder_new`.
@@ -1504,7 +1505,7 @@ those of the values it names.
 
 [Executable example](../compiler/tests/fixtures/runtime/encoding-gb18030-1/main.ldn)
 
-## core/encoding/japanese
+## strings/encoding/japanese
 
 The Japanese encodings of the Encoding Standard, as `encoding.scheme`
 values.
@@ -1517,7 +1518,7 @@ values.
 
 [Executable example](../compiler/tests/fixtures/runtime/encoding-shift-jis/main.ldn)
 
-## core/encoding/korean
+## strings/encoding/korean
 
 The Korean encoding of the Encoding Standard, `korean.euc_kr`: EUC-KR as
 Windows' code page 949 extends it, with every Hangul syllable in two
@@ -1525,7 +1526,7 @@ bytes.
 
 [Executable example](../compiler/tests/fixtures/runtime/encoding-euc-kr/main.ldn)
 
-## core/regex
+## strings/regex
 
 Regular expressions over `utf8`: a pattern is compiled when the program
 runs, with the caller's allocator, and then searched for in texts. Use it
@@ -1573,7 +1574,7 @@ the program holds in a `mut` binding, and fail with a
 | Failure | When |
 |---|---|
 | `regex.invalid_pattern` | The pattern is not one the syntax reads: an unclosed group or bracket, a repetition of nothing, a range out of order such as `[z-a]`, an unknown escape or flag, or a class that could match bytes that are not UTF-8, such as `(?-u:\W)`. |
-| `regex.unsupported_pattern` | The pattern writes a backreference such as `(a)\1` or a look-around such as `a(?=b)`, or names a Unicode property that `core/unicode` holds no table for, such as the script in `\p{Greek}`. |
+| `regex.unsupported_pattern` | The pattern writes a backreference such as `(a)\1` or a look-around such as `a(?=b)`, or names a Unicode property that `strings/unicode` holds no table for, such as the script in `\p{Greek}`. |
 | `regex.pattern_too_large` | The pattern compiles to more than the options' size limit, or nests groups or brackets more than 64 deep, or counts a repetition past 100,000, as `a{100001}` does. |
 | `regex.unicode_unavailable` | The pattern needs Unicode's tables and was compiled with `lean` options. |
 | `mem.out_of_memory` | The allocator could not give the storage. |
@@ -1586,7 +1587,7 @@ changed options:
 
 | Call | What it does |
 |---|---|
-| `defaults()` | The usual options. They use `core/unicode`'s tables for `\w`, `\d`, `\s`, `\b`, `\p` and `(?i)`. |
+| `defaults()` | The usual options. They use `strings/unicode`'s tables for `\w`, `\d`, `\s`, `\b`, `\p` and `(?i)`. |
 | `lean()` | The same without Unicode's tables, so a program that compiles only with these links none of them. A pattern that needs them fails with `unicode_unavailable`. |
 | `smallest()` | The `lean()` options with the Pike VM alone, so a program that compiles only with these links neither the tables nor the lazy DFA, the one-pass DFA and the literal prefilter. Every search takes the Pike VM's time. An engine `with_engine` asks for is not there, and the Pike VM answers. |
 | `with_size_limit(settings, limit)` | Set the size limit, counted in the instructions and edges of the compiled program. It bounds a compiled pattern's storage, and so the time a search takes for each byte of text. The limit is 250,000 unless set. |
@@ -1616,7 +1617,7 @@ A pattern means what it means to Rust's `regex` crate:
 - A bracketed class takes the set operations `&&`, `--` and `~~`, and
   the POSIX classes such as `[[:alpha:]]`.
 - `\p{...}` names a general category or a group of them, by short or
-  long name, or one of the binary properties `core/unicode` has:
+  long name, or one of the binary properties `strings/unicode` has:
   Alphabetic, White_Space, Uppercase, Lowercase, Cased and
   Case_Ignorable. Case, spaces, underscores and hyphens in the name are
   ignored, so `\p{L}`, `\p{Letter}` and `\p{letter}` are one.
@@ -1687,7 +1688,7 @@ for itself.
 
 - Backreferences and look-around, which no engine matches in linear
   time. They fail with `unsupported_pattern`.
-- Scripts, such as `\p{Greek}`, and every other property `core/unicode`
+- Scripts, such as `\p{Greek}`, and every other property `strings/unicode`
   holds no table for: the Emoji properties, Math, and the grapheme, word
   and sentence break properties as classes. They fail with
   `unsupported_pattern` too.
@@ -1773,7 +1774,7 @@ and the first example below, with `smallest()`, on the Cortex-M7 corpus
 lane, whose map has 4 MiB. Both compile into an arena over a static
 buffer.
 
-`core/unicode` gives a class its scalars a run at a time, through
+`strings/unicode` gives a class its scalars a run at a time, through
 `unicode.category_run_end` and `unicode.property_run_end`, so compiling
 `\p{L}` or `\w` takes a few thousand steps and not one for each scalar.
 
@@ -1793,7 +1794,7 @@ group gives, a walk's empty matches, a search from a position, an
 anchored walk, Unicode classes and case, and `smallest()` options
 finding what the defaults find with the Pike VM alone.
 
-## core/locale
+## strings/locale
 
 Numbers written as a place writes them, from the data of the Unicode
 Common Locale Data Repository, CLDR 49. A locale is a value you pass,

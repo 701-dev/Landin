@@ -5,7 +5,7 @@
 --  what lets it fit Cortex-M0's 32 KiB (D3256).  It exits 42 when every
 --  text and category is German's.
 import core/cmp
-import core/locale
+import strings/locale
 import core/text
 
 --  Whether `value` writes `wanted`.

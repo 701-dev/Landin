@@ -1,6 +1,6 @@
 --  The ASCII forms of comparing without case, which fold only A to Z and
 --  need no table: the variant for an image that cannot carry
---  core/unicode's case tables.
+--  strings/unicode's case tables.
 import core/text
 
 --  The ASCII forms.

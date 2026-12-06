@@ -1216,7 +1216,7 @@ QUALITY = ["compiler/tests/quality", "scripts/quality.sh",
            "compiler/ada/refine.gpr", "compiler/tests",
            #  The quality checker reads the derived programs' own sources
            #  for routine evidence, so its reach is most of the tree.
-           "examples", "core", "hosted", "platform", "numeric", "compiler/ada"]
+           "examples", "core", "hosted", "platform", "numeric", "strings", "compiler/ada"]
 
 
 class SplitSubjects(unittest.TestCase):
@@ -1272,7 +1272,7 @@ class SplitSubjects(unittest.TestCase):
         from check_controls import tree
         with tree(copied=["scripts", "devices", "environments", "check.py",
                           "ROADMAP.md", "spec.md", "tour.md", "compiler",
-                          "core", "hosted", "platform", "numeric", "examples", "highlight", "assets",
+                          "core", "hosted", "platform", "numeric", "strings", "examples", "highlight", "assets",
                           "bindings"] + list(checker.LIVE_DOCS)) as root:
             broken = root / "devices/test.py"
             broken.write_text("import sys\nsys.exit(3)\n")
@@ -3357,7 +3357,7 @@ REGISTERS = ["spec.md", "tour.md", "ROADMAP.md",
              "prototype-5-server.md",
              "compiler/tests", "compiler/ada/src", "compiler/ada/tests",
              "scripts", "check.py", "environments", "devices",
-             "examples", "core", "hosted", "platform", "numeric", "bindings", "highlight"]
+             "examples", "core", "hosted", "platform", "numeric", "strings", "bindings", "highlight"]
 
 
 #  A question number past any the queue will reach, so it names nothing.

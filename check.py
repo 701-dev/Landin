@@ -12787,9 +12787,9 @@ def check_platform_below_protocols(full_run):
 
 
 def check_core_below_subjects(full_run):
-    """No `core` module imports a subject namespace (D4238, D4340).
+    """No `core` module imports a subject namespace (D4238, D4340, D4800).
 
-    A subject namespace, `numeric` the first, is available wherever `core`
+    A subject namespace, `numeric` or `strings`, is available wherever `core`
     is and is written over it: everything may import a `core` module, and
     a `core` module imports no subject.  Each import that does is named
     where it is written.
@@ -12816,8 +12816,8 @@ def check_core_below_subjects(full_run):
 
 
 def check_core_module_places(full_run):
-    """A `core` or `numeric` module is known in each place a module has to
-    be known.
+    """A module of `core` or of a subject namespace is known in each place a
+    module has to be known.
 
     Adding one took five edits that each surfaced only as its own check
     failed: the freestanding probe's MODULES, the probe fixture

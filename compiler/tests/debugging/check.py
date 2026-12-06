@@ -239,7 +239,7 @@ def emit_values(lines: list[str], scope: str,
 #  prefix and its module path, not by where the library is; a session maps
 #  the prefix to the library these builds read, which is this checkout.
 LIBRARY_PREFIX = "/landin-library"
-LIBRARY_NAMESPACES = ("core", "hosted", "platform", "numeric")
+LIBRARY_NAMESPACES = ("core", "hosted", "platform", "numeric", "strings")
 
 
 def recorded_path(source_arg: str) -> str:

@@ -1,4 +1,4 @@
---  core/locale through a template and by itself: a placeholder's width,
+--  strings/locale through a template and by itself: a placeholder's width,
 --  fill, alignment, `+`, `0`, precision and `e` applied to a number in a
 --  locale's own digits and signs; every digit of an `i64`; a number at
 --  fixed places; plural categories; choosing a locale by a BCP 47
@@ -6,9 +6,9 @@
 --  Turkish.  It exits 42 when every text and answer is the one written
 --  here.
 import core/cmp
-import core/locale
+import strings/locale
 import core/text
-import core/unicode
+import strings/unicode
 
 --  Whether `template` filled with `value` writes `wanted`.
 formats: (template: utf8, value: locale.number, wanted: utf8) -> (yes: bool) =

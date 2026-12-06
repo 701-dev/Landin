@@ -2,10 +2,10 @@
 --  plurals.xml; do not edit it.  Every integer and decimal sample
 --  CLDR gives with each cardinal plural rule of the generated
 --  locales' languages, written as the sample is, with as many
---  places as it shows, and its category asked of core/locale.  It
+--  places as it shows, and its category asked of strings/locale.  It
 --  exits 42 when every sample is in the category it is listed
 --  under.
-import core/locale
+import strings/locale
 import core/text
 
 sample: type = struct

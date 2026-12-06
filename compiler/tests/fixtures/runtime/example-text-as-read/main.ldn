@@ -1,8 +1,8 @@
 --  Text as a reader sees it: the characters a person counts, the words
---  in a sentence, and case that a comparison ignores, by core/unicode.
+--  in a sentence, and case that a comparison ignores, by strings/unicode.
 import core/io
 import core/text
-import core/unicode
+import strings/unicode
 import hosted/blocking
 
 --  How many scalars and how many characters `source` holds: a character

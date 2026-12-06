@@ -1,4 +1,4 @@
---  The Benchmarks Game's regex-redux patterns over core/regex: the FASTA
+--  The Benchmarks Game's regex-redux patterns over strings/regex: the FASTA
 --  that benchmark-game-fasta writes for 1000, on standard input, has its
 --  header lines and line breaks taken out by `>.*\n|\n`, then each of
 --  the nine variants counted and the five IUB replacements applied in
@@ -8,7 +8,7 @@
 
 import core/io
 import core/mem
-import core/regex
+import strings/regex
 import core/text
 import hosted/blocking
 import hosted/heap

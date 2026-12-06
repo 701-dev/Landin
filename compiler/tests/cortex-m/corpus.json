@@ -4962,7 +4962,7 @@
     "runtime/library-shared-regex": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "A program that compiles one pattern with regex.smallest() links core/regex's parser, compiler and Pike VM alone (D4147): 113,424 bytes of flash at size/auto, overflowing the 32 KiB profile by 80,656, a third of it core/mem and core/vec routines instantiated once per item type, and an arena of 16 KiB beside them (D2680). Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "A program that compiles one pattern with regex.smallest() links strings/regex's parser, compiler and Pike VM alone (D4147): 113,424 bytes of flash at size/auto, overflowing the 32 KiB profile by 80,656, a third of it core/mem and core/vec routines instantiated once per item type, and an arena of 16 KiB beside them (D2680). Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/library-shared-region": {
       "mode": "execute"
@@ -7101,7 +7101,7 @@
     "runtime/regex-linear-time": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "Each search compiles its pattern with regex.lean(), linking core/regex's parser, compiler and four engines: 137,640 bytes of flash at size/auto, overflowing the 32 KiB profile by 104,872, beside a 64 KiB arena and a 4 KiB text (D2680). Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "Each search compiles its pattern with regex.lean(), linking strings/regex's parser, compiler and four engines: 137,640 bytes of flash at size/auto, overflowing the 32 KiB profile by 104,872, beside a 64 KiB arena and a 4 KiB text (D2680). Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/regex-prefilter-watch": {
       "codes": [
@@ -7979,7 +7979,7 @@
     "runtime/unicode-text-contracts": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "It calls every case mapping, all four normalization forms and every segmentation, so it reads every table of core/unicode: the image is 94,356 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 61,588, so no profile executes it there. The unicode-* walk and conformance fixtures execute each part on Cortex-M0; this image limit is not runtime evidence."
+      "reason": "It calls every case mapping, all four normalization forms and every segmentation, so it reads every table of strings/unicode: the image is 94,356 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 61,588, so no profile executes it there. The unicode-* walk and conformance fixtures execute each part on Cortex-M0; this image limit is not runtime evidence."
     },
     "runtime/unicode-words-1": {
       "mode": "execute",

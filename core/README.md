@@ -21,22 +21,25 @@ executes them on Cortex-M0.
 
 The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/big` with its submodule `core/big/limbs`, `core/bits`, `core/cache`,
-`core/cmp`, `core/diag`, `core/encoding` with its submodules
-`core/encoding/chinese`, `core/encoding/japanese` and `core/encoding/korean`,
-`core/fault`, `core/fibre` with its submodule `core/fibre/stacks`, `core/io`
-with its submodules `core/io/fake` and `core/io/signal`, `core/iter`,
-`core/line`, `core/locale`, `core/map`, `core/math`, `core/mem`, `core/net`,
-`core/panic`, `core/pool`, `core/random`, `core/regex`, `core/region`,
-`core/sort`, `core/spill`, `core/text`, `core/time`, `core/tree`,
-`core/unicode`, `core/vec` and `core/zone`. The numerical methods, and the
+`core/cmp`, `core/diag`, `core/fault`, `core/fibre` with its submodule
+`core/fibre/stacks`, `core/io` with its submodules `core/io/fake` and
+`core/io/signal`, `core/iter`, `core/line`, `core/map`, `core/math`,
+`core/mem`, `core/net`, `core/panic`, `core/pool`, `core/random`,
+`core/region`, `core/sort`, `core/spill`, `core/text`, `core/time`,
+`core/tree`, `core/vec` and `core/zone`. The numerical methods, and the
 complex and fixed-point numbers they use, are freestanding too and are
 available wherever `core` is, under `numeric` (D4340): `numeric/calculus`,
 `numeric/complex`, `numeric/dense`, `numeric/distribution`, `numeric/filter`,
 `numeric/fourier`, `numeric/fractional`, `numeric/geometry`,
 `numeric/interpolation`, `numeric/learn`, `numeric/ode`, `numeric/optimize`,
 `numeric/pde`, `numeric/polynomial`, `numeric/sparse`, `numeric/special` and
-`numeric/statistics`. A `core` module imports none of them; `check.py` says
-so where one does. Every public interface is available on every target, with
+`numeric/statistics`. Unicode, the character encodings, the locales and
+regular expressions are freestanding as well and available wherever `core`
+is, under `strings` (D4800): `strings/encoding` with its submodules
+`strings/encoding/chinese`, `strings/encoding/japanese` and
+`strings/encoding/korean`, `strings/locale`, `strings/regex` and
+`strings/unicode`. A `core` module imports none of them; `check.py` says so
+where one does. Every public interface is available on every target, with
 these exceptions. `core/fibre/stacks` switches stacks through the
 compiler's stack builtins, so a target whose backend does not emit them
 refuses a program where it reaches one (D453, D564); `core/fibre` itself,
@@ -354,7 +357,7 @@ text, OS strings, decimals of every width and hexadecimal, each whole or
 not at all, and aligns a piece in a field; `format` fills a template's `{}`
 with values of any type that has `text.formattable` evidence, checked
 against them when it runs, since nothing runs at compile time. Parsing is
-its mirror for every integer width, and no locale is consulted: `core/locale`
+its mirror for every integer width, and no locale is consulted: `strings/locale`
 writes a number for one, as a value a placeholder takes. A
 program does not write its own digit loop. Over `utf8` it steps positions a
 whole scalar at a time, with `start`, `step`, `utf8_at_end` and
@@ -947,3 +950,15 @@ the import binds the same name, so no call changes.
 |---|---|
 | `import core/calculus`, `core/complex`, `core/dense`, `core/distribution`, `core/filter`, `core/fourier`, `core/fractional`, `core/geometry`, `core/interpolation`, `core/learn`, `core/ode`, `core/optimize`, `core/pde`, `core/polynomial`, `core/sparse`, `core/special`, `core/statistics` | `import numeric/calculus`, and so on for each: the same name under `numeric` (D4340) |
 | `core/math`, `core/big`, `core/bits`, `core/random` | unchanged |
+
+### Migrating to the namespace of Unicode, encodings, locales and patterns
+
+Unicode, the character encodings, the locales and regular expressions
+moved from `core` to `strings`, unchanged (D4800). An import of an old
+path, a submodule's included, is refused with L0696 naming the new one, and
+`refine fix` writes it; the import binds the same name, so no call changes.
+
+| Was | Now |
+|---|---|
+| `import core/unicode`, `core/encoding`, `core/encoding/chinese`, `core/encoding/japanese`, `core/encoding/korean`, `core/locale`, `core/regex` | `import strings/unicode`, and so on for each: the same name under `strings` (D4800) |
+| `core/text` | unchanged |

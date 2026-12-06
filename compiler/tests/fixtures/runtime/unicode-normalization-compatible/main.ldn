@@ -8,7 +8,7 @@
 
 import core/mem
 import core/text
-import core/unicode
+import strings/unicode
 
 --  Firmware walks every 181st scalar, within the emulator's
 --  session; a hosted target walks them all.

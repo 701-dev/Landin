@@ -14,7 +14,7 @@
 import core/iter
 import core/mem
 import core/text
-import core/unicode
+import strings/unicode
 import core/vec
 
 --- invalid regular expression
@@ -28,7 +28,7 @@ public invalid_pattern: atom
 ---
 --- The pattern writes what the library leaves out because it would lose
 --- linear time, a backreference or a look-around such as `(?=x)`, or
---- names a Unicode property core/unicode holds no table for, a script.
+--- names a Unicode property strings/unicode holds no table for, a script.
 public unsupported_pattern: atom
 --- regular expression too large
 ---
@@ -851,7 +851,7 @@ no_literal: (set: literal_set, inout watch: prefilter_watch, bytes: []u8,
     stopped = false
 end no_literal
 
---  `core/unicode`'s tables, as a pattern reads them.
+--  `strings/unicode`'s tables, as a pattern reads them.
 unicode_tables: () -> (source: unicode_source) =
     source = (present: true, category_of: unicode_category,
               flags_of: unicode_flags, fold: unicode.simple_fold,
@@ -895,7 +895,7 @@ unicode_flags: (scalar: u32) -> (bits: u8) =
     end if
 end unicode_flags
 
---  The index of `scalar`'s general category in core/unicode's order.
+--  The index of `scalar`'s general category in strings/unicode's order.
 unicode_category: (scalar: u32) -> (index: u8) =
     index = match unicode.category(scalar)
         unicode.uppercase_letter: 0

@@ -1,7 +1,7 @@
 --  The canonical caseless match: Unicode's D145, which equates the
 --  spellings of an accent as well as case, and orders U+0345 after its
 --  folding.
-import core/unicode
+import strings/unicode
 
 --  The canonical caseless match.
 canonical: () -> (yes: bool) =

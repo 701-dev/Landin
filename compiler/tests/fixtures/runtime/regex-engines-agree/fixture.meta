@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/regex's lazy DFA, one-pass DFA and literal prefilter find what its Pike VM finds, every match and group, over seeded generated patterns and haystacks, unanchored and anchored, and with a cache small enough to be cleared mid-search
+summary: strings/regex's lazy DFA, one-pass DFA and literal prefilter find what its Pike VM finds, every match and group, over seeded generated patterns and haystacks, unanchored and anchored, and with a cache small enough to be cleared mid-search
 program: main.ldn
 root: ../../../../..
 status: 42

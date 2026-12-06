@@ -1,5 +1,5 @@
 --  A direct single-threaded implementation of the Benchmarks Game workload
---  over core/regex.  FASTA on standard input has its header lines and line
+--  over strings/regex.  FASTA on standard input has its header lines and line
 --  breaks taken out by `>.*\n|\n`; each of the nine variants is then
 --  counted over what is left, and the five IUB replacements are applied to
 --  it in turn.  The program prints each variant and its count, then the
@@ -7,7 +7,7 @@
 --  the replacements.
 import core/io
 import core/mem
-import core/regex
+import strings/regex
 import core/text
 import hosted/blocking
 import hosted/heap
