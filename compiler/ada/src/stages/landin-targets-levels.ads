@@ -86,8 +86,17 @@ package Landin.Targets.Levels is
    --  backend for Level holds as one value, the widest first; zero when it
    --  holds none.  x86-64 holds 16-byte arrays in XMM registers at every
    --  level and 32-byte ones in YMM registers from x86-64-v3, which has
-   --  AVX2.  Every other family keeps D209's element loop.
+   --  AVX2; arm64 holds 16-byte ones in NEON's V registers, which every
+   --  Armv8-A level has (D4720).  Every other family keeps D209's element
+   --  loop.
    function Vector_Bytes (Level : Feature_Level) return Natural;
+
+   --  D4560: whether Level's vector registers multiply lanes of Bytes
+   --  bytes, keeping each product's low half, as one instruction: x86-64
+   --  16-bit lanes everywhere and 32-bit ones from SSE4.1, arm64 8-, 16-
+   --  and 32-bit ones (D4720).  No family multiplies 64-bit lanes so.
+   function Multiplies_Lanes
+     (Level : Feature_Level; Bytes : Positive) return Boolean;
 
    --  Whether Level's backend holds an array of Bytes bytes in a vector
    --  register: a size Vector_Bytes or one half of it.
