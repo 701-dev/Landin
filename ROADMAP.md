@@ -2180,7 +2180,7 @@ no other combination over its own.
 
 ### R16.64 — An aggregate read where it lies
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 A copied call's aggregate result is copied out before it is read, and a
