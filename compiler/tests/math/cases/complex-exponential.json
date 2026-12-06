@@ -1,7 +1,7 @@
 {
  "fixtures": {
   "complex-exp-f64": {
-   "summary": "core/complex's exp is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f64",
+   "summary": "numeric/complex's exp is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f64",
    "tables": [
     {
      "fn": "complex.exp",
@@ -513,7 +513,7 @@
    "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   },
   "complex-exp-f32": {
-   "summary": "core/complex's exp is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f32",
+   "summary": "numeric/complex's exp is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f32",
    "tables": [
     {
      "fn": "complex.exp",
@@ -1025,7 +1025,7 @@
    "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   },
   "complex-log-f64": {
-   "summary": "core/complex's log is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f64",
+   "summary": "numeric/complex's log is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f64",
    "tables": [
     {
      "fn": "complex.log",
@@ -1537,7 +1537,7 @@
    "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   },
   "complex-log-f32": {
-   "summary": "core/complex's log is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f32",
+   "summary": "numeric/complex's log is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f32",
    "tables": [
     {
      "fn": "complex.log",
@@ -2049,7 +2049,7 @@
    "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   },
   "complex-pow": {
-   "summary": "core/complex's pow is within each table's bound of MPC's correctly rounded result, in units of the larger part, for Annex G's special values, random inputs and the hardest to round, at f64 and f32",
+   "summary": "numeric/complex's pow is within each table's bound of MPC's correctly rounded result, in units of the larger part, for Annex G's special values, random inputs and the hardest to round, at f64 and f32",
    "tables": [
     {
      "fn": "complex.pow",
@@ -3417,7 +3417,7 @@
    "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   },
   "complex-sqrt-f64": {
-   "summary": "core/complex's sqrt is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f64",
+   "summary": "numeric/complex's sqrt is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f64",
    "tables": [
     {
      "fn": "complex.sqrt",
@@ -3929,7 +3929,7 @@
    "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64"
   },
   "complex-sqrt-f32": {
-   "summary": "core/complex's sqrt is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f32",
+   "summary": "numeric/complex's sqrt is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f32",
    "tables": [
     {
      "fn": "complex.sqrt",

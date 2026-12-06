@@ -604,12 +604,9 @@ def measure_time(args) -> int:
                 first = outputs[side].setdefault(workload["name"], digest)
                 require(digest == first, f"{pair[at][0].name}'s timing output"
                         f" differs from the other {side} configurations'")
-        candidate, base = median(samples["candidate"]), median(samples["base"])
-        return {"candidate": round(candidate, 6), "base": round(base, 6),
-                "ratio": round(candidate / base, 4), "samples": len(samples["base"]),
-                "spread": round((max(samples["candidate"]) - min(samples["candidate"]))
-                                / candidate, 4)}
+        return pair_figure(samples)
 
+    timed_pairs = []
     for identity, members in distinct.items():
         (level, profile, workload), pair = members[0]
         first_key = key(level, profile, workload["name"])
@@ -626,17 +623,25 @@ def measure_time(args) -> int:
                     "same_as": first_key}
             continue
         stdin = timing_input(workload, out)
+        started = time.monotonic()
         figure = timed(pair, workload, stdin, args.samples)
+        #  What a retry at three times the samples may take, which the
+        #  job's deadline must leave room for.
+        seconds = 3 * (time.monotonic() - started)
         #  A pair past the tolerance is timed again, three times as often,
         #  and judged on that: a slowdown survives it, one noisy draw of a
-        #  hosted runner does not (the second A/A run's 1.085).
+        #  hosted runner does not (the second A/A run's 1.085).  This is
+        #  the pair's first attempt, as it was before the retries (D4380).
         if (tolerance is not None and 1 + tolerance < figure["ratio"]
                 and figure["samples"] == args.samples):
             first = figure
+            started = time.monotonic()
             figure = timed(pair, workload, stdin, 3 * args.samples)
-            figure["first"] = {k: first[k] for k in ("ratio", "samples")}
+            seconds = time.monotonic() - started
+            figure["first"] = {k: first[k] for k in FIGURE_FIELDS}
         candidate, base = figure["candidate"], figure["base"]
         figures[first_key] = figure
+        timed_pairs.append((first_key, level, pair, workload, stdin, seconds))
         print(f"  {first_key}: {candidate:.4f} s against {base:.4f} s,"
               f" ratio {figure['ratio']}, spread {figure['spread']:.2%}"
               + (f", {len(members) - 1} more the same" if len(members) > 1 else ""),
@@ -644,6 +649,31 @@ def measure_time(args) -> int:
         for (other_level, other_profile, _), _ in members[1:]:
             figures[key(other_level, other_profile, workload["name"])] = {
                 "same_as": first_key}
+
+    #  Each pair still past the tolerance once every pair has been timed
+    #  (D4380-D4382): retried on fresh interleaves where the gate
+    #  allows it, its base held to its own earlier timing, and counted
+    #  where the runner can count, so that the runner's noise and code
+    #  placement are told apart from a slower candidate.
+    ratios = [f["ratio"] for f in figures.values() if "ratio" in f]
+    deadline, counted = args.deadline, 0
+    for first_key, level, pair, workload, stdin, seconds in timed_pairs:
+        figure = figures[first_key]
+        if tolerance is None or figure["ratio"] <= 1 + tolerance:
+            continue
+        figure = retry_pair(
+            target, first_key, figure, tolerance, median(ratios),
+            lambda: timed(pair, workload, stdin, 3 * args.samples),
+            deadline=deadline, estimate=seconds)
+        if figure["ratio"] > 1 + tolerance and counted >= MAX_COUNTED:
+            figure["uncounted"] = (f"{MAX_COUNTED} pairs were counted already;"
+                                   " so many pairs over the tolerance are not placement")
+        elif figure["ratio"] > 1 + tolerance:
+            counted += 1
+            figure.update(count_pair(target, level, pair, workload, stdin,
+                                     out / "counts" / first_key.replace("/", "-"),
+                                     deadline))
+        figures[first_key] = figure
     changed = {name: {"base": outputs["base"][name], "candidate": digest}
                for name, digest in sorted(outputs["candidate"].items())
                if outputs["base"].get(name, digest) != digest}
@@ -656,6 +686,169 @@ def measure_time(args) -> int:
     (out / "time.json").write_text(json.dumps(result, indent=1) + "\n")
     print(f"wrote {out / 'time.json'}")
     return judge_time(result)
+
+
+FIGURE_FIELDS = ("candidate", "base", "ratio", "samples", "spread", "base_spread")
+
+
+def pair_figure(samples: dict) -> dict:
+    """One timing of a pair: each side's median, their ratio, the sample
+    count, and each side's spread about its median."""
+    candidate, base = median(samples["candidate"]), median(samples["base"])
+    return {"candidate": round(candidate, 6), "base": round(base, 6),
+            "ratio": round(candidate / base, 4), "samples": len(samples["base"]),
+            "spread": round((max(samples["candidate"]) - min(samples["candidate"]))
+                            / candidate, 4),
+            "base_spread": round((max(samples["base"]) - min(samples["base"])) / base, 4)}
+
+
+def base_moved(figure: dict, tolerance: float, earlier: dict | None = None) -> str | None:
+    """Why the base's own image moved in FIGURE, a timing of a pair, or
+    None: its median against its EARLIER timing in this run (the pair's
+    first timing, by default the one FIGURE keeps), or its own runs
+    spread, by more than the tolerance.  The base is the commit before,
+    its image the same bytes whenever it runs, so a base that moved is
+    the runner moving (D4381): batch 5's k-nucleotide base took 1.07 to
+    1.20 s where it had taken 0.63 s an hour before."""
+    earlier = earlier if earlier is not None else figure.get("first")
+    reasons = []
+    if earlier and abs(figure["base"] / earlier["base"] - 1) > tolerance:
+        reasons.append(f"the base's image took {figure['base']:.4f} s against"
+                       f" {earlier['base']:.4f} s in its earlier timing")
+    if figure.get("base_spread", 0) > tolerance:
+        reasons.append(f"the base's own runs spread {figure['base_spread']:.2%}")
+    return "; ".join(reasons) or None
+
+
+def describe_pair(figure: dict, tolerance: float, earlier: dict | None = None) -> str:
+    """A timing of a pair as the noise record and the log name it."""
+    moved = base_moved(figure, tolerance, earlier)
+    return (f"ratio {figure['ratio']} ({figure['candidate']:.4f} s against"
+            f" {figure['base']:.4f} s, {figure['samples']} runs)"
+            + (f", base moved: {moved}" if moved else ""))
+
+
+def deadline_from(environ=None) -> float | None:
+    """The job's deadline, seconds since the epoch, from
+    LANDIN_MEASURE_DEADLINE, which the measure-time job sets from its
+    start; None where it is unset, as on a developer's host."""
+    environ = os.environ if environ is None else environ
+    try:
+        return float(environ["LANDIN_MEASURE_DEADLINE"])
+    except (KeyError, ValueError):
+        return None
+
+
+def retry_pair(target: str, name: str, figure: dict, tolerance: float,
+               run_median: float, attempt, deadline: float | None = None,
+               estimate: float = 0.0, environ=None, clock=time.time,
+               log=None) -> dict:
+    """A pair past the tolerance, FIGURE its first attempt (the timing and
+    the re-timing at three times the samples that came before the retries, D4380),
+    timed again by ATTEMPT on a fresh interleave at most
+    noise.retries_allowed() times, none that would end past DEADLINE, and
+    recorded through scripts/noise.py.  Returns the pair's figure to
+    judge: the last attempt's, keeping the first and each retry's.  The
+    retry itself is D4395's, scripts/noise.py's."""
+    import noise
+    tried = []
+
+    def attempts():
+        if not tried:
+            tried.append(figure)
+            return figure
+        result = attempt()
+        tried.append(result)
+        return result
+
+    #  noise.retry times its first attempt itself and estimates a retry
+    #  from it; the first attempt here was timed before, so its duration
+    #  comes off the deadline instead.
+    last = noise.retry(
+        "measure-time", f"{target}/{name}", attempts,
+        lambda result: result["ratio"] > 1 + tolerance,
+        lambda result: describe_pair(result, tolerance,
+                                     None if result is figure else figure.get("first", figure)),
+        deadline=None if deadline is None else deadline - estimate,
+        environ=environ, clock=clock, log=log)
+    if last is figure:
+        result = dict(figure)
+    else:
+        result = dict(last)
+        result["first"] = {k: figure[k] for k in FIGURE_FIELDS if k in figure}
+        if "first" in figure:
+            result["first"]["first"] = figure["first"]
+        result["retries"] = [{k: one[k] for k in FIGURE_FIELDS if k in one}
+                             for one in tried[1:]]
+    result["run_median"] = round(run_median, 4)
+    if result["ratio"] > 1 + tolerance:
+        moved = [base_moved(one, tolerance, None if one is figure else
+                            figure.get("first", figure)) for one in tried]
+        if any(moved):
+            result["base_moved"] = "; ".join(filter(None, moved))
+    return result
+
+
+#  The pairs one run counts at most: placement moves a pair or two, and a
+#  run with more past the tolerance is a slower candidate or a runner
+#  gone wrong, whose counts would cost the job's limit.
+MAX_COUNTED = 4
+
+
+#  What counts a hosted image's instructions on this runner, or why
+#  nothing does: QEMU's user emulation with the repository's plugin
+#  (scripts/measure_count.py), which has no form for a Mach-O program.
+NO_COUNTER = {
+    "darwin-arm64": "QEMU has no user emulation of macOS, and the hosted"
+                    " runner gives no program its processor's counters",
+}
+
+
+def instruction_counter(target: str) -> str | None:
+    """None where TARGET's images can be counted here, or why not."""
+    import measure_count
+    if target in NO_COUNTER:
+        return NO_COUNTER[target]
+    if target not in measure_count.USER_MODE:
+        return f"no instruction counter for {target} images"
+    qemu = measure_count.USER_MODE[target][1]
+    if shutil.which(qemu) is None:
+        return (f"no {qemu} on PATH; the measure-time job installs the pinned"
+                " one only where the nix-packages cache holds it")
+    return None
+
+
+def count_pair(target: str, level: str, pair, workload: dict, stdin,
+               work: Path, deadline: float | None = None, counter=None,
+               clock=time.time) -> dict:
+    """Both images of a pair counted at the timing run's own arguments and
+    input: {"placement": {...}} when they execute the same instructions,
+    so that only code placement moved the time (D4382: arm64's pidigits
+    at 1.40, 110,288,912 instructions both sides); {"instructions": {...}}
+    when they differ; {"uncounted": WHY} where nothing counts here."""
+    import measure_count
+    why = instruction_counter(target) if counter is None else None
+    if why:
+        return {"uncounted": why}
+    if deadline is not None and clock() >= deadline:
+        return {"uncounted": "no time left before the job's limit"}
+    counter = counter or measure_count.count
+    fixture = ROOT / "compiler/tests/fixtures" / workload["fixture"]
+    arguments = workload["timing"].get("args")
+    if arguments is None:
+        arguments = fixture_meta.read(fixture).program_arguments(fixture)
+    counts = {}
+    try:
+        for side, at in (("candidate", 0), ("base", 1)):
+            place = work / side
+            place.mkdir(parents=True, exist_ok=True)
+            counts[side] = counter(target, level, pair[at][0], arguments, stdin,
+                                   work=place)["instructions"]
+    except (measure_count.Failure, Failure, subprocess.SubprocessError, OSError) as error:
+        return {"uncounted": f"the count failed: {error}"}
+    if counts["candidate"] == counts["base"]:
+        return {"placement": {"instructions": counts["base"]}}
+    return {"instructions": counts}
 
 
 def wall_tolerance() -> float | None:
@@ -674,14 +867,40 @@ def judge_time(result: dict) -> int:
     if noise.exists():
         tolerance = json.loads(noise.read_text())["tolerance"].get(
             result["runner"]["label"])
-    slower = []
+    slower, placed = [], []
     for target, figures in result["targets"].items():
         for name, figure in figures.items():
             if "ratio" in figure and tolerance is not None and (
                     figure["ratio"] > 1 + tolerance):
-                slower.append(f"{target} {name}: {figure['candidate']:.4f} s against"
-                              f" the base's {figure['base']:.4f} s,"
-                              f" ratio {figure['ratio']}")
+                line = (f"{target} {name}: {figure['candidate']:.4f} s against"
+                        f" the base's {figure['base']:.4f} s,"
+                        f" ratio {figure['ratio']}"
+                        + (f" (run median {figure['run_median']})"
+                           if "run_median" in figure else "")
+                        + (f", after {len(figure['retries'])} retries"
+                           if figure.get("retries") else ""))
+                if "placement" in figure:
+                    #  The same instructions on both sides: only where the
+                    #  code lies moved the time, which no change to the
+                    #  emitted code is judged by (D4382).
+                    placed.append(line + f"; both images execute"
+                                  f" {figure['placement']['instructions']:,}"
+                                  " instructions, so code placement moved it")
+                    continue
+                if "instructions" in figure:
+                    line += (f"; the candidate executes"
+                             f" {figure['instructions']['candidate']:,} instructions"
+                             f" and the base {figure['instructions']['base']:,}")
+                elif "uncounted" in figure:
+                    line += f"; not counted: {figure['uncounted']}"
+                if figure.get("base_moved"):
+                    #  The runner's noise, named apart from a slower
+                    #  candidate; still a failure, since nothing shows the
+                    #  candidate was not slower too.
+                    slower.append("NOISE " + line + "; the runner moved: "
+                                  + figure["base_moved"])
+                else:
+                    slower.append("SLOWER " + line)
     ratios = [f["ratio"] for t in result["targets"].values()
               for f in t.values() if "ratio" in f]
     identical = sum(1 for t in result["targets"].values()
@@ -696,8 +915,10 @@ def judge_time(result: dict) -> int:
           + "; tolerance "
           + (f"{tolerance:.2%}" if tolerance is not None else
              "not yet set by a noise study, so nothing fails"))
+    for line in placed:
+        print("PLACEMENT " + line)
     for line in slower:
-        print("SLOWER " + line)
+        print(line)
     return 1 if slower else 0
 
 
@@ -1072,6 +1293,12 @@ def main(argv=None) -> int:
     wall.add_argument("--samples", type=int, default=5)
     wall.add_argument("--skip", action="append", default=[])
     wall.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    wall.add_argument("--deadline", type=float, default=deadline_from(),
+                      metavar="EPOCH",
+                      help="no retry of a pair past the tolerance that would"
+                      " end after EPOCH, seconds since the epoch; by default"
+                      " LANDIN_MEASURE_DEADLINE, which the measure-time job"
+                      " sets from its own start and limit")
     wall.set_defaults(run=measure_time)
     import measure_count
     args = measure_count.parse(parser, argv)

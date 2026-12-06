@@ -1,6 +1,6 @@
-import core/interpolation
+import numeric/interpolation
 
---  core/interpolation at f32: a linear table between and past its nodes,
+--  numeric/interpolation at f32: a linear table between and past its nodes,
 --  and the natural spline through a line, exact at every point.
 exercise: () -> (ok: bool) =
     ok = false

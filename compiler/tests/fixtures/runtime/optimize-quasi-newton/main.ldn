@@ -1,4 +1,4 @@
---  core/optimize's BFGS and limited-memory BFGS, with no bounds, on the
+--  numeric/optimize's BFGS and limited-memory BFGS, with no bounds, on the
 --  35 problems of Moré, Garbow and Hillstrom from their standard starts
 --  at f64, each objective's gradient given, to a gradient of 10⁻¹⁰ and
 --  at most 3000 evaluations.  Each run is held to: how it ended, the
@@ -9,9 +9,9 @@
 --  otherwise with the number of the first check that failed, from 1.
 import compiler/tests/optimize/problems
 import compiler/tests/optimize/runs
-import core/dense
+import numeric/dense
 import core/math
-import core/optimize
+import numeric/optimize
 
 --  The objective's work space and the methods' scratch, in the module's
 --  storage rather than on a firmware lane's stack.

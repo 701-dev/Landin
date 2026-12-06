@@ -1,4 +1,4 @@
---  core/calculus's minimizers on five test problems with known minima,
+--  numeric/calculus's minimizers on five test problems with known minima,
 --  at f64 and f32: golden section search and Brent's method, each to
 --  full precision and to a tolerance of 2^-10.  Every minimum found is
 --  within four times the square root of the width's ε, relative to the
@@ -9,7 +9,7 @@
 --  recorded in compiler/tests/calculus/README.md, the same on every
 --  target.  The program exits 42 when every check holds and otherwise
 --  with the number of the first that did not, from 1.
-import core/calculus
+import numeric/calculus
 import core/math
 
 --  Each problem's function, generic over the width.

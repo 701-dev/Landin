@@ -1,0 +1,221 @@
+--  The stiff method: Steinebach's Rodas5P, a Rosenbrock method, each
+--  step one LU factorization of `I/(hγ) - J` and eight solves with it,
+--  and the Jacobian by finite differences when the caller does not give
+--  it.
+import numeric/dense
+import core/math
+
+--  Rodas5P's coefficients in the form Hairer and Wanner's codes use
+--  (Solving Ordinary Differential Equations II, section IV.7): with
+--  W = I/(hγ) - J, stage i solves
+--      W·kᵢ = f(t + cᵢh, y₀ + Σⱼ aᵢⱼkⱼ) + Σⱼ (Cᵢⱼ/h)·kⱼ + h·dᵢ·∂f/∂t,
+--  j below i; the solution is the last stage's argument plus its k,
+--  y₁ = y₀ + Σⱼ a₈ⱼkⱼ + k₈, so the method is stiffly accurate, and k₈ is
+--  the error of the embedded solution of order 4.  The dense output at
+--  θ is (1-θ)·y₀ + θ·(y₁ + (1-θ)·(h₁ + θ·(h₂ + θ·h₃))), hᵣ = Σⱼ Hᵣⱼkⱼ.
+--  `rodas_a` is a by rows of eight, `rodas_c` C by rows of seven,
+--  `rodas_h` H by rows of eight; γ = d₁.  The values are Steinebach's
+--  (BIT 63, 2023), as the Julia package OrdinaryDiffEq tabulates them
+--  to seventeen digits.
+rodas_a: [64]f64 = [0.0, 0.0, 0.0,
+                    0.0, 0.0, 0.0,
+                    0.0, 0.0,
+                    3.0, 0.0, 0.0,
+                    0.0, 0.0, 0.0,
+                    0.0, 0.0,
+                    2.849394379747939, 0.45842242204463923, 0.0,
+                    0.0, 0.0, 0.0,
+                    0.0, 0.0,
+                    -6.954028509809101, 2.489845061869568, -10.358996098473584,
+                    0.0, 0.0, 0.0,
+                    0.0, 0.0,
+                    2.8029986275628964, 0.5072464736228206, -0.3988312541770524,
+                    -0.04721187230404641, 0.0, 0.0,
+                    0.0, 0.0,
+                    -7.502846399306121, 2.561846144803919, -11.627539656261098,
+                    -0.18268767659942256, 0.030198172008377946, 0.0,
+                    0.0, 0.0,
+                    -7.502846399306121, 2.561846144803919, -11.627539656261098,
+                    -0.18268767659942256, 0.030198172008377946, 1.0,
+                    0.0, 0.0,
+                    -7.502846399306121, 2.561846144803919, -11.627539656261098,
+                    -0.18268767659942256, 0.030198172008377946, 1.0,
+                    1.0, 0.0]
+rodas_c: [56]f64 = [0.0, 0.0, 0.0,
+                    0.0, 0.0, 0.0,
+                    0.0,
+                    -14.155112264123755, 0.0, 0.0,
+                    0.0, 0.0, 0.0,
+                    0.0,
+                    -17.97296035885952, -2.859693295451294, 0.0,
+                    0.0, 0.0, 0.0,
+                    0.0,
+                    147.12150275711716, -1.41221402718213, 71.68940251302358,
+                    0.0, 0.0, 0.0,
+                    0.0,
+                    165.43517024871676, -0.4592823456491126, 42.90938336958603,
+                    -5.961986721573306, 0.0, 0.0,
+                    0.0,
+                    24.854864614690072, -3.0009227002832186, 47.4931110020768,
+                    5.5814197821558125, -0.6610691825249471, 0.0,
+                    0.0,
+                    30.91273214028599, -3.1208243349937974, 77.79954646070892,
+                    34.28646028294783, -19.097331116725623, -28.087943162872662,
+                    0.0,
+                    37.80277123390563, -3.2571969029072276, 112.26918849496327,
+                    66.9347231244047, -40.06618937091002, -54.66780262877968,
+                    -9.48861652309627]
+rodas_h: [24]f64 = [25.948786856663858, -2.5579724845846235, 10.433815404888879,
+                    -2.3679251022685204, 0.524948541321073, 1.1241088310450404,
+                    0.4272876194431874, -0.17202221070155493,
+                    -9.91568850695171, -0.9689944594115154, 3.0438037242978453,
+                    -24.495224566215796, 20.176138334709044, 15.98066361424651,
+                    -6.789040303419874, -6.710236069923372,
+                    11.419903575922262, 2.8879645146136994, 72.92137995996029,
+                    80.12511834622643, -52.072871366152654, -59.78993625266729,
+                    -0.15582684282751913, 4.883087185713722]
+rodas_nodes: [8]f64 = [0.0, 0.6358126895828704, 0.4095798393397535, 0.9769306725060716,
+                       0.4288403609558664, 1.0, 1.0, 1.0]
+rodas_d: [8]f64 = [0.21193756319429014, -0.42387512638858027, -0.3384627126235924,
+                   1.8046452872882734, 2.325825639765069, 0.0, 0.0, 0.0]
+
+--  Rodas5P's coefficient of the table `which` at `index`, at the width.
+rodas_value: (item: type is math.floating, table: []f64, index: usize) -> (value: item) =
+    value = math.from_f64(item: item, x: table[index])
+end rodas_value
+
+--  The Jacobian of f at the stepper's (`time`, `y`) by forward
+--  differences, column by column, and ∂f/∂t the same way: the step for
+--  a component of size v is √ε·max(|v|, the absolute tolerance), or √ε
+--  where both are zero, rounded to a difference the arithmetic
+--  represents, so that a component as small as its tolerance is
+--  differenced on its own scale; time's is √ε·max(|t|, 1).  `size` + 1
+--  evaluations, the slope at the point being known.
+difference_jacobian: (item: type is math.floating, context: type, inout s: stepper(item),
+                      f: (by: context, t: item, y: []item, slope: []mut item) -> none,
+                      by: context) -> none =
+    n := s.size
+    root := math.sqrt(math.epsilon(item: item))
+    for i in 0..<n do
+        s.work[i] = s.y[i]
+    end for
+    for j in 0..<n do
+        saved := s.work[j]
+        mut scale := math.max(math.abs(saved), s.control.absolute)
+        if scale == item(0) then
+            scale = item(1)
+        end if
+        s.work[j] = saved + root * scale
+        delta := s.work[j] - saved
+        column := s.jacobian[j * n..<j * n + n]
+        f(by, s.time, s.work, column)
+        for i in 0..<n do
+            column[i] = (column[i] - s.slope[i]) / delta
+        end for
+        s.work[j] = saved
+    end for
+    later := s.time + root * math.max(math.abs(s.time), item(1))
+    delta := later - s.time
+    f(by, later, s.y, s.time_slope)
+    for i in 0..<n do
+        s.time_slope[i] = (s.time_slope[i] - s.slope[i]) / delta
+    end for
+    s.counts.evaluations = s.counts.evaluations + n + 1
+    inc s.counts.jacobians
+    s.have_jacobian = true
+end difference_jacobian
+
+--  One attempt of a Rodas5P step from the stepper's state, whose slope,
+--  Jacobian and ∂f/∂t are known: true when its error met the tolerance
+--  and the step was taken.  A matrix `I/(hγ) - J` that is singular to
+--  the arithmetic refuses the step and shrinks it fivefold.
+rodas_step: (item: type is math.floating, context: type, inout s: stepper(item),
+             f: (by: context, t: item, y: []item, slope: []mut item) -> none, by: context)
+            -> (taken: bool) =
+    (h: h, last: last) := attempt_step(s)
+    n := s.size
+    taken = false
+    for i in 0..<n do
+        s.start_y[i] = s.y[i]
+    end for
+    gamma: item = rodas_value(rodas_d, 0, item: item)
+    shift := item(1) / (h * gamma)
+    for i in 0..<n * n do
+        s.matrix[i] = -s.jacobian[i]
+    end for
+    for i in 0..<n do
+        s.matrix[i * n + i] = s.matrix[i * n + i] + shift
+    end for
+    w := dense.columns_over(s.matrix, n, n)
+    inc s.counts.factorizations
+    mut singular := false
+    dense.factor_lu(w, s.pivots, s.work[0..<0]) else begin
+        singular = true
+    end
+    if singular then
+        refuse(s, h, math.nan(item: item))
+        return
+    end if
+    for stage in usize(0)..<8 do
+        k := s.stages[stage * n..<stage * n + n]
+        if stage == 0 then
+            for i in 0..<n do
+                k[i] = s.slope[i]
+            end for
+        else
+            for i in 0..<n do
+                mut sum := item(0)
+                for j in 0..<stage do
+                    a := rodas_value(rodas_a, stage * 8 + j, item: item)
+                    sum = sum + a * s.stages[j * n + i]
+                end for
+                s.work[i] = s.start_y[i] + sum
+            end for
+            at := if stage >= 5 and last then s.finish
+                  else s.time + rodas_value(rodas_nodes, stage, item: item) * h end if
+            f(by, at, s.work, k)
+            inc s.counts.evaluations
+        end if
+        d: item = rodas_value(rodas_d, stage, item: item)
+        for i in 0..<n do
+            mut sum := item(0)
+            for j in 0..<stage do
+                sum = sum + rodas_value(rodas_c, stage * 7 + j, item: item) * s.stages[j * n + i]
+            end for
+            k[i] = k[i] + sum / h + h * d * s.time_slope[i]
+        end for
+        dense.solve_lu(dense.as_column(dense.vector_over(k)), w, s.pivots)
+    end for
+    last_stage := s.stages[7 * n..<8 * n]
+    for i in 0..<n do
+        s.y[i] = s.work[i] + last_stage[i]
+    end for
+    norm := error_norm(s, last_stage)
+    taken = norm <= item(1)
+    if taken then
+        for r in usize(0)..<3 do
+            for i in 0..<n do
+                mut sum := item(0)
+                for j in usize(0)..<8 do
+                    sum = sum + rodas_value(rodas_h, r * 8 + j, item: item) * s.stages[j * n + i]
+                end for
+                s.dense[r * n + i] = sum
+            end for
+        end for
+        accept(s, h, last, norm)
+        s.have_slope = false
+    else
+        refuse(s, h, norm)
+    end if
+end rodas_step
+
+--  Rodas5P's dense output at `theta` of the last step.
+rodas_dense: (item: type is math.floating, s: stepper(item), theta: item,
+              into: []mut item) -> none =
+    n := s.size
+    one: item = item(1)
+    for i in 0..<n do
+        inner := s.dense[i] + theta * (s.dense[n + i] + theta * s.dense[2 * n + i])
+        into[i] = (one - theta) * s.start_y[i] + theta * (s.y[i] + (one - theta) * inner)
+    end for
+end rodas_dense

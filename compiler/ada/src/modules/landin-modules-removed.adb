@@ -219,11 +219,35 @@ package body Landin.Modules.Removed is
    is (Old_Path => +Old_Path, New_Path => +New_Path, Decision => +Decision,
        Why => +Why);
 
+   --  D4340: the numerical methods, and the complex and fractional
+   --  numbers they are written over, left `core` for a namespace of their
+   --  own, available wherever `core` is.
+   Numeric : constant String :=
+     "the numerical libraries are a subject of their own, `numeric`,"
+     & " available wherever `core` is";
+
    Moves : constant array (Positive range <>) of Move_Row :=
      [M ("core/c", "platform/c", "D4239",
          "C's types are available where a C ABI is (D267)"),
       M ("core/heap", "hosted/heap", "D4239",
-         "the system's heap needs a hosted target (D267)")];
+         "the system's heap needs a hosted target (D267)"),
+      M ("core/dense", "numeric/dense", "D4340", Numeric),
+      M ("core/sparse", "numeric/sparse", "D4340", Numeric),
+      M ("core/calculus", "numeric/calculus", "D4340", Numeric),
+      M ("core/ode", "numeric/ode", "D4340", Numeric),
+      M ("core/pde", "numeric/pde", "D4340", Numeric),
+      M ("core/optimize", "numeric/optimize", "D4340", Numeric),
+      M ("core/interpolation", "numeric/interpolation", "D4340", Numeric),
+      M ("core/polynomial", "numeric/polynomial", "D4340", Numeric),
+      M ("core/fourier", "numeric/fourier", "D4340", Numeric),
+      M ("core/filter", "numeric/filter", "D4340", Numeric),
+      M ("core/statistics", "numeric/statistics", "D4340", Numeric),
+      M ("core/distribution", "numeric/distribution", "D4340", Numeric),
+      M ("core/learn", "numeric/learn", "D4340", Numeric),
+      M ("core/special", "numeric/special", "D4340", Numeric),
+      M ("core/geometry", "numeric/geometry", "D4340", Numeric),
+      M ("core/complex", "numeric/complex", "D4340", Numeric),
+      M ("core/fractional", "numeric/fractional", "D4340", Numeric)];
 
    --  The row whose old path is Module or a parent of it, or 0.
    function Move_Of (Module : String) return Natural;

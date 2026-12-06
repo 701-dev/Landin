@@ -7,6 +7,7 @@ successful executions.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -32,6 +33,62 @@ LANES = {lane_of(key): key for key in LEVELS if lane_of(key)}
 SPECIALIZATION_PROFILES = [('none', 'all'), ('speed', 'all')]
 INVENTORY = 'compiler/tests/cortex-m/corpus.json'
 RULES = 'environments/cortex-m/README.md#the-corpus-inventory'
+
+#  D4388: every program's steps are timed against their limits, and a step
+#  past this share of its limit is named, so a fixture nearing a limit is
+#  seen before a slower runner fails it.
+HALF = 0.5
+
+
+def step_times(run):
+    """[name, seconds, limit] for each command and debugger session RUN
+    recorded, and for the program itself, its run from the stack's paint to
+    its stop against the session's limit, which its session writes to
+    `ran.json`.  `qemu-backend`, the emulator around that session, is left
+    out: its time is the session's."""
+    steps = [[record['name'], round(record['seconds'], 2), record['timeout_seconds']]
+             for record in run.commands
+             if 'seconds' in record and record['name'] != 'qemu-backend']
+    ran = run.out / 'ran.json'
+    if ran.exists():
+        seen = json.loads(ran.read_text())
+        steps.append(['program', seen['seconds'], seen['limit_seconds']])
+    return steps
+
+
+def past_half(steps):
+    """The steps of STEPS that took more than HALF of their limit, as text."""
+    return ['%s %.1f s of %g' % (name, seconds, limit) for name, seconds, limit in steps
+            if limit and seconds > HALF * limit]
+
+
+def run_name(result):
+    """A corpus result's fixture, profile and level, as its line names them."""
+    return '%s %s/%s%s' % (result['fixture'], result['optimize'], result['specialize'],
+                           ' ' + result['level'] if 'level' in result else '')
+
+
+def write_times(output, lane, results):
+    """OUTPUT/times.json: every run's status and step times, and the steps
+    past HALF of their limit, which are printed too (D4388).  Returns those
+    lines."""
+    named = ['%s: %s' % (run_name(r), ', '.join(r['past_half_limit']))
+             for r in results if r.get('past_half_limit')]
+    (output / 'times.json').write_text(json.dumps({
+        'lane': lane or 'backend', 'half': HALF,
+        'step': '[name, seconds, limit in seconds]; program is its run from the paint'
+                ' to its stop',
+        'past_half_limit': named,
+        'runs': [{'run': run_name(r), 'status': r['status'], 'steps': r.get('steps', [])}
+                 for r in results]}, indent=1) + '\n')
+    for line in named:
+        print('cortex corpus: past half a limit: ' + line, flush=True)
+    #  In a gate job, the summary names them too.
+    if named and os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+            summary.write('\n## Cortex-M corpus %s: steps past half their limit\n\n%s\n'
+                          % (lane or 'backend', ''.join('- %s\n' % line for line in named)))
+    return named
 
 
 def refused_on(row, lane):
@@ -906,7 +963,11 @@ def counting(run, elf, level):
     """QEMU's arguments for counting the instructions ELF's program executes,
     from `main` to the harness's `backend_done` (scripts/measure_count.py),
     and the file the count is written to; none on the RV32 levels, whose
-    Espressif QEMU is built without plugins."""
+    Espressif QEMU is built without plugins.  The count ends at the first
+    `backend_done`, since the session finds the guest there by its pc
+    rather than stopping it at a breakpoint and the loop runs until it is
+    seen (D4387); a program that traps never reaches it and is given no
+    count."""
     if LEVELS[level].get('arch') == 'rv32':
         return (), None
     image = measure_count.Image(elf)
@@ -914,8 +975,8 @@ def counting(run, elf, level):
         (str(run.bin / 'qemu-system-arm'), '-M', 'none', '-display', 'none'),
         tuple(sorted(run.env.items())))
     out = run.out / 'count.txt'
-    return ('-plugin', measure_count.plugin_argument(plugin, image, out,
-                                                     image.address('main'))), out
+    return ('-plugin', measure_count.plugin_argument(
+        plugin, image, out, image.address('main'), image.address('backend_done'))), out
 
 
 def observe_one(output, tools, refine, path, name, profiles, level, roots, peers):
@@ -958,7 +1019,7 @@ def observe_one(output, tools, refine, path, name, profiles, level, roots, peers
             qemu(run, elf, None, False, level=level, plugin=plugin)
             seen = json.loads((out / 'observed.json').read_text())
             result.update(seen, status='ran')
-            if counted:
+            if counted and measure_count.read_count(counted)['reached']:
                 result['instructions'] = measure_count.read_count(counted)['instructions']
             stack = observed_stack(out)
             if stack:
@@ -973,6 +1034,10 @@ def observe_one(output, tools, refine, path, name, profiles, level, roots, peers
                         if seen['trapped'] else 'returned %d (r12 %d)' % (seen['status'], seen['r12']))
             if 'instructions' in result:
                 said += ', %d instructions from main' % result['instructions']
+            result['steps'] = step_times(run)
+            ran = next((step for step in result['steps'] if step[0] == 'program'), None)
+            if ran:
+                said += ', in %.2f s of its %g' % tuple(ran[1:])
             print('cortex program: %s %s/%s%s %s: %s' % (
                 shown, opt, spec, at, said, '; '.join(
                     clause for clause in (describe_sizes(result['image']),
@@ -1126,6 +1191,9 @@ def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=
             result['status'] = 'passed'
         except Exception as error:
             result.update(status='failed', error='%s: %s' % (out.name, error))
+        result['steps'] = step_times(run)
+        if past_half(result['steps']):
+            result['past_half_limit'] = past_half(result['steps'])
         result['artifacts'] = {str(p.relative_to(out)): sha(p)
                                for p in sorted(out.rglob('*')) if p.is_file()}
         (out / 'result.json').write_text(json.dumps(result, indent=2)+'\n')
@@ -1138,6 +1206,7 @@ def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=
         results = list(pool.map(one, work))
     for result in results:
         print(corpus_line(result), flush=True)
+    named = write_times(output, lane, results)
     #  A run filtered by profile cannot tell a stale limit from one that
     #  holds at a profile it did not run, and a run on one lane cannot tell
     #  one that holds at the default: limits are the default run's to judge.
@@ -1146,6 +1215,7 @@ def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=
     scope = 'development-filtered' if selected or profiles else 'complete-inventory'
     summary = {'scope': scope if lane is None else scope + ' on ' + lane,
                'compiler_sha256': sha(refine), 'results': results, 'stale_limits': stale,
+               'past_half_limit': named,
                'profiles': profile_verdicts(results, others) if lane is None else
                profile_verdicts(results, {}, lane)}
     if lane is not None:

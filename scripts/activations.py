@@ -94,7 +94,7 @@ AREAS = (
 PASSES = (
     ("the editor grammar's corpus, the gate's editor-grammar job",
      ("highlight/tree-sitter/", "spec.md", "compiler/tests/fixtures/positive/",
-      "compiler/tests/fixtures/runtime/", "compiler/tests/fixtures/abi/", "core/"),
+      "compiler/tests/fixtures/runtime/", "compiler/tests/fixtures/abi/", "core/", "numeric/"),
      (("./highlight/test.sh", "--integration"),)),
     ("the flake, the gate's flake job",
      ("flake.nix", "flake.lock", "environments/pins.sh"),

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/filter's Butterworth lowpass, highpass, bandpass and bandstop sections and their responses agree with scipy.signal.butter and sosfreqz within stated bounds at f64 and f32
+summary: numeric/filter's Butterworth lowpass, highpass, bandpass and bandstop sections and their responses agree with scipy.signal.butter and sosfreqz within stated bounds at f64 and f32
 program: main.ldn
 root: ../../../../..
 status: 42

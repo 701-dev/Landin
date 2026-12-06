@@ -6,7 +6,7 @@
 --  prints, the sum of the product's elements, is the same whatever order
 --  the sums are taken in; timing.c computes the same product with the
 --  BLAS and prints the same line.
-import core/dense
+import numeric/dense
 import core/io
 import core/text
 import core/time
