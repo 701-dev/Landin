@@ -2404,7 +2404,9 @@ unchanged. The x86-64 times are medians of seven interleaved runs pinned
 to one core of a loaded host, the arm64 ones of a quiet one; the
 `x86-64-v1` times were too noisy there to state. `runtime/counted-loops-on-lanes`
 checks every shape against a loop that stays scalar, at every profile
-and at `x86-64-v1` to `v3` and arm64.
+and at `x86-64-v1` to `v3` and arm64. Speed images grow: `core/dense`'s
+workload's text by 6.5% to 7.1%, pidigits' by 3.9% to 5.4%. Nothing says
+yet which loops ran on lanes or why one stayed scalar: SR-3090.
 
 ### R16.72 — arm64 holds register-sized arrays in V registers
 
