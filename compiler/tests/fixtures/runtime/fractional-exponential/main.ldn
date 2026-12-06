@@ -7,7 +7,7 @@
 --  and every sweep's digest is the one the host's checked results give,
 --  and otherwise with the number of the first table that did not, or 100
 --  and the sweep's.
-import core/fractional
+import numeric/fractional
 
 --  1: exp at q15, 33 rows
 --  2: log at q15, 17 rows

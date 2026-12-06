@@ -1,4 +1,4 @@
---  core/statistics's covariance and Pearson correlation at f64 and f32,
+--  numeric/statistics's covariance and Pearson correlation at f64 and f32,
 --  streaming (`add_pair`), in two passes (`pairs_of`) and combined from
 --  two halves (`combine_pairs`), on five sets of pairs whose answers are
 --  known exactly: ten written by hand; 200 far from zero, x = 10^9 +
@@ -24,7 +24,7 @@
 --  the number of the first that did not, from 1; the f32 checks add
 --  102.
 import core/math
-import core/statistics
+import numeric/statistics
 
 --  Per width and set: the means of x and y, Σ(x - mean_x)², Σ(y -
 --  mean_y)², the sample covariance and r.

@@ -1,6 +1,6 @@
-# core/fractional against exact and MPFR values
+# numeric/fractional against exact and MPFR values
 
-`core/fractional`'s routines are integer arithmetic, so a result is the
+`numeric/fractional`'s routines are integer arithmetic, so a result is the
 same bits on every target, and each is held to a reference computed
 outside the program under test:
 
@@ -56,7 +56,7 @@ python3 scripts/fractional_oracle.py constants
 `fixtures` writes the seven `fractional-*` fixtures, checking every row
 and sweep against its reference as it goes, and puts each in `refine
 fmt`'s layout; a new one is then made known with `scripts/add_fixture.py`.
-`constants` prints the fractions of 2^32 that core/fractional/wide.ldn
+`constants` prints the fractions of 2^32 that numeric/fractional/wide.ldn
 holds. The oracle is built against the MPFR and GMP of `flake.lock`'s
 nixpkgs, which `nix build --inputs-from .` fetches, or the prefixes
 `$LANDIN_MPFR` and `$LANDIN_GMP` name.

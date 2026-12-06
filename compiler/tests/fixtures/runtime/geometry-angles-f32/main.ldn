@@ -1,7 +1,7 @@
-import core/geometry
+import numeric/geometry
 import core/math
 
---  The identities of core/geometry's routines that take or give an
+--  The identities of numeric/geometry's routines that take or give an
 --  angle, at f32, over random axes, angles, rotations and
 --  points: an axis and angle's quaternion gives the axis and angle back,
 --  and a quaternion's axis and angle the quaternion; an axis and angle's

@@ -1,7 +1,7 @@
 --  LAPACK's test of the reduction of an upper trapezoidal matrix to
 --  upper triangular form, the complete orthogonal factorization's
 --  second half, TESTING/LIN/dchktz.f of Reference-LAPACK v3.12.1,
---  translated for core/dense, with the parameters of its dtest.in: M
+--  translated for numeric/dense, with the parameters of its dtest.in: M
 --  and N in 0 1 2 3 5 10 50 with M ≤ N, the three DTZ kinds, and the
 --  threshold 20.  The NOTICE beside this file carries LAPACK's licence.
 --
@@ -29,7 +29,7 @@
 --  NMAX + 1, from the same data.
 --
 --  Where this departs from dchktz:
---  1. No error exits (DERRTZ): a misused core/dense routine stops the
+--  1. No error exits (DERRTZ): a misused numeric/dense routine stops the
 --     program.
 --  2. Firmware runs the cases up to 10.
 --
@@ -38,7 +38,7 @@
 --  columns, and 20 more laid out by rows.
 import compiler/tests/lapack/generate
 import compiler/tests/lapack/orthogonal
-import core/dense
+import numeric/dense
 import core/math
 
 fixed if compiler.os == freestanding then

@@ -120,7 +120,7 @@ def section_response(s, f):
 
 
 def my_sections(order, wn, btype):
-    """The design in core/filter's convention, from scipy's poles: each
+    """The design in numeric/filter's convention, from scipy's poles: each
     conjugate pair, or pair of real poles, a section, its numerator the
     form's, its gain 1 at the reference frequency, ascending by radius."""
     z, p, k = signal.butter(order, wn, btype, output="zpk")
@@ -192,7 +192,7 @@ def butterworths():
     out = ["--  The sections of a lowpass of order 5 at 0.2, a highpass of 4 at 0.35,\n"
            "--  bandpasses of 3 from 0.15 to 0.4 and from 0.05 to 0.9, and a bandstop of\n"
            "--  2 from 0.2 to 0.5: b0, b1, b2, a1, a2 of each in turn, from scipy.signal.\n"
-           "--  butter's poles in core/filter's convention, by references.py.",
+           "--  butter's poles in numeric/filter's convention, by references.py.",
            table("sections", values),
            "--  scipy.signal.sosfreqz of each design's own sections at 0, 0.1, 0.3, 0.55\n"
            "--  and 1, the real and imaginary parts in turn.",

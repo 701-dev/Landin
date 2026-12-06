@@ -1,4 +1,4 @@
-# core/math against MPFR and Arb, core/complex against MPC
+# core/math against MPFR and Arb, numeric/complex against MPC
 
 `core/math`'s routines are measured against MPFR's correctly rounded
 values, or Arb's for the special functions MPFR lacks, computed outside
@@ -36,7 +36,7 @@ or stale against the code they checked (D2874).
 | file | what it is |
 |---|---|
 | `oracle.c` | the MPFR and MPC program: case tables, input sets and the check; its header says how each is computed |
-| `cases/*.json` | one file per family of routines: each fixture's tables, with their bound, domains and specials; `complex-*.json` are `core/complex`'s |
+| `cases/*.json` | one file per family of routines: each fixture's tables, with their bound, domains and specials; `complex-*.json` are `numeric/complex`'s |
 | `evaluate.ldn` | generated: the program `measure` and `exhaustive` run, which applies one routine to inputs it reads or enumerates |
 
 ## Commands
@@ -51,7 +51,7 @@ python3 scripts/math_oracle.py exhaustive FUNCTION [--jobs N]
 
 `fixtures` writes each `compiler/tests/fixtures/runtime/math-*` and
 `complex-*` fixture a description names, and `evaluate.ldn`; a new fixture
-is then made known with `scripts/add_fixture.py`. A `core/complex` routine
+is then made known with `scripts/add_fixture.py`. A `numeric/complex` routine
 is named `complex.NAME`, as `measure complex.exp 64`. The oracle is built
 against the MPFR, MPC and GMP of `flake.lock`'s nixpkgs, which `nix build
 --inputs-from .` fetches, or the prefixes `$LANDIN_MPFR`, `$LANDIN_MPC` and
@@ -118,7 +118,7 @@ profile limits; the other profiles execute them.
 
 ## The special functions against Arb
 
-`core/special`'s routines (D3295, D3304), and `log_gamma` since D3302, compute at `f64`
+`numeric/special`'s routines (D3295, D3304), and `log_gamma` since D3302, compute at `f64`
 for both widths, so an `f32` table's bound is one float. Their oracle is
 Arb, FLINT's ball arithmetic, for all but `digamma` and
 `exponential_integral`, which MPFR gives (D3296):
@@ -193,9 +193,9 @@ does. A
 fixture's image must fit Cortex-M0's 32 KiB of flash, so a family's tables
 are split among several fixtures where they do not.
 
-## core/complex against MPC
+## numeric/complex against MPC
 
-The `complex-*` fixtures and `measure complex.NAME` hold `core/complex`
+The `complex-*` fixtures and `measure complex.NAME` hold `numeric/complex`
 to MPC's correctly rounded values the same way, with these differences:
 
 - **Each part on its own.** A complex result's real and imaginary parts

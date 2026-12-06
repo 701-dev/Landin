@@ -544,7 +544,9 @@ package body Landin.Tests.Dap_Suite is
                             & " substitute-path /landin-library/core"
                             & " /lib/landin/core""")
             and then Contains (Sent, "/landin-library/platform"
-                               & " /lib/landin/platform"),
+                               & " /lib/landin/platform")
+            and then Contains (Sent, "/landin-library/numeric"
+                               & " /lib/landin/numeric"),
             "each library namespace is mapped");
          Landin.Testing.Check
            (Item, Contains (Sent, "-environment-cd ""/work""")
@@ -730,7 +732,9 @@ package body Landin.Tests.Dap_Suite is
                             & "[""/landin-library/hosted"","
                             & """/lib/landin/hosted""],"
                             & "[""/landin-library/platform"","
-                            & """/lib/landin/platform""]]}"),
+                            & """/lib/landin/platform""],"
+                            & "[""/landin-library/numeric"","
+                            & """/lib/landin/numeric""]]}"),
             "launch is written in lldb-dap's terms, the library mapped");
          Landin.Testing.Check
            (Item, Contains (Said, """request_seq"":2,""success"":true,"

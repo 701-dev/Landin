@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/dense's pseudo-inverse and numerical rank, with the default cut-off and a given one, on matrices of known singular values and every rank from none to full, at f64, laid out by columns and by rows, the four Moore-Penrose conditions within 20 units of their error bounds and every rank found
+summary: numeric/dense's pseudo-inverse and numerical rank, with the default cut-off and a given one, on matrices of known singular values and every rank from none to full, at f64, laid out by columns and by rows, the four Moore-Penrose conditions within 20 units of their error bounds and every rank found
 program: main.ldn
 root: ../../../../..
 status: 42

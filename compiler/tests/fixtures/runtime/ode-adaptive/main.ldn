@@ -1,4 +1,4 @@
---  core/ode's adaptive methods at f64 and f32 on problems with known
+--  numeric/ode's adaptive methods at f64 and f32 on problems with known
 --  solutions: the harmonic oscillator to t = 10, forward and back;
 --  y' = -2ty², whose solution is 1/(1 + t²), to t = 10; and Kepler's
 --  orbit of eccentricity 1/2 over one period, which returns to its start.
@@ -13,7 +13,7 @@
 --  The program exits 42 when every check holds and otherwise with the
 --  number of the first that did not, from 1.
 import core/math
-import core/ode
+import numeric/ode
 
 --  Each problem's system, generic over the width.
 system: (item: type is math.floating, which: usize, t: item, y: []item, slope: []mut item)

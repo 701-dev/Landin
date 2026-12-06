@@ -1,5 +1,5 @@
 --  The reference BLAS's test of its second level, BLAS/TESTING/dblat2.f
---  of Reference-LAPACK v3.12.1, translated for core/dense, with the
+--  of Reference-LAPACK v3.12.1, translated for numeric/dense, with the
 --  parameters of its dblat2.in: N in 0 1 2 3 5 9, the increments 1 2
 --  -1 -2, ALPHA in 0 1 0.7, BETA in 0 1 0.9 and the threshold 16.  The
 --  NOTICE beside this file carries LAPACK's licence.
@@ -9,7 +9,7 @@
 --  data generator DMAKE and DBEG, the reference product and test ratio
 --  DMVCH, the checks LDE and LDERES that storage the routine must not
 --  write is unchanged, the main program's check of DMVCH itself and the
---  regression case DREGR1.  The routines map to core/dense as
+--  regression case DREGR1.  The routines map to numeric/dense as
 --      DGEMV  dense.multiply_vector, TRANS 'T' as dense.transposed(A)
 --      DSYMV  dense.multiply_symmetric_vector
 --      DTRMV  dense.multiply_triangular_vector, TRANS 'T' as the
@@ -27,11 +27,11 @@
 --  DMAKE's ROGUE value.
 --
 --  Where this departs from dblat2:
---  1. Negative increments: core/dense's steps are unsigned, so the
+--  1. Negative increments: numeric/dense's steps are unsigned, so the
 --     cases dblat2 runs at -1 and -2 run at 1 and 2.  DMVCH keeps its
 --     backward walk, which its own check in the main program uses.
 --  2. Empty dimensions: the reference BLAS returns at once when M or N
---     is 0 and dblat2 then expects the output unchanged; core/dense
+--     is 0 and dblat2 then expects the output unchanged; numeric/dense
 --     computes the mathematical result, so an empty product is `β·y`.
 --     DGEMV's and DSYMV's empty cases are checked by DMVCH, whose empty
 --     sum gives exactly that, like the others, and so is DREGR1, whose
@@ -40,10 +40,10 @@
 --     and is checked as dblat2 does.  dblat2 leaves the rest of a
 --     dimension's cases out after its first empty one; every case runs
 --     here.
---  3. No error exits (DCHKE, CHKXER, XERBLA): a misused core/dense
+--  3. No error exits (DCHKE, CHKXER, XERBLA): a misused numeric/dense
 --     routine stops the program.
 --  4. The banded and packed routines DGBMV, DSBMV, DSPMV, DTBMV, DTPMV,
---     DTBSV, DTPSV, DSPR and DSPR2 are not in core/dense and are not
+--     DTBSV, DTPSV, DSPR and DSPR2 are not in numeric/dense and are not
 --     translated, nor DCHK3's K loop, which only they use.  For the
 --     full forms DMAKE's band test always holds and is left out.
 --  5. dblat2's ISAME checks of scalar arguments, TRANS, M, N, ALPHA,
@@ -62,7 +62,7 @@
 --  and one more for storage changed that must not have been, where r
 --  names the check: 0 DMVCH's own, 1 DGEMV, 2 DSYMV, 3 DTRMV, 4 DTRSV,
 --  5 DGER, 6 DSYR, 7 DSYR2, 8 DREGR1.
-import core/dense
+import numeric/dense
 import core/math
 
 --  dblat2's NMAX, as far as the checks here need it: the reference
