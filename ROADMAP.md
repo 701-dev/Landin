@@ -7880,7 +7880,8 @@ Done: `numeric/dense`'s second-level loops, `multiply_vector`,
 updates, `dot`, `add_scaled`, the Schur iteration's `reflect_rows` and
 Cholesky's diagonal-block subtraction, check once a call that each view lies
 within its storage and index it `unchecked` (D4920); `multiply_vector` takes
-four rows a pass along rows, and `dot` sums in a local rather than in its
+four rows a pass along rows on hosted targets, one on firmware to keep
+`library-shared-dense` within RV32's 32 KiB, and `dot` sums in a local rather than in its
 result, which the backend kept in the frame. Every result is the same to the
 bit. Instructions on Zen 2: `dense-singular-values-f64` 27.6% fewer,
 `-symmetric-eigenvalues-f64` 28.1%, `-symmetric-eigen-f64` 18.9%,
