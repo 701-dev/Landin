@@ -31023,6 +31023,44 @@ which would still call.
 **Pinned by** the Cortex-M corpus at every level, the firmware oracles
 and `compiler/tests/measure/baselines/`.
 
+### D4600 — A checked 64-bit product of operands within a word skips Cortex-M's division
+
+**The tour said** nothing. D605 held every checked `i64` or `u64` product
+on Cortex-M to the type's limit divided by the right operand, through
+`__aeabi_uldivmod`, before it multiplied, whatever the operands held:
+`numeric/fourier`'s Q31 butterfly, whose four checked products take
+sign-extended words, spent over half of `firmware-fourier-q31` on
+Cortex-M0 in that division.
+
+**Chosen:** before that bound, a checked `i64` product whose operands'
+high words are each the sign of its low word, or a checked `u64` product
+whose operands' high words are both zero, goes straight to its product,
+which cannot overflow: two values within 2^31 in magnitude multiply to at
+most 2^62, and two below 2^32 to below 2^64. A Thumb-2 level makes that
+product with one `smull` or `umull`, `armv6-m` with `__aeabi_lmul` as
+before. Every other operand still reaches the zero test and the division;
+an unsigned operand whose high word is all ones is not mistaken for a
+sign-extended one. D2121's checked unsigned product by a constant keeps
+its folded comparison. At `speed/auto` `firmware-fourier-q31` runs
+2,565,755 instructions on `armv6-m`, from 6,192,800 (-58.6%), and
+1,772,274 on `armv7-m`, from 2,408,496 (-26.4%); no other firmware
+workload's count moved.
+
+**The alternatives:** deciding the overflow from the partial products'
+high words, as RV32 does (D605's own alternative), which removes the
+division from every operand but needs a 64-bit product on `armv6-m`,
+and is left for a later item. And proving from the operands' ranges that
+a product cannot overflow, which removes the test too, and belongs to the
+IR rather than one backend.
+
+**Pinned by** `backend/a level selects its instructions`, which finds the
+test at every level and `smull` after it at the Thumb-2 levels,
+`runtime/checked-wide-products-of-words`, products at the edges of the
+case and just past it with one overflowing to the panic handler, and the
+four `runtime/checked-*-product-of-a-wide-*-traps`, each operand past a
+word on either side, signed and unsigned, executed at `armv6-m`,
+`armv7-m` and `armv8-m.main`, and `compiler/tests/measure/baselines/`.
+
 ### D2122 — Cortex-M reads a value from the registers that still hold it
 
 **The tour said** nothing. With every eight-byte value in its home

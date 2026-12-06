@@ -8718,6 +8718,11 @@ package body Landin.Tests.Backend_Suite is
         "mul r3, r0, r3" & LF & HT & "mla r3, r1, r2, r3" & LF
         & HT & "umull r0, r1, r0, r2" & LF & HT & "add r1, r1, r3" & LF;
 
+      Fast_Test : constant String :=
+        "asrs r4, r2, #31" & LF & HT & "cmp r4, r3" & LF & HT;
+      Fast_Product : constant String :=
+        "smull r0, r1, r0, r2" & LF & HT & "b ";
+
       procedure Check_Thumb_2 (Text, Level : String);
 
       procedure Check_Thumb_2 (Text, Level : String) is
@@ -8832,6 +8837,18 @@ package body Landin.Tests.Backend_Suite is
          "armv6-m multiplies through the runtime helper");
       Check_Thumb_2 (Seven_Products, "armv7-m");
       Check_Thumb_2 (Mainline_Products, "armv8-m.main");
+      --  D4600: a checked i64 product first asks whether both operands
+      --  are sign-extended words; at a Thumb-2 level SMULL then makes the
+      --  whole product, and only the other operands reach the division.
+      Landin.Testing.Check
+        (Item, Occurrences (Base_Products, Fast_Test) = 1
+           and then Occurrences (Base_Products, "smull") = 0
+           and then Occurrences (Seven_Products, Fast_Test & "bne ") = 1
+           and then Occurrences (Seven_Products, Fast_Product) = 1
+           and then Occurrences (Mainline_Products, Fast_Test & "bne ") = 1
+           and then Occurrences (Mainline_Products, Fast_Product) = 1,
+         "a checked i64 product of two sign-extended words skips the"
+         & " division, by SMULL at a Thumb-2 level");
    end A_Level_Selects_Its_Instructions;
 
    --  D499: every native backend lowers an atomic by its ordering, by its
