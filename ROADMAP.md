@@ -2499,7 +2499,7 @@ through its carrier.
 
 ### R16.66 — The high half of a product as one instruction
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 `SR-2756`'s high product: `bits.multiply_wide_u64` and `math`'s
