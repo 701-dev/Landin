@@ -53,6 +53,12 @@ class LibraryRootsTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Numeric_Name"):
                 library_roots.rows(table)
 
+    def test_the_lane_scripts_name_the_same_roots(self):
+        #  A lane bundle carries lane_refine.py without the compiler's
+        #  table, so it names the roots itself.
+        import lane_refine
+        self.assertEqual(lane_refine.ROOTS, library_roots.listed())
+
     def test_the_prose_list_matches_the_compiler_messages(self):
         self.assertEqual(library_roots.listed(),
                          "core, hosted, platform and numeric")
