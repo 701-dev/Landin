@@ -30187,6 +30187,8 @@ subtraction or a multiplication of two varying operands, and a unary
 or [1120]-waived where those bounds leave it no room to wrap, which is
 also when its check is proved. A least that rests on a counted slot's
 step (D2207) still waits for the step; a greatest never rests on one.
+spectral-norm 1000 executes 13.9% fewer x86-64 instructions at speed and
+16.6% fewer arm64 ones.
 
 **The alternatives:** a slice's element read from the carrier's
 description (`Slice_Element`), which says it describes and is not
@@ -30233,7 +30235,8 @@ proves it: both operands may be anywhere in their ranges.
 shifted right, divided or reduced, to four steps, since none of these
 makes an unsigned value larger; then `x - y` cannot borrow and lies
 within zero and `x`'s greatest. The later sums of the same popcount fit
-by D4740's bounds.
+by D4740's bounds, and `bits-ones-u64` executes 18.2% fewer x86-64
+instructions a repetition.
 
 **The alternatives:** bitwise reasoning over the mask's pairs of bits,
 which proves this one form and no other the library writes.
@@ -30255,7 +30258,8 @@ did not trap holds a value both ranges hold. A quotient by a constant
 above zero is its dividend's bounds divided, truncated toward zero as
 [0290]'s division is, and a negation is its operand's bounds negated.
 `|a|, |b| <= 2^31` then proves `a * b`, the four q31 products, on every
-target.
+target: fourier-q31 executes 53.7% fewer instructions at armv6-m and
+21.0% fewer at armv7-m.
 
 **The alternatives:** a fast path in Cortex-M's 64-bit multiply when
 both high words are the sign of the low ones, six instructions before
@@ -30278,7 +30282,8 @@ instructions in a hand patch that also hoisted two invariants.
 its type's width is marked so, and x86-64, arm64, RISC-V and Xtensa, and
 Cortex-M for a word, shift by it without testing it; a backend that
 tests it anyway is as right. A constant amount, which every backend
-already reads, is not marked. The flag belongs to a shift and to nothing
+already reads, is not marked. With D4745, pidigits 2000 executes 12.2%
+fewer x86-64 instructions at speed. The flag belongs to a shift and to nothing
 else, which the verifier holds.
 
 **The alternatives:** masking the amount in the library, `count & 31`,

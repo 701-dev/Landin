@@ -2158,7 +2158,7 @@ line; no other combination over its own.
 
 ### R16.63 — A check the operands' ranges prove is removed
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 Checks that facts the IR already has prove: an index sum that cannot
@@ -2177,6 +2177,41 @@ fourier-q31 on Cortex-M 6% beyond R16.55. It meets the indexed checks of
 Exit evidence: each named workload counted before and after on the
 targets above; runtime fixtures that still trap at each check's edge;
 no other combination over its own.
+
+Done: at `size` and `speed` the simplifier bounds a slice's length by the
+largest count of its elements (D4740), adds, subtracts and multiplies two
+varying operands' bounds and proves the operation when they fit, through
+a conversion, a negation and a division by a constant (D4743); a slot
+holds the bounds of everything stored into it, an `if` expression's arms
+among them (D4741); an unsigned value less a part of itself cannot borrow
+(D4742); and after a call of a routine that returns only when one bool
+argument is true, `panic.require`, that argument's comparison holds,
+through an `and` too (D4745). A shift whose amount is so proved below
+the width is marked, and x86-64, arm64, RISC-V, Xtensa and Cortex-M's
+word shifts leave out the width test; x86-64 and arm64 shift where the
+result lives (D4744). Counted at speed against R16.61's 736b6b2cb,
+outputs identical: on x86-64 (perf `instructions:u`) spectral-norm 1000
+falls 13.9% (1,440,988,602 to 1,240,948,552), pidigits 2000 12.2%
+(2,286,998,523 to 2,006,896,613) and `bits-ones-u64` 18.2% a repetition
+(88,000,160 to 72,000,129); on arm64 (QEMU's count) 16.6%, 15.2% (pidigits
+1000) and 20.3%; fourier-q31 on Cortex-M 53.7% at armv6-m (7,187,307 to
+3,324,640) and 21.0% at armv7-m (3,401,464 to 2,686,874), its four
+products proved. pidigits falls less than the stream's 19.4%, which also
+hoisted `32 - count` and the element addresses out of the loop.
+k-nucleotide does not move (6,638,118,519 to 6,638,023,756): its guard
+then range check on one length and its atom validated at each
+comparison are not taken, and are SR-3070; the indexed checks of
+`R551-12` are met in its spectral-norm and q31 forms and the row stays
+open for its other parts. On the base's tree every `size` and `speed`
+image of every target shrinks, by 0.9% to 1.7% of their code and data
+(0.02% to 0.06% on Windows), no configuration grows, and no RV64
+configuration counts more instructions, spectral-norm 18.8% fewer at
+speed; every size and instruction baseline but `none`'s moves. The
+runtime fixtures `ranged-sum-past-its-bounds-traps`,
+`ranged-product-past-its-bounds-traps`,
+`ranged-difference-past-its-bounds-traps` and
+`required-bound-past-its-edge-traps` trap at each check's edge, and
+`ranged-checks-at-their-edges` runs every proof at its limit.
 
 ### R16.64 — An aggregate read where it lies
 
