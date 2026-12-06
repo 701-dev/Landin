@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the cases of LAPACK's test of the symmetric eigenproblem's routines, dchkst, for core/dense's tridiagonal reduction from either triangle, the forming of its Q, the QL and QR iterations with and without vectors and root-free, and divide and conquer, at f64 over sep.in's matrices, laid out by columns, with hosted cases that cross the blocks: every dsyt21, dstt21 and Sturm-count ratio below 20
+summary: the cases of LAPACK's test of the symmetric eigenproblem's routines, dchkst, for numeric/dense's tridiagonal reduction from either triangle, the forming of its Q, the QL and QR iterations with and without vectors and root-free, and divide and conquer, at f64 over sep.in's matrices, laid out by columns, with hosted cases that cross the blocks: every dsyt21, dstt21 and Sturm-count ratio below 20
 program: main.ldn
 root: ../../../../..
 status: 42

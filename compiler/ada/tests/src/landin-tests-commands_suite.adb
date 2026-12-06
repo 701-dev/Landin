@@ -10,6 +10,7 @@ with Landin.Driver;
 with Landin.Diagnostics;
 with Landin.Diagnostics.Catalogue;
 with Landin.Json;
+with Landin.Library_Roots;
 with Landin.Platform;
 with Landin.Splits.Bindings;
 with Landin.Splits.Site;
@@ -801,8 +802,8 @@ package body Landin.Tests.Commands_Suite is
             "--library must name a library");
          Landin.Testing.Check
            (Item, Contains (US.To_String (Refused.Report),
-                            "--library=/empty holds no core, hosted or"
-                            & " platform directory"),
+                            "--library=/empty holds no core, hosted,"
+                            & " platform or numeric directory"),
             "the refusal says what is missing: "
             & US.To_String (Refused.Report));
       end;
@@ -2218,9 +2219,9 @@ package body Landin.Tests.Commands_Suite is
          end;
       end Check_Target;
    begin
-      Collect ("core");
-      Collect ("hosted");
-      Collect ("platform");
+      for Root in Landin.Library_Roots.Root_Index loop
+         Collect (Landin.Library_Roots.Name (Root));
+      end loop;
       Landin.Testing.Check
         (Item, Natural (Modules.Length) >= 60,
          "the library's modules were read, and"

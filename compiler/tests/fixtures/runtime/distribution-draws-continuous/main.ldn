@@ -1,4 +1,4 @@
---  core/distribution's draws from the ten continuous families, each at
+--  numeric/distribution's draws from the ten continuous families, each at
 --  two or three parameter sets and its own seed, among them the shapes
 --  below 1 where the gamma draw takes Marsaglia and Tsang's boost, the
 --  small shapes the beta and F draws take through logarithms, and
@@ -16,7 +16,7 @@
 --  program exits 42 when every check holds and otherwise with the
 --  number of the first that did not: 50 + 8 times the set + the check
 --  for a set's checks.
-import core/distribution
+import numeric/distribution
 import core/math
 import core/random
 

@@ -777,7 +777,8 @@
               #  relative to its own executable.  The build ran in
               #  compiler/ada, so the source tree is two levels up.
               mkdir -p "$out/lib/landin"
-              cp -R ../../core ../../hosted ../../platform "$out/lib/landin/"
+              cp -R ../../core ../../hosted ../../platform ../../numeric \
+                "$out/lib/landin/"
               #  D1240: the texts `refine explain` reads for a construct
               #  or a decision, in the library with the modules.
               install -m644 ../../citations.txt "$out/lib/landin/citations.txt"

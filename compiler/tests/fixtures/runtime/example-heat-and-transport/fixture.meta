@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: heat spreading through a plate by core/pde's finite differences and core/ode's Dormand–Prince method, and dye carried along a channel by finite volumes on a mesh of triangles, upwind, printed to a tenth of a degree and a hundredth
+summary: heat spreading through a plate by numeric/pde's finite differences and numeric/ode's Dormand–Prince method, and dye carried along a channel by finite volumes on a mesh of triangles, upwind, printed to a tenth of a degree and a hundredth
 program: main.ldn
 root: ../../../../..
 run_expect: output.txt

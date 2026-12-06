@@ -1,4 +1,4 @@
---  core/fourier's cosine transforms at f64, against the direct sums to
+--  numeric/fourier's cosine transforms at f64, against the direct sums to
 --  about twice f64's precision with each cosine's argument reduced
 --  exactly, of pseudo-random data in [-1, 1): for every length from 1 to
 --  16, and 20, 31, 32, 37, 64, 100 and 128, type II, `2·Σ x[j]·cos(π·(2j +
@@ -7,8 +7,8 @@
 --  error, ‖y - y_ref‖/‖y_ref‖, and type III of type II's result within the
 --  same of 2n times the data.  The program exits 42 when every check holds
 --  and otherwise with the number of the first length that did not, from 1.
-import core/complex
-import core/fourier
+import numeric/complex
+import numeric/fourier
 import core/math
 
 --  Numbers to about twice f64's precision, `high + low`, for the

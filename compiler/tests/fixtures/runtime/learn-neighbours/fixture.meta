@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/learn's k-d tree, brute-force and radius searches and k-nearest-neighbour vote and mean on airfoil and wine standardized and on iris, at f64 and f32: every tree query equals brute force exactly, neighbours and regression equal scikit-learn 1.8.0's where distances do not tie, and 5-fold classification equals KNeighborsClassifier's
+summary: numeric/learn's k-d tree, brute-force and radius searches and k-nearest-neighbour vote and mean on airfoil and wine standardized and on iris, at f64 and f32: every tree query equals brute force exactly, neighbours and regression equal scikit-learn 1.8.0's where distances do not tie, and 5-fold classification equals KNeighborsClassifier's
 program: main.ldn
 root: ../../../../..
 status: 42

@@ -1,6 +1,6 @@
 # Filters: references from scipy.signal
 
-`core/filter` is held against reference values computed outside the
+`numeric/filter` is held against reference values computed outside the
 program by [`references.py`](references.py), which prints the tables the
 `filter-*` runtime fixtures embed: every float as a hex `f64`, every
 fixed-point value as its integer. Each fixture exits 42 only when every
@@ -37,7 +37,7 @@ f64, so the bounds above include scipy's rounding as well as the
 module's. Kaiser's window in particular is held at β = 14, where forming
 I0's argument in the width costs about β floats.
 
-The Butterworth sections are in `core/filter`'s convention, which is not
+The Butterworth sections are in `numeric/filter`'s convention, which is not
 scipy's: every section has a gain of 1 at its reference frequency, where
 scipy.signal.butter puts the whole gain in the first section. So
 references.py takes the poles scipy's `butter(..., output='zpk')` gives,

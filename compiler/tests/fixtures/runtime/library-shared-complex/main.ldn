@@ -1,4 +1,4 @@
-import core/complex
+import numeric/complex
 import core/math
 
 --  A few of the routines whose results are exact, at f32, whose image fits

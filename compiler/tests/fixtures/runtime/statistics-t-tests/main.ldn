@@ -1,4 +1,4 @@
---  core/statistics's t-tests, one-sample, paired, pooled and Welch's,
+--  numeric/statistics's t-tests, one-sample, paired, pooled and Welch's,
 --  each for the three alternatives on small data sets, at f64 and f32,
 --  against the values SciPy 1.17.1's ttest_1samp, ttest_rel and
 --  ttest_ind define, computed to 40 digits with mpmath; and the edge
@@ -11,7 +11,7 @@
 --  exits 42 when every check holds and otherwise with the number of the
 --  first that did not, from 1.
 import core/math
-import core/statistics
+import numeric/statistics
 
 --  answers_tests.py: t
 t_pool: [71]f64 = [5.25, 4.75, 5.5,

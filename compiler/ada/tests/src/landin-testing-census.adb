@@ -6,6 +6,7 @@ with Ada.Text_IO;
 
 with Landin.Checking;
 with Landin.Library;
+with Landin.Library_Roots;
 with Landin.Platform;
 with Landin.Platform.Native;
 with Landin.Resolution;
@@ -79,12 +80,6 @@ package body Landin.Testing.Census is
         | Hexadecimal_Float => True,
       others => False];
 
-   Core_Part     : aliased constant String := "core";
-   Hosted_Part   : aliased constant String := "hosted";
-   Platform_Part : aliased constant String := "platform";
-   Library_Parts : constant array (1 .. 3) of access constant String :=
-     [Core_Part'Access, Hosted_Part'Access, Platform_Part'Access];
-
    type Tally is array (Construct, Population) of Natural;
    type Kind_Tally is array (Syntax.Node_Kind, Population) of Natural;
 
@@ -132,8 +127,10 @@ package body Landin.Testing.Census is
 
       function Population_Of (Path : String) return Population is
         (if Library_Root /= ""
-           and then (for some Part of Library_Parts =>
-                       Starts_With (Path, Library_Root & "/" & Part.all & "/"))
+           and then (for some Part in Landin.Library_Roots.Root_Index =>
+                       Starts_With
+                         (Path, Library_Root & "/"
+                          & Landin.Library_Roots.Name (Part) & "/"))
          then Library
          elsif Example_Root /= ""
            and then Starts_With (Path, Example_Root & "/")
@@ -540,11 +537,15 @@ package body Landin.Testing.Census is
       end loop;
 
       if Library_Root /= "" then
-         for Part of Library_Parts loop
-            if Ada.Directories.Exists (Library_Root & "/" & Part.all) then
-               Count_Library_Files
-                 (Library_Root & "/" & Part.all, Library_Total);
-            end if;
+         for Part in Landin.Library_Roots.Root_Index loop
+            declare
+               Name : constant String := Landin.Library_Roots.Name (Part);
+            begin
+               if Ada.Directories.Exists (Library_Root & "/" & Name) then
+                  Count_Library_Files
+                    (Library_Root & "/" & Name, Library_Total);
+               end if;
+            end;
          end loop;
       end if;
 

@@ -1,4 +1,4 @@
---  core/pde's finite volumes on a mesh of polygons, at f64 and, for
+--  numeric/pde's finite volumes on a mesh of polygons, at f64 and, for
 --  one check, f32: the unit square in n by n squares, every other one
 --  split into two triangles, its points moved by a smooth map that keeps
 --  its sides, so that faces meet the lines between cell centres askew
@@ -34,10 +34,10 @@
 --  Firmware runs checks 1, 2, 6 and 8 on the coarse meshes alone.
 --  The program exits 42 when every check holds and otherwise with the
 --  number of the first that did not.
-import core/dense
+import numeric/dense
 import core/math
-import core/pde
-import core/sparse
+import numeric/pde
+import numeric/sparse
 
 --  Storage for the finest mesh, n = 32: (n + 1)² points, 3n²/2 cells,
 --  2n(n + 1) + n²/2 faces, 4n of them on the boundary.
