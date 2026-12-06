@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/optimize's limited-memory BFGS keeps four problems' variables within their bounds and finds their constrained minima, closed forms with bounds active and inactive, within its stated tolerance at f64 and f32, with the gradient given and by forward and central differences, the evaluations recorded
+summary: numeric/optimize's limited-memory BFGS keeps four problems' variables within their bounds and finds their constrained minima, closed forms with bounds active and inactive, within its stated tolerance at f64 and f32, with the gradient given and by forward and central differences, the evaluations recorded
 program: main.ldn
 root: ../../../../..
 status: 42

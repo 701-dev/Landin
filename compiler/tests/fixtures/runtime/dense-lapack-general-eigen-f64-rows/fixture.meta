@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the cases of LAPACK's nonsymmetric eigenvalue driver test program, ddrvev, for core/dense's dense.eigenvalues, dense.eigen and dense.eigen_both with the least and the fastest scratch, at f64 over the 21 kinds of dlatms, dlatme and dlatmr matrices, laid out by rows, every dget22 and normalization ratio below 20 and the partial runs' eigenvalues and vectors equal to the last bit
+summary: the cases of LAPACK's nonsymmetric eigenvalue driver test program, ddrvev, for numeric/dense's dense.eigenvalues, dense.eigen and dense.eigen_both with the least and the fastest scratch, at f64 over the 21 kinds of dlatms, dlatme and dlatmr matrices, laid out by rows, every dget22 and normalization ratio below 20 and the partial runs' eigenvalues and vectors equal to the last bit
 program: main.ldn
 root: ../../../../..
 status: 42

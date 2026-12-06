@@ -1,7 +1,7 @@
-import core/geometry
+import numeric/geometry
 import core/math
 
---  The identities of core/geometry's rigid and affine transforms
+--  The identities of numeric/geometry's rigid and affine transforms
 --  at f64, over random transforms: rotations random quaternions
 --  normalized, linear parts random matrices made strictly diagonally
 --  dominant by adding four times the identity, and translations and

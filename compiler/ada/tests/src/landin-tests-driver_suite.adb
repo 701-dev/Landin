@@ -8190,8 +8190,8 @@ package body Landin.Tests.Driver_Suite is
            (Item, Empty.Status = Landin.Driver.Status_Misuse
             and then Contains
               (Unbounded.To_String (Empty.Report),
-               "--library=/empty holds no core, hosted or"
-               & " platform directory")
+               "--library=/empty holds no core, hosted,"
+               & " platform or numeric directory")
             and then Host.Write_Count = 0,
             "--library naming no library is refused before reading");
          Landin.Testing.Check

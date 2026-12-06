@@ -1,4 +1,4 @@
-import core/dense
+import numeric/dense
 
 --  A few routines whose results are exact, at f32, whose image fits
 --  Cortex-M0's flash: a dot product and a sum of magnitudes, a

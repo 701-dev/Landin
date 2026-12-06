@@ -42,7 +42,7 @@ class NativeRecords(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.dir = Path(self.temp.name)
         self.library = self.dir / 'library'
-        for part in ('core', 'hosted', 'platform'):
+        for part in ('core', 'hosted', 'platform', 'numeric'):
             shutil.copytree(ROOT / part, self.library / part)
         self.program = self.dir / 'main.ldn'
         self.program.write_text(PROGRAM)

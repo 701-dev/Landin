@@ -1,6 +1,6 @@
 --  Problems 1 to 19, the paper's problems of fixed n, with the data the
 --  fitting problems among them read.
-import core/dense
+import numeric/dense
 import core/math
 
 --  Bard (8): y_i, i = 1 to 15.

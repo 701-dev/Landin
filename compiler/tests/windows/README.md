@@ -163,10 +163,11 @@ as if continued, to the next switch's breakpoint or to the program's exit,
 about one session in fifty on the gate's runner. Every step the session
 makes stays in the switch routine or returns from it, where no breakpoint
 is, so a step that ends at a breakpoint or at the exit is a lost one, and
-the lane runs that session again, up to three times in all (D2970). It
-keeps each lost attempt's transcript as `LABEL.lost-N.transcript`, names
-the lost steps in `switch-frames.json`, and holds the last attempt's stops
-as it holds every other session's.
+the lane runs that session again, up to three times in all (D2970), on
+every gate, and records it as noise the job retried (D4391). It keeps each
+lost attempt's transcript as `LABEL.lost-N.transcript`, names the lost
+steps in `switch-frames.json`, and holds the last attempt's stops as it
+holds every other session's.
 
 `debug.py` also compiles `compiler/tests/debugging/registers.ldn` at `speed`, where
 D339 copies `inline_leaf` into `inline_outer`, and runs the copy session:
@@ -231,8 +232,13 @@ Microsoft triple, `x86_64-pc-windows-msvc-clang` or, under
 `--target=windows-arm64`, `aarch64-pc-windows-msvc-clang` (D2387), the
 name that selects the policy; it keeps each assembly and the link command
 refine chose, beside the executables' places in the bundle. Execution runs
-each command with `--driver`, a Clang, before it runs the program, and
-writes Clang's account of the link to `LABEL.link.log`. In the gate
+each command with `--driver`, a Clang, before it runs the program: it
+asks the driver for its commands with `-###` and runs each itself, so that
+`LABEL.link.log` keeps the driver's account, each command, all it wrote
+and its exit status, the linker's own included, which Clang's driver
+reports only as a signal when `link.exe` crashes (D4392). Where the gate
+allows a retry, a link that exits non-zero runs again, each failed
+attempt's log kept as `LABEL.attempt-N.link.log` (D4393). In the gate
 `windows-emit` and `windows-arm64-emit` prepare this bundle too, and the
 `windows-microsoft` job runs x86-64's on `windows-2025` and
 `windows-arm64-microsoft` arm64's on `windows-11-arm`, each with the

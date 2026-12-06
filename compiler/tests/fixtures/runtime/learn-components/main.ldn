@@ -1,4 +1,4 @@
---  core/learn's principal components against scikit-learn 1.8.0 (NumPy
+--  numeric/learn's principal components against scikit-learn 1.8.0 (NumPy
 --  2.4.4, SciPy 1.17.1), whose answers compiler/tests/learn/
 --  answers_cluster.py prints with `components`: PCA(svd_solver='full')
 --  on Iris, all four components, and on Wine standardized as
@@ -17,8 +17,8 @@
 --  and otherwise with the number of the first that did not, from 1.
 import compiler/tests/learn/datasets/iris
 import compiler/tests/learn/datasets/wine
-import core/dense
-import core/learn
+import numeric/dense
+import numeric/learn
 import core/math
 
 --  The tolerances, relative.

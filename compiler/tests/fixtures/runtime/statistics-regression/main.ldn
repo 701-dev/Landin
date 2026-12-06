@@ -1,4 +1,4 @@
---  core/statistics's linear regression against values computed outside
+--  numeric/statistics's linear regression against values computed outside
 --  the program by compiler/tests/statistics/answers_regression.py, with
 --  mpmath at 60 digits from the data as the program holds them (SciPy
 --  1.17.1, NumPy 2.4.4, mpmath 1.4.1, statsmodels 0.14.6).
@@ -23,9 +23,9 @@
 --  one-sided tests' p are the two-sided p's halves.  The program exits
 --  42 when every check holds and otherwise with the number of the first
 --  that did not, from 1.
-import core/dense
+import numeric/dense
 import core/math
-import core/statistics
+import numeric/statistics
 
 longley_design: [112]f64 = [0x1.0000000000000p+0, 0x1.4c00000000000p+6, 0x1.c998800000000p+17,
                             0x1.2680000000000p+11, 0x1.8d80000000000p+10, 0x1.a458000000000p+16,

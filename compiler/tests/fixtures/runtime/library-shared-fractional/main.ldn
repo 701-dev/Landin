@@ -1,6 +1,6 @@
-import core/fractional
+import numeric/fractional
 
---  A few of core/fractional's routines whose results are exact: a half
+--  A few of numeric/fractional's routines whose results are exact: a half
 --  times a half, a saturating sum, the square root of a quarter, the sine
 --  of a half-turn's half, the cosine of a whole half-turn, the arctangent
 --  of one, e to the zero, and a dot product.

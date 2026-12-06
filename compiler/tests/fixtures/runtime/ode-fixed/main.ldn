@@ -1,4 +1,4 @@
---  core/ode's fixed-step Runge–Kutta methods at f64 and f32: each of
+--  numeric/ode's fixed-step Runge–Kutta methods at f64 and f32: each of
 --  `euler`, `midpoint`, `heun`, `runge_kutta` and `three_eighths`
 --  integrates y' = -2ty² from 1 at t = 0 to t = 2, where the solution
 --  1/(1 + t²) is 1/5, and the harmonic oscillator from (1, 0) over one
@@ -11,7 +11,7 @@
 --  holds and otherwise with the number of the first that did not, from
 --  1.
 import core/math
-import core/ode
+import numeric/ode
 
 system: (item: type is math.floating, which: usize, t: item, y: []item, slope: []mut item)
         -> none =
