@@ -7,17 +7,12 @@ import core/text
 import hosted/blocking
 import hosted/heap
 
---- Add every byte of the file at `path` to `whole`, a chunk at a time.
+--- Add every byte of the file at `path` to `whole`.
 read_whole: (host: blocking.host, path: text.os_string,
              inout whole: text.builder) -> none ! ... =
     file := try io.open_read(host, path)
     defer io.close(host, file) else none
-    mut chunk: [32]u8 = zeroed
-    loop do
-        got: usize = try io.read(host, file, chunk)
-        break when got == 0
-        try text.append(whole, chunk[0..<got])
-    end loop
+    try io.read_all(host, file, whole)
 end read_whole
 
 --- Read `path` into a builder that never grows and then into one that

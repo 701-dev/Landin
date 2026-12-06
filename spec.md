@@ -50888,6 +50888,46 @@ stands.
 
 **Pinned by** `runtime/unicode-caseless`, `runtime/unicode-caseless-scalars-1` to `runtime/unicode-caseless-scalars-4`, which between them hold every scalar's comparisons with its mappings and its neighbour to the database's folding by digest, and `runtime/unicode-caseless-sequences`, which holds the canonical match among every NormalizationTest line's forms to D145 over the database.
 
+### D4440 — `io.read_all` reads a stream to its end into the caller's builder, through a lent room `core/text` gives as `core/vec` does
+
+**The tour said** nothing; [0600] makes text UTF-8 and `core/text`'s builder the place text is written, D356 lets a container grow by its own allocator, and `vec.spare_bytes` and `vec.extend_bytes` already lend a list's spare capacity to a read and count what it wrote.
+
+**Chosen:** `io.read_all(host, opened, into)` reads `opened` until a read returns zero and appends every byte to the `text.builder` `into`, failing `io_failed` for a failed read and `mem.out_of_memory` for a builder that cannot hold the input, the bytes read before either kept. It returns nothing: `text.length` says how much was read. Each read fills the room the builder has, which `text.spare_bytes(into, extra)` lends, making room by the builder's own policy when fewer than `extra` bytes are spare, and `text.extend_bytes(into, count)` counts as appended, failing `mem.out_of_bounds` past the room, so no byte is copied twice and a growing builder's doublings set the size of each read. A full builder is probed with a one-byte read on the stack: zero is the end, so a buffer the input fills exactly succeeds, and otherwise the byte is appended, which grows a growing builder and is `mem.out_of_memory` for one `over` a buffer. The allocator is the builder's, as every append's is, so the call takes no capability beyond the reader's.
+
+**The alternatives:** a chunk on the stack copied into the builder, as the k-nucleotide port and the first programs a newcomer wrote did, which copies every byte and puts a fixed, unstated block on a firmware stack; a list of bytes, `vec.list(u8)`, which `core/text`'s calls and `text.used` do not take; a count returned, which every caller would discard; and a generic input concept in `core/text` beside its `outlet`, which adds a concept where two calls mirror `core/vec`'s.
+
+**Pinned by** `runtime/core-io-read-all`, and `runtime/benchmark-game-k-nucleotide`, which reads its input so.
+
+### D4441 — `map.at_or_insert` lends the slot of a key, inserting it with a given item when it is absent
+
+**The tour said** nothing; D2034 gives `at` one meaning, a writable slot, and `map.at` fails `mem.not_found` for an absent key, so updating a count took a failure handler that inserted.
+
+**Chosen:** `map.at_or_insert(value, memory, wanted, initial)` returns `ptr mut item from value`: the present key's item, `initial` unused, or the item of the key just inserted with `initial`, as `insert` inserts it, at the end of the insertion order. A present key is found by one probe of its chain; an absent one by that probe and `insert`'s own, after which the new entry is the last of the walk, so its slot is read from the walk's tail without a third probe. The only failure is `insert`'s, `mem.out_of_memory`, with the map as it was. The name is `at`'s with what it adds, as D1032 names a second way to make a value by `over` and what it adds; the slot borrows the map as `at`'s does [0800].
+
+**The alternatives:** Rust's `entry` value with `or_insert`, which needs a value that holds a borrowed map between two calls; Python's `setdefault` and Zig's `getOrPutValue`, whose names say nothing a Landin reader knows; and an item computed only when absent, which needs a function value and a context for what `initial` already gives.
+
+**Pinned by** `runtime/core-map-at-or-insert`. The k-nucleotide port keeps `map.at` with an `insert` where it fails: inlined, `at_or_insert` copies its key and the allocator's handle a byte at a time on every call, 4.7 to 5.7% more instructions on RV64.
+
+### D4442 — A map's entries are appended to the caller's list, and ranked by the sorts there are
+
+**The tour said** nothing; D1957 makes a map `iter.iterable`, each item a `map.entry`, and `sort.sort_by` already orders a slice by a comparison given a context.
+
+**Chosen:** `map.append_entries(value, memory, into)` appends a copy of every entry to a `vec.list(map.entry(key, item))` in insertion order, reserving room for all of them first, so a refused allocation appends nothing. `vec.used` then lends them as a slice to sort or index, and `core/map` imports `core/vec`, which imports neither. Ranking a map's counts needs nothing more: `sort.sort_by` with a context the comparison ignores, or a program's own `cmp.ordered` conformance for its `map.entry` instance, which `sort.sort` takes, each a few lines and both measured on a newcomer's program. `core/sort` gains no call.
+
+**The alternatives:** a sorted copy of the entries made by `core/map`, which chooses the order for the caller; a sort by a key function, which `sort_by` covers given the comparison; a generic collection of any `iterable` into a list in `core/vec`, which no second caller needs yet; and a `sort_by` without a context, a second name for what a context the comparison ignores does.
+
+**Pinned by** `runtime/core-map-at-or-insert`.
+
+### D4443 — Byte equality is `text.equal_bytes`, beside `text.equal`
+
+**The tour said** nothing; D3114 puts a byte form over `[]u8` beside each of `core/text`'s searches, named for the bytes (`find_bytes`), and D1953 gives one idea one name. `cmp.compare(left, right) == cmp.equal` compared bytes, under no name with `equal` in it, so a newcomer who searched for `equal_bytes`, `bytes_equal` and `same_bytes` found nothing and wrote it by hand.
+
+**Chosen:** `text.equal_bytes(left, right)` says whether two `[]u8` are the same bytes, and `text.equal` is it over the two texts' encoded bytes. `cmp.compare` stays the order of two byte strings, and `[]u8`'s `cmp.equatable` evidence keeps its own routine, which no program calls by name.
+
+**The alternatives:** no call, leaving `cmp.compare`, which answers a different question under the name a reader looks for; `mem.equal`, where `core/mem`'s byte calls copy and find a byte rather than compare; and a name of `cmp`'s, which holds the evidence and the order but no call a program makes by name.
+
+**Pinned by** `runtime/core-io-read-all`, which compares what it read with it.
+
 ### D3236 — `core/encoding` holds the Encoding Standard's encodings as schemes, with the Chinese, Japanese and Korean ones in submodules
 
 **The tour said** at [0600] that text is UTF-8 and that `utf16` is its own type; R22's opening asks for the encodings from generated WHATWG tables, and R20 left the failure names and the buffer conventions to this item.

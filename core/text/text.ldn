@@ -293,22 +293,20 @@ end os_string_equal
 --- has one shortest-form encoding per scalar sequence, so neither operation
 --- needs normalization or locale authority.
 public equal: (left: utf8, right: utf8) -> (yes: bool) =
-    left_bytes: []u8 = bytes(left)
-    right_bytes: []u8 = bytes(right)
-    if lenof left_bytes <> lenof right_bytes then
-        yes = false
-        return
-    end if
-    mut index: usize = 0
-    while index < lenof left_bytes do
-        if left_bytes[index] <> right_bytes[index] then
-            yes = false
-            return
-        end if
-        inc index
-    end while
-    yes = true
+    yes = equal_bytes(bytes(left), bytes(right))
 end equal
+
+--- Whether two byte strings are the same bytes.  It is `equal` for `[]u8`
+--- that need not be text, such as a line `io.read_line` lends.
+--- `cmp.compare` orders them.
+public equal_bytes: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof left <> lenof right
+    for index in usize(0)..<lenof left do
+        return when left[index] <> right[index]
+    end for
+    yes = true
+end equal_bytes
 
 --- Test whether the sought UTF-8 byte sequence occurs in the source. Empty
 --- text matches; no normalization or allocation is performed.

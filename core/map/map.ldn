@@ -1,6 +1,7 @@
 import core/cmp
 import core/iter
 import core/mem
+import core/vec
 
 slot_free: atom
 slot_used: atom
@@ -718,6 +719,51 @@ public at: (key: type is cmp.hashable, item: type,
     fail mem.not_found when found.dense >= lenof view
     slot = addr view[found.dense]
 end at
+
+--- Lend a writable pointer to the key's item.  When the key is absent, it
+--- is first inserted with `initial`.  Counting a word is `slot := try
+--- map.at_or_insert(counts, memory, word, 0)`, then `slot.val += 1`.
+--- A new key is appended in insertion order, as `insert` appends it; a
+--- present key's item stays as it is, and `initial` is unused.  Allocation
+--- failure preserves the previous map.  While the result lives, the map
+--- binding may not be passed inout or sink [0800], as with `at`: let the
+--- result end before the next insert, remove or release.
+public at_or_insert: (key: type is cmp.hashable, item: type,
+                      provider: type is mem.allocator,
+                      inout value: map(key, item), memory: provider,
+                      escaping into value wanted: key,
+                      escaping into value initial: item)
+                     -> (slot: ptr mut item from value) ! mem.out_of_memory =
+    found: location = locate(value, wanted) else (problem)
+        _ = problem
+        try insert(value, memory, wanted, initial)
+        --  The new key is the last of the walk, wherever it was placed.
+        record: bucket = mem.get(value.buckets, value.last_used)
+            else (lost)
+            _ = lost
+            fail mem.out_of_memory
+        end
+        (slot: value.last_used, dense: record.dense_index)
+    end
+    view: []mut item = mem.used(value.values)
+    fail mem.out_of_memory when found.dense >= lenof view
+    slot = addr view[found.dense]
+end at_or_insert
+
+--- Append a copy of every entry to the list `into`, in insertion order,
+--- growing the list as `vec.push` does.  `vec.used(into)` then lends the
+--- map's entries as a slice, to sort or index: ranking a map's counts is
+--- `sort.sort_by` over that slice.  Allocation failure appends nothing.
+public append_entries: (key: type is cmp.hashable, item: type,
+                        provider: type is mem.allocator,
+                        value: map(key, item), memory: provider,
+                        inout into: vec.list(entry(key, item)))
+                       -> none ! mem.out_of_memory =
+    try vec.reserve(into, memory, vec.length(into) + value.count)
+    for pair in value do
+        try vec.push(into, memory, pair)
+    end for
+end append_entries
 
 --- Return whether a live entry has the requested key, without allocating.
 public contains: (key: type is cmp.hashable, item: type,

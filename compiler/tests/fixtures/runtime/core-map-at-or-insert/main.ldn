@@ -1,0 +1,138 @@
+--  `map.at_or_insert` and `map.append_entries` over an arena: counting
+--  keys through the slot the first lends, an absent key inserted with its
+--  initial item and a present one left as it was, a key added through a
+--  rebuild and one into a removed key's slot, each lending its own item;
+--  an allocator that refuses the rebuild leaving the map as it was; and the
+--  entries appended to a list, after what it held, then ranked by count
+--  with `sort.sort_by`.
+import core/arena
+import core/cmp
+import core/fault
+import core/map
+import core/mem
+import core/sort
+import core/vec
+
+counts: type = map.map(u32, u32)
+tally: type = map.entry(u32, u32)
+
+--  More often first, and the smaller key first among equal counts.  The
+--  context is unused: the order needs nothing beside the two entries.
+more_often: (by: u8, left: tally, right: tally) -> (yes: bool) =
+    _ = by
+    yes = left.item > right.item
+          or (left.item == right.item and left.key < right.key)
+end more_often
+
+--  Count KEY once in TABLE.
+count: (provider: type is mem.allocator, inout table: counts,
+        memory: provider, key: u32) -> none ! mem.out_of_memory =
+    slot := try map.at_or_insert(table, memory, key, 0)
+    slot.val += 1
+end count
+
+counted: (table: counts, key: u32, wanted: u32) -> (yes: bool) =
+    found: u32 = map.get(table, key) else 0
+    yes = found == wanted
+end counted
+
+counting: () -> (ok: bool) ! mem.out_of_memory =
+    ok = false
+    mut backing: [2048]u8 = zeroed
+    mut space: arena.space = zeroed
+    memory := arena.over_unchecked(space, addr backing[0], 2048)
+    seed := cmp.seed_from(0x636f756e74696e67, 0x6174206f72206e65)
+    mut table: counts = map.new(key: u32, item: u32, seed: seed)
+
+    --  An absent key goes in with its initial item, a present one keeps
+    --  its own: `initial` is used only for the insertion.
+    first := try map.at_or_insert(table, memory, 7, 40)
+    return when first.val <> 40
+    first.val += 2
+    second := try map.at_or_insert(table, memory, 7, 99)
+    return when second.val <> 42 or map.length(table) <> 1
+
+    --  Six keys fill the first table; the seventh rebuilds it, and the
+    --  slot lent for it is its own, as every earlier one still is.
+    keys: [9]u32 = [3, 1, 4, 1, 5, 9, 2, 6, 5]
+    for key in keys do
+        try count(table, memory, key)
+    end for
+    return when map.length(table) <> 8 or map.capacity(table) < 8
+    return when not (counted(table, 1, 2) and counted(table, 5, 2)
+                     and counted(table, 3, 1) and counted(table, 6, 1)
+                     and counted(table, 7, 42))
+
+    --  A removed key's slot is reused for the next new key on its chain;
+    --  the same key comes back with its initial item, last in the walk.
+    map.remove(table, 4) else (problem)
+        _ = problem
+        return
+    end
+    return when map.removed(table) <> 1
+    back := try map.at_or_insert(table, memory, 4, 10)
+    return when back.val <> 10 or map.removed(table) <> 0
+    back.val += 1
+    return when not counted(table, 4, 11)
+
+    --  The entries after what the list held, in insertion order, then
+    --  ranked by count.
+    mut ranked := vec.new(item: tally)
+    held: tally = (key: 0, item: 0)
+    try vec.push(ranked, memory, held)
+    try map.append_entries(table, memory, ranked)
+    all: []mut tally = vec.used(ranked)
+    return when lenof all <> 9 or all[1].key <> 7 or all[8].key <> 4
+    sort.sort_by(all[1..<9], u8(0), more_often)
+    return when all[0].key <> 0
+    order: [8]u32 = [7, 4, 1, 5, 2, 3, 6, 9]
+    for at in usize(0)..<8 do
+        return when all[at + 1].key <> order[at]
+    end for
+
+    --  An empty map appends nothing.
+    empty: counts = map.new(key: u32, item: u32, seed: seed)
+    try map.append_entries(empty, memory, ranked)
+    ok = vec.length(ranked) == 9
+end counting
+
+--  An allocator that refuses after the first table: the seventh key, which
+--  needs a rebuild, reports mem.out_of_memory and the map keeps its six;
+--  the entries appended to a list that cannot grow append nothing.
+refused: () -> (ok: bool) =
+    ok = false
+    seed := cmp.seed_from(0x726566757365642e, 0x6d6170206b657973)
+    mut table: counts = map.new(key: u32, item: u32, seed: seed)
+    mut backing: [2048]u8 = zeroed
+    mut space: arena.space = zeroed
+    inner := arena.over_unchecked(space, addr backing[0], 2048)
+    mut budget: fault.space = zeroed
+    memory := fault.over(budget, inner, 100)
+    for key in u32(1)..<7 do
+        slot := map.at_or_insert(table, memory, key, key) else (problem)
+            _ = problem
+            return
+        end
+        slot.val += 1
+    end for
+    fault.permit(memory, 0)
+    _ = map.at_or_insert(table, memory, 7, 7) else (problem)
+        return when problem <> mem.out_of_memory
+        return when map.length(table) <> 6 or not counted(table, 6, 7)
+          or map.contains(table, 7)
+        mut listed := vec.new(item: tally)
+        map.append_entries(table, memory, listed) else (refusal)
+            ok = refusal == mem.out_of_memory and vec.length(listed) == 0
+        end
+        return
+    end
+end refused
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := counting() else false
+    return when not ok
+    code = 2
+    return when not refused()
+    code = 42
+end main

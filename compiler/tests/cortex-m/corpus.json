@@ -2467,6 +2467,14 @@
     "runtime/core-io-line-reader": {
       "mode": "execute"
     },
+    "runtime/core-io-read-all": {
+      "mode": "execute"
+    },
+    "runtime/core-map-at-or-insert": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "A populated map counted through map.at_or_insert and rebuilt, its entries appended to a list and ranked by sort.sort_by, beside a failure injector over an arena, is 55 to 57 KB of flash at none/off on Cortex-M0 and the M33 and 45 to 100 KB on the RV32 maps, where the selected profile has 32 KiB; Cortex-M0's size and speed images, 32.0 KB, and the M33's, 30.1 to 30.9 KB, fit and execute, and the M7 lane executes every profile. Each profile still attempts execution; runtime/library-shared-map runs the seeded empty map on Cortex-M0 and RV32; this image limit is not runtime evidence."
+    },
     "runtime/core-mem-allocators": {
       "mode": "execute"
     },
@@ -3683,6 +3691,13 @@
         "L0015"
       ],
       "mode": "refuse"
+    },
+    "runtime/example-correct-a-word": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse",
+      "reason": "Firmware has no standard input. runtime/core-io-read-all executes io.read_all over core/io.memory here."
     },
     "runtime/example-dice-and-cards": {
       "codes": [
