@@ -13,10 +13,14 @@ one thread, and the report gives each one's median, its rate and the
 multiple of OpenBLAS's time.
 
     dense_timing.py --refine PATH --core 15 --output DIR [--level LEVEL]
+                    [--option NAME=VALUE ...]
 
 --level builds timing.ldn at an x86-64 level, such as x86-64-v3, whose
-vector registers hold wider arrays (D4560); OpenBLAS chooses its own
-kernel at run time either way.
+vector registers hold wider arrays (D4560) and where the product's kernel
+runs its AVX2 block (D4900); OpenBLAS chooses its own kernel at run time
+either way.  --option overrides a build option for timing.ldn, as refine's
+does: `assembly_kernels=false` times the product's ordinary Landin kernel
+without its interim blocks.  Both are recorded in results.json.
 
 It writes DIR/results.json and prints the report.  Run it inside the
 pinned environment, whose assembler and linker refine uses, alone on its
@@ -70,13 +74,15 @@ def openblas(given: str | None) -> tuple[Path, Path]:
 
 
 def build(refine: str, cc: str, library: Path, headers: Path, out: Path,
-          level: str | None = None) -> dict:
+          level: str | None = None, build_options: list[str] = ()) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     landin = out / "timing-landin"
     blas = out / "timing-openblas"
     commands = {
         "landin": [refine, "compile", "--optimize=speed",
-                   *([f"--level={level}"] if level else []), "--root", str(ROOT),
+                   *([f"--level={level}"] if level else []),
+                   *[f"--option={option}" for option in build_options],
+                   "--root", str(ROOT),
                    str(DENSE / "timing.ldn"), "-o", str(landin)],
         "openblas": [cc, "-O2", f"-I{headers / 'include'}", str(DENSE / "timing.c"),
                      f"-L{library / 'lib'}", "-lopenblas",
@@ -128,13 +134,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--core", type=int, help="the core each run is pinned to")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--level", help="the CPU feature level refine builds at")
+    parser.add_argument("--option", action="append", default=[], metavar="NAME=VALUE",
+                        help="a build option for timing.ldn, as refine's --option")
     parser.add_argument("--output", required=True, help="the directory for images and results")
     options = parser.parse_args(argv)
     try:
         out = Path(options.output)
         library, headers = openblas(options.openblas)
         images = build(str(options.refine), options.cc, library, headers, out,
-                       options.level)
+                       options.level, options.option)
         times: dict[str, list[int]] = {"landin": [], "openblas": []}
         checksums = set()
         for _ in range(options.runs):
@@ -148,7 +156,8 @@ def main(argv: list[str] | None = None) -> int:
                                / results["openblas"]["median_seconds"])
         results["host"] = {"machine": platform.machine(), "processor": cpu_name(),
                            "core": options.core, "openblas": str(library),
-                           "level": options.level or "default"}
+                           "level": options.level or "default",
+                           "options": options.option}
         results["commands"] = images["commands"]
         (out / "results.json").write_text(json.dumps(results, indent=2) + "\n")
         print(report(results))

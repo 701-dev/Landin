@@ -1293,8 +1293,14 @@ buffer, as `core`'s is.
   (D2702). The reference BLAS's test programs, translated, hold every test
   ratio under their threshold of 16 at both widths on every hosted target
   and on the Cortex-M7 and Xtensa emulators; past 32 KiB, they are image
-  limits on Cortex-M0 and RV32. The `f64` product at n=1000 takes 8.2
-  times OpenBLAS's time on one core, without vector instructions (D2703).
+  limits on Cortex-M0 and RV32. The product's kernel runs eight steps at
+  a time as a straight-line assembly block, SSE2 at the x86-64 baseline,
+  AVX from `x86-64-v3` and NEON on arm64, with the ordinary loop's
+  arithmetic exactly, so the product's bits are the same on every target,
+  until refine's own vector code replaces it;
+  `--option=assembly_kernels=false` builds it from its ordinary Landin
+  loop alone, which every other target runs (D4900). The `f64` product at n=1000 takes TIMING_X86 times
+  OpenBLAS's time on one core (D2703, D4900).
   On the products stand LAPACK's linear equations and least squares,
   blocked over the matrix product (D3455, D3458): LU with partial
   pivoting, Cholesky, the symmetric indefinite LDLᵀ with Bunch and
