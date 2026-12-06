@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/complex's divide is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f32
+summary: numeric/complex's divide is within each table's bound of MPC's correctly rounded result, part by part, for Annex G's special values, random inputs and the hardest to round, at f32
 program: main.ldn
 root: ../../../../..
 status: 42

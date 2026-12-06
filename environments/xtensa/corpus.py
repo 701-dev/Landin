@@ -381,6 +381,28 @@ def scope_of(selected, profiles, locked, shard=(1, 1)):
     return 'COMPLETE', 'COMPLETE: every row at every profile, with the locked tools'
 
 
+#  D4388: a program past this share of its guest's limit is named, so one
+#  nearing the limit is seen before a slower runner fails it.
+HALF = 0.5
+
+
+def timed(record, clock):
+    """Put the program's guest time beside its limit into RECORD, from
+    `observe`'s guest clock, and name it when it took more than HALF."""
+    record['program_seconds'] = [clock['seconds'], clock['limit_seconds']]
+    if clock['seconds'] > HALF * clock['limit_seconds']:
+        record['past_half_limit'] = 'program %.1f s of %g' % (clock['seconds'],
+                                                             clock['limit_seconds'])
+    return record
+
+
+def past_half(chip, results):
+    """The runs of RESULTS past half their limit, one line each."""
+    return ['Xtensa corpus %s past half a limit: %s %s/%s: %s' % (
+        chip, r['fixture'], r['optimize'], r['specialize'], r['past_half_limit'])
+        for r in results if r.get('past_half_limit')]
+
+
 def execute_inventory(output, refine, qemu, chip, selected=(), profiles=(),
                       memory_profile=GATE_MEMORY_PROFILE, locked=True, shard=(1, 1),
                       library=None):
@@ -443,6 +465,7 @@ def execute_inventory(output, refine, qemu, chip, selected=(), profiles=(),
                                  optimize=opt, specialize=spec, memory_profile=memory_profile)
                 record.update(verdict='executed', image_sha256=result['image_sha256'],
                               values=result['values'], qemu_command=result['qemu_command'])
+                timed(record, result['guest_clock'])
             record['status'] = 'passed'
         except Exception as error:
             #  A failure remains a failure until an explicit inventory
@@ -475,6 +498,9 @@ def execute_inventory(output, refine, qemu, chip, selected=(), profiles=(),
             print('Xtensa corpus %s %s %s/%s %s' % (
                 chip, result['fixture'], result['optimize'], result['specialize'],
                 result.get('verdict', 'FAILED: ' + result.get('error', ''))), flush=True)
+    named = past_half(chip, results)
+    for line in named:
+        print(line, flush=True)
     summary = {'scope': label, 'scope_detail': said, 'locked_tools': locked,
                'shard': list(shard), 'runs_listed': listed,
                'chip': chip, 'compiler_sha256': sha(refine),
@@ -485,7 +511,7 @@ def execute_inventory(output, refine, qemu, chip, selected=(), profiles=(),
                'status': 'passed' if all(r['status'] == 'passed' for r in results) else 'failed',
                'verdict_counts': {kind: sum(r.get('verdict', 'failed') == kind for r in results)
                                   for kind in sorted({r.get('verdict', 'failed') for r in results})},
-               'results': results}
+               'past_half_limit': named, 'results': results}
     (output / 'result.json').write_text(json.dumps(summary, indent=2) + '\n')
     failed = sum(r['status'] != 'passed' for r in results)
     print('Xtensa corpus %s at %s memory %s%s: %s' % (

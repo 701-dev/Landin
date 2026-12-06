@@ -1,4 +1,4 @@
---  core/dense's principal matrix square root against roots known in
+--  numeric/dense's principal matrix square root against roots known in
 --  closed form and against its own residual: a diagonal matrix, the
 --  plane rotations by angles up to 3, whose root is the rotation by half
 --  the angle and whose Schur form is one 2 by 2 block of a complex pair,
@@ -14,7 +14,7 @@
 --  f32, the program exits 42 when every check holds, and otherwise with
 --  the number of the first that did not, plus 20 laid out by rows, plus
 --  50 at f32.
-import core/dense
+import numeric/dense
 import core/math
 
 order_limit: usize = 6

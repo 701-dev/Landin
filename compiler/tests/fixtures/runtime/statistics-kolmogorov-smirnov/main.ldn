@@ -1,4 +1,4 @@
---  core/statistics's Kolmogorov-Smirnov tests and distributions against
+--  numeric/statistics's Kolmogorov-Smirnov tests and distributions against
 --  SciPy 1.17.1 (NumPy 2.4.4), whose values
 --  compiler/tests/statistics/answers_smirnov.py printed.  At f64 and
 --  f32: `kolmogorov_above` and `smirnov_above` at 30 points chosen to
@@ -17,9 +17,9 @@
 --  statistics, statistics of 0 and 1, and identical samples.  The
 --  program exits 42 when every check holds and otherwise with the number
 --  of the first that did not, from 1, a number that is never 42.
-import core/distribution
+import numeric/distribution
 import core/math
-import core/statistics
+import numeric/statistics
 
 counts: [30]usize = [1, 1, 1, 2, 2, 2, 2, 10, 10, 10, 10, 10, 10, 100, 100, 100, 100, 100, 140,
                      140, 140, 141, 141, 141, 141, 1000, 1000, 1000, 1000, 1000]

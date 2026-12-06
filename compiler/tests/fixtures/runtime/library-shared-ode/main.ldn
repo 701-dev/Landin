@@ -1,6 +1,6 @@
-import core/ode
+import numeric/ode
 
---  core/ode at f32 with no function of core/math's: y' = -y from 1 at
+--  numeric/ode at f32 with no function of core/math's: y' = -y from 1 at
 --  t = 0 to t = 1, whose solution is e^-t, by ten steps of the classical
 --  Runge–Kutta method, within its error of e^-1; and the harmonic
 --  oscillator, H = (p² + q²)/2, over one period by fifty Störmer–Verlet

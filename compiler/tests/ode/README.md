@@ -1,6 +1,6 @@
 # Differential equations: problems with known solutions
 
-`core/ode` is held to its tolerances by initial value problems whose
+`numeric/ode` is held to its tolerances by initial value problems whose
 solutions are known: a closed form, a value published for the problem,
 or one computed outside the program to a far tighter tolerance, by
 [`answers.py`](answers.py), which names each and prints the f64 the

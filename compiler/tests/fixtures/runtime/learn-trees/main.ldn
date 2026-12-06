@@ -1,4 +1,4 @@
---  core/learn's decision trees against scikit-learn's: classification
+--  numeric/learn's decision trees against scikit-learn's: classification
 --  trees on Fisher's iris data (Gini's impurity at full depth, the
 --  entropy at depth 3) and on the wine data (Gini's at full depth, the
 --  entropy with at least 10 samples to split and 4 a leaf), and a
@@ -11,7 +11,7 @@
 --  means and impurities within 2^-46 and 2^-15, and scikit-learn's
 --  airfoil predictions within the same.  The answers below are printed
 --  by compiler/tests/learn/answers_trees.py, which names the
---  `random_state` for which scikit-learn's tree is the one core/learn's
+--  `random_state` for which scikit-learn's tree is the one numeric/learn's
 --  rule grows and proves it node by node.  Then made cases at both
 --  widths, and docs/library.md's example.  The program exits 42 when
 --  every check holds and otherwise with the number of the first that
@@ -19,8 +19,8 @@
 import compiler/tests/learn/datasets/airfoil
 import compiler/tests/learn/datasets/iris
 import compiler/tests/learn/datasets/wine
-import core/dense
-import core/learn
+import numeric/dense
+import numeric/learn
 import core/math
 
 --  Printed by answers_trees.py with scikit-learn 1.8.0, NumPy 2.4.4,

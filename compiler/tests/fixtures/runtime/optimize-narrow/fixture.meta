@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/optimize's methods at f32 on the 35 Moré–Garbow–Hillstrom problems, each run's outcome, the minimum it reached within 10⁻⁴ of F* and its evaluations held as recorded
+summary: numeric/optimize's methods at f32 on the 35 Moré–Garbow–Hillstrom problems, each run's outcome, the minimum it reached within 10⁻⁴ of F* and its evaluations held as recorded
 program: main.ldn
 root: ../../../../..
 status: 42
