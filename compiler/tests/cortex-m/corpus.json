@@ -6756,6 +6756,18 @@
     "runtime/range-selection-element-is-a-place": {
       "mode": "execute"
     },
+    "runtime/ranged-checks-at-their-edges": {
+      "mode": "execute"
+    },
+    "runtime/ranged-difference-past-its-bounds-traps": {
+      "mode": "execute"
+    },
+    "runtime/ranged-product-past-its-bounds-traps": {
+      "mode": "execute"
+    },
+    "runtime/ranged-sum-past-its-bounds-traps": {
+      "mode": "execute"
+    },
     "runtime/raw-literal-bytes": {
       "mode": "execute"
     },
@@ -6828,6 +6840,9 @@
       "mode": "execute"
     },
     "runtime/region-ledger-blocks": {
+      "mode": "execute"
+    },
+    "runtime/required-bound-past-its-edge-traps": {
       "mode": "execute"
     },
     "runtime/run-environment": {

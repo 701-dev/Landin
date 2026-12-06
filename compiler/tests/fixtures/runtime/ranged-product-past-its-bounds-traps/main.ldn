@@ -1,0 +1,16 @@
+--  D4741, D4743: an `if` expression's arms bound what it holds, and a
+--  product of two widened words is proved; one arm doubled may reach
+--  2^32, and its product with a word 2^63, so this product keeps its
+--  check and traps at its own operation at every profile.
+mut least: i32 = -0x80000000
+mut flag: bool = true
+
+product: (a: i32, b: i32, double: bool) -> (out: i64) =
+    w: i64 = if double then i64(a) * 2 else i64(a) end if
+    out = w * i64(b)
+end product
+
+public main: () -> (code: i32) =
+    _ = product(least, least, flag)
+    code = 42
+end main

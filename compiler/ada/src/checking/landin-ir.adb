@@ -3980,6 +3980,10 @@ package body Landin.IR is
      (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
      is (Held (Of_Unit, Item, Value).Unchecked);
 
+   function Is_Within_Width
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
+     is (Held (Of_Unit, Item, Value).Within_Width);
+
    --  D187's membership rule over one instruction, shared by Append,
    --  which asks before the instruction has a Value_Id of its own, and
    --  by Check_Is_Removable, which asks after it has one.  A conversion

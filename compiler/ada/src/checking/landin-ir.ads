@@ -2668,6 +2668,13 @@ package Landin.IR is
      (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
      with Pre => Holds (Of_Unit, Item, Value);
 
+   --  D4744: a shift whose amount the simplifier proved at least zero and
+   --  below the width.  A backend may leave out the amount's tests; one
+   --  that keeps them is as right.
+   function Is_Within_Width
+     (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
+     with Pre => Holds (Of_Unit, Item, Value);
+
    --  Whether this instruction is one whose check edge D187 makes
    --  removable, at the granularity the decision's membership rule
    --  actually holds: an opcode is not enough.  Add, Subtract, Multiply
@@ -4499,6 +4506,10 @@ private
       --  D187: this instruction sits lexically inside [1120]'s region
       --  and the check edge its opcode would have carried is not emitted.
       Unchecked   : Boolean                   := False;
+      --  D4744: on a shift and nowhere else, the amount is proved at
+      --  least zero and below the width, so the width test [0320] asks
+      --  for is not emitted.
+      Within_Width : Boolean                  := False;
       Pointee     : Pointee_Id                 := No_Pointee;
       --  D4560: the vector an instruction defines, stores or reads a
       --  lane of, and a Lanewise operation's scalar operation.

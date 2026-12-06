@@ -461,7 +461,9 @@ package body Landin.IR.Dump is
         is (Rendered_Op (Item, Value)
             & Pointee_Text (Pointee_Of (Of_Unit, Item, Value))
             & (if Is_Unchecked (Of_Unit, Item, Value)
-               then " unchecked" else ""));
+               then " unchecked" else "")
+            & (if Is_Within_Width (Of_Unit, Item, Value)
+               then " within width" else ""));
 
       function Rendered_Op (Item : Item_Id; Value : Value_Id) return String
       is

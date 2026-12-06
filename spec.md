@@ -31105,6 +31105,164 @@ counter, stepped further than it, stored twice, its counter first stored
 in another block, stepped again in an inner loop, and a counter whose
 step may wrap.
 
+### D4740 — A slice's length is at most the largest count of its elements, and two varying operands are bounded together
+
+**The tour said** nothing. spectral-norm's `entry(i, j)` computes `(i +
+j) * (i + j + 1) / 2 + i + 1` from two indices of `[]f64` slices, and
+every one of its four additions tested its carry: the simplifier bounded
+`x + k` only for a constant `k`, and it knew nothing of an index below a
+slice's length but that it was below some `usize`.
+
+**Chosen:** a slice's elements lie in the address space from a base above
+zero (D141), so its length times its element's size is at most the
+largest `usize`. What a slice address takes as its length is such a
+length: a part of a frozen slot that one takes is at most that bound
+everywhere in the routine, and so is an eligible slot that is no
+parameter, stored once, wherever its store has run. A fact `i < n` on
+such an `n` bounds `i` by it. Only scalar elements of two bytes or more
+are counted; a byte slice's bound says nothing. An addition, a
+subtraction or a multiplication of two varying operands, and a unary
+`-`, lies within its operands' bounds combined: checked and not trapped,
+or [1120]-waived where those bounds leave it no room to wrap, which is
+also when its check is proved. A least that rests on a counted slot's
+step (D2207) still waits for the step; a greatest never rests on one.
+spectral-norm 1000 executes 13.9% fewer x86-64 instructions at speed and
+16.6% fewer arm64 ones.
+
+**The alternatives:** a slice's element read from the carrier's
+description (`Slice_Element`), which says it describes and is not
+evidence; and a general range analysis with widening over loops, which
+D2207 declined and none of these programs needs.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`, a
+`[]u64`'s indices added and the same over a `[]u8` as the control, two
+masked halves added and a whole word and a bit; and
+`runtime/ranged-checks-at-their-edges` and
+`runtime/ranged-sum-past-its-bounds-traps`.
+
+### D4741 — A slot every store of which is bounded holds those bounds
+
+**The tour said** nothing. fourier's q31 butterfly takes `wi := if
+inverse then -i64(i32(w.imaginary)) else i64(i32(w.imaginary)) end if`,
+so `wi` is stored on two arms and read at their join, and its two
+products with a widened word kept Cortex-M's 64-bit overflow test, a
+call to `__aeabi_uldivmod` each.
+
+**Chosen:** an eligible slot that is no parameter and no result holds,
+wherever it is read, one of the values its stores wrote, the language's
+definite assignment leaving no read before one. Its bounds are those
+values' together: by what the walk knew at each store once it has seen
+them all, and in any case by what each stored value is made of alone, a
+few steps down through constants, conversions, negations and masks,
+which needs no walk and serves a join the walk reaches before an arm.
+
+**The alternatives:** a fixed point over the routine, which costs a walk
+per round for what one structural look already gives these programs.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`,
+either arm times a word and an arm shifted left as the control;
+`runtime/ranged-checks-at-their-edges` and
+`runtime/ranged-product-past-its-bounds-traps`.
+
+### D4742 — An unsigned value less a part of itself cannot be negative
+
+**The tour said** nothing. `bits.ones`' first step, `x - ((x >> 1) &
+0x55555555)`, tested its borrow on every call, although no interval
+proves it: both operands may be anywhere in their ranges.
+
+**Chosen:** an unsigned `y` is at most `x` when it is `x`, or `x` masked,
+shifted right, divided or reduced, to four steps, since none of these
+makes an unsigned value larger; then `x - y` cannot borrow and lies
+within zero and `x`'s greatest. The later sums of the same popcount fit
+by D4740's bounds, and `bits-ones-u64` executes 18.2% fewer x86-64
+instructions a repetition.
+
+**The alternatives:** bitwise reasoning over the mask's pairs of bits,
+which proves this one form and no other the library writes.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`, the
+shifted-left mask as the control; and
+`runtime/ranged-difference-past-its-bounds-traps`.
+
+### D4743 — A conversion, a negation and a division by a constant keep their operand's bounds
+
+**The tour said** nothing. D2367 proved a conversion from its operand's
+bounds, but the bounds a widened value kept were only an unsigned one's:
+`i64(i32(x))` was any `i64`, and a product of two of them could not be
+proved.
+
+**Chosen:** an integer converted from one whose bounds the result's type
+holds keeps them, signed as well as unsigned; a checked conversion that
+did not trap holds a value both ranges hold. A quotient by a constant
+above zero is its dividend's bounds divided, truncated toward zero as
+[0290]'s division is, and a negation is its operand's bounds negated.
+`|a|, |b| <= 2^31` then proves `a * b`, the four q31 products, on every
+target: fourier-q31 executes 53.7% fewer instructions at armv6-m and
+21.0% fewer at armv7-m.
+
+**The alternatives:** a fast path in Cortex-M's 64-bit multiply when
+both high words are the sign of the low ones, six instructions before
+the division that serve every product but prove nothing; it remains
+open for products no bound reaches.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`, two
+words widened and a word times a double word, two halves added and a
+half and a whole.
+
+### D4744 — A shift by an amount proved below the width has no width test
+
+**The tour said** that an amount at or past the width gives zero (D13),
+which every backend tests at runtime. `core/big`'s limb shifts require
+`count < 32` on entry and shift by `count` and `32 - count`, and every
+limb paid for two tests and branches, 19.4% of pidigits' x86-64
+instructions in a hand patch that also hoisted two invariants.
+
+**Chosen:** a shift whose amount's bounds are at least zero and below
+its type's width is marked so, and x86-64, arm64, RISC-V and Xtensa, and
+Cortex-M for a word, shift by it without testing it; a backend that
+tests it anyway is as right. A constant amount, which every backend
+already reads, is not marked. With D4745, pidigits 2000 executes 12.2%
+fewer x86-64 instructions at speed. The flag belongs to a shift and to nothing
+else, which the verifier holds.
+
+**The alternatives:** masking the amount in the library, `count & 31`,
+which says something the requirement already says and is routing round
+the compiler.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`, an
+amount below the width and two controls, one that may be the width and a
+signed one that may be negative; and
+`runtime/ranged-checks-at-their-edges`, whose amount that may be the
+width gives zero at it.
+
+### D4745 — After a call that returns only when its argument holds, the argument holds
+
+**The tour said** nothing. `panic.require(count < 32 and lenof into >=
+lenof value)` stops the program when its argument is false, but it is a
+call, too large to copy, and nothing after it knew `count < 32`.
+
+**Chosen:** a routine whose first block branches on one of its bool
+parameters, which nothing stores, or on that parameter's negation, and
+no way from whose false side reaches a `return` or a failure, returns
+only when that argument is true. After a call of it, an argument that is
+a comparison bounds its operands for the rest of the block. One that is
+a bool slot loaded before any store to it in the call's block says what
+the one way into that block that can leave it true says: `a and b`
+stores `a`'s answer, branches on it, and stores `b`'s only where `a`
+held, so the way past `a`'s false edge carries false and the other
+carries both. A fact whose terms each name one value through the
+routine, a constant or a part of a frozen slot, holds in the call's
+block's whole subtree.
+
+**The alternatives:** copying `require` into its callers, which its
+call-site dispatch makes larger than any copy is allowed to be; and
+recognising `core/panic` by name, which a program's own check routine
+would not share.
+
+**Pinned by** the IR optimization suite's `checks proved by ranges`: a
+requirement and one past it, a required `and` and a required `or` as the
+control; and `runtime/required-bound-past-its-edge-traps`.
+
 ### D2447 — An identity may make the instruction it needs
 
 **The tour said** nothing. SHA-256's majority `(a & b) ^ (a & c) ^ (b &

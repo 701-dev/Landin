@@ -6634,6 +6634,10 @@ package body Landin.Backend.X86_64 is
                        (if Op = Landin.IR.Shift_Left then "shl"
                         elsif Signed then "sar"
                         else "shr");
+                     Within_Width : constant Boolean :=
+                       Optimized
+                       and then Landin.IR.Is_Within_Width
+                         (Of_Unit, Item, Value);
                   begin
                      if Optimized and then Landin.IR.Op_Of
                        (Of_Unit, Item, Operand (2)) = Landin.IR.Number
@@ -6661,27 +6665,48 @@ package body Landin.Backend.X86_64 is
                            return;
                         end;
                      end if;
+                     --  D4744: an amount the simplifier proved at least
+                     --  zero and below the width needs neither test, and
+                     --  the shift is made where its result lives; %cl is
+                     --  no allocated register.
+                     if Within_Width
+                       and then not (Has_BMI2
+                                     and then Held in Landin.Targets.Byte_4
+                                                    | Landin.Targets.Byte_8)
+                     then
+                        Emit ("movb "
+                              & Value_Operand
+                                  (Operand (2), Landin.Targets.Byte_1)
+                              & ", %cl");
+                        Integer_Unary
+                          (Instruction & Suffix (Held) & " %cl, ",
+                           Check => "");
+                        return;
+                     end if;
                      Emit ("mov" & Suffix (Held) & " "
                            & Value_Operand (Operand (2)) & ", "
                            & Accumulator (Held));
 
-                     if Signed then
-                        Emit ("cmp" & Suffix (Held) & " $0, "
-                              & Accumulator (Held));
-                        Trap_On ("jl");
-                     end if;
+                     if not Within_Width then
+                        if Signed then
+                           Emit ("cmp" & Suffix (Held) & " $0, "
+                                 & Accumulator (Held));
+                           Trap_On ("jl");
+                        end if;
 
-                     --  Every remaining amount is at or above zero, so the
-                     --  width test is an unsigned one on both signednesses.
-                     Emit ("cmp" & Suffix (Held) & " $"
-                           & Trimmed
-                               (Landin.Targets.Bit_Width'Image (Bits))
-                           & ", " & Accumulator (Held));
-                     Emit ("jb " & In_Range);
-                     Emit ("mov" & Suffix (Held) & " $0, "
-                           & Value_Operand (Value));
-                     Emit ("jmp " & Done);
-                     Put (In_Range & ":");
+                        --  Every remaining amount is at or above zero, so
+                        --  the width test is an unsigned one on both
+                        --  signednesses.
+                        Emit ("cmp" & Suffix (Held) & " $"
+                              & Trimmed
+                                  (Landin.Targets.Bit_Width'Image (Bits))
+                              & ", " & Accumulator (Held));
+                        Emit ("jb " & In_Range);
+                        Emit ("mov" & Suffix (Held) & " $0, "
+                              & Value_Operand (Value));
+                        Emit ("jmp " & Done);
+                        Put (In_Range & ":");
+                     end if;
 
                      --  BMI2 takes the count from any register, here the
                      --  accumulator that already holds it, and the shifted
@@ -6696,7 +6721,9 @@ package body Landin.Backend.X86_64 is
                         Emit ("mov" & Suffix (Held) & " "
                               & Accumulator (Held) & ", "
                               & Value_Operand (Value));
-                        Put (Done & ":");
+                        if not Within_Width then
+                           Put (Done & ":");
+                        end if;
                         return;
                      end if;
 
@@ -6711,7 +6738,9 @@ package body Landin.Backend.X86_64 is
                      Emit ("mov" & Suffix (Held) & " "
                            & Accumulator (Held) & ", "
                            & Value_Operand (Value));
-                     Put (Done & ":");
+                     if not Within_Width then
+                        Put (Done & ":");
+                     end if;
                   end;
 
                when Landin.IR.Bitwise_And

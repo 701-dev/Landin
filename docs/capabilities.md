@@ -1722,8 +1722,14 @@ buffer, as `core`'s is.
   down from a slice's length, as reverse-complement's, keeps none either
   (D2491, D2492). An index incremented after its bounds check in the
   same block, and a count stepped at most once a step of the loop that
-  counts it, as fasta's, keep no overflow check (D2816, D2817); one product
-  written four times is made once (D2247, D2248). On x86-64 and arm64
+  counts it, as fasta's, keep no overflow check (D2816, D2817). Sums and
+  products whose operands' bounds keep them within their type keep none,
+  with an index below a `[]f64`'s length at most an eighth of `usize`'s
+  greatest, as spectral-norm's, a popcount's sums and two widened words'
+  products among them; `panic.require`'s argument bounds what follows it,
+  and a shift by an amount so proved below the width has no width test
+  (D4740-D4745). One product written four times is made once (D2247,
+  D2248). On x86-64 and arm64
   two shifts that rotate a value are one rotate instruction, and a proved
   product by a power of two is a shift (D1624, D2251). SHA-256's majority
   and choice take gcc's shorter forms on every target, the second with an
